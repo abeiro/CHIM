@@ -26,7 +26,7 @@ final class NpcBoredInstruction
     private const TOTAL_TIMEOUT = 6.0;
     private const MAX_RESPONSE_BYTES = 16384;
     // The profile fields the Director sees, the same ones the NPC's own short lines use.
-    private const PROFILE_FIELDS = ['prompt_head', 'short_description', 'bio', 'personality', 'speech_style', 'custom'];
+    private const PROFILE_FIELDS = ['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'];
 
     /**
      * Uses $complete to send the request and return the parsed answer; tests supply their own.

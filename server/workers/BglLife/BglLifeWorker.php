@@ -1724,7 +1724,7 @@ final class BglLifeWorker implements WorkerInterface
 
         $profile = [];
         $labels = ['short_description' => 'Who', 'bio' => 'Background', 'personality' => 'Personality',
-            'occupation' => 'Occupation', 'goals' => 'Goals', 'custom' => 'Notes'];
+            'occupation' => 'Occupation', 'home' => 'Home', 'goals' => 'Goals', 'custom' => 'Notes'];
         foreach ($labels as $key => $label) {
             $text = $input['profile'][$key] ?? null;
             if (is_string($text) && trim($text) !== '') {

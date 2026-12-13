@@ -447,7 +447,7 @@ final class NpcGreetingDialogue
         $language = NpcVoice::replyLanguage(new ConfigManager(), $input['speaker_character_id'], $ttsId);
         $profile = array_intersect_key(
             $npc->getProfileTexts(),
-            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'speech_style', 'custom'])
+            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
         );
         $prompt = [
             ['role' => 'system', 'content' => "Speak as {$name}. The player has come back after some time away. "

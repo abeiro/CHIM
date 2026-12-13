@@ -381,7 +381,7 @@ final class InteractDelivery
         $language = NpcVoice::replyLanguage(new ConfigManager(), (int) $npc->getCharacterId(), $ttsId);
         $profile = array_intersect_key(
             $npc->getProfileTexts(),
-            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'speech_style', 'custom'])
+            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
         );
         $outcomes = InteractRuns::outcomes(is_array($plan['steps'] ?? null) ? $plan['steps'] : [], $recorded['steps']);
         $facts = [

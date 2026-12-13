@@ -473,7 +473,7 @@ final class CombatBarkDialogue
         $language = NpcVoice::replyLanguage($this->config, $input['speaker_character_id'], $ttsId);
         $profile = array_intersect_key(
             $npc->getProfileTexts(),
-            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'speech_style', 'custom'])
+            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
         );
         $prompt = [
             ['role' => 'system', 'content' => "Speak as {$name}. " . PromptWording::resolve('combat_bark', PromptWording::COMBAT_BARK) . ' '
