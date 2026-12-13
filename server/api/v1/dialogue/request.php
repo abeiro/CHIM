@@ -97,6 +97,7 @@ use Chim\Managers\ActionsManager\MakeFollowerAction;
 use Chim\Managers\ActionsManager\ReturnBackHomeAction;
 use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ActionsManager\TurnActionSet;
 use Chim\Managers\ActionsManager\ActionOfferCapture;
 use Chim\Managers\ActionsManager\ActionRegistry;
@@ -2635,55 +2636,13 @@ function processCompanionComment(
         // The reply fields a plugin comment's own context sections filter forced (API 1.10).
         $pluginForced = [];
         if ($plugin !== null) {
-            $npcId = (int) $input['speaker_character_id'];
-            $selection = PromptContextSelection::forCharacter($npcId);
-            $historyMode = (string) $config->explain(ConfigManager::CONTEXT_HISTORY_MODE, $npcId)['value'];
-            $context = ContextManager::createDefault()->buildContext(new DialogueContextRequest(
-                // The place, the actors, the speaker's state and the player's look the game observed for this line.
-                ...observedSceneArguments($input, $npcId, $request->requestId),
-                playthroughId: $input['playthrough_id'],
-                gamets: $input['gamets'],
-                gametm: $input['gametm'],
-                chainId: $input['chain_id'],
-                maxEvents: (int) $config->explain(ConfigManager::CONTEXT_MAX_EVENTS, $npcId)['value'],
-                maxTokens: (int) $config->explain(ConfigManager::CONTEXT_MAX_TOKENS, $npcId)['value'],
-                npcCharacterId: $npcId,
-                intent: new DialogueIntent(actionTrigger: false),
-                includePending: false,
-                includeMiddleTermMemory: !$selection->excludes('character.middle_term_memory'),
-                includeAuthoredSkills: !$selection->excludes('character.skills'),
-                includeLetterCorrespondence: false,
-            ), $historyMode === 'compact' && $config->isOn(ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, $npcId));
-            $plugins = PluginHost::shared();
-            if ($plugins->isUsed(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
-                $filtered = $plugins->filter(Hooks::DIALOGUE_CONTEXT_SECTIONS, new ContextSectionsPayload(
-                    $input['playthrough_id'], $npcId, $input['gamets'], $input['chain_id'], $context->sections, $name,
-                    turnKind: $pluginKind
-                ));
-                $pluginForced = DialogueTurnHooks::replyFields($filtered->forcedReplyFields());
-                $sections = $filtered->sections;
-                // A comment offers no actions, so a filter cannot add one.
-                unset($sections['actions']);
-                if (array_key_exists('actions', $context->sections)) {
-                    $sections['actions'] = $context->sections['actions'];
-                }
-                $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
-            }
-            $prompt = (new PromptManager())->render(
-                $context,
-                $name,
-                replyInstructions: PromptManager::replyInstructions($language, max(1, (int) round($maxWords * 0.7))),
-                roleplayGuidance: $config->explain(ConfigManager::DIALOGUE_NPC_ROLEPLAY_GUIDANCE, $npcId)['value'],
-                historyMode: $historyMode,
-                exactHistoryTimestamps: $config->explain(ConfigManager::CONTEXT_EXACT_TIMESTAMPS, $npcId)['value'] === true,
-                selection: $selection,
-                compactPromptInfo: $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO),
-                profileGuidance: PromptManager::profileGuidance($npcId),
-                pluginComment: [
+            ['messages' => $prompt, 'forced' => $pluginForced] = unpromptedLinePrompt(
+                $input, (int) $input['speaker_character_id'], $name, $pluginKind, [
                     'instruction' => "Only a short spoken line, at most {$maxWords} words, spoken aloud. No actions or narration. "
                         . trim((string) $plugin['instruction']),
                     'situation' => (string) $plugin['situation'],
                 ],
+                PromptManager::replyInstructions($language, max(1, (int) round($maxWords * 0.7))), $request->requestId
             );
             if (!$current()) {
                 return;
@@ -2849,6 +2808,123 @@ function processCompanionComment(
                 Logger::log(Logger::ERROR, 'DialogueApi', "Turn {$turnId} not ended (" . $exception::class . ').');
             }
         }
+    }
+}
+
+/**
+ * Writes the full prompt of one speech-only line nobody asked the NPC for: the profile, memories, relationships and
+ * history an ordinary reply has, with $turn in place of a player's line. The context sections hook has already run.
+ *
+ * @param array<string, mixed> $input The playthrough, chain and game times, and the scene the game observed, if any.
+ * @param string $turnKind One of TurnKind's kinds, for the hook.
+ * @param array{instruction: string, situation: string} $turn What the NPC is to do now.
+ * @return array{messages: list<array{role: string, content: string}>, forced: array<string, string>} forced holds the
+ *     reply fields a plugin fixed for the line (API 1.10).
+ */
+function unpromptedLinePrompt(
+    array $input, int $npcId, string $name, string $turnKind, array $turn, string $replyInstructions, string $requestId
+): array {
+    $config = new ConfigManager();
+    $forced = [];
+    $selection = PromptContextSelection::forCharacter($npcId);
+    $historyMode = (string) $config->explain(ConfigManager::CONTEXT_HISTORY_MODE, $npcId)['value'];
+    $context = ContextManager::createDefault()->buildContext(new DialogueContextRequest(
+        // The place, the actors, the speaker's state and the player's look the game observed for this line.
+        ...observedSceneArguments($input, $npcId, $requestId),
+        playthroughId: $input['playthrough_id'],
+        gamets: $input['gamets'],
+        gametm: $input['gametm'],
+        chainId: $input['chain_id'],
+        maxEvents: (int) $config->explain(ConfigManager::CONTEXT_MAX_EVENTS, $npcId)['value'],
+        maxTokens: (int) $config->explain(ConfigManager::CONTEXT_MAX_TOKENS, $npcId)['value'],
+        npcCharacterId: $npcId,
+        intent: new DialogueIntent(actionTrigger: false),
+        includePending: false,
+        includeMiddleTermMemory: !$selection->excludes('character.middle_term_memory'),
+        includeAuthoredSkills: !$selection->excludes('character.skills'),
+        includeLetterCorrespondence: false,
+    ), $historyMode === 'compact' && $config->isOn(ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, $npcId));
+    $plugins = PluginHost::shared();
+    if ($plugins->isUsed(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
+        $filtered = $plugins->filter(Hooks::DIALOGUE_CONTEXT_SECTIONS, new ContextSectionsPayload(
+            $input['playthrough_id'], $npcId, $input['gamets'], $input['chain_id'], $context->sections, $name,
+            turnKind: $turnKind
+        ));
+        $forced = DialogueTurnHooks::replyFields($filtered->forcedReplyFields());
+        $sections = $filtered->sections;
+        // A comment offers no actions, so a filter cannot add one.
+        unset($sections['actions']);
+        if (array_key_exists('actions', $context->sections)) {
+            $sections['actions'] = $context->sections['actions'];
+        }
+        $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
+    }
+    $messages = (new PromptManager())->render(
+        $context,
+        $name,
+        replyInstructions: $replyInstructions,
+        roleplayGuidance: $config->explain(ConfigManager::DIALOGUE_NPC_ROLEPLAY_GUIDANCE, $npcId)['value'],
+        historyMode: $historyMode,
+        exactHistoryTimestamps: $config->explain(ConfigManager::CONTEXT_EXACT_TIMESTAMPS, $npcId)['value'] === true,
+        selection: $selection,
+        compactPromptInfo: $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO),
+        profileGuidance: PromptManager::profileGuidance($npcId),
+        pluginComment: $turn,
+    );
+
+    return ['messages' => $messages, 'forced' => $forced];
+}
+
+/**
+ * Has one NPC of a Director scene write its line: its own dialogue model and full context, with the Director's
+ * instruction for this line as the turn.
+ *
+ * Returns the reply fields, or null when the NPC has no model or wrote nothing. The caller then leaves the line out.
+ *
+ * @param array<string, mixed> $input The Director scene request: session, chain and game times.
+ * @param array<string, mixed> $line The planned line of DirectorSceneScript::assemble().
+ * @param list<array{speaker: string, listener: string, text: string}> $said What was said before it in this scene.
+ * @param list<string> $castNames
+ * @param Closure(): bool $cancelWhen Returns true once the scene is no longer wanted.
+ * @return array<string, mixed>|null
+ */
+function directorSceneReply(array $input, array $line, array $said, array $castNames, string $requestId, Closure $cancelWhen): ?array
+{
+    try {
+        $npcId = $line['speaker_character_id'];
+        $model = NpcDialogueModel::connectorFor($npcId, NpcDialogueModel::activeMode());
+        if ($model['source'] === NpcVoice::SOURCE_FALLBACK || $model['connector_id'] === null) {
+            return null;
+        }
+        $language = NpcVoice::replyLanguage(new ConfigManager(), $npcId, NpcVoice::connectorFor($npcId)['connector_id']);
+        $prompt = unpromptedLinePrompt(
+            ['speaker_rid' => $line['speaker_rid'], 'speaker_character_id' => $npcId] + $input,
+            $npcId,
+            $line['speaker_name'],
+            TurnKind::DIRECTOR,
+            ['instruction' => DirectorScenePerformance::turn($line, $said, $castNames, PlayerName::forDisplay()), 'situation' => ''],
+            PromptManager::replyInstructions($language, DirectorScenePerformance::WORD_TARGET),
+            $requestId
+        );
+        $messages = (new DialogueTurnHooks(
+            TurnKind::DIRECTOR, $input['playthrough_id'], $input['gamets'], $npcId, $line['speaker_name'], $input['chain_id']
+        ))->messages($requestId, $prompt['messages']);
+        if ($cancelWhen()) {
+            return null;
+        }
+        $parser = new DialogueResponseParser(speechOnly: true);
+        $response = LLMWrapper::forDialogue($model['connector_id'])->run(new LLMRequest(
+            messages: $messages,
+            jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
+            connectTimeout: 3.0, readTimeout: 12.0, totalTimeout: 12.0, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
+            meta: ['purpose' => 'dialogue.director.scene.line', 'request_id' => $requestId, 'omit_payload_logs' => true],
+        ), static fn (): bool => !$cancelWhen());
+        $forced = array_diff_key($prompt['forced'], ['listener' => true]);
+
+        return is_array($response?->data) ? $forced + $response->data : null;
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'DirectorSceneApi', "Scene line {$line['line']} of {$requestId} failed (" . $exception::class . ').');
+        return null;
     }
 }
 
