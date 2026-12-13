@@ -71,6 +71,35 @@ int exportVoicesOption = -1
 ; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
 int pageGeneration
 
+; The base event initializes new games too. Refresh subscriptions once per load.
+event OnGameReload()
+	parent.OnGameReload()
+	if CHIM_Functions.isDependencyLoaded("VR") && CHIM_Functions.isDependencyLoaded("VRIK") && CHIM_Functions.getConfigFlag("VR.Gestures")
+		RegisterGesture("CHIM_VoiceChat", "CHIM Voice Chat")
+		RegisterGesture("CHIM_CancelReply", "CHIM Cancel Reply")
+		RegisterGesture("CHIM_OpenMic", "CHIM Open Mic")
+		RegisterGesture("CHIM_ActivateNPC", "CHIM Activate NPC")
+		RegisterGesture("CHIM_Interact", "CHIM Interact")
+		RegisterGesture("CHIM_Chat", "CHIM Chat")
+		RegisterGesture("CHIM_Menu", "CHIM Menu")
+		RegisterGesture("CHIM_HUD", "CHIM HUD")
+		RegisterGesture("CHIM_Narrator", "CHIM Narrator")
+		RegisterGesture("CHIM_HaltAIActions", "CHIM Halt AI Actions")
+	endif
+endEvent
+
+; Re-registering an existing action must not duplicate its callback.
+function RegisterGesture(string a_eventName, string label)
+	UnregisterForModEvent(a_eventName)
+	RegisterForModEvent(a_eventName, "OnChimGesture")
+	VRIK.VrikAddGestureAction(a_eventName, label)
+endFunction
+
+; The plugin rechecks eligibility when it dispatches this event.
+event OnChimGesture(string a_eventName, string text, float value, Form sender)
+	CHIM_Functions.vrGesture(a_eventName)
+endEvent
+
 ; A new game: SkyUI runs this once, from OnInit and before it listens for the menu manager, so the
 ; name set here is the one the menu is first registered under.
 event OnConfigInit()
@@ -299,6 +328,10 @@ function ShowControls()
 	AddKey("Chat", "Chat.ToggleKey", "Opens the CHIM chat window.")
 	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
 	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
+	if CHIM_Functions.isDependencyLoaded("VR")
+		AddKey("Cancel Reply", "VR.CancelReplyKey", "Stop recording or cancel the current reply and its pending actions.")
+		AddFlag("VRIK Gestures", "VR.Gestures", "Register CHIM actions in VRIK. Restart the game after changing this.")
+	endif
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
 	AddKey("Soulgaze", "Soulgaze.Key", "Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.")
 	AddFlag("Soulgaze Gestures", "Soulgaze.Gestures", "Tap: store this place's look. Double-tap: the crosshair NPC's look and portrait. Hold: the NPC comments. Off: every press comments.")
@@ -458,8 +491,8 @@ string function KeyOwner(int a_keyCode, string a_except)
 	if a_keyCode <= 0
 		return ""
 	endif
-	string[] settings = new string[10]
-	string[] labels = new string[10]
+	string[] settings = new string[11]
+	string[] labels = new string[11]
 	settings[0] = "Menu.ToggleKey"
 	labels[0] = "CHIM Menu"
 	settings[1] = "Chat.ToggleKey"
@@ -480,8 +513,10 @@ string function KeyOwner(int a_keyCode, string a_except)
 	labels[8] = "Interact"
 	settings[9] = "Npcs.EditKey"
 	labels[9] = "Edit NPC"
+	settings[10] = "VR.CancelReplyKey"
+	labels[10] = "Cancel Reply"
 	int i = 0
-	while i < 10
+	while i < 11
 		if settings[i] != a_except && (CHIM_Functions.getConfigNumber(settings[i]) as int) == a_keyCode
 			return "CHIM " + labels[i]
 		endif

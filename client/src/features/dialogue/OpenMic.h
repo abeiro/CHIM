@@ -72,7 +72,7 @@ namespace chim {
 
         // kDataLoaded: starts the listener thread when [Voice] OpenMicKey is set. It stays idle until the
         // server reports open mic enabled. Returns false when open mic support stays off.
-        bool start();
+        bool start(bool argGesture = false);
         bool installed() const { return running.load(); }
 
         // Reads the server settings (any thread). Called after a compatible handshake that reports

@@ -484,9 +484,9 @@ foreach(papyrusSource IN LISTS papyrusSources)
 endforeach()
 if(EXISTS "${CHIM_PAPYRUS_COMPILER}" AND papyrusSources)
 	# The repository's own sources come first, so scripts can import each other.
-	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS}")
+	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${PROJECT_SOURCE_DIR}/papyrus/Imports;${CHIM_PAPYRUS_IMPORT_DIRS}")
 	# Editing the check or any SKI_ConfigBase.psc it reads runs the check and the compiler again.
-	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
+	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/papyrus/Imports/VRIK.psc" "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
 	foreach(papyrusImportFolder IN LISTS papyrusImports)
 		if(EXISTS "${papyrusImportFolder}/SKI_ConfigBase.psc")
 			list(APPEND papyrusImportChecks "${papyrusImportFolder}/SKI_ConfigBase.psc")

@@ -78,7 +78,7 @@ namespace chim {
     }
 
     // This path uses the explicit target and published admission only, even on the input thread.
-    bool PushToTalk::onNarratorKeyDown() {
+    bool PushToTalk::onNarratorKeyDown(bool argGesture) {
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session || !NarratorDialogue::isTarget(*session)) {
             return false;
@@ -117,6 +117,8 @@ namespace chim {
             heldTake = takeId;
             narratorTakeAdmission = admission;
             pending = Take{takeId, {}, std::move(turn), maxLength};
+            pending->gesture = argGesture;
+            gestureTake = argGesture ? takeId : 0;
         }
         wakeUp.notify_all();
         spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);
@@ -135,6 +137,9 @@ namespace chim {
     // A changed target or cancelled take cannot redirect the original narrator key release.
     bool PushToTalk::onNarratorKeyUp() {
         std::lock_guard lock(mutex);
+        if (gestureTake && gestureTake == heldTake) {
+            return true;
+        }
         if (narratorPress == 0) {
             return false;
         }
@@ -161,11 +166,30 @@ namespace chim {
         }
     }
 
+    void PushToTalk::toggleGesture() {
+        // Never submit a button-owned take or treat a stale release as a new press.
+        {
+            std::lock_guard lock(mutex);
+            if (gestureTake && heldTake == gestureTake) {
+                releasedTake = heldTake;
+                heldTake = 0;
+                narratorPress = 0;
+                return;
+            }
+            if (heldTake || queuedPress) {
+                return;
+            }
+        }
+        if (gameInForeground() && !onNarratorKeyDown(true)) {
+            startOrdinaryTake(nullptr, true);
+        }
+    }
+
     void PushToTalk::onKeyDown() {
         startOrdinaryTake(nullptr);
     }
 
-    void PushToTalk::startOrdinaryTake(const QueuedPress* argPress) {
+    void PushToTalk::startOrdinaryTake(const QueuedPress* argPress, bool argGesture) {
         // Presses in menus and the chat are ignored, as the key may mean something else there. The
         // listener is chosen now, when the player starts speaking, and kept for the whole take. Speaking
         // interrupts the NPCs: replies the server has not delivered yet are cancelled now, so none of
@@ -232,6 +256,8 @@ namespace chim {
             const auto* cell = player ? player->GetParentCell() : nullptr;
             pending = Take{takeId, target ? *target : DialogueTarget{}, std::nullopt, maxLength,
                 ServerSocket::get().connectionEpoch(), cell ? cell->GetFormID() : 0};
+            pending->gesture = argGesture;
+            gestureTake = argGesture ? takeId : 0;
             if (toAssistant) {
                 pending->assistant = *readySession;
             }
@@ -325,7 +351,7 @@ namespace chim {
         std::lock_guard lock(mutex);
         ++keyEdge;
         queuedPress.reset();
-        if (heldTake != 0) {
+        if (heldTake != 0 && heldTake != gestureTake) {
             releasedTake = heldTake;
             heldTake = 0;
         }
@@ -378,6 +404,7 @@ namespace chim {
             }
             active = pending.has_value() || transcript.has_value() || targeting.has_value() || (activeTake != 0 && activeTake == cancelledTake);
             heldTake = 0;
+            gestureTake = 0;
             openMicTake = 0;
             if (narratorTakeAdmission != 0) {
                 NarratorDialogue::retireVoiceStatus(cancelledTake);
@@ -414,6 +441,13 @@ namespace chim {
             std::chrono::steady_clock::time_point decisionDeadline;
             {
                 std::unique_lock lock(mutex);
+                if (gestureTake && gestureTake == activeTake) {
+                    if (heldTake == gestureTake) {
+                        heldTake = 0;
+                        narratorPress = 0;
+                    }
+                    gestureTake = 0;
+                }
                 activeTake = 0;
                 wakeUp.wait(lock, [this]() { return pending || (targeting && !targeting->request.empty()); });
                 if (pending) {
@@ -573,7 +607,7 @@ namespace chim {
                     if (!takeCurrent(argTake)) {
                         return Microphone::Control::DISCARD;
                     }
-                    if (!allowsBackgroundTalk() && !gameInForeground()) {
+                    if ((argTake.gesture || !allowsBackgroundTalk()) && !gameInForeground()) {
                         focusLost = true;
                         return Microphone::Control::DISCARD;
                     }
