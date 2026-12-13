@@ -7,7 +7,8 @@
  * does not come here: dialogue.cancel already retires the open plan. The
  * repeat of a prepared line is answered from the stored message ids before
  * any hold is claimed or any action message is queued. The answer lists those
- * messages and does not wait for the game to carry them out.
+ * messages and does not wait for the game to carry them out. The spoken line
+ * joins the history here, once, because the game sends no other report of it.
  */
 declare(strict_types=1);
 
@@ -23,6 +24,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\RentRoomAction;
+use Chim\Managers\ContextManager\DialogueEventRecorder;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
@@ -131,6 +133,14 @@ try {
         ];
         if (!DirectorScenePlan::writePublished($playthrough, $session, $planId, $reserved)) {
             return ['http' => 409, 'error' => 'The Director scene is not the delivered plan for this load.'];
+        }
+        // The line was heard, so the cast remembers it in later turns. A line the history cannot take never stops the scene.
+        try {
+            DialogueEventRecorder::createDefault()->recordSceneLine(
+                $stored, $stored['lines'][$completion['line_index'] - 1], $requestId, $request->getGamets(), $request->getGametm()
+            );
+        } catch (InvalidArgumentException $exception) {
+            Logger::log(Logger::ERROR, 'DirectorSceneLine', 'Line not recorded: ' . $exception->getMessage());
         }
         $published = [];
         foreach ($prepared['actions'] as $action) {

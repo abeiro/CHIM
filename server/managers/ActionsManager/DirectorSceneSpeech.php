@@ -37,7 +37,7 @@ final class DirectorSceneSpeech
      * Adds audio_file to every line. A line that cannot be voiced keeps an empty name.
      *
      * @param array<string, mixed> $plan
-     * @param callable(array{rid: string, character_id: int, name: string, text: string}): ?array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool} $synthesize
+     * @param callable(array{rid: string, character_id: int, name: string, text: string, delivery: array<string, string>}): ?array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool} $synthesize
      * @return array<string, mixed>
      */
     public static function attach(array $plan, callable $synthesize): array
@@ -55,6 +55,7 @@ final class DirectorSceneSpeech
                 'character_id' => is_int($line['speaker_character_id'] ?? null) ? $line['speaker_character_id'] : 0,
                 'name' => is_string($line['speaker_name'] ?? null) ? $line['speaker_name'] : '',
                 'text' => is_string($line['text'] ?? null) ? $line['text'] : '',
+                'delivery' => is_array($line[DirectorScenePerformance::DELIVERY] ?? null) ? $line[DirectorScenePerformance::DELIVERY] : [],
             ];
             $file = '';
             try {
@@ -76,7 +77,7 @@ final class DirectorSceneSpeech
      * Null when no connector is chosen or synthesis does not finish. The caller
      * then publishes the line as text.
      *
-     * @param array{rid: string, character_id: int, name: string, text: string} $speaker
+     * @param array{rid: string, character_id: int, name: string, text: string, delivery: array<string, string>} $speaker
      * @return array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool}|null
      */
     public static function forNpc(array $speaker, string $requestId): ?array
@@ -119,7 +120,7 @@ final class DirectorSceneSpeech
 
         return NpcDialogueAudio::synthesize(
             ['dialogue' => ['mood' => '']],
-            ['character' => $speaker['name'], 'emotion' => '', 'emotion_intensity' => ''],
+            ['character' => $speaker['name'], ...$speaker['delivery']],
             $speaker['text'],
             $voice,
             $connectorId,

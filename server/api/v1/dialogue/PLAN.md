@@ -3314,11 +3314,12 @@ mode. The prefix is not an action id. The response schema, the stored plan,
 the queue message, sealed room fields, target fields, eligibility and receipts
 are unchanged. The scene is still approved by the one existing JEV call.
 
-The model then returns JSON:
+The Director model sets the scene and writes no dialogue. It turns the direction
+into beats, one instruction per line for the NPC that plays it, and returns JSON:
 
 ```json
 {
-  "lines": [{"speaker": "c1", "listener": "player", "text": "Spoken words."}],
+  "lines": [{"speaker": "c1", "listener": "player", "instruction": "c1 complains about the cold and asks for a fire."}],
   "actions": [{"speaker": "c1", "after_line": 1, "action": "sheathe_weapon"}]
 }
 ```
@@ -3326,9 +3327,10 @@ The model then returns JSON:
 `c1` is the first roster entry, then `c2`, in the request order. `listener`
 is another of those ids or `player`. The server checks the whole reply before
 it publishes anything. A speaker or listener outside the frozen cast, a line
-longer than 600 characters, control characters, more than five lines, more
+instruction longer than 600 characters, control characters, more than five lines, more
 than three actions, an action that is not on that actor's frozen list, an
-action that does not follow that actor's own line, or any field other than
+action of an actor with no line up to its `after_line` (an action placed after
+another actor's line goes to its own actor's nearest earlier one), or any field other than
 the ones above rejects the scene. An argument-free action that adds
 `arguments`, or any `parameters`, command, or script field, rejects the scene.
 `follow_actor` and `inspect` require `arguments` to be an object whose only
@@ -3338,12 +3340,22 @@ rejects the scene. The target is checked with `ActionResolver::fieldsFor()`
 and the action's existing selection. Another actor's rows do not count.
 `rent_room` takes no `arguments`. A price, a target, an item, or any other
 argument rejects the scene. The server seals `RentRoomAction::sealed()` from
-the fee frozen for that speaker. Another actor's fee does not count. A
-line whose listener is `player` ends the scene; later lines are dropped, and
-actions that belonged only to those dropped lines are not published. A
-targeted action on a dropped line is still checked, and a bad target still
-rejects the scene. No raw command, memory, biography, or inventory is
-accepted or returned.
+the fee frozen for that speaker. Another actor's fee does not count. Any line
+may be addressed to `player`, not only the last, and a line addressed to its own
+speaker counts as one to `player`. No raw command, memory,
+biography, or inventory is accepted from the Director.
+
+Each NPC then plays its part (`DirectorScenePerformance`). In plan order, the
+speaker's own dialogue model gets the full prompt of an unprompted line
+(`unpromptedLinePrompt()`: profile, memories, relationships and history), with
+the instruction, who is present and what was already said in the scene as its
+turn. Its answer becomes the line's `text`; the instruction is not stored, sent
+to the game or put in the history. The request log shows one
+`dialogue.director.scene` call for the Director and one
+`dialogue.director.scene.line` call per line. A line whose model fails is left
+out with its actions and the rest are numbered again; a scene with no line left
+is not published. The emotion, intensity and language of the answer go to the
+voice and stay on the stored plan as `delivery`, which the game does not get.
 
 The published queue message has type `dialogue.director.scene` and this body:
 
@@ -3445,6 +3457,10 @@ prepared. A second post of the same line and the same speaker is the stored
 result: it does not claim a hold and does not queue another action. That
 check happens before either side effect. A different speaker for a line
 already prepared is a 409.
+
+The first report of a line also records it in the history as a spoken dialogue
+event, with the cast and the player as witnesses, so the NPCs remember the scene
+in later turns. A line that was never delivered is not recorded.
 
 For each action whose `after_line` is this line, in plan order, the server
 publishes a `dialogue.action` only when all of these hold:
