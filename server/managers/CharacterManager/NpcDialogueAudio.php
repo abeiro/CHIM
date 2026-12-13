@@ -8,6 +8,7 @@ namespace Chim\Managers\CharacterManager;
 use Chim\Core\Entities\System\TtsConnector;
 use Chim\Drivers\Tts\Audio\VoiceFilter;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\DeliveryCues;
 use Chim\Drivers\Tts\Exception\TTSConfigurationException;
 use Chim\Drivers\Tts\Exception\TTSException;
 use Chim\Drivers\Tts\NpcVoiceFallback;
@@ -50,9 +51,10 @@ final class NpcDialogueAudio
         ?PronunciationScope $scope = null,
         ?string $soundTag = null,
         bool $protectInlineTags = false,
+        bool $dialogueCues = false,
     ): array {
         return self::start(
-            $input, $data, $text, $voice, $connectorId, $voiceFilter, $voiceFilterId, $requestId, $scope, $soundTag, $protectInlineTags
+            $input, $data, $text, $voice, $connectorId, $voiceFilter, $voiceFilterId, $requestId, $scope, $soundTag, $protectInlineTags, $dialogueCues
         )->finish();
     }
 
@@ -77,12 +79,17 @@ final class NpcDialogueAudio
         ?PronunciationScope $scope = null,
         ?string $soundTag = null,
         bool $protectInlineTags = false,
+        bool $dialogueCues = false,
     ): PendingNpcAudio {
         // NpcVoice chose no connector: the line has no audio, as when its connector is missing.
         $tts = TTSWrapper::fromConnectorId($connectorId ?? throw new TTSConfigurationException('No NPC voice connector is chosen.'));
         // Try the proposed game voice before requestedVoice discards an unlinked race fallback.
         // A saved empty choice still means the provider default. Never clone that default as a game voice.
         $inworld = $tts->getDriverName() === 'inworld';
+        // Inworld reads the original cue to select its delivery. Other voices get only the words.
+        if ($dialogueCues && !$inworld) {
+            $text = DeliveryCues::display($text);
+        }
         $candidate = $voice['voice_id'] !== '' ? $voice['voice_id'] : ($voice['fallback_voice_id'] ?? '');
         if ($inworld && $candidate !== '' && !str_contains($candidate, '__') && !$tts->speaksGameVoice($candidate)) {
             if (self::prepareAccountVoice($connectorId, $candidate)) {
