@@ -13,6 +13,7 @@
 #include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
+#include "skyrim/VrWrist.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
@@ -718,6 +719,11 @@ namespace chim {
         return true;
     }
 
+    RE::FormID SpeakerManager::audibleSpeaker(std::uint64_t argVoice) {
+        std::lock_guard lock(mutex);
+        return speaking && argVoice && argVoice == speakerVoice ? speakingActor : 0;
+    }
+
     RE::FormID SpeakerManager::activeSpeaker() {
         // The speaking flag and the actor are one window. A narrator line keeps actor 0.
         std::lock_guard lock(mutex);
@@ -1250,6 +1256,7 @@ namespace chim {
                 }
                 lineId = player.play(wav, volume, replayable || argLine.bardSong || trackRechat || trackScene ||
                     trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                speakerVoice = lineId;
                 aborted = argLine.bardSong && !lineId;
             }
         }
@@ -1826,6 +1833,9 @@ namespace chim {
             HeadTracking::lookAt(actor, listener);
             HeadTracking::lookAt(listener, actor);
             // The line's head tracking now owns both actors; a PlayerAttention hold on either is dropped.
+            if (!argLine.fillerTicket && !argLine.gameLine) {
+                VrWrist::answered(argLine.chainId, *actor);
+            }
             PlayerAttention::lineBegan(argLine.speakerId);
             PlayerAttention::lineBegan(argLine.listenerId);
         } else if (argLine.speakerId == SpeechLine::PLAYER_ID && argLine.listenerId != SpeechLine::PLAYER_ID &&

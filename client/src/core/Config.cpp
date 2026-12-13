@@ -515,6 +515,10 @@ namespace chim {
                 config.vrDirectional = flag(value);
             } else if (section == "vr" && key == "targetmode") {
                 number(key, value, "VR.TargetMode", config.vrTargetMode);
+            } else if (section == "vr" && key == "headgestures") {
+                config.vrHeadGestures = flag(value);
+            } else if (section == "vr" && key == "wave") {
+                config.vrWave = flag(value);
             } else if (section == "vr" && key == "gestures") {
                 config.vrGestures = flag(value);
             } else if (argVr && section == "vr" && key == "cancelreplykey") {

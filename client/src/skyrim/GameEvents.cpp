@@ -1053,6 +1053,7 @@ namespace chim {
                 PushToTalk::get().cancel("load");
                 VrHaptics::clear();
                 VrWrist::hide();
+                VrWrist::cancel();
                 SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
@@ -1109,6 +1110,7 @@ namespace chim {
                 PushToTalk::get().cancel("new_game");
                 VrHaptics::clear();
                 VrWrist::hide();
+                VrWrist::cancel();
                 SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
@@ -1428,7 +1430,7 @@ namespace chim {
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 StatusHudView::onGameMenuChanged();
-                if (argEvent.opening && Config::get().vr && Config::get().vrWristMode > 0) {
+                if (argEvent.opening && Config::get().vr && (Config::get().vrWristMode > 0 || Config::get().vrHeadGestures || Config::get().vrWave)) {
                     GameTask::add(SKSE::GetTaskInterface(), []() { VrWrist::hide(); });
                 }
                 if (argEvent.opening) {
