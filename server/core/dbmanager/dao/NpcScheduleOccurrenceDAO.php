@@ -15,7 +15,7 @@
  * NPC could not be sent yet; the window does not move), dispatched (the
  * command carrying the token was issued to the game in one exact load
  * session), arrived (the game reported the NPC at the destination with the
- * token, in that same session), missed (the window ended without that report)
+ * token, in that same session), missed (interrupted or expired without that report)
  * and cancelled (superseded by a newer revision, or rewound: the game time
  * went back before what was recorded).
  *
@@ -463,13 +463,23 @@ final class NpcScheduleOccurrenceDAO
         ) !== false;
     }
 
-    /** Close an unfinished window after native reconciliation, never before checking for a late receipt. */
-    public function expire(string $playthroughId, int $characterId, string $session, int $gamets): void {
-        $this->withSession($playthroughId, $session, function () use ($playthroughId, $characterId, $gamets): array {
+    /** Retire the exact interrupted operation and its occurrence together, after checking for terminal proof. */
+    public function interrupt(string $playthroughId, int $characterId, string $session, string $token, int $gamets): bool {
+        $result = $this->withSession($playthroughId, $session, function () use ($playthroughId, $characterId, $session, $token, $gamets): array {
             $this->schedules->lockCharacter($characterId);
-            $this->sweep(['playthrough' => $playthroughId, 'character' => $characterId], $gamets);
-            return [];
+            // A delayed release must never remove another load's operation or a replacement token.
+            $removed = $this->connection->executeStatement(
+                "DELETE FROM core_npc_schedule_execution WHERE playthrough_id = ? AND character_id = ? AND session_id = ?
+                    AND execution->'occurrence'->>'token' = ?",
+                [$playthroughId, $characterId, $session, $token]
+            );
+            if ($removed !== 1) {
+                return $this->refused('operation_changed');
+            }
+            $this->sweep(['playthrough' => $playthroughId, 'character' => $characterId], $gamets, $token, $session);
+            return ['outcome' => self::ACCEPTED];
         });
+        return $result['outcome'] === self::ACCEPTED;
     }
 
     /**
@@ -480,15 +490,22 @@ final class NpcScheduleOccurrenceDAO
      *
      * @param array{playthrough: string, character: int} $owner
      */
-    private function sweep(array $owner, int $gamets): void
+    private function sweep(array $owner, int $gamets, ?string $interruptedToken = null, ?string $session = null): void
     {
+        // A confirmed interruption ends this token immediately, even inside its window.
+        $condition = $interruptedToken === null
+            ? '(:gamets < GREATEST(claimed_at, deferred_at, dispatched_at) OR :gamets >= ends_at)'
+            : 'token = :token AND (dispatch_session IS NULL OR dispatch_session = :session)';
+        if ($interruptedToken !== null) {
+            $owner += ['token' => $interruptedToken, 'session' => $session];
+        }
         // GREATEST skips NULLs, so this is the latest of the reservation, the deferral and the dispatch.
         $this->connection->executeStatement(
             'UPDATE core_npc_schedule_occurrence SET '
             . "state = CASE WHEN :gamets < GREATEST(claimed_at, deferred_at, dispatched_at) THEN 'cancelled' ELSE 'missed' END, "
             . "cancel_reason = CASE WHEN :gamets < GREATEST(claimed_at, deferred_at, dispatched_at) THEN 'rewound' END "
             . 'WHERE playthrough_id = :playthrough AND character_id = :character AND state IN ' . self::OPEN_SQL . ' '
-            . 'AND (:gamets < GREATEST(claimed_at, deferred_at, dispatched_at) OR :gamets >= ends_at)',
+            . 'AND ' . $condition,
             $owner + ['gamets' => $gamets],
             self::TYPES
         );

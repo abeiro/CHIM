@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\NpcTaskManager;
 
+use Chim\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
 use Chim\Core\DbManager\Dao\NpcTaskDAO;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\GameRpc\GameCallFailedException;
@@ -85,12 +86,18 @@ final class DestinationTask
             }
             if ($pending !== null && $pending['phase'] !== 'blocked') {
                 // A validated explicit destination outranks this actor's automatic schedule only.
-                $this->broker->release($scope['playthrough_id'], $scope['session_id'], $scope['witness'],
-                    $pending['occurrence']['token'] . ':travel', self::TIMEOUT_MS);
-                $this->connection->executeStatement(
-                    'DELETE FROM core_npc_schedule_execution WHERE playthrough_id = ? AND session_id = ? AND character_id = ?',
-                    [$scope['playthrough_id'], $scope['session_id'], $characterId]
-                );
+                $token = $pending['occurrence']['token'];
+                $release = $this->broker->release($scope['playthrough_id'], $scope['session_id'], $scope['witness'],
+                    $token . ':travel', self::TIMEOUT_MS);
+                // Let the schedule worker reconcile a completed receipt before taking over.
+                if (in_array($release['state'] ?? null, ['arrived', 'stayed'], true)) {
+                    return 'schedule_pending';
+                }
+                if (!(new NpcScheduleOccurrenceDAO($this->connection))->interrupt(
+                    $scope['playthrough_id'], $characterId, $scope['session_id'], $token, $scope['gamets']
+                )) {
+                    return 'schedule_pending';
+                }
             }
             $run = [
                 'task_id' => $taskId, 'character_id' => $characterId, 'revision' => $revision,

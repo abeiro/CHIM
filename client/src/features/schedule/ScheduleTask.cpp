@@ -628,13 +628,17 @@ namespace chim {
             retire(Disposition::PREEMPTED, "clock_unavailable");
             return;
         }
+        // Neither phase may keep its aliases when the game clock moves backwards.
+        if (*now < owner->lastCheckedGamets) {
+            retire(Disposition::EXPIRED, "clock_rewound");
+            return;
+        }
+        owner->lastCheckedGamets = *now;
         if (owner->mode == Mode::TRAVEL) {
-            // Release even without another server tick. Never infer an arrival across a time jump.
-            if (*now < owner->lastCheckedGamets || *now >= owner->untilGamets) {
+            if (*now >= owner->untilGamets) {
                 retire(Disposition::EXPIRED, "travel_timeout");
                 return;
             }
-            owner->lastCheckedGamets = *now;
             if (!owner->scheduled || actor->IsInCombat() || actor->GetCurrentScene() ||
                 !actor->Is3DLoaded() || actor->GetCurrentPackage() != travel) {
                 return;
@@ -662,8 +666,7 @@ namespace chim {
         }
         const bool seen = !owner->stayInterrupted && stayObserved(*actor, *target, stay);
         const auto previous = owner->lastStayGamets.value_or(owner->appliedGamets);
-        const bool withinGap = *now >= owner->lastCheckedGamets && *now - previous <= STAY_CONTINUITY_GAMETS;
-        owner->lastCheckedGamets = *now;
+        const bool withinGap = *now - previous <= STAY_CONTINUITY_GAMETS;
         if (!withinGap || (owner->lastStayGamets && !seen)) {
             owner->stayInterrupted = true;
         }

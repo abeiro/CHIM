@@ -285,9 +285,10 @@ final class ScheduleWorker
         $marker = ['plugin' => $marker['plugin'], 'refid' => $marker['refid']];
         $pending = $run['phase'] === 'travel_pending';
         $now = $scope['gamets'];
+        $occurrences = new NpcScheduleOccurrenceDAO($this->connection);
         if ($now < $run['requested_at']) {
             $this->broker->release(...$args);
-            $this->forget($playthrough, $id);
+            $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
             return 'rewound';
         }
         try {
@@ -297,8 +298,7 @@ final class ScheduleWorker
                 throw $error;
             }
             if (!$pending || $now >= $o['ends_at']) {
-                (new NpcScheduleOccurrenceDAO($this->connection))->expire($playthrough, $id, $scope['session_id'], $now);
-                $this->forget($playthrough, $id);
+                $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
                 return 'operation_lost';
             }
             $current = (new NpcScheduleDAO($this->connection))->markerCandidates($playthrough, $id, $o['schedule_id'], $o['revision']);
@@ -333,12 +333,12 @@ final class ScheduleWorker
             || (!$terminal && (($reply['until_gamets'] ?? null) !== $o['ends_at']
                 || !in_array($reply['mode'] ?? null, $stay ? ['travel', 'stay'] : ['travel'], true)))) {
             $this->broker->release(...$args);
-            $this->forget($playthrough, $id);
+            $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
             return 'native_receipt_mismatch';
         }
         if ($pending) {
             // A lost reply can be recovered after arrival. Use the saved send time, never the later polling time.
-            $dispatch = (new NpcScheduleOccurrenceDAO($this->connection))->recordNativeDispatch(
+            $dispatch = $occurrences->recordNativeDispatch(
                 $playthrough, $id, $o['token'], $scope['session_id'], $o['revision'], $run['requested_at']
             );
             if ($dispatch['outcome'] !== NpcScheduleOccurrenceDAO::ACCEPTED) {
@@ -359,8 +359,7 @@ final class ScheduleWorker
                 $run['observed_arrival'] = $sample;
                 return $this->finish($scope, $run, $stay);
             }
-            (new NpcScheduleOccurrenceDAO($this->connection))->expire($playthrough, $id, $scope['session_id'], $now);
-            $this->forget($playthrough, $id);
+            $occurrences->interrupt($playthrough, $id, $scope['session_id'], $o['token'], $now);
             return 'native_ended';
         }
         $next = $run;
