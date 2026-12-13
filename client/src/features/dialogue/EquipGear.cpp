@@ -4,7 +4,8 @@
 // ActorEquipManager::EquipObject takes no prevent-removal argument, so that SDK call cannot express
 // the donor request and is not used. The stack has to be the one listener_inventory identified,
 // still owned, and uniquely eligible at begin. applied is only a worn read after that call returns.
-// An uncertain result is not requested again.
+// An uncertain result is not requested again. An action may name several pieces of one outfit: they go
+// through that same path one after another, and only the first one holds the receipt.
 
 #include "features/dialogue/EquipGear.h"
 #include "skyrim/GameTask.h"
@@ -104,20 +105,6 @@ namespace chim {
             return ammo && argActor.GetCurrentAmmo() == ammo;
         }
 
-        // How many distinct extra lists this stack carries. More than one is not one equip target.
-        std::size_t extraLists(const RE::InventoryEntryData& argEntry) {
-            std::size_t lists = 0;
-            if (!argEntry.extraLists) {
-                return 0;
-            }
-            for (const auto& extra : *argEntry.extraLists) {
-                if (extra) {
-                    ++lists;
-                }
-            }
-            return lists;
-        }
-
         // True when EquipItem on this form is a worn change this plugin can check, not a use or a guess.
         // Ok means the form may be equipped. Every other value is a refusal.
         EquipGear::ItemBlock eligibility(const RE::TESBoundObject& argObject) {
@@ -143,8 +130,9 @@ namespace chim {
         }
 
         // The live stack whose base rid and plugin are exactly the snapshot identity, when it is one stack.
-        // A stack of identical copies is one equip target: EquipItem takes the base form and equips one of them.
-        // The live count must still equal the snapshot count, and more than one extra list stays ambiguous.
+        // All copies of one base are one equip target: EquipItem takes the base form and equips one of them. The
+        // copies may hold different extra lists, such as one from the outfit and one that was given, and wearing
+        // one of them splits it off into a list of its own. The live count must still equal the snapshot count.
         // worn is read before GetInventory releases the entry. The object pointer is the base form.
         struct LiveStack {
             RE::TESBoundObject* object = nullptr;
@@ -182,7 +170,7 @@ namespace chim {
                 }
                 found = LiveStack{object, formId, count, false};
                 found->worn = wornProof(argActor, *object, entry.get());
-                if (extraLists(*entry) > 1 || entry->IsLeveled()) {
+                if (entry->IsLeveled()) {
                     argBlock = EquipGear::ItemBlock::Ambiguous;
                     return std::nullopt;
                 }
@@ -308,6 +296,13 @@ namespace chim {
         // The player update reads observing without this mutex, so the flag drops with the watch.
         watch.reset();
         observing.store(false, std::memory_order_relaxed);
+        // The next piece of the same outfit starts once this one has ended, worn or not. schedule() only queues a
+        // game task, and request() checks the line, the load and the actor again.
+        if (!outfit.empty()) {
+            auto next = std::move(outfit.front());
+            outfit.pop_front();
+            schedule(std::move(next));
+        }
     }
 
     EquipGear::Ended EquipGear::expireLocked(Clock::time_point argNow) {
@@ -394,7 +389,10 @@ namespace chim {
         const auto owner = text(result, "owner_rid");
         const auto characterId = integer(result, "character_id");
         const auto actorId = ReferenceResolver::parseRid(owner);
-        const bool gearObject = gear != result.end() && gear->is_object() && gear->size() == 2;
+        const auto also = gear != result.end() && gear->is_object() ? gear->find(ALSO_FIELD) : decltype(gear->end()){};
+        const bool hasAlso = gear != result.end() && gear->is_object() && also != gear->end();
+        const bool gearObject = gear != result.end() && gear->is_object() && gear->size() == (hasAlso ? 3U : 2U) &&
+            (!hasAlso || (also->is_array() && !also->empty() && also->size() < MAX_PIECES));
         const auto baseRid = gearObject ? text(*gear, "base_rid") : std::string();
         const auto basePlugin = gearObject ? text(*gear, "base_plugin") : std::string();
         const auto connection = ServerHandshake::get().equipGearGeneration();
@@ -437,6 +435,25 @@ namespace chim {
                     capturedOffer->acceptedMessageId = argMessageId;
                     ready = Pending{argMessageId, argSession, chainId, owner, identity->baseRid, identity->basePlugin, identity->count,
                         capturedOffer->actorId, capturedOffer->nativeHandle, capturedOffer->characterId, capturedOffer->connection, std::move(argReceipt)};
+                    // The other pieces wait here. One the line did not offer is left out; the rest still go on.
+                    outfit.clear();
+                    for (const auto& piece : hasAlso ? *also : nlohmann::json::array()) {
+                        const auto pieceRid = text(piece, "base_rid");
+                        const auto piecePlugin = text(piece, "base_plugin");
+                        const auto known = std::ranges::find_if(capturedOffer->identities, [&](const Identity& argIdentity) {
+                            return argIdentity.baseRid == pieceRid && argIdentity.basePlugin == piecePlugin && !argIdentity.ambiguous;
+                        });
+                        if (known == capturedOffer->identities.end() || pieceRid == baseRid) {
+                            spdlog::info("equip_gear_piece_skipped message_id={} base={} reason=item_absent", argMessageId, pieceRid);
+                            continue;
+                        }
+                        auto next = *ready;
+                        next.baseRid = known->baseRid;
+                        next.basePlugin = known->basePlugin;
+                        next.count = known->count;
+                        next.receipt.reset();
+                        outfit.push_back(std::move(next));
+                    }
                 }
             }
         }
@@ -682,7 +699,7 @@ namespace chim {
         }
         {
             std::lock_guard lock(mutex);
-            if (!watch || watch->messageId != argMessageId || !watch->returned) {
+            if (!watch || watch->messageId != argMessageId || watch->token != copy.token || !watch->returned) {
                 return;
             }
             Ended settled;
@@ -905,6 +922,7 @@ namespace chim {
             activeChain.clear();
             activeConnection.reset();
             capturedOffer.reset();
+            outfit.clear();
             if (watch) {
                 ended.taken = true;
                 ended.messageId = watch->messageId;

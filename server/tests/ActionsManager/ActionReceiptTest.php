@@ -289,6 +289,15 @@ final class ActionReceiptTest extends TestCase
             'action' => 'equip_gear',
             'fields' => EquipGearAction::result('00012EB6', 'skyrim.esm'),
         ]));
+        $boots = ['base_rid' => 'FE044D67', 'base_plugin' => 'outfit.esp'];
+        $this->assertTrue(ActionReceipt::covers([
+            'action' => 'equip_gear',
+            'fields' => EquipGearAction::result('FE044D68', 'outfit.esp', [$boots]),
+        ]));
+        $this->assertFalse(ActionReceipt::covers([
+            'action' => 'equip_gear',
+            'fields' => EquipGearAction::result('FE044D68', 'outfit.esp', [$boots + ['count' => 2]]),
+        ]));
         $this->assertFalse(ActionReceipt::covers([
             'action' => 'equip_gear',
             'fields' => [EquipGearAction::RESULT_FIELD => true],

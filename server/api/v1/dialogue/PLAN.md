@@ -1149,10 +1149,17 @@ fields as other actions. The result has this shape.
 }
 ```
 
+A clothing or armor row of `listener_inventory` may carry `wear_slots`, the 32-bit
+mask of the body slots it covers. It is read only beside a kept `base_rid`, is not
+stored, and tells the server that this game can put on a whole outfit. The result then
+may add `also`, a list of one to nine more `{base_rid, base_plugin}` pieces that share
+no slot with each other or with the first. A game that sends no `wear_slots` never
+receives `also`.
+
 Book `action_item` and sale fields are unchanged. Existing actor ids on the
 message are unchanged. When the original line still holds `action_receipts: 1`,
 the message also has top-level integer `action_receipt: 1`. The native peer
-revalidates the same actor and claims that receipt only after the item is
+revalidates the same actor and claims that receipt only after the first piece is
 equipped. It does not create an item. There is no observation.
 
 An older game sends no flag, so the action is never listed. An older server

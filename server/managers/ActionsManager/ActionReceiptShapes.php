@@ -134,6 +134,20 @@ final class ActionReceiptShapes
     /** @param array<string, mixed> $fields */
     public static function equipGear(array $fields): bool
     {
+        $also = $fields[EquipGearAction::RESULT_FIELD][EquipGearAction::ALSO_FIELD] ?? null;
+        if ($also !== null) {
+            // The other pieces of a set. Each one has the same shape as the first.
+            if (!is_array($also) || !array_is_list($also) || $also === [] || count($also) >= EquipGearAction::MAX_PIECES) {
+                return false;
+            }
+            foreach ($also as $piece) {
+                if (!self::carriedForm([EquipGearAction::RESULT_FIELD => $piece], EquipGearAction::RESULT_FIELD)) {
+                    return false;
+                }
+            }
+            unset($fields[EquipGearAction::RESULT_FIELD][EquipGearAction::ALSO_FIELD]);
+        }
+
         return self::carriedForm($fields, EquipGearAction::RESULT_FIELD);
     }
 
