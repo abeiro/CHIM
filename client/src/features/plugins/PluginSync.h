@@ -2,7 +2,7 @@
 // are scanned on a background thread (PluginScan). Each time a compatible server reports
 // capabilities.plugin_sync, the scan is sent (POST plugins/sync); the folders the server asks for
 // are uploaded in 1 MiB chunks and installed, one plugin at a time, on this class's own worker, never
-// on the ordered request queue. The outcome fills a status cache, is logged and shown as plain HUD lines.
+// on the ordered request queue. The outcome fills a status cache, is logged and shown in the HUD or compatibility dialog.
 // A reconnect or a lost link cancels the running upload; the next sync resumes it. The protocol is
 // docs/plugins/sync.md. The answer's removed list becomes CHIM_PluginRemoved, sent once per removal.
 // A failed upload is reported to POST plugins/sync/problem, so Server Plugins shows it. The game's own state files
@@ -53,7 +53,7 @@ namespace chim {
 
         // What the current connection's health answer said about plugin sync.
         enum class ServerSupport {
-            // No usable answer: offline, malformed or not compatible. Nothing is sent or shown.
+            // No usable answer: offline, malformed or not compatible. No sync request is sent.
             Unknown,
             // A compatible or legacy server without the capability: every scanned plugin is server_too_old.
             Missing,
@@ -72,13 +72,16 @@ namespace chim {
 
         // After every kept health answer, without the handshake lock. argGeneration is the handshake generation
         // the answer belongs to. A new generation with the capability starts one sync; any running sync stops.
-        void onHandshake(std::uint64_t argGeneration, ServerSupport argSupport);
+        void onHandshake(std::uint64_t argGeneration, ServerSupport argSupport, std::string argWarning, bool argIncompatible);
 
         // The socket dropped or the API went down: stops the running sync at the next request boundary.
         void onConnectionLost();
 
         // Game thread: the loading menu closed. HUD lines kept while no game was shown are shown now.
         void onLoadingFinished();
+
+        // Called after load setup too, since a new game can start after the loading screen closes.
+        void queueCompatibilityNotice();
 
         // The cached GetPluginStatus code of argId: 0 when unknown, else the sync.md state code.
         int statusCode(const std::string& argId) const;
@@ -137,7 +140,7 @@ namespace chim {
 
         // Worker: fills the status cache from argStatus entries, logs the totals and shows the HUD lines. argInstalled
         // holds the ids this sync uploaded and installed, which get an "installed" or "updated to" line.
-        void report(const nlohmann::json& argStatus, bool argSyncFailed, const std::set<std::string>& argInstalled = {});
+        void report(std::stop_token argStop, const nlohmann::json& argStatus, bool argSyncFailed, const std::set<std::string>& argInstalled = {});
 
         // Under mutex: argLine when it is new for argId in this game session, else "". Remembers it as shown.
         std::string takeNotice(const std::string& argId, const std::string& argLine);
@@ -194,6 +197,12 @@ namespace chim {
         std::map<std::string, std::string> installedVersions;
         bool                    installedLoaded = false;
         bool                    hudReady = false;
+        // Under mutex: combine the current connection's release check and completed plugin report.
+        std::string versionWarning;
+        bool protocolMismatch = false;
+        bool reportReady = false;
+        std::vector<std::string> pluginIssues;
+        std::string lastWarning;
         // Under mutex: (id, since) pairs the last sync answer listed as removed, and the pairs already announced.
         std::vector<std::pair<std::string, std::string>> removedListed;
         std::set<std::pair<std::string, std::string>>    removedSent;

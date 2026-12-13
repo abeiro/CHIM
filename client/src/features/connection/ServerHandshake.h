@@ -88,6 +88,7 @@ namespace chim {
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
+            std::string productVersion;  // Optional release number, separate from the build stamp.
             int         protocol = 0;
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;

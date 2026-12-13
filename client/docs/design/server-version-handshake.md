@@ -46,10 +46,15 @@ digit (the server's own `"unknown"` is valid and returned as is), and whole-numb
 fields can give a mismatch.
 
 Each change is logged once as `server_handshake state=<state> version=<version>` with the protocol
-numbers when known; a repeated check with the same outcome logs nothing. A mismatch is only
-reported in the log: nothing is refused, dialogue and every other request work as before, and no
-on-screen notice or chat line is added. The existing link notices of `ConnectionNotice` are
-unchanged.
+numbers when known. After the first load, CHIM combines the current release check and plugin
+sync results in one dismissible warning. A protocol mismatch or incompatible add-on takes
+priority over a difference between the game plugin release and `server.product_version`.
+The optional product number is independent of the build stamp. Missing or unknown product
+numbers do not cause a release warning. The warning does not block requests.
+
+The same warning is suppressed across loads and reconnects until the result changes.
+If the dialog is unavailable or busy, the game HUD shows the details. Offline link notices
+remain separate.
 
 ## Connections and late answers
 

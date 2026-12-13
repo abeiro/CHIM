@@ -4,7 +4,7 @@
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 9;
+    window.chim4ConfirmationVersion = 10;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -91,6 +91,16 @@
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
         },
+        version: {
+            title: 'CHIM version mismatch',
+            closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
+        incompatible: {
+            title: 'CHIM compatibility issues',
+            closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
         plugin: {
             title: 'Allow?',
             closeLabel: 'Do not allow',
@@ -141,7 +151,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "plugin", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;

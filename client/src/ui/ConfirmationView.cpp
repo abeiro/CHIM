@@ -76,6 +76,8 @@ namespace chim {
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::NARRATOR: return "narrator";
+                case ConfirmationView::Kind::VERSION: return "version";
+                case ConfirmationView::Kind::INCOMPATIBLE: return "incompatible";
                 case ConfirmationView::Kind::PLUGIN: return "plugin";
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
@@ -212,6 +214,11 @@ namespace chim {
         }
         onAnswered = argOnAnswer;
         return true;
+    }
+
+    bool ConfirmationView::openCompatibility(const std::string& argMessage, bool argIncompatible) {
+        // Dismissal has no gameplay callback or transaction token.
+        return show(argIncompatible ? Kind::INCOMPATIBLE : Kind::VERSION, 0, LoadEpoch::ready(), argMessage, true);
     }
 
     bool ConfirmationView::openPlugin(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
@@ -424,6 +431,8 @@ namespace chim {
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
+            case Kind::VERSION:
+            case Kind::INCOMPATIBLE: known = choice == "dismiss"; break;
             case Kind::PLUGIN: known = choice == "allow" || choice == "cancel"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
@@ -441,6 +450,10 @@ namespace chim {
         const auto purchaseHandler = onAnswered;
         const auto arrestHandler = onArrestAnswered;
         const auto rollbackHandler = onRollbackAnswered;
+        if (answeredKind == Kind::VERSION || answeredKind == Kind::INCOMPATIBLE) {
+            retire();
+            return;
+        }
         if (answeredKind == Kind::ROLLBACK) {
             auto result = RollbackAnswer::DISMISS;
             if (effective && choice == "keep") {
