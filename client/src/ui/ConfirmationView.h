@@ -28,7 +28,7 @@ namespace chim {
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "9";
+        static constexpr auto PAGE_VERSION = "10";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
@@ -40,7 +40,13 @@ namespace chim {
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, ACTION, NARRATOR, PLUGIN };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES };
+
+        // A dismiss-only startup notice. False leaves the caller responsible for a HUD fallback.
+        static bool openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)());
+
+        // Wait for the active warning to release focus before presenting another.
+        static bool showingCompatibility() { return onNoticeClosed != nullptr; }
 
         enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
         // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
@@ -175,6 +181,7 @@ namespace chim {
         // The question the open dialog asks, the game it belongs to and who gets the answer; only the
         // handler of openKind is set: onAnswered for a purchase or a payment, onArrestAnswered for an
         // arrest.
+        static inline void (*onNoticeClosed)() = nullptr;
         static inline Kind          openKind = Kind::PURCHASE;
         static inline std::uint64_t token = 0;
         static inline std::uint64_t openEpoch = 0;

@@ -320,6 +320,8 @@ add_commonlibsse_plugin(
 # plugin precompiled header being present in every translation unit.
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
+set_source_files_properties(src/features/connection/ServerHandshake.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CHIM_PRODUCT_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(chim PRIVATE src)
 target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobject windowsapp windowscodecs ole32 crypt32 bcrypt)
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h

@@ -935,6 +935,7 @@ namespace chim {
                 HeadTracking::forgetAll("new_game");
                 SaveState::onNewGame();
                 ConnectionNotice::get().onGameStarted();
+                PluginSync::get().queueCompatibilityNotice();
                 break;
             case SKSE::MessagingInterface::kPostLoadGame:
                 // data is true when the save loaded; after a failed load the game state is unchanged. Either
@@ -950,6 +951,7 @@ namespace chim {
                 // ready handler. A failed load above stays not ready until a new load.
                 SaveState::onGameLoaded();
                 ConnectionNotice::get().onGameStarted();
+                PluginSync::get().queueCompatibilityNotice();
                 break;
             default:
                 break;

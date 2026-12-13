@@ -8,6 +8,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/plugins/PluginApi.h"
 #include "skyrim/GameTask.h"
+#include "ui/ConfirmationView.h"
 
 #include <spdlog/spdlog.h>
 
@@ -21,6 +22,7 @@
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <sstream>
 #include <utility>
 
 namespace chim {
@@ -96,7 +98,7 @@ namespace chim {
             }
             if (state == "missing_game_file") {
                 if (argMissing.empty()) {
-                    return std::format("{} needs a game file that is not loaded{}", argName, SEE_PAGE);
+                    return std::format("{} — Missing required mod.", argName);
                 }
                 // At most three names keep the line short; Server Plugins lists them all.
                 std::string names;
@@ -106,29 +108,29 @@ namespace chim {
                 if (argMissing.size() > 3) {
                     names += std::format(" and {} more", argMissing.size() - 3);
                 }
-                return std::format("{} needs {}", argName, names);
+                return std::format("{} — Missing required mod ({})", argName, names);
             }
             if (state == "incompatible") {
                 if (reason == "server_too_old" || reason == "needs_newer_server_api") {
-                    return std::format("{} needs a newer CHIM server - update DwemerDistro", argName);
+                    return std::format("{} — Update CHIM in DwemerDistro.", argName);
                 }
                 if (reason == "built_for_older_plugin_api") {
-                    return std::format("{} was made for an older CHIM plugin API - update the mod", argName);
+                    return std::format("{} — Update this plugin.", argName);
                 }
                 if (reason == "cannot_downgrade") {
-                    return std::format("{}: newer version already installed - reinstall the newer mod", argName);
+                    return std::format("{} — Install the latest version of this plugin.", argName);
                 }
                 if (reason == "missing_plugin") {
-                    return std::format("{} needs another CHIM plugin first{}", argName, SEE_PAGE);
+                    return std::format("{} — Missing a required plugin.", argName);
                 }
                 if (reason == "conflict") {
-                    return std::format("{} conflicts with another CHIM plugin{}", argName, SEE_PAGE);
+                    return std::format("{} — Plugin conflict.", argName);
                 }
-                return std::format("{} cannot run on this server{}", argName, SEE_PAGE);
+                return std::format("{} — Incompatible with this server.", argName);
             }
             if (state == "failed") {
                 if (reason == "needs_newer_game_api") {
-                    return std::format("{} needs a newer CHIM 4 - update CHIM", argName);
+                    return std::format("{} — Update your CHIM mod.", argName);
                 }
                 if (reason == "auto_disabled") {
                     return std::format("{} was switched off after repeated errors{}", argName, SEE_PAGE);
@@ -199,26 +201,37 @@ namespace chim {
         worker = std::thread(&PluginSync::run, this, std::move(input));
     }
 
-    void PluginSync::onHandshake(std::uint64_t argGeneration, ServerSupport argSupport) {
+    void PluginSync::onHandshake(std::uint64_t argGeneration, ServerSupport argSupport, std::string argWarning, bool argIncompatible) {
         // A second answer for the same connection that says the same thing changes nothing, so a health check from
         // the chat does not start the sync again.
         {
             std::lock_guard lock(mutex);
-            if (argGeneration == requestedGeneration && argSupport == requestedSupport) {
+            if (argGeneration < requestedGeneration) {
                 return;
             }
-            runningStop.request_stop();
-            runningStop = std::stop_source();
-            requestedGeneration = argGeneration;
-            requestedSupport = argSupport;
+            if (argGeneration != requestedGeneration || argSupport != requestedSupport) {
+                runningStop.request_stop();
+                runningStop = std::stop_source();
+                requestedGeneration = argGeneration;
+                requestedSupport = argSupport;
+                handledGeneration = 0;
+                pluginIssues.clear();
+                reportReady = argSupport == ServerSupport::Unknown;
+            } else if (versionWarning == argWarning && protocolMismatch == argIncompatible) {
+                return;
+            }
+            versionWarning = std::move(argWarning);
+            protocolMismatch = argIncompatible;
         }
         wakeUp.notify_all();
+        queueCompatibilityNotice();
     }
 
     void PluginSync::onConnectionLost() {
         // The running sync stops at its next check; the next health answer starts a new one.
         std::lock_guard lock(mutex);
         runningStop.request_stop();
+        reportReady = false;
     }
 
     void PluginSync::onLoadingFinished() {
@@ -229,6 +242,7 @@ namespace chim {
             hudReady = true;
             lines.swap(pendingLines);
         }
+        queueCompatibilityNotice();
         if (!lines.empty()) {
             showLines(std::move(lines));
         }
@@ -356,11 +370,20 @@ namespace chim {
                     for (const auto& plugin : plugins) {
                         status[plugin.id] = gameStatus("incompatible", STATUS_INCOMPATIBLE, plugin.version, "server_too_old");
                     }
-                    report(status, false);
+                    report(stop, status, false);
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("plugin_sync_failed reason=exception error=\"{}\"", argError.what());
             }
+            // Even a failed sync must not hide a confirmed release mismatch.
+            {
+                std::lock_guard lock(mutex);
+                if (stop.stop_requested()) {
+                    continue;
+                }
+                reportReady = true;
+            }
+            queueCompatibilityNotice();
         }
     }
 
@@ -380,7 +403,7 @@ namespace chim {
             for (const auto& plugin : plugins) {
                 status[plugin.id] = gameStatus("pending", STATUS_PENDING, plugin.version, nullptr);
             }
-            report(status, true);
+            report(argStop, status, true);
             return;
         }
 
@@ -436,7 +459,7 @@ namespace chim {
             }
             sendProblem(*plugin, detail, argStop);
         }
-        report(status, false, installed);
+        report(argStop, status, false, installed);
         sendRemovedEvents();
     }
 
@@ -792,7 +815,7 @@ namespace chim {
         }
     }
 
-    void PluginSync::report(const nlohmann::json& argStatus, bool argSyncFailed, const std::set<std::string>& argInstalled) {
+    void PluginSync::report(std::stop_token argStop, const nlohmann::json& argStatus, bool argSyncFailed, const std::set<std::string>& argInstalled) {
         // Counts only the plugins this game sent; bundled and manual ones are cached but not counted. Each
         // plugin gets one plain line for a new install, update or problem, once per outcome in a game session.
         std::size_t enabled = 0;
@@ -804,6 +827,9 @@ namespace chim {
         std::string summary;
         {
             std::lock_guard lock(mutex);
+            if (argStop.stop_requested()) {
+                return;
+            }
             for (const auto& [id, entry] : argStatus.items()) {
                 if (entry.is_object()) {
                     statusCache[id] = entry;
@@ -829,11 +855,19 @@ namespace chim {
                 const auto previousVersion = previous == installedVersions.end() ? std::string() : previous->second;
                 if (!argSyncFailed) {
                     const auto name = plugin.name.empty() ? plugin.id : plugin.name;
-                    const auto line = takeNotice(plugin.id, noticeLine(name, entry, plugin.missing, argInstalled.contains(plugin.id), previousVersion));
-                    if (!line.empty() && details.size() < MAX_DETAIL_LINES) {
-                        details.push_back(line);
-                    } else if (!line.empty()) {
-                        ++hidden;
+                    const auto text = noticeLine(name, entry, plugin.missing, argInstalled.contains(plugin.id), previousVersion);
+                    if (state == "incompatible" || state == "missing_game_file" ||
+                        (state == "failed" && entry.contains("reason") && entry["reason"] == "needs_newer_game_api")) {
+                        if (argStatus.contains(plugin.id)) {
+                            pluginIssues.push_back(text);
+                        }
+                    } else {
+                        const auto line = takeNotice(plugin.id, text);
+                        if (!line.empty() && details.size() < MAX_DETAIL_LINES) {
+                            details.push_back(line);
+                        } else if (!line.empty()) {
+                            ++hidden;
+                        }
                     }
                 }
                 // The version the server runs from this game's mod, so the next install of a newer one says "updated to".
@@ -862,7 +896,7 @@ namespace chim {
                 summary += ".";
             }
             // The same outcome after a reconnect is not shown again.
-            if (summary == lastSummary && details.empty() && hidden == 0) {
+            if ((summary == lastSummary || !pluginIssues.empty()) && details.empty() && hidden == 0) {
                 summary.clear();
             } else {
                 lastSummary = summary;
@@ -884,6 +918,80 @@ namespace chim {
             lines.push_back(std::format("CHIM: {} more plugin message{} - see Settings > Server Plugins", hidden, hidden == 1 ? "" : "s"));
         }
         showLines(std::move(lines));
+    }
+
+    void PluginSync::queueCompatibilityNotice() {
+        // Load completion and the worker can arrive in either order. Read the latest report on the
+        // game thread so a reconnect cannot leave a stale warning queued for the next game.
+        {
+            std::lock_guard lock(mutex);
+            if (!hudReady || !LoadEpoch::ready() || (!reportReady && versionWarning.empty())) {
+                return;
+            }
+        }
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!tasks) {
+            spdlog::error("compatibility_notice_skipped reason=no_task_interface");
+            return;
+        }
+        GameTask::add(tasks, [this]() {
+            if (ConfirmationView::showingCompatibility()) {
+                return;
+            }
+            const auto generation = ServerHandshake::get().connectionGeneration();
+            using Kind = ConfirmationView::Kind;
+            auto kind = Kind::PLUGIN_ISSUES;
+            std::string message;
+            {
+                std::lock_guard lock(mutex);
+                if (requestedGeneration != generation || runningStop.stop_requested() || !LoadEpoch::ready()) {
+                    return;
+                }
+                // The mod warning can appear before sync finishes. A second task checks the latest
+                // plugin results after dismissal, even if the connection changed in the meantime.
+                if (versionWarning != lastVersionWarning && !versionWarning.empty()) {
+                    message = versionWarning;
+                    kind = protocolMismatch ? Kind::INCOMPATIBLE : Kind::VERSION;
+                } else if (reportReady && !pluginIssues.empty()) {
+                    message = pluginIssues.size() == 1 ? "1 plugin needs attention." :
+                        std::format("{} plugins need attention.", pluginIssues.size());
+                    // Reserve space for the count and settings path without splitting a plugin name.
+                    constexpr std::size_t OVERFLOW_BYTES = 80;
+                    std::size_t shown = 0;
+                    for (const auto& issue : pluginIssues) {
+                        if (shown == MAX_DETAIL_LINES || message.size() + issue.size() + 3 + OVERFLOW_BYTES > ConfirmationView::MAX_MESSAGE_BYTES) {
+                            break;
+                        }
+                        message += (shown == 0 ? "\n\n" : "\n") + issue;
+                        ++shown;
+                    }
+                    if (shown < pluginIssues.size()) {
+                        message += std::format("\n{} more", pluginIssues.size() - shown);
+                    }
+                    message += "\n\nCheck Settings → Server Plugins for details.";
+                }
+                lastVersionWarning = versionWarning;
+                if (kind == Kind::PLUGIN_ISSUES) {
+                    if (!reportReady || message == lastPluginWarning) {
+                        return;
+                    }
+                    lastPluginWarning = message;
+                }
+            }
+            const auto checkNext = []() { PluginSync::get().queueCompatibilityNotice(); };
+            if (!message.empty() && !ConfirmationView::openCompatibility(message, kind, checkNext)) {
+                // Busy or unavailable view: leave other dialogs alone and use the game's HUD.
+                std::istringstream lines(message);
+                for (std::string line; std::getline(lines, line);) {
+                    if (!line.empty()) {
+                        RE::DebugNotification(line.c_str(), nullptr, false);
+                    }
+                }
+                if (kind != Kind::PLUGIN_ISSUES) {
+                    checkNext();
+                }
+            }
+        });
     }
 
     void PluginSync::showLines(std::vector<std::string> argLines) {

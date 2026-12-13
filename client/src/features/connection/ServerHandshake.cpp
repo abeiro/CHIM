@@ -15,7 +15,10 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cctype>
+#include <format>
 
 namespace chim {
     namespace {
@@ -27,6 +30,28 @@ namespace chim {
             }
             const auto value = argValue.get<std::int64_t>();
             return value >= 1 && value <= ServerHandshake::MAX_PROTOCOL;
+        }
+
+        // Both releases use major.minor.patch. Compare numbers so 0.10 is newer than 0.9.
+        std::optional<std::array<unsigned, 3>> releaseNumber(std::string_view argText) {
+            std::array<unsigned, 3> parts{};
+            for (std::size_t index = 0; index < parts.size(); ++index) {
+                const auto end = argText.data() + argText.size();
+                const auto parsed = std::from_chars(argText.data(), end, parts[index]);
+                if (parsed.ec != std::errc()) {
+                    return std::nullopt;
+                }
+                if (index + 1 == parts.size()) {
+                    if (parsed.ptr != end) {
+                        return std::nullopt;
+                    }
+                } else if (parsed.ptr == end || *parsed.ptr != '.') {
+                    return std::nullopt;
+                } else {
+                    argText.remove_prefix(parsed.ptr - argText.data() + 1);
+                }
+            }
+            return parts;
         }
 
         // True when argText is a version the server may send: 1 to 64 letters, digits and . _ + -,
@@ -90,6 +115,14 @@ namespace chim {
             return result;
         }
         result.version = version->get<std::string>();
+        // A missing or invalid optional release number never invalidates a working connection.
+        const auto product = server->find("product_version");
+        if (product != server->end() && product->is_string()) {
+            const auto& text = product->get_ref<const std::string&>();
+            if (isVersionText(text) && releaseNumber(text)) {
+                result.productVersion = text;
+            }
+        }
         result.protocol = protocol->get<int>();
         result.minClientProtocol = minClient->get<int>();
         const bool compatible = result.protocol >= MIN_SERVER_PROTOCOL && result.minClientProtocol <= CLIENT_PROTOCOL;
@@ -591,7 +624,24 @@ namespace chim {
         } else if (result.state == State::Legacy) {
             support = PluginSync::ServerSupport::Missing;
         }
-        PluginSync::get().onHandshake(toldGeneration, support);
+        // Compare product versions, never build stamps. Protocol incompatibility takes precedence.
+        std::string warning;
+        const auto server = releaseNumber(result.productVersion);
+        const auto client = releaseNumber(CHIM_PRODUCT_VERSION);
+        const bool incompatible = result.state == State::Mismatch;
+        if (incompatible || (result.state == State::Compatible && server && client && *server != *client)) {
+            const bool updateMod = incompatible ? result.minClientProtocol > CLIENT_PROTOCOL : *server > *client;
+            warning = updateMod ? "Update your CHIM mod." : "Update CHIM in DwemerDistro.";
+            if (incompatible) {
+                warning += "\nYour mod and server are incompatible.";
+            } else {
+                warning += updateMod ? "\nYour mod is older than your server." : "\nYour server is older than your mod.";
+            }
+            if (server) {
+                warning += std::format("\n\nMod {} · Server {}", CHIM_PRODUCT_VERSION, result.productVersion);
+            }
+        }
+        PluginSync::get().onHandshake(toldGeneration, support, std::move(warning), incompatible);
     }
 
     std::string ServerHandshake::serverVersion() const {

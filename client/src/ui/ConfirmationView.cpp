@@ -76,6 +76,9 @@ namespace chim {
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::NARRATOR: return "narrator";
+                case ConfirmationView::Kind::PLUGIN_ISSUES: return "pluginIssues";
+                case ConfirmationView::Kind::VERSION: return "version";
+                case ConfirmationView::Kind::INCOMPATIBLE: return "incompatible";
                 case ConfirmationView::Kind::PLUGIN: return "plugin";
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
@@ -211,6 +214,18 @@ namespace chim {
             return false;
         }
         onAnswered = argOnAnswer;
+        return true;
+    }
+
+    bool ConfirmationView::openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)()) {
+        // Only dismissible warnings may omit a gameplay answer handler.
+        if (argKind != Kind::VERSION && argKind != Kind::INCOMPATIBLE && argKind != Kind::PLUGIN_ISSUES) {
+            return false;
+        }
+        if (!show(argKind, 0, LoadEpoch::ready(), argMessage, argOnClosed != nullptr)) {
+            return false;
+        }
+        onNoticeClosed = argOnClosed;
         return true;
     }
 
@@ -390,6 +405,10 @@ namespace chim {
         onAnswered = nullptr;
         onArrestAnswered = nullptr;
         onRollbackAnswered = nullptr;
+        // Recheck pending warnings after dismissal or an interruption, once focus is released.
+        if (const auto closed = std::exchange(onNoticeClosed, nullptr)) {
+            closed();
+        }
     }
 
     void ConfirmationView::onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
@@ -424,6 +443,9 @@ namespace chim {
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
+            case Kind::PLUGIN_ISSUES:
+            case Kind::VERSION:
+            case Kind::INCOMPATIBLE: known = choice == "dismiss"; break;
             case Kind::PLUGIN: known = choice == "allow" || choice == "cancel"; break;
             default: known = choice == "buy" || choice == "cancel"; break;
         }
@@ -441,6 +463,10 @@ namespace chim {
         const auto purchaseHandler = onAnswered;
         const auto arrestHandler = onArrestAnswered;
         const auto rollbackHandler = onRollbackAnswered;
+        if (onNoticeClosed) {
+            retire();
+            return;
+        }
         if (answeredKind == Kind::ROLLBACK) {
             auto result = RollbackAnswer::DISMISS;
             if (effective && choice == "keep") {
