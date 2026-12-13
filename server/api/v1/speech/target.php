@@ -3,8 +3,7 @@
 /**
  * Answers an ordinary push-to-talk or open mic target question without creating dialogue.
  *
- * A transcript that opens with exactly one candidate's name (SpeechTarget::namedAtStart()) is answered
- * with that candidate and no connector is asked; otherwise the speech.target_connector_id connector decides.
+ * Resolve a direct address locally. Only lines without a name match can use the optional connector.
  */
 declare(strict_types=1);
 
@@ -30,11 +29,11 @@ try {
             static fn (): bool => Playthrough::companionCommentSessionMatches($input['playthrough_id'], $input['session_id']),
         )['result'] ?? false
     ) === true;
-    // A line that opens with one candidate's name goes to that candidate without asking any connector.
-    $named = SpeechTarget::namedAtStart($input);
-    if ($named !== null) {
-        $id = $sessionCurrent() ? $named : null;
-    } elseif ($connectorId !== null) {
+    // Never ask a connector to break a tie between similar names.
+    $named = SpeechTarget::candidatesNamedAtStart($input);
+    if (count($named) === 1) {
+        $id = $sessionCurrent() ? $named[0] : null;
+    } elseif ($named === [] && $connectorId !== null) {
         // A saved Jev connector is always asked. An empty value or a saved chat ID stays local. decisions.enabled does not gate this path.
         if ($sessionCurrent()) {
             $service = TypedChoice::forJevConnector($connectorId, honorDecisionsSwitch: false);

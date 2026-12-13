@@ -202,11 +202,19 @@ connector for ambiguous ordinary voice input. It is unset by default.
 `speech.target_enabled` is not a setting. A stored row of that exact key is
 ignored, and a fresh preset write that names it is refused.
 
-When the connector is set, an otherwise eligible request always asks it.
+The server checks for an exact opening address first. If none matches,
+it checks a single spoken name after a greeting or before punctuation or
+the end of the line, as in "Hey Lidia, wait!" for Lydia. This fallback compares 5–32
+letter Latin names (ASCII only) with the same initial, matching pronunciation
+key and close spelling. A similar rival or duplicate exact name returns
+no ID without asking a model. The game keeps its usual local fallback.
+The transcript and typed dialogue stay unchanged.
+
+Only lines without a name match can use the configured connector.
 `decisions.enabled` does not turn this path off: the endpoint calls
 `forJevConnector()` with the switch ignored. The time limit and the
 confidence floor still apply, and a fallback, abstention or failure still
-returns no id. With no connector, the endpoint returns `id:null` without a
+returns no id. With no connector, unmatched lines return `id:null` without a
 provider call. Explicit targets such as the crosshair are chosen in the game
 and never reach this endpoint.
 
