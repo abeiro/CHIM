@@ -208,3 +208,11 @@ left, right or behind hints at line start. Disable names if the renderer adds th
 Size, background, placement and timing remain with the native subtitle renderer.
 Test subtitles in VR Status runs locally for four seconds after closing the menu.
 Check two NPCs, ambient dialogue, narration, interruption and save reload together.
+
+## Wrist display
+
+Opt in under VR Interface. Choose glance or always visible, then restart. Automatic uses
+the non-dominant controller. Look down at the raised controller with its top facing you.
+The display reads local voice state, the current target and server connection. Thinking
+indicates a pending narrator turn. The normal HUD remains usable without overlay support.
+Check both controller roles, tracking loss, menus, wheel clearance and reload in a headset.

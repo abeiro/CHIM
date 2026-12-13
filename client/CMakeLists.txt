@@ -324,7 +324,8 @@ set(vrHeader "${CMAKE_CURRENT_BINARY_DIR}/vr/openvr.h")
 file(DOWNLOAD "https://raw.githubusercontent.com/ValveSoftware/openvr/v1.0.12/headers/openvr.h"
     "${vrHeader}" EXPECTED_HASH SHA256=b2e21b2cdbe4df61478176dd137f02e086b9ad25027dc1a2999b808a939bb471 TLS_VERIFY ON)
 target_include_directories(chim SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/vr")
-target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp)
+target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp src/skyrim/VrWrist.cpp)
+target_link_libraries(chim PRIVATE gdiplus)
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 set_source_files_properties(src/features/connection/ServerHandshake.cpp PROPERTIES

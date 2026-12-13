@@ -1,6 +1,7 @@
 // Game event routing. See GameEvents.h.
 
 #include "skyrim/VrHaptics.h"
+#include "skyrim/VrWrist.h"
 #include "skyrim/Subtitles.h"
 #include <filesystem>
 #include "skyrim/GameEvents.h"
@@ -229,6 +230,7 @@ namespace chim {
             CombatActions::get().onPlayerUpdate();
             VrHaptics::poll();
             Subtitles::pollPreview();
+            VrWrist::poll();
             ConfirmationView::pollVrPrompt();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
@@ -1043,6 +1045,7 @@ namespace chim {
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("load");
                 VrHaptics::clear();
+                VrWrist::hide();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
@@ -1097,6 +1100,7 @@ namespace chim {
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("new_game");
                 VrHaptics::clear();
+                VrWrist::hide();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
@@ -1415,6 +1419,9 @@ namespace chim {
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 StatusHudView::onGameMenuChanged();
+                if (argEvent.opening && Config::get().vr && Config::get().vrWristMode > 0) {
+                    GameTask::add(SKSE::GetTaskInterface(), []() { VrWrist::hide(); });
+                }
                 if (argEvent.opening) {
                     OpenMic::get().onGameMenuOpened();
                 }

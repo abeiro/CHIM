@@ -93,6 +93,8 @@ namespace chim {
         // Any thread: true while a key-held push-to-talk take (not an open mic take) is pressed or in progress,
         // so open mic does not start another one.
         bool keyTakeActive();
+        // Distinguish a held recording from a submitted take.
+        bool recordingHeld();
 
         // Any thread: true while an open mic take is in progress, from its start until its line is sent or dropped.
         bool openMicTakeActive();

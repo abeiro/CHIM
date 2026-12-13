@@ -91,6 +91,8 @@ namespace chim {
         float vrHapticHand = 0.0f;
         bool vrLeftHanded = false;
         bool vrShowTarget = true;
+        float vrWristHand = 0.0f;
+        float vrWristMode = 0.0f;
         float vrCaptionLimit = 4.0f;
         bool vrCaptionArrows = true;
         bool vrCaptionNames = true;
