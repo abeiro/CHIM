@@ -352,7 +352,8 @@ final class BglDrive
         $findName = null;
         // The person a find in the same place goes to: the NPC keeps to the place, close to that person.
         $near = null;
-        if (!$this->isDriven($characterId)) {
+        $control = $this->config->explain(ConfigManager::BGL_CONTROL, $characterId);
+        if ($control['value'] !== 'drive') {
             $row['rejection_reason'] = 'not_driven';
         } elseif ($action['name'] === self::FIND) {
             // What CHIM recorded first; else where the game said the person is just before this run was stored (locate()).
@@ -456,6 +457,9 @@ final class BglDrive
         }
         if (isset($binding)) {
             $row['args']['dialogue'] = $binding;
+        }
+        if ($row['status'] === BglHistory::PROPOSED && $control['source'] === 'automatic') {
+            $row['args']['automatic'] = true;
         }
         $row['id'] = BglHistory::insert($row);
 
@@ -727,7 +731,7 @@ final class BglDrive
                     $args['assignment_offer'] = $offer;
                 }
             }
-            $answer = $this->drive($actors[0], $args);
+            $answer = $this->drive($actors[0], $args, (int) $row['character_id']);
             if (isset($args['dialogue']) && ($answer['dialogue_request_id'] ?? null) !== $args['dialogue']['request_id']) {
                 return $row;
             }
@@ -851,7 +855,8 @@ final class BglDrive
                 continue;
             }
             $eta = (float) ($state['args']['eta_hours'] ?? self::DEFAULT_ETA_HOURS);
-            if (!isset($state['args']['dialogue']) && $position !== null && (int) $position['gamets'] > $started && empty($position['loaded']) && self::runsOurPackage($position)
+            if (empty($state['args']['automatic']) && !isset($state['args']['dialogue']) && $position !== null
+                && (int) $position['gamets'] > $started && empty($position['loaded']) && self::runsOurPackage($position)
                 && $now - $started > self::ARRIVE_FACTOR * $eta * BglPositionResolver::GAMETS_PER_HOUR
                 && $this->arrive($state, $npc['actors'])) {
                 $this->arrived($playthroughId, $characterId, $state, $npc['actors'], $now);
@@ -863,8 +868,8 @@ final class BglDrive
                 // Never seen on CHIM's Travel package: the game did not take the order; it is sent once more.
                 $onOurs = self::runsOurPackage($position);
                 if (!isset($state['args']['dialogue']) && !$onOurs && empty($state['args']['resent'])) {
-                    $this->resend($state, $npc['actors'], $now);
-                    $done['resent']++;
+                    $result = $this->resend($state, $npc['actors'], $now) ? 'resent' : 'released';
+                    $done[$result]++;
                     continue;
                 }
                 $this->releaseRow($playthroughId, $characterId, $npc['actors'], $now, $onOurs ? 'stuck' : 'not_started',
@@ -1098,8 +1103,24 @@ final class BglDrive
      * @param array<string, mixed> $args
      * @return array<string, mixed>
      */
-    private function drive(array $actor, array &$args): array
+    private function drive(array $actor, array &$args, int $characterId): array
     {
+        // Check again for delayed replies and retries. An older client must reject an automatic mode.
+        $automatic = $this->config->automaticBglControl($characterId);
+        if ($automatic === null && !empty($args['automatic'])) {
+            $now = $this->config->valuesForCharacterNow($characterId, ConfigManager::BGL_ENABLED, ConfigManager::BGL_CONTROL);
+            if ($now[ConfigManager::BGL_ENABLED] !== true || $now[ConfigManager::BGL_CONTROL] !== 'drive') {
+                throw new GameCallFailedException('not_driven', 'The NPC no longer allows movement.');
+            }
+        } elseif ($automatic === 'observe') {
+            throw new GameCallFailedException('not_driven', 'Automatic control ended.');
+        }
+        $prefix = $automatic === 'drive' ? 'auto_' : '';
+        if ($prefix !== '') {
+            $args['automatic'] = true;
+        } else {
+            unset($args['automatic']);
+        }
         // A stay beside a person targets that person's actor, so the package walks the NPC to them and keeps it close.
         $target = is_array($args['near'] ?? null)
             ? ['reference' => self::actorParam($args['near'])]
@@ -1108,7 +1129,7 @@ final class BglDrive
             $dialogue = $args['dialogue'];
             return $this->callGame(self::DIALOGUE_DRIVE_METHOD, [
                 'actor' => ['rid' => $dialogue['actor_rid']],
-                'mode' => self::TRAVEL,
+                'mode' => $prefix . self::TRAVEL,
                 'target' => $target,
                 'playthrough_id' => $dialogue['playthrough_id'],
                 'session_id' => $dialogue['session_id'],
@@ -1119,7 +1140,7 @@ final class BglDrive
         $offer = is_array($args['assignment_offer'] ?? null) ? $args['assignment_offer'] : null;
         $call = fn (string $mode): array => $this->callGame(self::DRIVE_METHOD, [
             'actor' => self::actorParam($actor),
-            'mode' => $mode,
+            'mode' => $prefix . $mode,
             'target' => $target,
         ] + ($offer === null ? [] : [
             'playthrough_id' => $offer['playthrough_id'],
@@ -1153,7 +1174,7 @@ final class BglDrive
      * @param array<string, mixed> $state
      * @param list<array{plugin: string, refid: string}> $actors
      */
-    private function resend(array $state, array $actors, int $now, bool $once = true): void
+    private function resend(array $state, array $actors, int $now, bool $once = true): bool
     {
         if (!$this->dialogueLoadMatches($state)) {
             throw new \DomainException('session_mismatch');
@@ -1173,7 +1194,18 @@ final class BglDrive
         if ($offer !== null) {
             $args['assignment_offer'] = $offer;
         }
-        $answer = $this->drive($actors[0], $args);
+        try {
+            $answer = $this->drive($actors[0], $args, (int) $state['character_id']);
+        } catch (GameCallFailedException $exception) {
+            // A competing package can appear after a load or while travelling. Do not keep reclaiming the slot.
+            if ($exception->errorCode !== 'not_driven' && (empty($args['automatic']) || !in_array($exception->errorCode,
+                ['package_conflict', 'player_teammate', 'commanded', 'actor_unavailable', 'has_order', 'plugin_released'], true))) {
+                throw $exception;
+            }
+            // The refused call owns no slot. Let slot reconciliation handle any stray without releasing a newer order.
+            $this->releaseRow($state['playthrough_id'], $state['character_id'], [], $now, $exception->errorCode, [], $state, $capture);
+            return false;
+        }
         unset($args['assignment_offer']);
         $verdict = $this->driveProof($offer, $args, $answer, is_string($state['reason'] ?? null) ? $state['reason'] : null);
         if ($verdict === self::PROOF_REJECTED) {
@@ -1194,6 +1226,7 @@ final class BglDrive
             (int) $state['id'], (string) $state['playthrough_id'], (int) $state['character_id'], BglHistory::EXECUTED, null,
             $args, BglHistory::EXECUTED, $previous
         ));
+        return true;
     }
 
     /**
@@ -1261,8 +1294,8 @@ final class BglDrive
         }
         if ($state['status'] === BglHistory::PROPOSED) {
             $this->execute($state, $actors, null, $now);
-        } else {
-            $this->resend($state, $actors, (int) ($state['args']['started_gamets'] ?? $state['gamets']), false);
+        } elseif (!$this->resend($state, $actors, $now, false)) {
+            return ['done' => 'released', 'state' => $this->state($playthroughId, $characterId)];
         }
 
         return ['done' => 'resent', 'state' => $this->state($playthroughId, $characterId)];
@@ -1337,9 +1370,11 @@ final class BglDrive
      * @param array<string, mixed> $args
      */
     private function releaseRow(string $playthroughId, int $characterId, array $actors, int $now, string $reason, array $args = [],
-        ?array $state = null): void
+        ?array $state = null, ?array $capture = null): void
     {
-        $capture = Playthrough::captureWorkerControl();
+        // A refused retry must still belong to the captured timeline and the same movement row.
+        $checkRow = $capture !== null || isset($state['args']['dialogue']);
+        $capture ??= Playthrough::captureWorkerControl();
         $scope = $state['args']['dialogue'] ?? null;
         if ($scope !== null) {
             if (!$this->dialogueLoadMatches($state)) {
@@ -1357,8 +1392,8 @@ final class BglDrive
         if ($scope === null && $actors !== []) {
             $this->callGame(self::RELEASE_METHOD, ['actor' => self::actorParam($actors[0])]);
         }
-        Playthrough::withCurrentWorkerCapture($capture, function () use ($playthroughId, $characterId, $now, $reason, $args, $scope, $state): ?int {
-            if ($scope !== null && ($this->state($playthroughId, $characterId)['id'] ?? null) !== $state['id']) {
+        Playthrough::withCurrentWorkerCapture($capture, function () use ($playthroughId, $characterId, $now, $reason, $args, $checkRow, $state): ?int {
+            if ($checkRow && ($this->state($playthroughId, $characterId)['id'] ?? null) !== $state['id']) {
                 return null;
             }
 
@@ -1482,7 +1517,9 @@ final class BglDrive
             if ($state['status'] !== BglHistory::EXECUTED || isset($state['args']['dialogue']) || in_array($characterId, $held, true) || $actors === []) {
                 continue;
             }
-            $this->resend($state, $actors, (int) ($state['args']['started_gamets'] ?? $state['gamets']), false);
+            if (!$this->resend($state, $actors, $now, false)) {
+                continue;
+            }
             Logger::log(Logger::DEBUG, 'BglDrive', "Sent the {$state['action']} of NPC {$characterId} again: the game held it in no slot.");
             $done['restored']++;
         }

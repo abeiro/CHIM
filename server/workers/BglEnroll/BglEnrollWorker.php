@@ -3,7 +3,7 @@
 /**
  * Adds NPCs to the Background Life roster once they share enough recorded events with the player in the active playthrough.
  *
- * It runs only while bgl.auto_enroll.enabled is on and calls no LLM. An NPC
+ * Auto Observe enrolls and Auto Drive promotes. Neither calls a model. An NPC
  * is added when it is active, its own settings hold no bgl.enabled value at
  * all (on or off is the user's decision and is never changed), it was never
  * added automatically before, none of its actors is a known animal or summon
@@ -24,9 +24,8 @@
  * the gates on the NPC row, published only while that capture still holds:
  * a save or load since the capture stops the run, so the batch's counts
  * always belong to the current timeline, and racing runs or a user's
- * decision always win and an NPC is added at most once. Every other
- * Background Life setting keeps its own value or default (standard schedule,
- * observe, detached, no economy); the roster's usual period and the player's
+ * decision always win and an NPC is added at most once. An optional drive_events count qualifies an automatic
+ * NPC for Drive without overwriting a personal control setting. The roster's usual period and the player's
  * presence decide its first run, as for an NPC added by hand.
  */
 declare(strict_types=1);
@@ -86,7 +85,7 @@ final class BglEnrollWorker implements WorkerInterface
      */
     public function description(): string
     {
-        return 'Adds NPCs that replied to the player and share enough recorded events with the player to Background Life, once each (no LLM).';
+        return 'Adds NPCs to Observe and qualifies automatically enrolled NPCs for optional Drive after enough shared events.';
     }
 
     /**
@@ -109,7 +108,7 @@ final class BglEnrollWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'no active playthrough');
         }
         if (!$this->enabled()) {
-            return WorkerReport::idle(self::NAME, 'bgl.auto_enroll.enabled is off');
+            return WorkerReport::idle(self::NAME, 'Auto Observe and Auto Drive are off');
         }
 
         // One capture and one count per run: the batch is read after the capture, so a publication accepted under it
@@ -122,6 +121,7 @@ final class BglEnrollWorker implements WorkerInterface
         $gamets = BglPosition::findNewestGamets($playthroughId);
         $report = new WorkerReport(self::NAME);
         $attempted = 0;
+        $added = false;
         $left = count($candidates);
         foreach ($candidates as $candidate) {
             if ($limits->reached($attempted)) {
@@ -140,7 +140,7 @@ final class BglEnrollWorker implements WorkerInterface
                 // Only the conditional write runs under the capture; it rechecks the opt-out and once-only gates on the row.
                 $published = Playthrough::withCurrentWorkerCapture(
                     $capture,
-                    static fn (): bool => BglEnrollment::enroll($characterId, $playthroughId, $gamets, $events)
+                    static fn (): bool => BglEnrollment::enroll($characterId, $playthroughId, $gamets, $events, $candidate['promotion'], $candidate['drive'])
                 );
                 if ($published['outcome'] !== Playthrough::ACCEPTED) {
                     // A save or load since the capture: stop, the next run starts from the new timeline.
@@ -151,8 +151,10 @@ final class BglEnrollWorker implements WorkerInterface
                     $report->unitsSkipped++;
                     continue;
                 }
+                $added = $added || !$candidate['promotion'];
                 $report->unitsDone++;
-                Logger::log(Logger::INFO, 'BglEnrollWorker', "{$candidate['name']} ({$unitKey}) added to Background Life after {$events} shared events.");
+                $change = $candidate['promotion'] ? 'qualified for Auto Drive' : 'added to Background Life';
+                Logger::log(Logger::INFO, 'BglEnrollWorker', "{$candidate['name']} ({$unitKey}) {$change} after {$events} shared events.");
             } catch (Throwable $exception) {
                 $report->addFailure($unitKey, $exception->getMessage());
                 Logger::log(Logger::ERROR, 'BglEnrollWorker', "{$candidate['name']} ({$unitKey}) failed: {$exception->getMessage()}");
@@ -163,7 +165,7 @@ final class BglEnrollWorker implements WorkerInterface
         }
 
         // Notify once after all writes and locks. Reconnect and the next tracking read also repair a missed notice.
-        if ($report->unitsDone > 0) {
+        if ($added) {
             try {
                 GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php')->call('bgl.roster.sync', [], 2000);
             } catch (Throwable $exception) {
@@ -176,26 +178,32 @@ final class BglEnrollWorker implements WorkerInterface
     }
 
     /**
-     * Tells whether automatic enrollment is switched on.
+     * Run for promotions even when new enrollments are paused.
      */
     private function enabled(): bool
     {
-        return $this->config->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED) === true;
+        return $this->config->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED) === true
+            || $this->config->get(ConfigManager::BGL_AUTO_DRIVE_ENABLED) === true;
     }
 
     /**
-     * Returns the NPCs that would be added now.
+     * Read both transitions in one pass over the shared events. Drive always requires the Observe threshold.
      *
-     * @return list<array{character_id: int, name: string, events: int}>
+     * @return list<array{character_id: int, name: string, events: int, promotion: bool, drive: bool}>
      */
     private function candidates(string $playthroughId): array
     {
+        $minimum = (int) $this->config->get(ConfigManager::BGL_AUTO_ENROLL_MIN_EVENTS);
+        $driveMinimum = $this->config->get(ConfigManager::BGL_AUTO_DRIVE_ENABLED) === true
+            ? max($minimum, (int) $this->config->get(ConfigManager::BGL_AUTO_DRIVE_MIN_EVENTS)) : null;
         return BglEnrollment::findCandidates(
             $playthroughId,
             self::EVENT_TYPES,
-            (int) $this->config->get(ConfigManager::BGL_AUTO_ENROLL_MIN_EVENTS),
+            $minimum,
             self::EXCLUDED_RACES,
-            self::MAX_CANDIDATES
+            self::MAX_CANDIDATES,
+            $this->config->get(ConfigManager::BGL_AUTO_ENROLL_ENABLED) === true,
+            $driveMinimum
         );
     }
 }

@@ -41,6 +41,10 @@ namespace chim {
         // The value of a slot's mode global, which selects the package that may run.
         enum class Mode : std::uint8_t { NONE = 0, TRAVEL = 1, STAY = 2, SLEEP = 3, EAT = 4 };
 
+        // The save holds the quests. The co-save remembers which slots must yield to other packages.
+        static constexpr std::uint32_t AUTO_RECORD = 'BGAD';
+        std::uint32_t automaticSlots = 0;
+
         // The one instance for the process.
         static BglDrive& get();
 

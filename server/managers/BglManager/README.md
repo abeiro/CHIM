@@ -10,6 +10,26 @@ is a separate receipt and only for letters written after courier capability.
 The player can write to a roster NPC too: a courier carries the letter, and
 the NPC reads it and may write back (see "Letters from the player").
 
+## Automatic Background Life
+
+In Global Settings → World rules → Background Life, Auto Observe is on by
+default at 200 shared events. Existing saved switches are respected. The NPC
+must have spoken to the player in this playthrough. Turning it off stops new
+enrollments. An NPC explicitly switched off stays out.
+
+Auto Drive is experimental and off by default. At 1,000 shared events it can
+move an automatically enrolled NPC. Both thresholds must be met. A personal
+Observe or Drive choice wins over automation. Disabling Auto Drive returns
+automatic NPCs to Observe and the next connected tracking pass releases their
+movement. Manually enrolled NPCs keep their usual control settings.
+
+**Warning** — Movement can interrupt AI packages, quests and other mods.
+Make a separate save first. Automatic moves use the existing drive calls with
+an `auto_` mode prefix so older clients refuse them. They do not force arrivals
+or move aliases to the front. The plugin checks for competing quest packages
+at assignment and during slot checks. The BGAD co-save record remembers which
+slots are automatic. These checks cannot identify every scripted routine.
+
 ## Roster
 
 An NPC is on the roster when it is active and its own `bgl.enabled` setting is
