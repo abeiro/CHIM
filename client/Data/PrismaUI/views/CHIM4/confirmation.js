@@ -204,6 +204,11 @@
         active = true;
         openedAt = Date.now();
         cancelButton.focus();
+        // The safe button receives focus. Read the question too, once per accepted opening.
+        var reader = window.magelight && window.magelight.a11y;
+        if (reader && typeof reader.announce === 'function') {
+            reader.announce(state.message, {assertive: true});
+        }
     };
 
     // Cancel and the close control send the harmless answer of the open kind.

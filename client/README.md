@@ -136,11 +136,20 @@ With Magelight UI 1.11.0 or newer, choose CHIM from the mod launcher (Page Up by
 Existing hotkeys and the title buttons still work when the launcher is disabled.
 
 - On a flat display, use the left stick to move the cursor and the bottom face button to click.
-  Click the right stick to switch between cursor and key input. Confirmations start with
+  The CHIM menu, Settings, Utilities, Diaries and Background Life start with directional navigation
+  when the page helper is available. Click the right stick to switch between directional or key input
+  and the cursor. The highlighted control has a gold outline in directional mode. Confirmations start with
   directional selection on the safe choice. The right face button backs out.
   If the host cannot use the controller, Interact and confirmations keep their previous fallback.
 - In VR, use existing controller bindings to open windows. Interactive panels recenter on focus.
   The Info HUD follows your head. Recent Context shares the interactive chat view.
+  To toggle the CHIM menu with left Grip plus left stick click, set `MenuChord=1` under `[VR]`
+  in chim.ini before starting the game. This optional shortcut defaults to off.
+- Magelight UI can play opening and closing sounds, tint the pointer and theme the VR keyboard.
+  Confirmation questions are announced when a screen reader is listening. The flat-screen menu
+  can paint before first use. A display resize updates the scale and HUD bounds without reopening pages.
+  A failed document gets one reload attempt. Reopen the window to try your action again.
+  If the renderer shuts down, restart the game to restore the UI.
 - On flat displays the initial scale is 125% at 1440p and 175% at 2160p when the width permits.
   The passive Info HUD occupies a narrow strip at the top right.
 - With player updates or input dispatch available, Diaries, Background Life and the server browser can sleep after one minute hidden,

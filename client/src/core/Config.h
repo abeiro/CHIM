@@ -86,6 +86,7 @@ namespace chim {
         static constexpr std::uint32_t LAST_VR_KEY = FIRST_VR_KEY + 6 * 64 - 1;
         bool vr = false;
         bool vrBackgroundKeyboard = false;
+        bool vrMenuChord = false;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;

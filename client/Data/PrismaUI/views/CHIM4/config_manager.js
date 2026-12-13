@@ -2581,8 +2581,8 @@
     function askMcm(text, yesText, onYes) {
         mcm.confirm = {text: text, yesText: yesText, onYes: onYes};
         render();
-        var yes = byId('mcm-confirm-yes');
-        if (yes) { yes.focus(); }
+        var no = byId('mcm-confirm-no');
+        if (no) { no.focus(); }
     }
 
     // The CHIM key other than argSetting that has argCode, or null.
@@ -2953,7 +2953,9 @@
             });
             yes.id = 'mcm-confirm-yes';
             actions.appendChild(yes);
-            actions.appendChild(mcmButton('No', '', function () { mcm.confirm = null; render(); }));
+            var no = mcmButton('No', '', function () { mcm.confirm = null; render(); });
+            no.id = 'mcm-confirm-no';
+            actions.appendChild(no);
             box.appendChild(actions);
         }
         MCM_PAGES.forEach(function (group) {

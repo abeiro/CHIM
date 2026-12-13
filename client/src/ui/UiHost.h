@@ -24,7 +24,7 @@ namespace chim {
         static void onFocusLost(std::uint64_t argView, void (*argHandler)());
 
         // Optional host features. Other hosts retain the normal synchronous opening path.
-        static void registerLauncher(std::uint64_t argView, void (*argOpen)());
+        static void registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)());
         static bool supportsGamepad(std::uint64_t argView);
         static void openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen);
         static void cancelOpening();

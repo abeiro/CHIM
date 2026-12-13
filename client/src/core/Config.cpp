@@ -483,6 +483,8 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
             } else if (section == "vr" && key == "backgroundkeyboard") {
                 config.vrBackgroundKeyboard = argVr && flag(value);
+            } else if (section == "vr" && key == "menuchord") {
+                config.vrMenuChord = argVr && flag(value);
             } else if (section == "npcs" && key == "activatekey") {
                 readKey(key, value, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {

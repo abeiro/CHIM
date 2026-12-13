@@ -4,6 +4,7 @@
 #include "ui/UiHost.h"
 #include "ui/ViewSupport.h"
 #include "core/LoadEpoch.h"
+#include "core/Config.h"
 #include "skyrim/GameTask.h"
 
 #ifndef UNICODE
@@ -140,6 +141,10 @@ namespace chim {
                     spdlog::warn("magelight_register_failed result={} reason={}", static_cast<int>(result), lastError());
                     return false;
                 }
+                if (rendererDead) {
+                    api->UnregisterMod(mod);
+                    return false;
+                }
                 // The browser window frames the CHIM server's pages and the map loads its tiles, as on
                 // PrismaUI. The server need not run on this machine, so any address is allowed.
                 api->SetNetworkPolicy(mod, ML::NetworkPolicy::Any);
@@ -238,6 +243,9 @@ namespace chim {
                     views[view].hidden = !desc.startVisible;
                     views[view].needsSize = needsSize;
                     views[view].hud = hud;
+                    views[view].directional = !vr && (page == "CHIM4/master_menu.html" ||
+                        page == "CHIM4/config_manager.html" || page == "CHIM4/utilities.html" ||
+                        page == "CHIM4/diaries.html" || page == "CHIM4/background_life.html");
                 }
                 if (idleMs != 0) {
                     // A host that has already loaded the page still supports the same wake-up path.
@@ -279,6 +287,35 @@ namespace chim {
                 if (hud) {
                     return view;
                 }
+                // Only the small, frequently opened menu gets a warm texture. Leave sleeping tools cold.
+                if (!vr && page == "CHIM4/master_menu.html" && api->QueryCapability("prepaint") == 1) {
+                    api->SetViewPrepaint(view, true);
+                }
+                if (api->QueryCapability("sound") == 1) {
+                    api->SetViewSounds(view, "open", "close");
+                }
+                if (api->QueryCapability("cursorTint") == 1) {
+                    ML::CursorTint tint{};
+                    tint.size = sizeof(tint);
+                    tint.lit = 0xFFF3EAD6;
+                    tint.shade = 0xFFA28D69;
+                    tint.glow = 0xFFFFD989;
+                    tint.ink = 0xFF161513;
+                    api->SetViewCursorTint(view, &tint);
+                }
+                if (vr && api->QueryCapability("keyboardTheme") == 1) {
+                    ML::KeyboardTheme theme{};
+                    theme.size = sizeof(theme);
+                    theme.panel = 0xFF17191C;
+                    theme.panelBorder = 0xFF998862;
+                    theme.key = 0xFF24272B;
+                    theme.keyBorder = 0xFF665D4D;
+                    theme.keyHover = 0xFF434039;
+                    theme.text = 0xFFF3EAD6;
+                    theme.muted = 0xFFCCC2AD;
+                    theme.accent = 0xFFFFD989;
+                    api->SetViewKeyboardTheme(view, &theme);
+                }
                 // The pages handle Escape themselves (closing a dialog before the window), as on PrismaUI.
                 api->SetEscapeCapture(view, true);
                 setPointerThrough(view, true);
@@ -287,6 +324,9 @@ namespace chim {
 
             void Invoke(PrismaView argView, const char* argScript, PRISMA_UI_API::JSCallback argCallback) noexcept override {
                 // EvalJS answers on the game thread, like an event; PrismaUI answered on its own thread.
+                if (rendererDead) {
+                    return;
+                }
                 if (!argCallback) {
                     api->InvokeJS(argView, argScript);
                     return;
@@ -296,7 +336,9 @@ namespace chim {
 
             void InteropCall(PrismaView argView, const char* argFunctionName, const char* argArgument) noexcept override {
                 // Same name and behaviour on both hosts: calls window.<name>(argument).
-                api->InteropCall(argView, argFunctionName, argArgument);
+                if (!rendererDead) {
+                    api->InteropCall(argView, argFunctionName, argArgument);
+                }
             }
 
             void RegisterJSListener(PrismaView argView, const char* argFunctionName, PRISMA_UI_API::JSListenerCallback argCallback) noexcept override {
@@ -306,14 +348,25 @@ namespace chim {
 
             bool HasFocus(PrismaView argView) noexcept override {
                 // Counts a request Magelight has not entered yet, as PrismaUI reports focus at once.
-                return argView != 0 && focused.load() == argView;
+                if (!argView || focused.load() != argView || rendererDead) {
+                    return false;
+                }
+                const auto owner = api->GetUIModeOwner();
+                if (!owner) {
+                    return entered.load() != argView;  // Only count an entry still in flight.
+                }
+                if (owner != mod) {
+                    return false;
+                }
+                return api->hostVersionNumber < 11000 || api->QueryCapability("uiModeView") != 1 ||
+                    api->GetUIModeView() == argView;
             }
 
             bool Focus(PrismaView argView, bool argPauseGame, bool) noexcept override {
                 // Magelight always manages its own focus menu, so there is nothing to disable. The view is
                 // raised first so it takes the pointer above any other CHIM view that is shown. Reclaim keeps
                 // the mode when another CHIM window released it a moment ago and has not been processed yet.
-                if (!api->IsViewValid(argView)) {
+                if (rendererDead || !api->IsViewValid(argView)) {
                     return false;
                 }
                 api->RaiseView(argView);
@@ -325,6 +378,7 @@ namespace chim {
                 if (REL::Module::IsVR() && api->RecenterVRView(argView) != ML::Result::Ok) {
                     spdlog::warn("ui_vr_recenter_failed view={}", argView);
                 }
+                entered = 0;
                 focused = argView;
                 setPointerThrough(argView, false);
                 return true;
@@ -343,6 +397,16 @@ namespace chim {
 
             void Show(PrismaView argView) noexcept override {
                 // A zero-sized display at startup must not leave every window at the fallback scale.
+                if (rendererDead) {
+                    return;
+                }
+                resizeView(argView);
+                api->ShowView(argView, true);
+                setHidden(argView, false);
+            }
+
+            // Apply a new backbuffer size without showing hidden pages or rebuilding their documents.
+            void resizeView(PrismaView argView) {
                 bool needsSize = false;
                 bool hud = false;
                 {
@@ -368,13 +432,13 @@ namespace chim {
                         }
                     }
                 }
-                api->ShowView(argView, true);
-                setHidden(argView, false);
             }
 
             void Hide(PrismaView argView) noexcept override {
                 // A hidden Magelight page pauses its animations until it is shown again.
-                api->ShowView(argView, false);
+                if (!rendererDead) {
+                    api->ShowView(argView, false);
+                }
                 setHidden(argView, true);
             }
 
@@ -382,7 +446,7 @@ namespace chim {
                 // Unknown views count as hidden.
                 std::lock_guard lock(mutex);
                 const auto found = views.find(argView);
-                return found == views.end() || found->second.hidden;
+                return rendererDead || found == views.end() || found->second.hidden;
             }
 
             int GetScrollingPixelSize(PrismaView argView) noexcept override {
@@ -401,7 +465,7 @@ namespace chim {
 
             bool IsValid(PrismaView argView) noexcept override {
                 // True while the view exists.
-                return argView != 0 && api->IsViewValid(argView);
+                return !rendererDead && argView != 0 && api->IsViewValid(argView);
             }
 
             void Destroy(PrismaView argView) noexcept override {
@@ -450,7 +514,29 @@ namespace chim {
             }
 
             // Use the normal CHIM opener after the host has released its launcher focus.
-            void registerLauncher(PrismaView argView, void (*argOpen)()) {
+            void registerLauncher(PrismaView argView, void (*argOpen)(), void (*argToggle)()) {
+                // The optional chord goes through the normal menu checks, even without the launcher.
+                if (REL::Module::IsVR() && Config::get().vrMenuChord && api->QueryCapability("vr") == 1) {
+                    ML::VRHotkeyDesc chord{};
+                    chord.size = sizeof(chord);
+                    chord.hand = 1;
+                    chord.modifier = ML::kVRButtonGrip;
+                    chord.button = ML::kVRButtonStickClick;
+                    const auto pressed = [](ML::ViewId, void* argUser) {
+                        const PageCallbackScope scope;
+                        const auto epoch = LoadEpoch::ready();
+                        if (epoch) {
+                            UiHost::postFromPageCallback([epoch, argUser]() {
+                                if (LoadEpoch::isReady(epoch) && !UiHost::openingPending()) {
+                                    reinterpret_cast<void (*)()>(argUser)();
+                                }
+                            });
+                        }
+                    };
+                    if (api->BindVRHotkeyCallback(argView, &chord, pressed, reinterpret_cast<void*>(argToggle)) != ML::Result::Ok) {
+                        spdlog::warn("ui_menu_chord_unavailable");
+                    }
+                }
                 if (api->hostVersionNumber < 11100 || api->QueryCapability("launcher") != 1) {
                     return;
                 }
@@ -478,6 +564,10 @@ namespace chim {
 
             // One interactive handoff at a time. Show starts a lazy load or wakes a sleeping page.
             void prepare(PrismaView argView, bool (*argReady)(), std::function<void()> argOpen) {
+                if (rendererDead) {
+                    RE::DebugNotification("CHIM windows are unavailable until restart.", nullptr, false);
+                    return;
+                }
                 if (pending.view) {
                     const bool repeated = pending.view == argView;
                     Hide(pending.view);
@@ -551,6 +641,8 @@ namespace chim {
             struct ViewState {
                 PRISMA_UI_API::OnDomReadyCallback onDomReady = nullptr;
                 void (*onFocusLost)() = nullptr;
+                bool directional = false;
+                bool retrying = false;
                 bool hidden = false;
                 bool needsSize = false;
                 bool hud = false;
@@ -586,11 +678,34 @@ namespace chim {
                     return;
                 }
                 PRISMA_UI_API::OnDomReadyCallback callback = nullptr;
+                bool directional = false;
                 {
                     std::lock_guard lock(self->mutex);
                     if (const auto found = self->views.find(argView); found != self->views.end()) {
+                        directional = found->second.directional;
+                        found->second.retrying = false;
                         callback = found->second.onDomReady;
                     }
+                }
+                // An older page or a missing helper must retain keyboard emulation and cursor input.
+                if (directional && self->api->QueryCapability("gamepad") == 1) {
+                    self->api->EvalJS(argView, "window.chimPadReady === true ? 'ready' : ''",
+                        [](ML::ViewId argId, const char* argValue, const char* argError, void*) {
+                            auto* bridge = current.load();
+                            if (!bridge || bridge->rendererDead || !bridge->IsValid(argId)) {
+                                return;
+                            }
+                            const bool ready = argValue && (!argError || !*argError) && std::string_view(argValue) == "ready";
+                            ML::GamepadConfig pad{};
+                            pad.size = sizeof(pad);
+                            pad.enabled = true;
+                            pad.style = ready ? ML::kGamepadStyleNavigation : ML::kGamepadStyleKeys;
+                            pad.startInCursorMode = !ready;
+                            pad.allowCursor = true;
+                            if (bridge->api->SetViewGamepad(argId, &pad) != ML::Result::Ok) {
+                                spdlog::warn("ui_directional_input_unavailable view={}", argId);
+                            }
+                        }, nullptr);
                 }
                 if (callback) {
                     const PageCallbackScope scope;
@@ -607,7 +722,7 @@ namespace chim {
             // An Invoke script finished (game thread). A script error is logged and reported as its text.
             static void onScriptResult(ML::ViewId argView, const char* argResult, const char* argException, void* argUser) {
                 if (argException && *argException) {
-                    spdlog::warn("magelight_script_failed view={} error={}", argView, argException);
+                    spdlog::warn("ui_script_failed view={}", argView);
                 }
                 reinterpret_cast<PRISMA_UI_API::JSCallback>(argUser)(argResult ? argResult : "");
             }
@@ -618,19 +733,81 @@ namespace chim {
                 if (!argEvent || !self) {
                     return;
                 }
-                if (argEvent->type == ML::Event::UIModeEntered && self->focused.load() == 0) {
-                    // An entry that ran after CHIM already closed its window: give the mode straight back.
-                    self->api->ReleaseUIMode(self->mod);
+                if (self->rendererDead) {
                     return;
                 }
-                if (argEvent->type != ML::Event::UIModeExited && argEvent->type != ML::Event::UIModeRefused) {
+                const auto type = argEvent->type;
+                const auto view = argEvent->view;
+                if (type == ML::Event::ConsoleMessage) {
+                    // Console payloads and URLs can contain private server or dialogue data.
+                    if (argEvent->x == 2) {
+                        spdlog::warn("ui_page_error view={} line={}", view, argEvent->y);
+                    }
                     return;
                 }
-                auto lost = argEvent->view ? argEvent->view : self->focused.load();
+                if (type == ML::Event::DisplayResized && !REL::Module::IsVR()) {
+                    std::vector<PrismaView> changed;
+                    {
+                        std::lock_guard lock(self->mutex);
+                        for (auto& [id, state] : self->views) {
+                            state.needsSize = true;
+                            changed.push_back(id);
+                        }
+                    }
+                    for (const auto id : changed) {
+                        self->resizeView(id);
+                    }
+                    return;
+                }
+                const bool dead = type == ML::Event::RenderDead;
+                const bool failed = type == ML::Event::ViewLoadFailed;
+                if (dead || failed) {
+                    self->rendererDead = dead;
+                    spdlog::warn("ui_unavailable event={} view={}", static_cast<int>(type), view);
+                    if (self->pending.view && (dead || view == self->pending.view)) {
+                        self->Hide(self->pending.view);
+                        self->pending = {};
+                        self->openingActive = false;
+                        RE::DebugNotification("CHIM could not load the window.", nullptr, false);
+                    }
+                    if (failed) {
+                        // Retry once per failed document. Never replay the player's command.
+                        bool retry = false;
+                        {
+                            std::lock_guard lock(self->mutex);
+                            if (auto it = self->views.find(view); it != self->views.end()) {
+                                retry = !std::exchange(it->second.retrying, true);
+                            }
+                        }
+                        if (retry && self->api->ReloadView(view) != ML::Result::Ok) {
+                            spdlog::warn("ui_reload_refused view={}", view);
+                        }
+                    }
+                }
+                if (type == ML::Event::UIModeEntered) {
+                    const auto requested = self->focused.load();
+                    if (!requested) {
+                        // An entry that ran after CHIM already closed its window.
+                        self->api->ReleaseUIMode(self->mod);
+                    } else if (requested == view) {
+                        self->entered = view;
+                    }
+                    return;
+                }
+                if (!dead && !failed && type != ML::Event::UIModeExited && type != ML::Event::UIModeRefused) {
+                    return;
+                }
+                auto lost = dead || !view ? self->focused.load() : view;
                 if (lost == 0 || !self->focused.compare_exchange_strong(lost, 0)) {
                     return;
                 }
-                self->setPointerThrough(lost, true);
+                if (failed) {
+                    self->api->CancelUIModeRequest(self->mod);
+                    self->api->ReleaseUIMode(self->mod);
+                }
+                if (!dead) {
+                    self->setPointerThrough(lost, true);
+                }
                 void (*handler)() = nullptr;
                 {
                     std::lock_guard lock(self->mutex);
@@ -638,8 +815,7 @@ namespace chim {
                         handler = found->second.onFocusLost;
                     }
                 }
-                spdlog::info("magelight_focus_lost view={} event={} detail={}", lost, static_cast<int>(argEvent->type),
-                    argEvent->detail ? argEvent->detail : "");
+                spdlog::info("ui_focus_lost view={} event={}", lost, static_cast<int>(type));
                 if (handler) {
                     GameTask::run(handler);
                 }
@@ -663,6 +839,8 @@ namespace chim {
             std::filesystem::path           viewsFolder;
             PRISMA_UI_API::IVPrismaUI1*     otherHost = nullptr;
             std::atomic<PrismaView>         focused{0};
+            std::atomic<PrismaView>         entered{0};
+            std::atomic<bool>               rendererDead{false};
             std::uint32_t                   createdViews = 0;
             std::mutex                      mutex;
             std::unordered_map<PrismaView, ViewState> views;
@@ -730,10 +908,10 @@ namespace chim {
         }
     }
 
-    void UiHost::registerLauncher(std::uint64_t argView, void (*argOpen)()) {
+    void UiHost::registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)()) {
         // Older hosts keep the menu key and title buttons.
         if (auto* bridge = MagelightBridge::current.load()) {
-            bridge->registerLauncher(argView, argOpen);
+            bridge->registerLauncher(argView, argOpen, argToggle);
         }
     }
 
@@ -756,7 +934,8 @@ namespace chim {
         if (bridge && inPageCallback && bridge->post(argWork)) {
             return;
         }
-        if (!REL::Module::IsVR()) {
+        // A rejected in-frame post must still leave the callback before touching the task queue.
+        if (!REL::Module::IsVR() && !(bridge && inPageCallback)) {
             GameTask::add(SKSE::GetTaskInterface(), std::move(argWork));
             return;
         }
