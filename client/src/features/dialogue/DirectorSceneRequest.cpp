@@ -662,12 +662,8 @@ namespace chim {
                 action.payload = nlohmann::json::object();
                 line.actions.push_back(std::move(action));
             }
-            const auto handoff = std::ranges::find_if(plan.lines, [](const DirectorSceneLine& argLine) {
-                return argLine.listener.formId == SpeechLine::PLAYER_ID;
-            });
-            if (handoff != plan.lines.end()) {
-                plan.lines.erase(handoff + 1, plan.lines.end());
-            }
+            // The Director decides where the scene ends. A line to the player never cuts the ones after it:
+            // the user may want several NPCs to talk to them.
             return plan;
         }
 
