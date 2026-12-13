@@ -1160,7 +1160,8 @@ final class ConfigManager
         ],
         self::EVENT_COMMENTS_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 50, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'How readily this NPC comments on game events. 50 uses each event\'s own chance, 0 never comments, '
+            'description' => 'How readily this NPC comments on game events. This is not the percent chance itself: 50 uses each event\'s own chance '
+                . '(Chance and cooldown per game event), such as 20% for entering a named place and 50% for a level-up; 0 never comments, '
                 . '100 doubles the chance (at most 100%).',
         ],
         self::EVENT_COMMENTS_RULES => [

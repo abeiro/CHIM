@@ -1107,14 +1107,20 @@ post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/
 `dialogue.companion_comments.chance` (0–100, default 50) can be set through the
 existing editing API at the global, profile, or NPC scope. Post-combat
 comments, game event comments and bored lines share the unprompted-speech
-limits below.
+limits below. A refusal is logged and returned with its reason (`stale`,
+`no_model`, `disabled`, `gap_or_budget`, `busy`, `chance`).
+
+The prompts of comments, bored lines, greetings and barks ask for one brief
+sentence. A model that answers with two, or runs a little over, is still heard:
+`UnpromptedLine` keeps the line, or cuts it after the last whole sentence that
+fits.
 
 ## Unprompted speech limits
 
 | Setting | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
 | `dialogue.unprompted.min_gap_seconds` | int 10–600 | `30` | global | Seconds between two unprompted lines (post-combat and event comments, interjections, bored lines), counted from the admitted attempt. Replaces the fixed 30 seconds. |
-| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. |
+| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. With a low cap, one bored line can use up the place of the comments that follow it. |
 
 Combat barks keep their own `dialogue.combat_barks.cooldown_seconds`, and NPC
 quest comments keep `quest.npc_comments.cooldown_minutes`.
@@ -1128,13 +1134,13 @@ is about, its rank, who may say it and its default chance and cooldown.
 | Event | Default chance | Default cooldown | Who may say it |
 | --- | --- | --- | --- |
 | `mighty_kill` (ranked first; guaranteed, see below) | 100 | 2 min | followers |
-| `shout_learned` (also a new Word of Power; `word_learned` is an alias), `dragon_soul` | 30 | 2 min | followers first, then any registered NPC nearby |
-| `level_up` | 20 | 5 min | followers first, then nearby |
-| `bleedout` | 20 | 5 min | followers |
-| `woke_up` | 15 | 1 h | followers |
-| `fast_travel_arrival` (also vanilla and hired carriages) | 10 | 10 min | followers |
-| `location_entered` | 5 | 15 min | followers |
-| `lockpick` | 5 | 30 min | followers |
+| `shout_learned` (also a new Word of Power; `word_learned` is an alias), `dragon_soul` | 60 | 2 min | followers first, then any registered NPC nearby |
+| `level_up` | 50 | 5 min | followers first, then nearby |
+| `bleedout` | 50 | 5 min | followers |
+| `woke_up` | 40 | 1 h | followers |
+| `fast_travel_arrival` (also vanilla and hired carriages) | 35 | 10 min | followers |
+| `location_entered` | 20 | 15 min | followers |
+| `lockpick` | 15 | 30 min | followers |
 | `overheard_conversation` (ranked last) | 10 | 5 min | followers who heard both speakers, never one of the speakers |
 
 The game records each event in context whatever these settings say. Once the

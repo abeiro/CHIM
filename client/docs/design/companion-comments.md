@@ -1,6 +1,6 @@
 # Post-combat companion comments
 
-After the player and participating nearby teammates finish fighting or searching, CHIM waits three quiet seconds. It selects the nearest living, registered participant who is still following, breaking ties by reference ID. If nobody qualifies or dialogue is busy, the encounter is consumed without a comment.
+After the player and participating nearby teammates finish fighting or searching, CHIM waits three quiet seconds. It selects the nearest living, registered participant who is still following, breaking ties by reference ID. If nobody qualifies or dialogue is busy, the encounter is consumed without a comment and `companion_comment_skipped` logs the reason. Outdoors a follower may stand in the next cell of the same worldspace.
 
 Comments are disabled by default. In chim, set `dialogue.companion_comments.enabled` and `dialogue.companion_comments.chance` (default 50) at the global, profile or NPC scope. An admitted generation attempt starts the shared 30-second cooldown. A reply that cannot start within 15 seconds is dropped.
 
@@ -30,7 +30,8 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
 - A Word of Power is noted as `shout_learned`, so one word wall raising both statistics gives one comment.
 - When the moment is quiet, the most important event is asked for and the others are dropped. The order is: notable kill, shout, dragon soul, level-up, bleedout, waking up, arrival, entering a place, lockpick, overheard conversation. An overheard conversation that cannot be offered (no follower heard both speakers, or the speakers left) is dropped on its own, and the other held events keep waiting.
 - An event is dropped when it expires, crosses a load, or the server does not list it in `event_comment_types`. A server that takes event comments but lists no types gets the first four only.
-- `location_entered` is also dropped when the player changes location again before it is asked for. An unplayed comment about a place is retired on the next location change, and every comment is still retired on a cell change, as before.
+- When nobody who may comment is near (a follower, for every event but `shout_learned`, `dragon_soul` and `level_up`), the event keeps waiting for one until it expires, as followers often arrive a little after the player.
+- `location_entered` is also dropped when the player changes location again before it is asked for. An unplayed comment about a place is retired on the next location change, and every comment is retired when the player goes through a door or into another worldspace. Walking across a cell border outdoors retires nothing.
 
 **Who speaks.**
 - When the server reports `event_comment_candidates`, the plugin offers up to eight idle NPCs (followers first, then the nearest) with their distance and follower flag, and the server picks the speaker.

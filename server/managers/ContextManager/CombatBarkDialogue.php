@@ -497,15 +497,7 @@ final class CombatBarkDialogue
         });
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
-        // One sentence: closing marks at the end are allowed, a sentence break inside is not.
-        $body = preg_replace('/[.!?。！？…"”’»）)]+\z/u', '', $text);
-        if ($body === null || $body === '' || mb_strlen($text) > self::MAX_CHARACTERS || preg_match('/[\r\n]/', $text) === 1
-            || preg_match('/[.!?。！？…]/u', $body) === 1
-            || preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text) > self::MAX_WORDS) {
-            return null;
-        }
-
-        return $text;
+        return UnpromptedLine::fit($text, self::MAX_WORDS, self::MAX_CHARACTERS);
     }
 
     /**
