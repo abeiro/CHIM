@@ -55,10 +55,10 @@ final class OghmaTopicRouter
      * A connector that is missing or not a Jev connector fails that choice, so the native order is kept.
      * The Decisions switch still applies: off, the choice is the fallback and the native topics stay.
      */
-    public static function forConnector(int $connectorId, int $timeoutMs = self::DEFAULT_TIMEOUT_MS): self
+    public static function forConnector(int $connectorId, int $timeoutMs = self::DEFAULT_TIMEOUT_MS, ?Closure $afterSend = null): self
     {
-        return new self(static function (ChoiceQuestion $question) use ($connectorId): ChoiceResult {
-            return TypedChoice::forJevConnector($connectorId)->choose($question);
+        return new self(static function (ChoiceQuestion $question) use ($connectorId, $afterSend): ChoiceResult {
+            return TypedChoice::forJevConnector($connectorId, afterSend: $afterSend)->choose($question);
         }, $timeoutMs);
     }
 

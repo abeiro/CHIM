@@ -857,21 +857,20 @@ final class ConfigManager
             'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Jev Decisions connector. Needs a chat fallback connector; without one the Jev choice is used as usual.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for ambiguous push-to-talk. Leave empty to use local targeting. A saved chat connector is left as stored and is not asked. The Decisions switch does not turn this off.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for ambiguous push-to-talk. Empty uses Decisions. Off (0) uses local targeting. A saved chat connector is left as stored and is not asked.',
         ],
         self::DECISIONS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. Ambiguous push-to-talk still asks its own connector.',
+            'description' => 'Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names.',
         ],
         // The whole-call limit is TypedChoice::TIMEOUT_MS. A stored decisions.timeout_ms row is ignored.
         self::DECISIONS_CONFIDENCE_FLOOR => [
             'type' => 'float', 'range' => [0.0, 1.0], 'default' => 0.5, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Lowest probability the most likely option of a typed choice needs; below it, the fallback is used.',
         ],
-        // Off and unset by default. A cue needs both this switch and Decisions, and never another connector.
         self::SCENE_CLASSIFIER_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'With Decisions on, lets the scene connector below give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added.',
         ],
         self::SCENE_CLASSIFIER_CONNECTOR_ID => [
@@ -1256,8 +1255,8 @@ final class ConfigManager
         ],
         // No stand-in: empty means native matching only, never the dialogue or background model.
         self::OGHMA_ROUTING_CONNECTOR_ID => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses Decisions. Off (0) uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
         ],
         self::OGHMA_FORCE_LOCATION => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -3129,6 +3128,20 @@ final class ConfigManager
     public static function isDecisionConnectorKey(string $key): bool
     {
         return in_array($key, self::DECISION_CONNECTOR_KEYS, true);
+    }
+
+    /** Resolve an inherited Jev assignment without replacing an explicit Off or invalid override. */
+    public function decisionConnectorId(string $key): ?int
+    {
+        if (!self::isDecisionConnectorKey($key)) {
+            throw new InvalidArgumentException('Expected a decision connector setting.');
+        }
+        $values = $this->getMany(self::DECISIONS_ENABLED, self::LLM_DECISIONS, $key);
+        if ($values[self::DECISIONS_ENABLED] !== true) {
+            return null;
+        }
+
+        return self::usableDecisionConnectorId($values[$key] ?? $values[self::LLM_DECISIONS]);
     }
 
     /**

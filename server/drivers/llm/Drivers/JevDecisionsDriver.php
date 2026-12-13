@@ -91,6 +91,7 @@ final class JevDecisionsDriver
      * @param string $stateJson The state as a JSON object or array, already encoded by the caller.
      * @param array<string, string> $criteria One description per option key.
      * @param (Closure(): bool)|null $cancelWhen True abandons the call and releases the connection.
+     * @param (Closure(): void)|null $afterSend Optional work while the response is pending. It may never run.
      * @return array<string, float>
      * @throws DriverTimeoutException When the time limit passes.
      * @throws DriverRequestException When the call cannot be made, is cancelled or the provider fails.
@@ -103,6 +104,7 @@ final class JevDecisionsDriver
         float $limitSeconds,
         int $maxResponseBytes,
         ?Closure $cancelWhen = null,
+        ?Closure $afterSend = null,
     ): array {
         $keys = array_map(strval(...), array_keys($criteria));
         $body = $this->requestBody($stateJson, $instructions, $criteria);
@@ -123,7 +125,7 @@ final class JevDecisionsDriver
 
         $reply = null;
         try {
-            $reply = $this->send($request, $limitSeconds, $cancelWhen);
+            $reply = $this->send($request, $limitSeconds, $cancelWhen, $afterSend);
             $answer = self::parseAnswer($reply, $keys);
         } catch (\Throwable $exception) {
             $this->logFinished($logId, $startedAt, $reply, $exception);
@@ -286,7 +288,7 @@ final class JevDecisionsDriver
      *
      * The connection is always released. Error messages name the status, never the body.
      */
-    private function send(HttpRequest $request, float $limitSeconds, ?Closure $cancelWhen): string
+    private function send(HttpRequest $request, float $limitSeconds, ?Closure $cancelWhen, ?Closure $afterSend): string
     {
         $startedAt = hrtime(true);
         try {
@@ -295,6 +297,10 @@ final class JevDecisionsDriver
             throw new DriverRequestException("Could not reach {$this->settings->describe()}.", null, $exception);
         }
         try {
+            // The upload has started. Run independent local work once, inside the original timeout.
+            if ($afterSend !== null && !$connection->isFinished()) {
+                $afterSend();
+            }
             $body = '';
             while (true) {
                 if ($cancelWhen !== null && $cancelWhen() === true) {

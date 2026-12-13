@@ -206,13 +206,13 @@ final class OghmaManager implements OghmaManagerInterface
      * Returns the router of the assigned connector, else null.
      *
      * The caller has already required an eligible unmatched explicit lore
-     * question. The connector must be an explicit Jev connector: empty, missing
-     * and saved chat IDs mean no provider call, and nothing is rewritten. The
+     * question. An unset role inherits Decisions. Off, missing connectors
+     * and saved chat IDs make no provider call. The
      * choice is always allowed 2500 ms; a failure stays in the router.
      */
     private function router(ConfigManager $config): ?OghmaTopicRouter
     {
-        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID));
+        $connectorId = $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID);
         if ($connectorId === null) {
             return null;
         }

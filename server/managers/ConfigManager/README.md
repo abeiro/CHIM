@@ -140,7 +140,7 @@ and caps. See
 [Oghma retrieval settings](../OghmaManager/README.md#retrieval-settings).
 
 `oghma.routing_connector_id` (Jev decision connector ID, default empty) is
-global only. It is optional and does not inherit the Decisions connector.
+global only. Empty inherits Decisions. Zero keeps built-in matching only.
 Built-in matching runs first. A usable connector is asked only for an eligible
 explicit lore question that names no known topic, and only among a shortlist
 of topics that share a content word with the line, for a fixed 2500 ms. A
@@ -688,7 +688,7 @@ their own Jev connector use `TypedChoice::forJevConnector()`.
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. Ambiguous push-to-talk still asks its own connector. |
+| `decisions.enabled` | boolean | `true` | Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Lowest probability the most likely option needs; below it, the fallback is used. |
 | `llm.action_fallback_always` | boolean | `false` | On, two-step action resolution always asks the chat fallback connector (`llm.action_fallback_connector_id`) and never Jev. Without a usable chat fallback it has no effect. |
 
@@ -698,10 +698,10 @@ retired `decisions.timeout_ms` key. A fresh preset write that names it is
 refused. Tune the confidence floor from the `decision.*` entries of the LLM
 request log.
 
-Ambiguous push-to-talk is separate. `POST /api/v1/speech/target` asks
-`speech.target_connector_id` only when that row names a Jev decision
-connector. Empty stays local. A saved chat ID is not asked and is not
-rewritten. `decisions.enabled` does not stop a usable Jev connector.
+Voice targeting uses a unique local name match first. For unresolved lines,
+`POST /api/v1/speech/target` uses `speech.target_connector_id` or inherits
+`llm.decisions_connector_id` if unset. A zero, a saved chat ID or disabling
+`decisions.enabled` keeps targeting local.
 `speech.target_enabled` is not a setting. A stored row of that exact key is
 ignored. The built-in time limit and the confidence floor above still apply
 to that call.
@@ -710,7 +710,7 @@ to that call.
 
 These settings drive `SceneClassifier` (see
 `managers/DecisionManager/README.md#scene-classification`). Both are
-global. The switch is off and the connector is unset by default. The
+global. The switch defaults on and the connector inherits Decisions. The
 connector is an LLM connector reference (checked on save, mapped on settings
 import, left out of global presets). A cue is added only when
 `decisions.enabled` and `scene.classifier.enabled` are both on and a Jev
@@ -721,7 +721,7 @@ is not asked. Stored `scene.classifier.legacy_enabled` and
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `scene.classifier.enabled` | boolean | `false` | With Decisions on, lets the scene connector give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added. |
+| `scene.classifier.enabled` | boolean | `true` | With Decisions on, lets the scene connector give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added. |
 | `scene.classifier.connector_id` | integer, LLM connector ID | unset | Jev override while both gates are on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked. |
 
 ### Interact
@@ -784,8 +784,8 @@ AI quest progression needs three switches on, `quest.engine.enabled`,
 `quest.dialogue_intent.enabled` and `quest.ai_progression.enabled`, and a
 usable Jev connector. No stored `quest.engine.connector_id` inherits
 `llm.decisions_connector_id`. An explicit `0` is off. A saved chat ID is not
-a connector and is not rewritten. `decisions.enabled` does not turn quest
-progression off.
+a connector and is not rewritten. Turning off `decisions.enabled` also stops Jev quest
+decisions without changing the quest settings.
 
 The Settings page shows the engine switch and connector in Connectors, "Quest
 Engine"; quest dialogue intent in Connectors, "Decisions"; AI quest progression

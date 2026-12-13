@@ -1061,9 +1061,9 @@ try {
     }
 
     Database::boot();
-    // MiniMe reads only the player's line, so it is asked now and answers while the line is admitted and stored.
-    // processDialogue() collects it through MemoryManager::intentFor() of the same line, within the same budget.
-    if ($observation === null && is_string($input['dialogue']['text'] ?? null)) {
+    // Voice uses the original transcript for dialogue and text memory search. Skip both MiniMe calls.
+    if ($observation === null && ($input['dialogue']['input_mode'] ?? null) !== 'voice'
+        && is_string($input['dialogue']['text'] ?? null)) {
         MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
     }
     // An admitted Rechat root stores the dialogue.rechat.mode policy in place of the game's mode, and
@@ -3835,7 +3835,7 @@ function processDialogue(
         );
         $plugins = PluginHost::shared();
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
-        $memories = new MemoryManager();
+        $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
         $npcId = $listener === null ? null : characterId($listener);
         // A muted NPC (an API 1.6 override) says nothing: the player's line stays recorded and no reply is written.
         if ($npcId !== null && ActorOverrides::silenced([$npcId], true) !== []) {
@@ -9194,6 +9194,14 @@ function buildPromptMessages(
     if ($npcId !== null && Npc::isObject($npcId)) {
         $offeredRows = [];
     }
+    // Interpret the transcript in place without rewriting the player's words.
+    if ($ordinaryTurn && $directedTurn === null && $speaker->rid === RuntimeId::PLAYER
+        && ($input['dialogue']['input_mode'] ?? null) === 'voice') {
+        $replyInstructions .= ' This is speech recognition. Infer split or misheard names and words from sound, nearby people and conversation.'
+            . ' Respect corrections. Questions about plans, quotes, negations and cancellations do not authorize action.'
+            . ' If the request or target is unclear, ask briefly in character and leave action empty. Never invent a missing command or target.'
+            . ' When accepting a clear request now, fill action from the offered list. Never promise an unavailable action or claim success before the game confirms it.';
+    }
     // Emotion words a plugin added and its request to prefer an action, for this turn only (API 1.8).
     if ($contextPayload !== null) {
         $turnInstructions = [];
@@ -9603,7 +9611,7 @@ function oghmaMayRoute(ConfigManager $config, int $npcId, ?string $playerText): 
         }
 
         return $config->isOn(ConfigManager::OGHMA_ENABLED, $npcId)
-            && ConfigManager::connectorIdOf($config->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID)) !== null;
+            && $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID) !== null;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the Oghma routing setting', $exception);
         return true;

@@ -107,18 +107,15 @@ final class TypedChoiceSettingsTest extends TestCase
     }
 
     /**
-     * Ambiguous push-to-talk ignores decisions.enabled. The default Jev factory still honors it.
+     * The global switch also gates Jev when a caller selects an explicit connector.
      */
-    public function testSpeechTargetJevCallIgnoresTheDecisionsSwitch(): void
+    public function testExplicitJevConnectorHonorsTheDecisionsSwitch(): void
     {
         (new ConfigManager())->set(ConfigManager::DECISIONS_ENABLED, false);
 
         $gated = TypedChoice::forJevConnector(404)->choose($this->question());
-        $targeting = TypedChoice::forJevConnector(404, false)->choose($this->question());
 
         $this->assertSame(ChoiceResult::REASON_DISABLED, $gated->reason);
-        $this->assertSame(ChoiceResult::REASON_CALL_FAILED, $targeting->reason);
-        $this->assertNotSame(ChoiceResult::REASON_DISABLED, $targeting->reason);
     }
 
     /**

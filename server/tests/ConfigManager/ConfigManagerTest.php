@@ -235,7 +235,7 @@ final class ConfigManagerTest extends TestCase
         self::assertSame([ConfigManager::SCOPE_GLOBAL], $definitions[ConfigManager::OGHMA_ROUTING_CONNECTOR_ID]['scopes']);
         self::assertSame('oghma', $definitions[ConfigManager::OGHMA_ROUTING_CONNECTOR_ID]['group']);
         // Checked before any connector lookup, so no connector table is needed here.
-        foreach ([0, -1, '5', true] as $invalid) {
+        foreach ([-1, '5', true] as $invalid) {
             try {
                 $manager->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, $invalid);
                 self::fail('An invalid connector ID must be rejected.');
