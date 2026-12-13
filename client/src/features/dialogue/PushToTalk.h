@@ -50,7 +50,9 @@ namespace chim {
         // and no open mic, or the thread could not start.
         bool start(bool argOpenMic = false);
         // Handles only the explicit narrator press or the release of an originally latched narrator key.
-        bool onNarratorKeyDown();
+        bool onNarratorKeyDown(bool argGesture = false);
+        // A gesture owns its release until the second gesture or cancellation.
+        void toggleGesture();
         bool onNarratorKeyUp();
         void cancelNarrator(std::uint64_t argAdmission, const char* argReason);
 
@@ -114,6 +116,7 @@ namespace chim {
             // Set for a take spoken to the in-game assistant: the load it was pressed in. Its text is sent as an
             // assistant turn, never to an NPC, and target stays empty.
             std::optional<LoadSession> assistant;
+            bool gesture = false;
         };
 
         struct QueuedPress {
@@ -175,7 +178,7 @@ namespace chim {
         // Optionally retire only the narrator take from one admission, or reserve a narrator press.
         std::uint64_t cancelTake(const char* argReason, std::uint64_t argAdmission, bool argReserveNarrator,
             const QueuedPress* argPress = nullptr);
-        void startOrdinaryTake(const QueuedPress* argPress);
+        void startOrdinaryTake(const QueuedPress* argPress, bool argGesture = false);
         bool takeCurrent(const Take& argTake) const;
 
         // True while argTakeId is the latest take and was not cancelled (any thread).
@@ -191,6 +194,7 @@ namespace chim {
         std::optional<Targeting>  targeting;
         std::string             notice;
         std::uint64_t           heldTake = 0;
+        std::uint64_t           gestureTake = 0;
         std::uint64_t           activeTake = 0;
         // The open mic utterance of the current take, or 0 when the current take is key-held or there is none.
         std::uint64_t           openMicTake = 0;

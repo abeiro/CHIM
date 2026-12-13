@@ -2,6 +2,7 @@
 // in the previous CHIM plugin; it is only included here.
 
 #include "ui/ChatView.h"
+#include "ui/ConfirmationView.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -789,6 +790,24 @@ namespace chim {
         }
         open();
         return true;
+    }
+
+    void ChatView::vrCommand(std::uint64_t argEpoch, bool argNarrator) {
+        // The native question must belong to this load and receive an explicit positive answer.
+        if (argNarrator) {
+            if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
+                const bool leave = NarratorDialogue::isTarget(*session);
+                switchTarget(*session, leave ? TalkTarget::NPC : TalkTarget::NARRATOR, {});
+                RE::DebugNotification(leave ? "CHIM: NPC conversation." : "CHIM: Private narrator conversation.");
+            }
+        } else if (!ConfirmationView::openAction(argEpoch, argEpoch, "Stop all CHIM orders and replies?",
+                       [](std::uint64_t token, std::uint64_t epoch, bool accepted) {
+                           if (accepted) {
+                               onOrderCommand("halt", token, epoch);
+                           }
+                       })) {
+            RE::DebugNotification("CHIM: Cannot confirm Halt AI Actions right now.");
+        }
     }
 
     void ChatView::cancelPlayerWork(std::uint64_t argEpoch) {

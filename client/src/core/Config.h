@@ -27,6 +27,7 @@ namespace chim {
         OpenMic,          // [Voice] OpenMicKey
         Soulgaze,         // [Soulgaze] Key
         Interact,         // [Interact] Key
+        CancelReply,
         NpcEdit,          // [Npcs] EditKey
         Count
     };
@@ -85,6 +86,8 @@ namespace chim {
         static constexpr std::uint32_t FIRST_VR_KEY = 282;
         static constexpr std::uint32_t LAST_VR_KEY = FIRST_VR_KEY + 6 * 64 - 1;
         bool vr = false;
+        bool vrGestures = true;
+        float cancelReplyKey = 0.0f;
         bool vrBackgroundKeyboard = false;
         bool vrMenuChord = false;
         bool vrChatChord = false;

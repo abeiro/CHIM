@@ -41,6 +41,9 @@ namespace chim {
         // when SKSE has no messaging interface, in which case no game event will ever arrive.
         static bool start();
 
+        // Route optional gesture callbacks through the bounded game queue.
+        static void vrGesture(RE::StaticFunctionTag*, std::string argAction);
+
         // Server socket connected (socket thread). A new connection may be a restarted server, so
         // the plugin manifest is sent again from the game thread.
         static void onServerConnected();

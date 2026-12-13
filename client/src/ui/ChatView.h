@@ -123,6 +123,10 @@ namespace chim {
         // does nothing, unless the menu owned the keyboard.
         static bool openFromMenu();
 
+        // VR gestures use the same toggle, target selection and confirmed order commands as chat.
+        static void toggle();
+        static void vrCommand(std::uint64_t argEpoch, bool argNarrator);
+
         // Game thread: what Cancel reply does, for the game of argEpoch: ends a private narrator turn and
         // runs the cancel handler given to init(). Refused, with nothing done, for any other game.
         static void cancelPlayerWork(std::uint64_t argEpoch);
@@ -188,8 +192,6 @@ namespace chim {
         static void onNarratorWebSettled(const std::string& argOperation);
 
     private:
-        // Shows and focuses the window, or hides it when it is open.
-        static void toggle();
         static void open();
         // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
         // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.

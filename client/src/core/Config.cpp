@@ -36,6 +36,7 @@ namespace chim {
             {Hotkey::OpenMic, "Voice.OpenMicKey", "Voice", "OpenMicKey"},
             {Hotkey::Soulgaze, "Soulgaze.Key", "Soulgaze", "Key"},
             {Hotkey::Interact, "Interact.Key", "Interact", "Key"},
+            {Hotkey::CancelReply, "VR.CancelReplyKey", "VR", "CancelReplyKey"},
             {Hotkey::NpcEdit, "Npcs.EditKey", "Npcs", "EditKey"},
         };
         static_assert(std::size(HOTKEYS) == static_cast<std::size_t>(Hotkey::Count));
@@ -58,6 +59,7 @@ namespace chim {
                 case Hotkey::OpenMic: return argConfig.voice.openMicKey;
                 case Hotkey::Soulgaze: return argConfig.soulgazeKey;
                 case Hotkey::Interact: return argConfig.interactKey;
+                case Hotkey::CancelReply: return argConfig.cancelReplyKey;
                 case Hotkey::NpcEdit: return argConfig.npcEditKey;
                 default: return 0.0f;
             }
@@ -481,6 +483,10 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.audio.headTrackingReleaseSeconds);
             } else if (section == "audio" && key == "mouthbusywaitseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
+            } else if (section == "vr" && key == "gestures") {
+                config.vrGestures = flag(value);
+            } else if (argVr && section == "vr" && key == "cancelreplykey") {
+                readKey(key, value, config.cancelReplyKey);
             } else if (section == "vr" && key == "backgroundkeyboard") {
                 config.vrBackgroundKeyboard = argVr && flag(value);
             } else if (section == "vr" && key == "menuchord") {
@@ -661,6 +667,11 @@ namespace chim {
             config.npcEditKey = 0.0f;
         }
         // The keys in use start as the checked startup values; the MCM may change them from here on.
+        for (const auto& spec : HOTKEYS) {
+            if (spec.key != Hotkey::CancelReply && startupKey(config, spec.key) == config.cancelReplyKey) {
+                config.cancelReplyKey = 0;
+            }
+        }
         publishKeys(config);
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",

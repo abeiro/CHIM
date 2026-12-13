@@ -525,6 +525,7 @@ namespace chim {
                                 SoulgazeKey::get().onButton(down, up, held);
                             } else if (down) {
                                 switch (press.binding) {
+                                    case Hotkey::CancelReply: ChatView::cancelPlayerWork(LoadEpoch::ready()); break;
                                     case Hotkey::NpcActivate: activateCrosshairActor(); break;
                                     case Hotkey::NpcReset: resetCrosshairActor(); break;
                                     case Hotkey::NpcEdit: editNpcFromKey(); break;
@@ -600,6 +601,46 @@ namespace chim {
                 }
             }
         };
+    }
+
+    void GameEvents::vrGesture(RE::StaticFunctionTag*, std::string argAction) {
+        // A gesture belongs to the game that received it. Never perform UI work inside the VM callback.
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || !Config::get().vr || !Config::get().vrGestures || !GetModuleHandleW(L"VRIK.dll")) {
+            return;
+        }
+        GameTask::add(SKSE::GetTaskInterface(), [epoch, action = std::move(argAction)]() {
+            if (!LoadEpoch::isReady(epoch)) {
+                return;
+            }
+            if (action == "CHIM_CancelReply") {
+                ChatView::cancelPlayerWork(epoch);
+            } else if (action == "CHIM_Chat") {
+                ChatView::toggle();
+            } else if (action == "CHIM_Menu") {
+                MasterMenuView::toggleFromKey();
+            } else if (PushToTalk::inputBlocked()) {
+                return;
+            } else if (action == "CHIM_VoiceChat") {
+                PushToTalk::get().toggleGesture();
+            } else if (action == "CHIM_OpenMic") {
+                auto& mic = OpenMic::get();
+                if (mic.installed()) {
+                    mic.toggleMute();
+                } else if (mic.start(true)) {
+                    mic.refreshSettings("vr_gesture");
+                    RE::DebugNotification("CHIM: Open mic requested for this session.");
+                }
+            } else if (action == "CHIM_ActivateNPC") {
+                activateCrosshairActor();
+            } else if (action == "CHIM_Interact") {
+                InteractPower::get().onKey();
+            } else if (action == "CHIM_HUD") {
+                StatusHudView::toggleFromMenu();
+            } else if (action == "CHIM_Narrator" || action == "CHIM_HaltAIActions") {
+                ChatView::vrCommand(epoch, action == "CHIM_Narrator");
+            }
+        });
     }
 
     bool GameEvents::start() {
@@ -728,7 +769,8 @@ namespace chim {
                 // update too, so select a source even when push-to-talk, orders and trading are all off.
                 {
                     const bool openMic = OpenMic::get().start();
-                    const bool voice = PushToTalk::get().start(openMic);
+                    const bool voice = PushToTalk::get().start(openMic ||
+                        (Config::get().vr && Config::get().vrGestures && GetModuleHandleW(L"VRIK.dll")));
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.

@@ -90,8 +90,8 @@ namespace chim {
         return *instance;
     }
 
-    bool OpenMic::start() {
-        if (Config::key(Hotkey::OpenMic) == 0) {
+    bool OpenMic::start(bool argGesture) {
+        if (!argGesture && Config::key(Hotkey::OpenMic) == 0) {
             spdlog::info("open_mic_disabled reason=no_key");
             return false;
         }

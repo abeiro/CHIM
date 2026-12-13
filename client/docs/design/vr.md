@@ -83,6 +83,17 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
+## Controller gestures
+
+With the optional CHIM MCM and VRIK installed, assign CHIM actions in the VRIK gesture menu.
+Voice Chat starts a recording and the next gesture submits it. Keep the game focused.
+A bound push-to-talk button still uses hold and release. Open Mic requests listening for this session
+if no button is bound, subject to the server settings. Repeat to mute or unmute.
+Cancel Reply discards a take or stops the reply and associated pending actions. It can also
+be bound separately in Controls. Halt AI Actions asks before stopping established orders.
+Activate NPC, Interact, Chat, Menu, HUD and Narrator use existing CHIM commands.
+Disable Gestures under [VR] and restart to ignore gesture events. No gestures are assigned automatically.
+
 ## Controls and voice setup
 
 Bind push-to-talk in the MCM with a controller button. Open Utilities from the CHIM menu.
