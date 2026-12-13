@@ -99,6 +99,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        UiHost::registerLauncher(view, &MasterMenuView::openAfterHandoff);
         UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // The game being played and the page load are noted now, so a click that waits across a

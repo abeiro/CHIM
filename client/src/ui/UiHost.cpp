@@ -2,7 +2,8 @@
 // API, so they are only included in source files.
 
 #include "ui/UiHost.h"
-
+#include "ui/ViewSupport.h"
+#include "core/LoadEpoch.h"
 #include "skyrim/GameTask.h"
 
 #ifndef UNICODE
@@ -15,11 +16,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace chim {
@@ -28,6 +31,20 @@ namespace chim {
 
         // Oldest Magelight that has every call the bridge uses (page roots and content hit testing).
         constexpr std::uint32_t MIN_MAGELIGHT_VERSION = 10902;
+        // Set once during data load, before the first view is created.
+        bool openingPumpAvailable = false;
+
+        // Some hosts have no backbuffer at registration time. Use the same scale on first show.
+        float displayScale(std::int32_t argWidth, std::int32_t argHeight) {
+            if (argHeight >= 2160 && argWidth >= 2240) {
+                return 1.75F;
+            }
+            if (argHeight >= 1440 && argWidth >= 1600) {
+                return 1.25F;
+            }
+            return 1.0F;
+        }
+
         constexpr auto MOD_ID = "CHIM4";
         constexpr std::string_view PRISMA_FOCUS_MENU = "PrismaUI_FocusMenu";
         constexpr std::string_view MAGELIGHT_FOCUS_MENU = "MagelightFocus";
@@ -105,8 +122,7 @@ namespace chim {
         }
 
         // Offers PrismaUI's view interface on top of Magelight, so the views need no second code path.
-        // Every view is fullscreen in the Panel layer, as PrismaUI views are; the PrismaUI page folder is
-        // used as is. Focus maps to Magelight's UI mode, which only one view holds at a time.
+        // Pages share their existing assets. Only one interactive view holds the host's UI mode.
         class MagelightBridge : public PRISMA_UI_API::IVPrismaUI1 {
         public:
             // Registers CHIM with Magelight. False when Magelight refuses it; PrismaUI is then used instead.
@@ -163,16 +179,53 @@ namespace chim {
             }
 
             PrismaView CreateView(const char* argHtmlPath, PRISMA_UI_API::OnDomReadyCallback argOnDomReady) noexcept override {
-                // Shown at creation like a PrismaUI view; every CHIM view hides itself right after.
+                // Keep frequent windows ready and let occasional tools load on their first opening.
                 const auto path = toUtf8(viewsFolder / std::filesystem::path(argHtmlPath ? argHtmlPath : ""));
                 const auto name = std::string(argHtmlPath ? argHtmlPath : "") + "#" + std::to_string(++createdViews);
                 ML::ViewDesc desc{};
                 desc.size = sizeof(desc);
                 desc.name = name.c_str();
                 desc.htmlPath = path.c_str();
+                const std::string_view page(argHtmlPath ? argHtmlPath : "");
+                const bool hud = page == "CHIM4/status_hud.html";
+                const bool popup = page == "CHIM4/confirmation.html";
+                const bool vr = REL::Module::IsVR();
+                std::uint32_t idleMs = 0;
+                if (page == "CHIM4/diaries.html" || page == "CHIM4/background_life.html" || page == "CHIM4/browser.html") {
+                    idleMs = 60000;
+                } else if (page == "CHIM4/utilities.html") {
+                    idleMs = 120000;
+                } else if (page == "CHIM4/config_manager.html") {
+                    idleMs = 180000;
+                }
+
+                // Only defer when a game task can complete or expire the opening.
+                if (!openingPumpAvailable) {
+                    idleMs = 0;
+                }
                 desc.fullscreen = true;
-                desc.startVisible = true;
-                desc.layer = ML::Layer::Panel;
+                desc.startVisible = idleMs == 0;
+                desc.layer = popup ? ML::Layer::Popup : ML::Layer::Panel;
+                if (hud) {
+                    desc.layer = ML::Layer::Hud;
+                    desc.clickThrough = true;
+                }
+                bool needsSize = false;
+                if (!vr) {
+                    // Use the initial device scale so no loaded document has to be rebuilt.
+                    std::int32_t width = 0;
+                    std::int32_t height = 0;
+                    api->GetDisplaySize(&width, &height);
+                    needsSize = width <= 0 || height <= 0;
+                    desc.uiScale = displayScale(width, height);
+                    if (hud && width > 0 && height > 0) {
+                        // The card is at most 280 CSS pixels wide. Keep the full height for long status lines.
+                        desc.fullscreen = false;
+                        desc.anchor = ML::Anchor::TopRight;
+                        desc.w = (std::min)(width, static_cast<int>(320 * desc.uiScale));
+                        desc.h = height;
+                    }
+                }
                 desc.onDomReady = &MagelightBridge::onDomReady;
                 ML::ViewId view = 0;
                 if (const auto result = api->CreateViewEx(mod, &desc, &view); result != ML::Result::Ok) {
@@ -182,6 +235,49 @@ namespace chim {
                 {
                     std::lock_guard lock(mutex);
                     views[view].onDomReady = argOnDomReady;
+                    views[view].hidden = !desc.startVisible;
+                    views[view].needsSize = needsSize;
+                    views[view].hud = hud;
+                }
+                if (idleMs != 0) {
+                    // A host that has already loaded the page still supports the same wake-up path.
+                    const auto defer = api->SetViewLoadOnShow(view, true);
+                    const auto idle = api->SetViewHibernate(view, idleMs);
+                    if (defer != ML::Result::Ok || idle != ML::Result::Ok) {
+                        spdlog::warn("ui_view_memory_policy_failed page={} defer={} idle={}", page,
+                            static_cast<int>(defer), static_cast<int>(idle));
+                    }
+                }
+                if (vr) {
+                    // Keep passive information head locked. Interactive pages follow a moving player.
+                    ML::VRPlacementDesc placement{};
+                    placement.size = sizeof(placement);
+                    placement.mode = hud ? 0 : 3;
+                    placement.distanceMeters = 1.2F;
+                    placement.widthMeters = 1.6F;
+                    if (page == "CHIM4/chat.html") {
+                        placement.heightOffset = -0.12F;
+                        placement.widthMeters = 1.35F;
+                    } else if (popup || page == "CHIM4/interact.html") {
+                        placement.widthMeters = 1.15F;
+                    }
+                    if (api->SetViewVRPlacement(view, &placement) != ML::Result::Ok) {
+                        spdlog::warn("ui_vr_placement_failed page={}", page);
+                    }
+                } else if (!hud && api->QueryCapability("gamepad") == 1) {
+                    // Cursor mode reaches custom controls as well as standard buttons. B sends Escape.
+                    ML::GamepadConfig pad{};
+                    pad.size = sizeof(pad);
+                    pad.enabled = true;
+                    pad.style = ML::kGamepadStyleKeys;
+                    pad.allowCursor = true;
+                    pad.startInCursorMode = !popup;
+                    if (api->SetViewGamepad(view, &pad) != ML::Result::Ok) {
+                        spdlog::warn("ui_gamepad_unavailable page={}", page);
+                    }
+                }
+                if (hud) {
+                    return view;
                 }
                 // The pages handle Escape themselves (closing a dialog before the window), as on PrismaUI.
                 api->SetEscapeCapture(view, true);
@@ -226,6 +322,9 @@ namespace chim {
                     spdlog::warn("magelight_focus_refused view={} result={} reason={}", argView, static_cast<int>(result), lastError());
                     return false;
                 }
+                if (REL::Module::IsVR() && api->RecenterVRView(argView) != ML::Result::Ok) {
+                    spdlog::warn("ui_vr_recenter_failed view={}", argView);
+                }
                 focused = argView;
                 setPointerThrough(argView, false);
                 return true;
@@ -243,7 +342,32 @@ namespace chim {
             }
 
             void Show(PrismaView argView) noexcept override {
-                // Visibility is tracked here because Magelight has no query for it.
+                // A zero-sized display at startup must not leave every window at the fallback scale.
+                bool needsSize = false;
+                bool hud = false;
+                {
+                    std::lock_guard lock(mutex);
+                    if (const auto it = views.find(argView); it != views.end()) {
+                        needsSize = it->second.needsSize;
+                        hud = it->second.hud;
+                    }
+                }
+                if (needsSize) {
+                    std::int32_t width = 0;
+                    std::int32_t height = 0;
+                    api->GetDisplaySize(&width, &height);
+                    const float scale = displayScale(width, height);
+                    if (width > 0 && height > 0 && api->SetViewScale(argView, scale) == ML::Result::Ok) {
+                        if (hud) {
+                            const int strip = (std::min)(width, static_cast<int>(320 * scale));
+                            api->SetViewBounds(argView, width - strip, 0, strip, height);
+                        }
+                        std::lock_guard lock(mutex);
+                        if (const auto it = views.find(argView); it != views.end()) {
+                            it->second.needsSize = false;
+                        }
+                    }
+                }
                 api->ShowView(argView, true);
                 setHidden(argView, false);
             }
@@ -325,6 +449,98 @@ namespace chim {
                 return focused.load() != 0 || api->IsUIModeActive() || (otherHost && otherHost->HasAnyActiveFocus());
             }
 
+            // Use the normal CHIM opener after the host has released its launcher focus.
+            void registerLauncher(PrismaView argView, void (*argOpen)()) {
+                if (api->hostVersionNumber < 11100 || api->QueryCapability("launcher") != 1) {
+                    return;
+                }
+                const auto icon = toUtf8(viewsFolder / "CHIM4" / "images" / "chim-icon.png");
+                ML::LauncherEntryDesc entry{};
+                entry.size = sizeof(entry);
+                entry.title = "CHIM";
+                entry.iconPath = icon.c_str();
+                entry.open = [](ML::ViewId, void* argUser) {
+                    GameTask::run(reinterpret_cast<void (*)()>(argUser));
+                };
+                entry.user = reinterpret_cast<void*>(argOpen);
+                if (api->SetViewLauncherEntry(argView, &entry) != ML::Result::Ok) {
+                    spdlog::warn("ui_launcher_failed reason={}", lastError());
+                }
+            }
+
+            bool supportsGamepad(PrismaView argView) const {
+                // Preserve the existing fallback when controller handling is disabled or disconnected.
+                ML::GamepadState state{};
+                state.size = sizeof(state);
+                return api->QueryCapability("gamepad") == 1 &&
+                    api->GetViewGamepadState(argView, &state) == ML::Result::Ok && state.enabled && state.connected;
+            }
+
+            // One interactive handoff at a time. Show starts a lazy load or wakes a sleeping page.
+            void prepare(PrismaView argView, bool (*argReady)(), std::function<void()> argOpen) {
+                if (pending.view) {
+                    const bool repeated = pending.view == argView;
+                    Hide(pending.view);
+                    pending = {};
+                    openingActive = false;
+                    if (repeated) {
+                        return;
+                    }
+                }
+                const auto epoch = LoadEpoch::ready();
+                if (!epoch || HasAnyActiveFocus() || ViewSupport::isGameMenuBlocking()) {
+                    return;
+                }
+                pending = {argView, epoch, ++nextTicket, std::chrono::steady_clock::now() + std::chrono::seconds(5),
+                    argReady, std::move(argOpen)};
+                openingActive = true;
+                cancelRequested.store(false);
+                waitingTicket.store(pending.ticket);
+                Show(argView);
+                // A previously compatible document may have hibernated. Wait for a response from the
+                // current page as well as its owner's generation and version checks before taking focus.
+                const auto answered = [](ML::ViewId, const char* argResult, const char* argError, void* argUser) {
+                    if (auto* bridge = current.load(); bridge && argResult && *argResult && (!argError || !*argError)) {
+                        // An older answer must never overwrite a newer window's acknowledgement.
+                        auto expected = reinterpret_cast<std::uintptr_t>(argUser);
+                        bridge->waitingTicket.compare_exchange_strong(expected, 0);
+                    }
+                };
+                if (api->EvalJS(argView, "1", answered, reinterpret_cast<void*>(pending.ticket)) != ML::Result::Ok) {
+                    Hide(argView);
+                    pending = {};
+                    openingActive = false;
+                    RE::DebugNotification("CHIM could not load the window.", nullptr, false);
+                }
+            }
+
+            // Run from the player update or the fallback game task. Never block a UI callback or hold focus while waiting.
+            void pollOpening() {
+                if (!pending.view) {
+                    return;
+                }
+                auto* ui = RE::UI::GetSingleton();
+                const bool expired = std::chrono::steady_clock::now() >= pending.deadline;
+                const bool cancelled = cancelRequested.load() || !LoadEpoch::isReady(pending.epoch) ||
+                    ViewSupport::isGameMenuBlocking() ||
+                    (ui && ui->GameIsPaused()) || HasAnyActiveFocus();
+                if (!expired && !cancelled && (waitingTicket.load() != 0 || !pending.ready())) {
+                    return;
+                }
+                openingActive = false;
+                auto opening = std::exchange(pending, PendingOpen{});
+                Hide(opening.view);
+                if (!cancelled && !expired) {
+                    opening.open();
+                } else if (!cancelled) {
+                    RE::DebugNotification("CHIM window did not finish loading.", nullptr, false);
+                }
+            }
+
+            // The input handler only signals cancellation. All view calls stay on the game thread.
+            std::atomic<bool> cancelRequested{false};
+            std::atomic<bool> openingActive{false};
+
             // The bridge in use, set once start() succeeded; null while PrismaUI (or nothing) is the host.
             static inline std::atomic<MagelightBridge*> current{nullptr};
 
@@ -336,6 +552,8 @@ namespace chim {
                 PRISMA_UI_API::OnDomReadyCallback onDomReady = nullptr;
                 void (*onFocusLost)() = nullptr;
                 bool hidden = false;
+                bool needsSize = false;
+                bool hud = false;
                 int scrollStep = DEFAULT_SCROLL_STEP;
             };
 
@@ -427,6 +645,19 @@ namespace chim {
                 }
             }
 
+            // Only the game thread owns the continuation. A page response carries no engine pointers.
+            struct PendingOpen {
+                PrismaView view = 0;
+                std::uint64_t epoch = 0;
+                std::uintptr_t ticket = 0;
+                std::chrono::steady_clock::time_point deadline{};
+                bool (*ready)() = nullptr;
+                std::function<void()> open;
+            };
+            PendingOpen pending;
+            std::uintptr_t nextTicket = 0;
+            std::atomic<std::uintptr_t> waitingTicket{0};
+
             const ML::MagelightApi4*        api = nullptr;
             ML::ModId                       mod = 0;
             std::filesystem::path           viewsFolder;
@@ -463,6 +694,53 @@ namespace chim {
     std::string_view UiHost::focusMenuName() {
         // Each host opens its own engine menu while a view has the focus.
         return MagelightBridge::current.load() ? MAGELIGHT_FOCUS_MENU : PRISMA_FOCUS_MENU;
+    }
+
+    void UiHost::enableOpeningPump() {
+        // GameEvents has installed either the player update or the input fallback.
+        openingPumpAvailable = true;
+    }
+
+    bool UiHost::openingPending() {
+        // The input thread can check this flag without touching game-thread window state.
+        const auto* bridge = MagelightBridge::current.load();
+        return bridge && bridge->openingActive.load();
+    }
+
+    void UiHost::openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen) {
+        // The existing opener still checks focus, session and compatibility for both hosts.
+        if (auto* bridge = MagelightBridge::current.load(); bridge && argView && openingPumpAvailable) {
+            bridge->prepare(argView, argReady, std::move(argOpen));
+        } else {
+            argOpen();
+        }
+    }
+
+    void UiHost::cancelOpening() {
+        // Escape can arrive before the page has a document to receive it.
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->cancelRequested.store(true);
+        }
+    }
+
+    void UiHost::pollOpening() {
+        // No per-frame page work when there is no handoff.
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->pollOpening();
+        }
+    }
+
+    void UiHost::registerLauncher(std::uint64_t argView, void (*argOpen)()) {
+        // Older hosts keep the menu key and title buttons.
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->registerLauncher(argView, argOpen);
+        }
+    }
+
+    bool UiHost::supportsGamepad(std::uint64_t argView) {
+        // Never assume that installing a host also enabled controller input.
+        auto* bridge = MagelightBridge::current.load();
+        return bridge && bridge->supportsGamepad(argView);
     }
 
     void UiHost::onFocusLost(std::uint64_t argView, void (*argHandler)()) {

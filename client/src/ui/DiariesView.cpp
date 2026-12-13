@@ -101,6 +101,12 @@ namespace chim {
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            openReady);
+    }
+
+    void DiariesView::openReady() {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {

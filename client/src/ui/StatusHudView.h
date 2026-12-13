@@ -18,7 +18,7 @@
 #include <string>
 
 namespace chim {
-    // Owns the Info HUD. Every public method except onGameMenuChanged() runs on the game's main
+    // Owns the Info HUD. Every public method except isEnabled() and onGameMenuChanged() runs on the game's main
     // thread; PrismaUI callbacks, which arrive on PrismaUI's own thread, are moved to the game thread
     // before they act.
     class StatusHudView {
@@ -56,10 +56,10 @@ namespace chim {
         // A load or revert: nothing of the earlier game stays on screen.
         static void onGameEnding() { closeAll(); }
 
-        // Called after each player update. Costs one flag read while the HUD is off; otherwise it reads
+        // Called on the game thread from player updates or the input fallback. Costs one flag read while the HUD is off; otherwise it reads
         // the game at most every POLL_INTERVAL, shows the HUD in a newly loaded game and pushes only a
         // state that changed.
-        static void poll(RE::PlayerCharacter& argPlayer);
+        static void poll();
 
         // Any thread, from the one existing menu listener: a game menu opened or closed. The player
         // update stops while the game is paused, so this is what hides the HUD behind a pausing menu
@@ -139,7 +139,7 @@ namespace chim {
         static inline void* prisma = nullptr;
         static inline Panel status{"status_hud", "The CHIM Info HUD", "chim4StatusHudVersion", "chim4StatusHudSetState"};
         // Whether the player wants the HUD: [Menu] ShowInfoHud at startup, then the CHIM menu switch.
-        static inline bool enabled = false;
+        static inline std::atomic<bool> enabled{false};
         // The load the HUD belongs to; a registration of any other load is never shown.
         static inline LoadSession session;
         static inline Clock::time_point nextPoll;

@@ -9,7 +9,7 @@
 #include <string_view>
 
 namespace chim {
-    // Shared by every view. request() decides the host once; the other methods are safe from any thread.
+    // Shared by every view. request() decides the host once; opening and polling run on the game thread.
     class UiHost {
     public:
         // Returns the host as a PRISMA_UI_API::IVPrismaUI1*, or null when neither host is installed.
@@ -22,6 +22,15 @@ namespace chim {
         // Runs argHandler on the game thread when the host takes argView's focus away by itself, such as
         // Magelight's own close key or a load. PrismaUI never does this, so it never calls the handler.
         static void onFocusLost(std::uint64_t argView, void (*argHandler)());
+
+        // Optional host features. Other hosts retain the normal synchronous opening path.
+        static void registerLauncher(std::uint64_t argView, void (*argOpen)());
+        static bool supportsGamepad(std::uint64_t argView);
+        static void openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen);
+        static void cancelOpening();
+        static void enableOpeningPump();
+        static bool openingPending();
+        static void pollOpening();
 
         // Hands the work to Magelight inside its page callbacks or defers the post on VR.
         // Flat PrismaUI callbacks continue to use the normal game task queue directly.

@@ -112,6 +112,7 @@
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
+#include "ui/UiHost.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
 #include "features/vision/SoulgazeHandoff.h"
@@ -223,6 +224,8 @@ namespace chim {
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
             PluginApi::get().onPlayerUpdate();
+            // Finish a lazy page opening only while the original game is still active.
+            UiHost::pollOpening();
             // A waiting plugin turn is asked for here once the floor is free. Returns at once when none waits.
             PluginTurns::get().poll();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
@@ -263,7 +266,7 @@ namespace chim {
             // The automatic director asks after the narrator and bored rolls; it returns at once unless the server
             // advertises director_moment and the world has stayed quiet.
             DirectorMoment::poll(idle);
-            StatusHudView::poll(*argPlayer);
+            StatusHudView::poll();
         }
 
         // Install only on a qualified runtime: SE/AE 1.6.1170 and Skyrim VR 1.4.15. A different slot owner
@@ -447,6 +450,9 @@ namespace chim {
                         }
                         key = button->GetIDCode();
                         down = button->IsDown();
+                        if (down && key == 1) {  // Escape before a deferred page takes focus.
+                            UiHost::cancelOpening();
+                        }
                         up = button->IsUp();
                         held = button->HeldDuration();
                     } else {
@@ -1137,8 +1143,50 @@ namespace chim {
 
         // Every key sink below is registered even while its key is unbound, since the MCM can bind or change
         // a key while the game runs; each sink reads its key on every batch of input events.
-        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         auto* input = RE::BSInputDeviceManager::GetSingleton();
+        // Leave other plugins' update hooks intact. Empty input batches also service pending windows.
+        if (!playerUpdateHooked() && input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
+                // Normally idle. If the engine dispatches input off-thread, queue at most one
+                // desktop task. VR already runs CHIM game tasks on this same input batch.
+                if (!UiHost::openingPending() && (!LoadEpoch::ready() || !StatusHudView::isEnabled())) {
+                    return;
+                }
+                static std::atomic<bool> queued{false};
+                if (queued.exchange(true)) {
+                    return;
+                }
+                // Serialize the deadline with the same flag as the work, so the HUD alone
+                // never queues a task for every frame.
+                static std::chrono::steady_clock::time_point nextHud{};
+                const auto now = std::chrono::steady_clock::now();
+                if (!UiHost::openingPending() && now < nextHud) {
+                    queued = false;
+                    return;
+                }
+                nextHud = now + StatusHudView::POLL_INTERVAL;
+                const auto poll = []() {
+                    UiHost::pollOpening();
+                    if (LoadEpoch::ready()) {
+                        StatusHudView::poll();
+                    }
+                    queued = false;
+                };
+                if (REL::Module::IsVR()) {
+                    GameTask::run(poll);
+                } else if (ActorCondition::onMainThread()) {
+                    poll();
+                } else if (auto* tasks = SKSE::GetTaskInterface()) {
+                    GameTask::add(tasks, poll);
+                } else {
+                    queued = false;
+                }
+            }));
+        }
+        if (playerUpdateHooked() || input) {
+            UiHost::enableOpeningPump();
+        }
+        // [Npcs] ActivateKey: a key-down outside menus activates the actor under the crosshair by hand.
         if (input && !Config::get().vr) {
             addNpcKeySink(*input, Hotkey::NpcActivate, "activate", activateCrosshairActor);
         }

@@ -7,6 +7,11 @@
 > so was Terminator View (`aiview.*`, `NpcView`). The sections below describe the earlier two-display
 > design and are kept as history.
 
+The gamepad refusals below describe the fallback path. With Magelight UI, Interact and
+confirmations accept an enabled controller only when the host reports the specific view has
+controller support and a connected pad. The Info HUD uses the passive HUD layer and
+confirmations use the popup layer. PrismaUI keeps its existing ordering and input rules.
+
 Four menus of the original CHIM were reviewed for CHIM 4: the status card (`overlay`), the mini
 HUD (`status_hud`), the confirmation dialog (`confirmation`) and the item interaction window
 (`item_interaction`). Three are implemented with what CHIM 4 really knows; one is not offered.

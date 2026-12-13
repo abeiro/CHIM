@@ -246,6 +246,12 @@ namespace chim {
     }
 
     void BrowserView::open(Page argPage) {
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            [argPage]() { openReady(argPage); });
+    }
+
+    void BrowserView::openReady(Page argPage) {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
