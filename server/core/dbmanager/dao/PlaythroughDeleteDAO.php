@@ -51,6 +51,7 @@ final class PlaythroughDeleteDAO
         'core_ai_quest_asset_sync',
         'core_ai_quest_definition',
         'core_assistant_conversation',
+        'core_bard_song',
         'core_bgl_conversation',
         'core_bgl_encounter',
         'core_bgl_encounter_hold',
