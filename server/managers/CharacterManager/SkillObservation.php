@@ -88,7 +88,7 @@ final class SkillObservation {
     }
 
     // Show each measurement and its own proficiency band without rounding, one Markdown line per skill.
-    // Equal base and current readings are written once.
+    // Equal base and current readings are written once, and such Novice skills share one closing line with their range.
     public static function render(array $observation): string {
         $band = static fn (int|float $number): string => match (true) {
             $number >= 100 => 'Master',
@@ -98,9 +98,14 @@ final class SkillObservation {
             default => 'Novice',
         };
         $lines = [];
+        $novice = [];
         foreach ($observation['skills'] as $name => $pair) {
             $label = ucwords(str_replace('_', ' ', $name));
             if (isset($pair['base'], $pair['current']) && $pair['base'] === $pair['current']) {
+                if ($band($pair['base']) === 'Novice') {
+                    $novice[] = $pair['base'];
+                    continue;
+                }
                 $lines[] = "- {$label}: {$pair['base']} ({$band($pair['base'])})";
                 continue;
             }
@@ -109,6 +114,16 @@ final class SkillObservation {
                 $readings[] = "{$measurement} {$number} ({$band($number)})";
             }
             $lines[] = "- {$label}: " . implode(', ', $readings);
+        }
+        if ($novice !== []) {
+            $range = min($novice) === max($novice) ? (string) min($novice) : min($novice) . '–' . max($novice);
+            // "All" only when every skill was read, so a missing reading never reads as Novice.
+            $all = count($observation['skills']) === count(self::SKILLS);
+            $lines[] = match (true) {
+                $all && $lines === [] => '- All skills',
+                $all => '- All other skills',
+                default => '- The other read skills',
+            } . ": Novice ({$range})";
         }
         return 'Live game readings of your own level and skills. Each skill lists literal base and/or current '
             . 'values with their proficiency bands. Missing readings are unknown. Do not infer why the values differ, '

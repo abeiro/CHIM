@@ -4981,6 +4981,8 @@ function processDialogue(
                 && $listener->rid === listenerRid($input) && $listener->rid === $targetEquipment['owner_rid']
                 && $rendered['selection'] instanceof PromptContextSelection
                 && !$rendered['selection']->excludes(DialogueTargetEquipment::SECTION)
+                // An inventory section that already marks these items equipped makes the section a repeat.
+                && !DialogueTargetEquipment::repeatsInventory($targetEquipment, (string) ($prompt[0]['content'] ?? ''), $rendered['selection'])
                 && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 $observationMessages[] = ['role' => 'user', 'content' => DialogueTargetEquipment::render(
                     $targetEquipmentLine,
@@ -9131,10 +9133,17 @@ function buildPromptMessages(
             $shown = array_values(array_filter($shown, static fn (array $item): bool => is_string($item['description'] ?? null)));
         }
         $partial = count($shown) < count($sections['looseItems']);
+        // Only objects within about five metres keep their description in the dialogue sample.
+        $shown = array_map(static function (array $item): array {
+            if (is_numeric($item['distance'] ?? null) && (float) $item['distance'] > \Chim\Managers\VisionManager\NpcPerception::DESCRIBED_WITHIN_UNITS) {
+                unset($item['description']);
+            }
+            return $item;
+        }, $shown);
         // Only the description text: the shared choice or the loose-object one drops it; which items are admitted is unchanged.
         $includeDescriptions = !$selection->excludes('nearby_items.item_descriptions') && !$selection->excludes('ground_items.item_descriptions');
         $groupDuplicates = $config->isOn(ConfigManager::CONTEXT_GROUP_NEARBY_ITEMS, $npcId);
-        $dialogueNearbyFact = !$partial && $includeDescriptions && !$groupDuplicates ? $nearbyFact : PromptManager::looseItemFact(
+        $dialogueNearbyFact = PromptManager::looseItemFact(
             $shown,
             $partial || $sections['looseItemsPartial'],
             $includeDescriptions,

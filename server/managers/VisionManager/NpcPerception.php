@@ -58,6 +58,10 @@ final class NpcPerception
     private const GAMETS_PER_DAY = 10000000;
     // Game units per metre (Skyrim's 1 unit is about 1.43 cm).
     private const UNITS_PER_METRE = 70;
+    // Grouped prompt lines describe an object only when one of its places is this close or within reach.
+    public const DESCRIBED_WITHIN_METRES = 5;
+    // The same distance in game units, for samples that measure in units.
+    public const DESCRIBED_WITHIN_UNITS = self::DESCRIBED_WITHIN_METRES * self::UNITS_PER_METRE;
 
     private const BEARING_WORDS = ['ahead' => 'ahead', 'ahead_left' => 'ahead to your left', 'ahead_right' => 'ahead to your right',
         'left' => 'to your left', 'right' => 'to your right'];
@@ -370,7 +374,8 @@ final class NpcPerception
      * Words each tag as one line, for example "- ahead, 3 m: Iron Sword (item, not yours)".
      *
      * Grouped, tags with the same name, marks and note share one line that lists each place and the note once,
-     * for example "- Glazed Goblet ×2 (item, yours): ahead 2 m, within reach; to your left 9 m".
+     * for example "- Glazed Goblet ×2 (item, yours): ahead 2 m, within reach; to your left 9 m". The note is
+     * written only when one of the places is within reach or DESCRIBED_WITHIN_METRES.
      *
      * @param list<array<string, mixed>> $tags
      * @return list<string>
@@ -402,13 +407,14 @@ final class NpcPerception
                 continue;
             }
             $key = $tag['name'] . "\0" . implode(', ', $notes) . "\0" . $note;
-            $groups[$key] ??= ['name' => $tag['name'], 'notes' => $notes, 'note' => $note, 'places' => []];
+            $groups[$key] ??= ['name' => $tag['name'], 'notes' => $notes, 'note' => $note, 'places' => [], 'near' => false];
             $groups[$key]['places'][] = $bearing . ' ' . $metres . ' m' . $height . ($inReach ? ', within reach' : '');
+            $groups[$key]['near'] = $groups[$key]['near'] || $inReach || $metres <= self::DESCRIBED_WITHIN_METRES;
         }
         foreach ($groups as $group) {
             $count = count($group['places']) > 1 ? ' ×' . count($group['places']) : '';
             $lines[] = '- ' . $group['name'] . $count . ' (' . implode(', ', $group['notes']) . '): '
-                . implode('; ', $group['places']) . $group['note'];
+                . implode('; ', $group['places']) . ($group['near'] ? $group['note'] : '');
         }
 
         return $lines;
