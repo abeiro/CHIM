@@ -91,7 +91,7 @@ final class ActionResolver
      * llm.action_fallback_always (off by default) skips the JEV lane while a usable chat fallback is
      * set, so every choice goes to that chat connector. It exists to compare JEV with a chat model.
      */
-    public static function forDecisions(): self
+    public static function forDecisions(bool $privateContext = false, ?Closure $afterSend = null): self
     {
         $config = new ConfigManager();
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
@@ -101,7 +101,7 @@ final class ActionResolver
         }
 
         // resolve() asks the chat connector with its own chat prompt; decisions.enabled still applies to it.
-        $chatComplete = $fallbackId === null || $config->get(ConfigManager::DECISIONS_ENABLED) !== true
+        $chatComplete = $privateContext || $fallbackId === null || $config->get(ConfigManager::DECISIONS_ENABLED) !== true
             ? null
             : static function (LLMRequest $request) use ($fallbackId): ?array {
                 if (ConfigManager::usableChatFallbackConnectorId($fallbackId) === null) {
@@ -112,8 +112,8 @@ final class ActionResolver
             };
 
         return new self(
-            $connectorId === null ? null : TypedChoice::forJevConnector($connectorId),
-            $fallbackId === null ? null : TypedChoice::forChatFallbackConnector($fallbackId),
+            $connectorId === null ? null : TypedChoice::forJevConnector($connectorId, afterSend: $afterSend, record: !$privateContext),
+            $fallbackId === null ? null : TypedChoice::forChatFallbackConnector($fallbackId, record: !$privateContext),
             $chatComplete,
         );
     }

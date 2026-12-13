@@ -12,7 +12,11 @@ use Chim\Managers\ActionsManager\ActionMetadataEditor;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\GroupOrders;
+use Chim\Managers\ActionsManager\GroupWillingness;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Migrations\Version20261127140000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
@@ -76,6 +80,59 @@ final class ActionMetadataPersistenceTest extends TestCase
         self::assertContains('wait_here', $roster['n2']['actions']);
         self::assertContains('follow_actor', $roster['n1']['actions']);
         self::assertNotContains('follow_actor', $roster['n2']['actions']);
+    }
+
+    /** Different private memories and personalities produce independent answers before the public reply. */
+    public function testPrivateGroupDecisions(): void {
+        $roster = [];
+        foreach (['Lydia', 'Aela', 'Ria', 'Vilkas', 'Farkas'] as $index => $name) {
+            $id = (int) $this->connection->fetchOne(
+                "INSERT INTO core_npc (canonical_name, personality, extended_data, metadata) VALUES (?, ?, ?, '{}') RETURNING character_id",
+                [$name, "Private $name", json_encode(['middle_term_memory' => [10 => "Memory $name"]])]
+            );
+            $roster['n' . ($index + 1)] = ['id' => $id, 'rid' => 'FF00000' . $index, 'name' => $name, 'actions' => ['wait_here']];
+        }
+        $orders = GroupOrders::select($roster, 'all', 'n1=wait_here,n2=wait_here,n3=wait_here,n4=unavailable,n5=wait_here');
+        $input = ['playthrough_id' => '11111111-1111-4111-8111-111111111111', 'gamets' => 50, 'gametm' => 10,
+            'dialogue' => ['text' => 'Everyone wait here.']];
+        $seen = [];
+        $factory = static function (?\Closure $next) use (&$seen): ActionResolver {
+            return new ActionResolver(new TypedChoice(decide: static function (string $state) use (&$seen, $next): array {
+                $context = json_decode($state, true);
+                $name = $context['companion'];
+                $seen[$name] = $context;
+                $next?->__invoke();
+                return match ($name) {
+                    'Lydia' => ['o1' => 1.0, 'o2' => 0.0, 'o3' => 0.0],
+                    'Aela' => ['o1' => 0.0, 'o2' => 1.0, 'o3' => 0.0],
+                    'Ria' => ['o1' => 0.0, 'o2' => 0.0, 'o3' => 1.0],
+                    default => [],
+                };
+            }));
+        };
+        [$accepted, $answers, $refusals] = GroupWillingness::decide(
+            $orders, $roster, $input, new DialogueIntent(false), null, static fn (): bool => false, $factory
+        );
+        self::assertSame(['Lydia'], array_column($accepted, 'name'));
+        self::assertSame(['accept', 'refuse', 'clarify', 'unavailable', 'unknown'], array_column($answers, 'answer'));
+        self::assertSame(['FF000001' => $roster['n2']['id']], $refusals);
+        self::assertSame(['Lydia', 'Aela', 'Ria', 'Farkas'], array_keys($seen));
+        foreach ($seen as $name => $context) {
+            self::assertSame("Private $name", $context['personality']);
+            self::assertSame(["Memory $name"], $context['memories']);
+        }
+        self::assertStringNotContainsString('Private', json_encode($answers));
+        self::assertStringNotContainsString('Memory', json_encode($answers));
+
+        // Cancellation after the first choice must also discard any earlier acceptance.
+        $seen = [];
+        $cancel = static function () use (&$seen): bool {
+            return count($seen) >= 2;
+        };
+        self::assertSame([[], [], []], GroupWillingness::decide(
+            $orders, $roster, $input, new DialogueIntent(false), null, $cancel, $factory
+        ));
+        self::assertCount(2, $seen);
     }
 
     /**
