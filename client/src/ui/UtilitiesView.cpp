@@ -244,7 +244,6 @@ namespace chim {
         ++openingSequence;
         openEpoch = LoadEpoch::current();
         const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"place", argPlaceOnly}}.dump();
-        api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
             close();
@@ -252,13 +251,18 @@ namespace chim {
             return;
         }
         isOpen = true;
+        api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         if (onOpen) {
             onOpen();
         }
     }
 
     void UtilitiesView::close() {
-        // Gives keyboard focus back to the game before hiding the page. A running export goes on.
+        // Retire the old tool before a later wake-up can show its contents. Exports keep running.
+        if (prisma && view && isOpen) {
+            const auto closed = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"closed", true}}.dump();
+            api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, closed.c_str());
+        }
         if (prisma && view) {
             api(prisma)->Unfocus(view);
             api(prisma)->Hide(view);

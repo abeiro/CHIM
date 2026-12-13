@@ -5,6 +5,7 @@
 #include "ui/ViewSupport.h"
 #include "core/LoadEpoch.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/GameEvents.h"
 
 #ifndef UNICODE
 #define UNICODE
@@ -185,6 +186,10 @@ namespace chim {
                     idleMs = 180000;
                 }
 
+                // Without the update hook no pending opening can complete or time out.
+                if (!GameEvents::playerUpdateHooked()) {
+                    idleMs = 0;
+                }
                 desc.fullscreen = true;
                 desc.startVisible = idleMs == 0;
                 desc.layer = popup ? ML::Layer::Popup : ML::Layer::Panel;
@@ -649,7 +654,7 @@ namespace chim {
 
     void UiHost::openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen) {
         // The existing opener still checks focus, session and compatibility for both hosts.
-        if (auto* bridge = MagelightBridge::current.load(); bridge && argView) {
+        if (auto* bridge = MagelightBridge::current.load(); bridge && argView && GameEvents::playerUpdateHooked()) {
             bridge->prepare(argView, argReady, std::move(argOpen));
         } else {
             argOpen();
