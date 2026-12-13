@@ -35,7 +35,6 @@ final class GroupWillingness {
         $stop = static fn (): bool => hrtime(true) >= $deadline || $cancel();
         $names = array_column($roster, 'name', 'rid');
         $answers = [];
-        $pending = [];
         foreach ($orders as $index => $order) {
             $answers[$index] = [
                 'companion' => $order['name'],
@@ -45,26 +44,19 @@ final class GroupWillingness {
             ];
             if ($order['action'] === 'unavailable') {
                 $answers[$index]['answer'] = 'unavailable';
-            } else {
-                $pending[] = $index;
+                continue;
             }
-        }
-
-        // Start at most one other choice while a Jev request is in flight. The callback is optional:
-        // a fast answer or a chat-only connector leaves the second actor for the ordinary loop.
-        $ask = static function (int $index, ?Closure $afterSend) use (
-            &$answers, $orders, $input, $intent, $relationship, $resolverFor, $stop, $deadline
-        ): void {
+            // Finish each request before starting the next. A slow companion must not consume another's timeout.
             if ($stop()) {
-                return;
+                continue;
             }
             try {
-                $context = self::context($orders[$index], $answers[$index], $input, $intent, $relationship);
+                $context = self::context($order, $answers[$index], $input, $intent, $relationship);
                 $remaining = (int) (($deadline - hrtime(true)) / 1_000_000);
                 if ($context === null || $remaining < ChoiceQuestion::MIN_TIMEOUT_MS || $stop()) {
-                    return;
+                    continue;
                 }
-                $result = $resolverFor($afterSend)?->chooseClosed(new ChoiceQuestion(
+                $result = $resolverFor()?->chooseClosed(new ChoiceQuestion(
                     purpose: 'dialogue.group_willingness',
                     instruction: 'Decide only for this companion. Weigh their personality, goals, relationship with the player, '
                         . 'memories and current situation. A cooperative companion normally agrees to routine requests. '
@@ -88,17 +80,6 @@ final class GroupWillingness {
             } catch (Throwable $error) {
                 Logger::log(Logger::WARN, 'GroupOrders', 'Companion decision unavailable: ' . $error::class);
             }
-        };
-        foreach (array_chunk($pending, 2) as $pair) {
-            $asked = false;
-            $second = static function () use (&$asked, $pair, $ask): void {
-                if (!$asked && isset($pair[1])) {
-                    $asked = true;
-                    $ask($pair[1], null);
-                }
-            };
-            $ask($pair[0], $second);
-            $second();
         }
 
         $accepted = [];
@@ -138,7 +119,10 @@ final class GroupWillingness {
             }
         }
         if (!$selection->excludes('world')) {
-            $location = $input['location']['name'] ?? $input['location']['hold'] ?? null;
+            $location = $selection->excludes('world.location') ? null : ($input['location']['name'] ?? null);
+            if ($location === null && !$selection->excludes('world.hold')) {
+                $location = $input['location']['hold'] ?? null;
+            }
             if (is_string($location)) {
                 $context['location'] = mb_substr($location, 0, 128);
             }
@@ -152,9 +136,10 @@ final class GroupWillingness {
         $recall = new MemoryRecallQuery(
             $input['playthrough_id'], $input['gamets'], $input['gametm'], $text, $intent, $input['gamets']
         );
-        $memories = (new MemoryManager())->memoriesFor(
+        // Recall diagnostics include the player line and excerpts from other candidate memories.
+        $memories = Logger::withoutLogging(static fn (): array => (new MemoryManager())->memoriesFor(
             $id, $input['gamets'], $recall, !$selection->excludes('character.middle_term_memory')
-        );
+        ));
         foreach (array_slice($memories, 0, 3) as $memory) {
             $context['memories'][] = mb_substr($memory['text'], 0, 400);
         }

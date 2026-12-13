@@ -75,8 +75,9 @@ dialogue model extracts orders before the reply. A second closed choice checks t
 against the player's words. Each eligible recipient then gets a private choice to accept, refuse or
 ask for clarification using their own profile, relationship and recalled memories. These calls use
 the configured Decisions and action fallback connectors and skip request payload logging. The shared
-five-second willingness budget allows two overlapping Jev choices. Missing or uncertain answers stay
-unknown. Only accepted orders proceed. The speaker gets public outcomes without private reasons.
+five-second willingness budget covers sequential choices. Private recall skips debug logs.
+Missing or uncertain answers stay unknown. Only accepted orders proceed. The speaker gets public
+outcomes without private reasons.
 Ordinary replies keep the single-action resolver.
 
 The first reply segment carries the marked action messages with separate IDs. Publication claims each

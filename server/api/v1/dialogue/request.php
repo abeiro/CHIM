@@ -4659,8 +4659,8 @@ function processDialogue(
                 if (GroupOrders::authorized($proposals, $groupRoster, $groupText, $groupResolver, $groupCancelled)) {
                     [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
                         $proposals, $groupRoster, $input, $intent, $relationship, $groupCancelled,
-                        static fn (?Closure $afterSend): ?ActionResolver => diaryLoadStillActive($input, $playthroughId)
-                            ? ActionResolver::forDecisions(true, $afterSend) : null
+                        static fn (): ?ActionResolver => diaryLoadStillActive($input, $playthroughId)
+                            ? ActionResolver::forDecisions(privateContext: true) : null
                     );
                 }
             }

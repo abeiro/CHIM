@@ -15,6 +15,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Migrations\Version20261127140000;
@@ -95,13 +96,15 @@ final class ActionMetadataPersistenceTest extends TestCase
         $orders = GroupOrders::select($roster, 'all', 'n1=wait_here,n2=wait_here,n3=wait_here,n4=unavailable,n5=wait_here');
         $input = ['playthrough_id' => '11111111-1111-4111-8111-111111111111', 'gamets' => 50, 'gametm' => 10,
             'dialogue' => ['text' => 'Everyone wait here.']];
+        $input['location'] = ['name' => 'Whiterun', 'hold' => 'Whiterun Hold'];
+        $config = new ConfigManager();
+        $config->set(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, ['world.location', 'world.hold']);
         $seen = [];
-        $factory = static function (?\Closure $next) use (&$seen): ActionResolver {
-            return new ActionResolver(new TypedChoice(decide: static function (string $state) use (&$seen, $next): array {
+        $factory = static function () use (&$seen): ActionResolver {
+            return new ActionResolver(new TypedChoice(decide: static function (string $state) use (&$seen): array {
                 $context = json_decode($state, true);
                 $name = $context['companion'];
                 $seen[$name] = $context;
-                $next?->__invoke();
                 return match ($name) {
                     'Lydia' => ['o1' => 1.0, 'o2' => 0.0, 'o3' => 0.0],
                     'Aela' => ['o1' => 0.0, 'o2' => 1.0, 'o3' => 0.0],
@@ -118,6 +121,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         self::assertSame(['FF000001' => $roster['n2']['id']], $refusals);
         self::assertSame(['Lydia', 'Aela', 'Ria', 'Farkas'], array_keys($seen));
         foreach ($seen as $name => $context) {
+            self::assertArrayNotHasKey('location', $context);
             self::assertSame("Private $name", $context['personality']);
             self::assertSame(["Memory $name"], $context['memories']);
         }
