@@ -69,10 +69,11 @@ receipts. The client captures two to five actors, their registrations and suppor
 thread. An explicit group replaces the active follower list. A speaker can answer without taking an order.
 The API keeps the original roster away from request filters and drops it if the direct line changes.
 
-For an action-capable player turn with a roster, one closed choice selects ordinary dialogue, everyone,
-a pair, named recipients or clarification. Group replies wait for the whole answer. The existing
-dialogue model extracts orders before the reply. A second closed choice checks the entire proposal
-against the player's words. One willingness request covers all eligible companions.
+For an action-capable player turn with a roster, one decision request classifies the line and
+checks the explicit action and target for each companion against the player's words. The server
+offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
+group plan asks for clarification. There is no second model check of the proposed orders.
+Group replies wait for the whole answer. One willingness request covers all eligible companions.
 The decision model sees their profiles, player relationships and recalled memories together, keyed
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
 and missing decisions do not authorize actions. The speaker receives outcomes without private reasons.

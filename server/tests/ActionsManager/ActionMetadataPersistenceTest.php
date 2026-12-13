@@ -91,7 +91,9 @@ final class ActionMetadataPersistenceTest extends TestCase
             );
             $roster['n' . ($index + 1)] = ['id' => $id, 'rid' => 'FF00000' . $index, 'name' => $name, 'actions' => ['wait_here']];
         }
-        $orders = GroupOrders::select($roster, 'all', 'n1=wait_here,n2=wait_here,n3=wait_here,n4=unavailable,n5=wait_here');
+        $weights = ['scope' => ['all' => 1, 'normal' => 0], 'n4' => ['unavailable' => 1, 'skip' => 0]];
+        $weights += array_fill_keys(array_keys($roster), ['wait_here' => 1, 'skip' => 0]);
+        $orders = GroupOrders::select($roster, $weights, 0.5);
         $input = ['playthrough_id' => '11111111-1111-4111-8111-111111111111', 'gamets' => 50, 'gametm' => 10,
             'dialogue' => ['text' => 'Everyone wait here.']];
         $input['location'] = ['name' => 'Whiterun', 'hold' => 'Whiterun Hold'];
