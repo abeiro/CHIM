@@ -611,13 +611,13 @@ namespace chim {
         if (argTransferred) {
             std::erase_if(current, [argTransferred](const auto& item) { return item.id == argTransferred; });
         }
-        const auto report = [player, argTransferred](const PlayerGrab::Item& item, bool grabbed) {
+        const auto report = [player](const PlayerGrab::Item& item, bool grabbed) {
             const auto* action = grabbed ? "grab_item" : "release_item";
             const auto rid = ReferenceResolver::toRid(item.id);
             const auto description = std::format("The player {} {}.", grabbed ? "grabbed" : "stopped holding", item.name);
             sendAction(player, action, description, {{"item_name", item.name}, {"item_rid", ReferenceResolver::toRid(item.base)},
                 {"reference_rid", rid}, {"hand", item.hand}});
-            DialogueRequests::noteGrabChange(action, rid, item.name, item.id == argTransferred);
+            DialogueRequests::noteGrabChange(rid, item.name, grabbed);
         };
         // Compare world references across both hands. A hand switch changes the live scene only.
         for (const auto& item : previous) {
@@ -631,6 +631,98 @@ namespace chim {
             }
         }
         previous = std::move(current);
+    }
+
+    void ActionEvents::onGrip(RE::Actor* argNpc, const std::string& argEvent, const std::string& argText, float argNumber) {
+        // GRIP always names the NPC as sender and the player as the one acting. Its text is a short body part,
+        // reason or "stage|kind|cause" mood, cut to a bounded length before it reaches a description.
+        if (!Config::get().gripEvents || !argNpc || argNpc->IsPlayerRef() || !isTracked(argNpc) || !argEvent.starts_with("GRIP_")) {
+            return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto npc = nameOf(argNpc);
+        const auto& text = argText;
+        const auto type = argEvent.substr(5);
+        auto details = nlohmann::json{{"source", "grip"}};
+        // Keep the reported side and limb. A missing part must never turn into an invented location.
+        const auto part = text.empty() ? std::string() : " by the " + text;
+        if (type == "Grab") {
+            details["body_part"] = text;
+            details["ragdoll"] = argNumber >= 1.0f;
+            const auto* pull = argNumber >= 1.0f ? " and pulls them off their feet" : "";
+            sendAction(player, "grip_grab", std::format("The player grabs {}{}{}.", npc, part, pull), std::move(details), argNpc);
+        } else if (type == "Release") {
+            const bool thrown = text == "thrown";
+            details["thrown"] = thrown;
+            const auto description = thrown ? std::format("The player throws {}.", npc) : std::format("The player lets go of {}.", npc);
+            sendAction(player, "grip_release", description, std::move(details), argNpc);
+        } else if (type == "Ragdoll") {
+            details["body_part"] = text;
+            sendAction(player, "grip_ragdoll", std::format("The player yanks {}{} off their feet.", npc, part), std::move(details), argNpc);
+        } else if (type == "Touch" || type == "Brush") {
+            // GRIP sends a touch again whenever the hand moves to another area, and a brush up to once a second.
+            const std::string action = type == "Touch" ? "grip_touch" : "grip_brush";
+            if (text.empty() || isRepeat(argNpc, action + "|" + text, GRIP_TOUCH_REPEAT)) {
+                return;
+            }
+            details["body_area"] = text;
+            const auto description = type == "Touch" ? std::format("The player touches {}'s {}.", npc, text)
+                                                     : std::format("The player's hand brushes across {}'s {}.", npc, text);
+            sendAction(player, action, description, std::move(details), argNpc);
+        } else if (type == "LeadStart") {
+            sendAction(player, "grip_lead_start", std::format("The player starts leading {} along by the hand.", npc), std::move(details), argNpc);
+        } else if (type == "LeadEnd") {
+            details["reason"] = text;
+            sendAction(player, "grip_lead_end", std::format("The player stops leading {}.", npc), std::move(details), argNpc);
+        } else if (type == "Pin") {
+            details["body_part"] = text;
+            const auto target = text.empty() ? npc : npc + "'s " + text;
+            sendAction(player, "grip_pin", std::format("The player pins {} in place.", target), std::move(details), argNpc);
+        } else if (type == "Unpin") {
+            details["reason"] = text;
+            sendAction(argNpc, "grip_unpin", std::format("{} is no longer pinned in place.", npc), std::move(details));
+        } else if (type == "Mood") {
+            // stage is calm, annoyed, angry or fedup; kind is how the NPC knows the player; cause is grab or
+            // touch-<area>. The number is how much the NPC has been bothered so far.
+            const auto firstBar = text.find('|');
+            const auto secondBar = firstBar == std::string::npos ? std::string::npos : text.find('|', firstBar + 1);
+            if (secondBar == std::string::npos) {
+                spdlog::debug("grip_mood_skipped reason=bad_text text={}", text);
+                return;
+            }
+            const auto stage = text.substr(0, firstBar);
+            const auto cause = text.substr(secondBar + 1);
+            details["stage"] = stage;
+            details["relation"] = text.substr(firstBar + 1, secondBar - firstBar - 1);
+            details["cause"] = cause;
+            details["bother"] = argNumber;
+            const auto doing = cause.starts_with("touch-") ? "touching their " + cause.substr(6) : std::string("grabbing them");
+            std::string description;
+            if (stage == "calm") {
+                description = std::format("{} calms down.", npc);
+            } else if (stage == "annoyed") {
+                description = std::format("{} is getting annoyed with the player for {}.", npc, doing);
+            } else if (stage == "angry") {
+                description = std::format("{} is angry with the player for {}.", npc, doing);
+            } else if (stage == "fedup") {
+                description = std::format("{} has had enough of the player {}.", npc, doing);
+            } else {
+                spdlog::debug("grip_mood_skipped reason=unknown_stage stage={}", stage);
+                return;
+            }
+            sendAction(argNpc, "grip_mood", description, std::move(details));
+        } else if (type == "FedUp") {
+            details["reaction"] = text;
+            std::string description = std::format("{} has had enough of the player.", npc);
+            if (text == "attack") {
+                description = std::format("{} has had enough of the player and attacks them.", npc);
+            } else if (text == "flee") {
+                description = std::format("{} has had enough of the player and runs off, calling for help.", npc);
+            } else if (text == "guards") {
+                description = std::format("{} has had enough of the player and calls the guards.", npc);
+            }
+            sendAction(argNpc, "grip_fed_up", description, std::move(details));
+        }
     }
 
     void ActionEvents::onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue) {

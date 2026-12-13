@@ -168,7 +168,7 @@ namespace chim {
         int eventRank(std::string_view argEvent) {
             static constexpr std::pair<std::string_view, int> RANKS[] = {{MIGHTY_KILL, 1}, {"shout_learned", 2}, {"dragon_soul", 3},
                 {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
-                {"location_entered", 9}, {"lockpick", 10}, {"grab_item", 11}, {"release_item", 12}, {"overheard_conversation", 13}};
+                {"location_entered", 9}, {"lockpick", 10}, {"grab_item", 11}, {"overheard_conversation", 12}};
             for (const auto& [event, rank] : RANKS) {
                 if (event == argEvent) {
                     return rank;
@@ -620,17 +620,19 @@ namespace chim {
         }
     }
 
-    void DialogueRequests::noteGrabChange(const char* argEvent, const std::string& argRid, const std::string& argName, bool argTransferred) {
-        // Retire only the opposite transition for this exact instance, including a line waiting for audio.
-        const auto opposite = std::string_view(argEvent) == "grab_item" ? "release_item" : "grab_item";
-        const auto stale = [&](const auto& entry) {
-            return entry.event == opposite && entry.details.value("reference_rid", "") == argRid;
-        };
-        std::erase_if(heldEvents, stale);
-        if (const auto comment = pending.load(); comment && stale(*comment) && !comment->started.load()) {
-            retire(comment, true);
+    void DialogueRequests::noteGrabChange(const std::string& argRid, const std::string& argName, bool argGrabbed) {
+        // A release still updates context and cancels an unspoken reaction for this exact reference.
+        if (!argGrabbed) {
+            const auto stale = [&](const auto& entry) {
+                return entry.event == "grab_item" && entry.details.value("reference_rid", "") == argRid;
+            };
+            std::erase_if(heldEvents, stale);
+            if (const auto comment = pending.load(); comment && stale(*comment) && !comment->started.load()) {
+                retire(comment, true);
+            }
+            return;
         }
-        if (argTransferred || !ServerHandshake::get().eventCommentType(argEvent)) {
+        if (!ServerHandshake::get().eventCommentType("grab_item")) {
             return;
         }
         // Capture sight now; the existing comment selector checks proximity and availability again later.
@@ -645,7 +647,7 @@ namespace chim {
             }
         }
         if (!seen.empty()) {
-            noteEventComment(argEvent, {{"item", argName}, {"reference_rid", argRid}, {"witnesses", std::move(seen)}});
+            noteEventComment("grab_item", {{"item", argName}, {"reference_rid", argRid}, {"witnesses", std::move(seen)}});
         }
     }
 
@@ -657,7 +659,7 @@ namespace chim {
         const std::string event = argEvent;
         const auto now = Clock::now();
         // A physical gesture is only interesting for a few seconds, even if the player is still busy.
-        const auto lifetime = event == "grab_item" || event == "release_item" ? std::chrono::seconds(5) :
+        const auto lifetime = event == "grab_item" ? std::chrono::seconds(5) :
             (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD);
         // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
         std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });

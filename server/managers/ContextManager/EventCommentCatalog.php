@@ -88,16 +88,12 @@ final class EventCommentCatalog
             'fact' => 'You have just watched the player pick the lock of {target}{owned}.',
         ],
         'grab_item' => [
-            'label' => 'Player grabs an object', 'rank' => 11, 'chance' => 10, 'cooldown' => 60, 'audience' => self::AUDIENCE_NEARBY,
+            'label' => 'Player grabs an object', 'rank' => 11, 'chance' => 1, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => 'You just saw the player grab {item}.',
-        ],
-        'release_item' => [
-            'label' => 'Player releases an object', 'rank' => 12, 'chance' => 0, 'cooldown' => 60, 'audience' => self::AUDIENCE_NEARBY,
-            'fact' => 'You just saw the player let go of {item}.',
         ],
         // Ambient talk the player only overheard ranks after everything the player did.
         self::OVERHEARD => [
-            'label' => 'Follower overhears two NPCs talking', 'rank' => 13, 'chance' => 10, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Follower overhears two NPCs talking', 'rank' => 12, 'chance' => 10, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just overheard {speakers} talking nearby.',
         ],
     ];
@@ -134,7 +130,6 @@ final class EventCommentCatalog
         'location_entered' => 'Party enters a named place',
         'lockpick' => 'Player picks a lock',
         'grab_item' => 'Player grabs an object',
-        'release_item' => 'Player releases an object',
     ];
 
     // Event names older games and saved settings may still use, and the event each now is.
@@ -196,7 +191,7 @@ final class EventCommentCatalog
         $hours = static fn (mixed $value): ?float => (is_int($value) || is_float($value)) && $value >= 0 && $value <= 8760 ? (float) $value : null;
         $rid = static fn (mixed $value): ?string => RuntimeId::tryParse($value)?->value;
         $kept = match ($event) {
-            'grab_item', 'release_item' => ['item' => $text($details['item'] ?? null)],
+            'grab_item' => ['item' => $text($details['item'] ?? null)],
             'lockpick' => ['target' => $text($details['target'] ?? null), 'owner_rid' => $rid($details['owner_rid'] ?? null),
                 'owned' => is_bool($details['owned'] ?? null) ? $details['owned'] : null],
             'fast_travel_arrival' => ['hours' => $hours($details['hours'] ?? null), 'location' => $text($details['location'] ?? null)],

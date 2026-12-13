@@ -771,7 +771,7 @@ window.ChimSettings = (() => {
     const eventCommentChoices = [['mighty_kill','Dragon or far stronger foe felled'],['shout_learned','Shout learned'],['dragon_soul','Dragon soul'],
         ['level_up','Level up'],['bleedout','Bleedout'],['woke_up','Waking up'],['fast_travel_arrival','Fast travel or carriage arrival'],
         ['location_entered','Entering a named place'],['lockpick','Lockpicking'],
-        ['grab_item','Grabbing an object'],['release_item','Releasing an object']];
+        ['grab_item','Grab an object']];
     // Per-event chance and cooldown: a compact table of number pairs, blank meaning the event's built-in value. The row's
     // hidden value control carries only the changed numbers as a JSON object in catalog order, as the server stores it.
     const isRuleTable = (entry) => entry.type === 'event_comment_rules';

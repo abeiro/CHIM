@@ -138,8 +138,8 @@ namespace chim {
         // narrator reply or, unless argInCombat, fight), else the reason, as requestPluginLine logs it.
         static const char* unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat = false);
 
-        // Retire the opposite reaction and offer this change to its witnesses.
-        static void noteGrabChange(const char* argEvent, const std::string& argRid, const std::string& argName, bool argTransferred);
+        // Offer a grab to its witnesses and retire any unspoken remark when the object is released.
+        static void noteGrabChange(const std::string& argRid, const std::string& argName, bool argGrabbed);
 
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
         // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
