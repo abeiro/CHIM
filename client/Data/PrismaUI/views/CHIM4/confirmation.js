@@ -93,17 +93,17 @@
         },
         version: {
             title: 'CHIM Version Warning',
-            closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         incompatible: {
             title: 'CHIM Version Warning',
-            closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         pluginIssues: {
             title: 'CHIM Plugin Warning',
-            closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         plugin: {
@@ -173,7 +173,16 @@
             || state.message.length > MAX_MESSAGE_LENGTH) { return; }
         opening = state.opening;
         applyKind(KINDS[state.kind], state.kind);
-        message.textContent = state.message;
+        // Keep the action or count prominent and all supplied names as plain text.
+        if (state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues') {
+            var lead = document.createElement('strong');
+            lead.textContent = state.message.split('\n', 1)[0];
+            message.textContent = '';
+            message.appendChild(lead);
+            message.appendChild(document.createTextNode(state.message.slice(lead.textContent.length)));
+        } else {
+            message.textContent = state.message;
+        }
         root.hidden = false;
         active = true;
         openedAt = Date.now();

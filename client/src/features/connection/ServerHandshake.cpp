@@ -626,20 +626,22 @@ namespace chim {
         }
         // Compare product versions, never build stamps. Protocol incompatibility takes precedence.
         std::string warning;
-        if (result.state == State::Mismatch) {
-            warning = std::format("The game plugin and server use incompatible protocols.\nGame plugin {} (protocol {})\nServer {} (protocol {})\n{}",
-                CHIM_PRODUCT_VERSION, CLIENT_PROTOCOL, result.productVersion.empty() ? UNKNOWN_VERSION : result.productVersion,
-                result.protocol, result.minClientProtocol > CLIENT_PROTOCOL ? "Update the CHIM game plugin." : "Update the CHIM server in DwemerDistro.");
-        } else if (result.state == State::Compatible && !result.productVersion.empty()) {
-            const auto server = releaseNumber(result.productVersion);
-            const auto client = releaseNumber(CHIM_PRODUCT_VERSION);
-            if (server && client && *server != *client) {
-                warning = std::format("Game plugin {}\nServer {}\n{} Some features may differ until the versions match.",
-                    CHIM_PRODUCT_VERSION, result.productVersion,
-                    *server > *client ? "Update the CHIM game plugin." : "Update the CHIM server in DwemerDistro.");
+        const auto server = releaseNumber(result.productVersion);
+        const auto client = releaseNumber(CHIM_PRODUCT_VERSION);
+        const bool incompatible = result.state == State::Mismatch;
+        if (incompatible || (result.state == State::Compatible && server && client && *server != *client)) {
+            const bool updateMod = incompatible ? result.minClientProtocol > CLIENT_PROTOCOL : *server > *client;
+            warning = updateMod ? "Update your CHIM mod." : "Update CHIM in DwemerDistro.";
+            if (incompatible) {
+                warning += "\nYour mod and server are incompatible.";
+            } else {
+                warning += updateMod ? "\nYour mod is older than your server." : "\nYour server is older than your mod.";
+            }
+            if (server) {
+                warning += std::format("\n\nMod {} · Server {}", CHIM_PRODUCT_VERSION, result.productVersion);
             }
         }
-        PluginSync::get().onHandshake(toldGeneration, support, std::move(warning), result.state == State::Mismatch);
+        PluginSync::get().onHandshake(toldGeneration, support, std::move(warning), incompatible);
     }
 
     std::string ServerHandshake::serverVersion() const {

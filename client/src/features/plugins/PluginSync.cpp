@@ -98,7 +98,7 @@ namespace chim {
             }
             if (state == "missing_game_file") {
                 if (argMissing.empty()) {
-                    return std::format("{} needs a game file that is not loaded{}", argName, SEE_PAGE);
+                    return std::format("{} — Missing required mod.", argName);
                 }
                 // At most three names keep the line short; Server Plugins lists them all.
                 std::string names;
@@ -108,29 +108,29 @@ namespace chim {
                 if (argMissing.size() > 3) {
                     names += std::format(" and {} more", argMissing.size() - 3);
                 }
-                return std::format("{} needs {}", argName, names);
+                return std::format("{} — Missing required mod ({})", argName, names);
             }
             if (state == "incompatible") {
                 if (reason == "server_too_old" || reason == "needs_newer_server_api") {
-                    return std::format("{} needs a newer CHIM server - update DwemerDistro", argName);
+                    return std::format("{} — Update CHIM in DwemerDistro.", argName);
                 }
                 if (reason == "built_for_older_plugin_api") {
-                    return std::format("{} was made for an older CHIM plugin API - update the mod", argName);
+                    return std::format("{} — Update this plugin.", argName);
                 }
                 if (reason == "cannot_downgrade") {
-                    return std::format("{}: newer version already installed - reinstall the newer mod", argName);
+                    return std::format("{} — Install the latest version of this plugin.", argName);
                 }
                 if (reason == "missing_plugin") {
-                    return std::format("{} needs another CHIM plugin first{}", argName, SEE_PAGE);
+                    return std::format("{} — Missing a required plugin.", argName);
                 }
                 if (reason == "conflict") {
-                    return std::format("{} conflicts with another CHIM plugin{}", argName, SEE_PAGE);
+                    return std::format("{} — Plugin conflict.", argName);
                 }
-                return std::format("{} cannot run on this server{}", argName, SEE_PAGE);
+                return std::format("{} — Incompatible with this server.", argName);
             }
             if (state == "failed") {
                 if (reason == "needs_newer_game_api") {
-                    return std::format("{} needs a newer CHIM 4 - update CHIM", argName);
+                    return std::format("{} — Update your CHIM mod.", argName);
                 }
                 if (reason == "auto_disabled") {
                     return std::format("{} was switched off after repeated errors{}", argName, SEE_PAGE);
@@ -953,19 +953,22 @@ namespace chim {
                     message = versionWarning;
                     kind = protocolMismatch ? Kind::INCOMPATIBLE : Kind::VERSION;
                 } else if (reportReady && !pluginIssues.empty()) {
-                    // Leave room for the overflow line. Never split a UTF-8 name to fit the dialog.
+                    message = pluginIssues.size() == 1 ? "1 plugin needs attention." :
+                        std::format("{} plugins need attention.", pluginIssues.size());
+                    // Reserve space for the count and settings path without splitting a plugin name.
                     constexpr std::size_t OVERFLOW_BYTES = 80;
                     std::size_t shown = 0;
                     for (const auto& issue : pluginIssues) {
                         if (shown == MAX_DETAIL_LINES || message.size() + issue.size() + 3 + OVERFLOW_BYTES > ConfirmationView::MAX_MESSAGE_BYTES) {
                             break;
                         }
-                        message += (shown == 0 ? "- " : "\n- ") + issue;
+                        message += (shown == 0 ? "\n\n" : "\n") + issue;
                         ++shown;
                     }
                     if (shown < pluginIssues.size()) {
-                        message += std::format("\n{} more - see Settings > Server Plugins", pluginIssues.size() - shown);
+                        message += std::format("\n{} more", pluginIssues.size() - shown);
                     }
+                    message += "\n\nCheck Settings → Server Plugins for details.";
                 }
                 lastVersionWarning = versionWarning;
                 if (kind == Kind::PLUGIN_ISSUES) {
