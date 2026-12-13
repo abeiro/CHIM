@@ -242,6 +242,7 @@ namespace chim {
             Toast::get().onPlayerUpdate();
             // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
             TakeHeldItem::get().onPlayerUpdate();
+            ActionEvents::pollGrabs();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // An archived save rollback waits here for the clear game world before asking Keep or Delete.
@@ -1542,6 +1543,11 @@ namespace chim {
             ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
                 argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
         });
+        if (!REL::Module::IsVR()) {
+            listen<RE::TESGrabReleaseEvent>([](const RE::TESGrabReleaseEvent&) {
+                PlayerGrab::changed();
+            });
+        }
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
             CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());

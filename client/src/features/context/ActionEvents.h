@@ -83,6 +83,9 @@ namespace chim {
         // argActor changed race (werewolf, vampire lord and back).
         static void onRaceSwitched(RE::Actor* argActor);
 
+        // A confirmed transfer still ends the physical hold, without a second spoken reaction.
+        static void pollGrabs(RE::FormID argTransferred = 0);
+
         // The player picked up argCount of the item argItemId from the world. A positive
         // argMinimumStackValue skips priced stacks whose total gold value is below it; zero checks no price.
         static void onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue = 0);

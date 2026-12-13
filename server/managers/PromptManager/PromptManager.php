@@ -1712,6 +1712,18 @@ final class PromptManager
             $lines[] = '- Sex and race: ' . self::escape($identity);
         }
         if (!$selection->excludes('player_identity.equipment')) {
+            // Physical holds are live observations. Past actions cannot establish what is still in hand.
+            if (isset($look['grabbed'])) {
+                $held = [];
+                foreach ($look['grabbed'] as $hand => $item) {
+                    if (!$selection->hidesItem($item)) {
+                        $held[] = self::escape($item) . ($hand === 'flat' ? '' : " ($hand hand)");
+                    }
+                }
+                if ($held !== [] || $look['grabbed'] === []) {
+                    $lines[] = '- Physically holding (separate from equipped gear): ' . ($held === [] ? 'nothing' : implode(', ', $held));
+                }
+            }
             $gear = SceneObservation::wornAndHeld(array_filter(
                 is_array($look['equipped'] ?? null) ? $look['equipped'] : [],
                 static fn (mixed $item): bool => is_array($item) && !$selection->hidesItem((string) ($item['name'] ?? ''))

@@ -2,6 +2,7 @@
 
 #include "features/context/ActionEvents.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/PlayerGrab.h"
 #include "skyrim/Crosshair.h"
 
 #include "core/Config.h"
@@ -582,6 +583,54 @@ namespace chim {
             return;
         }
         sendAction(argActor, "transform", std::format("{} transforms into a {}.", nameOf(argActor), raceName), {{"race", raceName}});
+    }
+
+    void ActionEvents::pollGrabs(RE::FormID argTransferred) {
+        // The previous reading is local to this load. Never replay a release into a different save.
+        static std::uint64_t epoch = 0;
+        static std::vector<PlayerGrab::Item> previous;
+        const auto ready = LoadEpoch::ready();
+        if (ready != epoch) {
+            previous.clear();
+            epoch = ready;
+            PlayerGrab::changed();
+        }
+        if (!ready || (!argTransferred && !PlayerGrab::refreshDue())) {
+            return;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player || !player->Is3DLoaded()) {
+            return;
+        }
+        auto reading = PlayerGrab::items();
+        if (!reading) {
+            return;
+        }
+        auto& current = *reading;
+        // A successful handoff may precede the engine clearing its grab handle by a frame.
+        if (argTransferred) {
+            std::erase_if(current, [argTransferred](const auto& item) { return item.id == argTransferred; });
+        }
+        const auto report = [player, argTransferred](const PlayerGrab::Item& item, bool grabbed) {
+            const auto* action = grabbed ? "grab_item" : "release_item";
+            const auto rid = ReferenceResolver::toRid(item.id);
+            const auto description = std::format("The player {} {}.", grabbed ? "grabbed" : "stopped holding", item.name);
+            sendAction(player, action, description, {{"item_name", item.name}, {"item_rid", ReferenceResolver::toRid(item.base)},
+                {"reference_rid", rid}, {"hand", item.hand}});
+            DialogueRequests::noteGrabChange(action, rid, item.name, item.id == argTransferred);
+        };
+        // Compare world references across both hands. A hand switch changes the live scene only.
+        for (const auto& item : previous) {
+            if (std::ranges::find(current, item.id, &PlayerGrab::Item::id) == current.end()) {
+                report(item, false);
+            }
+        }
+        for (const auto& item : current) {
+            if (std::ranges::find(previous, item.id, &PlayerGrab::Item::id) == previous.end()) {
+                report(item, true);
+            }
+        }
+        previous = std::move(current);
     }
 
     void ActionEvents::onItemPickedUp(RE::FormID argItemId, std::int32_t argCount, std::int64_t argMinimumStackValue) {

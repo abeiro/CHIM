@@ -6,11 +6,27 @@
 #pragma once
 
 #include <array>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace chim {
     // Reads what the player is holding, the same way on every runtime the plugin supports.
     class PlayerGrab {
     public:
+        // Plain values only. Two instances of the same base item remain distinct.
+        struct Item {
+            RE::FormID id;
+            RE::FormID base;
+            std::string name;
+            std::string hand;
+        };
+
+        // An absent reading means no hand interface. A present, empty reading means nothing held.
+        static std::optional<std::vector<Item>> items();
+        static void changed();
+        static bool refreshDue();
+
         // Which hand holds the object. FLAT is the grab key of SE/AE, which has no hand.
         enum class Hand { FLAT, LEFT, RIGHT };
 
@@ -39,7 +55,7 @@ namespace chim {
         // Game thread. True while the player still holds argRef in a hand or with the grab key.
         static bool holds(const RE::TESObjectREFR* argRef);
 
-        // The hand as text for the log: "flat", "left" or "right".
+        // The hand label for actions, scenes and logs: "flat", "left" or "right".
         static const char* handName(Hand argHand);
     };
 }
