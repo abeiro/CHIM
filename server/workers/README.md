@@ -513,7 +513,17 @@ quoted phrases; when it finds any, one more call
 without them. The second answer is used when it is usable and tells fewer
 changes, else the first one stays, so this check never fails an update.
 
-**Calls.** One model call per selected field (`templates/field-<field>.txt`,
+**Automatic updates.** With Decisions enabled and a usable decision connector, one request
+asks which selected fields have evidence of a lasting change. A field goes to its writer
+at an update probability of 50% or higher. Skipped fields keep their values. Recent
+developments always runs, even when every field is skipped. The same history, event
+and summary markers advance only when the whole update is saved. Manual requests
+bypass screening. The decision request omits repeated timestamps while preserving event
+order and text. Field writers still receive the full timestamps. Disabled or unavailable
+Decisions, a request over 16 KiB, a five-second timeout
+or an invalid answer leave all eligible fields selected.
+
+**Calls.** One model call per remaining field (`templates/field-<field>.txt`,
 `request_id` `npc:<id>:<field>`), answering the whole new text or `UNCHANGED`.
 Lengths are asked for in words; the stored limits are 1000 characters, `core`
 300, `speechstyle` 2000 and `personality` 2500. A longer answer is cut at its
