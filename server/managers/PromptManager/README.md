@@ -39,9 +39,10 @@ lines are written:
   `assistant` message holding the JSON answer it gave, in the order of the
   answer format: `character`, `listener`, `emotion` (stored `mood`, else
   `neutral`), `emotion_intensity` (else `medium`), `gesture`, `lang` (only
-  when stored), `action` (always empty) and `message`. Game-authored lines of
-  the NPC (`menu_dialogue`, `ambient_dialogue`) stay user messages as the game
-  wrote them.
+  when stored) and `message`. The action is not stored, so it is left out: an
+  empty one taught the model to agree to an order without naming the action.
+  Game-authored lines of the NPC (`menu_dialogue`, `ambient_dialogue`) stay
+  user messages as the game wrote them.
 - `compact`: the whole history is one user message, one line per event as
   above, inside `<conversation_history>`; no assistant messages.
 

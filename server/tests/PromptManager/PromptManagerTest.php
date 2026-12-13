@@ -360,6 +360,23 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
+     * A line that may be answered with an action says that agreeing to it needs the action named, not only the words.
+     */
+    public function testTwoStepTurnAsksForTheActionTheNpcAgreesTo(): void
+    {
+        $turn = fn (bool $freeAction): string => implode("\n", array_column((new PromptManager())->render(
+            $this->context([]),
+            'Nodie',
+            answering: ['speaker' => 'Varek', 'text' => 'Take a seat.'],
+            freeAction: $freeAction
+        ), 'content'));
+
+        $reminder = 'If it asks for something on the available actions list and you agree, name that action in the answer.';
+        $this->assertStringContainsString($reminder, $turn(true));
+        $this->assertStringNotContainsString($reminder, $turn(false));
+    }
+
+    /**
      * In the standard mode the answering NPC's own replies are assistant messages with its JSON answer.
      */
     public function testStandardHistoryWritesOwnRepliesAsAssistantJson(): void
@@ -375,11 +392,11 @@ final class PromptManagerTest extends TestCase
 
         $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[1]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"happy",'
-            . '"emotion_intensity":"strong","gesture":"","lang":"en","action":"","message":"Greetings! Well met."}'], $messages[2]);
+            . '"emotion_intensity":"strong","gesture":"","lang":"en","message":"Greetings! Well met."}'], $messages[2]);
         // A vanilla line stays as the game wrote it.
         $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something? (talking to Varek)'], $messages[3]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
-            . '"emotion_intensity":"medium","gesture":"","action":"","message":"Old line."}'], $messages[4]);
+            . '"emotion_intensity":"medium","gesture":"","message":"Old line."}'], $messages[4]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[5]);
         $this->assertStringContainsString('Dialogue turn for Nodie', $messages[6]['content']);
         $this->assertCount(8, $messages);
