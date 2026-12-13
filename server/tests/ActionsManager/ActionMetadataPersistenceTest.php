@@ -81,6 +81,48 @@ final class ActionMetadataPersistenceTest extends TestCase
         self::assertNotContains('follow_actor', $roster['n2']['actions']);
     }
 
+    /** A failed decision leaves ordinary dialogue alone. Only a recognized group order needs clarification. */
+    public function testGroupPlanRouting(): void {
+        $members = [];
+        foreach (['FF000001' => 'Lydia', 'FF000002' => 'Aela'] as $rid => $name) {
+            $id = (int) $this->connection->fetchOne(
+                "INSERT INTO core_npc (canonical_name, metadata) VALUES (?, '{}') RETURNING character_id", [$name]
+            );
+            $this->connection->insert('core_npc_actor', ['character_id' => $id, 'plugin' => '', 'refid' => $rid]);
+            $members[] = ['rid' => $rid, 'character_id' => $id, 'name' => $name, 'orders' => true];
+        }
+        $plan = static fn (
+            array $offer, array $present, \Closure $ask, string $line = 'Everyone wait here.'
+        ): ?array => GroupOrders::plan(
+            $offer, ['actors' => ['present' => $present], 'gamets' => 1000, 'dialogue' => ['text' => $line]],
+            '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+            static fn (): bool => false, static fn (): bool => true, $ask
+        )[0];
+        $offer = ['members' => $members];
+        $all = static fn (): array => [
+            'scope' => ['normal' => 0, 'all' => 100],
+            'n1' => ['wait_here' => 100, 'skip' => 0],
+            'n2' => ['wait_here' => 100, 'skip' => 0],
+        ];
+        self::assertCount(2, $plan($offer, $members, $all));
+        $outage = static fn (): array => throw new \RuntimeException('Unavailable');
+        self::assertNull($plan($offer, $members, $outage, 'How are you today?'));
+        self::assertNull($plan($offer, $members, static fn (): array => []));
+        self::assertSame([], $plan($offer, $members, static fn (): array => ['scope' => ['normal' => 0, 'all' => 100]]));
+
+        // Match the offered and present labels so only the duplicate-name check can reject these two actors.
+        $duplicate = $members;
+        $duplicate[1]['name'] = ' LYDIA ';
+        foreach ([
+            [['members' => $duplicate], $duplicate],
+            [$offer, [...$members, ['rid' => '0xff000001', 'name' => 'Lydia']]],
+            [$offer + ['overflow' => true], $members],
+        ] as [$group, $present]) {
+            self::assertSame([], $plan($group, $present, $all));
+            self::assertNull($plan($group, $present, static fn (): array => ['scope' => ['normal' => 100, 'all' => 0]]));
+        }
+    }
+
     /** Different private memories and personalities produce independent answers before the public reply. */
     public function testPrivateGroupDecisions(): void {
         $roster = [];

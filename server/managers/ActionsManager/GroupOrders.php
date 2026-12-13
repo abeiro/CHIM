@@ -40,6 +40,7 @@ final class GroupOrders {
         string $requestId,
         Closure $cancel,
         Closure $loadActive,
+        ?Closure $ask = null,
     ): array {
         $members = $offer['members'] ?? null;
         if (!is_array($members) || !array_is_list($members) || count($members) < 2 || count($members) > self::LIMIT) {
@@ -53,7 +54,7 @@ final class GroupOrders {
                 return [null, []];
             }
             $connectors = ActionResolver::decisionConnectors($config);
-            if ($connectors === [null, null]) {
+            if ($ask === null && $connectors === [null, null]) {
                 return [null, []];
             }
             $names = [];
@@ -69,19 +70,23 @@ final class GroupOrders {
                 && count(array_unique(array_map('mb_strtolower', $names))) === count($names);
             $roster = $complete ? self::roster($offer, $input, $playthrough, $requestId) : [];
             $state = ['player_line' => $input['dialogue']['text'], 'companions' => $names];
-            $weights = GroupDecisionBatch::ask(
+            $weights = ($ask ?? GroupDecisionBatch::ask(...))(
                 'group_plan', json_encode($state, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
                 self::questions($roster), $connectors, $deadline, $stop, $loadActive
             );
-            if ($stop() || !$loadActive()) {
-                return [[], []];
-            }
             $floor = (float) $config->get(ConfigManager::DECISIONS_CONFIDENCE_FLOOR);
-            return [self::select($roster, $weights, $floor), $roster];
         } catch (Throwable $error) {
             Logger::log(Logger::WARN, 'GroupOrders', 'Group plan unavailable: ' . $error::class);
+            $weights = null;
+        }
+        if ($cancel() || !$loadActive()) {
             return [[], []];
         }
+        // A failed or late decision says nothing about whether the player addressed the group.
+        if ($weights === null || hrtime(true) >= $deadline) {
+            return [null, []];
+        }
+        return [self::select($roster, $weights, $floor), $roster];
     }
 
     /** Ask about scope and each explicit instruction together, without sending private profiles or runtime IDs. */
@@ -172,10 +177,7 @@ final class GroupOrders {
     /** Require a confident scope and a complete, consistent set of individual choices before any hold. */
     public static function select(array $roster, array $weights, float $floor): ?array {
         $scope = $weights['scope'] ?? [];
-        if (!$scope || max($scope) <= 0) {
-            return [];
-        }
-        if (max($scope) <= ($scope['normal'] ?? 0)) {
+        if (!$scope || max($scope) <= ($scope['normal'] ?? 0)) {
             return null;
         }
         $mode = GroupDecisionBatch::winner($scope, $floor);

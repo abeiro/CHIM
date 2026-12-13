@@ -91,6 +91,8 @@ final class ActionReceiptTest extends TestCase
         self::assertSame(['take_seat', 'end_order'], array_column($orders, 'action'));
         self::assertSame(self::OWNER, GroupOrders::select($roster, $plan('named', 'skip', 'follow_n1'), 0.5)[0]['target']);
         self::assertSame([], GroupOrders::select([], $weights, 0.5));
+        self::assertNull(GroupOrders::select($roster, array_diff_key($weights, ['scope' => true]), 0.5));
+        self::assertNull(GroupOrders::select($roster, ['scope' => ['normal' => 0, 'all' => 0]] + $weights, 0.5));
         foreach ([
             $plan('clarify', 'take_seat', 'end_order'),
             $plan('pair', 'skip', 'end_order'),
@@ -100,9 +102,7 @@ final class ActionReceiptTest extends TestCase
             $plan('named', 'follow_n1', 'end_order'),
             $plan('named', 'follow_n3', 'end_order'),
             $plan('named', 'follow_actor', 'end_order'),
-            array_diff_key($weights, ['scope' => true]),
             array_diff_key($weights, ['n2' => true]),
-            ['scope' => ['normal' => 0, 'all' => 0]] + $weights,
             ['n2' => ['end_order' => 50, 'skip' => 50]] + $weights,
             ['n2' => ['end_order' => 40, 'skip' => 35, 'unclear' => 25]] + $weights,
         ] as $invalid) {
