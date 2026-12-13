@@ -66,6 +66,14 @@ string[] rowZeroTexts
 int rowCount
 
 ; The Send All Factions option of the Status page, or -1 on other pages.
+int micPicker = -1
+int micRefresh = -1
+int micTest = -1
+int micReconnect = -1
+int micCalibrate = -1
+int micStatus = -1
+int micOpen = -1
+bool calibrateOnClose = false
 int sendFactionsOption = -1
 int exportVoicesOption = -1
 ; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
@@ -153,6 +161,11 @@ event OnPageReset(string a_page)
 	rowFormats = new string[32]
 	rowZeroTexts = new string[32]
 	rowCount = 0
+	micPicker = -1
+	micRefresh = -1
+	micTest = -1
+	micReconnect = -1
+	micCalibrate = -1
 	sendFactionsOption = -1
 	exportVoicesOption = -1
 	pageGeneration += 1
@@ -234,6 +247,22 @@ endEvent
 
 ; Selecting an on/off setting switches it and saves it to chim.ini for the next game start.
 event OnOptionSelect(int a_option)
+	if micPicker >= 0
+		if a_option == micRefresh || a_option == micReconnect
+			if a_option == micReconnect
+				CHIM_Functions.microphoneSetup("reconnect")
+			endif
+			RefreshMicrophones()
+			return
+		elseif a_option == micTest
+			TestMicrophone()
+			return
+		elseif a_option == micCalibrate
+			calibrateOnClose = !calibrateOnClose
+			SetTextOptionValue(micCalibrate, StatusText(calibrateOnClose, "On close", "Start"))
+			return
+		endif
+	endif
 	if a_option == exportVoicesOption && exportVoicesOption >= 0
 		if ShowMessage("Send game voice samples to your CHIM server?\n\nThe export continues after you close this menu.", true, "$Yes", "$No")
 			ShowMessage(CHIM_Functions.startVoiceExport(), false)
@@ -282,6 +311,12 @@ endEvent
 
 ; Rechat mode: the modes the server accepts, current one selected.
 event OnOptionMenuOpen(int a_option)
+	if micPicker >= 0 && a_option == micPicker
+		SetMenuDialogOptions(CHIM_Functions.microphoneChoices())
+		SetMenuDialogStartIndex(0)
+		SetMenuDialogDefaultIndex(0)
+		return
+	endif
 	int row = RowOf(a_option, ROW_MENU)
 	if row < 0
 		return
@@ -298,6 +333,14 @@ event OnOptionMenuOpen(int a_option)
 endEvent
 
 event OnOptionMenuAccept(int a_option, int a_index)
+	if micPicker >= 0 && a_option == micPicker
+		string result = CHIM_Functions.microphoneSetup("select", a_index)
+		if result == "Could not save microphone" || result == "Refresh devices"
+			ShowMessage(result, false)
+		endif
+		RefreshMicrophones()
+		return
+	endif
 	int row = RowOf(a_option, ROW_MENU)
 	if row >= 0 && rowSettings[row] == "VR.TargetMode"
 		SaveTargetMode(a_option, a_index)
@@ -372,6 +415,25 @@ function ShowVoice()
 	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
 	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
 	AddFlag("Pause in Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
+	if CHIM_Functions.isDependencyLoaded("VR")
+		; Wait only for the device list. No microphone is opened by this request.
+		int micGeneration = pageGeneration
+		ScanMicrophones()
+		if micGeneration != pageGeneration || !UI.IsMenuOpen("Journal Menu")
+			return
+		endif
+		AddHeaderOption("Microphone")
+		micPicker = AddMenuOption("Voice input", CHIM_Functions.microphoneSetup("device"))
+		AddHelp(micPicker, "Choose the push-to-talk microphone. Open mic uses it unless you selected a separate device in CHIM Settings.")
+		micOpen = AddTextOption("Open mic device", CHIM_Functions.microphoneSetup("open"), OPTION_FLAG_DISABLED)
+		micStatus = AddTextOption("Open mic status", CHIM_Functions.microphoneSetup("status"), OPTION_FLAG_DISABLED)
+		micRefresh = AddTextOption("Refresh devices", "Scan")
+		micTest = AddTextOption("Test microphone", "Start")
+		AddHelp(micTest, "Speak for five seconds. Shows the local voice input level without sending audio.")
+		micReconnect = AddTextOption("Reconnect microphone", "Retry")
+		micCalibrate = AddTextOption("Calibrate open mic", StatusText(calibrateOnClose, "On close", "Start"))
+		AddHelp(micCalibrate, "Start calibration when you close the menu. Open mic must be enabled and unmuted.")
+	endif
 
 	SetCursorPosition(1)
 	AddHeaderOption("Voice & Face")
@@ -379,6 +441,55 @@ function ShowVoice()
 	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "Strength of the mouth movement while a line plays. 0 to 5.")
 	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.")
 endFunction
+
+; Let the existing listener finish its scan without blocking the game thread.
+function RefreshMicrophones()
+	int generation = pageGeneration
+	ScanMicrophones()
+	if generation == pageGeneration && UI.IsMenuOpen("Journal Menu")
+		SetMenuOptionValue(micPicker, CHIM_Functions.microphoneSetup("device"))
+		SetTextOptionValue(micOpen, CHIM_Functions.microphoneSetup("open"))
+		SetTextOptionValue(micStatus, CHIM_Functions.microphoneSetup("status"))
+	endif
+endFunction
+
+; Enumeration runs on the listener thread even when open mic is disabled.
+function ScanMicrophones()
+	CHIM_Functions.microphoneSetup("refresh")
+	int tries = 0
+	while tries < 20 && CHIM_Functions.microphoneSetup("scan") == "Scanning"
+		Utility.WaitMenuMode(0.1)
+		tries += 1
+	endWhile
+endFunction
+
+; A bounded meter, with a separate native timeout if the menu disappears.
+function TestMicrophone()
+	int generation = pageGeneration
+	string result = CHIM_Functions.microphoneSetup("test")
+	if result != "Testing"
+		ShowMessage(result, false)
+		return
+	endif
+	int ticks = 0
+	while ticks < 25 && generation == pageGeneration && UI.IsMenuOpen("Journal Menu")
+		SetTextOptionValue(micTest, CHIM_Functions.microphoneSetup("level"))
+		Utility.WaitMenuMode(0.2)
+		ticks += 1
+	endWhile
+	CHIM_Functions.microphoneSetup("stop")
+	if generation == pageGeneration && UI.IsMenuOpen("Journal Menu")
+		SetTextOptionValue(micTest, "Start")
+	endif
+endFunction
+
+; Leave the menu before calibration so the player can see the instructions.
+event OnConfigClose()
+	if calibrateOnClose
+		calibrateOnClose = false
+		CHIM_Functions.microphoneSetup("calibrate")
+	endif
+endEvent
 
 ; Rechat follow-ups between NPCs and the Recent Context viewer.
 function ShowDialogue()

@@ -616,7 +616,7 @@ namespace chim {
             // First captured samples prove the microphone started. Gestures have no controller ID.
             bool started = false;
             recording = Microphone::record(
-                Config::get().voice.microphoneDeviceId,
+                OpenMic::get().recordingDevice(),
                 [this, &argTake, &focusLost]() {
                     if (!takeCurrent(argTake)) {
                         return Microphone::Control::DISCARD;
