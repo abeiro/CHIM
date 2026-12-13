@@ -221,6 +221,7 @@ namespace chim {
             CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
+            ConfirmationView::pollVrPrompt();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.

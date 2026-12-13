@@ -59,7 +59,13 @@ Companion orders and schedules check the VR reference-alias functions (24523 and
 their function boundaries and register saves. Older VR libraries omit 24522, so clear uses its fixed
 1.4.15 offset. Background Life does not opt into these VR helpers.
 Trading, gold gifts, room rental and carriage or ferry hire use the native Yes/Cancel menu on VR.
-The message factory, interface strings and queue IDs must match the VR build. A refusal never counts as Yes.
+Action and arrest questions use Skyrim's own menu even without a web overlay. Cancel comes first,
+then Confirm for actions, or Submit and Resist for arrests. A choice within 400 ms of queuing cancels.
+The message factory, interface strings and queue IDs must match the VR build. A refusal never grants permission.
+If a question expires or is withdrawn, Skyrim may still display its box. A late answer has no effect.
+
+In the headset, check every button with the overlay disabled. Repeat with the overlay enabled.
+Try a load, a menu interruption and an action left open past 60 seconds. Check that stale answers do nothing.
 
 Headset checks still needed: follow, wait, sit, sleep, release and a scheduled task across a load.
 Check Yes and Cancel for each transaction, including cancellation by a load before answering.

@@ -5,6 +5,7 @@
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "skyrim/GameEvents.h"
 #include "ui/ViewSupport.h"
 
 #ifndef UNICODE
@@ -19,6 +20,9 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <chrono>
+#include <memory>
+#include <optional>
 #include <string_view>
 #include <system_error>
 #include <utility>
@@ -41,6 +45,47 @@ namespace chim {
             RE::JournalMenu::MENU_NAME, RE::MapMenu::MENU_NAME, RE::TweenMenu::MENU_NAME, RE::StatsMenu::MENU_NAME,
             RE::LevelUpMenu::MENU_NAME, RE::SleepWaitMenu::MENU_NAME, RE::LockpickingMenu::MENU_NAME, RE::BookMenu::MENU_NAME,
             RE::TrainingMenu::MENU_NAME, RE::TutorialMenu::MENU_NAME, RE::RaceSexMenu::MENU_NAME, RE::CreditsMenu::MENU_NAME};
+
+        // Each box owns its own result. Late callbacks cannot write into a replacement prompt.
+        constexpr int WAITING_FOR_BUTTON = -1;
+        class VrBoxCallback final : public RE::IMessageBoxCallback {
+        public:
+            explicit VrBoxCallback(std::shared_ptr<std::atomic<int>> argChoice) : choice(std::move(argChoice)) {
+                unk0C = 0;
+            }
+
+            // A box destroyed without an answer counts as Cancel.
+            ~VrBoxCallback() override {
+                int expected = WAITING_FOR_BUTTON;
+                choice->compare_exchange_strong(expected, 0);
+            }
+
+            // Match the page's 400 ms guard against input already in flight. A native click
+            // closes the box, so an early or unknown choice must cancel.
+            void Run(Message argMessage) override {
+                const int index = static_cast<int>(argMessage);
+                int expected = WAITING_FOR_BUTTON;
+                const bool armed = std::chrono::steady_clock::now() >= acceptAfter;
+                choice->compare_exchange_strong(expected, armed && (index == 1 || index == 2) ? index : 0);
+            }
+
+        private:
+            const std::chrono::steady_clock::time_point acceptAfter = std::chrono::steady_clock::now() + std::chrono::milliseconds(400);
+            std::shared_ptr<std::atomic<int>> choice;
+        };
+
+        // Game-thread state, separate from the page so a reload or a focus event cannot answer a native box.
+        struct VrPrompt {
+            ConfirmationView::Kind kind;
+            std::uint64_t token;
+            std::uint64_t epoch;
+            std::uint64_t interruptions;
+            ConfirmationView::AnswerHandler action;
+            ConfirmationView::ArrestAnswerHandler arrest;
+            std::shared_ptr<std::atomic<int>> choice;
+        };
+        std::optional<VrPrompt> vrPrompt;
+        std::atomic<std::uint64_t> vrInterruptions{0};
 
         // Log text of an arrest answer.
         const char* arrestAnswerName(ConfirmationView::ArrestAnswer argAnswer) {
@@ -93,7 +138,7 @@ namespace chim {
     }
 
     void ConfirmationView::init() {
-        // Without PrismaUI open() always answers false and the game's message box is used.
+        // Native VR questions work even when no web view is available.
         prisma = UiHost::request();
         if (!prisma) {
             spdlog::info("confirmation_view_disabled reason=prisma_missing");
@@ -245,8 +290,73 @@ namespace chim {
         return true;
     }
 
+    bool ConfirmationView::openVrPrompt(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
+        AnswerHandler argAction, ArrestAnswerHandler argArrest) {
+        const auto interruptions = vrInterruptions.load();
+        auto* ui = RE::UI::GetSingleton();
+        if (!supportsNativeBox() || !GameEvents::playerUpdateHooked() || !LoadEpoch::isReady(argEpoch) ||
+            argEpoch != LoadEpoch::current() || isVisible() || !ui || ui->GameIsPaused() ||
+            isInterruptingMenuOpen() || ViewSupport::isGameMenuBlocking() || (prisma && api(prisma)->HasAnyActiveFocus()) ||
+            argMessage.empty() || argMessage.size() > MAX_MESSAGE_BYTES || (!argAction && !argArrest)) {
+            return false;
+        }
+        auto* factory = RE::MessageDataFactoryManager::GetSingleton();
+        const auto* strings = RE::InterfaceStrings::GetSingleton();
+        const auto* creator = factory && strings ? factory->GetCreator<RE::MessageBoxData>(strings->messageBoxData) : nullptr;
+        auto* box = creator ? creator->Create() : nullptr;
+        if (!box || !box->buttonText.empty()) {
+            if (box) {
+                creator->Destroy(box);
+            }
+            return false;
+        }
+        // Cancel first so the default selection never grants permission.
+        box->bodyText = RE::BSString(argMessage.c_str());
+        box->buttonText.push_back(RE::BSString("Cancel"));
+        box->buttonText.push_back(RE::BSString(argArrest ? "Submit" : "Confirm"));
+        if (argArrest) {
+            box->buttonText.push_back(RE::BSString("Resist"));
+        }
+        const auto kind = argArrest ? Kind::ARREST : Kind::ACTION;
+        auto choice = std::make_shared<std::atomic<int>>(WAITING_FOR_BUTTON);
+        box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new VrBoxCallback(choice));
+        vrPrompt = VrPrompt{kind, argToken, argEpoch, interruptions, argAction, argArrest, std::move(choice)};
+        box->QueueMessage();
+        spdlog::info("confirmation_queued token={} kind={} source=vr_menu", argToken, kindName(kind));
+        return true;
+    }
+
+    void ConfirmationView::pollVrPrompt() {
+        if (!vrPrompt || !isAnswerable(vrPrompt->token, vrPrompt->kind)) {
+            return;
+        }
+        const auto index = vrPrompt->choice->load();
+        if (index == WAITING_FOR_BUTTON) {
+            return;
+        }
+        // The callback can run before the engine releases its pause and closes the menu.
+        auto* ui = RE::UI::GetSingleton();
+        if (!ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking()) {
+            return;
+        }
+        const auto prompt = std::move(*vrPrompt);
+        vrPrompt.reset();
+        if (prompt.arrest) {
+            const auto answer = index == 1 ? ArrestAnswer::SUBMIT : index == 2 ? ArrestAnswer::RESIST : ArrestAnswer::DISMISS;
+            prompt.arrest(prompt.token, prompt.epoch, answer);
+        } else {
+            prompt.action(prompt.token, prompt.epoch, index == 1);
+        }
+    }
+
+    bool ConfirmationView::isVisible() {
+        return isOpen || vrPrompt.has_value();
+    }
+
     bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer) {
-        // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.
+        if (REL::Module::IsVR()) {
+            return openVrPrompt(argToken, argEpoch, argMessage, nullptr, argOnAnswer);
+        }
         if (!show(Kind::ARREST, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
             return false;
         }
@@ -255,7 +365,9 @@ namespace chim {
     }
 
     bool ConfirmationView::openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
-        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
+        if (REL::Module::IsVR()) {
+            return openVrPrompt(argToken, argEpoch, argMessage, argOnAnswer, nullptr);
+        }
         if (!show(Kind::ACTION, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
             return false;
         }
@@ -289,7 +401,7 @@ namespace chim {
             refusal = "no_view";
         } else if (!pageCompatible || domGeneration != latestDomGeneration.load()) {
             refusal = "page_not_ready";
-        } else if (isOpen || !argHasHandler || argMessage.empty() || argMessage.size() > MAX_MESSAGE_BYTES) {
+        } else if (isVisible() || !argHasHandler || argMessage.empty() || argMessage.size() > MAX_MESSAGE_BYTES) {
             refusal = "busy_or_invalid";
         } else if (argEpoch == 0 || argEpoch != LoadEpoch::current() || !LoadEpoch::isReady(argEpoch)) {
             refusal = "other_game";
@@ -339,6 +451,14 @@ namespace chim {
     bool ConfirmationView::isAnswerable(std::uint64_t argToken, Kind argKind) {
         // A dialog that was interrupted is closed here and never offered again, so its answer
         // cannot be applied after the menu that covered it has gone.
+        if (vrPrompt && vrPrompt->token == argToken && vrPrompt->kind == argKind) {
+            if (vrPrompt->interruptions == vrInterruptions.load() && vrPrompt->epoch == LoadEpoch::current() &&
+                LoadEpoch::isReady(vrPrompt->epoch)) {
+                return true;
+            }
+            vrPrompt.reset();
+            return false;
+        }
         if (!isOpen || token != argToken || openKind != argKind) {
             return false;
         }
@@ -352,6 +472,9 @@ namespace chim {
 
     void ConfirmationView::close(std::uint64_t argToken, Kind argKind) {
         // Only the dialog of that question; no answer is reported, because the caller already decided.
+        if (vrPrompt && vrPrompt->token == argToken && vrPrompt->kind == argKind) {
+            vrPrompt.reset();
+        }
         if (isOpen && token == argToken && openKind == argKind) {
             spdlog::info("confirmation_closed token={} reason=withdrawn", token);
             retire();
@@ -359,6 +482,7 @@ namespace chim {
     }
 
     void ConfirmationView::onGameEnding() {
+        vrPrompt.reset();
         // The caller withdraws its question through its own load handling; nothing is answered here.
         if (isOpen) {
             spdlog::info("confirmation_closed token={} reason=game_ending", token);
@@ -382,6 +506,10 @@ namespace chim {
         // the menu has closed again before the task below runs.
         if (!argOpening || std::find(INTERRUPTING_MENUS.begin(), INTERRUPTING_MENUS.end(), argMenuName) == INTERRUPTING_MENUS.end()) {
             return;
+        }
+        // Opening Skyrim's own message box is expected for a native prompt.
+        if (argMenuName != RE::MessageBoxMenu::MENU_NAME) {
+            ++vrInterruptions;
         }
         const auto interruption = menuInterruptions.fetch_add(1) + 1;
         // The task closes only a dialog that was open when this menu opened; a dialog opened later
