@@ -47,6 +47,7 @@ use Chim\Drivers\Llm\Response\IncrementalJsonDecoder;
 use Chim\Drivers\Llm\StreamResult;
 use Chim\Drivers\Tts\Audio\VoiceFilter;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\DeliveryCues;
 use Chim\Drivers\Tts\Exception\TTSException;
 use Chim\Drivers\Tts\NpcVoiceFallback;
 use Chim\Drivers\Tts\Storage\AudioCache;
@@ -5350,7 +5351,8 @@ function processDialogue(
                     $request->requestId,
                     PronunciationSpeaker::fromResolution($listener),
                     soundTag: $soundTag,
-                    protectInlineTags: $speechTagAllowlist !== []
+                    protectInlineTags: $speechTagAllowlist !== [],
+                    dialogueCues: true
                 );
             } catch (Throwable $exception) {
                 return $exception;
@@ -5449,7 +5451,7 @@ function processDialogue(
                     foreach ($projected as $partIndex => $part) {
                         $canVoice = $part['audio'] === 'npc' || $part['audio'] === 'narrator';
                         $said = $canVoice ? $part['speech'] : null;
-                        $subtitle = $part['subtitle'];
+                        $subtitle = $part['role'] === 'npc' ? DeliveryCues::display($part['subtitle']) : $part['subtitle'];
                         $wire = ['index' => $partIndex, 'role' => $part['role'], 'text' => is_string($said) && $said !== '' ? $said : $subtitle];
                         if ($subtitle !== '' && $subtitle !== $wire['text']) {
                             $wire['subtitle'] = $subtitle;
@@ -5546,14 +5548,15 @@ function processDialogue(
                         $soundTag = $speechTags->takeNpcSound($partText);
                         $partAudio = audioOrNull(
                             static function () use (
-                                $input, $replyData, $partText, $soundTag, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
+                                $input, $replyData, $part, $partText, $soundTag, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
                             ): array {
                                 return NpcDialogueAudio::synthesize(
                                     $input, $replyData, $partText, $voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId,
                                     $request->requestId,
                                     PronunciationSpeaker::fromResolution($listener),
                                     soundTag: $soundTag,
-                                    protectInlineTags: $speechTagAllowlist !== []
+                                    protectInlineTags: $speechTagAllowlist !== [],
+                                    dialogueCues: $part['wire']['role'] === 'npc'
                                 );
                             },
                             $request->requestId,
@@ -5609,6 +5612,10 @@ function processDialogue(
                 ['index' => $index, 'count' => $count],
                 $presentation === null ? null : array_column($presentation['parts'], 'wire')
             );
+            if ($songAudio === null && $presentation === null) {
+                // Keep the source text for playback receipts. Narration parts have their own subtitles.
+                $payload['result']['speech']['subtitle'] = DeliveryCues::display($spokenLine);
+            }
             if ($songAudio !== null) {
                 $payload['result']['bard_song'] = true;
             } elseif ($actionFeedback !== null && $count === $index + 1 && $replyListener->rid === RuntimeId::PLAYER) {
@@ -11631,6 +11638,7 @@ function audioOrNull(callable $synthesize, string $requestId, string $lineName, 
 /**
  * Sends the player's validated line to the player's TTS connector and returns its job without waiting for the audio.
  *
+ * Returns null for an unconfigured Inworld voice so the normal subtitle-only path can run.
  * PendingPlayerAudio::finish() collects the file and applies the player's voice
  * filter once synthesis completes; it describes the filtered file, or the dry one
  * when there is no filter or it fails.
@@ -11644,9 +11652,12 @@ function startPlayerSynthesis(
     string $voiceId,
     bool $omitPayloadLogs = false,
     string $requestId = ''
-): PendingPlayerAudio {
+): ?PendingPlayerAudio {
     $cacheKey = hash('sha256', 'player|' . $text . '|' . ($input['dialogue']['speaker_name'] ?? '') . '|' . $voiceId) . '.wav';
     $tts = TTSWrapper::fromConnectorId(ConfigManager::getPlayerTtsConnectorId());
+    if ($tts->getDriverName() === 'inworld' && $voiceId === '' && $tts->resolveVoiceId('') === '') {
+        return null;
+    }
     $request = new TTSRequest(
         text: $text,
         cacheKey: $cacheKey,
