@@ -56,35 +56,35 @@ final class EventCommentCatalog
         ],
         // Also a new Word of Power for a shout the player knows; word_learned is an alias of this event.
         'shout_learned' => [
-            'label' => 'Player learns a shout', 'rank' => 2, 'chance' => 60, 'cooldown' => 120, 'audience' => self::AUDIENCE_NEARBY,
+            'label' => 'Player learns a shout', 'rank' => 2, 'chance' => 30, 'cooldown' => 120, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => 'The player has just learned a new Word of Power, part of a Thu\'um of the dragon tongue.',
         ],
         'dragon_soul' => [
-            'label' => 'Player absorbs a dragon soul', 'rank' => 3, 'chance' => 60, 'cooldown' => 120, 'audience' => self::AUDIENCE_NEARBY,
+            'label' => 'Player absorbs a dragon soul', 'rank' => 3, 'chance' => 30, 'cooldown' => 120, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => 'You have just watched the player absorb the soul of a slain dragon, its light pouring into them.',
         ],
         'level_up' => [
-            'label' => 'Player levels up', 'rank' => 4, 'chance' => 50, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
+            'label' => 'Player levels up', 'rank' => 4, 'chance' => 20, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
             'fact' => 'The player has just grown noticeably stronger and more experienced.',
         ],
         'bleedout' => [
-            'label' => 'Player falls in bleedout', 'rank' => 5, 'chance' => 50, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Player falls in bleedout', 'rank' => 5, 'chance' => 20, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'The player has just collapsed, badly hurt and nearly unconscious, and is back on their feet now.',
         ],
         'woke_up' => [
-            'label' => 'Player wakes up', 'rank' => 7, 'chance' => 40, 'cooldown' => 3600, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Player wakes up', 'rank' => 7, 'chance' => 15, 'cooldown' => 3600, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'The player has just woken up after sleeping {hours}.',
         ],
         'fast_travel_arrival' => [
-            'label' => 'Party arrives after fast travel', 'rank' => 8, 'chance' => 35, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Party arrives after fast travel', 'rank' => 8, 'chance' => 10, 'cooldown' => 600, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You and the player have just arrived at {location} after travelling {hours}.',
         ],
         'location_entered' => [
-            'label' => 'Party enters a named place', 'rank' => 9, 'chance' => 20, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Party enters a named place', 'rank' => 9, 'chance' => 5, 'cooldown' => 900, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You and the player have just entered {name}.',
         ],
         'lockpick' => [
-            'label' => 'Player picks a lock', 'rank' => 10, 'chance' => 15, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Player picks a lock', 'rank' => 10, 'chance' => 5, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched the player pick the lock of {target}{owned}.',
         ],
         // Ambient talk the player only overheard ranks after everything the player did.

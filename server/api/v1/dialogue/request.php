@@ -2736,7 +2736,7 @@ function processCompanionComment(
             return;
         }
         if ($plugin === null) {
-            $line = UnpromptedLine::fit($text, 20, 160);
+            $line = UnpromptedLine::read($text);
         } else {
             // A plugin's line keeps its own limit exactly.
             $words = (int) preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text);
@@ -2744,7 +2744,7 @@ function processCompanionComment(
         }
         if ($line === null) {
             Logger::log(Logger::WARNING, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment')
-                . " {$request->requestId} dropped: the model's line of " . mb_strlen($text) . ' characters is empty or too long.');
+                . " {$request->requestId} dropped: the model's line of " . mb_strlen($text) . ' characters is empty' . ($plugin === null ? '.' : ' or over its limit.'));
             return;
         }
         $text = $line;
@@ -3293,7 +3293,7 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
-        $line = UnpromptedLine::fit($text, 25, 200);
+        $line = UnpromptedLine::read($text);
         if ($cancelled || $line === null) {
             return;
         }

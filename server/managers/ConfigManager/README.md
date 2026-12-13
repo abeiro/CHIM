@@ -1111,9 +1111,8 @@ limits below. A refusal is logged and returned with its reason (`stale`,
 `no_model`, `disabled`, `gap_or_budget`, `busy`, `chance`).
 
 The prompts of comments, bored lines, greetings and barks ask for one brief
-sentence. A model that answers with two, or runs a little over, is still heard:
-`UnpromptedLine` keeps the line, or cuts it after the last whole sentence that
-fits.
+sentence, but the answer is spoken however long it is; only an empty one is
+dropped (`UnpromptedLine`). A plugin's line keeps the limit its plugin set.
 
 ## Unprompted speech limits
 
@@ -1134,13 +1133,13 @@ is about, its rank, who may say it and its default chance and cooldown.
 | Event | Default chance | Default cooldown | Who may say it |
 | --- | --- | --- | --- |
 | `mighty_kill` (ranked first; guaranteed, see below) | 100 | 2 min | followers |
-| `shout_learned` (also a new Word of Power; `word_learned` is an alias), `dragon_soul` | 60 | 2 min | followers first, then any registered NPC nearby |
-| `level_up` | 50 | 5 min | followers first, then nearby |
-| `bleedout` | 50 | 5 min | followers |
-| `woke_up` | 40 | 1 h | followers |
-| `fast_travel_arrival` (also vanilla and hired carriages) | 35 | 10 min | followers |
-| `location_entered` | 20 | 15 min | followers |
-| `lockpick` | 15 | 30 min | followers |
+| `shout_learned` (also a new Word of Power; `word_learned` is an alias), `dragon_soul` | 30 | 2 min | followers first, then any registered NPC nearby |
+| `level_up` | 20 | 5 min | followers first, then nearby |
+| `bleedout` | 20 | 5 min | followers |
+| `woke_up` | 15 | 1 h | followers |
+| `fast_travel_arrival` (also vanilla and hired carriages) | 10 | 10 min | followers |
+| `location_entered` | 5 | 15 min | followers |
+| `lockpick` | 5 | 30 min | followers |
 | `overheard_conversation` (ranked last) | 10 | 5 min | followers who heard both speakers, never one of the speakers |
 
 The game records each event in context whatever these settings say. Once the
