@@ -9,6 +9,7 @@
 #include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglDrive.h"
 #include "features/bgl/BglRoster.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/narrator/NarratorCheckpoint.h"
@@ -305,6 +306,12 @@ namespace chim {
         QuestAssets::write(*argInterface);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
+        // Slots have fixed numbers across loads. Old saves only have manually driven slots.
+        const auto automatic = BglDrive::get().automaticSlots;
+        if (automatic && (!argInterface->OpenRecord(BglDrive::AUTO_RECORD, 1) ||
+            !argInterface->WriteRecordData(&automatic, sizeof(automatic)))) {
+            spdlog::error("bgl_auto_slots_write_failed");
+        }
         NpcTravel::write(*argInterface);
         ObjectNpcs::write(*argInterface);
         VanillaDialogue::write(*argInterface);
@@ -352,6 +359,16 @@ namespace chim {
             }
             if (type == VanillaVoiceMute::RECORD_TYPE) {
                 VanillaVoiceMute::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == BglDrive::AUTO_RECORD) {
+                std::uint32_t automatic = 0;
+                if (version == 1 && length == sizeof(automatic) &&
+                    argInterface->ReadRecordData(&automatic, sizeof(automatic)) == sizeof(automatic)) {
+                    BglDrive::get().automaticSlots = automatic;
+                } else {
+                    spdlog::warn("bgl_auto_slots_record_invalid");
+                }
                 continue;
             }
             if (type == BglRoster::RECORD_TYPE) {
@@ -403,6 +420,7 @@ namespace chim {
         QuestProgress::reset();
         QuestAssets::reset();
         BglRoster::reset();
+        BglDrive::get().automaticSlots = 0;
         NpcTravel::reset();
         ObjectNpcs::reset();
         VanillaDialogue::reset();

@@ -25,7 +25,9 @@ namespace Chim\Managers\ConfigManager;
 
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglEnrollment;
 use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcDynamicBiography;
@@ -625,6 +627,8 @@ final class ConfigManager
     // Automatic roster admission after enough shared observations (donor BGL_AUTO_ENROLL_*).
     public const BGL_AUTO_ENROLL_ENABLED = 'bgl.auto_enroll.enabled';
     public const BGL_AUTO_ENROLL_MIN_EVENTS = 'bgl.auto_enroll.min_events';
+    public const BGL_AUTO_DRIVE_ENABLED = 'bgl.auto_drive.enabled';
+    public const BGL_AUTO_DRIVE_MIN_EVENTS = 'bgl.auto_drive.min_events';
     public const BGL_SCHEDULE = 'bgl.schedule';
     public const BGL_CONTROL = 'bgl.control';
     public const BGL_RELATION = 'bgl.relation';
@@ -1622,14 +1626,22 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
             'description' => 'Gives this NPC a background life while the player is away.',
         ],
-        // Off by default. Admission is once per NPC; any stored bgl.enabled value is the user's decision and is never changed.
+        // A stored opt-out wins over the default. Drive is a separate opt-in for automatically enrolled NPCs.
         self::BGL_AUTO_ENROLL_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Adds an NPC to Background Life once it shares enough recorded events with the player in the current playthrough. Only NPCs whose own Background Life setting was never set are added, each at most once; set it off for an NPC to keep it out.",
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Add NPCs to Background Life in Observe after they have spoken to you and shared enough events. Their normal routines continue. Turning this off stops new enrollments.',
         ],
         self::BGL_AUTO_ENROLL_MIN_EVENTS => [
             'type' => 'int', 'range' => [1, 5000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Recorded events an NPC must share with the player in the current playthrough before automatic Background Life enrollment adds it.',
+            'description' => 'Shared events in this playthrough before an NPC can enter Observe.',
+        ],
+        self::BGL_AUTO_DRIVE_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Warning! CHIM can move automatically enrolled NPCs and interrupt AI packages, quests and other mods. Turning this off returns these NPCs to Observe. Individual control settings take priority.',
+        ],
+        self::BGL_AUTO_DRIVE_MIN_EVENTS => [
+            'type' => 'int', 'range' => [1, 5000], 'default' => 1000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Shared events before an automatically observed NPC can enter Drive. Both thresholds must be met.',
         ],
         self::BGL_SCHEDULE => [
             'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
@@ -2128,7 +2140,7 @@ final class ConfigManager
     /**
      * The overrides of the NPCs already looked up by this instance: their own, their profile's and the profile ID.
      *
-     * @var array<int, array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int}>
+     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int}>
      */
     private array $owners = [];
 
@@ -2716,6 +2728,34 @@ final class ConfigManager
     }
 
     /**
+     * Only an automatically enrolled NPC without a personal control setting follows the two thresholds.
+     * A fresh read at dispatch catches a player disabling Drive during generation or before a retry.
+     */
+    public function automaticBglControl(int $characterId): ?string {
+        $metadata = $this->jsonObject(Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT metadata FROM core_npc WHERE character_id = :id', ['id' => $characterId]
+        ));
+        return $this->automaticControl($metadata[BglEnrollment::MARKER] ?? null, self::overridesOf($metadata));
+    }
+
+    /**
+     * Only a recorded qualification in this playthrough can give an NPC automatic movement.
+     * The thresholds can change while the marker remains in the save.
+     */
+    private function automaticControl(mixed $marker, array $settings): ?string {
+        if (!is_array($marker) || array_key_exists(self::BGL_CONTROL, $settings)) {
+            return null;
+        }
+        if (($settings[self::BGL_ENABLED] ?? null) !== true || !is_int($marker['drive_events'] ?? null)
+            || !is_string($marker['playthrough_id'] ?? null) || $marker['playthrough_id'] !== Playthrough::findActiveId()) {
+            return 'observe';
+        }
+        $rules = $this->getMany(self::BGL_AUTO_DRIVE_ENABLED, self::BGL_AUTO_ENROLL_MIN_EVENTS, self::BGL_AUTO_DRIVE_MIN_EVENTS);
+        $minimum = max($rules[self::BGL_AUTO_ENROLL_MIN_EVENTS], $rules[self::BGL_AUTO_DRIVE_MIN_EVENTS]);
+        return $rules[self::BGL_AUTO_DRIVE_ENABLED] === true && $marker['drive_events'] >= $minimum ? 'drive' : 'observe';
+    }
+
+    /**
      * Returns the value that applies to one NPC: its own, else its profile's, else the global one.
      */
     public function getForCharacter(string $key, int $characterId): mixed
@@ -2830,6 +2870,10 @@ final class ConfigManager
                     }
                 }
             }
+            if ($key === self::BGL_CONTROL) {
+                $marker = $this->jsonObject($row['npc_metadata'])[BglEnrollment::MARKER] ?? null;
+                $value = $this->automaticControl($marker, $levels[self::SCOPE_NPC]) ?? $value;
+            }
             $resolved[$key] = $value ?? self::SETTINGS[$key]['default'];
         }
 
@@ -2899,6 +2943,9 @@ final class ConfigManager
         if ($characterId !== null && $scopes !== self::GLOBAL_ONLY) {
             $owner = $this->ownerOf($characterId);
             $profileId = $owner['profile_id'];
+            if ($key === self::BGL_CONTROL && ($control = $this->automaticControl($owner['enrollment'], $owner['npc'])) !== null) {
+                return ['key' => $key, 'value' => $control, 'source' => 'automatic', 'profile_id' => $profileId];
+            }
             if (self::isNamedProfileConsent($key)) {
                 return $this->namedProfileConsent($key, $characterId, $owner);
             }
@@ -3780,7 +3827,7 @@ final class ConfigManager
      * level holds only the profile-only values the migration kept in
      * COMPAT_PROFILE_FIELD.
      *
-     * @return array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int|null}
+     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null}
      */
     private function ownerOf(int $characterId): array
     {
@@ -3794,6 +3841,7 @@ final class ConfigManager
                 : [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId];
             $this->owners[$characterId] = [
                 'npc' => self::overridesOf($npc?->getMetadata()),
+                'enrollment' => $npc?->getMetadata()[BglEnrollment::MARKER] ?? null,
                 'profile' => $profile,
                 'profile_id' => $profileId,
             ];
@@ -3853,7 +3901,7 @@ final class ConfigManager
     /**
      * Returns explain()'s result for named-profile consent: the NPC's assigned named profile's exact value, else the default.
      *
-     * @param array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int|null} $owner
+     * @param array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null} $owner
      * @return array{key: string, value: mixed, source: string, profile_id: int|null}
      */
     private function namedProfileConsent(string $key, int $characterId, array $owner): array

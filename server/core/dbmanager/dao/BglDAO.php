@@ -83,20 +83,29 @@ final class BglDAO
      * statement, read only.
      *
      * @param array<int, string> $eventTypes
-     * @return list<array{character_id: int, name: string, events: int}>
+     * @return list<array{character_id: int, name: string, events: int, promotion: bool, drive: bool}>
      */
     public static function findAutoEnrollCandidates(
         string $playthroughId,
         array $eventTypes,
         int $minEvents,
         string $excludedRacePattern,
-        int $limit
+        int $limit,
+        bool $observe,
+        ?int $driveMinimum
     ): array {
         [$parameters, $types] = ContextEventDAO::observationParameters($playthroughId, $eventTypes, null);
+        // Filter both transitions before the limit so qualified NPCs never crowd out later IDs.
+        $eligible = $observe ? '(' . self::autoEnrollableSql() . ')' : 'FALSE';
+        if ($driveMinimum !== null) {
+            $eligible .= ' OR (' . self::promotableSql() . ' AND s.observed >= :driveMinimum)';
+            $parameters['driveMinimum'] = $driveMinimum;
+            $parameters['playthrough'] = $playthroughId;
+        }
         $rows = self::getInstance()->connection()->fetchAllAssociative(
-            'SELECT n.character_id, n.canonical_name AS name, s.observed FROM core_npc n '
+            "SELECT n.character_id, n.canonical_name AS name, s.observed, jsonb_exists(n.metadata, 'bgl_auto_enroll') AS promotion FROM core_npc n "
             . 'JOIN (' . ContextEventDAO::observationCountsSql(true) . ') s ON s.character_id = n.character_id '
-            . 'WHERE ' . self::autoEnrollableSql()
+            . 'WHERE (' . $eligible . ') '
             . 'AND ' . ContextEventDAO::repliedToPlayerSql('n.character_id') . ' '
             . 'AND NOT EXISTS (SELECT 1 FROM core_npc_actor a WHERE a.character_id = n.character_id AND a.race IS NOT NULL '
             . "AND lower(regexp_replace(a.race, '([a-z])([A-Z])', CAST(:raceSplit AS text), 'g')) ~ CAST(:excludedRaces AS text)) "
@@ -113,6 +122,8 @@ final class BglDAO
             'character_id' => (int) $row['character_id'],
             'name' => (string) $row['name'],
             'events' => (int) $row['observed'],
+            'promotion' => (bool) $row['promotion'],
+            'drive' => $driveMinimum !== null && (int) $row['observed'] >= $driveMinimum,
         ], $rows);
     }
 
@@ -127,9 +138,21 @@ final class BglDAO
      * is added at most once. Only those two keys change; the rest of the
      * metadata is kept as it is in the row.
      */
-    public static function autoEnroll(int $characterId, string $playthroughId, ?int $gamets, int $events): bool
+    public static function autoEnroll(int $characterId, string $playthroughId, ?int $gamets, int $events, bool $promotion, bool $drive): bool
     {
-        $marker = json_encode(['playthrough_id' => $playthroughId, 'gamets' => $gamets, 'events' => $events], JSON_THROW_ON_ERROR);
+        if ($promotion) {
+            // Never write bgl.control. A concurrent personal choice must win even after the count was read.
+            return $drive && self::getInstance()->connection()->executeStatement(
+                "UPDATE core_npc n SET metadata = jsonb_set(n.metadata, '{bgl_auto_enroll,drive_events}', to_jsonb(CAST(:events AS integer))) "
+                . 'WHERE n.character_id = :character AND ' . self::promotableSql(),
+                ['events' => $events, 'character' => $characterId, 'playthrough' => $playthroughId, 'driveMinimum' => $events]
+            ) === 1;
+        }
+        $data = ['playthrough_id' => $playthroughId, 'gamets' => $gamets, 'events' => $events];
+        if ($drive) {
+            $data['drive_events'] = $events;
+        }
+        $marker = json_encode($data, JSON_THROW_ON_ERROR);
         $updated = self::getInstance()->connection()->executeStatement(
             "UPDATE core_npc n SET metadata = jsonb_set(n.metadata, '{settings}', "
             . "COALESCE(n.metadata -> 'settings', '{}'::jsonb) || jsonb_build_object(CAST(:key AS text), true), true) "
@@ -139,6 +162,14 @@ final class BglDAO
         );
 
         return $updated === 1;
+    }
+
+    /** Only revisit an automatic enrollment in this playthrough when the higher threshold is still unmet. */
+    private static function promotableSql(): string {
+        return "n.metadata->>'active' = 'true' AND n.metadata->'settings'->'bgl.enabled' = 'true'::jsonb "
+            . "AND NOT jsonb_exists(n.metadata->'settings', 'bgl.control') "
+            . "AND n.metadata->'bgl_auto_enroll'->>'playthrough_id' = :playthrough "
+            . "AND COALESCE(n.metadata->'bgl_auto_enroll'->'drive_events', '0'::jsonb) < to_jsonb(CAST(:driveMinimum AS integer)) ";
     }
 
     /**

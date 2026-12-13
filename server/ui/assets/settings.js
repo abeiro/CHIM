@@ -648,6 +648,8 @@ window.ChimSettings = (() => {
         'bgl.standard.period_hours':['world','Background Life'],
         'bgl.auto_enroll.enabled':['world','Background Life'],
         'bgl.auto_enroll.min_events':['world','Background Life'],
+        'bgl.auto_drive.enabled':['world','Background Life'],
+        'bgl.auto_drive.min_events':['world','Background Life'],
         'bgl.track.max_age_hours':['world','Background Life'],
         'bgl.track.drive_max_age_hours':['world','Background Life'],
         'bgl.llm_enabled':['world','Background Life'],
@@ -1022,6 +1024,7 @@ window.ChimSettings = (() => {
         'dialogue.rechat.strict_reply':'🎯','oghma.enabled':'📚','oghma.max_articles':'🔢',
         'oghma.force_race':'🧬','oghma.force_location':'📍','oghma.updates.enabled':'🌍','oghma.updates.shadow':'👁️',
         'biography.autofill.enabled':'✨','biography.autofill.min_lines':'🎯','bgl.standard.period_hours':'🌍',
+        'bgl.auto_drive.enabled':'⚠️','bgl.auto_drive.min_events':'🔢',
         'bgl.auto_enroll.enabled':'🌍','bgl.auto_enroll.min_events':'🔢','context.skyrim_start_date':'📅','quest.ai_progression.enabled':'🗺️',
         'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.enabled':'💬','quest.npc_comments.chance':'🎲','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
         'relationship.evaluation.connector_id':'🔗','relationships.update_chance':'🎲','relationships.never_clear_data':'🕰️','timeline.rollback_prompt_days':'⏪','timeline.kept_branches':'🗂️','context.hide_ambient_combat':'🕊️',
@@ -1278,8 +1281,10 @@ window.ChimSettings = (() => {
         'biography.autofill.enabled': 'Write first biographies automatically',
         'biography.autofill.min_lines': 'Spoken lines before a first biography',
         'bgl.standard.period_hours': 'Hours between runs (standard NPCs)',
-        'bgl.auto_enroll.enabled': 'Add NPCs to Background Life automatically',
-        'bgl.auto_enroll.min_events': 'Shared events before an NPC is added',
+        'bgl.auto_enroll.enabled': 'Auto Observe',
+        'bgl.auto_enroll.min_events': 'Shared events for Auto Observe',
+        'bgl.auto_drive.enabled': 'Auto Drive (experimental)',
+        'bgl.auto_drive.min_events': 'Shared events for Auto Drive',
         'bgl.budget.calls_per_hour': 'Background Life calls per hour',
         'bgl.courier.fee': 'Courier fee per letter (gold)',
         'bgl.courier.delay_hours': 'Letter travel time (game hours)',
@@ -2398,6 +2403,11 @@ window.ChimSettings = (() => {
                 draft = bind(form, async () => {
                     const present = mode.value === 'override';
                     let value = control.type === 'checkbox' ? control.checked : control.value;
+                    // Confirm at save so an imported draft cannot bypass the warning.
+                    if (global && entry.key === 'bgl.auto_drive.enabled' && present && value === true &&
+                        !window.confirm('Enable Auto Drive?\n\nCHIM can move NPCs and interrupt AI packages, quests and other mods. NPCs may leave expected locations. Make a separate save before enabling this experimental feature.')) {
+                        throw Object.assign(new Error('Auto Drive was not enabled.'), {status:400});
+                    }
                     // A refused typed entry and an unchosen slider are refused like a blank number; a saved off-track value is sent
                     // back as saved, never clamped.
                     if (present && slider && sliderField.getAttribute('aria-invalid') === 'true') {

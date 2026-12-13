@@ -195,6 +195,26 @@ namespace chim {
             return false;
         }
 
+        // Automatic movement yields to quest packages, including aliases whose packages are not running yet.
+        bool hasPackageConflict(RE::Actor& argActor, const BglDrive& argDrive) {
+            const auto* package = argActor.GetCurrentPackage();
+            if (package && package->ownerQuest && !argDrive.ownsQuest(package->ownerQuest)) {
+                return true;
+            }
+            auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
+            if (!extra) {
+                return false;
+            }
+            // Only inspect alias data while locked. Clearing a slot or evaluating AI needs the lock released.
+            const RE::BSReadLockGuard lock(extra->lock);
+            for (const auto* entry : extra->aliases) {
+                if (entry && !argDrive.ownsQuest(entry->quest) && entry->instancedPackages && !entry->instancedPackages->empty()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         // Asks the AI to choose its package again now, whenever the actor has a process. An actor away from
         // the player has one too (a low process) and must leave its old package, or a Travel never starts.
         void reevaluate(RE::Actor& argActor) {
@@ -257,7 +277,7 @@ namespace chim {
         dispatcher.add(DRIVE_FOR_DIALOGUE_METHOD, RpcDispatcher::Thread::BoundTask, [](const nlohmann::json& argParams) {
             // Bind the original dialogue load before changing the actor's travel package.
             if (!argParams.is_object() || argParams.size() != 6 || !argParams.contains("actor") || !argParams.contains("target") ||
-                argParams.value("mode", nlohmann::json()) != "travel") {
+                (argParams.value("mode", nlohmann::json()) != "travel" && argParams.value("mode", nlohmann::json()) != "auto_travel")) {
                 return RpcOutcome::failure("bad_params", "Dialogue drive needs a travel mode, actor, target and load identity.");
             }
             const auto& actor = argParams.at("actor");
@@ -466,6 +486,7 @@ namespace chim {
     }
 
     void BglDrive::clear(Slot& argSlot, const char* argReason) {
+        automaticSlots &= ~(1u << argSlot.number);
         argSlot.dialogueRequestId.clear();
         argSlot.assignment.reset();
         // Mode first, so no package of the slot can run while the aliases are emptied.
@@ -531,7 +552,10 @@ namespace chim {
         if (!self.available) {
             return RpcOutcome::failure("drive_unavailable", "This CHIM.esp has no usable Background Life slot.");
         }
-        const auto modeName = argParams.value("mode", nlohmann::json());
+        // Older clients reject the prefixed modes instead of treating automatic movement as a manual override.
+        const auto requested = argParams.value("mode", nlohmann::json());
+        const bool automatic = requested.is_string() && requested.get_ref<const std::string&>().starts_with("auto_");
+        const auto modeName = automatic ? nlohmann::json(requested.get<std::string>().substr(5)) : requested;
         std::optional<Mode> parsed;
         for (const auto candidate : {Mode::TRAVEL, Mode::STAY, Mode::SLEEP, Mode::EAT}) {
             if (modeName.is_string() && modeName == nameOf(candidate)) {
@@ -561,6 +585,9 @@ namespace chim {
         }
         if (actor->IsPlayerTeammate()) {
             return RpcOutcome::failure("player_teammate", "The actor is following the player.");
+        }
+        if (automatic && (actor->IsInCombat() || actor->GetCurrentScene() || hasPackageConflict(*actor, self))) {
+            return RpcOutcome::failure("package_conflict", "Automatic movement yielded to another package or scene.");
         }
         if (holdsOrderAlias(*actor, self)) {
             return RpcOutcome::failure("has_order", "The actor holds a companion order.");
@@ -624,7 +651,9 @@ namespace chim {
         } else {
             slot->assignment.reset();
         }
-        const bool moved = QuestAliasHelpers::putFirst(*actor, slot->quest);
+        const auto bit = 1u << slot->number;
+        self.automaticSlots = automatic ? self.automaticSlots | bit : self.automaticSlots & ~bit;
+        const bool moved = !automatic && QuestAliasHelpers::putFirst(*actor, slot->quest);
         reevaluate(*actor);
         spdlog::info("bgl_drive_applied slot={} actor={:08X} mode={} target={:08X} kept_slot={} put_first={}", slot->number,
             actor->GetFormID(), nameOf(mode), target->GetFormID(), kept, moved);
@@ -725,6 +754,10 @@ namespace chim {
         if (!target) {
             return RpcOutcome::failure(targetError, "target needs a location {plugin, baseid} or a reference.");
         }
+        // Never force an overdue automatic trip past an intervening quest package.
+        if ((self.automaticSlots & (1u << slot->number)) != 0) {
+            return RpcOutcome::failure("automatic_travel", "Automatic travel waits for the actor's package.");
+        }
         if (binding(*slot, TARGET_ALIAS) != RE::ObjectRefHandle(target)) {
             return RpcOutcome::failure("target_differs", "The target is not the one the slot travels to.");
         }
@@ -784,7 +817,13 @@ namespace chim {
                 spdlog::info("bgl_drive_assignment_dropped slot={} reason={}", slot.number, actorBlocked ? "actor_unavailable" : "tuple_changed");
                 slot.assignment.reset();
             }
-            if (driven && !actorBlocked && slot.mode->value != 0.0f && QuestAliasHelpers::putFirst(*driven, slot.quest)) {
+            const bool automatic = (self.automaticSlots & (1u << slot.number)) != 0;
+            if (automatic && driven && (actorBlocked || NpcControl::get().isReleased(driven->GetFormID()) ||
+                hasPackageConflict(*driven, self))) {
+                self.clear(slot, "automatic_conflict");
+                continue;
+            }
+            if (!automatic && driven && !actorBlocked && slot.mode->value != 0.0f && QuestAliasHelpers::putFirst(*driven, slot.quest)) {
                 spdlog::info("bgl_drive_put_first slot={} actor={:08X}", slot.number, driven->GetFormID());
                 reevaluate(*driven);
             }

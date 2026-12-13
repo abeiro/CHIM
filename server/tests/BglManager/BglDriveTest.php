@@ -24,6 +24,7 @@ use Chim\Managers\BglManager\BglMerchants;
 use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameTimeoutException;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
@@ -153,6 +154,39 @@ final class BglDriveTest extends TestCase
         self::assertStringContainsString("Places Lydia knows the way to:\n- Bleak Falls Barrow\n- Riverwood", $completion->promptText(0));
         $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
         self::assertSame(['travel', 'executed', self::BARROW], [$row['action'], $row['status'], $row['args']['location_id']]);
+    }
+
+    /** Automatic movement must use the guarded mode and release only automatic slots when disabled. */
+    public function testAutoDriveYieldsToPersonalControl(): void {
+        $lydia = $this->npcs['Lydia'];
+        $config = new ConfigManager();
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET metadata = (metadata #- '{settings,bgl.control}') || CAST(? AS jsonb) WHERE character_id = ?",
+            [json_encode(['bgl_auto_enroll' => ['playthrough_id' => self::PLAYTHROUGH, 'drive_events' => 1000]], JSON_THROW_ON_ERROR), $lydia]
+        );
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
+        $drive = $this->drive();
+        self::assertFalse($drive->isDriven($lydia));
+        $config->set(ConfigManager::BGL_AUTO_DRIVE_ENABLED, true);
+        self::assertTrue($drive->isDriven($lydia));
+        $row = $drive->propose(self::PLAYTHROUGH, $lydia, self::HOUR, ['name' => 'travel', 'place' => 'Riverwood', 'reason' => null],
+            self::DRAGONSREACH, $drive->destinations(self::DRAGONSREACH, []));
+        $drive->execute($row, [['plugin' => 'skyrim.esm', 'refid' => self::LYDIA]]);
+        self::assertSame('auto_travel', $this->calls[0][1]['mode']);
+
+        // A manual Drive on another NPC does not depend on either automatic switch.
+        $config->set(ConfigManager::BGL_AUTO_DRIVE_ENABLED, false);
+        self::assertFalse($drive->isDriven($lydia));
+        self::assertTrue($drive->isDriven($this->npcs['Farengar']));
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, BglManager::createDefault()->roster(), 2 * self::HOUR)['released']);
+        self::assertSame(BglDrive::RELEASE_METHOD, $this->calls[1][0]);
+
+        // A competing package after a reload must not start a loop of restore attempts.
+        $config->set(ConfigManager::BGL_AUTO_DRIVE_ENABLED, true);
+        $this->addState($lydia, 'travel', self::RIVERWOOD, 'Riverwood', 3 * self::HOUR, 2.0);
+        $this->driveError = 'package_conflict';
+        self::assertSame(0, $drive->supervise(self::PLAYTHROUGH, BglManager::createDefault()->roster(), 4 * self::HOUR)['restored']);
+        self::assertSame('release', $drive->state(self::PLAYTHROUGH, $lydia)['action']);
     }
 
     /**
