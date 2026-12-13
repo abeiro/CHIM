@@ -302,7 +302,7 @@ namespace chim {
             std::string& argProblem, std::string* argNoteId = nullptr);
 
         // Name of the NPC who would answer now, or empty when nobody would.
-        static std::string describeTarget();
+        static std::string describeTarget(std::uint32_t& argActorHandle);
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for

@@ -11,6 +11,7 @@
 #include <string>
 
 namespace chim {
+    struct PortraitPixels;
     class InterfaceHide {
     public:
         // Worker only. Hides the interface on the game thread, waits for frames drawn without it, captures the
@@ -18,7 +19,7 @@ namespace chim {
         // interface it captures as before, with the interface shown. A positive argFov narrows the field of view to
         // it for the capture (never widens it) and puts the player's own field of view back afterwards.
         static std::optional<std::string> capture(const SKSE::TaskInterface* argTasks, std::uintptr_t argWindow, std::uint64_t argEpoch,
-                                                  std::stop_token argStop, float argFov = 0.0f);
+                                                  std::stop_token argStop, float argFov = 0.0f, PortraitPixels* argPortrait = nullptr);
 
         // Field of view for NPC portrait captures, in degrees.
         static constexpr float PORTRAIT_FOV = 60.0f;

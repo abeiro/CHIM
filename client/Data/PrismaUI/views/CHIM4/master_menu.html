@@ -12,6 +12,37 @@
     <link rel="stylesheet" href="theme/override.css">
 </head>
 <body>
+    <section id="startup" aria-labelledby="startup-title" hidden>
+        <header>
+            <img src="images/chim-icon.png" alt="">
+            <h1 id="startup-title">CHIM</h1>
+            <span id="startup-build"></span>
+            <button id="startup-close" aria-label="Close" title="Close (Esc)">&times;</button>
+        </header>
+        <div id="startup-body">
+            <h2>Connection</h2>
+            <div class="connection-strip" role="status">
+                <div><span>Server API</span><strong id="startup-health"></strong></div>
+                <div><span>Live socket</span><strong id="startup-socket"></strong></div>
+                <div><span>Server version</span><strong id="startup-version"></strong></div>
+                <button id="startup-check">Check again</button>
+            </div>
+            <p id="startup-guide"></p>
+            <h2>Connection settings</h2>
+            <p>Changes apply after restarting the game. Checks use the current connection.</p>
+            <label for="startup-api">API address</label>
+            <div class="address-row">
+                <input id="startup-api" maxlength="512" spellcheck="false" autocomplete="off">
+                <button id="startup-save-api">Save API</button>
+            </div>
+            <label for="startup-url">Socket address</label>
+            <div class="address-row">
+                <input id="startup-url" maxlength="512" placeholder="Use the API address" spellcheck="false" autocomplete="off">
+                <button id="startup-save-url">Save socket</button>
+            </div>
+            <p id="startup-notice" role="status">Load a save to manage characters and playthrough settings.</p>
+        </div>
+    </section>
     <main id="master-modal" class="modal-container" aria-labelledby="master-menu-title">
         <header class="modal-header">
             <h1 class="breadcrumb">

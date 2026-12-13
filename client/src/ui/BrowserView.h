@@ -24,6 +24,7 @@ namespace chim {
         // The checked address of the server home page, or "" when the configured base is not a plain http address.
         static std::string homeUrl() { return serverUrl(Page::HOME); }
         // Resolve a server NPC portrait without accepting arbitrary image URLs.
+        static std::string livePortrait(const nlohmann::json& argItem);
         static std::string portraitUrl(const nlohmann::json& argItem, std::string_view argRace = {});
         // For a window that has already closed itself and given up focus, such as Background Life.
         static void openAfterHandoff(Page argPage);

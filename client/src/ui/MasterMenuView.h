@@ -28,7 +28,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "15";
+        static constexpr auto PAGE_VERSION = "16";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Longest command the page may send; a longer one is malformed and ignored. Make this an NPC carries a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
@@ -70,6 +70,7 @@ namespace chim {
 
         // A load or revert retires the menu and its queued commands before the next game is played.
         static void onGameEnding();
+        static void onTitleClosed();
 
     private:
         // The page was loaded or reloaded (game thread): closes an open menu and checks the new page.
@@ -87,6 +88,13 @@ namespace chim {
         // Tells the page its opening, whether the Recent Context and the Info HUD are on, the plugin version for the
         // footer, and the item Make this an NPC would turn into an NPC.
         static void sendState();
+        static void checkConnection();
+        static void sendConnection(std::string_view argNotice = {});
+        static inline bool startupAvailable = false;
+        static inline bool startup = false;
+        static inline bool checking = false;
+        static inline std::string health;
+        static inline std::string serverBuild;
 
         // Make this an NPC (game thread): the item noted when the menu opened becomes an NPC named argName with argBio.
         // A refusal is told in a notification and keeps the menu open; once queued, the menu closes.

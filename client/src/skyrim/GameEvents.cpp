@@ -773,6 +773,7 @@ namespace chim {
                     const auto epoch = LoadEpoch::current();
                     ViewSupport::onGameThread([epoch]() {
                         if (LoadEpoch::current() == epoch) {
+                            UiHost::clearPortraits();
                             MasterMenuView::onGameEnding();
                             DiariesView::onGameEnding();
                             BackgroundLifeView::onGameEnding();
@@ -1267,6 +1268,9 @@ namespace chim {
                 OpenInventory::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
                 // Training reads its trainer only on the game thread, and only after its own claim.
                 Training::get().onMenu(std::string(argEvent.menuName.c_str()), argEvent.opening);
+                if (!argEvent.opening && argEvent.menuName == RE::MainMenu::MENU_NAME) {
+                    ViewSupport::onGameThread(&MasterMenuView::onTitleClosed);
+                }
                 if (argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     CarriageTravel::get().onLoadingMenuOpened();
                 }

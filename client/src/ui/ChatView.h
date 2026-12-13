@@ -106,7 +106,7 @@ namespace chim {
         // (not that the server answered); false when nothing was sent and the player was told why.
         using SubmitHandler = std::function<bool(const std::string&, std::uint64_t, bool)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
-        using TargetHandler = std::function<std::string()>;
+        using TargetHandler = std::function<std::string(std::uint32_t&)>;
         // Called when the player presses Cancel reply.
         using CancelHandler = std::function<void()>;
         // Called each time the window opened, such as to check the server connection.
