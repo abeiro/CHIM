@@ -14,6 +14,7 @@ use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryEditor;
 use Chim\Managers\MemoryManager\MemoryManager;
 use Chim\Managers\MemoryManager\MemoryRecallQuery;
 use Chim\Tests\Workers\Support\FakeMiniMe;
@@ -68,6 +69,28 @@ final class MemoryManagerTest extends TestCase
     protected function tearDown(): void
     {
         $this->database?->drop();
+    }
+
+    /** Editing a middle episode removes both links. Undo must not reconnect a changed original. */
+    public function testEditReinforcementChain(): void {
+        $play = WorkerDatabase::PLAYTHROUGH;
+        $middle = $this->database->addMemory(3000, 'Dragon battle', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $this->dragon]);
+        $last = $this->database->addMemory(4000, 'Dragon trophies', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $middle]);
+        $link = fn (int $id) => $this->database->connection->fetchOne('SELECT reinforces_id FROM core_memory WHERE id = ?', [$id]);
+        $edit = MemoryEditor::edit($play, $middle, 0, ['text' => 'Bought bread'], 'web', null);
+        $this->assertSame('accepted', $edit['outcome']);
+        $this->assertNull($link($middle));
+        $this->assertNull($link($last));
+        $this->assertSame('accepted', MemoryEditor::undo($play, (int) $edit['audit_id'], 'web', null)['outcome']);
+        $this->assertSame($this->dragon, (int) $link($middle));
+        $this->assertSame($middle, (int) $link($last));
+        $edit = MemoryEditor::edit($play, $middle, 2, ['text' => 'Bought bread'], 'web', null);
+        MemoryEditor::edit($play, $this->dragon, 0, ['text' => 'Walked home'], 'web', null);
+        $this->assertSame('conflict', MemoryEditor::undo($play, (int) $edit['audit_id'], 'web', null)['outcome']);
+        $this->assertNull($link($middle));
+        $this->assertNull($link($last));
     }
 
     /** A later episode refreshes recall only while active and visible at the time of the query. */
@@ -249,6 +272,20 @@ final class MemoryManagerTest extends TestCase
         );
         $this->assertSame([$this->dragon, $this->sweetroll], array_column($matches, 'id'));
         $this->assertSame([true, true], array_column($matches, 'passes'));
+        $this->assertSame(0.0, $matches[0]['age_penalty']);
+        $this->assertSame(MemoryManager::HYBRID_THRESHOLD, $matches[0]['threshold']);
+        $post = (new MemoryManager(null, false))->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 'Hm?', $vector, MemoryManager::POST_HYBRID_THRESHOLD
+        );
+        $this->assertSame(MemoryManager::POST_HYBRID_THRESHOLD, $post[0]['threshold']);
+        // Two weak, equally relevant defining events should not both surface just because they matter.
+        $db->update('core_memory', ['importance' => 0.9, 'gamets' => 1000], ['id' => $this->sweetroll]);
+        $vector[0] = $vector[1] = sqrt(0.5);
+        $vector[383] = 0.0;
+        $tied = (new MemoryManager(null, false))->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 'Hm?', $vector
+        );
+        $this->assertSame([false, false], array_column($tied, 'passes'));
     }
 
     /**
@@ -524,6 +561,22 @@ final class MemoryManagerTest extends TestCase
         ), null, 'id')[$old];
 
         $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 9 * MemoryManager::AGE_TIER_STEP, $scored['threshold'], 0.0000001);
+    }
+
+    /** A person's name after a preposition cannot stand in for a missing location. */
+    public function testCharacterTagIsNotAPlace(): void {
+        $manager = new MemoryManager(null, false);
+        $id = $this->database->addMemory(1000, 'Angry at Faendal in Riverwood.', [$this->lydia], $this->lydia,
+            fields: ['emotion' => 'angry']);
+        $this->database->connection->update('core_memory', ['tags' => 'Faendal, Riverwood'], ['id' => $id]);
+        $bonus = function (string $line) use ($manager, $id): float {
+            $rows = $manager->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line, null);
+            $row = array_column($rows, null, 'id')[$id];
+
+            return $row['score'] - $row['text_rank'];
+        };
+        $this->assertEqualsWithDelta(0.10, $bonus('Were you furious at Faendal?'), 0.0001);
+        $this->assertEqualsWithDelta(0.25, $bonus('Were you furious in Riverwood?'), 0.0001);
     }
 
     /** Player cues can rescue an old match even in a different place and mood. */

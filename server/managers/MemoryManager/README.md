@@ -94,14 +94,15 @@ is counted from the scene's game time (`MemoryManager::agePenalty()`).
 |---|---|---|---|---|---|---|---|---|
 | Cutoff before the reply | 0.45 | 0.46 | 0.48 | 0.49 | 0.51 | 0.52 | 0.54 | 0.55 |
 
-Before a reply, a defining memory (importance at least 0.90) that leads the
-hybrid search and reaches 0.45 can compete even if a recent item already
-passed. Other candidates retain their normal cutoff.
+On every search, age penalties taper from full at importance 0.5 to zero
+at 0.90. A defining memory still needs a relevant match. Before a reply,
+if multiple hybrid matches above 0.5 importance qualify, those below 0.55
+only survive if they lead that group by at least 0.08 in rank. This keeps
+several similar events from qualifying on the same weak clues.
 
-If nothing passes, the leading hybrid match needs 0.30 plus its age penalty
-and a lead of 0.08 (0.06 for defining memories). For this fallback and for
-keyword-only searches, age penalties taper from full at importance 0.5 to
-zero at 0.90. When nothing else passes, a paraphrase can qualify when the
+If nothing passes the ordinary cutoff, the leading hybrid match needs 0.30
+plus its age penalty and a lead of 0.08 (0.06 for defining memories).
+When nothing else passes, a paraphrase can qualify when the
 closest vector match has importance at least 0.7, cosine similarity at least
 0.30 and a cosine lead of 0.08.
 
@@ -119,7 +120,8 @@ remain separate ranking bonuses. Common English negations disable this boost.
 
 For a memory without a location ID, a matching emotion is required before
 using a tag as a place. Both the question and summary must use the exact
-tag after a location preposition such as "in" or "at". This is a heuristic.
+tag after a location preposition such as "in" or "at". The player's name
+and exact NPC names are excluded from this fallback.
 
 The 0.45 cutoff and the 0.01 step were chosen with `tests/memory-eval.php`
 (a year of memories with graded questions): against 0.55 with no age rise
@@ -248,7 +250,9 @@ MCP `memory_update` tool use it through `/edit/memory-edits/{playthrough}`.
 - **Edit** changes text, tags, emotion, importance and type at the expected
   `revision`. New text or tags clear `embedding_384`,
   `embedding_model` and `embedded_at`, so the memory is embedded again;
-  `search_fts` follows the text.
+  `search_fts` follows the text. A text change also disconnects incoming
+  and outgoing follow-ups in the same audit. Undo restores these links
+  unless a linked row changed or the new wording gained a follow-up.
 - **Clear an NPC** forgets its private memories and takes it off shared ones
   (a shared memory nobody remembers any more is forgotten).
 - **Forget all** forgets every remembered memory of the playthrough.

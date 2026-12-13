@@ -47,6 +47,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\MemoryManager;
 
+use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\Memory;
@@ -550,7 +551,7 @@ final class MemoryManager implements MemoryManagerInterface
             // Apply the normal threshold first. The strongest pre-reply match
             // gets a separate relevance check once all competitors are known.
             $age = $now - ($candidate['reinforced_at'] ?? $candidate['gamets']);
-            $agePenalty = self::agePenalty($age, $candidate['importance'], $candidate['similarity'] === null);
+            $agePenalty = self::agePenalty($age, $candidate['importance']);
             $scored = $candidate + ['age_penalty' => $agePenalty] + ($candidate['similarity'] === null
                 ? ['score' => $candidate['text_rank'], 'threshold' => min(self::MAX_THRESHOLD, $textThreshold + $agePenalty)]
                 : [
@@ -562,11 +563,28 @@ final class MemoryManager implements MemoryManagerInterface
         }, $candidates);
         $scored = self::withRank($scored, $scene, $characterId);
         if ($hybridThreshold === self::HYBRID_THRESHOLD) {
-            $scored = self::acceptClearBest($scored, $now);
+            $scored = self::acceptClearBest($scored);
             $scored = self::applyExplicitCues($scored, $text);
         }
         // Best rank first; on equal ranks the newer memory wins.
         usort($scored, static fn (array $a, array $b): int => [$b['rank'], $b['gamets']] <=> [$a['rank'], $a['gamets']]);
+
+        // Several significant events can share the same keywords. Below the full age cutoff,
+        // keep only a clear leader among them, regardless of how old those events are.
+        if ($hybridThreshold === self::HYBRID_THRESHOLD) {
+            $major = array_filter($scored, static fn (array $m): bool =>
+                $m['passes'] && $m['similarity'] !== null && $m['importance'] > 0.5);
+            if (count($major) > 1) {
+                $first = array_key_first($major);
+                $runnerUp = array_keys($major)[1];
+                foreach ($major as $key => $match) {
+                    if ($match['score'] < self::HYBRID_THRESHOLD + count(self::AGE_TIER_DAYS) * self::AGE_TIER_STEP
+                        && ($key !== $first || $match['rank'] - $major[$runnerUp]['rank'] < self::BEST_MATCH_MARGIN)) {
+                        $scored[$key]['passes'] = false;
+                    }
+                }
+            }
+        }
 
         return $scored;
     }
@@ -578,7 +596,7 @@ final class MemoryManager implements MemoryManagerInterface
      * @param array<int, array<string, mixed>> $scored
      * @return array<int, array<string, mixed>>
      */
-    private static function acceptClearBest(array $scored, int $now): array {
+    private static function acceptClearBest(array $scored): array {
         $hasMatch = array_filter($scored, static fn (array $memory): bool => $memory['passes']) !== [];
         $hybrid = array_filter($scored, static fn (array $memory): bool => $memory['similarity'] !== null);
         uasort($hybrid, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
@@ -588,13 +606,8 @@ final class MemoryManager implements MemoryManagerInterface
         }
         $best = $hybrid[$keys[0]];
         $next = isset($keys[1]) ? $hybrid[$keys[1]]['score'] : 0.0;
-        $penalty = self::agePenalty($now - ($best['reinforced_at'] ?? $best['gamets']), $best['importance']);
-        // A defining event that wins on relevance can compete even when a fresher item already passed.
-        // Keep the stricter test for weaker events and for a cluster of similar matches.
-        $defining = $best['importance'] >= self::DEFINING_IMPORTANCE;
-        $margin = $defining ? self::DEFINING_MARGIN : self::BEST_MATCH_MARGIN;
-        if (($defining && $best['score'] >= self::HYBRID_THRESHOLD)
-            || (!$hasMatch && $best['score'] >= self::BEST_MATCH_FLOOR + $penalty && $best['score'] - $next >= $margin)) {
+        $margin = $best['importance'] >= self::DEFINING_IMPORTANCE ? self::DEFINING_MARGIN : self::BEST_MATCH_MARGIN;
+        if (!$hasMatch && $best['score'] >= self::BEST_MATCH_FLOOR + $best['age_penalty'] && $best['score'] - $next >= $margin) {
             $scored[$keys[0]]['passes'] = true;
         } elseif (!$hasMatch) {
             // With no clear hybrid match, a paraphrase can still lead on meaning alone.
@@ -628,14 +641,14 @@ final class MemoryManager implements MemoryManagerInterface
     }
 
     /**
-     * Preserve the original age tiers for competing hybrid matches. For a clear best match
-     * or keyword search, taper the maximum penalty to zero for defining experiences.
+     * Apply the same age tiers to every recall path.
+     * Taper the penalty to zero for defining experiences.
      */
-    public static function agePenalty(int $ageGamets, float $importance, bool $protect = true): float {
+    public static function agePenalty(int $ageGamets, float $importance): float {
         $importance = max(0.0, min(1.0, $importance));
         $ageDays = max(0, $ageGamets) / WorldManager::GAMETS_PER_DAY / (0.5 + $importance);
         $tiers = count(array_filter(self::AGE_TIER_DAYS, static fn (int $days): bool => $ageDays >= $days));
-        $scale = $protect && $importance > 0.5
+        $scale = $importance > 0.5
             ? max(0.0, (self::DEFINING_IMPORTANCE - $importance) / (self::DEFINING_IMPORTANCE - 0.5))
             : 1.0;
 
@@ -706,6 +719,7 @@ final class MemoryManager implements MemoryManagerInterface
         $line = mb_strtolower($text);
         preg_match_all('/[\p{L}]+/u', $line, $words);
         $emotions = array_unique(array_filter(array_map(Memory::emotionOf(...), $words[0])));
+        $people = [mb_strtolower(PlayerName::configured()) => true];
         foreach ($scored as $key => $memory) {
             if ($memory['score'] < self::BEST_MATCH_FLOOR) {
                 continue;
@@ -719,8 +733,13 @@ final class MemoryManager implements MemoryManagerInterface
                     $tag = trim($tag);
                     $pattern = '/\b(?:at|in|near|inside) (?:the )?' . preg_quote($tag, '/') . '\b/iu';
                     if (mb_strlen($tag) >= 4 && preg_match($pattern, $line) && preg_match($pattern, $memory['text'])) {
-                        $place = true;
-                        break;
+                        // "Angry at Lydia" names a person. Check each plausible tag only once per search.
+                        $keyName = mb_strtolower($tag);
+                        $people[$keyName] ??= NpcDAO::listNames($tag, true, 1, 0) !== [];
+                        if (!$people[$keyName]) {
+                            $place = true;
+                            break;
+                        }
                     }
                 }
             }

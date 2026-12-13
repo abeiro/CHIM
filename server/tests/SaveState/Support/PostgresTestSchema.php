@@ -123,6 +123,8 @@ final class PostgresTestSchema
         'Version20261202233000' => ['core_oghma_subject'],
         // The Oghma reader tags of NPCs with an article.
         'Version20261203100000' => ['core_oghma_reader_tags'],
+        // Store memory edits and their undo records in the same audit table as the server.
+        'Version20261204090000' => [],
         // Adds the unfulfilled intent column and the action-outcome indexes (mapped by AbstractActionOfferCapture).
         'Version20261204120000' => [],
         // Adds the action offer policy column beside the metadata overrides.

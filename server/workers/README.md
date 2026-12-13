@@ -298,8 +298,10 @@ uses up to eight prior summaries within 4,000 characters. A follow-up can
 link to an earlier summary already in that request.
 The model must supply a unique excerpt from the NPC's own previous memory
 and an exact new player line or action visible to the NPC, both at least 12
-characters. The server requires a shared topic word of at least five
-characters after filtering common terms and participant names. This check
+characters. The server requires two distinct shared topic words of at
+least five characters after filtering common terms and participant names.
+A commitment mentioned in both quotes can count once alongside a shared
+topic, so a short oath can still be recognized. This check
 can miss paraphrases and cannot prove the model's interpretation. NPC speech and recall events cannot
 supply the player evidence. No extra completion or embedding is requested.
 

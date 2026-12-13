@@ -502,6 +502,14 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertSame(0.97, $fields($ratings)['importance']);
         $apples = '{"memories":[{"summary":"We bought apples.","revisits":"saved my life","evidence":"I want three apples."}]}';
         $this->assertArrayNotHasKey('revisits', MemoryContextWorker::parseEpisodes($apples, ['I want three apples.'])[0]);
+        $line = 'The market has cheaper apples today.';
+        $followUp = static function (string $prior) use ($line): array {
+            $answer = json_encode(['memories' => [['summary' => 'Prices fell', 'revisits' => $prior, 'evidence' => $line]]]);
+
+            return MemoryContextWorker::parseEpisodes($answer, [$line])[0];
+        };
+        $this->assertArrayNotHasKey('revisits', $followUp('We promised to meet at the market.'));
+        $this->assertArrayHasKey('revisits', $followUp('The market had expensive apples.'));
         $this->assertSame(0.5, $fields('"significance":{"personal":10}')['importance']);
         $this->assertSame(0.2, $fields(str_replace(':8', ':11', $ratings) . ',"importance":0.2')['importance']);
         // Valid fields are kept, whatever their letter case.

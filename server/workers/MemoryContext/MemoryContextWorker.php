@@ -954,7 +954,11 @@ final class MemoryContextWorker implements WorkerInterface
                     explode(' | ', MemoryManager::textQuery($text, $names)),
                     static fn (string $term): bool => mb_strlen(rtrim($term, ':*')) >= 5
                 );
-                if (array_intersect($terms($prior), $terms($memory['evidence'])) !== []) {
+                $shared = array_intersect($terms($prior), $terms($memory['evidence']));
+                // A short pledge may repeat only the action. Count the commitment itself once.
+                $pledge = '/\b(?:oaths?|vows?|vowed|swore|sworn|promises?|promised|pledges?|pledged)\b/iu';
+                $topics = array_filter($shared, static fn (string $term): bool => !preg_match($pledge, $term));
+                if (count($topics) >= 2 || ($topics !== [] && preg_match($pledge, $prior) && preg_match($pledge, $memory['evidence']))) {
                     $episode['revisits'] = $prior;
                 }
             }
