@@ -20,6 +20,9 @@ namespace chim {
     // before they act.
     class ConfirmationView {
     public:
+        // Native payment and trading prompts use the game factory on supported builds.
+        static bool supportsNativeBox();
+
         static constexpr auto VIEW_PATH = "CHIM4/confirmation.html";
         // JavaScript functions: web -> native answer, native -> web state.
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";

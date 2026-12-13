@@ -83,7 +83,7 @@ final class HostTtsService implements TtsService
     }
 
     /**
-     * Voices the line with the NPC's stored voice, connector and voice filter, as a combat bark does.
+     * Voices the line with the NPC's stored voice, connector and voice filter.
      *
      * @return array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool}|null
      */

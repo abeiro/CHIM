@@ -82,7 +82,7 @@ final class StudioVoiceBindings
             // The caller's own request reports the unusable connector.
             return false;
         }
-        (new StudioAdmin())->voice($connector, $voiceId, 'sync', null);
+        (new StudioAdmin())->prepareAccountVoice($connector, $voiceId);
 
         return true;
     }

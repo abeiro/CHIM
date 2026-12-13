@@ -72,6 +72,7 @@ final class SpeechTarget
     public static function candidatesNamedAtStart(array $input): array {
         $openers = implode('|', array_map(static fn (string $opener): string => preg_quote($opener, '/'), self::NAME_OPENERS));
         $matches = [];
+        $fullNames = [];
         foreach ($input['candidates'] as $candidate) {
             // The name as written ("J'zargo", "Jarl Balgruuf the Greater"), so apostrophes and hyphens still match.
             $words = preg_split('/\s+/u', trim($candidate['name']), -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -83,10 +84,17 @@ final class SpeechTarget
                 $pattern = implode('\s+', array_map(static fn (string $word): string => preg_quote($word, '/'), explode(' ', $form)));
                 $vocative = '/\A\s*(?:' . $pattern . '\s*(?:[,!?.:;]|\z)|(?:' . $openers . ')[\s,!]+' . $pattern . '(?=[\s,!?.:;]|\z))/iu';
                 if (preg_match($vocative, $input['text']) === 1) {
+                    if (str_contains($form, ' ')) {
+                        $fullNames[] = $candidate['id'];
+                    }
                     $matches[] = $candidate['id'];
                     break;
                 }
             }
+        }
+
+        if ($fullNames !== []) {
+            return $fullNames;
         }
 
         // Join a split address only before a pause. STT can repeat the boundary sound ("Gor Rags").
@@ -94,12 +102,8 @@ final class SpeechTarget
         // A greeting can replace the pause after a name in an unpunctuated transcript.
         $greeting = '/\A\s*(?i:' . $openers . ')[\s,!]+([a-zA-Z]{5,32})(?=[\s,!?.:;]|\z)/u';
         $address = '/\A\s*([a-zA-Z]{5,32})\s*(?:[,!?.:;]|\z)/u';
-        if ($matches !== []) {
-            return $matches;
-        }
-        if (preg_match($greeting, $input['text'], $heard) || preg_match($address, $input['text'], $heard)) {
-            $spoken = strtolower($heard[1]);
-        } elseif (preg_match($split, $input['text'], $heard)) {
+        // A greeting can make the first fragment look like a complete name. Check both words up to the pause first.
+        if (preg_match($split, $input['text'], $heard) && !in_array(strtolower($heard[1]), self::NAME_OPENERS, true)) {
             $left = strtolower($heard[1]);
             $right = strtolower($heard[2]);
             // A silent e can separate the repeated sound, as in "Gore Rags".
@@ -107,10 +111,24 @@ final class SpeechTarget
                 $left = substr($left, 0, -1);
             }
             $spoken = $left . (str_ends_with($left, $right[0]) ? substr($right, 1) : $right);
-        } else {
-            return [];
+            $joined = self::phoneticMatches($input['candidates'], $spoken);
+            if ($joined !== []) {
+                return $joined;
+            }
+        }
+        if ($matches !== []) {
+            return $matches;
+        }
+        if (preg_match($greeting, $input['text'], $heard) || preg_match($address, $input['text'], $heard)) {
+            return self::phoneticMatches($input['candidates'], strtolower($heard[1]));
         }
 
+        return [];
+    }
+
+    /** Keep competing candidates for clarification, whether the name was spoken in one piece or two. */
+    private static function phoneticMatches(array $candidates, string $spoken): array {
+        $matches = [];
         // Sound alone is too broad. Require close spelling too, and keep every plausible rival.
         if (in_array($spoken, self::NAME_OPENERS, true)) {
             return [];
@@ -119,7 +137,7 @@ final class SpeechTarget
         $voiced = str_ends_with($spoken, 'gs') ? substr($spoken, 0, -2) . 'z' : null;
         $sound = metaphone($spoken);
         $similar = [];
-        foreach ($input['candidates'] as $candidate) {
+        foreach ($candidates as $candidate) {
             if (preg_match("/\\A\\s*([a-zA-Z'-]{4,32})(?=\\s|\\z)/u", $candidate['name'], $first) !== 1) {
                 continue;
             }

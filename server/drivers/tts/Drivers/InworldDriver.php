@@ -348,7 +348,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
         $temperature = $this->getFloatOption('temperature', 1.0);
 
         $body = array_replace($request->options, [
-            'text' => $this->addDeliveryTag($request),
+            'text' => $this->spokenLine($request),
             'voiceId' => $voiceId,
             'modelId' => $this->getModelId(),
             'language' => $this->mapLanguage($request->language ?? $this->getStringOption('language', 'en-US')),
@@ -515,32 +515,80 @@ final class InworldDriver extends AbstractHttpTtsDriver
     }
 
     /**
-     * Puts a delivery tag in front of the text when the mood or emotion asks for one.
-     *
-     * Text that already starts with a tag is left alone. A whispering or laughing
-     * mood becomes that delivery style; otherwise a moderate or strong emotion
-     * becomes a documented emotion tag. Unknown emotions are left out rather than
-     * sent as tags the model would read aloud.
+     * Recognise short delivery cues even after the dialogue wrapper made brackets literal.
+     * Only known directions become model instructions. Leave ordinary parenthetical speech intact.
      */
-    private function addDeliveryTag(TTSRequest $request): string
-    {
-        if (!$this->modelUnderstandsTags() || str_starts_with($request->text, '[')) {
-            return $request->text;
-        }
+    private function spokenLine(TTSRequest $request): string {
+        $delivery = '';
+        $text = preg_replace_callback(
+            '/\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\{([^{}\r\n]{1,48})\}|\*([^*\r\n]{1,48})\*/u',
+            static function (array $match) use (&$delivery): string {
+                // Ignore paired emphasis for matching only. Unknown asides retain their original text.
+                $cue = strtolower(trim(end($match)));
+                if (str_starts_with($cue, '*') && str_ends_with($cue, '*')) {
+                    $cue = trim(substr($cue, 1, -1));
+                }
+                // Accept common modifiers on delivery cues without stripping a whole aside
+                // just because it contains a word such as "quiet" or "laugh".
+                $action = preg_replace('/^(?:quiet|soft|hushed|barely audible|softly|quietly) | (?:softly|quietly|gently|nervously|lightly|deeply)$/D', '', $cue);
+                $style = match (true) {
+                    preg_match('/^(?:whisper|whipser|murmur)(?:s|ing|ed)?$/D', $action) === 1,
+                    in_array($cue, ['quiet', 'soft', 'quietly', 'softly', 'hushed', 'low voice', 'in a low voice',
+                        'in a whisper', 'under breath', 'under her breath', 'under his breath'], true) => 'whispering',
+                    preg_match('/^(?:laughs?|laughing|chuckles?|chuckling|giggles?|giggling)$/D', $action) === 1 => 'laughing',
+                    in_array($cue, self::EMOTIONS, true) => $cue,
+                    preg_match('/^(?:smile|grin|pause|wink|nod|shrug|blush|smirk|sigh|gasp|groan|growl|moan|cough|yawn)(?:s|es)?$/D', $action) === 1,
+                    $action === 'clears throat' => '',
+                    default => self::EMOTION_MAP[$cue] ?? null,
+                };
+                if ($style === null || ($match[0][0] === '[' && in_array($cue, self::NON_VERBAL_TAGS, true))) {
+                    return $match[0];
+                }
+                if ($delivery === '') {
+                    $delivery = $style;
+                }
 
+                return ' ';
+            },
+            $request->text
+        );
+        // Delivery cues are gone now. Only approved sounds may precede a recipient note.
+        if ($text !== null && str_contains($text, 'to ')) {
+            $sounds = implode('|', self::NON_VERBAL_TAGS);
+            $text = preg_replace('/^(\h*(?:\[(?:' . $sounds . ')\]\h*)*)\(\h*to \p{Lu}[\p{L} \'-]{0,40}\h*\)/u', '$1 ', $text);
+        }
+        if ($text === null || trim($text) === '') {
+            throw new TTSRequestException('No spoken words remain after delivery directions.');
+        }
+        if ($text !== $request->text) {
+            $text = trim((string) preg_replace(['/ +([,.!?;:])/', '/ {2,}/'], ['$1', ' '], $text));
+        }
+        if (!$this->modelUnderstandsTags()) {
+            return $text;
+        }
+        if ($delivery !== '') {
+            return "[{$delivery}] {$text}";
+        }
+        // Preserve an approved sound prefix when there is no explicit written delivery.
+        if (str_starts_with($text, '[')) {
+            return $text;
+        }
         $mood = strtolower(trim($request->mood));
+        if (in_array($mood, ['whisper', 'whispers', 'whipser'], true)) {
+            $mood = 'whispering';
+        }
         if (in_array($mood, self::DELIVERY_MOODS, true)) {
-            return "[{$mood}] {$request->text}";
+            return "[{$mood}] {$text}";
         }
 
         if (!in_array($request->getEmotionIntensity(), ['moderate', 'strong'], true)) {
-            return $request->text;
+            return $text;
         }
 
         $emotion = $request->getEmotionName();
         $emotion = in_array($emotion, self::EMOTIONS, true) ? $emotion : (self::EMOTION_MAP[$emotion] ?? '');
 
-        return $emotion === '' ? $request->text : "[{$emotion}] {$request->text}";
+        return $emotion === '' ? $text : "[{$emotion}] {$text}";
     }
 
     /**

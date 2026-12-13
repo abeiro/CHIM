@@ -203,6 +203,7 @@ $configurationPages = [
     'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-Speech Setup Options.']],
     'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connector', 'description' => 'Speech-to-Text Setup Options.']],
     'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connector', 'description' => 'Image-to-Text Setup Options.']],
+    'musiccfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'music-connector', 'title' => 'Music Connector', 'description' => 'Save a music service and select one in Global Settings → Connectors.']],
     'npcbio' => ['template' => 'biographies.twig'],
     'oghma' => ['template' => 'knowledge.twig'],
     'items' => ['template' => 'descriptions.twig'],
@@ -211,7 +212,6 @@ $configurationPages = [
     'prompts' => ['template' => 'prompts-manager.twig', 'loader' => 'promptCatalog'],
     'locations' => ['template' => 'locations.twig'],
     'factions' => ['template' => 'factions.twig'],
-    'triggers' => ['template' => 'triggers.twig'],
 ];
 $sectionPages = [
     'home' => ['template' => 'home.twig'],
@@ -544,6 +544,7 @@ $render = static function (
         'knowledge_gameplay_page' => ($query['view'] ?? null) === 'gameplay',
         'player_page' => $onConfiguration && $tab === 'player',
         'player_name' => '',
+        'music_models' => ($connectorPage['entity'] ?? null) === 'music-connector' ? \Chim\Core\Entities\System\MusicConnector::MODELS : [],
         'connector_entity' => $connectorPage['entity'] ?? null,
         'connector_title' => $connectorPage['title'] ?? null,
         'connector_description' => $connectorPage['description'] ?? null,
@@ -574,8 +575,11 @@ $renderStudio = static function (
     ServerRequestInterface $request,
     ResponseInterface $response
 ) use ($twig, $ttsApiPath, $apiBasePath, $uiBasePath, $navigation, $navMenuOf): ResponseInterface {
-    $template = $request->getUri()->getPath() === $uiBasePath . '/tts-studio/pronunciations'
-        ? 'pronunciations.twig' : 'tts-studio.twig';
+    $template = match ($request->getUri()->getPath()) {
+        $uiBasePath . '/tts-studio/pronunciations' => 'pronunciations.twig',
+        $uiBasePath . '/tts-studio/fillers' => 'tts-fillers.twig',
+        default => 'tts-studio.twig',
+    };
     // The Voice Management tab opened by /tts-studio?tab=...; tts-studio-providers.js switches tabs in place after that.
     $studioTab = (string) ($request->getQueryParams()['tab'] ?? 'samples');
     // Every nav.studio tab but those with a page of their own (Pronunciations) is a ?tab= of /tts-studio (ui/nav.php).
@@ -721,6 +725,7 @@ $app->get('/entity/{entity}', $render);
 $app->get('/entity/{entity}/new', $render);
 $app->get('/tts-studio', $renderStudio);
 $app->get('/tts-studio/pronunciations', $renderStudio);
+$app->get('/tts-studio/fillers', $renderStudio);
 $app->any('/plugin/{id:[a-z][a-z0-9-]*}/web[/{path:.*}]', $renderPluginWeb);
 $app->post('/global-keys', [DashboardGlobalKeys::class, 'respond']);
 $app->get('/assets/key-icons/{provider:[a-z-]+}.png', static function (

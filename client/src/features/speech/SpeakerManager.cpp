@@ -20,6 +20,8 @@
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "net/ApiClient.h"
+#include "net/ServerSocket.h"
+#include <random>
 #include "skyrim/Papyrus.h"
 #include "skyrim/Subtitles.h"
 #include "ui/ChatView.h"
@@ -122,6 +124,15 @@ namespace chim {
                 return RE::PlayerCharacter::GetSingleton();
             }
             return RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
+        }
+
+        constexpr RE::FormID IDLE_LUTE_START = 0x96F8D;
+
+        // Read the live scene only on the game thread, before playback and at each speech tick.
+        bool canPerform(RE::Actor* argActor) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            return player && argActor && argActor != player && !player->IsInCombat() && !argActor->IsInCombat() &&
+                !player->IsDead() && player->GetParentCell() && player->GetParentCell() == argActor->GetParentCell();
         }
 
         // True while argActor, the voice of argSpeakerId, can speak. The player and the narrator, who is
@@ -261,8 +272,104 @@ namespace chim {
         } catch (const std::system_error& argError) {
             spdlog::warn("speech_prefetch_disabled reason=thread_start_failed code={}", argError.code().value());
         }
+        try {
+            fillerWorker = std::thread(&SpeakerManager::runFillers, this);
+        } catch (const std::system_error& argError) {
+            spdlog::warn("filler_voices_disabled code={}", argError.code().value());
+        }
         running = true;
         return true;
+    }
+
+    // A late acknowledgement or download cannot revive a superseded turn.
+    std::uint64_t SpeakerManager::cancelFiller() {
+        const auto next = ++fillerGeneration;
+        fillerWake.notify_one();
+        return next;
+    }
+
+    // Decide once per accepted player line. No game objects are accessed on the HTTP thread.
+    void SpeakerManager::offerFiller(std::uint64_t argTicket, std::chrono::steady_clock::time_point argSubmitted,
+        std::uint64_t argConnection, std::uint64_t argEpoch, const std::string& argChain, RE::FormID argActor,
+        std::vector<std::pair<std::string, std::string>> argClips) {
+        using namespace std::chrono;
+        if (argActor == SpeechLine::PLAYER_ID || argActor == SpeechLine::NARRATOR_ID || !argActor || argClips.empty()) {
+            return;
+        }
+        std::lock_guard lock(mutex);
+        if (!fillerWorker.joinable() || fillerGeneration != argTicket || readingChain != argChain || microphoneHolder) {
+            return;
+        }
+        static std::mt19937 random(std::random_device{}());
+        if (!std::bernoulli_distribution(0.5)(random)) {
+            return;
+        }
+        std::erase_if(argClips, [this](const auto& argClip) {
+            const auto& file = argClip.first;
+            return file.size() != 68 || !file.ends_with(".wav") || file.find_first_not_of("0123456789abcdef") != 64 ||
+                argClip.second.empty() || argClip.second.size() > 64 || argClip.second == lastFiller;
+        });
+        if (argClips.empty()) {
+            return;
+        }
+        const auto& clip = argClips[std::uniform_int_distribution<std::size_t>(0, argClips.size() - 1)(random)];
+        SpeechLine line;
+        line.speakerId = argActor;
+        line.listenerId = SpeechLine::PLAYER_ID;
+        line.originEpoch = argEpoch;
+        line.chainId = argChain;
+        line.fillerTicket = argTicket;
+        line.fillerConnection = argConnection;
+        line.text = clip.second;
+        line.audioPath = clip.first;
+        line.hideSubtitle = true;
+        fillerOffer = std::move(line);
+        fillerDue = argSubmitted + milliseconds(std::uniform_int_distribution<int>(2000, 3000)(random));
+        fillerWake.notify_one();
+    }
+
+    // One pending clip at most. A cache miss, slow download or busy speaker simply loses the opportunity.
+    void SpeakerManager::runFillers() {
+        using namespace std::chrono;
+        for (;;) {
+            try {
+                std::unique_lock lock(mutex);
+                fillerWake.wait(lock, [this]() { return fillerOffer.has_value(); });
+                auto line = std::move(*fillerOffer);
+                fillerOffer.reset();
+                auto due = fillerDue;
+                const auto cancelled = [&]() { return fillerGeneration != line.fillerTicket || readingChain != line.chainId; };
+                if (cancelled()) {
+                    continue;
+                }
+                lock.unlock();
+                line.audio = download(line);
+                lock.lock();
+                if (!line.audio || line.audio->durationSeconds() > 3.0 || cancelled() || steady_clock::now() > due) {
+                    continue;
+                }
+                // Count silence from the end of the player's spoken line if it played after submission.
+                fillerWake.wait_until(lock, due, cancelled);
+                if (processingOrdinaryLine && preparedSpeaker == SpeechLine::PLAYER_ID) {
+                    fillerWake.wait_for(lock, seconds(15), [&]() { return cancelled() || !processingOrdinaryLine; });
+                }
+                if (playerFinished > due - seconds(2)) {
+                    due = playerFinished + seconds(2);
+                    fillerWake.wait_until(lock, due, cancelled);
+                }
+                const auto now = steady_clock::now();
+                std::erase_if(fillerCooldowns, [now](const auto& argEntry) { return argEntry.second <= now; });
+                if (cancelled() || now > due + milliseconds(250) || microphoneHolder || processingOrdinaryLine ||
+                    preparedSpeaker || speaking || !queue.empty() || fillerCooldowns.contains(line.speakerId) ||
+                    line.text == lastFiller || !isCurrent(line.originEpoch)) {
+                    continue;
+                }
+                queue.push_back(QueuedLine{std::move(line), nullptr, nullptr});
+                wakeUp.notify_one();
+            } catch (const std::exception&) {
+                spdlog::warn("filler_voice_skipped reason=prepare_failed");
+            }
+        }
     }
 
     bool SpeakerManager::say(SpeechLine argLine) {
@@ -283,6 +390,9 @@ namespace chim {
                     spdlog::warn("speech_line_refused reason={} utterance_id={} {}", running ? "queue_full" : "not_running", argLine.utteranceId,
                         playbackIds(argLine));
                     return false;
+                }
+                if (argLine.speakerId != SpeechLine::PLAYER_ID || preparedSpeaker || !queue.empty()) {
+                    cancelFiller();
                 }
                 queue.push_back(QueuedLine{std::move(argLine), nullptr, nullptr});
             }
@@ -364,6 +474,7 @@ namespace chim {
                 // already left is not queued, so a late fetch cannot start it.
                 refusal = "turn_changed";
             } else {
+                cancelFiller();
                 state->generation = stopGeneration.load();
                 const auto epoch = readingEpoch.load();
                 for (auto& entry : entries) {
@@ -386,6 +497,7 @@ namespace chim {
     }
 
     void SpeakerManager::stopAll() {
+        cancelFiller();
         // Invalidate fetched lines and serialize the stop with the final playback check. Dropped single
         // lines stay unreported, as before; a dropped group part is reported skipped once the lock is
         // released, so its group still ends exactly once.
@@ -405,6 +517,7 @@ namespace chim {
     }
 
     void SpeakerManager::dropWaitingLines() {
+        cancelFiller();
         // Comment lines stay: combat barks and combat comments are retired by their own witnesses. Every
         // dropped line is reported skipped, outside the lock, so nobody keeps waiting for it.
         std::deque<QueuedLine> dropped;
@@ -446,6 +559,7 @@ namespace chim {
     }
 
     void SpeakerManager::stopSpeaker(RE::FormID argSpeakerId) {
+        cancelFiller();
         // Waiting lines of the speaker, and the parts of a reply an NPC speaker owns, are dropped and reported skipped
         // outside the lock, so a group still ends once. Its line in speak() stops at the next check; other speakers
         // keep theirs, so no stop generation changes.
@@ -546,6 +660,7 @@ namespace chim {
             if (argCurrent && !argCurrent()) {
                 return false;
             }
+            cancelFiller();
             microphoneHolder = argTakeId;
             ++currentMicrophoneEpoch;
             ++stopGeneration;
@@ -660,7 +775,11 @@ namespace chim {
             {
                 std::lock_guard lock(mutex);
                 activeComment = nullptr;
+                if (line.speakerId == SpeechLine::PLAYER_ID) {
+                    playerFinished = std::chrono::steady_clock::now();
+                }
                 processingOrdinaryLine = false;
+                fillerWake.notify_one();
             }
         }
     }
@@ -905,6 +1024,10 @@ namespace chim {
         const auto dropped = [&]() { return !argLine.commentCurrent && dropGeneration.load() != takenDropGeneration; };
         const auto stoppedByInput = [&]() {
             // stopSpeaker() names this line when a plugin interrupts its speaker.
+            if (argLine.fillerTicket && (fillerGeneration != argLine.fillerTicket || !isCurrent(argLine.originEpoch) ||
+                ServerSocket::get().connectionEpoch() != argLine.fillerConnection)) {
+                return true;
+            }
             if (stopGeneration.load() != argGeneration || interruptedLine.load() == lineSerial || (argLine.commentCurrent && !argLine.commentCurrent()) ||
                 (argLine.journalCurrent && !argLine.journalCurrent())) {
                 return true;
@@ -937,6 +1060,11 @@ namespace chim {
         }
         if (argLine.commentActorsCurrent && !argLine.commentActorsCurrent()) {
             spdlog::info("companion_comment_playback_refused reason=actor_recheck chain_id={}", argLine.chainId);
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
+        if (argLine.bardSong && !wav) {
+            spdlog::warn("bard_audio_unavailable {}", playbackIds(argLine));
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -1000,10 +1128,12 @@ namespace chim {
                 const auto listenerId = argLine.listenerId;
                 const auto originEpoch = argLine.originEpoch;
                 const auto gameLine = argLine.gameLine;
-                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, handle = argLine.commentSpeaker]() {
-                    releaseLineActors(speakerId, listenerId);
+                GameTask::add(tasks, [began, speakerId, listenerId, originEpoch, gameLine, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
+                    if (!filler) {
+                        releaseLineActors(speakerId, listenerId);
+                    }
                     if (*began && ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
-                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine);
+                        clearSpeaker(speakerId, speakerId != SpeechLine::NARRATOR_ID, gameLine, filler);
                     }
                 });
             }
@@ -1024,7 +1154,7 @@ namespace chim {
 
         // The guard closes when this line ends, including if playback returns early. Capturing the
         // speaker does not wait on the game thread.
-        NamedGesture::LineScope gestureScope(NamedGesture::openLine(argLine));
+        NamedGesture::LineScope gestureScope(argLine.fillerTicket ? nullptr : NamedGesture::openLine(argLine));
         NamedGesture::captureSpeaker(gestureScope.get(), argLine.speakerId, argLine.originEpoch);
 
         const bool isHeadVoice = argLine.speakerId == SpeechLine::NARRATOR_ID || argLine.speakerId == SpeechLine::PLAYER_ID;
@@ -1052,7 +1182,7 @@ namespace chim {
         // over again if BFA stops early. The FacialLine is only touched in game-thread tasks.
         auto facial = std::make_shared<FacialLine>();
         const auto originEpoch = argLine.originEpoch;
-        if (!aborted && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
+        if (!aborted && !argLine.fillerTicket && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
             runOnGameThread([facial, prepareSpeaker, wav, originEpoch, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
                 if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(prepareSpeaker)))) {
@@ -1090,8 +1220,31 @@ namespace chim {
                 argLine.commentStarted();
             }
             if (wav && !aborted) {
-                lineId = player.play(wav, volume, trackRechat || trackScene || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                if (argLine.fillerTicket) {
+                    lastFiller = argLine.text;
+                    fillerCooldowns[argLine.speakerId] = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+                }
+                lineId = player.play(wav, volume, argLine.bardSong || trackRechat || trackScene || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                aborted = argLine.bardSong && !lineId;
             }
+        }
+        // Start the stock prop idle only for an audible performance. Never replace a scene or furniture idle.
+        std::shared_ptr<RE::ActorHandle> performer;
+        if (argLine.bardSong && lineId && !aborted) {
+            performer = std::make_shared<RE::ActorHandle>();
+            runOnGameThread([performer, originEpoch, id = argLine.speakerId]() {
+                auto* actor = isCurrent(originEpoch) ? speakerActor(id) : nullptr;
+                if (!canPerform(actor) || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
+                    actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
+                    return;
+                }
+                auto* process = actor->GetActorRuntimeData().currentProcess;
+                auto* idle = RE::TESForm::LookupByID<RE::TESIdleForm>(IDLE_LUTE_START);
+                if (process && process->high && process->middleHigh && !process->high->currentProcessIdle &&
+                    idle && process->PlayIdle(actor, idle, nullptr)) {
+                    *performer = actor->GetHandle();
+                }
+            });
         }
         spdlog::info("speech_line_started utterance_id={} speaker={:08X} audio={} duration={:.2f} {}", argLine.utteranceId, argLine.speakerId, wav != nullptr,
             duration, playbackIds(argLine));
@@ -1107,7 +1260,7 @@ namespace chim {
         double     lineSeconds = 0;
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
-        const bool fullPlayback = argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof ||
+        const bool fullPlayback = argLine.fillerTicket || argLine.bardSong || argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof ||
             (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
@@ -1157,6 +1310,10 @@ namespace chim {
                     if (player.completedId() == lineId) {
                         break;
                     }
+                    if (argLine.fillerTicket || argLine.bardSong) {
+                        aborted = true;
+                        break;
+                    }
                     // Audio backend failure is not user cancellation: keep the text readable.
                     textFallback = true;
                     lineSeconds = 0;
@@ -1185,11 +1342,15 @@ namespace chim {
                 const bool syncFacial = writeMouth && !textFallback;
                 const auto audioSeconds = lineId ? player.elapsedSeconds() : lineSeconds;
                 GameTask::add(tasks, [state, speakerId, writeMouth, syncFacial, frame, facial, audioSeconds, originEpoch,
-                                   groupActorId = argLine.groupActorId, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
+                                   groupActorId = argLine.groupActorId, handle = argLine.commentSpeaker, current = argLine.commentCurrent,
+                                   song = argLine.bardSong, filler = argLine.fillerTicket != 0]() {
                     // A line of a replaced game reads as a gone speaker, so the same FormID in the new
                     // game is never touched. The actor lookup waits until that load check has passed.
                     // BFA follows the audio clock; while it animates, our own mouth frames are not written.
-                    if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(speakerId)))) {
+                    auto* fillerActor = filler && isCurrent(originEpoch) ? speakerActor(speakerId) : nullptr;
+                    auto* playerActor = filler ? RE::PlayerCharacter::GetSingleton() : nullptr;
+                    if (!isCurrent(originEpoch) || (song && !canPerform(speakerActor(speakerId))) || (current && (!current() || handle.get().get() != speakerActor(speakerId))) ||
+                        (filler && (!fillerActor || !playerActor || fillerActor->IsInCombat() || playerActor->IsInCombat()))) {
                         std::lock_guard lock(state->mutex);
                         state->snapshot = Snapshot{};
                         state->snapshot.speakerGone = true;
@@ -1231,6 +1392,11 @@ namespace chim {
         // Close the line before cleanup. If an idle attempt already holds the guard, finish that attempt first.
         gestureScope.end();
 
+        // Fade a displaced hesitation within one audio tick, never wait for the rest of the clip.
+        if (argLine.fillerTicket && aborted && lineId && player.playingId() == lineId) {
+            player.setVolume(volume * 0.2f);
+            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        }
         // Withdraw book audio before a game-thread cleanup can wait on a busy frame.
         if (fullPlayback && lineId && (player.appliedId() < lineId || player.playingId() == lineId)) {
             player.stop();
@@ -1239,16 +1405,28 @@ namespace chim {
         const auto speakerId = argLine.speakerId;
         const auto listenerId = argLine.listenerId;
         const auto gameLine = argLine.gameLine;
-        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, handle = argLine.commentSpeaker]() {
+        runOnGameThread([speakerId, listenerId, moveMouth, facial, aborted, originEpoch, gameLine, performer, filler = argLine.fillerTicket != 0, handle = argLine.commentSpeaker]() {
             // BFA hands the face back to the engine when its utterance ends; that only ends this
             // line's own utterance, so it runs even after a load. The actor is cleaned up in the
             // same game, including while it is not ready, and left alone once another game was loaded,
             // because its FormID may now be a different actor. Tasks run in queue order, so a newer
             // line has not begun yet.
             FacialAnimation::end(*facial, !aborted);
-            releaseLineActors(speakerId, listenerId);
+            if (!filler) {
+                releaseLineActors(speakerId, listenerId);
+            }
             if (ownsActor(originEpoch) && (!handle || handle.get().get() == speakerActor(speakerId))) {
-                clearSpeaker(speakerId, moveMouth, gameLine);
+                // Never stop a replacement idle, including one started by combat or another scene.
+                if (auto actor = performer ? performer->get() : nullptr; actor && actor.get() == speakerActor(speakerId) && !actor->GetCurrentScene()) {
+                    auto* process = actor->GetActorRuntimeData().currentProcess;
+                    auto* idle = RE::TESForm::LookupByID<RE::TESIdleForm>(IDLE_LUTE_START);
+                    if (idle && process && process->high && process->middleHigh &&
+                        (process->high->currentProcessIdle == idle ||
+                         (!process->high->currentProcessIdle && process->middleHigh->lastIdlePlayed == idle))) {
+                        process->StopCurrentIdle(actor.get(), false);
+                    }
+                }
+                clearSpeaker(speakerId, moveMouth, gameLine, filler);
             }
         });
         if (!fullPlayback && lineId && player.playingId() == lineId) {
@@ -1261,7 +1439,7 @@ namespace chim {
             argLine.relationshipOutputCompleted->store(true);
         }
         auto outcome = SpeechOutcome::SPOKEN;
-        if (aborted || stoppedByInput()) {
+        if (aborted || stoppedByInput() || (argLine.bardSong && (!lineId || player.outputCompletedId() != lineId))) {
             outcome = *subtitleDispatched || (lineId && player.outputStartedId() == lineId) ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SKIPPED;
         } else if (textFallback && !*subtitleDispatched) {
             outcome = SpeechOutcome::SKIPPED;
@@ -1310,6 +1488,9 @@ namespace chim {
         if (argLine.speakerId == SpeechLine::NARRATOR_ID || !busy()) {
             return true;
         }
+        if (argLine.fillerTicket) {
+            return false;
+        }
         const auto seconds = std::max(0.0f, Config::get().audio.mouthBusyWaitSeconds);
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<std::int64_t>(seconds * 1000.0f));
         spdlog::info("speech_line_waiting reason=mouth_busy utterance_id={} speaker={:08X} wait_seconds={}", argLine.utteranceId,
@@ -1338,10 +1519,13 @@ namespace chim {
         return argOriginEpoch == 0 || LoadEpoch::current() == argOriginEpoch;
     }
 
-    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine) {
+    void SpeakerManager::clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine, bool argFiller) {
         // Takes the line's subtitle off the speaker and closes the mouth, if the speaker is still there.
         auto* actor = speakerActor(argSpeakerId);
         if (!actor) {
+            if (argFiller) {
+                return;
+            }
             // An object NPC only shows a subtitle; once its line ends its reply no longer needs watching.
             std::string objectName;
             if (auto* object = ObjectNpcs::speaker(argSpeakerId, objectName)) {
@@ -1350,13 +1534,15 @@ namespace chim {
             ObjectNpcs::onLineEnded(argSpeakerId);
             return;
         }
-        Subtitles::clear(actor);
+        if (!argFiller) {
+            Subtitles::clear(actor);
+        }
         if (argSpeakerId == SpeechLine::NARRATOR_ID) {
             Subtitles::clearNarration();
         }
         // Pairs with Papyrus::fakeDialogueWith in beginOnGameThread, which only NPC lines call. It only tells
         // other mods the line stopped: the head tracking is released later by HeadTracking.
-        if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine) {
+        if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine && !argFiller) {
             Papyrus::endDialogue(actor);
         }
         if (argMoveMouth) {
@@ -1521,6 +1707,16 @@ namespace chim {
             }
         }
         auto* actor = speakerActor(argLine.speakerId);
+        if (argLine.fillerTicket) {
+            // A hesitation only borrows the mouth. No subtitle, chat, mod event or fake dialogue.
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            return get().fillerGeneration == argLine.fillerTicket && player && !player->IsInCombat() &&
+                actor && actor->Is3DLoaded() && ableToSpeak(*actor, argLine.speakerId) && !actor->IsInCombat() &&
+                actor->GetActorRuntimeData().voiceTimer <= 0.0f;
+        }
+        if (argLine.bardSong && !canPerform(actor)) {
+            return false;
+        }
         // An object NPC speaks from its object, or from the player while it is held, with its name on the subtitle. It has
         // no face, vanilla voice or head to turn, so nothing else of an NPC line applies to it.
         std::string objectName;

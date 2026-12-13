@@ -89,8 +89,7 @@
  * set it. Checkpoint answers advertise read_all_history_supported true. The paired game merges
  * the map into its own narrators; this server does not copy it back into settings. When the opted-in narrator
  * replies to the player, or comments on a scene it was asked about, the prompt is also given every other
- * ordinary narrator's private history from that applied manifest's exact heads, each under that narrator's
- * name and at most 32 lines. An object, a book reading, a book summary, a welcome, a random or bored line and
+ * ordinary narrator's dialogue on that save, ordered and bounded by Context History. An object, a book reading, a book summary, a welcome, a random or bored line and
  * a quest comment do not receive them. NPC dialogue and the browser's transcript are never read, and nothing
  * of those histories is logged.
  *
@@ -145,7 +144,6 @@ use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\OghmaManager\OghmaNarratorKnowledge;
 use Chim\Managers\PromptManager\PromptContextSelection;
 use Chim\Managers\ReferenceResolver\RuntimeId;
-use Chim\Managers\TriggerManager\TriggerNarration;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use DateTimeImmutable;
@@ -191,8 +189,6 @@ final class NarratorCheckpoints
     ];
     // The checkpoint action a book summary's child is stored under; a client still sends `generate` and reads it with `reply`.
     private const BOOK_SUMMARY_ACTION = 'book_summary';
-    // How many lines of another ordinary narrator's own history may join one opted-in reply, newest kept, matching NarratorDAO::history.
-    private const OTHER_HISTORY_LIMIT = 32;
     // Turns a generate may answer without a player line; each kind is handled by name. "plugin" is a narrator turn an
     // plugin started (API 1.6): its occurrence is the turn's request id, and its stored instruction is the cue.
     private const TRIGGER_KINDS = ['welcome', 'random', 'bored', 'plugin'];
@@ -487,8 +483,19 @@ final class NarratorCheckpoints
                 return ['answer' => self::describeReply($playthrough, $dao, $retry)];
             }
             $manifest = $dao->manifest($parent);
+            $joining = ($input['join_conversation'] ?? false) === true;
+            $invite = $manifest['invitation'] ?? [];
+            $prefs = NarratorConversation::read($playthrough);
+            if ($joining && (($invite['token'] ?? null) !== $parent || $invite['session'] !== $session
+                || $invite['operation'] !== $operation || $invite['speaker'] !== $narrator
+                || $invite['revision'] !== $prefs['revision'] || !in_array($narrator, $prefs['included'], true)
+                || !Playthrough::companionCommentSessionMatches($playthrough, $session)
+                || array_intersect(array_keys($input), ['scene', 'commentary', 'object', 'book', 'book_summary', 'trigger', 'narrator_actions', SmartWaitScene::FIELD])
+                || isset($manifest['narrators'][$narrator]['object']))) {
+                throw new DomainException();
+            }
             // Scene commentary, triggered lines, book readings and summaries belong to the selected narrator; an object only answers the player.
-            if ($manifest === null || !self::addressable($manifest, $narrator, $input)
+            if ($manifest === null || (!$joining && !self::addressable($manifest, $narrator, $input))
                 || (($commentary || $trigger !== null || $book !== null || $summaryRid !== null || $waitId !== null)
                     && isset($manifest['narrators'][$narrator]['object']))) {
                 throw new DomainException();
@@ -499,7 +506,7 @@ final class NarratorCheckpoints
             $history = $entry['head'] === null ? [] : $dao->history($narrator, $entry['head']);
             if ($settings === null || ($settings['profile_id'] !== null && Profile::findById($settings['profile_id']) === null)
                 || ($summaryRid !== null && ($settings['books_only_narrator'] ?? false) !== true)
-                || (!$commentary && $trigger === null && $book === null && $summaryRid === null && $waitId === null
+                || (!$joining && !$commentary && $trigger === null && $book === null && $summaryRid === null && $waitId === null
                     && ($history[array_key_last($history)]['role'] ?? null) !== 'player')) {
                 throw new DomainException();
             }
@@ -546,23 +553,41 @@ final class NarratorCheckpoints
                 }
                 $settings['random_prompt'] = $turn['instruction'];
             }
-            // A waiting narrator-line rule of this load (managers/TriggerManager) steers this random or bored line as its cue.
-            if ($ambient && $turnId === null) {
-                $ruleCue = TriggerNarration::claim($playthrough, $session, $operation);
-                if ($ruleCue !== null) {
-                    $settings[$trigger . '_prompt'] = $ruleCue;
-                }
-            }
             // An object, a book reading and a book summary never read the player's biography.
             $background = !isset($entry['object']) && $book === null && $summary === null ? self::background($playthrough, $settings) : '';
-            // Only a reply to the player or a requested scene reads the other ordinary narrators. Their own opt-in does not matter.
+            // Share only the opted-in conversation or an existing explicit read-all permission.
             $share = !isset($entry['object']) && $trigger === null && $book === null && $summary === null && $wait === null;
+
+            $candidates = [];
+            if ($share) {
+                $members = [$manifest['selected'], ...$prefs['included']];
+                $names = [];
+                foreach ($manifest['narrators'] as $id => $member) {
+                    if (isset($member['object'])) {
+                        continue;
+                    }
+                    if ($id !== $narrator && !($manifest['narrator_history_access'][$narrator] ?? false)
+                        && !in_array($id, $members, true)) {
+                        continue;
+                    }
+                    $names[$id] = $dao->definition($id, $member['definition'])['name'];
+                    if ($id !== $manifest['selected'] && in_array($id, $prefs['included'], true)
+                        && (!$joining || !in_array($id, $invite['spoken'], true))) {
+                        $candidates[] = $id;
+                    }
+                }
+                $settings['joining'] = $joining;
+                $context = NarratorConversation::history($playthrough, $parent, $names, $settings['profile_id']);
+            }
 
             return [
                 'manifest' => $manifest,
                 'settings' => $settings,
                 'history' => $history,
-                'other_histories' => $share ? self::otherNarratorHistories($dao, $manifest, $narrator) : [],
+                'context' => $context ?? $history,
+                'candidates' => $candidates,
+                'prefs' => $prefs,
+                'joining' => $joining,
                 'background' => $background,
                 'object' => isset($entry['object']),
                 'book' => $reading,
@@ -633,8 +658,8 @@ final class NarratorCheckpoints
             // Only an ordinary narrator's reply or requested commentary may read Skyrim knowledge; an object has no tags,
             // and a welcome, random or bored cue keeps only its own sources.
             $knowledge = $prepared['object'] || $trigger !== null || $wait !== null ? [] : self::knowledge($prepared['settings'], $prepared['history'], $scene, $commentary);
-            $text = NarratorReply::generate($prepared['settings'], $prepared['history'], $scene, $prepared['background'], $commentary, $prepared['object'], $trigger,
-                knowledge: $knowledge, otherHistories: $prepared['other_histories'], wait: $wait, turnHooks: $turnHooks, requestId: $operation);
+            $text = NarratorReply::generate($prepared['settings'], $prepared['context'], $scene, $prepared['background'], $commentary, $prepared['object'], $trigger,
+                knowledge: $knowledge, wait: $wait, turnHooks: $turnHooks, requestId: $operation);
         } elseif ($item['kind'] === 'line') {
             $text = $item['text'];
         } else {
@@ -661,6 +686,16 @@ final class NarratorCheckpoints
                 $manifest['book'] = $reading['book'];
             }
             $token = self::newId();
+            // A single-use operation is valid only on this exact child and load. Each guest can speak once.
+            $spoken = $prepared['joining'] ? $manifest['invitation']['spoken'] : [];
+            unset($manifest['invitation']);
+            $prefs = $prepared['prefs'];
+            if ($prepared['candidates'] && count($spoken) < $prefs['limit']
+                && ($prepared['joining'] || random_int(1, 100) <= $prefs['chance'])) {
+                $guest = $prepared['candidates'][array_rand($prepared['candidates'])];
+                $manifest['invitation'] = ['token' => $token, 'session' => $session, 'operation' => self::newId(),
+                    'speaker' => $guest, 'spoken' => [...$spoken, $guest], 'revision' => $prefs['revision']];
+            }
             // A summary carries the parent's reading over unchanged; only its action tells it apart, and its
             // answer repeats that reading so the game can match it to the applied parent.
             $dao->appendManifest($token, $parent, $operation, $session, $summary === null ? 'generate' : self::BOOK_SUMMARY_ACTION, $digest, $manifest);
@@ -835,41 +870,6 @@ final class NarratorCheckpoints
     }
 
     /**
-     * The other ordinary narrators' private histories for an opted-in reader, oldest first and at most OTHER_HISTORY_LIMIT
-     * lines each, taken from those narrators' heads on this applied manifest and named from their definitions. Only the
-     * reader's permission is checked. Bound objects, entries without a head and the reader itself are excluded.
-     *
-     * @return list<array{name: string, history: list<array{role: string, body: string}>}>
-     */
-    private static function otherNarratorHistories(NarratorBranches $dao, array $manifest, string $reader): array
-    {
-        $access = $manifest['narrator_history_access'] ?? null;
-        if (!is_array($access) || ($access[$reader] ?? null) !== true) {
-            return [];
-        }
-        $ids = array_map('strval', array_keys($manifest['narrators']));
-        sort($ids, SORT_STRING);
-        $shared = [];
-        foreach ($ids as $id) {
-            $entry = $manifest['narrators'][$id] ?? null;
-            if ($id === $reader || !is_array($entry) || isset($entry['object']) || !is_string($entry['head'] ?? null) || !is_string($entry['definition'] ?? null)) {
-                continue;
-            }
-            $definition = $dao->definition($id, $entry['definition']);
-            $name = is_array($definition) ? ($definition['name'] ?? null) : null;
-            if (!is_string($name) || $name === '') {
-                continue;
-            }
-            $lines = array_slice($dao->history($id, $entry['head']), -self::OTHER_HISTORY_LIMIT);
-            if ($lines !== []) {
-                $shared[] = ['name' => $name, 'history' => $lines];
-            }
-        }
-
-        return $shared;
-    }
-
-    /**
      * The stored opt-in of each ordinary narrator on this manifest, for the paired game to merge. An absent entry stays
      * off, a bound object is never listed, and only a stored boolean is passed on.
      */
@@ -940,6 +940,8 @@ final class NarratorCheckpoints
 
         return self::describe($dao, $reply['token'], $after, true, self::objectId($after, $speaker))
             + ['narrator_id' => $speaker, 'reply' => $last['body']]
+            + (($after['invitation']['token'] ?? null) === $reply['token']
+                ? ['guest_id' => $after['invitation']['speaker'], 'guest_operation' => $after['invitation']['operation']] : [])
             + (($before['book'] ?? null) !== ($after['book'] ?? null) || $reply['action'] === self::BOOK_SUMMARY_ACTION
                 ? self::bookSummary($after) : []);
     }
@@ -978,6 +980,9 @@ final class NarratorCheckpoints
             'read_all_history_supported' => true,
             'narrator_history_access' => self::historyAccess($manifest),
         ];
+        if ($token !== null && ($manifest['selection_token'] ?? null) === $token) {
+            $described['authored_selection'] = $selected;
+        }
         if ($addressed !== null) {
             $objectHead = $entries[$addressed]['head'];
             $described['addressed_id'] = $addressed;
@@ -1372,10 +1377,65 @@ final class NarratorCheckpoints
                 $prepared[$row['id']] = $row['revision'];
             }
         }
+        // A web selection is a one-shot edit. Never force it again after a later in-game switch.
+        $prefs = NarratorConversation::read($playthrough);
+        $original = $prefs;
+        $switched = false;
+        $pending = $prefs['pending'] ?? null;
+        if ($pending !== null) {
+            // Recover a switch queued by the earlier menu while its original target is still known.
+            if (isset($prefs['target']) && $prefs['target'] === ($observed['target_id'] ?? null)) {
+                $prefs['pending_parent'] = $observed['parent_token'];
+                unset($prefs['target']);
+            }
+            $matches = !isset($prefs['target']) && (!isset($prefs['pending_parent']) || $prefs['pending_parent'] === $parent);
+            $acknowledged = isset($manifest['selection_revision'])
+                && $manifest['selection_revision'] === ($prefs['pending_revision'] ?? null);
+            if ($acknowledged || ($matches && $manifest['selected'] === $pending)) {
+                unset($prefs['pending'], $prefs['pending_parent'], $prefs['pending_revision'], $prefs['target']);
+            } elseif ($matches && isset($manifest['narrators'][$pending]) && !isset($manifest['narrators'][$pending]['object'])) {
+                $manifest['selected'] = $pending;
+                $manifest['selection_revision'] = $prefs['pending_revision'] ??= $prefs['revision'];
+                $switched = true;
+                $changed = true;
+            }
+        }
+        // A shared edit is a one-time patch. Keep it until the game reports the child, then let
+        // later edits made in Skyrim stand, even if the player loads another save.
+        if ($prefs['behavior']) {
+            $revision = $prefs['behavior_revision'] ??= $prefs['revision'];
+            if (($manifest['behavior_revision'] ?? null) === $revision) {
+                $prefs['behavior'] = [];
+                unset($prefs['behavior_revision']);
+            } else {
+                foreach ($manifest['narrators'] as $id => $entry) {
+                    if (isset($entry['object'])) {
+                        continue;
+                    }
+                    $definition = $dao->definition($id, $entry['definition']);
+                    $updated = array_replace($definition, $prefs['behavior']);
+                    if ($updated !== $definition) {
+                        $definitionId = self::newId();
+                        $dao->appendDefinition($id, $definitionId, $updated);
+                        $manifest['narrators'][$id]['definition'] = $definitionId;
+                    }
+                }
+                $manifest['behavior_revision'] = $revision;
+                $changed = true;
+            }
+        }
+        if ($prefs !== $original) {
+            ++$prefs['revision'];
+            Database::getEntityManager()->getConnection()->update('core_playthrough',
+                ['narrator_preferences' => json_encode($prefs, JSON_THROW_ON_ERROR)], ['playthrough_id' => $playthrough]);
+        }
         if (!$changed) {
             return self::describe($dao, $parent, $manifest, true) + self::bookSummary($manifest);
         }
         $token = self::newId();
+        if ($switched) {
+            $manifest['selection_token'] = $token;
+        }
         $dao->appendManifest($token, $parent, $operation, $session, 'sync_authored', $digest, $manifest);
         foreach ($prepared as $id => $revision) {
             $store->recordPrepared($id, $revision, $token, $session);

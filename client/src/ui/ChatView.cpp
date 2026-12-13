@@ -656,7 +656,7 @@ namespace chim {
     void ChatView::showRecentLines(const LoadSession& argSession) {
         // The same public history read the deletion check makes; its items come newest first. Only the answer for
         // the game still being played is shown, at most RECENT_LINES of it.
-        constexpr std::size_t RECENT_LINES = 30;
+        static constexpr std::size_t RECENT_LINES = 30;
         const auto body = nlohmann::json{{"type", "history.read"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
         ApiClient::get().post("/api/v1/context/history", body, [argSession](const ApiResponse& argResponse) {
             const auto response = argResponse;

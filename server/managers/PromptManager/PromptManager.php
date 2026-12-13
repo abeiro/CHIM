@@ -395,6 +395,9 @@ final class PromptManager
         $sleepAction = is_array($rechat) ? ($rechat['sleep_action'] ?? null) : null;
         $toastAction = is_array($rechat) ? ($rechat['toast_action'] ?? null) : null;
         $hint = self::rechatActionHint(is_string($sleepAction) ? $sleepAction : null, is_string($toastAction) ? $toastAction : null);
+        if ($rechat['song_action'] ?? false) {
+            $hint = 'A short intent for one offered action now, including singing a song, or an empty string for speech alone.';
+        }
         if ($hint !== null) {
             // The shipped Rechat format has no action field. This continuation adds only the negotiated actions.
             $format = str_replace('"message":', '"action":' . json_encode($hint, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ',"message":', $format);
@@ -569,6 +572,9 @@ final class PromptManager
             is_string($rechat['sleep_action'] ?? null) ? $rechat['sleep_action'] : null,
             is_string($rechat['toast_action'] ?? null) ? $rechat['toast_action'] : null
         );
+        if ($rechat['song_action'] ?? false) {
+            $instead = 'You may introduce a song and sing it now when the company would welcome one. Choose at most one listed action.';
+        }
         if ($instead !== null) {
             $updated = str_replace(
                 ['Speak only, without actions or instructions.', 'Speak only, without actions.'],

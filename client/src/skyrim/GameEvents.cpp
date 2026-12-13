@@ -662,6 +662,7 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
@@ -1022,7 +1023,10 @@ namespace chim {
             if (!argEvent.loaded || !tasks || !RE::TESForm::LookupByID<RE::Actor>(argEvent.formID)) {
                 return;
             }
-            GameTask::add(tasks, [formId = argEvent.formID]() { NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId)); });
+            GameTask::add(tasks, [formId = argEvent.formID]() {
+                HeadTracking::onActorLoaded(formId);
+                NpcRegistration::onActorLoaded(RE::TESForm::LookupByID<RE::Actor>(formId));
+            });
         });
 
         // Cell transitions can happen within one named location. Use the event payload as

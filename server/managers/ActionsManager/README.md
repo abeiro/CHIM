@@ -15,6 +15,9 @@ the complete action (see [Two-step actions](#two-step-actions)).
 - Confirmed trading (`offer_sale`) follows the same rule: `ContextManager` appends
   `ConfirmedTrading::actions()` only when the game offered a sale for the line. The game asks
   the player to confirm and moves the item and gold. It is described at the end.
+- [Perform song](../Bard/README.md) (`perform_song`) uses the resolved bard and the native role offer.
+  The server queues the performance as a spatial audio segment after the spoken introduction.
+  A separate dialogue action message is unnecessary. Automatic performances are opt-in.
 - Narrator actions (`narrator_spawn_item`, `narrator_give_gold`, `narrator_teleport`) are never on a
   dialogue turn. They belong to private narrator replies; see [Narrator actions](#narrator-actions).
 

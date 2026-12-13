@@ -62,10 +62,10 @@ final class VanillaQuestRunsTest extends TestCase
      */
     public function testAllowRuleShapes(): void
     {
-        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (rule_kind, quest_plugin, quest_editor_id) VALUES ('allow_quest', 'Mod.esp', 'ModQuest')");
-        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (rule_kind, quest_plugin) VALUES ('allow_plugin', 'Mod.esp')");
+        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (note, rule_kind, quest_plugin, quest_editor_id) VALUES ('Rule shape test', 'allow_quest', 'Mod.esp', 'ModQuest')");
+        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (note, rule_kind, quest_plugin) VALUES ('Rule shape test', 'allow_plugin', 'Mod.esp')");
         $this->expectException(DriverException::class);
-        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (rule_kind, quest_plugin, quest_type) VALUES ('allow_plugin', 'Mod.esp', 'side')");
+        $this->connection->executeStatement("INSERT INTO core_vanilla_quest_rule (note, rule_kind, quest_plugin, quest_type) VALUES ('Rule shape test', 'allow_plugin', 'Mod.esp', 'side')");
     }
 
     /**

@@ -3,8 +3,8 @@
 #include "skyrim/QuestAliasHelpers.h"
 
 #include <algorithm>
-
 #include <array>
+#include <span>
 #include <string_view>
 
 #include <Windows.h>
@@ -69,8 +69,9 @@ namespace chim {
         };
 
         // The helper must be one whole function of the executable image (its unwind entry starts at
-        // argRva and is argSize long), in committed executable memory, with exactly the expected bytes.
-        bool helperMatches(std::uintptr_t argImage, std::uintptr_t argRva, DWORD argSize, std::string_view argHash) {
+        // argRva and is argSize long), in committed executable memory, with the expected desktop digest or VR prologue.
+        bool helperMatches(std::uintptr_t argImage, std::uintptr_t argRva, DWORD argSize, std::string_view argHash,
+            DWORD argSaveOffset = 0, std::span<const unsigned char> argSaves = {}) {
             const auto address = argImage + argRva;
             DWORD64 unwindImage = 0;
             const auto* unwind = RtlLookupFunctionEntry(address, &unwindImage, nullptr);
@@ -82,17 +83,43 @@ namespace chim {
                 argSize > reinterpret_cast<std::uintptr_t>(page.BaseAddress) + page.RegionSize - address) {
                 return false;
             }
+            if (!argSaves.empty()) {
+                // The VR unwind records locate the saved registers. Reject redirected entries
+                // and check the matching instructions inside the verified function extent.
+                const auto* code = reinterpret_cast<const unsigned char*>(address);
+                return code[0] != 0xE9 && code[0] != 0xEB && code[0] != 0xFF &&
+                       argSaveOffset < argSize && argSaves.size() <= argSize - argSaveOffset &&
+                       std::equal(argSaves.begin(), argSaves.end(), code + argSaveOffset);
+            }
             Sha256 digest;
             return digest.append(reinterpret_cast<const unsigned char*>(address), argSize) && digest.matches(argHash);
         }
     }
 
-    std::optional<QuestAliasHelpers::Helpers> QuestAliasHelpers::find(const char* argLogPrefix) {
-        // The runtime first, then each helper's own bytes; nothing is called before both match.
+    std::optional<QuestAliasHelpers::Helpers> QuestAliasHelpers::find(const char* argLogPrefix, bool argAllowVr) {
+        // The runtime first, then both helper entries; nothing is called before both match.
         const auto image = REL::Module::get().base();
-        if (REL::Module::get().version() != HELPER_RUNTIME || image != reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr))) {
-            spdlog::info("{}_unavailable reason=unsupported_runtime version={}", argLogPrefix, REL::Module::get().version().string("."));
+        const auto vr = REL::Module::IsVR();
+        const auto version = REL::Module::get().version();
+        if (image != reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr)) ||
+            (vr ? !argAllowVr || version != REL::Version{1, 4, 15, 0} : version != HELPER_RUNTIME)) {
+            spdlog::info("{}_unavailable reason=unsupported_runtime version={}", argLogPrefix, version.string("."));
             return std::nullopt;
+        }
+        if (vr) {
+            // VR database entries 24523 and 24522. Older CSVs omit 24522, so never request that ID.
+            // Check both complete function extents and their saved-register instructions before use.
+            constexpr std::uintptr_t VR_FILL = 0x384A00;
+            constexpr std::uintptr_t VR_CLEAR = 0x3844D0;
+            // Fill saves rbp, rsi, rdi and r12-r15. Clear also saves rbx after rbp.
+            constexpr std::array<unsigned char, 11> FILL_SAVES{0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
+            constexpr std::array<unsigned char, 12> CLEAR_SAVES{0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57};
+            if (REL::ID{24523}.offset() != VR_FILL || !helperMatches(image, VR_FILL, 977, {}, 4, FILL_SAVES) ||
+                !helperMatches(image, VR_CLEAR, 1317, {}, 14, CLEAR_SAVES)) {
+                spdlog::warn("{}_unavailable reason=helper_fingerprint runtime=vr", argLogPrefix);
+                return std::nullopt;
+            }
+            return Helpers{reinterpret_cast<Fill>(image + VR_FILL), reinterpret_cast<Clear>(image + VR_CLEAR)};
         }
         if (!helperMatches(image, FILL_RVA, FILL_SIZE, FILL_SHA256)) {
             spdlog::warn("{}_unavailable reason=helper_fingerprint helper=fill", argLogPrefix);

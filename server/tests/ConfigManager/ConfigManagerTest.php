@@ -732,7 +732,7 @@ final class ConfigManagerTest extends TestCase
             'other scripts' => ['語Jarl 語 Jarl «Jarl»', '語Jarl 語 Yarl «Yarl»'],
             'longest first' => ['Mehrunes Dagon, then Dagon.', 'Mehroons Daygon, then Dagon.'],
             'spaces and apostrophes' => ["Fus  Ro\u{00A0}Dah! The Thu\u{2019}um.", 'Foos Roh Dah! The Thoom.'],
-            'punctuation between words' => ['Molag, Bal and Dwemer-made', 'Molag, Bal and Dwehmer-made'],
+            'punctuation between words' => ['Molag, Bal and Dwemer-made', 'Molag, Bal and Dwemmer-made'],
             'invalid UTF-8' => ["Jarl \xFF", "Jarl \xFF"],
         ];
     }
@@ -750,6 +750,7 @@ final class ConfigManagerTest extends TestCase
             ['source' => 'gold', 'spoken' => '$1 \\1 ${0}'],
             ['source' => '42', 'spoken' => 'forty-two'],
             ['source' => '42 Septims', 'spoken' => 'forty-two Septims'],
+            ['source' => 'Dagon', 'spoken' => 'Daygon'],
         ], true);
 
         self::assertSame(
@@ -757,6 +758,7 @@ final class ConfigManagerTest extends TestCase
             $dictionary->apply('Jarl Dwemer Khajiit Ulfric gold 42 42 Septims')
         );
         self::assertSame('Jarl', PronunciationDictionary::fromRules([], false)->apply('Jarl'));
+        self::assertSame('Mehrunes Daygon', $dictionary->apply('Mehrunes Dagon'));
         // Replacements that would grow a line past the limit leave it as written.
         $long = str_repeat('gold ', 10000);
         self::assertSame($long, $dictionary->apply($long));

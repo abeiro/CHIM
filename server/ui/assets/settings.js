@@ -476,6 +476,7 @@ window.ChimSettings = (() => {
         'speech.filler_filter':['global-connectors','Speech input'],
         'tts.npc_connector_id':['global-connectors','NPC voice & pronunciation'],
         'tts.pronunciation.rules':['global-connectors','Voice'],
+        'tts.filler_voices':['global-connectors','Voice'],
         'tts.pronunciation.defaults':['global-connectors','Voice'],
         // Read only while Active chat mode is Rotate; a scoped switch, so profiles get it too. Shown beside the chat modes.
         'dialogue.connector.rotate':['global-connectors','Chat models'],
@@ -674,6 +675,15 @@ window.ChimSettings = (() => {
         'quest.vanilla.scope':['world','CHIM Quests'],
         'quest.vanilla.confirm':['world','CHIM Quests'],
         'quest.vanilla.max_runs_per_hour':['world','CHIM Quests'],
+        'bard.singing_voice':['world','Game dialogue voice'],
+        'bard.performer':['world','Game dialogue voice'],
+        'bard.restrict':['world','Game dialogue voice'],
+        'bard.autonomous':['world','Game dialogue voice'],
+        'bard.memories':['world','Game dialogue voice'],
+        'bard.cache':['world','Game dialogue voice'],
+        'bard.cooldown':['world','Game dialogue voice'],
+        'bard.daily_limit':['world','Game dialogue voice'],
+        'music.connector_id':['global-connectors','Music'],
         'npc.silent_voice':['world','Game dialogue voice'],
         'npc.silent_voice_scope':['world','Game dialogue voice'],
         'npc.silent_voice_cold_wait_ms':['world','Game dialogue voice'],
@@ -929,7 +939,7 @@ window.ChimSettings = (() => {
     ];
     const relocated = Object.fromEntries(Object.entries(promptWording).map(([key,prompt]) => [key,['Prompts Manager','tab=prompts&prompt=' + prompt]]));
     // Connector settings whose saved value 0 means "none" keep 0 as an explicit Off choice instead of an empty one.
-    const zeroOff = new Set(['stt.connector_id','memory.middle_term.llm_connector_id','bgl.llm_connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
+    const zeroOff = new Set(['stt.connector_id','music.connector_id','memory.middle_term.llm_connector_id','bgl.llm_connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
     // LLM connector settings drawn from the LLM connector list; the NPC voice uses the TTS list the server sends for the player voice.
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
@@ -1208,6 +1218,7 @@ window.ChimSettings = (() => {
         'player.respeech_stage_directions': 'Stage directions in generated speech',
         'stt.connector_id': 'STT connector',
         'tts.pronunciation.rules': 'Pronunciation rules',
+        'tts.filler_voices': 'Enable Filler Voices',
         'tts.pronunciation.defaults': 'Skyrim pronunciations',
         'tts.npc_connector_id': 'Global NPC voice connector',
         'speech.target_connector_id': 'STT Targeting connector (JEV)',
@@ -1295,6 +1306,15 @@ window.ChimSettings = (() => {
         'quest.vanilla.confirm': 'Ask before running a game line',
         'quest.vanilla.max_runs_per_hour': 'Game lines run per hour',
         'npc.silent_voice': 'Voice silent game lines',
+        'bard.singing_voice': 'ElevenLabs singing voice',
+        'bard.performer': 'Bard capability',
+        'bard.restrict': 'Restrict songs to bards',
+        'bard.autonomous': 'Autonomous bard songs',
+        'bard.memories': 'Use memories in songs',
+        'bard.cache': 'Reuse bard songs',
+        'bard.cooldown': 'Bard cooldown (seconds)',
+        'bard.daily_limit': 'Daily song generation limit',
+        'music.connector_id': 'Music connector',
         'npc.silent_voice_scope': 'Silent lines to voice',
         'npc.silent_voice_cold_wait_ms': 'Wait for an unready silent line (ms)',
         'npc.silent_voice_hold_next_choice': 'Hold my next choice until the NPC finishes',
@@ -1438,7 +1458,7 @@ window.ChimSettings = (() => {
         // The reviewed section of a setting; an unlisted key falls back to the section of its first key segment.
         const settingTab = (entry) => {
             if (placement[entry.key]) return placement[entry.key][0];
-            if (['llm','stt','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
+            if (['llm','stt','music','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
             if (entry.group === 'player') return 'player';
             if (['bgl','quest'].includes(entry.group) || entry.key.startsWith('vision.background.')) return 'world';
             if (['memory','biography','minime'].includes(entry.group)) return 'ai-memory';

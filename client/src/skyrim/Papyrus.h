@@ -39,8 +39,8 @@ namespace chim {
         static void endDialogue(RE::Actor* argNpc);
 
         // Game thread only. Queues CHIM_Helpers.ClearLookAt(npc): ends head tracking that HeadTracking set.
-        // The player is left alone.
-        static void clearLookAt(RE::Actor* argNpc);
+        // Returns false if the request could not be queued. The player is left alone.
+        static bool clearLookAt(RE::Actor* argNpc);
 
         // Game thread only. Queues CHIM_Helpers.LookAtTracked(npc, target, token): the helper turns npc toward
         // target only while HeadTracking still holds argToken for it, so a call that runs late after a release

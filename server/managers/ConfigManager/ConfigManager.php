@@ -49,7 +49,7 @@ final class ConfigManager
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
     public const DIRECTOR_ENABLED = 'director.enabled';
-    // Automatic director (managers/TriggerManager/DirectorMoments.php): quiet moments may start short NPC scenes and rule speech.
+    // Automatic director (managers/DialogueManager/DirectorMoments.php): quiet moments may start short NPC scenes.
     public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
     public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
     public const DIRECTOR_AUTO_MIN_GAP_SECONDS = 'director.auto.min_gap_seconds';
@@ -120,6 +120,7 @@ final class ConfigManager
     public const NPC_SILENT_VOICE_SCOPE = 'npc.silent_voice_scope';
     public const NPC_SILENT_VOICE_COLD_WAIT_MS = 'npc.silent_voice_cold_wait_ms';
     public const NPC_SILENT_VOICE_HOLD_NEXT_CHOICE = 'npc.silent_voice_hold_next_choice';
+    public const MUSIC_CONNECTOR_ID = 'music.connector_id';
     /*
      * ElevenLabs request values for the player's own lines, used only while the player connector is ElevenLabs.
      * Each is saved on its own; an unset value (null) is not sent, so the connector's setting, else the provider
@@ -512,6 +513,7 @@ final class ConfigManager
     ];
     // Transcript checks for every speech input (push-to-talk and open mic).
     public const SPEECH_ECHO_GUARD = 'speech.echo_guard';
+    public const TTS_FILLER_VOICES = 'tts.filler_voices';
     public const SPEECH_FILLER_FILTER = 'speech.filler_filter';
     public const TTS_PRONUNCIATION_RULES = 'tts.pronunciation.rules';
     public const TTS_PRONUNCIATION_DEFAULTS = 'tts.pronunciation.defaults';
@@ -885,11 +887,11 @@ final class ConfigManager
         ],
         self::DIRECTOR_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets quiet moments start short scenes between nearby NPCs, and lets trigger rules speak through them. Needs Director Mode and a Director model; the model judgement also needs a Decisions model.',
+            'description' => 'Lets quiet moments start short scenes between nearby NPCs. Requires a Director model and a Decisions model.',
         ],
         self::DIRECTOR_AUTO_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 25, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chance in percent that a quiet moment with no waiting rule asks the Decisions model whether to start a scene. 0 leaves only rules.',
+            'description' => 'Chance in percent that a quiet moment asks the Decisions model whether to start a scene. 0 disables automatic scenes.',
         ],
         self::DIRECTOR_AUTO_MIN_GAP_SECONDS => [
             'type' => 'int', 'range' => [60, 3600], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
@@ -1004,6 +1006,42 @@ final class ConfigManager
         self::NPC_SILENT_VOICE => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Speaks game dialogue lines that have no voice file, mostly from mods, with the NPC's own CHIM voice. Lines that have a voice file are never voiced again.",
+        ],
+        'bard.singing_voice' => [
+            'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
+        ],
+        'bard.performer' => [
+            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Use game role', 'Allow', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
+            'description' => 'Override bard eligibility for this NPC or profile. Select a music connector in Global Settings first.',
+        ],
+        'bard.restrict' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Use the bard class or bard factions unless an NPC or profile overrides the role.',
+        ],
+        'bard.autonomous' => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Allow bards to choose a song during NPC conversations without a player request. May use paid credits.',
+        ],
+        'bard.memories' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let the verse use public details from the spoken introduction, including memories the bard chose to share.',
+        ],
+        'bard.cache' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Replay the same request for this performer and music provider without another generation.',
+        ],
+        'bard.cooldown' => [
+            'type' => 'int', 'range' => [0, 86400], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Minimum time between new songs by the same performer in this playthrough.',
+        ],
+        'bard.daily_limit' => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum new song attempts across the server per UTC day. Zero allows cached playback only. Failed attempts count.',
+        ],
+        self::MUSIC_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'One saved music connector for bard performances. Off disables songs.',
         ],
         self::NPC_SILENT_VOICE_SCOPE => [
             'type' => 'choice', 'choices' => ['menu', 'menu_and_scenes'],
@@ -1123,7 +1161,7 @@ final class ConfigManager
         // Follow, Wait, Sit and Release stay off. The follow-up budget frozen on the root is not read or rewritten.
         self::RECHAT_ALLOW_ACTIONS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
-            'description' => 'Let NPCs using this profile go to sleep or raise a toast in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
+            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
         ],
         self::RELATIONSHIP_UPDATE_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
@@ -1963,6 +2001,10 @@ final class ConfigManager
         self::SPEECH_FILLER_FILTER => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Drop the filler text some speech models invent for short, near-silent recordings, such as "Thank you."',
+        ],
+        self::TTS_FILLER_VOICES => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'NPCs may hesitate briefly while a reply is pending. Manage lines in TTS Studio under Filler Voices. Enabled clips are generated in the background for each voice. Paid voice providers may charge for them.',
         ],
         self::TTS_PRONUNCIATION_RULES => [
             'type' => 'pronunciation', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
@@ -3026,6 +3068,7 @@ final class ConfigManager
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
+            self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
@@ -4165,6 +4208,9 @@ final class ConfigManager
                     ? 'The selected connector does not exist.'
                     : 'Choose a Jev decision connector.');
             }
+        }
+        if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
+            throw new InvalidArgumentException('Enter auto, an ElevenLabs voice ID or leave the singing voice blank.');
         }
         if ($type === 'multiline_text') {
             if (!is_string($value)) {

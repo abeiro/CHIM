@@ -201,21 +201,7 @@ If the setting cannot be read or the filter fails, the error is logged and
 the dry audio is delivered; a failed synthesis still fails as before. It does not affect
 NPC, Narrator or book reading voices, and is not a per-playthrough setting.
 
-`player.elevenlabs.*` are global-only, nullable ElevenLabs request values for
-the player's lines: `model_id`, `speed`, `stability`, `similarity_boost`,
-`style`, `use_speaker_boost`, `v3_audio_tags` and `language_code` (ranges in
-the registry). Both player routes read them through
-`ConfigManager::getPlayerTtsRequestOptions()` with the driver of the one
-`player.tts_connector_id` wrapper they resolve, and only for driver
-`elevenlabs` pass them as the request option `elevenlabs` (see the TTS plan).
-Only set values are sent; 0 and `false` are values. An unset model is left
-out, so with nothing saved the request and its cache key are as before. A value
-the saved model cannot take is kept saved and not sent (`playerElevenLabsRequest()`).
-If the settings cannot be read or a stored value no longer validates, the
-error is logged with key names only and the line is synthesized without them;
-a provider failure is not retried. NPC, Narrator and book voices never get
-them. `GET /api/v1/edit/config` returns `playerProviderSettings()` as
-`player_provider_settings`, which the Player page needs to show these controls.
+Saved `player.elevenlabs.*` values are retained for compatibility. No supported speech driver uses them.
 
 ### Dialogue
 

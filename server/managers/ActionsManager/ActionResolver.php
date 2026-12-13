@@ -371,6 +371,7 @@ final class ActionResolver
         $rechatNames = ($meta['purpose'] ?? null) === 'dialogue.rechat' ? array_keys($byName) : [];
         sort($rechatNames);
         $instruction = match (true) {
+            in_array(PerformSongAction::ACTION, $rechatNames, true) => 'Choose only an offered action the NPC is doing now. A song needs a clear commitment to perform now. Otherwise choose none.',
             $rechatNames === [CompanionOrders::SLEEP_ACTION] => 'Choose sleep only when the NPC is going to sleep now in its reply or spoken intent. Otherwise choose none.',
             $rechatNames === [ToastAction::ACTION] => 'Choose a toast only when the NPC is raising a glass now in its reply or spoken intent. Otherwise choose none.',
             $rechatNames === [CompanionOrders::SLEEP_ACTION, ToastAction::ACTION] => 'Choose sleep or a toast only when the NPC is doing that now in its reply or spoken intent. Choose at most one. Otherwise choose none.',

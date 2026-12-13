@@ -126,6 +126,9 @@
 .connectors-page .conn-link:focus-visible { outline: none; }
 .connectors-page :is(.conn-li, .conn-card):has(.conn-link:focus-visible) { outline: 2px solid #fff; outline-offset: 2px; }
 .connectors-page .conn-usage.in-use { color: #6dd19c; }
+.connectors-musiccfg .music-key-status::before { content: '●'; margin-right: 6px; font-size: 10px; }
+.connectors-page.connectors-musiccfg .connector-list-panel .music-key-status[data-status=linked] { color: #79d5a2; }
+.connectors-page.connectors-musiccfg .connector-list-panel .music-key-status[data-status=missing] { color: #ffc278; }
 /* chim: stored-value tags beside a control (default, unavailable driver, unknown number). */
 .connectors-page .value-tag { display: inline-block; margin-left: 8px; padding: 1px 7px; border: 1px solid #4a4a4a; border-radius: 999px; color: #9fb1c9; font-size: 11px; font-weight: normal; vertical-align: middle; }
 .connectors-page .value-tag.warn { border-color: rgba(255,184,98,.45); color: #ffb862; }

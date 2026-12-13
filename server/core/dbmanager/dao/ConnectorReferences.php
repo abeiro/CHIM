@@ -17,6 +17,7 @@ final class ConnectorReferences
         'tts' => ['tts_connector_id'],
         'itt' => ['itt_connector_id'],
         'stt' => [],
+        'music' => [],
     ];
 
     /** Holds the connector until the caller commits a reference change or deletion. */

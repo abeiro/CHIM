@@ -18,9 +18,9 @@
  * sends null id and revision plus a request_id UUID that an exact retry repeats. A 409 keeps the draft; an unknown
  * outcome locks Save until the user checks again. A saved edit is "Saved in chim": only a narrator the game reported
  * (observed: true) at exactly its current revision, or one whose row mirrors the last reported checkpoint (branch_synced),
- * is shown as "Confirmed by Skyrim". Nothing here selects a narrator, and talking objects are read-only: no transcript and
+ * is shown as "Confirmed by Skyrim". Talking objects are read-only. No transcript and
  * no game record IDs are read or shown. selected_id (optional) names the narrator the last reported checkpoint had
- * selected; it is shown read-only, as selection is saved per save and changed in CHIM Chat. connectors_global_only says
+ * selected. The conversation action queues a switch and updates optional participants. connectors_global_only says
  * the profile does not choose connectors.
  *
  * Every ordinary setting is edited here: the base fields and read_all_history, plus the optional welcome, random, bored,
@@ -98,8 +98,6 @@
         bored_chance: 25, quest_comment_enabled: false, quest_comment_chance: 10, quest_comment_cooldown: 3, book_mode: 'auto', book_lines_per_batch: 8,
         books_only_narrator: false, prompt_head: '', goals: '', oghma_knowledge_tags: '', welcome_prompt: '', random_prompt: '', bored_prompt: '', quest_comment_prompt: ''};
     const OPTIONAL = Object.keys(DEFAULTS);
-    const tabOf = (key) => TEXTS[key]?.tab ?? SWITCHES[key]?.tab ?? NUMBERS[key]?.tab ?? (key === 'book_mode' ? 'books' : 'general');
-    const TABS = [['general', '🧭', 'General'], ['roleplay', '📖', 'Roleplay'], ['automatic', '⏱️', 'Automatic'], ['books', '📚', 'Books'], ['prompts', '✍️', 'Prompts']];
     const DRAFT_STATES = ['untargeted', 'next_load', 'pending', 'awaiting_ack', 'applied', 'other_branch'];
     // applied has no chip of its own: "Confirmed by Skyrim" already says it.
     const DRAFT_CHIPS = {
@@ -232,6 +230,7 @@
         const targetId = targetSupported && typeof data.target_id === 'string' && data.target_id !== '' && data.target_id.length <= 128 ? data.target_id : null;
         return {
             playthroughId: playthrough, observed: data.observed === true, items, objects, shipped: shipped ? {...shipped, builtIn: true} : null, targetSupported, targetId,
+            prefs: data.preferences,
             selectedId: typeof data.selected_id === 'string' && UUID.test(data.selected_id) ? data.selected_id : null, globalOnly: data.connectors_global_only === true,
             playthroughs: data.playthroughs.map((p) => ({id: p.id, name: p.name || 'Playthrough'})),
         };
@@ -265,9 +264,9 @@
     // Who narrates is read from the last checkpoint Skyrim reported; before any, the built-in narrator is the one a new game starts with.
     const defaultChip = (item) => {
         if (state.data?.selectedId) {
-            return item.id === state.data.selectedId ? chip('is-active', 'Selected in last load', 'The last save Skyrim reported had this narrator selected. Selection is saved with each save and changed in CHIM Chat.') : null;
+            return item.id === state.data.selectedId ? chip('is-active', 'Selected in last load', 'The last save Skyrim reported had this narrator selected. Each save remembers its own selection.') : null;
         }
-        return item.builtIn && !state.data?.observed ? chip('is-muted', 'Starting narrator', 'A new game starts with this narrator selected. Choose another in CHIM Chat.') : null;
+        return item.builtIn && !state.data?.observed ? chip('is-muted', 'Starting narrator', 'A new game starts with this narrator selected. You can choose another on the Narrators page.') : null;
     };
     const retiredChip = (item) => item.retired ? chip('is-warn', 'Retired', 'Hidden from Skyrim from the next load on. Older saves keep it.') : null;
     const profileLabel = (id) => {
@@ -436,7 +435,7 @@
 
     const firstUse = (shipped, focus) => {
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'}, el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
-            shipped ? el('p', {class: 'chim-page-head-note narration-head-note', text: 'No playthroughs yet. Load a save in Skyrim with CHIM running once: its playthrough then appears here with this narrator, ready to edit, and you can add more.'}) : null);
+            shipped ? el('p', {class: 'chim-page-head-note narration-head-note', text: 'Load a Skyrim save with CHIM running to edit your active narrator and invite others to join the conversation.'}) : null);
         if (!shipped) {
             return show('first-use', 'Narrators', [head,
                 el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
@@ -492,7 +491,8 @@
     };
 
     // ---- Directory
-    const directory = (focus) => {
+    // Carry only unsaved fields through roster redraws so a switch can still show the new narrator's defaults.
+    const directory = (focus, draft = {}, expanded = false) => {
         const data = state.data;
         const tools = el('div', {class: 'chim-page-head-actions narrators-head-tools'});
         if (data.playthroughs.length > 1) {
@@ -508,16 +508,67 @@
         if (data.items.length) tools.append(newLink());
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'},
             el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
-            el('p', {class: 'chim-page-head-note narration-head-note', text: data.targetSupported
-                ? 'Saved edits go to the last checkpoint Skyrim reported, or to the next load when none was reported yet. Choose who narrates in CHIM Chat.'
-                : 'Edits sync when Skyrim next connects with a save from this playthrough. Choose who narrates in CHIM Chat.'}),
+            el('p', {class: 'chim-page-head-note narration-head-note', text: 'Your active narrator answers you, reads books and comments on events. Others can join in after a reply.'}),
             tools);
-        const card = (item) => narratorCard(item, href({playthrough: data.playthroughId, entity: item.id}),
-            [builtInChip(item), retiredChip(item), defaultChip(item), item.retired ? null : statusChip(item), draftChip(item), originChip(item),
-                item.settings.read_all_history === true ? chip('is-draft', 'Reads other narrators') : null]);
         const active = data.items.filter((n) => !n.retired);
+        const prefs = data.prefs;
+        const queued = active.find((n) => n.id === prefs.pending);
+        const primary = (prefs.pending_elsewhere ? null : queued) ?? active.find((n) => n.id === data.selectedId) ?? (!data.observed ? active.find((n) => n.builtIn) : null);
+        const included = active.filter((n) => n !== primary && prefs.included.includes(n.id)).map((n) => n.id);
+        const notice = el('p', {role: 'status', class: 'hint', hidden: true});
+        // Participation is saved immediately. Shared options are committed only by their own form.
+        const saveGroup = async (patch) => {
+            if (state.saving) return;
+            state.saving = true;
+            const controls = root.querySelectorAll('.narrator-actions button, .narrator-actions input, .narrator-options button, .narrator-options input, .narrator-options select, #narrators-show-retired');
+            controls.forEach((control) => { control.disabled = true; });
+            try {
+                const body = {action: 'conversation', playthrough_id: data.playthroughId, target_id: data.targetId,
+                    revision: prefs.revision, included, chance: prefs.chance, limit: prefs.limit, ...patch};
+                const result = await api('/narrators', {body});
+                data.prefs = result.preferences;
+                if (state.data === data && root.contains(notice)) {
+                    directory(false, 'chance' in patch ? {} : draft, shared.open);
+                    announce('Narrator settings saved.');
+                    if (patch.active) root.querySelector('.narrator-choice.is-active a')?.focus({preventScroll: true});
+                    else if ('chance' in patch) root.querySelector('.narrator-shared summary')?.focus({preventScroll: true});
+                }
+            } catch (error) {
+                notice.textContent = explain(error);
+                notice.hidden = false;
+                controls.forEach((control) => { control.disabled = false; });
+                root.querySelectorAll('[data-included]').forEach((input) => { input.checked = included.includes(input.dataset.included); });
+            } finally {
+                state.saving = false;
+            }
+        };
+        const card = (item) => {
+            const url = href({playthrough: data.playthroughId, entity: item.id});
+            const selected = item === primary;
+            const wrapper = narratorCard(item, url, [
+                selected ? chip('is-draft', 'Active narrator') : null,
+                item === queued ? chip('is-muted', prefs.pending_elsewhere ? 'Pending on another save' : 'Pending game sync') : null,
+                retiredChip(item), draftChip(item),
+            ]);
+            if (item.retired) return wrapper;
+            wrapper.classList.add('narrator-choice');
+            wrapper.classList.toggle('is-active', selected);
+            wrapper.append(el('div', {class: 'narrator-actions'},
+                selected ? null : el('label', {class: 'narrators-switch'},
+                    el('input', {type: 'checkbox', 'data-included': item.id, checked: included.includes(item.id),
+                        onChange: (e) => saveGroup({included: e.target.checked ? [...included, item.id] : included.filter((id) => id !== item.id)})}),
+                    'Include in conversation'),
+                el('div', {class: 'narrator-buttons'},
+                    selected ? null : el('button', {type: 'button', text: 'Make active', onClick: () => saveGroup({active: item.id})}),
+                    navLink(url, 'Edit', {class: 'button'}),
+                    el('button', {type: 'button', text: 'Duplicate', onClick: () => {
+                        state.copy = {...item.settings, name: item.settings.name + ' copy', read_all_history: false};
+                        navigate(new URL(href({playthrough: data.playthroughId, entity: 'new'}), location.href).href);
+                    }}))));
+            return wrapper;
+        };
         const retiredCount = data.items.length - active.length;
-        const listed = state.showRetired ? data.items : active;
+        const listed = [...(state.showRetired ? data.items : active)].sort((a, b) => Number(b === primary) - Number(a === primary));
         const objectCard = (object) => el('div', {class: 'npc-card-wrap'}, el('a', {class: 'npc-card narrators-card is-object', href: href({playthrough: data.playthroughId, entity: object.id}), 'data-nav': '', 'data-entity-id': object.id},
             el('div', {class: 'npc-title'}, el('span', {class: 'npc-title-left'}, el('span', {class: 'npc-name', text: object.name || 'Unnamed object'}))),
             el('div', {class: 'npc-divider'}),
@@ -525,27 +576,7 @@
                 el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Profile: '}), el('span', {'data-profile-id': object.profile_id ?? '', text: profileLabel(object.profile_id)})),
                 el('p', {class: 'npc-line'}, el('span', {class: 'npc-muted', text: 'Voice: '}), object.voice || 'Not set')),
             el('div', {class: 'narrators-chips'}, chip('is-muted', 'Talking object'), chip('is-muted', 'Read-only'))));
-        // The three everyday tasks, each answered on this page or one click away.
-        const builtIn = data.items.find((n) => n.builtIn) ?? null;
-        const selected = data.selectedId ? data.items.find((n) => n.id === data.selectedId) ?? null : null;
-        const task = (label, ...body) => el('li', {}, el('strong', {class: 'narrators-task-label', text: label}), ' ', ...body);
-        let who;
-        if (selected) {
-            who = [navLink(href({playthrough: data.playthroughId, entity: selected.id}), selected.settings.name || 'A narrator'),
-                ' is selected in the last save Skyrim reported. The selection is saved with each save; choose another in CHIM Chat.'];
-        } else if (data.selectedId) {
-            who = ['The last save Skyrim reported had a narrator selected that is not listed here. Choose another in CHIM Chat.'];
-        } else if (builtIn && !data.observed) {
-            who = [navLink(href({playthrough: data.playthroughId, entity: builtIn.id}), builtIn.settings.name || 'The built-in narrator'), ' is the narrator a new game starts with. Choose another in CHIM Chat.'];
-        } else {
-            who = ['Choose a narrator in CHIM Chat in Skyrim. The selection is saved with each save.'];
-        }
-        const tasks = el('section', {class: 'connector-card narrators-tasks', 'aria-label': 'What you can do here'},
-            el('ul', {class: 'narrators-tasks-list'},
-                task('Create', 'New narrator saves one for ' + playthroughName() + '. Name, profile and voice ID are enough to start.'),
-                task('Hear its voice', 'Open a saved narrator: Voice preview on its General tab plays the saved voice through its profile.'),
-                task('Choose who narrates', ...who)));
-        const sections = [head, tasks];
+        const sections = [head, notice];
         if (active.length === 0 && retiredCount === 0) {
             sections.push(el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
                 el('span', {class: 'narrators-empty-icon', 'aria-hidden': 'true', text: '🗣️'}),
@@ -558,19 +589,70 @@
                 // Without talking objects the page title already names this list, so its heading is for assistive technology only.
                 el('h2', {class: 'narrators-section-title' + (data.objects.length ? '' : ' visually-hidden'), id: 'narrators-list-title'}, 'Narrators ', el('span', {class: 'narrators-count', text: String(active.length)})),
                 retiredCount ? el('label', {class: 'narrators-switch narrators-show-retired'},
-                    el('input', {type: 'checkbox', id: 'narrators-show-retired', checked: state.showRetired, onChange: (event) => { state.showRetired = event.target.checked; directory(false); root.querySelector('#narrators-show-retired')?.focus(); }}),
+                    el('input', {type: 'checkbox', id: 'narrators-show-retired', checked: state.showRetired, onChange: (event) => { state.showRetired = event.target.checked; directory(false, draft, shared.open); root.querySelector('#narrators-show-retired')?.focus(); }}),
                     ' Show retired (' + retiredCount + ')') : null,
                 el('div', {class: 'npc-grid narrators-grid'}, listed.map(card))));
         }
+        const settings = {...values(primary?.settings), ...prefs.behavior};
+        const inputs = {};
+        // Keep raw numeric input while editing, including an empty field awaiting a replacement.
+        const option = (key, spec) => {
+            const check = key in SWITCHES;
+            const value = key === 'chance' || key === 'limit' ? prefs[key] : settings[key];
+            const control = key === 'book_mode'
+                ? el('select', {}, BOOK_MODES.map(([v, label]) => el('option', {value: v, text: label, selected: v === value})))
+                : check ? el('input', {type: 'checkbox', checked: value})
+                    : el('input', {type: 'number', min: spec.min, max: spec.max, required: true, value});
+            const property = check ? 'checked' : 'value';
+            const initial = control[property];
+            if (Object.hasOwn(draft, key)) control[property] = draft[key];
+            // Only a user edit can clear the draft. Another narrator may coincidentally have the same value.
+            const track = () => {
+                if (control[property] === initial) delete draft[key];
+                else draft[key] = control[property];
+            };
+            control.addEventListener('input', track);
+            inputs[key] = control;
+            return el('label', {}, spec.label, control);
+        };
+        const options = el('form', {class: 'narrator-options', onSubmit: (event) => {
+            event.preventDefault();
+            const behavior = {};
+            for (const [key, field] of Object.entries(inputs)) {
+                if (!Object.hasOwn(draft, key)) continue;
+                if (key in SWITCHES) behavior[key] = field.checked;
+                else if (key in NUMBERS) behavior[key] = field.valueAsNumber;
+                else if (key === 'book_mode') behavior[key] = field.value;
+            }
+            const patch = {chance: inputs.chance.valueAsNumber, limit: inputs.limit.valueAsNumber};
+            if (Object.keys(behavior).length) patch.behavior = behavior;
+            saveGroup(patch);
+        }},
+            el('h3', {text: 'Conversation'}),
+            el('div', {class: 'narrator-option-grid'}, option('chance', {label: 'Chance to join (%)', min: 0, max: 100}),
+                option('limit', {label: 'Extra replies (1–2)', min: 1, max: 2})),
+            el('h3', {text: 'Automatic comments'}),
+            Object.entries(SWITCHES).filter(([, spec]) => spec.tab === 'automatic').map(([key, spec]) =>
+                el('div', {class: 'narrator-option-grid'}, option(key, spec), Object.entries(NUMBERS)
+                    .filter(([name]) => name.startsWith(key.replace('enabled', ''))).map(([name, entry]) => option(name, entry)))),
+            el('h3', {text: 'Books'}),
+            el('div', {class: 'narrator-option-grid'}, option('books_only_narrator', SWITCHES.books_only_narrator),
+                option('book_lines_per_batch', NUMBERS.book_lines_per_batch), option('book_mode', {label: 'After each batch'})),
+            el('button', {type: 'submit', class: 'save-button', text: 'Save shared settings'}));
+        const shared = el('details', {class: 'narrator-shared', open: expanded},
+            el('summary', {text: 'Shared settings · Conversation, automatic comments and books'}), options);
+        sections.push(el('p', {class: 'hint', text: 'The active narrator and anyone you include share recent dialogue with their AI providers. Context History limits apply. Load your save to sync changes.'}),
+            shared);
         if (data.objects.length) {
             sections.push(el('section', {class: 'narrators-section', 'aria-labelledby': 'narrators-objects-title'},
                 el('h2', {class: 'narrators-section-title', id: 'narrators-objects-title'}, 'Talking objects ', el('span', {class: 'narrators-count', text: String(data.objects.length)})),
                 el('p', {class: 'hint', text: 'Bound to an object in Skyrim through CHIM Chat. Shown here read-only.'}),
                 el('div', {class: 'npc-grid narrators-grid'}, data.objects.map(objectCard))));
         }
-        sections.push(advancedSection());
+        sections.push(el('details', {class: 'narrator-shared'}, el('summary', {text: 'Advanced · Live game pairing'}), advancedSection()));
         show('directory', 'Narrators', sections, {
             focus,
+            dirty: () => Object.keys(draft).length > 0,
             profilesChanged: refreshProfileLabels,
         });
     };
@@ -605,7 +687,7 @@
         });
     };
 
-    // ---- Voice preview (General tab of a saved narrator; never part of the narrator form or its save)
+    // ---- Voice preview (Saved narrator; never part of the narrator form or its save)
     //
     // Contract (voice-contract.md; only readReadiness, VOICE_CODES and voiceError read the answers):
     //   GET  {root}/tts/narrator-preview?playthrough_id&narrator_id => {previewable, code?, connector: {label, status} | null,
@@ -933,10 +1015,11 @@
     const editor = (item, focus) => {
         const data = state.data;
         const playthroughId = data.playthroughId;
-        const base0 = values(item?.settings);
+        const base0 = values(item?.settings ?? state.copy);
+        state.copy = null;
         const ed = {item, conflict: false, uncertain: false, exact: null, requestId: null, requestKey: null, gen: state.gen,
             status: item?.draftStatus ?? null, targetSupported: data.targetSupported, targetId: data.targetId, checking: false};
-        const fields = {}, counts = {}, tabButtons = new Map(), panels = new Map(), dots = new Map();
+        const fields = {}, counts = {};
         const formId = 'narrators-form';
         // Only a saved, ordinary narrator has a voice to preview; a new one gets the panel after it is created.
         const voice = item ? voicePanel(playthroughId, item.id) : null;
@@ -974,25 +1057,9 @@
             profile.select.replaceChildren(...options);
             profile.select.value = selected === null ? '' : String(selected);
             profile.hint.textContent = data.globalOnly
-                ? 'Global connectors only is on, so this narrator uses the Global AI and voice connectors whatever profile is chosen here. The profile still sets its other settings.'
+                ? 'Global settings supply the AI and voice connectors.'
                 : 'The AI and voice connectors this narrator uses, and its other settings.';
         };
-        const switchField = (key) => {
-            const id = 'narrators-f-' + key;
-            fields[key] = el('input', {id, name: key, type: 'checkbox', role: 'switch'});
-            fields[key].checked = base0[key] === true;
-            return el('div', {class: 'narrators-switch', 'data-field': key}, fields[key], el('label', {for: id, text: SWITCHES[key].label}));
-        };
-        const numberField = (key) => {
-            const spec = NUMBERS[key];
-            const id = 'narrators-f-' + key;
-            fields[key] = el('input', {id, name: key, type: 'text', inputmode: 'numeric', autocomplete: 'off', spellcheck: 'false', maxlength: '16', 'aria-describedby': id + '-hint'});
-            fields[key].value = String(base0[key]);
-            return el('div', {class: 'narrators-field', 'data-field': key}, el('label', {for: id, text: spec.label}), fields[key],
-                el('div', {class: 'narrators-field-foot'}, el('span', {class: 'hint', id: id + '-hint', text: spec.hint + ' ' + spec.min + ' to ' + (spec.max === Number.MAX_SAFE_INTEGER ? 'any' : spec.max) + '; default ' + DEFAULTS[key] + '.'}), el('span')));
-        };
-        fields.book_mode = el('select', {id: 'narrators-f-book_mode', name: 'book_mode'}, BOOK_MODES.map(([value, label]) => el('option', {value, text: label})));
-        fields.book_mode.value = base0.book_mode;
         fields.history = el('input', {id: 'narrators-f-history', name: 'read_all_history', type: 'checkbox', role: 'switch', 'aria-describedby': 'narrators-f-history-hint'});
         fields.history.checked = base0.read_all_history;
         const historyState = el('span', {class: 'narrators-switch-state', 'aria-hidden': 'true'});
@@ -1005,12 +1072,7 @@
                 out.profile_id = raw === '' ? null : (/^[1-9][0-9]{0,9}$/.test(raw) && Number(raw) <= PROFILE_MAX ? Number(raw) : NaN);
             } else out.profile_id = profile.select.value === '' ? null : Number(profile.select.value);
             out.read_all_history = fields.history.checked;
-            for (const key of Object.keys(SWITCHES)) out[key] = fields[key].checked;
-            for (const key of Object.keys(NUMBERS)) {
-                const raw = fields[key].value.trim();
-                out[key] = /^[0-9]{1,16}$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : NaN;
-            }
-            out.book_mode = fields.book_mode.value;
+            for (const key of [...Object.keys(SWITCHES), ...Object.keys(NUMBERS), 'book_mode']) out[key] = base0[key];
             return out;
         };
         // What a save sends: every base field, and an optional setting only when the narrator stores it, the user
@@ -1044,7 +1106,7 @@
             return list;
         };
 
-        // Header, notices and tabs
+        // Header and notices
         const title = el('h1', {tabindex: '-1', text: item ? (base0.name || 'Unnamed narrator') : 'New narrator'});
         const chips = el('div', {class: 'narrators-chips'});
         const save = el('button', {type: 'submit', form: formId, class: 'save-button', text: item ? 'Save' : 'Create narrator'});
@@ -1059,82 +1121,19 @@
             notice.replaceChildren(el('span', {text: message}), ...extra.filter(Boolean));
             notice.hidden = false;
         };
-        const tablist = el('div', {class: 'npc-editor-tabs narrators-tabs', role: 'tablist', 'aria-label': 'Narrator settings'});
-        const selectTab = (key, {focusTab = false} = {}) => {
-            for (const [k, button] of tabButtons) {
-                const on = k === key;
-                button.setAttribute('aria-selected', String(on));
-                button.tabIndex = on ? 0 : -1;
-                panels.get(k).hidden = !on;
-            }
-            if (voice) {
-                voice.section.hidden = key !== 'general';
-                if (key === 'general') voice.activate();
-            }
-            if (voiceLater) voiceLater.hidden = key !== 'general';
-            if (focusTab) tabButtons.get(key).focus();
-        };
-        for (const [key, glyph, label] of TABS) {
-            const dot = el('span', {class: 'npc-tab-dirty', hidden: true}, el('span', {'aria-hidden': 'true', text: ' •'}), el('span', {class: 'visually-hidden', text: ' (unsaved changes)'}));
-            const button = el('button', {type: 'button', role: 'tab', id: 'narrators-tab-' + key, 'aria-controls': 'narrators-panel-' + key + (voice && key === 'general' ? ' narrators-voice' : ''), class: 'npc-editor-tab', onClick: () => selectTab(key)},
-                el('span', {class: 'npc-editor-tab-icon', 'aria-hidden': 'true', text: glyph}), label, dot);
-            tabButtons.set(key, button);
-            dots.set(key, dot);
-            tablist.append(button);
-        }
-        tablist.addEventListener('keydown', (event) => {
-            const keys = TABS.map(([k]) => k);
-            const at = keys.indexOf(document.activeElement?.id?.replace('narrators-tab-', ''));
-            if (at < 0) return;
-            const next = event.key === 'ArrowRight' ? (at + 1) % keys.length : event.key === 'ArrowLeft' ? (at - 1 + keys.length) % keys.length
-                : event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1 : -1;
-            if (next < 0) return;
-            event.preventDefault();
-            selectTab(keys[next], {focusTab: true});
-        });
-
-        const general = el('section', {id: 'narrators-panel-general', role: 'tabpanel', 'aria-labelledby': 'narrators-tab-general', class: 'narrators-panel'},
+        const general = el('section', {class: 'narrators-panel'},
             el('div', {class: 'narrators-field-grid'},
                 text('name'),
-                el('div', {class: 'narrators-field', 'data-field': 'profile'}, el('label', {for: 'narrators-f-profile', text: 'Profile'}), profile.select, profile.number, el('div', {class: 'narrators-field-foot'}, profile.hint)),
+                el('div', {class: 'narrators-field', 'data-field': 'profile'}, el('label', {for: 'narrators-f-profile', text: 'AI profile'}), profile.select, profile.number, el('div', {class: 'narrators-field-foot'}, profile.hint)),
                 text('voice')),
-            el('fieldset', {class: 'narrators-history'},
-                el('legend', {text: 'Shared history'}),
-                el('div', {class: 'narrators-switch'}, fields.history,
-                    el('label', {for: 'narrators-f-history'}, 'Read other narrators’ conversations'), historyState),
-                el('p', {class: 'hint', id: 'narrators-f-history-hint', text: 'Off by default. When on, recent lines of every other narrator’s conversation in the loaded save are added to this narrator’s replies, and so are sent to the AI provider of its profile.'}),
-                el('details', {class: 'narrators-disclosure'},
-                    el('summary', {text: 'Exactly what is shared'}),
-                    el('ul', {},
-                        el('li', {text: 'Used only for replies to you and for scene comments you ask for.'}),
-                        el('li', {text: 'Up to the last 32 lines of each other ordinary narrator’s conversation, from the save that is loaded.'}),
-                        el('li', {text: 'Sent to the AI service of this narrator’s profile (Default profile: the server default).'}),
-                        el('li', {text: 'Talking objects, welcomes, book reading and random, bored or quest comments never include it.'})))));
-        const roleplay = el('section', {id: 'narrators-panel-roleplay', role: 'tabpanel', 'aria-labelledby': 'narrators-tab-roleplay', class: 'narrators-panel', hidden: true},
             text('personality'), text('background'), text('style'));
-        const group = (legend, ...children) => el('fieldset', {class: 'narrators-history narrators-group'}, el('legend', {text: legend}), ...children);
-        const automatic = el('section', {id: 'narrators-panel-automatic', role: 'tabpanel', 'aria-labelledby': 'narrators-tab-automatic', class: 'narrators-panel', hidden: true},
-            el('p', {class: 'hint', text: 'Lines this narrator may speak without being asked. Skyrim rolls each chance; nothing here plays on its own.'}),
-            group('Welcome', switchField('welcome_enabled'), numberField('welcome_cooldown')),
-            group('Random scene lines', switchField('random_enabled'), el('div', {class: 'narrators-field-grid'}, numberField('random_chance'), numberField('random_cooldown'))),
-            group('Bored remarks', switchField('bored_enabled'), numberField('bored_chance')),
-            group('Quest comments', el('p', {class: 'hint', text: 'An eligible nearby NPC comments first; this narrator is considered only when it is selected and no NPC comments.'}),
-                switchField('quest_comment_enabled'), el('div', {class: 'narrators-field-grid'}, numberField('quest_comment_chance'), numberField('quest_comment_cooldown'))));
-        const books = el('section', {id: 'narrators-panel-books', role: 'tabpanel', 'aria-labelledby': 'narrators-tab-books', class: 'narrators-panel', hidden: true},
-            group('Reading books aloud',
-                el('div', {class: 'narrators-field', 'data-field': 'book_mode'}, el('label', {for: 'narrators-f-book_mode', text: 'After each batch'}), fields.book_mode),
-                numberField('book_lines_per_batch')),
-            group('Book summaries', switchField('books_only_narrator'),
-                el('p', {class: 'hint', text: 'When on, the Chat key in an open book asks this narrator, not an NPC, for a private summary.'})));
-        const prompts = el('section', {id: 'narrators-panel-prompts', role: 'tabpanel', 'aria-labelledby': 'narrators-tab-prompts', class: 'narrators-panel', hidden: true},
-            el('p', {class: 'hint', text: 'Optional texts for this narrator’s own turns only. NPCs, talking objects and book lines never use them. A blank text adds nothing.'}),
+        const advanced = el('details', {class: 'narrator-shared'},
+            el('summary', {text: 'Advanced prompts and history'}),
+            el('div', {class: 'narrators-switch'}, fields.history,
+                el('label', {for: 'narrators-f-history'}, 'Read all narrators, including those outside the conversation'), historyState),
+            el('p', {class: 'hint', id: 'narrators-f-history-hint', text: 'Sends recent dialogue from all ordinary narrators in this save to this profile’s AI provider. Context History limits apply.'}),
             ...['prompt_head', 'goals', 'oghma_knowledge_tags', 'welcome_prompt', 'random_prompt', 'bored_prompt', 'quest_comment_prompt'].map(text));
-        panels.set('general', general);
-        panels.set('roleplay', roleplay);
-        panels.set('automatic', automatic);
-        panels.set('books', books);
-        panels.set('prompts', prompts);
-        const fieldset = el('fieldset', {class: 'narrators-fields'}, el('legend', {class: 'visually-hidden', text: 'Narrator'}), general, roleplay, automatic, books, prompts);
+        const fieldset = el('fieldset', {class: 'narrators-fields'}, el('legend', {class: 'visually-hidden', text: 'Narrator'}), general, advanced);
         const form = el('form', {id: formId, class: 'narrators-editor', novalidate: true, 'aria-labelledby': 'narrators-editor-h1'}, fieldset);
         // Outside the form, so the voice preview is never submitted, saved or counted as an unsaved change.
         // A new narrator has no saved voice yet, so it says where the preview appears instead of showing a dead panel.
@@ -1195,9 +1194,6 @@
                 counts[key].classList.toggle('is-over', used > LIMITS[key]);
             }
             historyState.textContent = fields.history.checked ? 'On' : 'Off';
-            for (const [key] of TABS) {
-                dots.get(key).hidden = !changed.some((k) => tabOf(k) === key);
-            }
             chips.replaceChildren(...[
                 item ? builtInChip(item) : null,
                 item ? retiredChip(item) : null,
@@ -1237,7 +1233,7 @@
             errors.replaceChildren(el('strong', {text: 'Not saved. Fix the following:'}), el('ul', {}, list.map(([, message]) => el('li', {text: message}))));
             errors.hidden = false;
             for (const [key] of list) (key === 'profile' ? (profile.number.hidden ? profile.select : profile.number) : fields[key]).setAttribute('aria-invalid', 'true');
-            selectTab(tabOf(list[0][0]));
+            if (TEXTS[list[0][0]]?.tab === 'prompts') advanced.open = true;
             errors.focus();
         };
         const discardDraft = () => {
@@ -1435,7 +1431,7 @@
             el('div', {class: 'narrators-editor-title'}, title, chips),
             el('div', {class: 'narrators-editor-actions'}, retire, discard, save));
         show('editor', item ? (base0.name || 'Unnamed narrator') : 'New narrator', [
-            crumbs(item ? (base0.name || 'Unnamed narrator') : 'New narrator'), head, notice, errors, target.card, tablist, form, voice?.section, voiceLater, foot,
+            crumbs(item ? (base0.name || 'Unnamed narrator') : 'New narrator'), head, notice, errors, form, voice?.section, voiceLater, el('details', {class: 'narrator-shared'}, el('summary', {text: 'Save and sync options'}), target.card, foot),
         ].filter(Boolean), {
             focus,
             dirty,
@@ -1450,7 +1446,7 @@
         });
         page.flash = (kind, message) => { setNotice(kind, message); notice.setAttribute('tabindex', '-1'); notice.focus(); };
         if (item?.retired) setNotice('info', 'This narrator is retired: Skyrim leaves it out from the next load on, and it is shown here read-only. Loading an older save that still has it shows it again.');
-        selectTab('general');
+        if (voice) { voice.section.hidden = false; voice.activate(); }
         update();
         if (focus && item === null) fields.name.focus();
     };

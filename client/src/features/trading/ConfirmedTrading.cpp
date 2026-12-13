@@ -28,8 +28,6 @@
 
 namespace chim {
     namespace {
-        // The game where the box answers and the transfer were qualified.
-        constexpr REL::Version TRADE_RUNTIME{1, 6, 1170, 0};
         // The box's buttons, in this order: the qualified box reports the first as 0 and the second as 1.
         constexpr auto BUTTON_YES = "Yes";
         constexpr auto BUTTON_CANCEL = "Cancel";
@@ -160,7 +158,7 @@ namespace chim {
     bool ConfirmedTrading::install() {
         // Checked once here, never on a player update. The box comes from the game's own factory, so
         // its unnamed fields keep the game's defaults.
-        if (REL::Module::get().version() != TRADE_RUNTIME) {
+        if (!ConfirmationView::supportsNativeBox()) {
             spdlog::info("confirmed_trading_unavailable reason=runtime_version");
             return false;
         }
@@ -703,7 +701,7 @@ namespace chim {
             ITEM_COUNT, command.itemName, command.price, stacks.playerGold.total, ITEM_COUNT, command.itemName, command.npcName, command.price);
         // The CHIM dialog asks when it can own the screen; it has given its focus back before its
         // answer is queued. Otherwise the game's box asks, so only one of the two is ever shown.
-        const bool inDialog = ConfirmationView::open(waiting.token, command.session.localEpoch, body,
+        const bool inDialog = !REL::Module::IsVR() && ConfirmationView::open(waiting.token, command.session.localEpoch, body,
             [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
                 ConfirmedTrading::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : ANSWER_CANCEL);
             });
@@ -781,7 +779,7 @@ namespace chim {
         }
         const auto body = std::format("{} asks you for {} gold.\n\nYou have {} gold.\n\nGive {} gold to {}?", command.npcName, command.amount,
             stacks.playerGold.total, command.amount, command.npcName);
-        const bool inDialog = ConfirmationView::openPayment(waiting.token, command.session.localEpoch, body,
+        const bool inDialog = !REL::Module::IsVR() && ConfirmationView::openPayment(waiting.token, command.session.localEpoch, body,
             [](std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
                 ConfirmedTrading::get().queueAnswer(argToken, argEpoch, argAccepted ? ANSWER_YES : ANSWER_CANCEL);
             });

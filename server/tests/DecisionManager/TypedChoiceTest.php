@@ -573,6 +573,15 @@ final class TypedChoiceTest extends TestCase
             $this->assertSame(['0001348C'], SpeechTarget::candidatesNamedAtStart(['text' => $name . ', wait.'] + $input));
         }
         $this->assertSame([], SpeechTarget::candidatesNamedAtStart(['text' => 'What do you think of Goraz?'] + $input));
+        $listeners = [['id' => '0001348C', 'name' => 'Farengar'], ['id' => '000A2C94', 'name' => 'Faren']];
+        foreach (['Faren Gar, wait.', 'Hey Faren Gar, wait.', 'Hello, Faren Gar!'] as $line) {
+            $this->assertSame(['0001348C'], SpeechTarget::candidatesNamedAtStart(['text' => $line, 'candidates' => $listeners]));
+        }
+        foreach (['Hey Faren, wait.', 'Hey Faren wait'] as $line) {
+            $this->assertSame(['000A2C94'], SpeechTarget::candidatesNamedAtStart(['text' => $line, 'candidates' => $listeners]));
+        }
+        $listeners[] = ['id' => '00012345', 'name' => 'Faren Gar'];
+        $this->assertSame(['00012345'], SpeechTarget::candidatesNamedAtStart(['text' => 'Hey Faren Gar, wait.', 'candidates' => $listeners]));
         $input['candidates'][1]['name'] = 'Gorag';
         $this->assertCount(2, SpeechTarget::candidatesNamedAtStart(['text' => 'Gorugs, wait.'] + $input));
     }
