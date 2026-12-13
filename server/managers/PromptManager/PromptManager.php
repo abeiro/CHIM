@@ -31,6 +31,7 @@ use Chim\Managers\ContextManager\NearbyPublicProfiles;
 use Chim\Managers\ContextManager\NpcActionOutcomes;
 use Chim\Managers\ContextManager\PlayerLineDelivery;
 use Chim\Managers\ContextManager\SceneObservation;
+use Chim\Managers\VisionManager\NpcPerception;
 use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -2399,7 +2400,7 @@ final class PromptManager
         $names = array_count_values(array_map(static fn (array $actor): string => (string) ($actor['name'] ?? ''), $actors));
         $room = self::MAX_GROUP_DESCRIPTION_CHARACTERS;
         foreach ($actors as $row => $actor) {
-            $distance = is_numeric($actor['distance'] ?? null) ? ' (' . round((float) $actor['distance']) . ' units away)' : '';
+            $distance = is_numeric($actor['distance'] ?? null) ? ' (' . NpcPerception::metres((float) $actor['distance']) . ' m away)' : '';
             $tags = array_keys(array_filter([
                 'creature' => ($actor['is_creature'] ?? false) === true,
                 'in combat' => in_array($row, $combatRows, true),
@@ -2445,7 +2446,7 @@ final class PromptManager
     /**
      * Writes the creatures, enemies and bodies near the player as "name [creature, hostile, in combat, far away]".
      *
-     * No distance in units: "far away" marks the ones out of earshot, so the NPC does not talk to them.
+     * No distance: "far away" marks the ones out of earshot, so the NPC does not talk to them.
      *
      * @param array<int, array<string, mixed>> $creatures
      */
@@ -2510,7 +2511,7 @@ final class PromptManager
         foreach ($items as $item) {
             $details = array_filter([
                 is_string($item['type'] ?? null) ? $item['type'] : null,
-                is_numeric($item['distance'] ?? null) ? round((float) $item['distance']) . ' units away' : null,
+                is_numeric($item['distance'] ?? null) ? NpcPerception::metres((float) $item['distance']) . ' m away' : null,
                 ($item['looking_at'] ?? false) === true ? 'player is looking at it' : null,
                 ($item['stealing'] ?? false) === true ? 'would be stealing' : null,
             ]);

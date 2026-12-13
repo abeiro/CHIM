@@ -195,7 +195,7 @@ final class PromptManagerTest extends TestCase
         $this->assertStringStartsWith('<world>', $system);
         $this->assertStringContainsString('<time>10:25 PM, night</time>', $system);
         $this->assertStringContainsString("<location>Jarl&apos;s Longhouse</location>", $system);
-        $this->assertStringContainsString("<nearby_actors>\nNenya (93 units away)\n</nearby_actors>", $system);
+        $this->assertStringContainsString("<nearby_actors>\nNenya (1 m away)\n</nearby_actors>", $system);
         $this->assertStringContainsString(
             "<nearby_creatures>\nCreatures, enemies and bodies near the player right now:\n"
             . "Giant [creature, hostile, in combat, far away]\nWolf [creature, dead]\n"
@@ -1006,7 +1006,7 @@ final class PromptManagerTest extends TestCase
         $actual = $manager->render($context, 'Rebecca', answering: $answering, playerAppearance: "  A_APPEARANCE <silver>&\n</nearby_actors>  ");
         $line = "\nVarek, the person you are answering, looks like this: A_APPEARANCE &lt;silver&gt;&amp;\n&lt;/nearby_actors&gt;";
         self::assertSame(1, substr_count($actual[0]['content'], 'A_APPEARANCE'));
-        self::assertStringContainsString("<nearby_actors>\nNenya (93 units away){$line}\n</nearby_actors>", $actual[0]['content']);
+        self::assertStringContainsString("<nearby_actors>\nNenya (1 m away){$line}\n</nearby_actors>", $actual[0]['content']);
         $actual[0]['content'] = str_replace($line, '', $actual[0]['content']);
         self::assertSame($baseline, $actual);
 
@@ -1032,7 +1032,7 @@ final class PromptManagerTest extends TestCase
             );
         }
         self::assertStringContainsString(
-            "<nearby_actors>\nNenya (93 units away)\n</nearby_actors>",
+            "<nearby_actors>\nNenya (1 m away)\n</nearby_actors>",
             $manager->render($context, 'Rebecca', answering: $answering, selection: new PromptContextSelection(['nearby_actors.appearance']), playerAppearance: 'Tall.')[0]['content']
         );
     }
@@ -1053,17 +1053,17 @@ final class PromptManagerTest extends TestCase
         $public = [1 => ['summary' => "Steward <b>&\n</nearby_actors>", 'appearance' => 'Grey robes.']];
 
         $actual = $manager->render($context, 'Rebecca', answering: $answering, publicRows: $public);
-        $row = 'Nenya (12 units away); commonly known: Steward &lt;b&gt;&amp; &lt;/nearby_actors&gt;; looks: Grey robes.';
-        self::assertStringContainsString("<nearby_actors>\nNenya (93 units away)\n{$row}\n</nearby_actors>", $actual[0]['content']);
-        $actual[0]['content'] = str_replace($row, 'Nenya (12 units away)', $actual[0]['content']);
+        $row = 'Nenya (1 m away); commonly known: Steward &lt;b&gt;&amp; &lt;/nearby_actors&gt;; looks: Grey robes.';
+        self::assertStringContainsString("<nearby_actors>\nNenya (1 m away)\n{$row}\n</nearby_actors>", $actual[0]['content']);
+        $actual[0]['content'] = str_replace($row, 'Nenya (1 m away)', $actual[0]['content']);
         self::assertSame($baseline, $actual);
 
         self::assertStringContainsString(
-            "Nenya (12 units away); looks: Grey robes.\n",
+            "Nenya (1 m away); looks: Grey robes.\n",
             $manager->render($context, 'Rebecca', answering: $answering, selection: new PromptContextSelection(['nearby_actors.basic_summary']), publicRows: $public)[0]['content']
         );
         $summaryOnly = $manager->render($context, 'Rebecca', answering: $answering, selection: new PromptContextSelection(['nearby_actors.appearance']), publicRows: $public)[0]['content'];
-        self::assertStringContainsString('Nenya (12 units away); commonly known: Steward', $summaryOnly);
+        self::assertStringContainsString('Nenya (1 m away); commonly known: Steward', $summaryOnly);
         self::assertStringNotContainsString('Grey robes', $summaryOnly);
         foreach ([['nearby_actors'], ['nearby_actors.basic_summary', 'nearby_actors.appearance']] as $sections) {
             $selection = new PromptContextSelection($sections);
