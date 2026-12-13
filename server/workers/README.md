@@ -282,6 +282,11 @@ The server weights personal stakes 30%, consequences 30%, emotional intensity
 single 0–1 importance value. Incomplete or invalid ratings fall back to the
 older numeric importance field or 0.5. Existing memories keep their values.
 
+New episodes use the known location of their cited conversations. If no
+location is available there, the worker considers only events visible to
+that group. Quest summaries use their own events and individual memories
+use their visible batch. Conflicting locations leave the location unset.
+
 For a numbered conversation, a bystander receives 75% of the participants'
 score plus up to 25 percentage points based on the strongest absolute affinity
 toward a speaker or listener. Individual summaries use the NPC's biography

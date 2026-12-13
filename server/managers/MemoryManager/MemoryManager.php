@@ -15,7 +15,8 @@
  *
  * A search ranks the memories the NPC remembers by a score from 0 to 1:
  * 0.7 x vector similarity + 0.3 x full-text rank when both the line and the
- * memory have an embedding, the full-text rank alone otherwise. The hybrid
+ * memory have an embedding, the full-text rank alone otherwise. Before the
+ * reply, explicit emotion and place cues can raise a relevant match. The hybrid
  * score must reach 0.45 before the reply and 0.65 after it; full-text alone
  * must reach 0.55. An older memory must reach more: its cutoff rises by
  * AGE_TIER_STEP for each Fibonacci number of game days (AGE_TIER_DAYS) its
@@ -91,6 +92,8 @@ final class MemoryManager implements MemoryManagerInterface
     // Default minimum score and lead for the pre-reply fallback.
     public const BEST_MATCH_FLOOR = 0.30;
     public const BEST_MATCH_MARGIN = 0.08;
+    private const EXPLICIT_CUE = 0.10;
+    private const BOTH_CUES = 0.05;
     // The bonuses that order the memories that passed, each with its fixed weight.
     public const BONUS_WEIGHTS = [
         'recency' => 0.10,
@@ -554,6 +557,7 @@ final class MemoryManager implements MemoryManagerInterface
         $scored = self::withRank($scored, $scene, $characterId);
         if ($hybridThreshold === self::HYBRID_THRESHOLD) {
             $scored = self::acceptClearBest($scored, $now);
+            $scored = self::applyExplicitCues($scored, $text);
         }
         // Best rank first; on equal ranks the newer memory wins.
         usort($scored, static fn (array $a, array $b): int => [$b['rank'], $b['gamets']] <=> [$a['rank'], $a['gamets']]);
@@ -682,6 +686,46 @@ final class MemoryManager implements MemoryManagerInterface
 
             return $memory + ['bonuses' => $bonuses, 'rank' => $rank];
         }, $scored);
+    }
+
+    /**
+     * Explicit details in the player's line can rescue a relevant near miss before the reply.
+     * Keep the ordinary fallback independent so a bonus cannot make a weak match look decisive.
+     */
+    private static function applyExplicitCues(array $scored, string $text): array {
+        // Do not turn a denied detail into positive evidence.
+        if ($scored === [] || preg_match('/\b(?:not|never|no)\b|n[’\x27]t\b/iu', $text)) {
+            return $scored;
+        }
+        $line = mb_strtolower($text);
+        preg_match_all('/[\p{L}]+/u', $line, $words);
+        $emotions = array_unique(array_filter(array_map(Memory::emotionOf(...), $words[0])));
+        foreach ($scored as $key => $memory) {
+            if ($memory['score'] < self::BEST_MATCH_FLOOR) {
+                continue;
+            }
+            $emotion = count($emotions) === 1 && in_array($memory['emotion'], $emotions, true);
+            $name = trim($memory['location_name']);
+            $place = $name !== '' && preg_match('/(?<![\p{L}\p{N}])' . preg_quote($name, '/') . '(?![\p{L}\p{N}])/iu', $line);
+            // For unlocated memories only, require both a matching feeling and a tag used as a place.
+            if ($memory['location_id'] === null && $emotion) {
+                foreach (explode(',', $memory['tags']) as $tag) {
+                    $tag = trim($tag);
+                    $pattern = '/\b(?:at|in|near|inside) (?:the )?' . preg_quote($tag, '/') . '\b/iu';
+                    if (mb_strlen($tag) >= 4 && preg_match($pattern, $line) && preg_match($pattern, $memory['text'])) {
+                        $place = true;
+                        break;
+                    }
+                }
+            }
+            $bonus = self::EXPLICIT_CUE * ((int) $emotion + (int) $place) + ($emotion && $place ? self::BOTH_CUES : 0.0);
+            $score = min(1.0, $memory['score'] + $bonus);
+            $scored[$key]['rank'] += $score - $memory['score'];
+            $scored[$key]['score'] = $score;
+            $scored[$key]['passes'] = $memory['passes'] || $score >= $memory['threshold'];
+        }
+
+        return $scored;
     }
 
     /**

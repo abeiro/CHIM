@@ -291,7 +291,7 @@ final class MemoryDAO
                 'episode' => $index + 1,
                 'owner' => $episode['owner'] ?? null,
                 'characters' => json_encode(array_values($episode['character_ids'] ?? $characterIds), JSON_THROW_ON_ERROR),
-                'location' => $locationId,
+                'location' => $episode['location_id'] ?? $locationId,
                 'text' => $episode['text'],
                 'tags' => $episode['tags'],
                 'emotion' => $episode['emotion'] ?? '',
@@ -615,7 +615,7 @@ final class MemoryDAO
      * @param string $textQuery A to_tsquery() expression; '' searches by vector only.
      * @param array<int, int> $excludeIds
      * @return array<int, array{id: int, text: string, gamets: int, reinforced_at: int|null, strength: int, similarity: float|null, text_rank: float,
-     *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
+     *     location_id: int|null, location_name: string, tags: string, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
      */
     public static function search(
         string $playthroughId,
@@ -666,15 +666,15 @@ final class MemoryDAO
 
         $rows = self::getInstance()->connection()->fetchAllAssociative(
             "WITH q AS (SELECT CASE WHEN :query = '' THEN NULL ELSE to_tsquery('simple', :query) END AS query), "
-            . "scope AS (SELECT m.id, m.text, m.gamets, m.search_fts, m.{$column}, m.embedding_model, m.location_id, "
+            . "scope AS (SELECT m.id, m.text, m.tags, m.gamets, m.search_fts, m.{$column}, m.embedding_model, m.location_id, "
             . 'm.character_ids::text AS character_ids, m.emotion, m.importance, m.memory_type FROM core_memory m '
             . 'WHERE m.playthrough_id = :playthrough AND m.gamets <= :newest AND m.id NOT IN (:excluded) AND '
             . self::bankRecallSql('CAST(:character AS integer)') . ') '
             . "SELECT m.id, m.text, m.gamets, {$similarity} AS similarity, "
             . 'COALESCE(ts_rank_cd(m.search_fts, q.query, 32), 0) AS text_rank, '
-            . 'm.location_id, m.character_ids, m.emotion, m.importance, m.memory_type, '
+            . 'm.location_id, loc.name AS location_name, m.tags, m.character_ids, m.emotion, m.importance, m.memory_type, '
             . 'followups.reinforced_at, followups.strength '
-            . 'FROM scope m CROSS JOIN q CROSS JOIN LATERAL ('
+            . 'FROM scope m LEFT JOIN core_location loc ON loc.location_id = m.location_id CROSS JOIN q CROSS JOIN LATERAL ('
             // Count distinct windows, never multiple episodes from a single follow-up.
             . 'SELECT MAX(f.gamets) AS reinforced_at, COUNT(DISTINCT f.source_key) AS strength FROM core_memory f '
             . 'WHERE f.reinforces_id = m.id AND f.playthrough_id = :playthrough '
@@ -692,6 +692,8 @@ final class MemoryDAO
             'reinforced_at' => $row['reinforced_at'] === null ? null : (int) $row['reinforced_at'],
             'similarity' => $row['similarity'] === null ? null : (float) $row['similarity'],
             'text_rank' => (float) $row['text_rank'],
+            'location_name' => (string) $row['location_name'],
+            'tags' => (string) $row['tags'],
             'location_id' => $row['location_id'] === null ? null : (int) $row['location_id'],
             'character_ids' => self::characterIds((string) $row['character_ids']),
             'emotion' => (string) $row['emotion'],
@@ -954,12 +956,9 @@ final class MemoryDAO
         $first = $windows[0];
         $last = $windows[count($windows) - 1];
         $characterIds = $nameIds;
-        $locationId = null;
-        foreach ($events as $event) {
-            if ($event['location_id'] !== null) {
-                $locationId = (int) $event['location_id'];
-            }
-        }
+        // An individual summary covers the whole visible batch, which may span several places.
+        $locations = array_unique(array_filter(array_column($events, 'location_id'), static fn ($id): bool => $id !== null));
+        $locationId = count($locations) === 1 ? (int) reset($locations) : null;
         $work = [
             'character_id' => $characterId,
             'name' => (string) $npc['canonical_name'],

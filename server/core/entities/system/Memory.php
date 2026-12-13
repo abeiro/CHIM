@@ -267,7 +267,7 @@ class Memory extends AbstractMemory
      * @param array<int, float>|null $embedding
      * @param array<int, int> $excludeIds
      * @return array<int, array{id: int, text: string, gamets: int, reinforced_at: int|null, strength: int, similarity: float|null, text_rank: float,
-     *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
+     *     location_id: int|null, location_name: string, tags: string, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
      */
     public static function search(
         string $playthroughId,

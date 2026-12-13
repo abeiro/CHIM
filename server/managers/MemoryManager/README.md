@@ -111,6 +111,16 @@ score at least 0.4, similarity at least 0.35 and rank within 0.08 of the
 leader or better. Highest similarity wins this comparison. These exceptions
 apply only to the search before a reply.
 
+Before a reply, candidates scoring at least 0.30 can also gain 0.10 for a
+single matching emotion in the player's line and 0.10 for a named catalogue
+location. Matching both adds another 0.05. The adjusted score is capped at
+1 and checked against the usual cutoff. The current mood and current place
+remain separate ranking bonuses. Common English negations disable this boost.
+
+For a memory without a location ID, a matching emotion is required before
+using a tag as a place. Both the question and summary must use the exact
+tag after a location preposition such as "in" or "at". This is a heuristic.
+
 The 0.45 cutoff and the 0.01 step were chosen with `tests/memory-eval.php`
 (a year of memories with graded questions): against 0.55 with no age rise
 they answered 23 of 39 questions instead of 21, with the same share of

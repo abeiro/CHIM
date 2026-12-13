@@ -105,6 +105,9 @@ final class IndividualMemoryBankTest extends TestCase
         $this->windowWithSecret();
         $this->plainWindow(2000, 'Second hall report');
         $this->plainWindow(3000, 'Third hall report');
+        $this->database->connection->executeStatement(
+            'UPDATE core_context_event SET location_id = CASE WHEN gamets < 1100 THEN 11 ELSE 12 END'
+        );
         $this->database->addLine(900000, $this->lydia, 'CUTOFF WORD after the closed windows', [$this->faendal]);
         $this->database->connection->executeStatement(
             'INSERT INTO core_relationship_config (playthrough_id, source_character_id, target_character_id, '
@@ -134,13 +137,14 @@ final class IndividualMemoryBankTest extends TestCase
         $this->assertStringNotContainsString('SHARED PACKED SUMMARY', $prompt);
         $this->assertStringNotContainsString('CUTOFF WORD', $prompt);
         $row = $this->database->connection->fetchAssociative(
-            "SELECT source_type, owner_character_id, playthrough_id, text, importance FROM core_memory WHERE source_type = 'individual'"
+            "SELECT source_type, owner_character_id, playthrough_id, text, importance, location_id FROM core_memory WHERE source_type = 'individual'"
         );
         $this->assertSame('individual', $row['source_type']);
         $this->assertSame($this->lydia, (int) $row['owner_character_id']);
         $this->assertSame(WorkerDatabase::PLAYTHROUGH, $row['playthrough_id']);
         $this->assertSame('Lydia kept her own account.', $row['text']);
         $this->assertSame(0.11, (float) $row['importance']);
+        $this->assertNull($row['location_id']);
 
         $again = FakeTextCompletion::always(self::ANSWER);
         $this->assertSame(0, (new IndividualMemoryWorker($again))->run(new WorkerLimits(10))->unitsDone);

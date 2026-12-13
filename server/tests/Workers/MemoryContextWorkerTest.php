@@ -156,6 +156,8 @@ final class MemoryContextWorkerTest extends TestCase
         $belethor = $this->database->addNpc('Belethor');
         $this->database->addLine(1000500, $belethor, 'Everything is for sale, my friend.', [$this->lydia]);
         $this->database->addLine(1000510, $belethor, 'Come back any time.', [$this->lydia]);
+        $db = $this->database->connection;
+        $db->executeStatement('UPDATE core_context_event SET location_id = CASE WHEN gamets < 1000500 THEN 11 ELSE 12 END');
         $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1
             ? '{"memories":[{"summary":"Lydia talked with Faendal.","tags":[],"conversations":[1]},'
                 . '{"summary":"Belethor tried to sell everything.","tags":[],"conversations":["2"]},'
@@ -180,6 +182,10 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertSame([$this->lydia, $belethor], $lydias['Belethor tried to sell everything.']);
         // An episode about no conversation is listed under the whole group.
         $this->assertSame([$this->lydia], $lydias['They walked on.']);
+        $places = $db->fetchAllKeyValue('SELECT text, location_id FROM core_memory WHERE owner_character_id = ?', [$this->lydia]);
+        $this->assertSame(11, (int) $places['Lydia talked with Faendal.']);
+        $this->assertSame(12, (int) $places['Belethor tried to sell everything.']);
+        $this->assertNull($places['They walked on.']);
     }
 
     /**

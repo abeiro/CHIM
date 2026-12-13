@@ -340,7 +340,7 @@ final class MemoryContextWorker implements WorkerInterface
      * NPCs present at its lines.
      *
      * @param list<ContextEvent> $events
-     * @return array<int, array{start: int, talkers: list<int>, people: list<int>}>
+     * @return array<int, array{start: int, talkers: list<int>, people: list<int>, locations: list<int>}>
      */
     private static function conversations(array $events): array
     {
@@ -356,7 +356,10 @@ final class MemoryContextWorker implements WorkerInterface
             if ($current === null || $event->getGamets() - $lastSpoken >= self::WINDOW_QUIET_GAMETS
                 || ($talkers !== [] && $current['talkers'] !== [] && array_intersect($talkers, $current['talkers']) === [])) {
                 $number++;
-                $conversations[$number] = ['start' => $position, 'talkers' => [], 'people' => []];
+                $conversations[$number] = ['start' => $position, 'talkers' => [], 'people' => [], 'locations' => []];
+            }
+            if ($event->getLocationId() !== null) {
+                $conversations[$number]['locations'][] = $event->getLocationId();
             }
             $people = array_values(array_filter($event->characterIds(), 'is_int'));
             $conversations[$number]['talkers'] = array_values(array_unique([...$conversations[$number]['talkers'], ...$talkers]));
@@ -435,10 +438,8 @@ final class MemoryContextWorker implements WorkerInterface
         $scene = array_values(array_filter($window, static fn (ContextEvent $event): bool => !self::isQuest($event)));
 
         $characterIds = [];
-        $locationId = null;
         foreach ($scene as $event) {
             $characterIds = [...$characterIds, ...$event->characterIds()];
-            $locationId = $event->getLocationId() ?? $locationId;
         }
         $characterIds = array_values(array_unique(array_filter($characterIds, 'is_int')));
         sort($characterIds);
@@ -467,12 +468,11 @@ final class MemoryContextWorker implements WorkerInterface
 
                 return [
                     'members' => $group['members'],
-                    'talkers' => array_map(static fn (array $conversation): array => $conversation['talkers'], $conversations),
+                    'locations' => array_map(static fn (ContextEvent $event): ?int => $event->getLocationId(), $group['events']),
                     'evidence' => self::playerEvidence($group['events']),
                     'previous' => array_filter($previousRows, static fn (array $row): bool => in_array($row['text'], $previous, true)),
                     'messages' => $this->messages($group['events'], $previous, $conversations),
-                    // The NPCs of each numbered conversation, for the episodes that name it.
-                    'conversations' => array_map(static fn (array $conversation): array => $conversation['people'], $conversations),
+                    'conversations' => $conversations,
                 ];
             }, $groups),
             'quest_episodes' => $this->questEpisodes($quests),
@@ -483,7 +483,7 @@ final class MemoryContextWorker implements WorkerInterface
             'gamets' => $last->getGamets(),
             'gametm' => $last->getGametm(),
             'character_ids' => $characterIds,
-            'location_id' => $locationId,
+            'location_id' => null,
         ];
     }
 
@@ -495,7 +495,7 @@ final class MemoryContextWorker implements WorkerInterface
      *
      * @param list<ContextEvent> $events
      * @param list<string> $previousTexts
-     * @param array<int, array{start: int, talkers: list<int>, people: list<int>}> $conversations By number, from conversations().
+     * @param array<int, array{start: int, talkers: list<int>, people: list<int>, locations: list<int>}> $conversations By number, from conversations().
      * @return list<array{role: string, content: string}>
      */
     private function messages(array $events, array $previousTexts, array $conversations): array
@@ -645,10 +645,15 @@ final class MemoryContextWorker implements WorkerInterface
             foreach (self::parseEpisodes($answer, $group['evidence'], $work['names']) as $episode) {
                 $people = [];
                 $talkers = [];
+                $locations = [];
                 foreach ($episode['conversations'] as $number) {
-                    $talkers = [...$talkers, ...($group['talkers'][$number] ?? [])];
-                    $people = [...$people, ...($group['conversations'][$number] ?? [])];
+                    $conversation = $group['conversations'][$number] ?? null;
+                    $talkers = [...$talkers, ...($conversation['talkers'] ?? [])];
+                    $people = [...$people, ...($conversation['people'] ?? [])];
+                    $locations = [...$locations, ...($conversation['locations'] ?? [])];
                 }
+                // A move elsewhere later in the window must not relocate this episode.
+                $episode['location_id'] = self::singleLocation($locations ?: $group['locations']);
                 $people = array_values(array_unique($people));
                 sort($people);
                 foreach ($group['members'] as $characterId) {
@@ -749,11 +754,18 @@ final class MemoryContextWorker implements WorkerInterface
         return $audience;
     }
 
+    /** Only attribute a place when the known locations agree. */
+    private static function singleLocation(array $locations): ?int {
+        $known = array_unique(array_filter($locations, 'is_int'));
+
+        return count($known) === 1 ? reset($known) : null;
+    }
+
     /**
      * Writes the quest lines of a window as memories, one for each audience, each line dated and folded.
      *
      * @param list<ContextEvent> $events Quest events in timeline order, each with an audience.
-     * @return list<array{text: string, tags: string, character_ids: list<int>}>
+     * @return list<array{text: string, tags: string, character_ids: list<int>, location_id: ?int}>
      */
     private function questEpisodes(array $events): array
     {
@@ -762,6 +774,7 @@ final class MemoryContextWorker implements WorkerInterface
             $audience = $this->questAudience($event);
             $key = implode(',', $audience);
             $groups[$key]['audience'] = $audience;
+            $groups[$key]['locations'][] = $event->getLocationId();
             $groups[$key]['lines'][] = [
                 'gamets' => $event->getGamets(),
                 'text' => (string) QuestProgressText::eventLine($event->getPayload()),
@@ -776,7 +789,8 @@ final class MemoryContextWorker implements WorkerInterface
                 return "[{$clock['date']}, {$clock['time']}] {$line['text']}";
             }, QuestProgressText::fold($group['lines']));
 
-            return ['text' => implode("\n", $lines), 'tags' => Memory::QUEST_PROGRESS_TAGS, 'character_ids' => $group['audience']];
+            return ['text' => implode("\n", $lines), 'tags' => Memory::QUEST_PROGRESS_TAGS, 'character_ids' => $group['audience'],
+                'location_id' => self::singleLocation($group['locations'])];
         }, $groups));
     }
 

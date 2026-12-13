@@ -509,6 +509,30 @@ final class MemoryManagerTest extends TestCase
         $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 9 * MemoryManager::AGE_TIER_STEP, $scored['threshold'], 0.0000001);
     }
 
+    /** Player cues can rescue an old match even in a different place and mood. */
+    public function testExplicitRecallCues(): void {
+        $this->addLocations();
+        $id = $this->database->addMemory(1000, 'A goblet disappeared.', [$this->lydia], $this->lydia, fields: [
+            'location_id' => self::SAME_HOLD, 'emotion' => 'angry',
+        ]);
+        $manager = new MemoryManager(null, false);
+        $match = function (string $line, float $threshold = MemoryManager::HYBRID_THRESHOLD) use ($manager, $id): array {
+            $rows = $manager->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line,
+                null, $threshold, scene: $this->scene($line, 'happy'));
+
+            return array_column($rows, null, 'id')[$id];
+        };
+        $this->assertFalse($match('The goblet?')['passes']);
+        $this->assertSame(0.6, $match('Furious about the goblet?')['score']);
+        $this->assertSame(0.6, $match('The goblet in Riverwood?')['score']);
+        $this->assertSame(0.5, $match('The goblet in Riverwoodshire?')['score']);
+        $this->assertSame(0.5, $match('Not angry about the goblet?')['score']);
+        $line = 'Why were you furious about the goblet in Riverwood?';
+        $this->assertTrue($match($line)['passes']);
+        $this->assertSame(0.75, $match($line)['score']);
+        $this->assertFalse($match($line, MemoryManager::POST_HYBRID_THRESHOLD)['passes']);
+    }
+
     /**
      * A memory below its threshold stays out, however recent, important and fitting the scene it is.
      */
