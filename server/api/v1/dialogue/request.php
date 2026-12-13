@@ -5737,8 +5737,9 @@ function processDialogue(
             // Decide before either publisher can claim a cooldown or create an action message.
             $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
             if ($rechat !== null || isset($input['rechat_mode'])) {
+                // Rechat reads only the opening, even when it contains narration alone.
                 // An empty map still marks a group turn so Rechat cannot repeat Sleep.
-                if ($index === 0 && $rechat === null && ($presentation === null || $npcSpeaks) && $groupRefusals !== null) {
+                if ($index === 0 && $rechat === null && $groupRefusals !== null) {
                     $payload['group_refusals'] = $groupRefusals;
                 }
                 // As below, a line sent before the reply is finished first reserves the next one.
