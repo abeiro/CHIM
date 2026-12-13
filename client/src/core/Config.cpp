@@ -485,6 +485,18 @@ namespace chim {
                 config.vrBackgroundKeyboard = argVr && flag(value);
             } else if (section == "vr" && key == "menuchord") {
                 config.vrMenuChord = argVr && flag(value);
+            } else if (section == "vr" && key == "chatchord") {
+                config.vrChatChord = argVr && flag(value);
+            } else if (section == "vr" && key == "utilitieschord") {
+                config.vrUtilitiesChord = argVr && flag(value);
+            } else if (section == "vr" && key == "placeatgaze") {
+                config.vrPlaceAtGaze = argVr && flag(value);
+            } else if (section == "vr" && key == "paneldistance") {
+                number(key, value, 0.6F, 3.0F, config.vrPanelDistance);
+            } else if (section == "vr" && key == "paneloffset") {
+                number(key, value, -0.5F, 0.5F, config.vrPanelOffset);
+            } else if (section == "vr" && key == "panelscale") {
+                number(key, value, 0.5F, 1.5F, config.vrPanelScale);
             } else if (section == "npcs" && key == "activatekey") {
                 readKey(key, value, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {

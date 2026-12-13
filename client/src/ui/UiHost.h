@@ -32,6 +32,10 @@ namespace chim {
         static std::string portraitFor(std::string_view argImage, std::uint32_t argHandle = 0);
         static void clearPortraits();
 
+        // Snapshot at the menu edge. Tasks queued during a load may not run until it ends.
+        static void onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing);
+        enum class VrShortcut { Menu, Chat, Utilities };
+        static void bindVrShortcut(std::uint64_t argView, VrShortcut argShortcut, void (*argToggle)());
         static bool enableMainMenu(std::uint64_t argView);
         static void registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)());
         static bool supportsGamepad(std::uint64_t argView);

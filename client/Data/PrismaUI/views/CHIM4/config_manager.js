@@ -876,6 +876,7 @@
             line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
                 : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.'
                 : 'Changes save automatically. Keys and Rechat apply immediately. Restart Skyrim for other changes.';
+            if (active) { window.chimAnnounce('settings', opening + ':mcm:' + mcm.status, line.textContent, mcm.status === 'error'); }
             byId('editor-reload').disabled = !!saving || view.status === 'loading';
             byId('save-notice').hidden = canSave;
             return;
@@ -886,6 +887,7 @@
             : view.status === 'error' ? 'The CHIM server could not be read. Press Refresh to try again.'
             : saving ? 'Saving...'
             : canSave ? 'Changes require Save.' : 'Read only.';
+        if (active) { window.chimAnnounce('settings', opening + ':' + line.textContent, line.textContent, view.status === 'error'); }
         byId('editor-reload').disabled = !!saving || view.status === 'loading';
         byId('save-notice').hidden = canSave;
     }
@@ -2347,6 +2349,9 @@
             review(scope);
         }
         render();
+        if (view.status === 'ready' && view.what === 'npc' && editorNpc === view.id) {
+            window.chimAnnounce('profile', state.opening + ':' + state.request, 'NPC profile: ' + byId('editor-title').textContent);
+        }
         if (direct && state.status === 'loading' && editorNpc && !document.querySelector('#editor-modal :focus')) {
             document.querySelector('.editor-tab').focus();
         }

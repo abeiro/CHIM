@@ -641,6 +641,9 @@
 
     // Shows the game's target in the Current Target tile and the read-only Targets row.
     function showTargetName(name, livePortrait) {
+        if (!chat.hidden && draftTarget === 'npc') {
+            window.chimAnnounce('target', opening + ':' + name, name ? 'Talking to ' + name : 'No target');
+        }
         target.textContent = name || 'No target';
         target.classList.toggle('no-target', !name);
         // The title bar's presence dot is dimmed while nobody would answer.
@@ -2566,6 +2569,7 @@
 
     // Track narrator text separately so a new opening preserves an unrelated page notice.
     function showStatus(text, fromNarrator = false) {
+        if (!chat.hidden) { window.chimAnnounce('status', opening + ':' + text, text, true); }
         status.textContent = text;
         statusFromNarrator = fromNarrator;
     }
@@ -2651,6 +2655,10 @@
             row.appendChild(createLineDeleteButton(row));
         }
         log.appendChild(row);
+        if (line.kind === 'npc' && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
+            var spoken = (typeof line.speaker === 'string' && line.speaker ? line.speaker + ': ' : '') + line.text;
+            window.chimAnnounce('dialogue', line.context + ':' + spoken, spoken);
+        }
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
         }

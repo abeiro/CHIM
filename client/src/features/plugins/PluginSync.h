@@ -15,6 +15,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -76,6 +77,9 @@ namespace chim {
 
         // The socket dropped or the API went down: stops the running sync at the next request boundary.
         void onConnectionLost();
+
+        // Snapshot only. Loading screens never wait for the worker or its status cache.
+        bool isSyncing() const { return syncing.load(); }
 
         // Game thread: the loading menu closed. HUD lines kept while no game was shown are shown now.
         void onLoadingFinished();
@@ -183,6 +187,7 @@ namespace chim {
         std::uint64_t           handledGeneration = 0;
         // Under mutex: stops the running sync; replaced for every new sync.
         std::stop_source        runningStop;
+        std::atomic<bool> syncing{false};
         // Under mutex: id to the last status object from the server or the game.
         std::map<std::string, nlohmann::json> statusCache;
         // Under mutex: id to its settings object from the last sync answer or status push.
