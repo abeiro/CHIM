@@ -582,7 +582,7 @@ final class BglDriveTest extends TestCase
         $completion = FakeTextCompletion::always('{"thought": "Farengar has the ingots.", "action": {"name": "buy", "item": "Iron Ingot", "count": 2, "from": "Farengar", "reason": "the order"}}');
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(callGame: $game), inventoryReader: static fn (int $id): array => ['gold' => 100, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -643,7 +643,7 @@ final class BglDriveTest extends TestCase
         $completion = new FakeTextCompletion(static fn (int $call): string => $answers[$call - 1] ?? '{"thought": "Done."}');
         $worker = fn (): BglLifeWorker => new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(callGame: $game), inventoryReader: static fn (int $id): array => ['gold' => 100, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: $game, register: $register));
 
         self::assertSame(1, $worker()->run(new WorkerLimits(5, 60))->unitsDone);
@@ -712,7 +712,7 @@ final class BglDriveTest extends TestCase
         $worker = fn (): BglLifeWorker => new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(random: static fn (int $min, int $max): int => $max, callGame: $game),
             inventoryReader: static fn (int $id): array => ['gold' => 10, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: $game));
 
         // Four hours in: no shift yet, and the work action is not settled for a driven NPC.
@@ -785,7 +785,7 @@ final class BglDriveTest extends TestCase
             inventoryReader: static fn (int $id): array => ['gold' => 10, 'truncated' => false, 'items' => [
                 ['rid' => '0005ACE4', 'name' => 'Iron Ingot', 'count' => 5, 'value' => 7, 'equipped' => false, 'type' => 'MISC'],
             ]],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
         $this->addPosition($lydia, 10 * self::HOUR, self::RIVERWOOD);
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -852,7 +852,7 @@ final class BglDriveTest extends TestCase
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: FakeTextCompletion::always('{"thought": "Still hoeing."}'),
             drive: $this->drive(), economy: new BglEconomy(callGame: $game),
             inventoryReader: static fn (int $id): array => ['gold' => 10, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]), merchants: new BglMerchants(callGame: $game));
+            gameState: self::running(), merchants: new BglMerchants(callGame: $game));
         $this->addPosition($lydia, 16 * self::HOUR, self::RIVERWOOD);
         BglTask::addManualRun(self::PLAYTHROUGH, $lydia, 16 * self::HOUR);
 
@@ -997,7 +997,7 @@ final class BglDriveTest extends TestCase
         $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300]]);
         $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1 ? '{"thought": "A quiet evening in the keep."}' : self::TALK);
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
-            gameState: new BglGameState(static fn (): array => ['paused' => false]), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
 
@@ -1089,7 +1089,7 @@ final class BglDriveTest extends TestCase
         });
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(callGame: $game), inventoryReader: static fn (int $id): array => ['gold' => 100, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]), conversation: new BglConversation(callGame: $this->game(...)),
+            gameState: self::running(), conversation: new BglConversation(callGame: $this->game(...)),
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -1158,7 +1158,13 @@ final class BglDriveTest extends TestCase
     private function lifeWorker(FakeTextCompletion $completion): BglLifeWorker
     {
         return new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
-            gameState: new BglGameState(static fn (): array => ['paused' => false]));
+            gameState: self::running());
+    }
+
+    /** The game is running and the scheduled actor is away. */
+    private static function running(): BglGameState {
+        return new BglGameState(static fn (string $method): array => $method === 'bgl.position.get'
+            ? ['samples' => [['loaded' => false]], 'missing' => []] : ['paused' => false]);
     }
 
     /**

@@ -40,6 +40,7 @@ use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Lib\Logger;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
 use Chim\Workers\WorkerReport;
@@ -158,6 +159,15 @@ final class BglEnrollWorker implements WorkerInterface
                 break;
             } finally {
                 WorkerUnit::unlock(self::NAME, $characterId);
+            }
+        }
+
+        // Notify once after all writes and locks. Reconnect and the next tracking read also repair a missed notice.
+        if ($report->unitsDone > 0) {
+            try {
+                GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php')->call('bgl.roster.sync', [], 2000);
+            } catch (Throwable $exception) {
+                Logger::log(Logger::WARN, 'BglEnrollWorker', 'Roster refresh deferred: ' . $exception->getMessage());
             }
         }
 
