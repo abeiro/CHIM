@@ -425,6 +425,8 @@ function ShowVrControls()
 	int targetOption = AddMenuOption("Conversation Target", targets[CHIM_Functions.getConfigNumber("VR.TargetMode") as int])
 	AddRow(targetOption, ROW_MENU, "VR.TargetMode", "Conversation Target")
 	AddHelp(targetOption, "Choose how to address nearby NPCs. Focus keeps the last conversation partner while you look away. Restart after changing.")
+	AddFlag("Head Gestures", "VR.HeadGestures", "After an NPC answers, look at them and nod or shake twice to respond silently. Experimental. Restart after changing.")
+	AddFlag("Wave to Greet", "VR.Wave", "Look at a nearby NPC and wave an empty hand twice. Requires hand tracking through HIGGS. Experimental. Restart after changing.")
 	AddFlag("VRIK Gestures", "VR.Gestures", "Register CHIM actions in VRIK. Restart the game after changing this.")
 endFunction
 

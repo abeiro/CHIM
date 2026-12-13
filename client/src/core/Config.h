@@ -102,6 +102,8 @@ namespace chim {
         bool vrDirectional = false;
         float vrTargetMode = 0.0f;
         bool vrGestures = true;
+        bool vrHeadGestures = false;
+        bool vrWave = false;
         float cancelReplyKey = 0.0f;
         bool vrBackgroundKeyboard = false;
         bool vrMenuChord = false;

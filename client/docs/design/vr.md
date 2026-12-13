@@ -223,6 +223,26 @@ The display reads local voice state, the current target and server connection. T
 indicates a pending narrator turn. The normal HUD remains usable without overlay support.
 Check both controller roles, tracking loss, menus, wheel clearance and reload in a headset.
 
+The wrist shows **Waiting** after the server accepts a normal typed or spoken turn.
+It uses the server's chosen responder when available. The wait ends on a reply,
+cancellation, refusal, loss of the actor or connection, a load or the 45-second timeout.
+**Speaking** shows the NPC linked to the playing audio. Unidentified audio shows **Voice**.
+
+## Experimental gestures
+
+Both switches start off under **VR Controls**. Restart after changing them.
+They work independently of the wrist display. Stay still and face one nearby NPC.
+
+- **Head Gestures** allows one silent response within 20 seconds of the start of an NPC's
+  reply to you. After speech stops, nod twice or shake your head twice and look back at them.
+- **Wave to Greet** needs HIGGS to check that both hands are empty. Raise one controller
+  near eye level, hold briefly, then wave twice while looking at the NPC. Allow 30 seconds
+  between greetings.
+
+CHIM sends a short observation only when a gesture completes. Tracking samples stay local.
+Gestures cannot press confirmation buttons. Menus, combat, recording, speech and a change
+of target interrupt recognition. Headset accuracy and accidental triggers still need testing.
+
 ## Repeat Last
 
 Choose CHIM Repeat Last on the wheel or assign the gesture in VRIK. Only a completed NPC

@@ -376,6 +376,8 @@ namespace {
         {"VR.CaptionArrows", [](const chim::Config& argConfig) { return argConfig.vrCaptionArrows; }},
         {"VR.CaptionNames", [](const chim::Config& argConfig) { return argConfig.vrCaptionNames; }},
         {"VR.Directional", [](const chim::Config& argConfig) { return argConfig.vrDirectional; }},
+        {"VR.HeadGestures", [](const chim::Config& argConfig) { return argConfig.vrHeadGestures; }},
+        {"VR.Wave", [](const chim::Config& argConfig) { return argConfig.vrWave; }},
         {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };

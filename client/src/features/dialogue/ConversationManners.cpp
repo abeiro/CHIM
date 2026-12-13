@@ -3,6 +3,7 @@
 #include "features/dialogue/ConversationManners.h"
 
 #include "core/Config.h"
+#include "skyrim/VrWrist.h"
 #include "core/LoadEpoch.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/narrator/NarratorDialogue.h"
@@ -66,6 +67,7 @@ namespace chim {
     void ConversationManners::releaseAttention(const char* argReason) {
         // Without a hold left, a reply line has taken over (or the wait ran out) and its own cleanup
         // gives the voice back. An NPC still speaking an earlier line is also left to that cleanup.
+        VrWrist::cancel();
         const auto listenerId = addressed;
         addressed = 0;
         if (listenerId == 0 || !VanillaVoiceMute::endHold(listenerId) || SpeakerManager::get().activeSpeaker() == listenerId) {

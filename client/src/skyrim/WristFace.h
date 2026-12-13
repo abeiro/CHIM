@@ -19,6 +19,7 @@ namespace chim {
         std::string listener;
         int level = 0;
         bool online = false;
+        std::wstring caption = L"S P E A K I N G   T O";
         bool operator==(const WristFace&) const = default;
 
         // Return straight RGBA pixels for the compositor. Never retain a device context.
@@ -61,7 +62,7 @@ namespace chim {
                 };
                 label(L"C H I M", 28, 32, gold, true);
                 label(wide(state), 70, 42, online ? jade : amber);
-                label(L"S P E A K I N G   T O", 133, 18, gold);
+                label(caption, 133, 18, gold);
                 label(wide(listener), 157, 43, ivory, true);
                 for (int i = 0; i < 24; ++i) {
                     const int h = 10 + (i % 4) * 5;
