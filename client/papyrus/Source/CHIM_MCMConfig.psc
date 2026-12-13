@@ -220,6 +220,8 @@ event OnOptionDefault(int a_option)
 		if defaultValue >= 0.0
 			SaveNumber(a_option, row, defaultValue)
 		endif
+	elseif kind == ROW_MENU && setting == "VR.TargetMode"
+		SaveTargetMode(a_option, 0)
 	elseif kind == ROW_MENU
 		SaveMenu(a_option, setting, CHIM_Functions.getConfigTextDefault(setting))
 	elseif kind == ROW_ADDRESS
@@ -284,6 +286,12 @@ event OnOptionMenuOpen(int a_option)
 	if row < 0
 		return
 	endif
+	if rowSettings[row] == "VR.TargetMode"
+		SetMenuDialogOptions(VoiceTargets())
+		SetMenuDialogStartIndex(CHIM_Functions.getConfigNumber("VR.TargetMode") as int)
+		SetMenuDialogDefaultIndex(0)
+		return
+	endif
 	SetMenuDialogOptions(RechatModes())
 	SetMenuDialogStartIndex(RechatModeIndex(CHIM_Functions.getConfigText(rowSettings[row])))
 	SetMenuDialogDefaultIndex(RechatModeIndex(CHIM_Functions.getConfigTextDefault(rowSettings[row])))
@@ -291,6 +299,10 @@ endEvent
 
 event OnOptionMenuAccept(int a_option, int a_index)
 	int row = RowOf(a_option, ROW_MENU)
+	if row >= 0 && rowSettings[row] == "VR.TargetMode"
+		SaveTargetMode(a_option, a_index)
+		return
+	endif
 	string[] modes = RechatModes()
 	if row >= 0 && a_index >= 0 && a_index < modes.Length
 		SaveMenu(a_option, rowSettings[row], modes[a_index])
@@ -334,6 +346,11 @@ function ShowControls()
 		AddNumber("Haptic Strength", "VR.Strength", 0.0, 100.0, 1.0, "{0}", "", "Pulse duration as a percentage. Zero disables feedback.")
 		AddNumber("Haptic Hand", "VR.HapticHand", 0.0, 2.0, 1.0, "{0}", "", "0 automatic, 1 right, 2 left. Handovers use the hand holding the item.")
 		AddFlag("Left Hand Dominant", "VR.LeftHanded", "Use the left hand when the input device is unknown.")
+		AddFlag("Show Conversation Target", "VR.ShowTarget", "Briefly show the initial listener when voice input starts.")
+		string[] targets = VoiceTargets()
+		int targetOption = AddMenuOption("Conversation Target", targets[CHIM_Functions.getConfigNumber("VR.TargetMode") as int])
+		AddRow(targetOption, ROW_MENU, "VR.TargetMode", "Conversation Target")
+		AddHelp(targetOption, "Choose how to address nearby NPCs. Focus keeps the last conversation partner while you look away. Restart after changing.")
 		AddFlag("VRIK Gestures", "VR.Gestures", "Register CHIM actions in VRIK. Restart the game after changing this.")
 	endif
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
@@ -618,6 +635,29 @@ function SaveFlag(int a_option, string a_setting, bool a_value)
 		SetToggleOptionValue(a_option, a_value)
 	else
 		ShowMessage(NotSavedText(), false)
+	endif
+endFunction
+
+; Indices match the plugin's VR.TargetMode setting.
+string[] function VoiceTargets()
+	string[] choices = new string[5]
+	choices[0] = "Automatic"
+	choices[1] = "Headset"
+	choices[2] = "Right hand"
+	choices[3] = "Left hand"
+	choices[4] = "Conversation focus"
+	return choices
+endFunction
+
+; Only show a saved target mode.
+function SaveTargetMode(int a_option, int a_index)
+	string[] choices = VoiceTargets()
+	if a_index >= 0 && a_index < choices.Length
+		if CHIM_Functions.setConfigNumber("VR.TargetMode", a_index) == 1
+			SetMenuOptionValue(a_option, choices[a_index])
+		else
+			ShowMessage("Could not save the conversation target.", false)
+		endif
 	endif
 endFunction
 

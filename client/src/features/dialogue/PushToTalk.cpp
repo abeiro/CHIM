@@ -318,6 +318,10 @@ namespace chim {
             notice.clear();
         }
         wakeUp.notify_all();
+        if (Config::get().vr && Config::get().vrShowTarget) {
+            const auto suffix = target->otherListeners ? std::format(" + {}", target->otherListeners) : std::string{};
+            RE::DebugNotification(("CHIM: " + target->listenerName + suffix).c_str());
+        }
         spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={} source=open_mic utterance={}", takeId, target->listenerId, target->reason,
             argUtterance);
         return true;
@@ -631,6 +635,17 @@ namespace chim {
                     if (!started && takeCurrent(argTake)) {
                         started = true;
                         VrHaptics::play(VrHaptics::Cue::START, hand);
+                        if (Config::get().vr && Config::get().vrShowTarget && !argTake.narrator) {
+                            auto name = argTake.assistant ? std::string("Assistant") : argTake.target.listenerName;
+                            if (argTake.target.otherListeners) {
+                                name += std::format(" + {}", argTake.target.otherListeners);
+                            }
+                            GameTask::add(SKSE::GetTaskInterface(), [this, id = argTake.id, name = std::move(name)]() {
+                                if (isCurrent(id) && !name.empty()) {
+                                    RE::DebugNotification(("CHIM: " + name).c_str());
+                                }
+                            });
+                        }
                     }
                     if (!argTake.narrator && !argTake.assistant && Config::get().voice.streamPushToTalk) {
                         stream.append(argSamples, uploadHeaders);

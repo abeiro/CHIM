@@ -38,6 +38,7 @@ namespace chim {
         // conversation; 0 when no group was chosen then. A spoken line is only sent while that joining
         // still holds, or, with 0, while no group conversation leaves the pinned NPC out.
         std::uint64_t groupJoined = 0;
+        std::size_t otherListeners = 0;
         // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
         // listenerHandle stays empty. Empty for an actor.
         std::string objectRid;
@@ -78,6 +79,8 @@ namespace chim {
 
     class DialogueRequests {
     public:
+        // Game thread. A completed goodbye must also end the matching VR listener preference.
+        static void releaseVoiceFocus(RE::FormID argActor);
         // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
         // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
         static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);
@@ -506,7 +509,7 @@ namespace chim {
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
         // argReason becomes "crosshair" or "nearest" (routing.reason). With argGroup and a group
         // conversation, only its members are chosen: the one under the crosshair, else the nearest.
-        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false);
+        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false, bool argVoice = false);
 
         // Nearest living, loaded NPC of a managed kind within MAX_LISTENER_DISTANCE, or nullptr.
         static RE::Actor* nearestListener();
