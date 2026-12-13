@@ -347,6 +347,7 @@ namespace {
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"VR.Strength", [](const chim::Config& argConfig) { return argConfig.vrStrength; }},
         {"VR.HapticHand", [](const chim::Config& argConfig) { return argConfig.vrHapticHand; }},
+        {"VR.TargetMode", [](const chim::Config& argConfig) { return argConfig.vrTargetMode; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
         {"LipSync.Intensity", [](const chim::Config& argConfig) { return argConfig.lipSync.intensity; }},
         // DialogueResults uses the whole number of turns (1.7 is 1, 0.5 is 0 and so unlimited), so the
@@ -368,6 +369,7 @@ namespace {
         {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
         {"VR.Haptics", [](const chim::Config& argConfig) { return argConfig.vrHaptics; }},
         {"VR.LeftHanded", [](const chim::Config& argConfig) { return argConfig.vrLeftHanded; }},
+        {"VR.ShowTarget", [](const chim::Config& argConfig) { return argConfig.vrShowTarget; }},
         {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };

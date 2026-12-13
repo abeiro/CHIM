@@ -83,6 +83,16 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
+## Voice targeting
+
+In Controls, choose Automatic (dominant hand, headset, other hand), Headset, Right hand,
+Left hand or Conversation focus. Restart after changing these settings. An eligible actor
+on another device can still answer when the preferred device points at scenery.
+Focus falls back to the last accepted voice partner before searching for the nearest NPC.
+A new load, connection or cell ends focus. A selected group limits who can answer.
+The optional notice shows the initial listener and additional group count. A spoken name
+can still change the recipient. Object conversations and non-voice controls keep their own rules.
+
 ## Controller feedback
 
 In Controls, enable haptics and choose pulse strength and hand. Restart after changing these options.

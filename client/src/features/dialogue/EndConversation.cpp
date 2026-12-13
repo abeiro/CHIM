@@ -1,6 +1,7 @@
 // End conversation. The server names the closing reply message; SpeakerManager's existing completion
 // decides whether that line was spoken. The hold only changes who can be chosen to listen.
 
+#include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/EndConversation.h"
 #include "skyrim/GameTask.h"
 
@@ -274,6 +275,7 @@ namespace chim {
             report(argPending.receipt, ActionReceipts::Outcome::CANCELLED, "superseded");
             return;
         }
+        DialogueRequests::releaseVoiceFocus(argPending.speakerId);
         spdlog::info("end_conversation_held message_id={} npc={:08X} character_id={} seconds={}", argPending.actionMessageId,
             argPending.speakerId, argPending.characterId, static_cast<int>(HOLD.count()));
         report(argPending.receipt, ActionReceipts::Outcome::APPLIED, "held");
