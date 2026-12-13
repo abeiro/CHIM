@@ -69,12 +69,26 @@ namespace chim {
                         const Scope scope;
                         work();
                     }
+                    // Poll once after queued input, outside the queue lock. A nested batch must not poll again.
+                    if (const auto update = vrUpdate.load(); update && !running) {
+                        const Scope scope;
+                        update();
+                    }
                     return RE::BSEventNotifyControl::kContinue;
                 }
             };
             input->AddEventSink<RE::InputEvent*>(new Pump());
             vrPumpInstalled = true;
             spdlog::info("vr_game_task_pump_installed");
+        }
+
+        // The VR pump owns one optional update callback for the lifetime of the plugin.
+        static bool setVrUpdate(void (*argUpdate)()) {
+            if (!vrPumpInstalled.load() || !argUpdate) {
+                return false;
+            }
+            void (*expected)() = nullptr;
+            return vrUpdate.compare_exchange_strong(expected, argUpdate) || expected == argUpdate;
         }
 
         // True while this thread runs a task queued through add() or run().
@@ -102,6 +116,7 @@ namespace chim {
         static inline thread_local bool running = false;
         static constexpr std::size_t MAX_VR_TASKS = 4096;
         static inline std::atomic<bool> vrPumpInstalled = false;
+        static inline std::atomic<void (*)()> vrUpdate{nullptr};
         static inline std::mutex vrMutex;
         static inline std::deque<std::function<void()>> vrQueue;
     };

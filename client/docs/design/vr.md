@@ -21,7 +21,7 @@ can run on VR are listed below with their VR status.
 | Feature | Before | Now on VR | What it needs |
 | --- | --- | --- | --- |
 | Player update hook | 1.6.1170 only | Installed on VR 1.4.15 | `PlayerCharacter` table slot 0xAF (0xAD on SE/AE) holding SE ID 39375. Read offline from SkyrimVR.exe: slot 0xAF holds 0x1406BEC10, the VR address of 39375. Same slot-owner check as 1.6.1170. |
-| Open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook. Each feature's own runtime gate still applies. |
+| Open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook or the VR input fallback. Each feature's own runtime gate still applies. |
 | Smart Wait | Refused on VR | Offered | The hook, and `ToggleOpenSleepWaitMenu` (SE 51618, bit-identical in VR) and `CanSleepWait` (SE 39371). |
 | Toast | Not offered on VR | Offered | `AIProcess::SetupSpecialIdle` (38290) and `Actor::CanUseIdle` (36224), both bit-identical in VR. |
 | Named gestures | Skipped on VR | Played | The same two idle calls. |
@@ -79,8 +79,13 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
 ## Controls and voice setup
 
 Bind push-to-talk in the MCM with a controller button. Open Utilities from the CHIM menu.
-If another plugin owns the player update slot, check the log for `player_update_hook_refused`. The input fallback covers
-push-to-talk only. Other features that need the update hook may still be unavailable.
+On VR 1.4.15, if another plugin owns the player update slot, CHIM leaves it alone. Look for
+`player_update_hook_refused reason=slot_mismatch` followed by `player_update_fallback_installed source=vr_input`.
+The first line names the module containing the slot address when available. A trampoline can show as `unknown`.
+
+The fallback runs CHIM's player services once per input batch, including empty batches, after queued work.
+Gameplay polling waits through pauses and loading screens. Without the VR input pump, update-dependent
+features stay off. The fallback does not apply to unsupported runtimes or a failed hook write.
 
 Background keyboard shortcuts are off by default. To use them when the desktop window
 is unfocused, set `BackgroundKeyboard=1` under `[VR]` in `chim.ini`. A bound key can
@@ -104,3 +109,7 @@ SkyrimVR.exe 1.4.15.0, and the Address Library IDs against the public VR databas
 installs). Not checked: that the hooks fire, that HIGGS answers and reports hands as expected, that idles
 play, that the menu voice reads the VR menu's list, the headset/controller target order, and every
 feature that now runs from the player update on VR.
+
+With a conflicting plugin loaded, check the two log entries above. Verify a companion order, a confirmed
+trade and open mic while the controllers are idle, then pause and reload. Check that each action happens
+once. Repeat without the conflict and verify that only the native hook is installed.

@@ -121,6 +121,8 @@
 #include "ui/ViewSupport.h"
 #include "skyrim/VrInput.h"
 
+#include <Windows.h>
+
 namespace chim {
     namespace {
         // The player's FormID, for the events that report only plain FormIDs.
@@ -147,7 +149,7 @@ namespace chim {
         std::atomic<PlayerUpdate> originalPlayerUpdate{nullptr};
         // Only the voice features depend on push-to-talk starting.
         std::atomic_bool voicePolling{false};
-        // Set once installPlayerUpdate succeeded; read by the features that need the player update.
+        // True for either update source. Never enable both for the same plugin instance.
         std::atomic_bool playerUpdateInstalled{false};
 
         // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
@@ -159,9 +161,8 @@ namespace chim {
                 !argPlayer.IsInCombat() && !argPlayer.IsSneaking() && !argPlayer.GetCurrentScene();
         }
 
-        void pollAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
-            // Preserve the engine update and only run CHIM polls on a qualified actor thread.
-            originalPlayerUpdate.load()(argPlayer, argDelta);
+        // Shared by the native update and the VR input pump. Only the native hook calls the engine.
+        void pollPlayerServices(RE::PlayerCharacter* argPlayer) {
             if (!ActorCondition::onMainThread()) {
                 static std::atomic_bool loggedRejection{false};
                 if (!loggedRejection.exchange(true)) {
@@ -170,7 +171,7 @@ namespace chim {
                 RpcDispatcher::get().pollBoundGameCall(false);
                 return;
             }
-            if (argPlayer != RE::PlayerCharacter::GetSingleton()) {
+            if (!argPlayer || argPlayer != RE::PlayerCharacter::GetSingleton()) {
                 return;
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
@@ -269,9 +270,50 @@ namespace chim {
             StatusHudView::poll();
         }
 
-        // Install only on a qualified runtime: SE/AE 1.6.1170 and Skyrim VR 1.4.15. A different slot owner
-        // keeps its hook; CHIM leaves its update-dependent services disabled and retains the guarded input path.
+        // Leave the original engine update first, exactly once per native call.
+        void pollAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
+            originalPlayerUpdate.load()(argPlayer, argDelta);
+            pollPlayerServices(argPlayer);
+        }
+
+        // Input continues in menus and during loads. Keep the existing UI polling there, without advancing gameplay.
+        void pollVrPlayerServices() {
+            if (!playerUpdateInstalled.load()) {
+                return;
+            }
+            auto* ui = RE::UI::GetSingleton();
+            if (!LoadEpoch::ready() || !ui || ui->GameIsPaused() || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME)
+                || ui->IsMenuOpen(RE::MainMenu::MENU_NAME)) {
+                UiHost::pollOpening();
+                if (ui && LoadEpoch::ready()) {
+                    StatusHudView::poll();
+                }
+                return;
+            }
+            pollPlayerServices(RE::PlayerCharacter::GetSingleton());
+        }
+
+        // Identify the image containing the slot target without following a trampoline or logging a local path.
+        std::string updateModule(std::uintptr_t argAddress) {
+            HMODULE module = nullptr;
+            constexpr auto FLAGS = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT;
+            if (!argAddress || !GetModuleHandleExA(FLAGS, reinterpret_cast<const char*>(argAddress), &module)) {
+                return "unknown";
+            }
+            char path[MAX_PATH]{};
+            const auto length = GetModuleFileNameA(module, path, sizeof(path));
+            if (!length || length >= sizeof(path)) {
+                return "unknown";
+            }
+            const std::string name(path, length);
+            return name.substr(name.find_last_of("\\/") + 1);
+        }
+
+        // Only a slot conflict on a supported VR runtime can use the existing input pump.
         bool installPlayerUpdate(bool argVoice) {
+            if (playerUpdateInstalled.load()) {
+                return true;
+            }
             const auto version = REL::Module::get().version();
             const bool vr = REL::Module::IsVR();
             if (vr ? version != REL::Version{1, 4, 15, 0} : version != REL::Version{1, 6, 1170, 0}) {
@@ -300,8 +342,13 @@ namespace chim {
                 return true;
             }
             if (current != expected) {
-                spdlog::warn("player_update_hook_refused reason=slot_mismatch version={} slot={:#x} current={:#x} expected={:#x}",
-                    version.string("."), UPDATE_SLOT, current, expected);
+                spdlog::warn("player_update_hook_refused reason=slot_mismatch version={} slot={:#x} current={:#x} expected={:#x} module={}",
+                    version.string("."), UPDATE_SLOT, current, expected, updateModule(current));
+                if (vr && current && current != owned && !originalPlayerUpdate.load() && GameTask::setVrUpdate(pollVrPlayerServices)) {
+                    voicePolling = argVoice;
+                    spdlog::info("player_update_fallback_installed source=vr_input voice={}", argVoice);
+                    return true;
+                }
                 return false;
             }
 
@@ -675,8 +722,7 @@ namespace chim {
                 // INFO records on a background thread, so no listing ever scans a file on the game thread.
                 QuestDialogue::get().buildIndex();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
-                // update hook too, so it is requested even when push-to-talk, orders and trading are all off. On
-                // an unqualified runtime or slot the hook is refused and the reason is logged.
+                // update too, so select a source even when push-to-talk, orders and trading are all off.
                 {
                     const bool openMic = OpenMic::get().start();
                     const bool voice = PushToTalk::get().start(openMic);
@@ -685,10 +731,9 @@ namespace chim {
                     // Background Life drive mode only needs its records and the alias helpers.
                     BglDrive::get().install();
                     const bool updateInstalled = installPlayerUpdate(voice);
-                    playerUpdateInstalled = updateInstalled;
                     RpcDispatcher::get().setBoundGameAvailable(updateInstalled);
                     if (updateInstalled) {
-                        // Schedule tasks require the player update hook for native expiry.
+                        // Schedule tasks require regular updates for native expiry.
                         ScheduleTask::get().install();
                         if (orders) {
                             CompanionOrders::get().enable();
@@ -697,6 +742,7 @@ namespace chim {
                             ConfirmedTrading::get().enable();
                         }
                     }
+                    playerUpdateInstalled = updateInstalled;
                 }
                 registerScriptEvents();
                 // Background frames for stored looks; starts nothing unless [Vision] Background is on.
