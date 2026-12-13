@@ -743,15 +743,24 @@ a short or long id, two different forms, a target or an amount drops it. The for
 be one offered row. A repeated base FormID is not offered. An item a plugin adds
 or edits loses its identity at the fence and cannot be equipped.
 
-In two-step mode the first call names the item in `action_item`, usually by its
-inventory name. When that name is exactly one of the listener's item names (ignoring
-case), or a base FormID, the second call's form must be that same item; another form
-publishes nothing. A worn item is not offered, so asking an NPC to put on what it
-already wears ends with no action instead of equipping other clothes. A name the
-inventory does not hold does not limit the choice.
+In two-step mode the first call names the items in `action_item`, usually by their
+inventory names, separated by commas. When one of them can be put on, the second
+call's forms must include one of the named items and may add the rest of the outfit;
+otherwise nothing is published. A worn item is not offered. When every named item is
+already worn, the chosen clothes may go on beside it but may not share a body slot
+with it: asking for the worn dress never swaps in other clothes, while a worn wig
+named by mistake does not stop the NPC from getting dressed. A name the inventory
+does not hold does not limit the choice.
+
+Several pieces go on with one action. The item is then a comma separated list of at
+most 10 offered FormIDs (`EquipGearAction::matchSet()`). This needs the optional
+`wear_slots` the game puts on a clothing or armor row of `listener_inventory`: the
+32-bit mask of body slots that piece covers. A piece that shares a slot with an
+earlier one is left out. A game that sends no `wear_slots` gets the first piece only.
 
 The `dialogue.action` message then has `result.action` `equip_gear` and
-`result.equip_gear` `{base_rid, base_plugin}`. `base_rid` is the canonical eight
+`result.equip_gear` `{base_rid, base_plugin}`, plus `also`, the list of the other
+pieces in that same shape, when there is more than one. `base_rid` is the canonical eight
 uppercase digits. `base_plugin` is the registered wire identity from that same row.
 The message is bound to `owner_rid`, `character_id`, `origin_request_id`, `chain_id`
 and `session_id`. It does not carry a target or `closing_message_id`. A line that still

@@ -16,7 +16,9 @@
 
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -31,6 +33,9 @@ namespace chim {
         // dialogue.action name and the result object. The request flag is the integer 1.
         static constexpr auto ACTION = "equip_gear";
         static constexpr auto RESULT_FIELD = "equip_gear";
+        // The other pieces of an outfit inside that object, left out for one piece, and the most pieces in all.
+        static constexpr auto ALSO_FIELD = "also";
+        static constexpr std::size_t MAX_PIECES = 10;
         // How long worn proof may still arrive after EquipItem returns. The existing player update
         // expires it. An equip event before that return is not this request.
         static constexpr auto OBSERVATION_WINDOW = std::chrono::seconds(4);
@@ -53,7 +58,8 @@ namespace chim {
         void withdrawOffer(const std::string& argChainId);
 
         // API worker: a dialogue.action whose result.action is equip_gear and whose result.equip_gear
-        // object is the captured base. argReceipt is set only when that message asked for an outcome report.
+        // object is the captured base, with any further pieces of the outfit in "also". argReceipt is set only
+        // when that message asked for an outcome report; it tells how the first piece ended.
         void onAction(std::int64_t argMessageId, const LoadSession& argSession, const nlohmann::json& argPayload,
             std::optional<ActionReceipt> argReceipt);
 
@@ -185,7 +191,7 @@ namespace chim {
         // Caller holds mutex. Takes a watch whose window or load has already ended.
         Ended expireLocked(Clock::time_point argNow);
 
-        // Caller holds mutex. Drops the watch and the player-update hint together.
+        // Caller holds mutex. Drops the watch and the player-update hint together, and starts the outfit's next piece.
         void releaseWatchLocked();
 
         // Queues the recheck and the helper. EquipItem runs only inside that helper.
@@ -218,5 +224,7 @@ namespace chim {
         std::optional<std::uint64_t> activeConnection;
         std::optional<Offer> capturedOffer;
         std::optional<Watch> watch;
+        // The pieces of the accepted action still to put on, after the one being watched. They hold no receipt.
+        std::deque<Pending> outfit;
     };
 }

@@ -648,7 +648,15 @@ Not verified in game.
            "equip_gear": {"base_rid": "0001397A", "base_plugin": "skyrim.esm"}}
 ```
 
-`result.equip_gear` must be an object with exactly `base_rid` and `base_plugin`. `base_rid` is eight
+`result.equip_gear` must be an object with `base_rid` and `base_plugin`, and may add `also`: a list of
+one to nine more objects of that shape, the other pieces of one outfit. The server sends `also` only to a
+plugin that puts `wear_slots` on the clothing and armor rows of `listener_inventory`: the piece's 32-bit
+body slot mask, added after the Consume hints with the bytes left. The pieces go on one after another, each
+through the checks and the single `EquipItem` call described below. A piece that is refused or not seen worn
+does not stop the next one; a new direct line or a load does. The receipt is the first piece's. A piece the
+line did not offer is left out (`equip_gear_piece_skipped`).
+
+`base_rid` is eight
 uppercase hex digits, the same text `listener_inventory` attached. `base_plugin` is that item's
 plugin name in canonical lowercase. Any other shape is `binding_mismatch` when the message asked for a receipt.
 The action is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by
@@ -668,8 +676,8 @@ Nothing is added or removed, and no second call is made when the result is unkno
 
 `beginEquipGear` runs on the game thread immediately before that `EquipItem`. It accepts the token
 once, and only when the actor is still that handle and character, on that chain, connection and load,
-and the live inventory still has one eligible unworn stack of that same item. More than one stack, or
-more than one extra list on that stack, is `ambiguous_stack`. A missing stack is `item_absent`. A
+and the live inventory still has one eligible unworn stack of that same item. More than one stack is
+`ambiguous_stack`. Copies of one item with different extra lists are one stack: `EquipItem` wears one of them. A missing stack is `item_absent`. A
 quest item according to the live inventory entry is `quest_item`. A non-playable weapon, armor or ammo, or
 armor with no biped slot, is `item_unequippable`. Any other form, including potions, scrolls, books
 and ingredients, is `item_unverified` because EquipItem would use or change it in a way this action

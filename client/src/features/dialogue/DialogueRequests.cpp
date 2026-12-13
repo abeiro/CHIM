@@ -3401,8 +3401,30 @@ namespace chim {
                 }
             }
         }
+        // The body slots a piece of clothing or armor covers, for equip_gear. They tell the server which pieces
+        // can be worn together, and that this plugin puts on several of them for one action (EquipGear, "also").
+        // A server that does not know wear_slots drops it.
+        for (std::size_t index = 0; index < items.size(); ++index) {
+            auto& item = items[index];
+            if (!item.contains("base_rid")) {
+                continue;
+            }
+            const auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(snapshot.items[index].formId);
+            const auto  slots = armor && armor->GetPlayable() ? static_cast<std::uint32_t>(armor->GetSlotMask()) : 0U;
+            if (slots == 0) {
+                continue;
+            }
+            auto withSlots = item;
+            withSlots["wear_slots"] = slots;
+            const auto extraBytes = compactSize(withSlots) - compactSize(item);
+            if (bytes + extraBytes > INVENTORY_JSON_BYTES) {
+                continue;
+            }
+            bytes += extraBytes;
+            item = std::move(withSlots);
+        }
         // Books and notes say so, so the prompt can tell "The Dreamstride (book)" from any other item. It uses only the
-        // bytes left after identities and Consume hints. A server that does not know item_kind drops it.
+        // bytes left after identities, Consume hints and wear slots. A server that does not know item_kind drops it.
         for (std::size_t index = 0; index < items.size(); ++index) {
             const auto* book = RE::TESForm::LookupByID<RE::TESObjectBOOK>(snapshot.items[index].formId);
             if (!book) {

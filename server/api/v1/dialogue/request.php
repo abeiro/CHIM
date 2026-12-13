@@ -999,7 +999,8 @@ try {
             unset(
                 $input['listener_inventory']['items'][$index]['base_rid'],
                 $input['listener_inventory']['items'][$index]['base_plugin'],
-                $input['listener_inventory']['items'][$index]['consume_kind']
+                $input['listener_inventory']['items'][$index]['consume_kind'],
+                $input['listener_inventory']['items'][$index]['wear_slots']
             );
         }
     }
@@ -9652,7 +9653,7 @@ function inventoryDescriptionKeys(
             continue;
         }
         $legacy = $item;
-        unset($legacy['base_rid'], $legacy['base_plugin'], $legacy['consume_kind']);
+        unset($legacy['base_rid'], $legacy['base_plugin'], $legacy['consume_kind'], $legacy['wear_slots']);
         $base = RuntimeId::tryParse($item['base_rid'] ?? null);
         $plugin = CrosshairDescription::canonicalPlugin($item['base_plugin'] ?? null);
         if (($snapshot['items'][$index] ?? null) !== $legacy || $base === null || $base->isRuntime() || $base->value === '00000000'
@@ -10714,9 +10715,10 @@ function dialogueActionFields(
         $fields += UseSoulGazeAction::result();
     }
     if ($equipGear && $action === EquipGearAction::ACTION && !EquipGearAction::hasRejectedArgument($replyData)) {
-        $matched = EquipGearAction::match($replyData['action_item'] ?? null, $equipForms);
-        if ($matched !== null) {
-            $fields += EquipGearAction::result($matched['base_rid'], $matched['base_plugin']);
+        $pieces = EquipGearAction::matchSet($replyData['action_item'] ?? null, $equipForms);
+        if ($pieces !== []) {
+            $first = array_shift($pieces);
+            $fields += EquipGearAction::result($first['base_rid'], $first['base_plugin'], $pieces);
         }
     }
     if ($toast && $action === ToastAction::ACTION) {

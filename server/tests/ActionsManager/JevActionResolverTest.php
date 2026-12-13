@@ -381,6 +381,35 @@ final class JevActionResolverTest extends TestCase
     }
 
     /**
+     * "Put on your clothes": the first call named the wig the NPC already wears (log 5709). The clothes do not
+     * take the wig off, so the whole outfit goes on. A worn dress is still never swapped for other clothes.
+     */
+    public function testEquipGearDressesTheNpcBesideAWornItemNamedByMistake(): void
+    {
+        $row = static fn (string $name, string $rid, int $slots, bool $worn = false): array => [
+            'name' => $name, 'count' => $worn ? 1 : 2, 'equipped' => $worn, 'base_rid' => $rid, 'base_plugin' => 'outfit.esp', 'wear_slots' => $slots,
+        ];
+        $resolve = function (string $chosen, string $named, array $items): array {
+            $inventory = ['owner_rid' => self::NPC, 'items' => $items, 'gold' => 0, 'truncated' => false];
+            $answer = static fn (): array => ['action' => 'equip_gear', 'target' => '', 'item' => $chosen, 'amount' => 0];
+
+            return (new ActionResolver(null, null, $answer))->resolve(
+                DialogueActions::resolvable(EquipGearAction::actions()), 'equip_gear',
+                ['listener_inventory' => $inventory] + $this->input('Put on your clothes.'),
+                ['message' => 'Aye. Ready when you are.', 'action_item' => $named], self::NPC, identifiedInventory: $inventory
+            );
+        };
+        $outfit = [$row("Ahlanna's Top", 'FE044D68', 4), $row("Ahlanna's Boots", 'FE044D67', 128), $row("Ahlanna's Skirt", 'FE044D6B', 256)];
+        $dressed = ['action' => 'equip_gear', 'action_item' => '0xFE044D68,0xFE044D67,0xFE044D6B'];
+        $all = '0xFE044D68, 0xFE044D67, 0xFE044D6B';
+
+        $this->assertSame($dressed, $resolve($all, 'KSSMP Crescent', [$row('KSSMP Crescent', '0A000801', 2, true), ...$outfit]));
+        $this->assertSame($dressed, $resolve($all, "Ahlanna's Top, Ahlanna's Boots", $outfit));
+        $this->assertSame(['action' => ''], $resolve($all, 'Blue Dress', [$row('Blue Dress', '0A000801', 4, true), ...$outfit]));
+        $this->assertSame(['action' => ''], $resolve('0xFE044D67', "Ahlanna's Top", $outfit));
+    }
+
+    /**
      * A chat connector gets the chat prompt (action definitions and data) and answers with one action object.
      */
     public function testChatConnectorGetsTheChatPromptNotTheJevQuestion(): void

@@ -336,7 +336,7 @@ final class ActionResolver
      * Resolves $intent into reply fields: "action" plus the argument fields of the chosen action.
      *
      * Returns ['action' => ''] when nothing fits, an argument does not check out, or the call fails. An equip_gear
-     * answer must equip the item the first call named, when it named one the inventory holds (keepsNamedGear()).
+     * answer must fit the items the first call named, when it named any the inventory holds (keepsNamedGear()).
      *
      * @param list<array<string, mixed>> $actions The resolvable actions offered on the line (DialogueActions::resolvable()).
      * @param array<string, mixed> $input The dialogue request.
@@ -1465,15 +1465,18 @@ final class ActionResolver
                 ];
         }
         if ($declaration?->resolution === 'gear') {
-            // The item must be one offered base FormID. A name, a target or an amount publishes nothing.
+            // The item must be one offered base FormID, or several of one outfit. A name, a target or an amount publishes nothing.
             $rawAmount = $answer['amount'] ?? 0;
-            $matched = $target !== '' || ($rawAmount !== 0 && $rawAmount !== 0.0)
-                ? null
-                : EquipGearAction::match($item, $equipForms);
+            $pieces = $target !== '' || ($rawAmount !== 0 && $rawAmount !== 0.0)
+                ? []
+                : EquipGearAction::matchSet($item, $equipForms);
 
-            return $matched === null
+            return $pieces === []
                 ? ['action' => '']
-                : ['action' => $name, EquipGearAction::ITEM_FIELD => '0x' . $matched['base_rid']];
+                : ['action' => $name, EquipGearAction::ITEM_FIELD => implode(',', array_map(
+                    static fn (array $piece): string => '0x' . $piece['base_rid'],
+                    $pieces
+                ))];
         }
         if ($declaration?->resolution === 'consume') {
             // The item must be one offered consumable base FormID. A name, a count, a target or an amount publishes nothing.
@@ -1822,13 +1825,14 @@ final class ActionResolver
     }
 
     /**
-     * False when an equip_gear answer equips another item than the one the first call named.
+     * False when an equip_gear answer does not fit the items the first call named.
      *
-     * The first call names the item to wear (action_item) by its inventory name, or rarely by a base FormID.
-     * When that text is exactly one of the listener's item names, or a base FormID, the chosen form must be
-     * that same item. Otherwise the second call would swap in whatever the offer list holds, such as other
-     * clothes when the named dress is already worn and so not offered. A vague name the inventory does not
-     * hold does not limit the choice. Any other action passes unchanged.
+     * The first call names what to wear (action_item) by inventory name, several separated by commas, or rarely by
+     * base FormID. When one of those items can be put on, the answer must include one of them; it may add the rest of
+     * the outfit. When every named item is already worn, the answer must not take one off: other clothes may not
+     * replace the worn dress the first call named, but clothes may go on beside the wig it named by mistake. Only the
+     * body slots the game sends (wear_slots) tell these apart, so without them such an answer is refused. A name the
+     * inventory does not hold does not limit the choice. Any other action passes unchanged.
      *
      * @param array<string, mixed> $result
      * @param array<string, mixed> $input
@@ -1843,31 +1847,57 @@ final class ActionResolver
         if (!is_string($named) || trim($named) === '') {
             return true;
         }
-        $chosenRid = EquipGearAction::baseRidIn($result[EquipGearAction::ITEM_FIELD] ?? null);
-        $namedRid = EquipGearAction::baseRidIn($named);
-        if ($namedRid !== null) {
-            return $namedRid === $chosenRid;
-        }
-        $wanted = mb_strtolower(trim($named));
+        $plain = static fn (string $name): string => mb_strtolower(trim($name));
+        $chosen = array_map(
+            static fn (string $part): ?string => EquipGearAction::baseRidIn($part),
+            explode(',', (string) ($result[EquipGearAction::ITEM_FIELD] ?? ''))
+        );
+        // An item's own name may hold a comma, so the whole text counts as a name too.
+        $parts = array_unique(array_map($plain, [$named, ...explode(',', $named)]));
+        $namedRids = array_filter(array_map(EquipGearAction::baseRidIn(...), $parts));
         $held = false;
-        $listed = $input['listener_inventory']['items'] ?? null;
-        foreach (is_array($listed) ? $listed : [] as $item) {
-            if (is_array($item) && is_string($item['name'] ?? null) && mb_strtolower(trim($item['name'])) === $wanted) {
-                $held = true;
-                break;
+        foreach ([$identifiedInventory, $input['listener_inventory'] ?? null] as $inventory) {
+            foreach (is_array($inventory['items'] ?? null) ? $inventory['items'] : [] as $item) {
+                $held = $held || (is_array($item) && is_string($item['name'] ?? null) && in_array($plain($item['name']), $parts, true));
             }
         }
-        if (!$held) {
+        if (!$held && $namedRids === []) {
             return true;
         }
-        $identified = $identifiedInventory['items'] ?? null;
-        foreach (is_array($identified) ? $identified : [] as $item) {
-            if (is_array($item) && ($item['base_rid'] ?? null) === $chosenRid && is_string($item['name'] ?? null)
-                && mb_strtolower(trim($item['name'])) === $wanted) {
+
+        $wornSlots = 0;
+        $chosenSlots = [];
+        $wearable = $namedRids !== [];
+        foreach (is_array($identifiedInventory['items'] ?? null) ? $identifiedInventory['items'] : [] as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $rid = $item['base_rid'] ?? null;
+            $slots = is_int($item['wear_slots'] ?? null) ? $item['wear_slots'] : 0;
+            $isChosen = $rid !== null && in_array($rid, $chosen, true);
+            $isNamed = (is_string($item['name'] ?? null) && in_array($plain($item['name']), $parts, true))
+                || ($rid !== null && in_array($rid, $namedRids, true));
+            if ($isChosen && $isNamed) {
                 return true;
+            }
+            if ($isChosen) {
+                $chosenSlots[] = $slots;
+            }
+            if ($isNamed && ($item['equipped'] ?? null) === true && $slots !== 0) {
+                $wornSlots |= $slots;
+            } elseif ($isNamed) {
+                $wearable = true;
+            }
+        }
+        if ($wearable || $wornSlots === 0 || $chosenSlots === []) {
+            return false;
+        }
+        foreach ($chosenSlots as $slots) {
+            if ($slots === 0 || ($slots & $wornSlots) !== 0) {
+                return false;
             }
         }
 
-        return false;
+        return true;
     }
 }
