@@ -72,12 +72,12 @@ The API keeps the original roster away from request filters and drops it if the 
 For an action-capable player turn with a roster, one closed choice selects ordinary dialogue, everyone,
 a pair, named recipients or clarification. Group replies wait for the whole answer. The existing
 dialogue model extracts orders before the reply. A second closed choice checks the entire proposal
-against the player's words. Each eligible recipient then gets a private choice to accept, refuse or
-ask for clarification using their own profile, relationship and recalled memories. These calls use
-the configured Decisions and action fallback connectors and skip request payload logging. The shared
-five-second willingness budget covers sequential choices. Private recall skips debug logs.
-Missing or uncertain answers stay unknown. Only accepted orders proceed. The speaker gets public
-outcomes without private reasons.
+against the player's words. One willingness request covers all eligible companions.
+The decision model sees their profiles, player relationships and recalled memories together, keyed
+by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
+and missing decisions do not authorize actions. The speaker receives outcomes without private reasons.
+The configured chat fallback can retry a failed Jev request once for the whole group within the
+same five-second budget. Private recall and decision payloads stay out of the logs.
 Ordinary replies keep the single-action resolver.
 
 The first reply segment carries the marked action messages with separate IDs. Publication claims each

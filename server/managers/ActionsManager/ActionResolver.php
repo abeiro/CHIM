@@ -81,6 +81,17 @@ final class ActionResolver
     ) {
     }
 
+    /** Keep single and batched decisions on the same configured connectors, including chat-only mode. */
+    public static function decisionConnectors(ConfigManager $config): array {
+        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
+        $fallbackId = ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID));
+        if ($fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
+            $connectorId = null;
+        }
+
+        return [$connectorId, $fallbackId];
+    }
+
     /**
      * Asks the global Decisions connector through the JEV lane, then the two-step chat fallback
      * (llm.action_fallback_connector_id) when the JEV choice cannot answer.
@@ -94,11 +105,7 @@ final class ActionResolver
     public static function forDecisions(bool $privateContext = false): self
     {
         $config = new ConfigManager();
-        $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
-        $fallbackId = ConfigManager::usableChatFallbackConnectorId($config->get(ConfigManager::ACTION_RESOLUTION_CHAT_CONNECTOR_ID));
-        if ($fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
-            $connectorId = null;
-        }
+        [$connectorId, $fallbackId] = self::decisionConnectors($config);
 
         // resolve() asks the chat connector with its own chat prompt; decisions.enabled still applies to it.
         $chatComplete = $privateContext || $fallbackId === null || $config->get(ConfigManager::DECISIONS_ENABLED) !== true

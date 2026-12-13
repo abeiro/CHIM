@@ -12,11 +12,9 @@ use Chim\Managers\ActionsManager\ActionMetadataEditor;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
-use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ConfigManager\ConfigManager;
-use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\MemoryManager\DialogueIntent;
 use Chim\Migrations\Version20261127140000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -100,27 +98,28 @@ final class ActionMetadataPersistenceTest extends TestCase
         $config = new ConfigManager();
         $config->set(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, ['world.location', 'world.hold']);
         $seen = [];
-        $factory = static function () use (&$seen): ActionResolver {
-            return new ActionResolver(new TypedChoice(decide: static function (string $state) use (&$seen): array {
-                $context = json_decode($state, true);
-                $name = $context['companion'];
-                $seen[$name] = $context;
-                return match ($name) {
-                    'Lydia' => ['o1' => 1.0, 'o2' => 0.0, 'o3' => 0.0],
-                    'Aela' => ['o1' => 0.0, 'o2' => 1.0, 'o3' => 0.0],
-                    'Ria' => ['o1' => 0.0, 'o2' => 0.0, 'o3' => 1.0],
-                    default => [],
-                };
-            }));
+        $ask = static function (array $state) use (&$seen): array {
+            $seen[] = $state;
+            // Return out of order, with a tie for the companion after an unavailable recipient.
+            return [
+                'q5' => ['accept' => 50, 'refuse' => 50, 'clarify' => 0],
+                'q2' => ['accept' => 0, 'refuse' => 100, 'clarify' => 0],
+                'q1' => ['accept' => 100, 'refuse' => 0, 'clarify' => 0],
+                'q3' => ['accept' => 0, 'refuse' => 0, 'clarify' => 100],
+            ];
         };
+        $active = static fn (): bool => true;
         [$accepted, $answers, $refusals] = GroupWillingness::decide(
-            $orders, $roster, $input, new DialogueIntent(false), null, static fn (): bool => false, $factory
+            $orders, $roster, $input, new DialogueIntent(false), null, static fn (): bool => false, $active, $ask
         );
         self::assertSame(['Lydia'], array_column($accepted, 'name'));
         self::assertSame(['accept', 'refuse', 'clarify', 'unavailable', 'unknown'], array_column($answers, 'answer'));
         self::assertSame(['FF000001' => $roster['n2']['id']], $refusals);
-        self::assertSame(['Lydia', 'Aela', 'Ria', 'Farkas'], array_keys($seen));
-        foreach ($seen as $name => $context) {
+        self::assertCount(1, $seen);
+        self::assertSame($input['dialogue']['text'], $seen[0]['player_line']);
+        self::assertSame(['q1', 'q2', 'q3', 'q5'], array_keys($seen[0]['companions']));
+        foreach ($seen[0]['companions'] as $context) {
+            $name = $context['companion'];
             self::assertArrayNotHasKey('location', $context);
             self::assertSame("Private $name", $context['personality']);
             self::assertSame(["Memory $name"], $context['memories']);
@@ -128,15 +127,22 @@ final class ActionMetadataPersistenceTest extends TestCase
         self::assertStringNotContainsString('Private', json_encode($answers));
         self::assertStringNotContainsString('Memory', json_encode($answers));
 
-        // Cancellation after the first choice must also discard any earlier acceptance.
+        // A replaced load must not send any companion's private context.
         $seen = [];
+        $inactive = static fn (): bool => false;
+        self::assertSame([[], [], []], GroupWillingness::decide(
+            $orders, $roster, $input, new DialogueIntent(false), null, $inactive, $inactive, $ask
+        ));
+        self::assertSame([], $seen);
+
+        // Cancellation during the batch discards every acceptance.
         $cancel = static function () use (&$seen): bool {
-            return count($seen) >= 2;
+            return $seen !== [];
         };
         self::assertSame([[], [], []], GroupWillingness::decide(
-            $orders, $roster, $input, new DialogueIntent(false), null, $cancel, $factory
+            $orders, $roster, $input, new DialogueIntent(false), null, $cancel, $active, $ask
         ));
-        self::assertCount(2, $seen);
+        self::assertCount(1, $seen);
     }
 
     /**
