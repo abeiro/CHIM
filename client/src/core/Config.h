@@ -81,6 +81,9 @@ namespace chim {
         // added to AI context. It is only the starting value: the chat's Vanilla Dialogue switch changes it for the
         // game being played, and each save keeps its own choice (VanillaDialogue).
         bool vanillaDialogue = true;
+        // [Context] GripEvents: whether the GRIP mod's grabs, touches, leading, pins and the NPC's mood about them are
+        // added to AI context. Nothing arrives when GRIP is not installed.
+        bool gripEvents = true;
 
         // VR controller buttons use six consecutive 64-button blocks after the keyboard, mouse and gamepad.
         static constexpr std::uint32_t FIRST_VR_KEY = 282;

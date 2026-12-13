@@ -10,6 +10,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Text.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglLocalMap.h"
@@ -125,6 +126,7 @@
 #include "skyrim/VrInput.h"
 
 #include <Windows.h>
+#include <cmath>
 
 namespace chim {
     namespace {
@@ -1599,6 +1601,35 @@ namespace chim {
             }));
         } else {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
+        }
+
+        // GRIP sends the affected NPC on the game thread. Ignore unrelated callbacks before reading a sender.
+        if (Config::get().gripEvents) {
+            if (auto* modEvents = SKSE::GetModCallbackEventSource()) {
+                modEvents->AddEventSink(new CallbackEventSink<SKSE::ModCallbackEvent>([](const SKSE::ModCallbackEvent& argEvent) {
+                    const std::string_view name = argEvent.eventName.empty() ? "" : argEvent.eventName.c_str();
+                    if (!name.starts_with("GRIP_") || name.size() > 32 || name == "GRIP_TouchEnd") {
+                        return;
+                    }
+                    const auto epoch = LoadEpoch::ready();
+                    auto* npc = argEvent.sender ? argEvent.sender->As<RE::Actor>() : nullptr;
+                    const auto* tasks = SKSE::GetTaskInterface();
+                    if (!epoch || !npc || !tasks || !std::isfinite(argEvent.numArg)) {
+                        return;
+                    }
+                    // Bound copied text and recheck both the load and the actor before recording the action.
+                    GameTask::add(tasks, [epoch, name = std::string(name), text = Text::limit(Text::from(argEvent.strArg.c_str()), 64),
+                                          number = argEvent.numArg, npcHandle = npc->GetHandle()]() {
+                        if (LoadEpoch::isReady(epoch)) {
+                            if (const auto actor = npcHandle.get()) {
+                                ActionEvents::onGrip(actor.get(), name, text, number);
+                            }
+                        }
+                    });
+                }));
+            } else {
+                spdlog::warn("grip_events_disabled reason=no_mod_event_source");
+            }
         }
 
         // Items moved between containers; ItemEvents keeps only those of a followed exchange. An item

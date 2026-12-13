@@ -1,6 +1,7 @@
 // What the player and nearby NPCs do, reported to the server as npc.action and player.action
 // context events: weapons, shouts, deaths, combat, bleedout, level-ups, learned shouts and Words of Power, going to sleep, spells, reanimations, furniture,
-// mounting and dismounting, levers and pull chains, fast travel, transformations and items the player picks up from the world (book reads are sent by features/books/BookReads). The server stores the payload as is, so each
+// mounting and dismounting, levers and pull chains, fast travel, transformations, items the player picks up from the world (book reads are sent by features/books/BookReads)
+// and what the GRIP mod reports: the player grabbing, touching, leading or pinning an NPC, and that NPC's mood. The server stores the payload as is, so each
 // action carries a plain-words description next to its identifier. The game time the player skips
 // by waiting or sleeping is reported as a time.skip event, which every NPC's context may hold.
 // A wait or sleep that runs to its end may also carry diary_nearby when the connected server
@@ -28,6 +29,7 @@ namespace chim {
         static constexpr auto FURNITURE_REPEAT = std::chrono::seconds(30);
         static constexpr auto PICK_UP_REPEAT = std::chrono::seconds(2);
         static constexpr auto LEVER_REPEAT = std::chrono::seconds(3);
+        static constexpr auto GRIP_TOUCH_REPEAT = std::chrono::seconds(10);
 
         // argActor finished drawing (argDrawn) or sheathing argWeapon.
         static void onWeapon(RE::Actor* argActor, RE::TESForm* argWeapon, bool argDrawn);
@@ -85,6 +87,12 @@ namespace chim {
 
         // A confirmed transfer still ends the physical hold, without a second spoken reaction.
         static void pollGrabs(RE::FormID argTransferred = 0);
+
+        // The GRIP mod sent argEvent (such as GRIP_Grab or GRIP_Mood) about argNpc, with its text and number
+        // arguments. The player's grabs, releases, touches, brushes, leading and pins become player.action with
+        // argNpc as target; mood changes, unpinning and what a fed-up NPC does become argNpc's npc.action. A touch
+        // or brush of the same body area within GRIP_TOUCH_REPEAT, and the end of a touch, are not sent.
+        static void onGrip(RE::Actor* argNpc, const std::string& argEvent, const std::string& argText, float argNumber);
 
         // The player picked up argCount of the item argItemId from the world. A positive
         // argMinimumStackValue skips priced stacks whose total gold value is below it; zero checks no price.

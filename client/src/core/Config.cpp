@@ -449,6 +449,8 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.locationSettleSeconds);
             } else if (section == "context" && key == "vanilladialogue") {
                 config.vanillaDialogue = flag(value);
+            } else if (section == "context" && key == "gripevents") {
+                config.gripEvents = flag(value);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
                 if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {

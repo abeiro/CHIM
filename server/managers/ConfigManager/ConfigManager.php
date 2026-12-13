@@ -213,7 +213,7 @@ final class ConfigManager
     // Per-event chance and cooldown overrides, keyed by event; an event left out uses EventCommentCatalog's defaults.
     // Every selectable event, the default of dialogue.event_comments.types.
     public const EVENT_COMMENT_DEFAULT_TYPES = ['mighty_kill', 'shout_learned', 'dragon_soul', 'level_up', 'bleedout', 'woke_up',
-        'fast_travel_arrival', 'location_entered', 'lockpick', 'grab_item', 'release_item'];
+        'fast_travel_arrival', 'location_entered', 'lockpick', 'grab_item'];
     public const EVENT_COMMENTS_RULES = 'dialogue.event_comments.rules';
     // The longest cooldown one game event comment may have: a day.
     public const MAX_EVENT_COMMENT_COOLDOWN = 86400;
@@ -4107,6 +4107,8 @@ final class ConfigManager
             throw new InvalidArgumentException("Configuration '{$key}' must be an object keyed by game event.");
         }
         $rules = [];
+        // Older settings may contain the retired release reaction. Keep the other overrides.
+        unset($value['release_item']);
         foreach ($value as $event => $rule) {
             if (!EventCommentCatalog::has($event)) {
                 throw new InvalidArgumentException("Configuration '{$key}': '{$event}' is not a game event that can get a comment. Use "
@@ -4402,6 +4404,7 @@ final class ConfigManager
             if (!is_array($value) || !array_is_list($value)) {
                 throw new InvalidArgumentException("Configuration '{$key}' must be a list of game events.");
             }
+            $value = array_filter($value, static fn (mixed $event): bool => $event !== 'release_item');
             $value = array_values(array_unique(array_map(EventCommentCatalog::canonical(...), $value), SORT_REGULAR));
             foreach ($value as $item) {
                 if (!is_string($item) || !array_key_exists($item, self::EVENT_COMMENT_TYPES)) {
