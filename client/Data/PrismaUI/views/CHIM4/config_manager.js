@@ -1709,7 +1709,8 @@
     var PORTRAIT_PATTERN = /^http:\/\/[^\s"'<>]+$/;
     function showPortrait(holder, npc) {
         var initial = npc && npc.name ? npc.name.charAt(0).toUpperCase() : (npc ? '?' : '');
-        holder.textContent = initial;
+        var placeholder = document.createTextNode(initial);
+        holder.replaceChildren(placeholder);
         if (!npc || typeof npc.portrait !== 'string' || !PORTRAIT_PATTERN.test(npc.portrait)) {
             return;
         }
@@ -1717,10 +1718,10 @@
         image.alt = '';
         image.className = 'npc-portrait-image';
         image.addEventListener('load', function () {
-            holder.textContent = '';
-            holder.appendChild(image);
+            // A late gallery response must not replace the next NPC in the shared editor.
+            if (placeholder.parentNode === holder) { holder.replaceChild(image, placeholder); }
         });
-        image.src = npc.portrait;
+        window.chimPortrait(image, npc.livePortrait, npc.portrait);
     }
 
     function showEditorTab(name) {

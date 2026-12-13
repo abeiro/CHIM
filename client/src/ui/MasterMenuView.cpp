@@ -18,6 +18,10 @@
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #include "net/ServerSocket.h"
+#include "net/ApiClient.h"
+#include "features/connection/ConnectionNotice.h"
+#include "features/connection/ServerHandshake.h"
+#include "skyrim/Papyrus.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/ObjectNpcs.h"
@@ -41,6 +45,13 @@
 
 namespace chim {
     namespace {
+        // Startup commands must not cross the transition into a save or cover another game dialog.
+        bool atTitleScreen() {
+            auto* ui = RE::UI::GetSingleton();
+            return ui && ui->IsMenuOpen(RE::MainMenu::MENU_NAME) && !ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) &&
+                !ui->IsMenuOpen(RE::Console::MENU_NAME) && !ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
+        }
+
         // The SDK stays confined to this file; the header stores only its opaque pointer.
         PRISMA_UI_API::IVPrismaUI1* api(void* argPrisma) {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
@@ -99,6 +110,7 @@ namespace chim {
             return;
         }
         api(prisma)->Hide(view);
+        startupAvailable = UiHost::enableMainMenu(view);
         UiHost::registerLauncher(view, &MasterMenuView::openAfterHandoff, &MasterMenuView::toggleFromKey);
         UiHost::onFocusLost(view, []() { close(); });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
@@ -182,6 +194,22 @@ namespace chim {
             RE::DebugNotification("CHIM menu files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
+        if (startupAvailable && atTitleScreen()) {
+            if (api(prisma)->HasAnyActiveFocus()) {
+                return;
+            }
+            ++openingSequence;
+            openEpoch = LoadEpoch::current();
+            startup = true;
+            isOpen = true;
+            api(prisma)->Show(view);
+            if (!api(prisma)->Focus(view, false, false)) {
+                close();
+                return;
+            }
+            checkConnection();
+            return;
+        }
         auto* ui = RE::UI::GetSingleton();
         if (ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
             return;
@@ -242,6 +270,10 @@ namespace chim {
 
     void MasterMenuView::openAfterHandoff() {
         // The window that asked has closed and given up the keyboard; its pause lifts a little later.
+        if (startupAvailable && atTitleScreen()) {
+            openFromWindow();
+            return;
+        }
         afterPauseLifts("menu", []() { openFromWindow(); });
     }
 
@@ -281,6 +313,13 @@ namespace chim {
         return owned;
     }
 
+    void MasterMenuView::onTitleClosed() {
+        // A late menu event must not dismiss a game window that opened since.
+        if (startup && !atTitleScreen()) {
+            close();
+        }
+    }
+
     void MasterMenuView::onGameEnding() {
         // No child is opened when its game ends; closing also retires the opening receipt.
         handoffTicket.fetch_add(1);
@@ -297,9 +336,55 @@ namespace chim {
             api(prisma)->Hide(view);
         }
         isOpen = false;
+        startup = false;
+        checking = false;
         ++openingSequence;
         objectNpcOpen = false;
         objectNpcTarget.reset();
+    }
+
+    // Send active diagnostics separately from the addresses saved for the next start.
+    void MasterMenuView::sendConnection(std::string_view argNotice) {
+        const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"startup", true},
+            {"build", BuildInfo::BUILD_COMMIT}, {"socket", !ServerSocket::get().clientId().empty()},
+            {"health", health}, {"version", serverBuild}, {"notice", argNotice},
+            {"apiUrl", Papyrus::getConfigText(nullptr, "Connection.ApiUrl")},
+            {"socketUrl", Papyrus::getConfigText(nullptr, "Connection.SocketUrl")}}
+            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
+    }
+
+    // The ordinary health endpoint needs no player or save. Never adopt this probe as a socket handshake.
+    void MasterMenuView::checkConnection() {
+        if (checking) {
+            return;
+        }
+        checking = true;
+        health = "checking";
+        serverBuild.clear();
+        sendConnection();
+        const auto ticket = openingSequence;
+        if (!ApiClient::get().get(ConnectionNotice::HEALTH_PATH, [ticket](const ApiResponse& argResponse) {
+            const auto result = ServerHandshake::classify(argResponse);
+            ViewSupport::onGameThread([ticket, state = result.state, version = result.version]() {
+                if (!startup || openingSequence != ticket || domGeneration != latestDomGeneration.load() ||
+                    openEpoch != LoadEpoch::current()) {
+                    return;
+                }
+                if (!atTitleScreen()) {
+                    close();
+                    return;
+                }
+                checking = false;
+                health = ServerHandshake::stateName(state);
+                serverBuild = version;
+                sendConnection();
+            });
+        })) {
+            checking = false;
+            health = "offline";
+            sendConnection("Could not queue a connection check.");
+        }
     }
 
     void MasterMenuView::sendState() {
@@ -354,6 +439,24 @@ namespace chim {
         }
         if (action == "close") {
             close();
+        } else if (startup) {
+            // No game actions, arbitrary setting names or save-scoped requests are accepted here.
+            if (!atTitleScreen() || !api(prisma)->HasFocus(view) || argOriginEpoch != openEpoch || LoadEpoch::current() != openEpoch) {
+                close();
+                return;
+            }
+            if (action == "check") {
+                checkConnection();
+            } else if (action == "saveApi" || action == "saveSocket") {
+                const auto value = command.find("value");
+                if (value == command.end() || !value->is_string() || value->get_ref<const std::string&>().size() > 512) {
+                    return;
+                }
+                const auto code = Papyrus::setConfigText(nullptr, action == "saveApi" ? "Connection.ApiUrl" : "Connection.SocketUrl",
+                    value->get<std::string>());
+                sendConnection(code == 1 ? "Saved. Restart the game to use this address." :
+                    code == 0 ? "Could not write chim.ini." : "Invalid address. Use http for the API and ws or http for the socket.");
+            }
         } else if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
             // A visible flag is not proof that this menu still owns input.
             close();

@@ -41,7 +41,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 15;
+    window.chim4MasterMenuVersion = 16;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -101,7 +101,7 @@
 
     // Sends one action of this opening to the plugin. Outside the game (a browser preview) the
     // plugin's function is missing and the action is only logged.
-    function sendCommand(action) {
+    function sendCommand(action, value) {
         if (typeof window.chim4MasterMenuCommand !== 'function') {
             console.log('chim4MasterMenuCommand', action);
             return;
@@ -110,7 +110,7 @@
             return;
         }
         try {
-            window.chim4MasterMenuCommand(JSON.stringify({action: action, opening: opening}));
+            window.chim4MasterMenuCommand(JSON.stringify({action: action, opening: opening, value: value}));
         } catch (error) {
             console.log('chim4MasterMenuCommand failed');
         }
@@ -170,6 +170,49 @@
         footerHelp.classList.toggle('is-help-idle', !text);
     }
 
+    var startup = document.getElementById('startup');
+    var apiAddress = document.getElementById('startup-api');
+    var socketAddress = document.getElementById('startup-url');
+    var check = document.getElementById('startup-check');
+    document.getElementById('startup-close').onclick = function () { sendCommand('close'); };
+    check.onclick = function () { sendCommand('check'); };
+    document.getElementById('startup-save-api').onclick = function () { sendCommand('saveApi', apiAddress.value); };
+    document.getElementById('startup-save-url').onclick = function () { sendCommand('saveSocket', socketAddress.value); };
+
+    // Refreshing health must never overwrite an address the player is editing.
+    function showConnection(data) {
+        var fresh = isNewerOpening(data.opening, opening);
+        if (!fresh && (data.opening !== opening || startup.hidden)) { return; }
+        var states = {
+            checking: ['Checking…', 'Contacting the current server.'],
+            offline: ['Offline', 'Start the CHIM server and check the API address.'],
+            compatible: ['Connected', data.socket ? 'Ready to load a save.' : 'The API answered. Check the socket address and server worker.'],
+            mismatch: ['Incompatible', 'Update the client and server to compatible versions.'],
+            malformed: ['Unexpected reply', 'Check that the API address points to the CHIM server.'],
+            legacy: ['Older server', 'The server answered without version details.']
+        };
+        var state = states[data.health] || states.offline;
+        modal.hidden = true;
+        startup.hidden = false;
+        document.getElementById('startup-build').textContent = 'Client ' + data.build;
+        document.getElementById('startup-health').textContent = state[0];
+        document.getElementById('startup-health').dataset.state = data.health;
+        document.getElementById('startup-socket').dataset.state = data.socket ? 'connected' : 'offline';
+        document.getElementById('startup-socket').textContent = data.socket ? 'Connected' : 'Offline';
+        document.getElementById('startup-version').textContent = data.version || '—';
+        document.getElementById('startup-guide').textContent = state[1];
+        check.disabled = data.health === 'checking';
+        if (fresh) {
+            opening = data.opening;
+            apiAddress.value = data.apiUrl;
+            socketAddress.value = data.socketUrl;
+            document.getElementById('startup-close').focus();
+        }
+        if (fresh || data.notice) {
+            document.getElementById('startup-notice').textContent = data.notice || 'Load a save to manage characters and playthrough settings.';
+        }
+    }
+
     // Takes the state the plugin sends. A newer opening starts the menu afresh: the panel buttons work
     // again and the first button has the keyboard.
     window.chim4MasterMenuSetState = function (json) {
@@ -177,6 +220,10 @@
         try {
             data = JSON.parse(json);
         } catch (error) {
+            return;
+        }
+        if (data && data.startup === true && typeof data.opening === 'string' && NUMBER_PATTERN.test(data.opening)) {
+            showConnection(data);
             return;
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
@@ -188,6 +235,8 @@
         objectState = {item: data.objectNpc.item.slice(0, 128), reason: data.objectNpc.reason.slice(0, 200)};
         if (isNewerOpening(data.opening, opening)) {
             opening = data.opening;
+            startup.hidden = true;
+            modal.hidden = false;
             handedOver = false;
             objectName.value = '';
             objectBio.value = '';

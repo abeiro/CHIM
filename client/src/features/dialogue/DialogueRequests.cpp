@@ -2927,7 +2927,9 @@ namespace chim {
         }
     }
 
-    std::string DialogueRequests::describeTarget() {
+    std::string DialogueRequests::describeTarget(std::uint32_t& argActorHandle) {
+        // Resolve label and portrait together. Objects and absent listeners have no actor texture.
+        argActorHandle = 0;
         // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
         // No target with Send and Direct disabled. An object NPC aimed at or held answers first, as a typed line does.
         if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection())) {
@@ -2936,6 +2938,7 @@ namespace chim {
         const char* reason = nullptr;
         auto*       listener = chooseListener(reason, true);
         if (listener) {
+            argActorHandle = listener->GetHandle().native_handle();
             return Text::from(listener->GetDisplayFullName());
         }
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());

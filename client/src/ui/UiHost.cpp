@@ -5,6 +5,8 @@
 #include "ui/ViewSupport.h"
 #include "core/LoadEpoch.h"
 #include "core/Config.h"
+#include "features/vision/WindowCapture.h"
+#include <array>
 #include "skyrim/GameTask.h"
 
 #ifndef UNICODE
@@ -513,6 +515,82 @@ namespace chim {
                 return focused.load() != 0 || api->IsUIModeActive() || (otherHost && otherHost->HasAnyActiveFocus());
             }
 
+            // Eight 192 x 256 textures use at most 1.5 MiB of pixel data. Only the game thread touches them.
+            struct Portrait {
+                ML::ImageId texture = 0;
+                std::string image;
+                std::uint32_t handle = 0;
+                std::uint64_t epoch = 0;
+            };
+            std::array<Portrait, 8> portraits{};
+            std::size_t nextPortrait = 0;
+
+            bool supportsPortraits() const {
+                return !rendererDead && !REL::Module::IsVR() && api->QueryCapability("textureImage") == 1 &&
+                    api->IsGpuAccelerated();
+            }
+
+            const char* portraitUrl(ML::ImageId argId) const {
+                return rendererDead ? nullptr : api->ImageUrl(argId);
+            }
+
+            void clearPortraits() {
+                for (auto& portrait : portraits) {
+                    if (portrait.texture) {
+                        api->UnregisterImage(portrait.texture);
+                    }
+                    portrait = {};
+                }
+                nextPortrait = 0;
+            }
+
+            // Never associate a frame with a name alone. The server must have accepted that exact image.
+            void updatePortrait(std::uint32_t argHandle, std::string_view argImage, const PortraitPixels& argPixels) {
+                if (!argHandle || !LoadEpoch::ready() || !supportsPortraits()) {
+                    return;
+                }
+                auto slot = portraits.size();
+                for (std::size_t i = 0; i < portraits.size(); ++i) {
+                    if (portraits[i].handle == argHandle) {
+                        slot = i;
+                        portraits[i].handle = 0;
+                        portraits[i].image.clear();
+                        break;
+                    }
+                }
+                if (argImage.size() != 36 || argPixels.bytes.empty()) {
+                    return;
+                }
+                auto* renderer = RE::BSGraphics::Renderer::GetRendererData();
+                auto resource = makePortraitTexture(renderer ? renderer->forwarder : nullptr, argPixels);
+                if (!resource) {
+                    return;
+                }
+                if (slot == portraits.size()) {
+                    slot = nextPortrait++ % portraits.size();
+                }
+                auto& portrait = portraits[slot];
+                if (portrait.texture) {
+                    api->UpdateTextureImage(portrait.texture, resource.get());
+                    api->InvalidateImage(portrait.texture);
+                } else {
+                    const auto name = "portrait" + std::to_string(slot);
+                    if (api->RegisterTextureImageEx(mod, name.c_str(), resource.get(), PortraitPixels::WIDTH,
+                        PortraitPixels::HEIGHT, &portrait.texture) != ML::Result::Ok) {
+                        return;
+                    }
+                }
+                portrait.image = argImage;
+                portrait.handle = argHandle;
+                portrait.epoch = LoadEpoch::ready();
+            }
+
+            // Only the root menu has a page that works without a loaded world.
+            bool enableMainMenu(PrismaView argView) {
+                return !REL::Module::IsVR() && api->QueryCapability("mainMenu") == 1 &&
+                    api->SetViewMainMenu(argView, true) == ML::Result::Ok;
+            }
+
             // Use the normal CHIM opener after the host has released its launcher focus.
             void registerLauncher(PrismaView argView, void (*argOpen)(), void (*argToggle)()) {
                 // The optional chord goes through the normal menu checks, even without the launcher.
@@ -906,6 +984,42 @@ namespace chim {
         if (auto* bridge = MagelightBridge::current.load()) {
             bridge->pollOpening();
         }
+    }
+
+    bool UiHost::supportsPortraits() {
+        auto* bridge = MagelightBridge::current.load();
+        return bridge && bridge->supportsPortraits();
+    }
+
+    void UiHost::updatePortrait(std::uint32_t argHandle, std::string_view argImage, const PortraitPixels& argPixels) {
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->updatePortrait(argHandle, argImage, argPixels);
+        }
+    }
+
+    std::string UiHost::portraitFor(std::string_view argImage, std::uint32_t argHandle) {
+        auto* bridge = MagelightBridge::current.load();
+        if (bridge && (argHandle || !argImage.empty())) {
+            for (const auto& portrait : bridge->portraits) {
+                if (portrait.texture && portrait.handle && LoadEpoch::isReady(portrait.epoch) &&
+                    (argHandle ? portrait.handle == argHandle : portrait.image == argImage)) {
+                    const auto* url = bridge->portraitUrl(portrait.texture);
+                    return url ? url : "";
+                }
+            }
+        }
+        return {};
+    }
+
+    void UiHost::clearPortraits() {
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->clearPortraits();
+        }
+    }
+
+    bool UiHost::enableMainMenu(std::uint64_t argView) {
+        auto* bridge = MagelightBridge::current.load();
+        return bridge && bridge->enableMainMenu(argView);
     }
 
     void UiHost::registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)()) {

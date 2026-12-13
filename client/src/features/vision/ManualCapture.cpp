@@ -16,6 +16,7 @@
 #include "features/vision/InterfaceHide.h"
 #include "features/vision/WindowCapture.h"
 #include "skyrim/ActorsInView.h"
+#include "ui/UiHost.h"
 
 #include <thread>
 #include <vector>
@@ -142,18 +143,26 @@ namespace chim {
         }
         spdlog::info("manual_capture_started subject={} rid={} in_view={}", what, ReferenceResolver::toRid(subjectId), visibleRids.size());
         try {
-            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session] {
+            const auto handle = argNpc ? argNpc->listenerHandle : RE::ActorHandle{};
+            const bool preview = isPortrait && UiHost::supportsPortraits();
+            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview] {
+                PortraitPixels pixels;
+                std::string imageId;
                 int status = 0;
                 std::string type;
                 std::string reason;
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
                     const auto image = InterfaceHide::capture(tasks, hwnd, origin.localEpoch, token,
-                                                               argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f);
+                                                               argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f, preview ? &pixels : nullptr);
                     if (image && !token.stop_requested() && LoadEpoch::matches(origin)) {
                         const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
                         status = answer.status;
                         if (answer.body.is_object()) {
+                            const auto id = answer.body.find("portrait_image_id");
+                            if (preview && id != answer.body.end() && id->is_string() && id->get_ref<const std::string&>().size() == 36) {
+                                imageId = id->get<std::string>();
+                            }
                             type = answer.body.value("type", std::string{});
                             reason = answer.body.value("reason", answer.body.value("error", std::string{}));
                         }
@@ -161,12 +170,16 @@ namespace chim {
                 } catch (...) {
                     spdlog::warn("manual_capture_failed reason=worker");
                 }
-                GameTask::add(tasks, [this, argSubject, name, status, type, reason, token, origin] {
+                GameTask::add(tasks, [this, argSubject, name, status, type, reason, token, origin, handle,
+                    imageId = std::move(imageId), pixels = std::move(pixels)] {
                     busy.store(false);
                     // A capture stopped by a menu or of a game no longer played tells nothing.
                     if (token.stop_requested() || !LoadEpoch::matches(origin)) {
                         spdlog::info("manual_capture_dropped reason=cancelled");
                         return;
+                    }
+                    if (argSubject == Subject::Portrait && status == 200 && type == "vision.stored" && handle.get()) {
+                        UiHost::updatePortrait(handle.native_handle(), imageId, pixels);
                     }
                     report(argSubject, name, status, type, reason);
                 });

@@ -165,7 +165,8 @@ namespace chim {
                             return;
                         }
                         diarists.insert(id);
-                        list.push_back({{"id", id}, {"name", Text::limit(name, 128)}, {"portrait", BrowserView::portraitUrl(item)},
+                        list.push_back({{"id", id}, {"name", Text::limit(name, 128)}, {"livePortrait", BrowserView::livePortrait(item)},
+                            {"portrait", BrowserView::portraitUrl(item)},
                             {"entries", entries}, {"latest", Text::limit(latest, 80)}});
                     }
                     sendState("ready", "diarists", list.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));

@@ -520,6 +520,7 @@ namespace chim {
                         const auto finite = std::isfinite(placement.x) && std::isfinite(placement.y);
                         npcs.push_back({
                             {"id", std::to_string(characterId)},
+                            {"livePortrait", BrowserView::livePortrait(npc)},
                             {"portrait", BrowserView::portraitUrl(npc)},
                             {"name", Text::limit(name.get<std::string>(), MAX_NAME)},
                             {"schedule", wordOf(npc, "schedule", {"standard", "daily"})},

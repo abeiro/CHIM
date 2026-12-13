@@ -3173,4 +3173,5 @@ body {
 .chat-fold-body .focus-chatbox-soulgaze { flex-direction: column; }
 .chat-fold-body .chat-delete-options:not(.hidden) { grid-template-columns: 1fr; }
 .chat-fold-body .chat-delete-selector { width: auto; }
+#chat-live-portrait { width: 42px; height: 56px; flex: none; object-fit: cover; border: 1px solid #998862; }
 #chat-target-rail-row[hidden] { display: none; }

@@ -7,8 +7,10 @@
 #include <cstdint>
 #include <functional>
 #include <string_view>
+#include <string>
 
 namespace chim {
+    struct PortraitPixels;
     // Shared by every view. request() decides the host once; opening and polling run on the game thread.
     class UiHost {
     public:
@@ -24,6 +26,13 @@ namespace chim {
         static void onFocusLost(std::uint64_t argView, void (*argHandler)());
 
         // Optional host features. Other hosts retain the normal synchronous opening path.
+        // Game-thread portrait lookups use the exact gallery image or the pinned actor of this load.
+        static bool supportsPortraits();
+        static void updatePortrait(std::uint32_t argHandle, std::string_view argImage, const PortraitPixels& argPixels);
+        static std::string portraitFor(std::string_view argImage, std::uint32_t argHandle = 0);
+        static void clearPortraits();
+
+        static bool enableMainMenu(std::uint64_t argView);
         static void registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)());
         static bool supportsGamepad(std::uint64_t argView);
         static void openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen);

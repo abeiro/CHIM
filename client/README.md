@@ -135,6 +135,12 @@ CHIM prefers Magelight UI 1.9.2 or newer and falls back to PrismaUI. Install eit
 With Magelight UI 1.11.0 or newer, choose CHIM from the mod launcher (Page Up by default).
 Existing hotkeys and the title buttons still work when the launcher is disabled.
 
+On a flat display with Magelight UI main-menu support enabled, open CHIM from the launcher
+or press the configured menu key at the title screen. The connection panel checks the running
+server's API, reports its version and socket status, and lets you save new API or socket
+addresses. Check again tests the current connection. Restart the game to use saved changes.
+Character, playthrough and gameplay controls remain available only in the game.
+
 - On a flat display, use the left stick to move the cursor and the bottom face button to click.
   The CHIM menu, Settings, Utilities, Diaries and Background Life start with directional navigation
   when the page helper is available. Click the right stick to switch between directional or key input
@@ -204,6 +210,11 @@ original plugin) so the NPC fills more of the frame, then puts your own field of
 field of view already at or below 60 is left alone. Other overlays (Steam, ENB, other mods' windows) can
 still appear in that frame. Use windowed or borderless mode and close any overlays you do not want
 to share.
+With accelerated Magelight UI, an NPC portrait accepted by the gallery also supplies a
+192 × 256 local texture. The next chat with that target, Diaries, Background Life and NPC
+cards and profiles use the captured portrait. Up to eight recent portraits stay in memory
+until a load or revert. There is no continuous camera feed or extra capture. PrismaUI,
+older servers and unavailable textures retain the existing gallery or race art where provided.
 The screenshot stays in memory on the client. The NPC comments on the scene through
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.

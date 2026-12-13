@@ -1166,7 +1166,9 @@ namespace chim {
         }
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         const auto readySession = LoadEpoch::sessionOf(currentEpoch);
-        nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
+        std::uint32_t targetHandle = 0;
+        const auto label = describeTarget ? describeTarget(targetHandle) : std::string();
+        nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
                              {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
@@ -1993,7 +1995,9 @@ namespace chim {
         data["page"] = domPageId;
         data["opening"] = std::to_string(openingSequence);
         data["token"] = std::to_string(argEpoch);
-        data["target"] = describeTarget ? describeTarget() : std::string();
+        std::uint32_t targetHandle = 0;
+        data["target"] = describeTarget ? describeTarget(targetHandle) : std::string();
+        data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
         // The NPCs the Scene drawer offers to talk to.
         data["targets"] = DialogueRequests::targetChoices();
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));

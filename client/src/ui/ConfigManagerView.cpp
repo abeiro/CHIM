@@ -1008,7 +1008,8 @@ namespace chim {
                     npcs.push_back({{"id", *id}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
                         {"occupation", Text::limit(textOf(item, "occupation"), 80)},
                         {"favorite", member(item, "npc_favorite") == 1}, {"locked", member(item, "lock_profile") == 1},
-                        {"profileId", profileId ? Json(*profileId) : Json()}, {"portrait", BrowserView::portraitUrl(item, textOf(item, "portrait_race"))}});
+                        {"profileId", profileId ? Json(*profileId) : Json()}, {"livePortrait", BrowserView::livePortrait(item)},
+                        {"portrait", BrowserView::portraitUrl(item, textOf(item, "portrait_race"))}});
                 }
                 sendState("ready", {{"npcs", std::move(npcs)}, {"profiles", profiles}, {"total", *total},
                     {"offset", offset}, {"pageSize", NPC_PAGE_SIZE}});
@@ -1117,7 +1118,7 @@ namespace chim {
                         const char* raceId = race ? race->GetFormEditorID() : nullptr;
                         const auto  portrait = BrowserView::portraitUrl(item, raceId && *raceId ? raceId : (race ? race->GetFullName() : ""));
                         sendState("ready", {{"id", argId}, {"name", Text::limit(textOf(item, "canonical_name"), MAX_LABEL_LENGTH)},
-                            {"portrait", portrait}, {"travel", travel},
+                            {"livePortrait", BrowserView::livePortrait(item)}, {"portrait", portrait}, {"travel", travel},
                             {"profileId", profileId ? Json(*profileId) : Json()}, {"profileEditable", profileEditable},
                             {"favorite", favorite == 1}, {"favoriteEditable", favoriteEditable},
                             {"locked", locked == 1}, {"lockedEditable", lockedEditable}, {"profiles", profiles},

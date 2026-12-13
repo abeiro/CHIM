@@ -29,9 +29,9 @@ namespace chim {
     }
 
     std::optional<std::string> InterfaceHide::capture(const SKSE::TaskInterface* argTasks, std::uintptr_t argWindow, std::uint64_t argEpoch,
-                                                      std::stop_token argStop, float argFov) {
+                                                      std::stop_token argStop, float argFov, PortraitPixels* argPortrait) {
         if (!argTasks) {
-            return captureSkyrimWindow(argWindow, argEpoch, argStop);
+            return captureSkyrimWindow(argWindow, argEpoch, argStop, argPortrait);
         }
         // The restore is queued after the hide on the same queue, so it always runs after it, whether or not
         // the worker saw the hide happen. It is queued on every exit, also when the capture throws.
@@ -83,7 +83,7 @@ namespace chim {
         while (!argStop.stop_requested() && std::chrono::steady_clock::now() < settled) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        return captureSkyrimWindow(argWindow, argEpoch, argStop);
+        return captureSkyrimWindow(argWindow, argEpoch, argStop, argPortrait);
     }
 
     void InterfaceHide::hide(float argFov) {
