@@ -604,6 +604,8 @@ namespace chim {
         argVm->RegisterFunction("noteCastSpell", SCRIPT_NAME, noteCastSpell, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
+        argVm->RegisterFunction("microphoneSetup", SCRIPT_NAME, OpenMic::microphoneSetup, false);
+        argVm->RegisterFunction("microphoneChoices", SCRIPT_NAME, OpenMic::microphoneChoices, false);
         argVm->RegisterFunction("vrGesture", SCRIPT_NAME, GameEvents::vrGesture, false);
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
         argVm->RegisterFunction("getConfigFlag", SCRIPT_NAME, getConfigFlag, true);

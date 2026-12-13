@@ -83,6 +83,16 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
+## Microphone setup
+
+Open Voice & Audio in the CHIM MCM. Refresh devices after connecting a headset.
+Voice input selects the push-to-talk device and fallback for open mic. A separate open mic
+device in CHIM Settings takes priority. Windows default follows the system recording device.
+An explicitly chosen microphone stays selected while disconnected. Reconnect retries the
+open mic stream and refreshes the list. Push-to-talk opens the chosen device for every take.
+Test microphone shows the local peak for five seconds. No test audio is sent.
+Select Calibrate open mic, then close the menu and follow the notifications.
+
 ## Voice targeting
 
 In Controls, choose Automatic (dominant hand, headset, other hand), Headset, Right hand,

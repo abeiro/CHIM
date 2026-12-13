@@ -78,7 +78,7 @@ namespace chim {
         // run on the calling thread and must be quick. Returns empty after a requested stop, or the reason
         // the microphone could not be opened or stopped working, in words the player understands.
         static std::string stream(const std::string& argDeviceId, const std::function<void(const std::int16_t*, std::size_t)>& argSink,
-            const std::function<bool()>& argKeepGoing);
+            const std::function<bool()>& argKeepGoing, bool argFollowDefault = false);
 
         // Builds the WAV file for argSamples (16 kHz mono 16-bit little-endian PCM), the exact layout the
         // server's speech route accepts.
