@@ -662,6 +662,8 @@ namespace chim {
                 action.payload = nlohmann::json::object();
                 line.actions.push_back(std::move(action));
             }
+            // The Director decides where the scene ends. A line to the player never cuts the ones after it:
+            // the user may want several NPCs to talk to them.
             return plan;
         }
 
