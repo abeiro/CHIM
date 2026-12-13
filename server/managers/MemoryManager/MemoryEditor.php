@@ -46,10 +46,10 @@ final class MemoryEditor
 
     // The fields an edit may change, and the fields an audit keeps for each memory.
     private const EDITABLE = ['text', 'tags', 'emotion', 'importance', 'memory_type'];
-    private const KEPT = ['status', 'character_ids', 'text', 'tags', 'emotion', 'importance', 'memory_type'];
+    private const KEPT = ['reinforces_id', 'status', 'character_ids', 'text', 'tags', 'emotion', 'importance', 'memory_type'];
     private const UNDOABLE = ['memory.edit', 'memory.forget', 'memory.restore', 'memory.clear_npc', 'memory.forget_all'];
     // The memory columns every read and write of this class returns.
-    private const COLUMNS = 'id, playthrough_id, owner_character_id, character_ids::text AS character_ids, text, tags, emotion, '
+    private const COLUMNS = 'id, playthrough_id, owner_character_id, reinforces_id, character_ids::text AS character_ids, text, tags, emotion, '
         . 'importance, memory_type, status, revision, source_type, gamets';
 
     /**
@@ -75,8 +75,29 @@ final class MemoryEditor
             if ($changed === []) {
                 return ['outcome' => 'unchanged', 'memory' => self::view($row)];
             }
+            $edits = [];
+            $extra = [];
+            if (isset($changed['text'])) {
+                // The quoted evidence no longer describes either end of these links.
+                // Keep the earlier memory's revision so undo cannot reconnect to a rewritten event.
+                if ($row['reinforces_id'] !== null) {
+                    $parent = (int) $row['reinforces_id'];
+                    // The locked follow-up already blocks a concurrent unlink from the original.
+                    $revision = $connection->fetchOne('SELECT revision FROM core_memory WHERE id = :id AND playthrough_id = :p',
+                        ['id' => $parent, 'p' => $playthroughId]);
+                    if ($revision !== false) {
+                        $extra['original'] = ['id' => $parent, 'revision' => (int) $revision];
+                    }
+                    $changed['reinforces_id'] = null;
+                }
+                $followers = self::followUps($connection, $playthroughId, $memoryId);
+                foreach ($followers as $id => $followUp) {
+                    $edits[$id] = [$followUp, self::write($connection, $followUp, ['reinforces_id' => null])];
+                }
+            }
             $after = self::write($connection, $row, $changed);
-            $auditId = self::audit($connection, $playthroughId, $channel, $remote, 'memory.edit', [$memoryId => [$row, $after]]);
+            $edits[$memoryId] = [$row, $after];
+            $auditId = self::audit($connection, $playthroughId, $channel, $remote, 'memory.edit', $edits, $extra);
 
             return ['outcome' => 'accepted', 'memory' => self::view($after), 'audit_id' => $auditId];
         });
@@ -241,14 +262,27 @@ final class MemoryEditor
                 return ['outcome' => 'undone'];
             }
             $before = json_decode((string) $audit['before'], true)['memories'] ?? [];
-            $after = json_decode((string) $audit['after'], true)['memories'] ?? [];
+            $snapshot = json_decode((string) $audit['after'], true);
+            $after = $snapshot['memories'] ?? [];
+            if (isset($snapshot['original'])) {
+                $parent = (int) $snapshot['original']['id'];
+                $original = self::lockMemories($connection, $playthroughId, [$parent])[$parent] ?? null;
+                if ($original === null || (int) $original['revision'] !== $snapshot['original']['revision']) {
+                    throw new MemoryEditConflict();
+                }
+            }
             $ids = array_map('intval', array_keys($before));
+            sort($ids);
             $changes = [];
             foreach (array_chunk($ids, 500) as $chunk) {
                 $rows = self::lockMemories($connection, $playthroughId, $chunk);
                 foreach ($chunk as $id) {
                     $row = $rows[$id] ?? null;
                     if ($row === null || (int) $row['revision'] !== (int) ($after[(string) $id]['revision'] ?? -1)) {
+                        throw new MemoryEditConflict();
+                    }
+                    // A new follow-up to the edited wording makes that undo stale.
+                    if (isset($before[$id]['text']) && array_diff_key(self::followUps($connection, $playthroughId, $id), $changes) !== []) {
                         throw new MemoryEditConflict();
                     }
                     $changes[$id] = [$row, self::write($connection, $row, array_intersect_key($before[(string) $id], array_flip(self::KEPT)))];
@@ -328,6 +362,16 @@ final class MemoryEditor
         return $updated;
     }
 
+    /** Lock all follow-ups, including forgotten ones that can be restored later. */
+    private static function followUps(Connection $connection, string $playthroughId, int $id): array {
+        $rows = $connection->fetchAllAssociative(
+            'SELECT ' . self::COLUMNS . ' FROM core_memory WHERE playthrough_id = :p AND reinforces_id = :id ORDER BY id FOR UPDATE',
+            ['p' => $playthroughId, 'id' => $id]
+        );
+
+        return array_column($rows, null, 'id');
+    }
+
     /**
      * Locks the listed memories of a playthrough, keyed by id.
      *
@@ -399,6 +443,7 @@ final class MemoryEditor
     private static function value(array $row, string $field): mixed
     {
         return match ($field) {
+            'reinforces_id' => $row[$field] === null ? null : (int) $row[$field],
             'character_ids' => array_values(array_map('intval', (array) (is_string($row['character_ids']) ? json_decode($row['character_ids'], true) : $row['character_ids']))),
             'importance' => round((float) $row['importance'], 3),
             default => (string) $row[$field],

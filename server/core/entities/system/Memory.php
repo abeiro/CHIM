@@ -144,7 +144,7 @@ class Memory extends AbstractMemory
      *
      * @param array<int, int> $eventIds
      * @param array<int, int> $characterIds
-     * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array, previous: array<int, string>}
+     * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array, affinities: array<int, array<int, int>>, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>}
      */
     public static function captureContextWork(string $playthroughId, array $eventIds, array $characterIds): array
     {
@@ -266,8 +266,8 @@ class Memory extends AbstractMemory
      *
      * @param array<int, float>|null $embedding
      * @param array<int, int> $excludeIds
-     * @return array<int, array{id: int, text: string, gamets: int, similarity: float|null, text_rank: float,
-     *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
+     * @return array<int, array{id: int, text: string, gamets: int, reinforced_at: int|null, strength: int, similarity: float|null, text_rank: float,
+     *     location_id: int|null, location_name: string, tags: string, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
      */
     public static function search(
         string $playthroughId,
@@ -277,9 +277,10 @@ class Memory extends AbstractMemory
         int $dimensions,
         string $textQuery,
         array $excludeIds,
-        int $perSignal
+        int $perSignal,
+        bool $english = false
     ): array {
-        return MemoryDAO::search($playthroughId, $characterId, $newestGamets, $embedding, $dimensions, $textQuery, $excludeIds, $perSignal);
+        return MemoryDAO::search($playthroughId, $characterId, $newestGamets, $embedding, $dimensions, $textQuery, $excludeIds, $perSignal, $english);
     }
 
     /**
