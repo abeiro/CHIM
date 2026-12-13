@@ -138,7 +138,7 @@ The microphone test stays local. Recognition shows the last known open mic confi
 ## Optional quick actions
 
 Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
-Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F24.
+Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
 Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
 Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
 Remove the separate preset and restart to disable it. VRIK is independent.
@@ -252,11 +252,3 @@ They work independently of the wrist display. Stay still and face one nearby NPC
 CHIM sends a short observation only when a gesture completes. Tracking samples stay local.
 Gestures cannot press confirmation buttons. Menus, combat, recording, speech and a change
 of target interrupt recognition. Headset accuracy and accidental triggers still need testing.
-
-## Repeat Last
-
-Choose CHIM Repeat Last on the wheel or assign the gesture in VRIK. Only a completed NPC
-voice message up to 16 MiB is retained in memory. Busy voice playback takes priority.
-Replay is local audio only. It sends no message and repeats no animation or action.
-Loading a game, starting another or disconnecting clears the clip. Verify with an
-action-bearing line, then interrupt a second line and check the previous clip still plays.

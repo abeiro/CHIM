@@ -64,12 +64,9 @@ namespace chim {
         return true;
     }
 
-    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput, bool argOnlyIdle) {
+    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput) {
         // A new line ID tells the audio thread to drop the old voice and build a new one.
         std::lock_guard lock(mutex);
-        if (argOnlyIdle && (!initialized || playing.load() || desired.lineId != applied.load())) {
-            return 0;
-        }
         desired.wav = std::move(argWav);
         desired.lineId = nextLineId++;
         desired.paused = false;
@@ -79,15 +76,6 @@ namespace chim {
         desired.placementChanged = true;
         wakeUp.notify_one();
         return desired.lineId;
-    }
-
-    void AudioManager::stopIfCurrent(std::uint64_t argId) {
-        std::lock_guard lock(mutex);
-        if (argId && desired.lineId == argId) {
-            desired.wav.reset();
-            desired.lineId = nextLineId++;
-            wakeUp.notify_one();
-        }
     }
 
     std::uint64_t AudioManager::stop() {

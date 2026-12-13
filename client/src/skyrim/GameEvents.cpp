@@ -489,10 +489,6 @@ namespace chim {
                 activateCrosshairActor();
             } else if (action == "CHIM_Interact") {
                 InteractPower::get().onKey();
-            } else if (action == "CHIM_RepeatLast") {
-                if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
-                    RE::DebugNotification("CHIM: No completed line available or voice busy.");
-                }
             } else if (action == "CHIM_HUD") {
                 StatusHudView::toggleFromMenu();
             } else if (action == "CHIM_Narrator" || action == "CHIM_HaltAIActions") {
@@ -769,7 +765,6 @@ namespace chim {
             }
             PushToTalk::get().cancel("disconnect");
             VrHaptics::clear();
-            SpeakerManager::get().clearReplay();
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
@@ -1054,7 +1049,6 @@ namespace chim {
                 VrHaptics::clear();
                 VrWrist::hide();
                 VrWrist::cancel();
-                SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
@@ -1111,7 +1105,6 @@ namespace chim {
                 VrHaptics::clear();
                 VrWrist::hide();
                 VrWrist::cancel();
-                SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();

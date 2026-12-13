@@ -89,7 +89,6 @@ namespace chim {
                         "CHIM_Chat",
                         "CHIM_Context",
                         "CHIM_HaltAIActions",
-                        "CHIM_RepeatLast",
                     };
                     for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
                         const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
