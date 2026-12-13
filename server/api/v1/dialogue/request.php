@@ -5367,6 +5367,7 @@ function processDialogue(
             $input, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
         ): PendingNpcAudio|Throwable {
             try {
+                DialogueStageTiming::mark('line1_tts_start', $ttsConnectorId !== null);
                 return NpcDialogueAudio::start(
                     $input,
                     $replyData,
@@ -5428,7 +5429,7 @@ function processDialogue(
             if ($journalGrounded && !mayUseJournal($journalOrigin, $request->requestId, $npcId, $messageIds[0])) {
                 throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
             }
-            // A line cancelled meanwhile, or a follow-up whose exchange closed, is not voiced at all.
+            // A cancelled line or closed follow-up must never reach playback.
             checkLineStillWanted($input, $messageIds[0]);
             $replyListener = $line['listener'];
             $listenerReferences[$replyListener->rid] ??= replyListenerReference($replyListener, $speaker, $request->requestId);
@@ -5513,13 +5514,24 @@ function processDialogue(
                 // keeping the opening sound it took. The opening sound is only for this NPC's voice; the line text stays free of tags.
                 $ahead = $lineAhead;
                 $lineAhead = null;
-                if ($ahead !== null && $ahead['line'] === $line && $ahead['voice'] === $voiceFields($replyData)) {
+                // A validated batch rebuilds listener objects and the opening sound from the final message.
+                $sameLine = $ahead !== null && $ahead['line'] === $line;
+                if ($relationship !== null && $index === 0 && $ahead !== null) {
+                    $sound = $speechTags->takeNpcSound($line['text']);
+                    $sameLine = $ahead['line']['text'] === $line['text']
+                        && $ahead['line']['listener']->rid === $replyListener->rid
+                        && $ahead['line']['listener']->name === $replyListener->name
+                        && $ahead['sound'] === $sound;
+                } else {
+                    $sound = $ahead['sound'] ?? $speechTags->takeNpcSound($line['text']);
+                }
+                if ($sameLine && $ahead['voice'] === $voiceFields($replyData)) {
                     $lineAudio = $ahead['audio'];
                 } else {
                     if ($ahead !== null && $ahead['audio'] instanceof PendingNpcAudio) {
                         $ahead['audio']->close();
                     }
-                    $lineAudio = $startLineAudio($line, $replyData, $ahead['sound'] ?? $speechTags->takeNpcSound($line['text']));
+                    $lineAudio = $startLineAudio($line, $replyData, $sound);
                 }
                 if ($next !== null) {
                     $startLineAhead($next['line'], $next['data']);
@@ -5782,14 +5794,19 @@ function processDialogue(
         $forcedReplyFields = $rendered['forcedReplyFields'] ?? [];
         // A direct single-step line must not publish a model-written action before JEV has chosen.
         $singleStepJev = !$twoStep && DialogueActions::resolvable($offeredActions) !== [];
-        // Relationship receipts and journal answers require the complete line set. A Rechat turn streams only for a game
-        // that opted in, as it reads a null segment count as "more lines follow". Since plugin API 2 no plugin
-        // hook can turn streaming off.
-        $canStreamLines = !$offersSong && !$journalGrounded && $relationship === null
+        // A relationship turn can prepare one voice, but its receipts still need the full validated batch.
+        // Rechat can publish early only when the game accepts a null segment count for unfinished replies.
+        $prepareOnly = $relationship !== null;
+        $canStreamLines = !$offersSong && !$journalGrounded
+            && (!$prepareOnly || (!$groupOrdersBlocked && !$inRechat && $voicesAhead && $ttsConnectorId !== null))
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.
         $canStreamLines = $canStreamLines && $groupScope === null;
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
+        if ($prepareOnly) {
+            // A late language could otherwise require synthesizing the same words twice.
+            $fieldsBeforeSpeech[] = 'lang';
+        }
         if ($singleStepJev || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
             || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
             || $offersRechatAction || $offersCheatConsole || $offersTakeHeldItem) {
@@ -5824,14 +5841,20 @@ function processDialogue(
         };
         // Called between stream reads, also when no reply data arrived, so a waiting line goes within a few
         // milliseconds of its voice being ready. While a line still waits, reads wait at most 5 ms, not the usual 50.
-        $onStreamStep = static function () use (&$streamLineAhead, $sendReadyStreamLine): ?float {
+        $onStreamStep = static function () use (&$streamLineAhead, $sendReadyStreamLine, $prepareOnly, &$lineAhead): ?float {
+            // Poll the transfer while the model streams, without releasing the line to the game.
+            if ($prepareOnly && $lineAhead !== null) {
+                $audio = $lineAhead['audio'];
+
+                return $audio instanceof PendingNpcAudio && !$audio->isReady() ? 0.005 : null;
+            }
             $sendReadyStreamLine();
 
             return $streamLineAhead === null ? null : 0.005;
         };
         $onUpdate = static function (StreamResult $update) use (
             &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText, &$heldLines,
-            &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead,
+            &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead, $prepareOnly,
             &$rechatRoute, $fieldsBeforeSpeech, $isBookAction, $singleStepJev, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
             $offersTrade, $offersTakeGold, $offersRentRoom, $paidRides, $offersOrders, $twoStep, $offersInspect, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe,
             $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
@@ -5842,8 +5865,11 @@ function processDialogue(
             $text = $update->getFragment('message');
             DialogueStageTiming::mark('llm_first_text', $text !== '');
             if ($chunker === null) {
+                if (!$canStreamLines || ($prepareOnly && isset($receivedFields['message']))) {
+                    return;
+                }
                 $heldText .= $text;
-                if (!$canStreamLines || array_diff($fieldsBeforeSpeech, array_keys($receivedFields)) !== []) {
+                if (array_diff($fieldsBeforeSpeech, array_keys($receivedFields)) !== []) {
                     return;
                 }
                 $action = is_string($receivedFields['action'] ?? null) ? $receivedFields['action'] : '';
@@ -5936,7 +5962,9 @@ function processDialogue(
                     $canStreamLines = false;
                     return;
                 }
-                $showPlayerSpeech($action);
+                if (!$prepareOnly) {
+                    $showPlayerSpeech($action);
+                }
                 // A Rechat follow-up uses the model's listener among the exchange's audience; the player's nicknames do not apply.
                 $chunker = $replyChunker(replyListenerPicker($input, $receivedFields, $rechat === null ? $listener : null, $request->requestId));
                 if ($inRechat) {
@@ -5960,6 +5988,16 @@ function processDialogue(
             $streamedText .= $text;
             foreach ($chunker->feed($text) as $line) {
                 DialogueStageTiming::mark('line1_chunked');
+                if ($prepareOnly) {
+                    // Only the first complete sentence can overlap generation. Recut all lines after validation.
+                    if ($chunker->firstLineMayGoEarly()) {
+                        $startLineAhead($line, $receivedFields);
+                    }
+                    $canStreamLines = false;
+                    $chunker = null;
+
+                    return;
+                }
                 // A first line that is not a whole sentence of its own (closed for another listener, by the length limit
                 // or at a comma) holds the reply, which then goes out as one validated batch. A Rechat reply also keeps
                 // its last allowed line for the end, so everything past the limit joins it.
@@ -6891,7 +6929,7 @@ function processDialogue(
                 $inlineNarration = null;
                 $speechTags->reset();
             } elseif ($speechTagAllowlist !== []) {
-                // Nothing was voiced while streaming, so the opening sound is read from the whole message.
+                // Recheck the opening sound against the complete message before reusing any prepared audio.
                 $speechTags->reset();
                 $speechTags->push($generatedText);
                 $speechTags->finish();
@@ -7122,6 +7160,8 @@ function processDialogue(
             ? 'Unexpected dialogue failure: ' . PrivateReplyAudit::errorMessage($exception)
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
+        // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
+        $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);
         $publishPlayerSpeech(true);
         if ($deferredPlayerSpeech !== null && isPendingPlayerSpeech($deferredPlayerSpeech)) {
