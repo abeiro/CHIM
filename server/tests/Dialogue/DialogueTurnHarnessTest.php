@@ -4,7 +4,7 @@
  * Runs whole dialogue turns through the real API with DialogueTurnHarness, for the turn's main paths.
  *
  * Each test is one scenario: a plain three-line reply, the player's own voice (slow, and ready during prep), a
- * two-step action, a Cheat Mode direction, a nameless actor nearby, a reply cancelled while it streams, and a voice provider that fails. Each also records its
+ * two-step action, an order agreed to in words only, a Cheat Mode direction, a nameless actor nearby, a reply cancelled while it streams, and a voice provider that fails. Each also records its
  * snapshot and timings when CHIM_TURN_SNAPSHOT_DIR is set, so a change meant only to make the turn faster can
  * show its turn is unchanged:
  *
@@ -19,6 +19,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Dialogue;
 
+use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\SheatheWeaponAction;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -122,6 +123,29 @@ final class DialogueTurnHarnessTest extends TestCase
         );
         $this->assertContains('/jev/api/alpha/decisions', array_column($turn['calls'], 'path'), $turn['answer'] . $turn['log']);
         $this->assertContains(DialogueActions::MESSAGE_TYPE, array_column($turn['messages'], 'type'), json_encode($turn['messages']) . $turn['answer'] . $turn['log']);
+        $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
+    }
+
+    /**
+     * A reply that agrees to sit down but names no action still sends the order, after the spoken lines.
+     */
+    public function testOrderAgreedInWordsOnlyIsSent(): void
+    {
+        // The third order the line offers is the seat.
+        $turn = $this->harness->run(['llm' => self::reply(), 'minime_action' => 'TRIGGER', 'jev' => ['q1' => 'o3']], [
+            DialogueActions::CAPABILITY => 1,
+            CompanionOrders::CAPABILITY => 1,
+            CompanionOrders::SEAT_CAPABILITY => 1,
+            'dialogue' => ['text' => 'Take a seat.'],
+            'routing' => ['target_mode' => 'direct'],
+            'location' => ['cell_rid' => '0001A26F'],
+            'actors' => ['present' => [['rid' => DialogueTurnHarness::NPC_RID, 'name' => DialogueTurnHarness::NPC_NAME]]],
+        ]);
+        DialogueTurnHarness::record('agreed-order', $turn);
+
+        $actions = array_values(array_filter($turn['messages'], static fn (array $message): bool => $message['type'] === DialogueActions::MESSAGE_TYPE));
+        $this->assertCount(1, $actions, json_encode($turn['messages']) . $turn['answer'] . $turn['log']);
+        $this->assertStringContainsString('"verb":"sit"', json_encode($actions[0]['payload'], JSON_THROW_ON_ERROR));
         $this->assertSame([self::FIRST, self::SECOND, self::THIRD], array_column($this->npcLines($turn), 'text'));
     }
 

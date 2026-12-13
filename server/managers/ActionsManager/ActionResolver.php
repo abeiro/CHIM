@@ -54,6 +54,20 @@ final class ActionResolver
     private const CHAT_READ_TIMEOUT = 6.0;
     private const CHAT_MAX_RESPONSE_BYTES = 8192;
 
+    /** Whole-call limit of agreedOrder(): the reply's last line waits for it, so it is short. */
+    private const AGREED_ORDER_TIMEOUT_MS = 1500;
+
+    /**
+     * Orders agreedOrder() may choose, with the lowest probability accepted for each. On 260 logged lines no
+     * sit choice was wrong, while a wrong follow, wait or sleep kept a probability up to 0.92.
+     */
+    private const AGREED_ORDERS = [
+        CompanionOrders::SEAT_ACTION => 0.65,
+        CompanionOrders::FOLLOW_ACTION => 0.9,
+        CompanionOrders::WAIT_ACTION => 0.9,
+        CompanionOrders::SLEEP_ACTION => 0.9,
+    ];
+
     /** The most inventory entries the chat prompt shows. */
     private const MAX_INVENTORY_ITEMS = 60;
 
@@ -178,6 +192,52 @@ final class ActionResolver
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('ActionResolver', 'Deciding whether to read a book', $exception);
             return false;
+        }
+    }
+
+    /**
+     * Returns the companion order the player asked for and the NPC agreed to in words only, or '' when there is none.
+     *
+     * A dialogue model often answers "I'll sit" and names no action, so nothing happened in the game. This asks only
+     * for the orders offered on the line that take no argument. A failed, late or unsure answer gives ''.
+     *
+     * @param list<array<string, mixed>> $actions The resolvable actions offered on the line.
+     * @param (Closure(): bool) $cancelWhen True abandons the call.
+     */
+    public function agreedOrder(array $actions, string $playerText, string $reply, Closure $cancelWhen): string
+    {
+        $options = [];
+        foreach ($actions as $action) {
+            $name = $action['name'] ?? null;
+            if (is_string($name) && isset(self::AGREED_ORDERS[$name])) {
+                $options[] = ['id' => $name, 'description' => self::oneLine(DialogueActions::summaryOf($action), 200)];
+            }
+        }
+        if ($options === [] || ($this->choices === null && $this->chatFallback === null)
+            || trim($playerText) === '' || trim($reply) === '' || $cancelWhen()) {
+            return '';
+        }
+        try {
+            $result = $this->chooseWithFallback(new ChoiceQuestion(
+                purpose: 'dialogue.agreed_order',
+                instruction: 'The player spoke to an NPC, who answered with words only. Choose the one order the player\'s line asks this NPC '
+                    . 'to carry out now and the NPC\'s reply agrees to, or none. Read the NPC\'s reply: a refusal, a question back, a joke or a delay is none.',
+                context: ['player_line' => self::oneLine($playerText, 1000), 'npc_reply' => self::oneLine($reply, 1000)],
+                options: $options,
+                fallback: ChoiceQuestion::NONE,
+                allowNone: true,
+                timeoutMs: self::AGREED_ORDER_TIMEOUT_MS,
+                cancelWhen: $cancelWhen,
+                noneDescription: 'The player asked for none of these orders, only talked, asked a question or spoke of later or of someone else, or the NPC did not agree.',
+            ));
+            $floor = self::AGREED_ORDERS[$result->chosen] ?? null;
+
+            return $floor !== null && $result->isFromModel() && $result->probabilityOf($result->chosen) >= $floor && !$cancelWhen()
+                ? $result->chosen : '';
+        } catch (Throwable $exception) {
+            \Chim\Lib\SoftFailure::log('ActionResolver', 'Deciding whether the NPC agreed to an order', $exception);
+
+            return '';
         }
     }
 

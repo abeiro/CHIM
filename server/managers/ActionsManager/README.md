@@ -424,6 +424,11 @@ was near although its reply said yes. A Rechat continuation (`dialogue.rechat`, 
 follow-up turn) is not the player's words and resolves no action this way
 (`DialogueActions::resolverRuns()`).
 
+When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks the
+global Decisions connector one short question: which order (sit, follow, wait or sleep) the player's line
+asks for and the reply agrees to in words, such as "I'll sit". A clear answer is sent like a named action.
+No connector, no answer within 1.5 seconds or an unsure answer sends nothing. The reply's last line waits for it.
+
 1. **The dialogue call** shows one line per action (`summary`, or the first sentence of
    `description`) and asks for `action` as a short free-text intent (`"Follow Varek"`, `"Inspect
    the dead bandit"`), or an empty string. Its schema has no target, item or price fields. The

@@ -6237,6 +6237,18 @@ function processDialogue(
                 $modelData = array_replace($modelData, $resolved);
                 Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: intent resolved to action '"
                     . ($modelData['action'] ?? '') . "'");
+            } elseif ($resolveOrders && $actionIntent === '' && DialogueActions::resolverRuns('order', $resolvable, $listener !== null,
+                $rechat !== null, $observation !== null, false, $journalGrounded)) {
+                // The reply names no action, but its words may agree to an order in the player's line ("I'll sit").
+                $modelData['action'] = ActionResolver::forJevDecisions()->agreedOrder(
+                    $resolvable,
+                    is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
+                    is_string($modelData['message'] ?? null) ? $modelData['message'] : '',
+                    supersededCheck($messages, $request)
+                );
+                if ($modelData['action'] !== '') {
+                    Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: the reply agreed to order '{$modelData['action']}' without naming it");
+                }
             }
         } else {
             $playerLine = $input['dialogue']['text'] ?? null;

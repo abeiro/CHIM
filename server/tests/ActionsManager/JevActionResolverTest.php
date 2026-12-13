@@ -96,6 +96,29 @@ final class JevActionResolverTest extends TestCase
     }
 
     /**
+     * A reply that agrees in words only gives the offered order it agrees to; an unsure answer or an order not offered gives none.
+     */
+    public function testAgreedOrderNeedsAnOfferedOrderAndAClearAnswer(): void
+    {
+        $asked = false;
+        $live = static fn (): bool => false;
+        $choosing = fn (string $word, float $weight): ActionResolver => $this->resolver(static function (array $criteria) use ($word, $weight): array {
+            return array_map(static fn (string $text): float => str_contains($text, $word) ? $weight : (1.0 - $weight) / (count($criteria) - 1), $criteria);
+        }, $asked);
+        $seated = DialogueActions::resolvable(CompanionOrders::actions(true));
+
+        $this->assertSame('take_seat', $choosing('Sit down on', 1.0)->agreedOrder($seated, 'Take a seat.', "I'll sit.", $live));
+        // Waiting by mistake leaves a follower behind, so it needs a surer answer than sitting.
+        $this->assertSame('take_seat', $choosing('Sit down on', 0.8)->agreedOrder($seated, 'Take a seat.', "I'll sit.", $live));
+        $this->assertSame('', $choosing('Stay where', 0.8)->agreedOrder($seated, 'Relax.', 'I shall try.', $live));
+        $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder($seated, 'Take a seat.', "I'll sit.", static fn (): bool => true));
+
+        $asked = false;
+        $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder(DialogueActions::resolvable(ConfirmedTrading::actions()), 'Take a seat.', "I'll sit.", $live));
+        $this->assertFalse($asked, 'Nothing is asked when the line offers no order.');
+    }
+
+    /**
      * A superseded turn does not ask, and does not keep an answer.
      */
     public function testStaleTurnPublishesNoAction(): void
