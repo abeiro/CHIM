@@ -1616,7 +1616,7 @@
             row.setAttribute('role', 'listitem');
             row.id = 'schedule-' + schedule.id;
             var head = el('div', 'history-event-head');
-            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.enabled ? 'On' : 'Off'));
+            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.status || (schedule.enabled ? 'On' : 'Off')));
             head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
             head.appendChild(el('strong', '', schedule.name));
             row.appendChild(head);
@@ -1624,8 +1624,7 @@
             var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
             var leaves = (schedule.arrive + schedule.duration) % 1440;
             row.appendChild(el('p', 'history-event-text', 'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(schedule.travel) + ' of travel), arrives at '
-                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + ', stays ' + lengthOf(schedule.duration)
-                + ' and leaves at ' + clockOf(leaves) + '.'));
+                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + (schedule.kind === 'stay' ? ', stays until ' : ', visit window ends at ') + clockOf(leaves) + '.'));
             list.appendChild(row);
         });
     }

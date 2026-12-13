@@ -92,7 +92,8 @@ final class ScheduleBrokerTest extends TestCase
     #[TestWith([false, false])]
     #[TestWith([true, true])]
     #[TestWith([false, false, true])]
-    public function testWorkerRecoversTravelReleaseAndStayAfterLostReplies(bool $complete, bool $switchLoad, bool $unavailable = false): void
+    #[TestWith([true, false, false, true])]
+    public function testWorkerRecoversTravelReleaseAndStayAfterLostReplies(bool $complete, bool $switchLoad, bool $unavailable = false, bool $automatic = false): void
     {
         $schema = PostgresTestSchema::create();
         if ($schema === null) {
@@ -139,6 +140,36 @@ final class ScheduleBrokerTest extends TestCase
                 $this->startSocket('worker-recovery', $directory);
             };
             $tick = fn (): string => (new ScheduleWorker($db, $this->broker()))->tick(12, $schedule, 1);
+            if ($automatic) {
+                // Lose the initial native reply, then reconcile the same token after the game has finished Stay.
+                $worker = new \Chim\Workers\NpcSchedule\NpcScheduleWorker($this->broker());
+                $run = static fn () => $worker->run(new \Chim\Workers\WorkerLimits());
+                $control($window['travel_starts_at'], false, 'travel');
+                $reconnect();
+                $run();
+                $run();
+                $control($window['ends_at'], true, '', true);
+                $reconnect();
+                $run();
+                $this->assertSame('arrived', $db->fetchOne('SELECT state FROM core_npc_schedule_occurrence'));
+                $this->assertSame(0, (int) $db->fetchOne('SELECT count(*) FROM core_npc_schedule_execution'));
+                $view = \Chim\Managers\ScheduleManager\ScheduleEditor::answer([
+                    'playthrough_id' => self::PLAYTHROUGH, 'character_id' => 12, 'schedule_id' => null, 'occurrences' => false,
+                ], null);
+                $this->assertSame('Completed', $view['body']['items'][0]['runtime_status']);
+
+                // The next day gets a separate occurrence. Repeated wakes must not duplicate it.
+                $tomorrow = $window['travel_starts_at'] + WorldManager::GAMETS_PER_DAY;
+                $control($tomorrow, false);
+                $run();
+                $run();
+                $run();
+                $this->assertSame(['arrived', 'dispatched'], $db->fetchFirstColumn(
+                    'SELECT state FROM core_npc_schedule_occurrence ORDER BY occurrence_id'
+                ));
+                $this->assertSame(1, (int) $db->fetchOne('SELECT count(*) FROM core_npc_schedule_execution'));
+                return;
+            }
             if ($unavailable) {
                 $control($window['travel_starts_at'], false, 'unavailable');
                 $reconnect();

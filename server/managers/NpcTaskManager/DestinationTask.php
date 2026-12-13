@@ -59,10 +59,12 @@ final class DestinationTask
                 $this->forget($scope['playthrough_id']);
             }
 
-            if ($this->connection->fetchOne(
-                'SELECT 1 FROM core_npc_schedule_execution WHERE playthrough_id = ? AND session_id = ?',
-                [$scope['playthrough_id'], $scope['session_id']]
-            ) !== false) {
+            $schedule = $this->connection->fetchOne(
+                'SELECT execution FROM core_npc_schedule_execution WHERE playthrough_id = ? AND session_id = ? AND character_id IN (0, ?)',
+                [$scope['playthrough_id'], $scope['session_id'], $characterId]
+            );
+            $pending = $schedule === false ? null : json_decode($schedule, true, 512, JSON_THROW_ON_ERROR);
+            if ($pending !== null && ($pending['phase'] ?? null) !== 'blocked' && !($pending['scheduled'] ?? false)) {
                 return 'schedule_pending';
             }
             $list = NpcTaskDAO::listFor($scope['playthrough_id'], $characterId);
@@ -80,6 +82,15 @@ final class DestinationTask
             $markers = $this->markers($task['task']['destination']);
             if ($markers === []) {
                 return 'no_marker_candidate';
+            }
+            if ($pending !== null && $pending['phase'] !== 'blocked') {
+                // A validated explicit destination outranks this actor's automatic schedule only.
+                $this->broker->release($scope['playthrough_id'], $scope['session_id'], $scope['witness'],
+                    $pending['occurrence']['token'] . ':travel', self::TIMEOUT_MS);
+                $this->connection->executeStatement(
+                    'DELETE FROM core_npc_schedule_execution WHERE playthrough_id = ? AND session_id = ? AND character_id = ?',
+                    [$scope['playthrough_id'], $scope['session_id'], $characterId]
+                );
             }
             $run = [
                 'task_id' => $taskId, 'character_id' => $characterId, 'revision' => $revision,

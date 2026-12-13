@@ -1828,7 +1828,7 @@ namespace chim {
                     return;
                 }
                 schedules.push_back({{"id", member(item, "schedule_id")}, {"name", name}, {"kind", kind}, {"destination", destination},
-                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}});
+                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}, {"status", textOf(item, "runtime_status")}});
             }
             sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most}});
         });

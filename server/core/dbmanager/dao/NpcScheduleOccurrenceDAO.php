@@ -463,6 +463,15 @@ final class NpcScheduleOccurrenceDAO
         ) !== false;
     }
 
+    /** Close an unfinished window after native reconciliation, never before checking for a late receipt. */
+    public function expire(string $playthroughId, int $characterId, string $session, int $gamets): void {
+        $this->withSession($playthroughId, $session, function () use ($playthroughId, $characterId, $gamets): array {
+            $this->schedules->lockCharacter($characterId);
+            $this->sweep(['playthrough' => $playthroughId, 'character' => $characterId], $gamets);
+            return [];
+        });
+    }
+
     /**
      * Closes the owner's open occurrences that $gamets puts behind or ahead of them: missed when the window ended, rewound when recorded later.
      *

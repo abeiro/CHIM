@@ -7,6 +7,7 @@
 #include "skyrim/PluginForms.h"
 
 #include "features/npcs/NpcControl.h"
+#include "features/bgl/BglDrive.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "features/saves/SaveState.h"
@@ -24,8 +25,8 @@ namespace chim {
         constexpr std::uint32_t TARGET_ALIAS = 1;
         constexpr std::uint32_t ACTOR_ALIAS_FLAGS = (1u << 1) | (1u << 18);
         constexpr std::uint32_t TARGET_ALIAS_FLAGS = 1u << 1;
-        constexpr std::string_view MODE_NAME = "CHIM_ScheduleMode1";
-        constexpr std::string_view QUEST_NAME = "CHIM_ScheduleQuest1";
+        constexpr auto MODE_NAME = "CHIM_ScheduleMode";
+        constexpr auto QUEST_NAME = "CHIM_ScheduleQuest";
         constexpr std::string_view ACTOR_ALIAS_NAME = "ScheduleActor";
         constexpr std::string_view TARGET_ALIAS_NAME = "ScheduleTarget";
         // Below the order quests (100), the same as Background Life. Read and checked, never changed.
@@ -94,7 +95,9 @@ namespace chim {
             }
             argMalformed = false;
             auto* data = RE::TESDataHandler::GetSingleton();
-            auto* found = data ? PluginForms::lookup<RE::TESObjectREFR>(*data, *local, plugin->get_ref<const std::string&>()) : nullptr;
+            // A placed NPC has record type ACHR. The typed REFR lookup excludes actors.
+            auto* form = data ? PluginForms::lookup(*data, *local, plugin->get_ref<const std::string&>()) : nullptr;
+            auto* found = form ? form->As<RE::TESObjectREFR>() : nullptr;
             if (!found || ReferenceResolver::isRuntimeForm(found->GetFormID()) || found->IsDeleted()) {
                 return nullptr;
             }
@@ -127,19 +130,22 @@ namespace chim {
             return false;
         }
 
-        // The highest priority of a quest, other than the schedule quest and CHIM's own quests, that
-        // already has argActor in an alias. Nothing when no such quest has it. The schedule quest is
-        // priority 99, but the engine reads alias packages in list order, not by that number, so any
-        // such quest refuses the actor. putFirst would move this alias ahead of it.
+        // A dialogue or tracking alias alone does not own movement. Protect current quest
+        // packages and every alias carrying packages, even when it is temporarily inactive.
         std::optional<int> foreignQuestPriority(RE::Actor& argActor, const ScheduleTask& argTask) {
             auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>();
             if (!extra) {
                 return std::nullopt;
             }
+            const auto* package = argActor.GetCurrentPackage();
             std::optional<int> strongest;
             const RE::BSReadLockGuard lock(extra->lock);
             for (const auto* entry : extra->aliases) {
                 if (!entry || !entry->quest || argTask.ownsQuest(entry->quest)) {
+                    continue;
+                }
+                if ((!package || package->ownerQuest != entry->quest) &&
+                    (!entry->instancedPackages || entry->instancedPackages->empty())) {
                     continue;
                 }
                 const auto* file = entry->quest->GetFile(0);
@@ -305,10 +311,30 @@ namespace chim {
         }
     }
 
+    ScheduleTask* ScheduleTask::slots() {
+        // Each quest owns its aliases, retries and cleanup independently on the game thread.
+        static ScheduleTask pool[SLOT_COUNT];
+        return pool;
+    }
+
     ScheduleTask& ScheduleTask::get() {
-        // One instance for the process, created on first use.
-        static ScheduleTask instance;
-        return instance;
+        // Existing callers use the first slot to access the pool.
+        return slots()[0];
+    }
+
+    ScheduleTask& ScheduleTask::forToken(const std::string& argToken) {
+        // Resolve retries and terminal receipts before considering an unused quest.
+        ScheduleTask* freeSlot = nullptr;
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            auto& slot = slots()[index];
+            if ((slot.owner && slot.owner->token == argToken) || slot.retiredEntry(argToken)) {
+                return slot;
+            }
+            if (!freeSlot && slot.available && !slot.owner && !slot.blocked && slot.hasRetiredRoom()) {
+                freeSlot = &slot;
+            }
+        }
+        return freeSlot ? *freeSlot : get();
     }
 
     void ScheduleTask::installRpc() {
@@ -331,33 +357,38 @@ namespace chim {
             spdlog::info("schedule_task_unavailable reason=records_missing plugin={} first_id={:03X}", PLUGIN, FIRST_ID);
             return false;
         }
-        if (!qualify(*file)) {
-            return false;
-        }
         const auto found = QuestAliasHelpers::find("schedule_task", true);
         if (!found) {
             return false;
         }
-        helpers = *found;
-        available = true;
-        spdlog::info("schedule_task_qualified plugin={} first_id={:03X} runtime={}", PLUGIN, FIRST_ID, REL::Module::get().version().string("."));
-        return true;
+        std::size_t count = 0;
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            auto& slot = slots()[index];
+            slot.available = slot.qualify(*file, index);
+            if (slot.available) {
+                slot.helpers = *found;
+                ++count;
+            }
+        }
+        spdlog::info("schedule_task_qualified plugin={} slots={} runtime={}", PLUGIN, count, REL::Module::get().version().string("."));
+        return count != 0;
     }
 
-    bool ScheduleTask::qualify(const RE::TESFile& argFile) {
-        // The four records, each only from CHIM.esp, then the quest's two aliases and both packages.
-        // Location inputs stay with the generator: the pinned SDK does not describe them.
+    bool ScheduleTask::qualify(const RE::TESFile& argFile, std::size_t argIndex) {
+        // Slot one predates Interact. The other nine follow the narration speaker.
+        const auto first = argIndex == 0 ? FIRST_ID : static_cast<RE::FormID>(0x8B4 + (argIndex - 1) * 4);
+        const auto suffix = std::to_string(argIndex + 1);
         auto* data = RE::TESDataHandler::GetSingleton();
-        auto* foundMode = PluginForms::lookup<RE::TESGlobal>(*data, FIRST_ID, PLUGIN);
-        auto* foundQuest = PluginForms::lookup<RE::TESQuest>(*data, FIRST_ID + 1, PLUGIN);
-        auto* foundTravel = PluginForms::lookup<RE::TESPackage>(*data, FIRST_ID + 2, PLUGIN);
-        auto* foundStay = PluginForms::lookup<RE::TESPackage>(*data, FIRST_ID + 3, PLUGIN);
+        auto* foundMode = PluginForms::lookup<RE::TESGlobal>(*data, first, PLUGIN);
+        auto* foundQuest = PluginForms::lookup<RE::TESQuest>(*data, first + 1, PLUGIN);
+        auto* foundTravel = PluginForms::lookup<RE::TESPackage>(*data, first + 2, PLUGIN);
+        auto* foundStay = PluginForms::lookup<RE::TESPackage>(*data, first + 3, PLUGIN);
         const auto named = [](const RE::TESForm* argForm, std::string_view argName) {
             const char* editorId = argForm ? argForm->GetFormEditorID() : nullptr;
             return editorId && std::string_view(editorId) == argName;
         };
-        if (!foundMode || !foundQuest || !onlyFrom(*foundMode, &argFile) || !onlyFrom(*foundQuest, &argFile) || !named(foundMode, MODE_NAME) ||
-            !named(foundQuest, QUEST_NAME) || foundMode->value != static_cast<float>(Mode::NONE)) {
+        if (!foundMode || !foundQuest || !onlyFrom(*foundMode, &argFile) || !onlyFrom(*foundQuest, &argFile) || !named(foundMode, MODE_NAME + suffix) ||
+            !named(foundQuest, QUEST_NAME + suffix) || foundMode->value != static_cast<float>(Mode::NONE)) {
             spdlog::warn("schedule_task_unavailable reason=records_differ");
             return false;
         }
@@ -388,6 +419,13 @@ namespace chim {
     }
 
     void ScheduleTask::onGameStarted(bool argLoaded) {
+        // Apply the lifecycle event to the relevant quests, including saved alias fills.
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            slots()[index].resetSlot(argLoaded);
+        }
+    }
+
+    void ScheduleTask::resetSlot(bool argLoaded) {
         // The old owner's session ended with its world. After a failed load no quest is started and
         // no global or alias is written. Otherwise the mode goes off before a saved package can run.
         owner.reset();
@@ -409,10 +447,33 @@ namespace chim {
 
     bool ScheduleTask::ownsQuest(const RE::TESQuest* argQuest) const {
         // Only the qualified quest counts. An unqualified record is not this slot's.
-        return available && argQuest && argQuest == quest;
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            if (argQuest && slots()[index].quest == argQuest) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool ScheduleTask::controls(RE::FormID argActor) const {
+        // Prevent two simultaneous movement owners for the same reference.
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            const auto& current = slots()[index].owner;
+            if (current && current->actorId == argActor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     void ScheduleTask::onPlayerUpdate() {
+        // Apply the lifecycle event to the relevant quests, including saved alias fills.
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            slots()[index].updateSlot();
+        }
+    }
+
+    void ScheduleTask::updateSlot() {
         // The player update is the clock the server does not have to call. A failed load and an idle
         // slot return before any quest global or alias is written. Companion orders release first.
         if (!ActorCondition::onMainThread() || !available || !worldLoaded || blocked) {
@@ -428,6 +489,16 @@ namespace chim {
     }
 
     bool ScheduleTask::releaseFor(RE::Actor& argActor, const char* argReason) {
+        // Apply the lifecycle event to the relevant quests, including saved alias fills.
+        for (std::size_t index = 0; index < SLOT_COUNT; ++index) {
+            if (slots()[index].releaseActor(argActor, argReason)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool ScheduleTask::releaseActor(RE::Actor& argActor, const char* argReason) {
         // The companion order was already admitted. Only this slot is cleared. Nothing is touched
         // after a failed load, before a world has loaded.
         if (!available || !worldLoaded || binding(ACTOR_ALIAS) != referenceHandle(argActor)) {
@@ -514,7 +585,8 @@ namespace chim {
         // blocked rather than a token still inside its retry window being forgotten.
         const bool stayComplete = owner->stayComplete;
         if (hasRetiredRoom()) {
-            retired.push_back(Retired{owner->token, argDisposition, argReason, std::chrono::steady_clock::now(), stayComplete});
+            retired.push_back(Retired{owner->token, argDisposition, argReason, std::chrono::steady_clock::now(), stayComplete,
+                owner->arrival, owner->actorId, owner->targetId});
             spdlog::info("schedule_task_retired token={} disposition={} reason={} stay_complete={}", owner->token, nameOf(argDisposition),
                 argReason, stayComplete);
         } else {
@@ -546,11 +618,6 @@ namespace chim {
             retire(Disposition::PREEMPTED, "foreign_quest");
             return;
         }
-        if (owner->mode != Mode::STAY) {
-            // Travel has no deadline on this update. A missing server while Travel is held leaves
-            // the package running; no lease is applied here.
-            return;
-        }
         auto* target = resolve(owner->target, owner->targetId);
         if (!target) {
             retire(Disposition::PREEMPTED, "target_lost");
@@ -559,6 +626,38 @@ namespace chim {
         const auto now = SaveState::exactGamets();
         if (!now || *now < 0) {
             retire(Disposition::PREEMPTED, "clock_unavailable");
+            return;
+        }
+        if (owner->mode == Mode::TRAVEL) {
+            // Release even without another server tick. Never infer an arrival across a time jump.
+            if (*now < owner->lastCheckedGamets || *now >= owner->untilGamets) {
+                retire(Disposition::EXPIRED, "travel_timeout");
+                return;
+            }
+            owner->lastCheckedGamets = *now;
+            if (!owner->scheduled || actor->IsInCombat() || actor->GetCurrentScene() ||
+                !actor->Is3DLoaded() || actor->GetCurrentPackage() != travel) {
+                return;
+            }
+            const auto distance = sameAreaDistance(*actor, *target);
+            if (!distance || *distance > ARRIVAL_DISTANCE) {
+                return;
+            }
+            if (!owner->stayAt) {
+                owner->arrival = *now;
+                retire(Disposition::RELEASED, "arrived");
+                return;
+            }
+            if (*now < *owner->stayAt) {
+                return;
+            }
+            // The same aliases remain filled. No server round trip can delay the package switch.
+            owner->arrival = *now;
+            owner->mode = Mode::STAY;
+            owner->appliedGamets = *now;
+            mode->value = static_cast<float>(Mode::STAY);
+            reevaluate(*actor);
+            spdlog::info("schedule_task_stay_started token={} gamets={}", owner->token, *now);
             return;
         }
         const bool seen = !owner->stayInterrupted && stayObserved(*actor, *target, stay);
@@ -614,7 +713,7 @@ namespace chim {
 
     const char* ScheduleTask::stateOf(const Retired& argEnded) {
         // stayed is only the stored judgement. A deadline with no continuous sample stays expired.
-        return argEnded.stayComplete ? "stayed" : nameOf(argEnded.disposition);
+        return argEnded.stayComplete ? "stayed" : (argEnded.reason == "arrived" ? "arrived" : nameOf(argEnded.disposition));
     }
 
     const char* ScheduleTask::nameOf(Mode argMode) {
@@ -626,9 +725,11 @@ namespace chim {
         // The call is bound to the ready load. A token whose task already ended is refused. The same
         // token, NPC, marker, mode and Stay time answer unchanged. A new Stay is accepted only when
         // its end time is still ahead and within STAY_LIMIT_GAMETS.
-        auto& self = get();
         RpcOutcome refusal;
-        const auto session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "target", "mode", "until_gamets"}, refusal);
+        const bool scheduled = argParams.contains("stay_at");
+        const auto session = scheduled ?
+            ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "target", "mode", "until_gamets", "stay_at"}, refusal) :
+            ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "target", "mode", "until_gamets"}, refusal);
         if (!session) {
             return refusal;
         }
@@ -644,7 +745,20 @@ namespace chim {
         const auto& modeText = modeValue.get_ref<const std::string&>();
         Mode wanted = Mode::TRAVEL;
         std::int64_t until = 0;
-        if (modeText == "travel") {
+        std::optional<std::int64_t> stayAt;
+        if (scheduled) {
+            const auto deadline = integerOf(untilValue);
+            if (!argParams.at("stay_at").is_null()) {
+                stayAt = integerOf(argParams.at("stay_at"));
+                if (!stayAt || *stayAt < 0 || !deadline || *stayAt >= *deadline) {
+                    return RpcOutcome::failure("bad_params", "Invalid schedule activity window.");
+                }
+            }
+            if (!deadline || modeText != "travel") {
+                return RpcOutcome::failure("bad_params", "Scheduled travel requires a deadline.");
+            }
+            until = *deadline;
+        } else if (modeText == "travel") {
             if (!untilValue.is_null()) {
                 return RpcOutcome::failure("bad_params", "until_gamets must be null for travel.");
             }
@@ -658,6 +772,7 @@ namespace chim {
         } else {
             return RpcOutcome::failure("bad_params", "mode must be \"travel\" or \"stay\".");
         }
+        auto& self = forToken(*token);
         if (!self.available) {
             return RpcOutcome::failure("schedule_unavailable", "This CHIM.esp has no qualified schedule task slot.");
         }
@@ -673,6 +788,11 @@ namespace chim {
             result["disposition"] = nameOf(ended->disposition);
             result["reason"] = ended->reason;
             result["stay_complete"] = ended->stayComplete;
+            result["actor_rid"] = ReferenceResolver::toRid(ended->actorId);
+            result["target_rid"] = ReferenceResolver::toRid(ended->targetId);
+            if (ended->arrival) {
+                result["observed_arrival"] = *ended->arrival;
+            }
             spdlog::info("schedule_task_repeat_retired token={} state={} stay_complete={}", *token, stateOf(*ended), ended->stayComplete);
             return RpcOutcome::success(std::move(result));
         }
@@ -707,15 +827,18 @@ namespace chim {
         result["actor_rid"] = ReferenceResolver::toRid(actor->GetFormID());
         result["target_rid"] = ReferenceResolver::toRid(target->GetFormID());
         result["mode"] = nameOf(wanted);
-        result["until_gamets"] = wanted == Mode::STAY ? nlohmann::json(until) : nlohmann::json();
+        result["until_gamets"] = scheduled || wanted == Mode::STAY ? nlohmann::json(until) : nlohmann::json();
         if (self.owner) {
             if (self.owner->token != *token) {
                 return RpcOutcome::failure("slot_held", "Another operation holds the schedule slot until it is released.");
             }
-            if (self.owner->actorId != actor->GetFormID() || self.owner->targetId != target->GetFormID() || self.owner->mode != wanted ||
-                self.owner->untilGamets != until) {
+            if (self.owner->actorId != actor->GetFormID() || self.owner->targetId != target->GetFormID() || self.owner->scheduled != scheduled ||
+                self.owner->stayAt != stayAt || (!scheduled && self.owner->mode != wanted) ||
+                ((scheduled || wanted == Mode::STAY) && self.owner->untilGamets != until)) {
                 return RpcOutcome::failure("token_conflict", "This operation token already holds another task.");
             }
+            wanted = self.owner->mode;
+            result["mode"] = nameOf(wanted);
             const auto* expectedPackage = wanted == Mode::STAY ? self.stay : self.travel;
             if (self.binding(ACTOR_ALIAS) != self.owner->actor || self.binding(TARGET_ALIAS) != self.owner->target ||
                 self.mode->value != static_cast<float>(wanted) || !expectedPackage) {
@@ -727,10 +850,14 @@ namespace chim {
         }
 
         std::int64_t appliedGamets = 0;
-        if (wanted == Mode::STAY) {
+        {
             const auto now = SaveState::exactGamets();
             if (!now || *now < 0) {
                 return RpcOutcome::failure("clock_unavailable", "The game calendar cannot give the current time.");
+            }
+            if (!scheduled && wanted == Mode::TRAVEL) {
+                // Older destination tasks do not carry a deadline. Bound their lifetime too.
+                until = *now + STAY_LIMIT_GAMETS;
             }
             if (until <= *now || until - *now > STAY_LIMIT_GAMETS) {
                 return RpcOutcome::failure("bad_params", "until_gamets must be after the current time and at most two game days ahead.");
@@ -749,13 +876,13 @@ namespace chim {
         if (PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
             return RpcOutcome::failure("player_teammate", "The actor is following the player.");
         }
-        if (holdsOtherChimAlias(*actor, self)) {
-            return RpcOutcome::failure("chim_controlled", "The actor holds a companion order or a Background Life slot.");
+        if (self.controls(actor->GetFormID()) || actor->IsInCombat() || actor->GetCurrentScene()) {
+            return RpcOutcome::failure("actor_busy", "Another task, combat or a scene controls this actor.");
         }
         if (const auto foreign = foreignQuestPriority(*actor, self)) {
             spdlog::info("schedule_task_refused reason=foreign_quest actor={:08X} schedule_priority={} foreign_priority={}", actor->GetFormID(),
                 static_cast<int>(self.quest->data.priority), *foreign);
-            return RpcOutcome::failure("in_other_quest_alias", "The actor is already in another quest's alias.");
+            return RpcOutcome::failure("in_other_quest_alias", "Another quest controls this actor's movement.");
         }
         // Persistent, so the marker stays in memory, and its alias fill stays valid, when its cell unloads.
         if (target->As<RE::Actor>() || !isMarker(*target) || target->IsDisabled() || !target->IsPersistent() || !target->GetParentCell()) {
@@ -769,6 +896,12 @@ namespace chim {
         }
         if (self.binding(ACTOR_ALIAS) || self.binding(TARGET_ALIAS) || self.mode->value != static_cast<float>(Mode::NONE)) {
             return RpcOutcome::failure("cleanup_pending", "The schedule slot is not empty yet.");
+        }
+        if (scheduled) {
+            BglDrive::get().yieldAutomatic(*actor);
+        }
+        if (holdsOtherChimAlias(*actor, self)) {
+            return RpcOutcome::failure("chim_controlled", "Another CHIM activity owns this actor.");
         }
         const auto actorHandle = referenceHandle(*actor);
         const auto targetHandle = referenceHandle(*target);
@@ -788,11 +921,11 @@ namespace chim {
             spdlog::info("schedule_task_refused reason=foreign_quest actor={:08X} schedule_priority={} foreign_priority={}", actor->GetFormID(),
                 static_cast<int>(self.quest->data.priority), *foreign);
             self.clear("foreign_quest");
-            return RpcOutcome::failure("in_other_quest_alias", "The actor is already in another quest's alias.");
+            return RpcOutcome::failure("in_other_quest_alias", "Another quest controls this actor's movement.");
         }
         first = QuestAliasHelpers::putFirst(*actor, self.quest);
         reevaluate(*actor);
-        self.owner = Owner{*token, *session, actorHandle, actor->GetFormID(), targetHandle, target->GetFormID(), wanted, until, appliedGamets, appliedGamets, std::nullopt};
+        self.owner = Owner{*token, *session, actorHandle, actor->GetFormID(), targetHandle, target->GetFormID(), wanted, until, appliedGamets, appliedGamets, std::nullopt, scheduled, stayAt, std::nullopt};
         spdlog::info("schedule_task_applied token={} actor={:08X} target={:08X} mode={} until={} put_first={}", *token, actor->GetFormID(),
             target->GetFormID(), nameOf(wanted), until, first);
         result["unchanged"] = false;
@@ -804,7 +937,6 @@ namespace chim {
         // A token that ended in this session answers the judgement stored as it ended. An NPC that
         // was taken over gives up only this slot. Travel arrives only from the Travel package, a
         // loaded NPC and distance. A Stay is stayed only when that stored judgement says so.
-        auto& self = get();
         RpcOutcome refusal;
         if (!ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD}, refusal)) {
             return refusal;
@@ -813,6 +945,7 @@ namespace chim {
         if (!token) {
             return RpcOutcome::failure("bad_params", "operation_token must be 1 to 128 letters, digits, '.', '_', ':' or '-'.");
         }
+        auto& self = forToken(*token);
         if (!self.available) {
             return RpcOutcome::failure("schedule_unavailable", "This CHIM.esp has no qualified schedule task slot.");
         }
@@ -825,6 +958,11 @@ namespace chim {
             result["disposition"] = nameOf(ended->disposition);
             result["reason"] = ended->reason;
             result["stay_complete"] = ended->stayComplete;
+            result["actor_rid"] = ReferenceResolver::toRid(ended->actorId);
+            result["target_rid"] = ReferenceResolver::toRid(ended->targetId);
+            if (ended->arrival) {
+                result["observed_arrival"] = *ended->arrival;
+            }
             return RpcOutcome::success(std::move(result));
         }
         if (!self.owner || self.owner->token != *token) {
@@ -886,14 +1024,13 @@ namespace chim {
         result["within_radius"] = withinRadius;
         result["stay_complete"] = stayComplete;
         result["deadline_reached"] = deadlineReached;
-        result["until_gamets"] = wanted == Mode::STAY ? nlohmann::json(self.owner->untilGamets) : nlohmann::json();
+        result["until_gamets"] = self.owner->scheduled || wanted == Mode::STAY ? nlohmann::json(self.owner->untilGamets) : nlohmann::json();
         result["gamets"] = now ? nlohmann::json(*now) : nlohmann::json();
         return RpcOutcome::success(std::move(result));
     }
 
     RpcOutcome ScheduleTask::release(const nlohmann::json& argParams) {
         // A token that holds nothing is not an error. It never empties a slot another token holds.
-        auto& self = get();
         RpcOutcome refusal;
         if (!ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD}, refusal)) {
             return refusal;
@@ -902,6 +1039,7 @@ namespace chim {
         if (!token) {
             return RpcOutcome::failure("bad_params", "operation_token must be 1 to 128 letters, digits, '.', '_', ':' or '-'.");
         }
+        auto& self = forToken(*token);
         if (!self.available) {
             return RpcOutcome::failure("schedule_unavailable", "This CHIM.esp has no qualified schedule task slot.");
         }

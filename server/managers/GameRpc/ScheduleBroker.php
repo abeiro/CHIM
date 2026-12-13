@@ -88,6 +88,24 @@ final class ScheduleBroker
         ];
     }
 
+    /** One token covers Travel and its optional timed Stay through disconnection. */
+    public function schedule(array $scope, string $token, array $actor, array $target, array $occurrence, int $timeoutMs): array {
+        $end = $occurrence['ends_at'];
+        $stayAt = $occurrence['kind'] === 'stay' ? $occurrence['arrives_at'] : null;
+        if (!is_int($end) || $end <= $scope['gamets'] || $end - $scope['gamets'] > self::STAY_LIMIT_GAMETS
+            || ($stayAt !== null && (!is_int($stayAt) || $stayAt < 0 || $stayAt >= $end))) {
+            throw new InvalidArgumentException('Invalid schedule window.');
+        }
+
+        return $this->sendTask(self::APPLY, $scope['playthrough_id'], $scope['session_id'], $scope['witness'], $token, [
+            'actor' => $this->placedActor($actor),
+            'target' => $this->placedActor($target),
+            'mode' => 'travel',
+            'until_gamets' => $end,
+            'stay_at' => $stayAt,
+        ], $timeoutMs);
+    }
+
     /**
      * Asks the game once to put one placed NPC on a travel or a stay at one placed marker.
      *

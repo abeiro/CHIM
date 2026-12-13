@@ -221,7 +221,7 @@
             const reload = el('button', {type: 'button', class: 'secondary', text: 'Refresh', 'aria-label': 'Refresh schedules'});
             const editorHost = el('div');
             node.append(el('div', {class: 'npc-plans-head'}, el('h3', {id: 'npc-schedules-title', text: 'Schedules'}), el('div', {class: 'npc-plans-head-actions'}, reload, editable ? add : null)),
-                el('p', {class: 'muted npc-plans-hint', text: 'A daily time the NPC should visit or stay at a named place, in game time. Stored here only: nothing in the game sends the NPC there or reports an arrival yet. There is no delete; turn a schedule off instead.'}),
+                el('p', {class: 'muted npc-plans-hint', text: 'A daily time the NPC should visit or stay at a named place, in game time. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it.'}),
                 status, rows, editorHost);
             let items = [], max = 12, reading = false, draft = null;
             const live = () => current(token) && node.isConnected;
@@ -241,8 +241,8 @@
                     row.append(el('div', {class: 'npc-plans-row-head'},
                         el('strong', {text: item.name}),
                         el('span', {class: 'npc-plans-chip', text: item.kind === 'visit' ? 'Visit' : 'Stay'}),
-                        el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: item.enabled ? 'On' : 'Off'})),
-                    el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.kind === 'stay' ? 'stays' : 'visits for'} ${item.duration_minutes} min · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
+                        el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: item.runtime_status || (item.enabled ? 'On' : 'Off')})),
+                    el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
                     if (editable) {
                         const edit = el('button', {type: 'button', class: 'secondary', text: 'Edit', 'aria-label': `Edit schedule ${item.name}`});
                         const toggle = el('button', {type: 'button', class: 'secondary', text: item.enabled ? 'Turn off' : 'Turn on', 'aria-label': `${item.enabled ? 'Turn off' : 'Turn on'} schedule ${item.name}`});

@@ -534,13 +534,15 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	# power and plugin/build_speaker_records.py the narration speaker; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
+	set(speakerPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.speaker.esp")
 	set(objectNpcPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.objectnpc.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${objectNpcPlugin}" --base "${interactPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${consolidatedPlugin}" --base "${objectNpcPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${speakerPlugin}" --base "${objectNpcPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --schedule-slots "${speakerPlugin}"
 		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
 			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py"
 			"${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"

@@ -533,10 +533,9 @@ def bgl_ids():
     return found
 
 
-def schedule_records(stock):
+def schedule_records(stock, ids=SCHEDULE):
     # The one schedule quest, appended after the order and Background Life records. Travel and Stay
     # are the stock copies, pointed at this quest's alias 1 and gated on this quest's own global.
-    ids = SCHEDULE
     mode = text(b"EDID", "CHIM_ScheduleMode" + ids.suffix) + field(b"FNAM", b"f") + field(b"FLTV", bytes(4))
     quest = (text(b"EDID", "CHIM_ScheduleQuest" + ids.suffix)
              + field(b"DNAM", struct.pack("<HBBII", 8, BGL_QUEST_PRIORITY, 0, 0, 0))
@@ -954,15 +953,14 @@ def verify_bgl_slot(found, ids):
         raise ValueError("The Background Life quest aliases differ")
 
 
-def verify_schedule_slot(found):
+def verify_schedule_slot(found, ids=SCHEDULE):
     # The four schedule records: names, package inputs, owner quest and alias package list.
-    ids = SCHEDULE
     mode = found[ids.mode][1]
-    if only(mode, b"EDID") != b"CHIM_ScheduleMode1\0" or only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
+    if only(mode, b"EDID") != f"CHIM_ScheduleMode{ids.suffix}\0".encode() or only(mode, b"FNAM") != b"f" or only(mode, b"FLTV") != bytes(4):
         raise ValueError("The schedule mode global differs")
     expected_packages = (
-        (ids.travel, SCHEDULE_TRAVEL_MODE, TRAVEL_PKCU, 0, b"CHIM_ScheduleTravel1\0"),
-        (ids.stay, SCHEDULE_STAY_MODE, STAY_PKCU, SCHEDULE_STAY_RADIUS, b"CHIM_ScheduleStay1\0"),
+        (ids.travel, SCHEDULE_TRAVEL_MODE, TRAVEL_PKCU, 0, f"CHIM_ScheduleTravel{ids.suffix}\0".encode()),
+        (ids.stay, SCHEDULE_STAY_MODE, STAY_PKCU, SCHEDULE_STAY_RADIUS, f"CHIM_ScheduleStay{ids.suffix}\0".encode()),
     )
     for package_id, mode_value, pkcu, radius, editor_id in expected_packages:
         values = found[package_id][1]
@@ -984,7 +982,7 @@ def verify_schedule_slot(found):
         if only(values, b"PKCU") != pkcu or only(values, b"PLDT") != struct.pack("<III", 8, 1, radius):
             raise ValueError("A schedule package template, input count or location differs")
     quest = found[ids.quest][1]
-    if only(quest, b"EDID") != b"CHIM_ScheduleQuest1\0" or only(quest, b"DNAM")[2] != BGL_QUEST_PRIORITY:
+    if only(quest, b"EDID") != f"CHIM_ScheduleQuest{ids.suffix}\0".encode() or only(quest, b"DNAM")[2] != BGL_QUEST_PRIORITY:
         raise ValueError("The schedule quest name or priority differs")
     if b"VMAD" in {tag for tag, _ in quest} or only(quest, b"ANAM") != struct.pack("<I", 2):
         raise ValueError("The schedule quest has a script or other aliases")
@@ -1059,16 +1057,51 @@ def verify_consolidated(plugin, base, stock):
             raise ValueError(f"The {label.decode()} order records differ")
 
 
+def append_schedule_slots(stock, base):
+    # Keep the original slot and every later Interact, object and speaker ID stable.
+    header, groups = parse(base)
+    (_, count, first), hedr = header_counts(header)
+    original = {fid: raw for _, _, entries in groups for _, fid, raw, _ in entries}
+    if first != 0x8B4 or any((fid & 0xFFFFFF) >= first for fid in original):
+        raise ValueError("Expected the speaker build ending at 0x8B3")
+    extra = {b"GLOB": b"", b"QUST": b"", b"PACK": b""}
+    slots = []
+    for index in range(9):
+        ids = ScheduleSet(*(schedule_form(first + 4 * index + offset) for offset in range(4)), str(index + 2))
+        slots.append(ids)
+        for label, raw in schedule_records(stock, ids).items():
+            extra[label] += raw
+    result = bytearray(header[2])
+    struct.pack_into("<II", result, hedr + 4, count + 36, first + 36)
+    for label, group_header, entries in groups:
+        addition = extra.pop(label, b"")
+        data = b"".join(raw for _, _, raw, _ in entries) + addition
+        result += group_header[:4] + struct.pack("<I", len(group_header) + len(data)) + group_header[8:] + data
+    _, generated = parse(bytes(result))
+    found = {fid: (tag, values) for _, _, entries in generated for tag, fid, _, values in entries}
+    preserved = {fid: raw for _, _, entries in generated for _, fid, raw, _ in entries if fid in original}
+    if extra or preserved != original or len(found) != len(original) + 36:
+        raise ValueError("Schedule slots changed existing records or are incomplete")
+    for ids in [SCHEDULE, *slots]:
+        verify_schedule_slot(found, ids)
+    return bytes(result)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Build the companion order records from the stock Skyrim.esm templates.")
     parser.add_argument("skyrim_esm", type=Path)
     parser.add_argument("output", type=Path)
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--base", type=Path, help="the repository's CHIM.esp; writes CHIM.esp with the order records added")
+    target.add_argument("--schedule-slots", type=Path, help="append slots 2 to 10 after the narration speaker")
     target.add_argument("--legacy", action="store_true", help="writes CHIM_CompanionOrders.esp with the earlier IDs")
     args = parser.parse_args()
     stock = stock_packages(args.skyrim_esm)
-    if args.legacy:
+    if args.schedule_slots:
+        if args.output.resolve() == args.schedule_slots.resolve():
+            parser.error("the output must not be the base CHIM.esp")
+        plugin = append_schedule_slots(stock, args.schedule_slots.read_bytes())
+    elif args.legacy:
         plugin = build_legacy(stock)
         verify_legacy(plugin)
     else:

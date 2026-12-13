@@ -2,9 +2,9 @@
 
 Daily schedules an author writes for one NPC: "every day, go to this place and
 visit it, or stay there, at this time". The editor API saves definitions.
-The explicit schedule tick can exercise the native connection in an authorized
-test. The supervisor does not register it. Automatic scheduling requires the
-Skyrim acceptance gate.
+The schedule worker uses the game clock for the active playthrough. The game owns Travel,
+switches to Stay and releases assignments at the deadline even if the server disconnects.
+[Native behaviour](../../../client/docs/design/npc-schedule.md) describes the required plugin.
 
 Code:
 
@@ -316,32 +316,26 @@ or marks an arrival.
 An occurrence is listed without its `token`. The token is only for commands
 to the game and reports back, so no editor or user answer ever includes it.
 
-## Explicit tick
+## Daily execution
 
-`php bin/npc-schedule-tick.php <character-id> <schedule-id> <revision>`
-advances one pending operation for the active load or starts the specified
-due occurrence. For a manually started test near the activity start,
-`--follow-seconds=1..300` polls briefly so Travel release and Stay can land
-within the native observation window. There is no background registration.
-The NPC must resolve to one placed actor. A curated or
-player-marked place may be authored; execution requires a game location with
-a marker the native plugin accepts.
+`workers/NpcSchedule/NpcScheduleWorker.php` selects active and due characters in a bounded
+batch. Travel and Stay use one token. The server records completion from a matching terminal
+receipt for the same character, marker, schedule revision and load. A socket failure preserves
+the pending token. A new load drops its authority. The per-character journal migration is
+`Version20261231190000`. Apply it before running the worker. A downgrade requires at most
+one live operation per playthrough.
 
-The execution journal keeps the candidate and the phase across restarts.
-The native clock supplies a fresh connection witness each tick. An uncertain
-apply is reconciled using its original operation token. The tick tries another
-candidate only after the plugin explicitly rejects that marker. Travel and Stay
-use distinct tokens. The pending Travel release is saved before the release is
-sent, and the Stay is applied at the activity start after Travel arrival.
+The game accepts up to ten NPCs at once. Additional NPCs defer within their original windows.
+A Visit ends on observed arrival. A Stay requires continuous native observations through its
+end. Crossing the deadline by waiting cannot supply missing observations. The editor shows
+the latest outcome or pending reason when refreshed.
 
-Closed Stay credit requires the native `stayed` / `stay_complete` result in
-the same load. A new load never resumes the old token. Closed outcomes
-participate in save rollback; a restored outcome gives no native authority.
+Game locations use their enabled markers. A named place uses exterior markers in its own
+worldspace and radius. Up to eight candidates are checked. No usable marker means no movement.
+There is no teleport or inferred arrival for unloaded actors.
 
-No automatic worker is registered. Actual marker arrival, Stay, direct orders,
-and disconnect behavior still require authorized Skyrim acceptance. If the
-server never comes back, the current plugin does not time out Travel on its
-own.
+The old `bin/npc-schedule-tick.php` command remains a manual compatibility check for the
+two-token path. Use the worker for the single-token path. Both share the same character journal.
 
 ## Retention
 

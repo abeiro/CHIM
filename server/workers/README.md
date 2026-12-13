@@ -130,6 +130,13 @@ is deleted; a failed one waits 1, 2, 4… minutes (at most one hour) and is
 given up after 5 failures, keeping its last error. See
 CHIM_4 `docs/plugins/`.
 
+## `npc-schedule`
+
+Checks [daily schedules](../managers/ScheduleManager/README.md) for the active playthrough.
+One unit covers one bounded batch. The supervisor polls active schedules on its pending interval.
+It checks for a new load every ten idle seconds and wakes on editor changes.
+Use the matching client, generated plugin and per-character journal migration.
+
 ## `bgl-track`
 
 Reads from the game the positions of Background Life NPCs whose newest one is

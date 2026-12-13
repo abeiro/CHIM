@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ScheduleManager;
 
+use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\NpcSchedule;
 use Chim\Core\Entities\System\NpcScheduleOccurrence;
 use Chim\Lib\LocalAccess;
@@ -157,6 +158,47 @@ final class ScheduleEditor
         if ($write === null && $path['schedule_id'] === null) {
             $items = NpcSchedule::listForCharacter($path['playthrough_id'], $path['character_id']);
 
+            // Show the last observation for this revision. Do not expose operation tokens or old-load authority.
+            $db = Database::getEntityManager()->getConnection();
+            $latest = $db->fetchAllKeyValue(
+                "SELECT DISTINCT ON (schedule_id) schedule_id, state FROM core_npc_schedule_occurrence o
+                    JOIN core_npc_schedule s USING (playthrough_id, character_id, schedule_id, revision)
+                    WHERE playthrough_id = ? AND character_id = ? AND state <> 'cancelled'
+                    ORDER BY schedule_id, occurrence_id DESC",
+                [$path['playthrough_id'], $path['character_id']]
+            );
+            $raw = $db->fetchOne(
+                'SELECT execution FROM core_npc_schedule_execution e JOIN core_playthrough p USING (playthrough_id)
+                    WHERE playthrough_id = ? AND character_id = ? AND p.active AND e.session_id = p.companion_comment_session',
+                [$path['playthrough_id'], $path['character_id']]
+            );
+            $run = $raw === false ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            foreach ($items as &$item) {
+                $id = $item['schedule_id'];
+                $status = match ($latest[$id] ?? null) {
+                    'arrived' => 'Completed',
+                    'missed' => 'Missed',
+                    'deferred', 'reserved', 'dispatched' => 'Deferred',
+                    default => 'Upcoming',
+                };
+                if (($run['occurrence']['schedule_id'] ?? null) === $id && $run['occurrence']['revision'] === $item['revision']) {
+                    $status = match (true) {
+                        isset($run['reason']) => match ($run['reason']) {
+                            'no_marker_candidate', 'target_not_found', 'target_unavailable' => 'Deferred · No usable destination marker',
+                            'ambiguous_actor', 'actor_not_found' => 'Deferred · NPC could not be identified',
+                            'player_teammate' => 'Deferred · Following the player',
+                            'slot_held' => 'Deferred · All slots in use',
+                            'in_other_quest_alias' => 'Deferred · Another quest controls this NPC',
+                            default => 'Deferred · NPC or destination unavailable',
+                        },
+                        $run['present'] ?? false => 'At destination',
+                        $run['phase'] === 'travel_active' => 'Travelling',
+                        default => 'Awaiting confirmation',
+                    };
+                }
+                $item['runtime_status'] = $item['enabled'] ? $status : 'Disabled';
+            }
+            unset($item);
             return ['status' => 200, 'body' => $owner + ['items' => array_map(self::scheduleOut(...), $items), 'max' => NpcSchedule::MAX_PER_CHARACTER]];
         }
         $result = match (true) {

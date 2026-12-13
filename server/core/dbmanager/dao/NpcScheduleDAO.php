@@ -324,8 +324,22 @@ final class NpcScheduleDAO
     public function markerCandidates(string $playthroughId, int $characterId, int $scheduleId, int $revision): array
     {
         $use = $this->checkUse($playthroughId, $characterId, $scheduleId, $revision);
-        if (!$use['usable'] || !str_starts_with($use['schedule']['destination_key'], 'game:')) {
+        if (!$use['usable']) {
             return [];
+        }
+        if (!str_starts_with($use['schedule']['destination_key'], 'game:')) {
+            // Match only exterior markers inside the authored place, never a neighbouring cell or another save.
+            return $this->connection->fetchAllAssociative(
+                "SELECT m.plugin, m.baseid AS refid FROM core_location l
+                    JOIN core_location_marker m ON m.worldspace_id = l.map_worldspace_id
+                    WHERE l.location_id = ? AND l.position_source = 'manual'
+                    AND (l.kind = 'curated' OR (l.kind = 'player' AND l.playthrough_id = ?))
+                    AND NOT m.disabled AND m.interior = false AND m.baseid <> '00000000'
+                    AND (m.x - l.map_x)^2 + (m.y - l.map_y)^2 <= l.radius^2
+                    GROUP BY m.plugin, m.baseid
+                    ORDER BY min((m.x - l.map_x)^2 + (m.y - l.map_y)^2), m.plugin, m.baseid LIMIT 8",
+                [$use['schedule']['destination_location_id'], $playthroughId]
+            );
         }
         $candidates = $this->connection->fetchAllAssociative(
             'SELECT DISTINCT m.plugin, m.baseid AS refid FROM core_location_marker m '

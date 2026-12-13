@@ -1,6 +1,6 @@
 <?php
 
-/** Runs one explicit tick of one NPC's recurring schedule. No automatic runner calls it. */
+/** Reconciles an NPC schedule using one saved operation per character. */
 declare(strict_types=1);
 
 namespace Chim\Managers\ScheduleManager;
@@ -31,7 +31,7 @@ final class ScheduleWorker
      * Advances one pending operation, or claims the specified due schedule when the slot is idle.
      * Only workers share the advisory lock. No database transaction is kept open during a call.
      */
-    public function tick(int $characterId, int $scheduleId, int $revision): string
+    public function tick(int $characterId, int $scheduleId, int $revision, ?array $batch = null): string
     {
         $lock = [self::LOCK_NAMESPACE, self::LOCK_SCHEDULE];
         if (!$this->connection->convertToPHPValue(
@@ -45,20 +45,29 @@ final class ScheduleWorker
             if ($session === null) {
                 return 'no_active_load';
             }
-            $scope = $this->broker->clock($session['playthrough_id'], $session['session_id'], self::TIMEOUT_MS);
+            if ($batch !== null && ($batch['session_id'] !== $session['session_id'] || $batch['playthrough_id'] !== $session['playthrough_id'])) {
+                return 'stale_session';
+            }
+            $scope = $batch ?? $this->broker->clock($session['playthrough_id'], $session['session_id'], self::TIMEOUT_MS);
             $stored = $this->connection->fetchAssociative(
-                'SELECT session_id, execution FROM core_npc_schedule_execution WHERE playthrough_id = ?',
-                [$scope['playthrough_id']]
+                'SELECT session_id, execution FROM core_npc_schedule_execution WHERE playthrough_id = ? AND character_id = ?',
+                [$scope['playthrough_id'], $characterId]
             );
             if ($stored !== false && $stored['session_id'] === $scope['session_id']) {
-                return $this->advance($scope, json_decode($stored['execution'], true, 512, JSON_THROW_ON_ERROR));
+                $run = json_decode($stored['execution'], true, 512, JSON_THROW_ON_ERROR);
+                if ($run['phase'] !== 'blocked') {
+                    return $this->advance($scope, $run);
+                }
+                // A blocked occurrence has no native owner. Recheck explicit tasks before retrying.
+                $scheduleId = $run['occurrence']['schedule_id'];
+                $revision = $run['occurrence']['revision'];
             }
             if ($stored !== false) {
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $characterId);
             }
             if ($this->connection->fetchOne(
-                'SELECT 1 FROM core_npc_task_destination_run WHERE playthrough_id = ? AND session_id = ?',
-                [$scope['playthrough_id'], $scope['session_id']]
+                "SELECT 1 FROM core_npc_task_destination_run WHERE playthrough_id = ? AND session_id = ? AND (run->>'character_id')::int = ?",
+                [$scope['playthrough_id'], $scope['session_id'], $characterId]
             ) !== false) {
                 return 'destination_task_pending';
             }
@@ -66,7 +75,7 @@ final class ScheduleWorker
         } catch (GameCallFailedException $error) {
             if (in_array($error->errorCode, ['schedule_unavailable', 'release_failed'], true)) {
                 // The native slot is unavailable or blocked until the next load. It cannot accept an apply.
-                $this->forget($session['playthrough_id']);
+                $this->forget($session['playthrough_id'], $characterId);
                 return $error->errorCode;
             }
             return 'game_unconfirmed';
@@ -83,7 +92,7 @@ final class ScheduleWorker
     {
         $schedules = new NpcScheduleDAO($this->connection);
         $markers = $schedules->markerCandidates($scope['playthrough_id'], $characterId, $scheduleId, $revision);
-        if ($markers === []) {
+        if ($markers === [] && !($scope['automatic'] ?? false)) {
             return 'no_marker_candidate';
         }
         $actors = $this->connection->fetchAllAssociative(
@@ -91,7 +100,7 @@ final class ScheduleWorker
             . "AND refid ~ '^00[0-9A-Fa-f]{6}$' ORDER BY plugin, refid LIMIT 2",
             [$characterId]
         );
-        if (count($actors) !== 1) {
+        if (count($actors) !== 1 && !($scope['automatic'] ?? false)) {
             return 'ambiguous_actor';
         }
         $occurrences = new NpcScheduleOccurrenceDAO($this->connection);
@@ -104,8 +113,16 @@ final class ScheduleWorker
         if ($occurrence['state'] === NpcScheduleOccurrenceDAO::STATE_DISPATCHED) {
             return 'dispatch_without_execution';
         }
+        if ($markers === [] || count($actors) !== 1) {
+            // A blocked window must still expire and be visible, without sending any native operation.
+            $reason = $markers === [] ? 'no_marker_candidate' : 'ambiguous_actor';
+            $this->save($scope, ['phase' => 'blocked', 'occurrence' => $occurrence, 'reason' => $reason]);
+            return $reason;
+        }
         $execution = [
             'phase' => 'travel_pending',
+            'scheduled' => $scope['automatic'] ?? false,
+            'requested_at' => $scope['gamets'],
             'occurrence' => $occurrence,
             'actor' => $actors[0],
             'markers' => $markers,
@@ -123,7 +140,7 @@ final class ScheduleWorker
     {
         $o = $run['occurrence'];
         $phase = $run['phase'];
-        $travel = str_starts_with($phase, 'travel');
+        $travel = ($run['scheduled'] ?? false) || str_starts_with($phase, 'travel');
         $args = [$scope['playthrough_id'], $scope['session_id'], $scope['witness'], $o['token'] . ($travel ? ':travel' : ':stay')];
         $controlArgs = [...$args, self::TIMEOUT_MS];
         $dao = new NpcScheduleDAO($this->connection);
@@ -134,8 +151,11 @@ final class ScheduleWorker
         ) !== false;
         if (!$use['usable'] || !$actorStillLinked) {
             $this->broker->release(...$controlArgs);
-            $this->forget($scope['playthrough_id']);
+            $this->forget($scope['playthrough_id'], $o['character_id']);
             return $use['reason'] ?? 'actor_changed';
+        }
+        if ($run['scheduled'] ?? false) {
+            return $this->followSchedule($scope, $run, $controlArgs);
         }
         if ($phase === 'travel_release') {
             $this->broker->release(...$controlArgs);
@@ -155,7 +175,7 @@ final class ScheduleWorker
         } catch (GameCallFailedException $error) {
             if ($error->errorCode === 'slot_changed') {
                 $this->broker->release(...$controlArgs);
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $o['character_id']);
                 return 'native_slot_changed';
             }
             if ($error->errorCode !== 'not_held') {
@@ -172,11 +192,11 @@ final class ScheduleWorker
             if (!$travel && ($released['state'] ?? null) === 'stayed' && ($released['stay_complete'] ?? null) === true) {
                 return $this->finish($scope, $run, true);
             }
-            $this->forget($scope['playthrough_id']);
+            $this->forget($scope['playthrough_id'], $o['character_id']);
             return 'window_ended';
         }
         if ($status !== null && isset($status['disposition'])) {
-            $this->forget($scope['playthrough_id']);
+            $this->forget($scope['playthrough_id'], $o['character_id']);
             return 'native_ended';
         }
 
@@ -185,17 +205,17 @@ final class ScheduleWorker
         }
         if ($status === null) {
             if ($phase !== 'travel_pending' && $phase !== 'stay_pending') {
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $o['character_id']);
                 return 'operation_lost';
             }
             if (!$travel && ($scope['gamets'] < $o['arrives_at']
                 || $scope['gamets'] - $o['arrives_at'] > self::FIRST_STAY_SAMPLE_GAMETS)) {
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $o['character_id']);
                 return 'stay_start_missed';
             }
             $current = $dao->markerCandidates($scope['playthrough_id'], $o['character_id'], $o['schedule_id'], $o['revision']);
             if (!in_array($marker, $current, true)) {
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $o['character_id']);
                 return 'marker_changed';
             }
             try {
@@ -221,7 +241,7 @@ final class ScheduleWorker
                 if (!$travel && ($status['state'] ?? null) === 'stayed' && ($status['stay_complete'] ?? null) === true) {
                     return $scope['gamets'] >= $o['ends_at'] ? $this->finish($scope, $run, true) : 'stay_terminal_pending_clock';
                 }
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $o['character_id']);
                 return 'native_ended';
             }
         }
@@ -230,7 +250,7 @@ final class ScheduleWorker
             $this->checkReceipt($status, $run, $marker, $travel);
         } catch (GameRpcException) {
             $this->broker->release(...$controlArgs);
-            $this->forget($scope['playthrough_id']);
+            $this->forget($scope['playthrough_id'], $o['character_id']);
             return 'native_receipt_mismatch';
         }
         if ($phase === 'travel_pending') {
@@ -239,7 +259,7 @@ final class ScheduleWorker
                 $scope['session_id'], $o['revision'], $scope['gamets']);
             if ($dispatch['outcome'] !== NpcScheduleOccurrenceDAO::ACCEPTED) {
                 $this->broker->release(...$controlArgs);
-                $this->forget($scope['playthrough_id']);
+                $this->forget($scope['playthrough_id'], $o['character_id']);
                 return $dispatch['reason'];
             }
         }
@@ -254,6 +274,105 @@ final class ScheduleWorker
         }
         $this->save($scope, $run);
         return $run['phase'] === 'travel_release' ? $this->advance($scope, $run) : $run['phase'];
+    }
+
+    /** Reconcile one game-owned window. An unanswered apply is retried only after status says not held. */
+    private function followSchedule(array $scope, array $run, array $args): string {
+        $o = $run['occurrence'];
+        $id = $o['character_id'];
+        $playthrough = $scope['playthrough_id'];
+        $marker = $run['markers'][$run['candidate']];
+        $marker = ['plugin' => $marker['plugin'], 'refid' => $marker['refid']];
+        $pending = $run['phase'] === 'travel_pending';
+        $now = $scope['gamets'];
+        if ($now < $run['requested_at']) {
+            $this->broker->release(...$args);
+            $this->forget($playthrough, $id);
+            return 'rewound';
+        }
+        try {
+            $reply = $this->broker->status(...$args);
+        } catch (GameCallFailedException $error) {
+            if ($error->errorCode !== 'not_held') {
+                throw $error;
+            }
+            if (!$pending || $now >= $o['ends_at']) {
+                (new NpcScheduleOccurrenceDAO($this->connection))->expire($playthrough, $id, $scope['session_id'], $now);
+                $this->forget($playthrough, $id);
+                return 'operation_lost';
+            }
+            $current = (new NpcScheduleDAO($this->connection))->markerCandidates($playthrough, $id, $o['schedule_id'], $o['revision']);
+            if (!in_array($marker, $current, true)) {
+                $this->forget($playthrough, $id);
+                return 'marker_changed';
+            }
+            try {
+                $reply = $this->broker->schedule($scope, $args[3], $run['actor'], $marker, $o, self::TIMEOUT_MS);
+            } catch (GameCallFailedException $refusal) {
+                // Only explicit target refusals allow a different marker under this token.
+                if (in_array($refusal->errorCode, ['target_not_found', 'target_unavailable'], true)
+                    && isset($run['markers'][$run['candidate'] + 1])) {
+                    ++$run['candidate'];
+                    $this->save($scope, $run);
+                    return 'try_next_marker';
+                }
+                if (($run['reason'] ?? null) !== $refusal->errorCode) {
+                    $run['reason'] = $refusal->errorCode;
+                    $this->save($scope, $run);
+                }
+                return $refusal->errorCode;
+            }
+        }
+
+        $terminal = isset($reply['disposition']);
+        $stay = $o['kind'] === 'stay';
+        $actor = $reply['actor_rid'] ?? null;
+        $target = $reply['target_rid'] ?? null;
+        if (!self::matchesLocalId($actor, $run['actor']['refid']) || !self::matchesLocalId($target, $marker['refid'])
+            || $actor !== ($run['actor_rid'] ?? $actor) || $target !== ($run['target_rid'] ?? $target)
+            || (!$terminal && (($reply['until_gamets'] ?? null) !== $o['ends_at']
+                || !in_array($reply['mode'] ?? null, $stay ? ['travel', 'stay'] : ['travel'], true)))) {
+            $this->broker->release(...$args);
+            $this->forget($playthrough, $id);
+            return 'native_receipt_mismatch';
+        }
+        if ($pending) {
+            // A lost reply can be recovered after arrival. Use the saved send time, never the later polling time.
+            $dispatch = (new NpcScheduleOccurrenceDAO($this->connection))->recordNativeDispatch(
+                $playthrough, $id, $o['token'], $scope['session_id'], $o['revision'], $run['requested_at']
+            );
+            if ($dispatch['outcome'] !== NpcScheduleOccurrenceDAO::ACCEPTED) {
+                $this->broker->release(...$args);
+                $this->forget($playthrough, $id);
+                return $dispatch['reason'];
+            }
+        }
+        if ($terminal) {
+            $sample = $reply['observed_arrival'] ?? null;
+            $proved = $stay ? ($reply['state'] === 'stayed' && ($reply['stay_complete'] ?? false) === true)
+                : $reply['state'] === 'arrived';
+            if ($proved && is_int($sample) && $sample >= $run['requested_at'] && $sample < $o['ends_at']
+                && (!$stay || $sample >= $o['arrives_at'])) {
+                if ($sample > $now || ($stay && $now < $o['ends_at'])) {
+                    return 'terminal_pending_clock';
+                }
+                $run['observed_arrival'] = $sample;
+                return $this->finish($scope, $run, $stay);
+            }
+            (new NpcScheduleOccurrenceDAO($this->connection))->expire($playthrough, $id, $scope['session_id'], $now);
+            $this->forget($playthrough, $id);
+            return 'native_ended';
+        }
+        $next = $run;
+        unset($next['reason']);
+        $next['actor_rid'] = $actor;
+        $next['target_rid'] = $target;
+        $next['phase'] = $reply['mode'] === 'stay' ? 'stay_active' : 'travel_active';
+        $next['present'] = ($reply['package_observed'] ?? false) && ($reply['within_radius'] ?? false);
+        if ($next !== $run) {
+            $this->save($scope, $next);
+        }
+        return $next['phase'];
     }
 
     /** Rejects a reply about any other actor, marker, mode or Stay deadline. */
@@ -292,7 +411,7 @@ final class ScheduleWorker
                 $scope['session_id'], $o['revision'], $sample, $scope['gamets'])
             : $occurrences->recordNativeArrival($scope['playthrough_id'], $o['character_id'], $o['token'],
                 $scope['session_id'], $o['revision'], $sample, $sample);
-        $this->forget($scope['playthrough_id']);
+        $this->forget($scope['playthrough_id'], $o['character_id']);
         return $settled['outcome'] === NpcScheduleOccurrenceDAO::ACCEPTED
             ? ($stay ? 'stayed' : 'arrived') : $settled['reason'];
     }
@@ -302,14 +421,14 @@ final class ScheduleWorker
     {
         $this->connection->executeStatement(
             'INSERT INTO core_npc_schedule_execution (playthrough_id, session_id, execution) VALUES (?, ?, ?) '
-            . 'ON CONFLICT (playthrough_id) DO UPDATE SET session_id = EXCLUDED.session_id, execution = EXCLUDED.execution',
+            . 'ON CONFLICT (playthrough_id, character_id) DO UPDATE SET session_id = EXCLUDED.session_id, execution = EXCLUDED.execution',
             [$scope['playthrough_id'], $scope['session_id'], json_encode($run, JSON_THROW_ON_ERROR)]
         );
     }
 
     /** Removes settled or invalidated authority without changing the authored definition. */
-    private function forget(string $playthroughId): void
+    private function forget(string $playthroughId, int $characterId): void
     {
-        $this->connection->executeStatement('DELETE FROM core_npc_schedule_execution WHERE playthrough_id = ?', [$playthroughId]);
+        $this->connection->executeStatement('DELETE FROM core_npc_schedule_execution WHERE playthrough_id = ? AND character_id = ?', [$playthroughId, $characterId]);
     }
 }
