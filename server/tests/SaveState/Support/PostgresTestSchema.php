@@ -93,6 +93,7 @@ final class PostgresTestSchema
         'Version20261128071000' => ['core_bgl_letter_courier_receipt'],
         'Version20261128120000' => ['core_bgl_conversation'],
         'Version20261128190700' => ['core_npc_schedule_execution'],
+        'Version20261231200000' => [],
         'Version20261128203000' => ['core_npc_task_destination_run'],
         'Version20261128150000' => ['core_npc_biography_request', 'core_npc_dynamic_profile_history'],
         'Version20261128160000' => [],
@@ -184,7 +185,6 @@ final class PostgresTestSchema
         'Version20261231160000' => ['core_bard_song'],
         'Version20261231170000' => [],
         'Version20261231180000' => [],
-        'Version20261231190000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

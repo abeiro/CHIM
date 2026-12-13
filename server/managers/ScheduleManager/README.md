@@ -322,7 +322,7 @@ to the game and reports back, so no editor or user answer ever includes it.
 batch. Travel and Stay use one token. The server records completion from a matching terminal
 receipt for the same character, marker, schedule revision and load. A socket failure preserves
 the pending token. A new load drops its authority. The per-character journal migration is
-`Version20261231190000`. Apply it before running the worker. A downgrade requires at most
+`Version20261231200000`. Apply it before running the worker. A downgrade requires at most
 one live operation per playthrough.
 
 The game accepts up to ten NPCs at once. Additional NPCs defer within their original windows.

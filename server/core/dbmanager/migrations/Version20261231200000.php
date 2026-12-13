@@ -8,7 +8,7 @@ namespace Chim\Migrations;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\Migrations\AbstractMigration;
 
-final class Version20261231190000 extends AbstractMigration {
+final class Version20261231200000 extends AbstractMigration {
     /** Retain existing in-flight tokens when upgrading from the single-slot journal. */
     public function up(Schema $schema): void {
         $this->addSql("ALTER TABLE core_npc_schedule_execution DROP CONSTRAINT core_npc_schedule_execution_pkey,
