@@ -62,6 +62,26 @@ pick one verb for that exact line.
 
 ### Request
 
+### Multiple companions on one player line
+
+The health flag GROUP_ORDERS enables an optional group_orders roster with dialogue actions and
+receipts. The client captures two to five actors, their registrations and supported orders on the game
+thread. An explicit group replaces the active follower list. A speaker can answer without taking an order.
+The API keeps the original roster away from request filters and drops it if the direct line changes.
+
+For an action-capable player turn with a roster, one closed choice selects ordinary dialogue, everyone,
+a pair, named recipients or clarification. Group replies wait for the whole answer. The existing
+dialogue model proposes one token per addressed member, including refusals. A second closed choice
+checks the entire proposal against the player's words. Both use the existing Decisions and action
+fallback settings. No per-member model calls are made. Ordinary replies keep the single-action resolver.
+
+The first reply segment carries the marked action messages with separate IDs. Publication claims each
+hold under the dialogue lock. The client accepts the batch once after playback admission and checks
+each member again on a player update. Recent terminal receipts feed that character's existing action
+outcomes context. Rechat cannot repeat the group instruction.
+
+### Single companion
+
 A typed or spoken `dialogue.request` from the player carries `"companion_orders": 1` only
 while that NPC could take an order now. `api/index.php` reads the flag from the original body,
 binds it to the line with `CompanionOrders::origin()` (the direct player line with its exact

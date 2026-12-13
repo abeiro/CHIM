@@ -37,6 +37,20 @@
 namespace chim {
     struct SpeechLine;
 
+    // Identity and capabilities captured on the game thread for one direct line.
+    struct GroupOrderMember {
+        RE::ObjectRefHandle actor;
+        RE::FormID formId;
+        std::string rid;
+        std::int64_t characterId;
+        std::string registration;
+        std::uint64_t joined;
+        bool orders;
+        bool seat;
+        bool sleep;
+        bool follow;
+    };
+
     // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
     struct CompanionOrderCommand {
         enum class Verb : std::uint8_t { FOLLOW, WAIT, RELEASE, SIT, FOLLOW_ACTOR, SLEEP };
@@ -62,6 +76,9 @@ namespace chim {
         // order that is already waiting. A direct order that arrives while this one is waiting replaces
         // it and reports its receipt.
         bool rechatParent = false;
+        std::optional<GroupOrderMember> groupMember;
+        std::optional<GroupOrderMember> groupTarget;
+        std::uint64_t groupGeneration = 0;
         std::uint64_t rechatFence = 0;
         // Set only for go_to_sleep queued from a Director scene. The scene id, line, character, socket
         // epoch and capability generation are the ticket remembered before queueIfIdle. Direct sleep
@@ -145,10 +162,16 @@ namespace chim {
         // Game thread, for each typed or spoken line to argListener. Replaces any earlier offer and drops
         // an order not yet applied. Returns true when the request may carry CAPABILITY.
         bool offer(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId,
-            std::optional<std::uint64_t> argSleepGeneration = std::nullopt);
+            std::optional<std::uint64_t> argSleepGeneration = std::nullopt, std::uint64_t* argGroupTicket = nullptr);
 
         // Game thread. The same eligibility as offer(), without closing an offer or dropping a queued order.
         bool sceneEligible(RE::Actor& argListener, const LoadSession& argSession);
+
+        // Keep a bounded roster on the direct offer and redeem it only on the first accepted reply.
+        bool bindGroup(RE::Actor& argSpeaker, const LoadSession& argSession, const std::string& argChain,
+            std::vector<GroupOrderMember> argMembers, std::uint64_t argGeneration, std::uint64_t argTicket);
+        std::vector<CompanionOrderCommand> takeGroup(const nlohmann::json& argResult, const SpeechLine& argLine, const std::string& argSession);
+        void queueGroup(std::vector<CompanionOrderCommand> argCommands, bool argAccepted);
 
         // Game thread. Queues one scene order when no order is already waiting. The direct-line offer is left as it is.
         bool runScene(RE::Actor& argListener, const LoadSession& argSession, const std::string& argChainId, const std::string& argSceneId,
@@ -304,6 +327,9 @@ namespace chim {
             std::int64_t characterId = 0;
             Clock::time_point expires;
             std::optional<std::uint64_t> sleepGeneration;
+            bool groupOnly = false;
+            std::vector<GroupOrderMember> members;
+            std::uint64_t generation = 0;
         };
 
         // Sleep for one admitted Rechat continuation. It is not a general companion offer.
@@ -550,7 +576,7 @@ namespace chim {
         std::optional<Offer> openOffer;
         // One exact parent at a time, up to RECHAT_SLEEP_OFFER_LIMIT. A later turn does not erase an earlier one.
         std::vector<RechatSleepOffer> rechatSleepOffers;
-        std::optional<CompanionOrderCommand> queued;
+        std::vector<CompanionOrderCommand> queued;
         std::atomic_bool commandQueued{false};
         std::atomic<std::uint64_t> fence{0};
         std::atomic<std::uint64_t> rechatSleepFence{0};

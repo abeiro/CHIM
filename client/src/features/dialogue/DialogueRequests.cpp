@@ -61,6 +61,7 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
+#include "skyrim/PlayerFollowers.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/rpc/RpcDispatcher.h"
 #include "features/saves/SaveState.h"
@@ -1679,7 +1680,8 @@ namespace chim {
         const auto sleepOrdersGeneration = directPlayerLine && actionReceiptsGeneration && CompanionOrders::get().canOfferSleep(*argListener)
             ? ServerHandshake::get().sleepOrdersGeneration() : std::nullopt;
         const auto sleepOffer = sleepOrdersGeneration == actionReceiptsGeneration ? sleepOrdersGeneration : std::nullopt;
-        if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId, sleepOffer)) {
+        std::uint64_t groupTicket = 0;
+        if (directPlayerLine && CompanionOrders::get().offer(*argListener, argSession, chainId, sleepOffer, &groupTicket)) {
             body[CompanionOrders::CAPABILITY] = 1;
             const bool seatOffered = CompanionOrders::get().supportsSit() && SeatOrder::canStart(*argListener);
             const auto occupied = argListener->GetOccupiedFurniture().get();
@@ -1697,6 +1699,41 @@ namespace chim {
             }
             if (sleepOffer) {
                 body[CompanionOrders::SLEEP_CAPABILITY] = 1;
+            }
+        }
+        if (groupTicket && actionReceiptsGeneration && ServerHandshake::get().groupOrdersGeneration() == actionReceiptsGeneration) {
+            // An explicit group is a hard boundary. Without one only active followers hear collective orders.
+            const auto& selected = currentGroup(argSession, *player);
+            const auto nearby = selected.empty() ? groupCandidates(argSession) : std::vector<GroupMember>{};
+            const auto& candidates = selected.empty() ? nearby : selected;
+            const auto& present = body["actors"]["present"];
+            auto& orders = CompanionOrders::get();
+            const auto beds = ServerHandshake::get().sleepOrdersGeneration();
+            std::vector<GroupOrderMember> members;
+            auto rows = nlohmann::json::array();
+            bool overflow = false;
+            for (const auto& member : candidates) {
+                const auto actor = member.handle.get();
+                if (!actor || (selected.empty() && PlayerFollowers::standingOf(*actor) != PlayerFollowers::Standing::ACTIVE)) {
+                    continue;
+                }
+                if (members.size() == OrderQuest::SLOTS || !std::ranges::any_of(present, [&](const auto& row) {
+                        return row.contains("rid") && row.at("rid") == member.rid;
+                    })) {
+                    overflow = true;
+                    continue;
+                }
+                const bool eligible = orders.sceneEligible(*actor, argSession);
+                const bool seat = eligible && orders.supportsSit() && SeatOrder::canStart(*actor) && seatOutcomesGeneration == actionReceiptsGeneration;
+                const bool sleep = eligible && beds == actionReceiptsGeneration && orders.canOfferSleep(*actor);
+                const bool follow = eligible && followActorGeneration == actionReceiptsGeneration && orders.supportsFollowActor();
+                members.push_back({RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(actor.get())), member.formId,
+                    member.rid, member.characterId, member.registration, member.joined, eligible, seat, sleep, follow});
+                rows.push_back({{"rid", member.rid}, {"character_id", member.characterId}, {"name", member.name},
+                    {"orders", eligible}, {"seat", seat}, {"sleep", sleep}, {"follow", follow}});
+            }
+            if (members.size() >= 2 && orders.bindGroup(*argListener, argSession, chainId, std::move(members), *actionReceiptsGeneration, groupTicket)) {
+                body["group_orders"] = {{"members", std::move(rows)}, {"overflow", overflow}};
             }
         }
         // Attack, brawl and surrender are offered only on the original direct line with action receipts, while this
@@ -2070,6 +2107,7 @@ namespace chim {
                 }
                 if (actionReceiptsGeneration && ServerHandshake::get().actionReceiptsGeneration() != actionReceiptsGeneration) {
                     argBody.erase(ActionReceipts::CAPABILITY);
+                    argBody.erase("group_orders");
                     argBody.erase(SEAT_OUTCOME_CAPABILITY);
                     argBody.erase(CompanionOrders::SLEEP_CAPABILITY);
                     if (CastSpellRequest::clearExecutor(argBody)) {

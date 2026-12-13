@@ -22,6 +22,10 @@ use Chim\Managers\ActionsManager\AddBountyAction;
 use Chim\Managers\ActionsManager\CheckInventoryAction;
 use Chim\Managers\ActionsManager\PayBountyAction;
 use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\ActionResolver;
+use Chim\Managers\ActionsManager\GroupOrders;
+use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\EndConversationAction;
@@ -56,6 +60,84 @@ final class ActionReceiptTest extends TestCase
     private const OWNER = 'FF000D62';
 
     private DateTimeImmutable $now;
+
+    /** Weak evidence for a group must not turn a normal question into a request for names. */
+    public function testUncertainGroupRouting(): void {
+        $offer = ['members' => [['rid' => self::OWNER, 'name' => 'Lydia'], ['rid' => 'FF000D63', 'name' => 'Aela']]];
+        $input = ['dialogue' => ['text' => 'Can we wait here?'], 'actors' => ['present' => $offer['members']]];
+        foreach ([
+            [0.4, 0.3, null],
+            [0.35, 0.35, null],
+            [0.3, 0.4, 'clarify'],
+        ] as [$normal, $group, $expected]) {
+            $service = new TypedChoice(decide: static fn (): array => [
+                'o1' => $normal, 'o2' => $group, 'o3' => 0.1, 'o4' => 0.1, 'o5' => 0.1,
+            ]);
+            self::assertSame($expected, GroupOrders::route($offer, $input, new ActionResolver($service), static fn (): bool => false));
+        }
+    }
+
+    /** A normal player turn may publish two distinct orders. A refusal must not settle the other NPC's receipt. */
+    public function testGroupOrderReceipts(): void {
+        $roster = [
+            'n1' => ['name' => 'Lydia', 'id' => 42, 'rid' => self::OWNER, 'actions' => ['take_seat', 'follow_actor']],
+            'n2' => ['name' => 'Aela', 'id' => 43, 'rid' => 'FF000D63', 'actions' => ['end_order', 'follow_actor']],
+        ];
+        $input = [
+            'playthrough_id' => self::PLAYTHROUGH, 'chain_id' => self::CHAIN, 'session_id' => self::SESSION,
+            'gamets' => 10, 'gametm' => 20, 'dialogue' => ['text' => 'Lydia, sit. Aela, go back to what you were doing.'],
+        ];
+        $service = new TypedChoice(decide: static function (string $state, string $instruction, array $criteria): array {
+            self::assertStringNotContainsString(self::OWNER, $state);
+            return isset($criteria['none']) ? ['o1' => 1.0, 'none' => 0.0]
+                : ['o1' => 0.0, 'o2' => 0.0, 'o3' => 0.0, 'o4' => 1.0, 'o5' => 0.0];
+        });
+        $resolver = new ActionResolver($service);
+        $live = static fn (): bool => false;
+        $input['actors']['present'] = array_values($roster);
+        $scope = GroupOrders::route(['members' => array_values($roster)], $input, $resolver, $live);
+        self::assertSame('named', $scope);
+        $offer = ['members' => array_values($roster)];
+        self::assertNull(GroupOrders::route($offer, $input, new ActionResolver(), $live));
+        self::assertSame('clarify', GroupOrders::route($offer + ['overflow' => true], $input, $resolver, $live));
+        // An ambiguous roster must neither interrupt conversation nor authorize a group order.
+        $ambiguous = $input;
+        $ambiguous['actors']['present'][] = ['rid' => '0xff000d63', 'name' => 'Aela'];
+        self::assertNull(GroupOrders::route($offer, $ambiguous, new ActionResolver(), $live));
+        self::assertSame('clarify', GroupOrders::route($offer, $ambiguous, $resolver, $live));
+        $ambiguous = $input;
+        $ambiguous['actors']['present'][1]['name'] = ' LYDIA ';
+        self::assertSame('clarify', GroupOrders::route($offer, $ambiguous, $resolver, $live));
+        self::assertSame([], GroupOrders::select($roster, 'clarify', 'n1=take_seat,n2=end_order'));
+        self::assertCount(1, GroupOrders::select($roster, 'pair', 'n1=refuse,n2=end_order'));
+        self::assertSame(self::OWNER, GroupOrders::select($roster, 'named', 'n2=follow_actor:n1')[0]['target']);
+        $orders = GroupOrders::select($roster, $scope, 'n1=take_seat,n2=end_order');
+        self::assertTrue(GroupOrders::authorized($orders, $roster, $input['dialogue']['text'], $resolver, $live));
+        self::assertFalse(GroupOrders::authorized($orders, $roster, $input['dialogue']['text'], $resolver, static fn (): bool => true));
+        self::assertSame([], GroupOrders::select($roster, 'all', 'n1=take_seat'));
+        self::assertSame([], GroupOrders::select($roster, $scope, 'n1=take_seat,n1=take_seat'));
+        self::assertSame([], GroupOrders::select($roster, $scope, 'n1=end_order,n2=end_order'));
+        self::assertSame([], GroupOrders::select($roster, $scope, 'n1=follow_actor:n2,n2=follow_actor:n1'));
+
+        $handler = new MessageHandler(new FakeMessageNotifier(), 60, 1024, fn (): DateTimeImmutable => $this->now);
+        $request = $handler->createRequest('player', $input, $this->now);
+        // A Rechat opening carries the orders once. Directions, later segments and follow-ups carry none.
+        self::assertSame([], GroupOrders::forSegment($orders, 0, false, false));
+        self::assertSame([], GroupOrders::forSegment($orders, 1, true, false));
+        self::assertSame([], GroupOrders::forSegment($orders, 0, true, true));
+        $opening = GroupOrders::forSegment($orders, 0, true, false);
+        $batch = GroupOrders::publish($opening, $input + ['rechat_mode' => 'group'], $request, $handler, self::PLAYTHROUGH);
+        self::assertCount(2, $batch);
+        self::assertNotSame($batch[0]['message_id'], $batch[1]['message_id']);
+        foreach ($batch as $index => $row) {
+            $order = $orders[$index];
+            $body = $this->body($row['message_id'], $request->requestId, $order['action'], $index ? 'refused' : 'applied');
+            $body['owner_rid'] = $order['rid'];
+            $body['character_id'] = $order['id'];
+            self::assertSame('recorded', ActionReceipt::record($body, $this->now)['body']['status']);
+            self::assertSame('duplicate', ActionReceipt::record($body, $this->now)['body']['status']);
+        }
+    }
 
     /** Make Follower has no wire arguments and requires a literal boolean marker. */
     public function testMakeFollowerReceiptCoversOnlyItsExactMarker(): void

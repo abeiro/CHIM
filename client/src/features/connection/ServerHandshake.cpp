@@ -289,6 +289,8 @@ namespace chim {
             result.returnBackHome = returnBackHome != capabilities->end() && returnBackHome->is_boolean() && returnBackHome->get<bool>();
             const auto seatOutcomes = capabilities->find("seat_outcomes");
             result.seatOutcomes = seatOutcomes != capabilities->end() && seatOutcomes->is_boolean() && seatOutcomes->get<bool>();
+            const auto groupOrders = capabilities->find("group_orders");
+            result.groupOrders = groupOrders != capabilities->end() && groupOrders->is_boolean() && groupOrders->get<bool>();
             const auto sleepOrders = capabilities->find("sleep_orders");
             result.sleepOrders = sleepOrders != capabilities->end() && sleepOrders->is_boolean() && sleepOrders->get<bool>();
             const auto arrest = capabilities->find("arrest_player");
@@ -1245,6 +1247,15 @@ namespace chim {
         return generation;
     }
 
+    // Older servers continue to receive the ordinary single-listener request.
+    std::optional<std::uint64_t> ServerHandshake::groupOrdersGeneration() const {
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.groupOrders || !current.actionReceipts) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::sleepOrdersGeneration() const {
         std::lock_guard lock(stateMutex);
         if (!socketOpen || apiDown || current.state != State::Compatible || !current.sleepOrders || !current.actionReceipts) {
@@ -1383,6 +1394,7 @@ namespace chim {
             && logged.makeFollower == argResult.makeFollower
             && logged.returnBackHome == argResult.returnBackHome
             && logged.seatOutcomes == argResult.seatOutcomes
+            && logged.groupOrders == argResult.groupOrders
             && logged.sleepOrders == argResult.sleepOrders
             && logged.arrestPlayer == argResult.arrestPlayer
             && logged.training == argResult.training

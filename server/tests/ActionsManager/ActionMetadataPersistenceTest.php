@@ -12,6 +12,7 @@ use Chim\Managers\ActionsManager\ActionMetadataEditor;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Migrations\Version20261127140000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
@@ -42,6 +43,39 @@ final class ActionMetadataPersistenceTest extends TestCase
     protected function tearDown(): void
     {
         $this->schema?->drop();
+    }
+
+    /** Each companion keeps their own name and faction restrictions, including targeted follow. */
+    public function testGroupOrderEligibility(): void {
+        $members = [];
+        foreach (['FF000001' => 'Lydia', 'FF000002' => 'Aela'] as $rid => $name) {
+            $id = (int) $this->connection->fetchOne(
+                "INSERT INTO core_npc (canonical_name, oghma_knowledge_tags, metadata) VALUES (?, ?, '{}') RETURNING character_id",
+                [$name, $name === 'Aela' ? 'companions' : 'housecarls']
+            );
+            $this->connection->insert('core_npc_actor', ['character_id' => $id, 'plugin' => '', 'refid' => $rid]);
+            $members[] = ['rid' => $rid, 'character_id' => $id, 'name' => $name, 'orders' => true, 'follow' => true];
+        }
+        $this->connection->executeStatement(
+            "INSERT INTO core_action_metadata (owner, action_id, revision, overrides, policy) VALUES "
+            . "('core', 'wait_here', 1, '{}', '{\"deny_npcs\":[\"Lydia\"]}'), "
+            . "('core', 'follow_actor', 1, '{}', '{\"deny_factions\":[\"companions\"]}')"
+        );
+        $resolve = static fn (array $offer, array $present): array => GroupOrders::roster(
+            ['members' => $offer], ['actors' => ['present' => $present], 'gamets' => 1000],
+            '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'
+        );
+        // Valid IDs alone must not let swapped labels redirect an order or hide a duplicate actor.
+        $swapped = $members;
+        [$swapped[0]['name'], $swapped[1]['name']] = [$members[1]['name'], $members[0]['name']];
+        self::assertSame([], $resolve($swapped, $members));
+        self::assertSame([], $resolve($members, [...$members, $members[0]]));
+        self::assertSame([], $resolve($members, [...$members, ['rid' => '0xff000001', 'name' => 'Lydia']]));
+        $roster = $resolve($members, array_reverse($members));
+        self::assertNotContains('wait_here', $roster['n1']['actions']);
+        self::assertContains('wait_here', $roster['n2']['actions']);
+        self::assertContains('follow_actor', $roster['n1']['actions']);
+        self::assertNotContains('follow_actor', $roster['n2']['actions']);
     }
 
     /**
