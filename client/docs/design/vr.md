@@ -112,6 +112,14 @@ Two strong pulses signal a question. A handover pulses the holding hand.
 Open mic does not pulse for each utterance. Feedback requires a connected controller and the
 game's OpenVR interface. Missing feedback never blocks the action.
 
+## Optional quick actions
+
+Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
+Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
+Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
+Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
+Remove the separate preset and restart to disable it. VRIK is independent.
+
 ## Controller gestures
 
 With the optional CHIM MCM and VRIK installed, assign CHIM actions in the VRIK gesture menu.
