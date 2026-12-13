@@ -3,6 +3,7 @@
 // guarded gameplay poll. Narrator text uses the worker and its frozen admission.
 // Desktop focus protects open mic and keyboard input unless the user allows background VR hotkeys.
 
+#include "skyrim/VrHaptics.h"
 #include "features/dialogue/PushToTalk.h"
 
 #include "audio/Microphone.h"
@@ -423,6 +424,9 @@ namespace chim {
         upload.request_stop();
         decision.request_stop();
         if (active) {
+            if (std::string_view(argReason) == "player_cancel") {
+                VrHaptics::play(VrHaptics::Cue::CANCEL);
+            }
             spdlog::info("push_to_talk_cancelled take={} reason={}", cancelledTake, argReason);
         }
         return cancelledTake + 1;
@@ -558,6 +562,10 @@ namespace chim {
         // An open mic take receives the utterance open mic is cutting instead of recording while a key is held.
         // It shows no progress and no notice for nothing heard: open mic hears many sounds that were not a line.
         const bool openMic = argTake.openMic != 0;
+        const auto key = Config::key(Hotkey::PushToTalk);
+        const bool automatic = Config::get().vrHapticHand == 0 && !argTake.gesture && key >= Config::FIRST_VR_KEY;
+        const auto hand = automatic ? (((key - Config::FIRST_VR_KEY) / 64) % 2 ? VrHaptics::Hand::LEFT : VrHaptics::Hand::RIGHT)
+                                    : VrHaptics::Hand::AUTO_HAND;
         const auto tell = [this, &argTake, openMic](const std::string& argText, bool argImportant) {
             if (!openMic) {
                 notify(argTake, argText);
@@ -601,6 +609,8 @@ namespace chim {
             } else if (!argTake.narrator) {
                 notify(argTake, "Listening...");
             }
+            // First captured samples prove the microphone started. Gestures have no controller ID.
+            bool started = false;
             recording = Microphone::record(
                 Config::get().voice.microphoneDeviceId,
                 [this, &argTake, &focusLost]() {
@@ -618,6 +628,10 @@ namespace chim {
                     return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
                 argTake.maxLength, [&](std::string_view argSamples) {
+                    if (!started && takeCurrent(argTake)) {
+                        started = true;
+                        VrHaptics::play(VrHaptics::Cue::START, hand);
+                    }
                     if (!argTake.narrator && !argTake.assistant && Config::get().voice.streamPushToTalk) {
                         stream.append(argSamples, uploadHeaders);
                     }
@@ -631,6 +645,10 @@ namespace chim {
         if (!takeCurrent(argTake) || recording.discarded) {
             spdlog::info("push_to_talk_discarded take={} reason=cancelled", argTake.id);
             return std::nullopt;
+        }
+        if (!openMic && (!recording.error.empty() || recording.reachedLimit ||
+                recording.seconds < std::chrono::duration<double>(MIN_RECORDING).count() || recording.peak < SILENCE_PEAK)) {
+            VrHaptics::play(VrHaptics::Cue::ERROR_TAKE, hand);
         }
         if (!recording.error.empty()) {
             tell(recording.error, true);
@@ -663,6 +681,9 @@ namespace chim {
                 return std::nullopt;
             }
             uploadStop = stop;
+        }
+        if (!openMic) {
+            VrHaptics::play(VrHaptics::Cue::SEND, hand);
         }
         // While the upload blocks, a scoped observer polls only the Win32 foreground window. Focus
         // lost even once stops this upload and fails the take, even if it is regained before the

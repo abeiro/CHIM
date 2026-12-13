@@ -68,6 +68,8 @@ namespace chim {
         // The numeric settings the MCM can change. load reads each with this range; step is the finest
         // difference a saved value keeps (the MCM sliders move in whole multiples of it).
         constexpr Config::NumberSetting NUMBERS[] = {
+            {"VR.Strength", "VR", "Strength", 0.0f, 100.0f, 1.0f},
+            {"VR.HapticHand", "VR", "HapticHand", 0.0f, 2.0f, 1.0f},
             {"Audio.Volume", "Audio", "Volume", 0.0f, 500.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
@@ -483,6 +485,14 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.audio.headTrackingReleaseSeconds);
             } else if (section == "audio" && key == "mouthbusywaitseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
+            } else if (section == "vr" && key == "haptics") {
+                config.vrHaptics = flag(value);
+            } else if (section == "vr" && key == "strength") {
+                number(key, value, "VR.Strength", config.vrStrength);
+            } else if (section == "vr" && key == "haptichand") {
+                number(key, value, "VR.HapticHand", config.vrHapticHand);
+            } else if (section == "vr" && key == "lefthanded") {
+                config.vrLeftHanded = flag(value);
             } else if (section == "vr" && key == "gestures") {
                 config.vrGestures = flag(value);
             } else if (argVr && section == "vr" && key == "cancelreplykey") {

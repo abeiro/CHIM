@@ -1,5 +1,6 @@
 // Game event routing. See GameEvents.h.
 
+#include "skyrim/VrHaptics.h"
 #include "skyrim/GameEvents.h"
 
 #include "net/ServerSocket.h"
@@ -223,6 +224,7 @@ namespace chim {
             CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
+            VrHaptics::poll();
             ConfirmationView::pollVrPrompt();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
@@ -692,6 +694,7 @@ namespace chim {
                 GameTask::add(tasks, []() { ConversationManners::releaseAttention("disconnect"); });
             }
             PushToTalk::get().cancel("disconnect");
+            VrHaptics::clear();
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
@@ -973,6 +976,7 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("load");
+                VrHaptics::clear();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
@@ -1026,6 +1030,7 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("new_game");
+                VrHaptics::clear();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();

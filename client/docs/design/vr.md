@@ -83,6 +83,15 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
+## Controller feedback
+
+In Controls, enable haptics and choose pulse strength and hand. Restart after changing these options.
+A short pulse means the microphone captured samples, two light pulses mean submission and three
+mean recording failed. Cancel gives a longer pulse. Mute descends and unmute ascends.
+Two strong pulses signal a question. A handover pulses the holding hand.
+Open mic does not pulse for each utterance. Feedback requires a connected controller and the
+game's OpenVR interface. Missing feedback never blocks the action.
+
 ## Controller gestures
 
 With the optional CHIM MCM and VRIK installed, assign CHIM actions in the VRIK gesture menu.
