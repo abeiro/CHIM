@@ -2168,11 +2168,15 @@ Every admitted player line and Rechat follow-up writes one `DialogueTiming` info
 Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
 absent. Stages: `received`, `admitted`, `player_speech` (player line recorded and voiced), `minime`, `game_reads`
 (journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `scene_classified`, `llm_sent`,
-`llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts`, `line1_published`,
+`llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts_start` (first plain NPC voice attempt),
+`line1_tts` (audio processing finished), `line1_published`,
 `game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed` and `end` (after the
 memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
+
+A relationship turn can start the first voice before `llm_done` while publication still waits for validation.
+A cancelled turn can have a start without a published line.
 
 ## 15. Implementation Order
 
