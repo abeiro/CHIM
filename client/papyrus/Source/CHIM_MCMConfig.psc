@@ -68,6 +68,7 @@ int rowCount
 ; The Send All Factions option of the Status page, or -1 on other pages.
 int leftPulse = -1
 int rightPulse = -1
+int testCaption = -1
 int refreshVr = -1
 int micPicker = -1
 int micRefresh = -1
@@ -166,6 +167,7 @@ event OnPageReset(string a_page)
 	rowCount = 0
 	leftPulse = -1
 	rightPulse = -1
+	testCaption = -1
 	refreshVr = -1
 	micPicker = -1
 	micRefresh = -1
@@ -191,6 +193,8 @@ event OnPageReset(string a_page)
 		ShowWorld()
 	elseif a_page == "VR Controls"
 		ShowVrControls()
+	elseif a_page == "VR Interface"
+		ShowVrInterface()
 	elseif a_page == "VR Status"
 		ShowVrStatus()
 	elseif a_page == PAGE_STATUS
@@ -260,6 +264,8 @@ event OnOptionSelect(int a_option)
 	if refreshVr >= 0
 		if a_option == refreshVr
 			ForcePageReset()
+		elseif a_option == testCaption
+			SetTextOptionValue(a_option, CHIM_Functions.vrStatus(12))
 		elseif a_option == leftPulse
 			SetTextOptionValue(a_option, CHIM_Functions.vrStatus(10))
 		elseif a_option == rightPulse
@@ -391,9 +397,10 @@ endFunction
 ; Page order: Controls first, Status last.
 function SetPages()
 	if CHIM_Functions.isDependencyLoaded("VR")
-		Pages = new string[7]
+		Pages = new string[8]
 		Pages[5] = "VR Controls"
-		Pages[6] = "VR Status"
+		Pages[6] = "VR Interface"
+		Pages[7] = "VR Status"
 	else
 		Pages = new string[5]
 	endif
@@ -420,6 +427,15 @@ function ShowVrControls()
 	AddFlag("VRIK Gestures", "VR.Gestures", "Register CHIM actions in VRIK. Restart the game after changing this.")
 endFunction
 
+; Headset presentation preferences.
+function ShowVrInterface()
+	AddHeaderOption("Subtitles")
+	AddFlag("Directional Subtitles", "VR.Directional", "Add speaker details to native NPC dialogue. Restart after changes.")
+	AddFlag("Speaker Names", "VR.CaptionNames", "Disable if another subtitle renderer adds names.")
+	AddFlag("Direction Indicators", "VR.CaptionArrows", "Show left, right or behind at the start of each line.")
+	AddNumber("Maximum Captions", "VR.CaptionLimit", 1.0, 8.0, 1.0, "{0}", "", "Maximum simultaneous CHIM subtitles. Other speakers are preserved.")
+endFunction
+
 ; Status labels distinguish installation from runtime capability and player-confirmed feedback.
 function ShowVrStatus()
 	int generation = pageGeneration
@@ -431,6 +447,7 @@ function ShowVrStatus()
 	AddStatus("Skyrim VR", CHIM_Functions.vrStatus(0), "Runtime version. Reaching this menu does not verify every address.")
 	AddStatus("CHIM", CHIM_Functions.getChimVersion(), "Running client build.")
 	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Offline"), "Check the server address if offline.")
+	AddStatus("VR Address Library", CHIM_Functions.vrStatus(13), "Checks for the VR database file. Individual addresses are not verified.")
 	AddStatus("Player update", CHIM_Functions.vrStatus(1), "Input fallback keeps CHIM running when another plugin owns the update hook.")
 	AddHeaderOption("Integrations")
 	AddStatus("VRIK", CHIM_Functions.vrStatus(2), "Assign CHIM gestures in VRIK to verify delivery.")
@@ -451,6 +468,7 @@ function ShowVrStatus()
 	leftPulse = AddTextOption("Left controller", "Pulse")
 	rightPulse = AddTextOption("Right controller", "Pulse")
 	micTest = AddTextOption("Test microphone", "Start")
+	testCaption = AddTextOption("Test subtitles", "Preview")
 	refreshVr = AddTextOption("Refresh status", "Refresh")
 endFunction
 

@@ -1,6 +1,8 @@
 // Game event routing. See GameEvents.h.
 
 #include "skyrim/VrHaptics.h"
+#include "skyrim/Subtitles.h"
+#include <filesystem>
 #include "skyrim/GameEvents.h"
 #include "audio/AudioManager.h"
 
@@ -226,6 +228,7 @@ namespace chim {
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
             VrHaptics::poll();
+            Subtitles::pollPreview();
             ConfirmationView::pollVrPrompt();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
@@ -683,6 +686,13 @@ namespace chim {
                 VrHaptics::play(VrHaptics::Cue::START, argRow == 10 ? VrHaptics::Hand::LEFT : VrHaptics::Hand::RIGHT);
                 VrHaptics::poll();
                 return "Pulse requested";
+            case 12:
+                Subtitles::requestPreview();
+                return "Close menu";
+            case 13: {
+                std::error_code error;
+                return std::filesystem::is_regular_file("Data/SKSE/Plugins/version-1-4-15-0.csv", error) ? "File found" : "Not verified";
+            }
             default: return {};
         }
     }

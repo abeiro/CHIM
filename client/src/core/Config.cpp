@@ -70,6 +70,7 @@ namespace chim {
         constexpr Config::NumberSetting NUMBERS[] = {
             {"VR.Strength", "VR", "Strength", 0.0f, 100.0f, 1.0f},
             {"VR.HapticHand", "VR", "HapticHand", 0.0f, 2.0f, 1.0f},
+            {"VR.CaptionLimit", "VR", "CaptionLimit", 1.0f, 8.0f, 1.0f},
             {"VR.TargetMode", "VR", "TargetMode", 0.0f, 4.0f, 1.0f},
             {"Audio.Volume", "Audio", "Volume", 0.0f, 500.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
@@ -496,6 +497,14 @@ namespace chim {
                 config.vrLeftHanded = flag(value);
             } else if (section == "vr" && key == "showtarget") {
                 config.vrShowTarget = flag(value);
+            } else if (section == "vr" && key == "captionlimit") {
+                number(key, value, "VR.CaptionLimit", config.vrCaptionLimit);
+            } else if (section == "vr" && key == "captionarrows") {
+                config.vrCaptionArrows = flag(value);
+            } else if (section == "vr" && key == "captionnames") {
+                config.vrCaptionNames = flag(value);
+            } else if (section == "vr" && key == "directional") {
+                config.vrDirectional = flag(value);
             } else if (section == "vr" && key == "targetmode") {
                 number(key, value, "VR.TargetMode", config.vrTargetMode);
             } else if (section == "vr" && key == "gestures") {
