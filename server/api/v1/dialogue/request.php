@@ -3493,10 +3493,9 @@ function acceptRechat(array $wire): void
         );
         $queued = $messages->enqueue($request, 'dialogue');
 
-        // Only the delivered opening of this exchange can establish the responder's own refusal.
-        $opening = DialogueRequest::rechatSegments($root['request_id'], $input['playthrough_id'], 1);
-        $payload = json_decode($opening[0]['payload'] ?? '{}', true);
-        $declined = isset($payload['group_refusals']) ? ($payload['group_refusals'][$rid->value] ?? null) === $characterId : null;
+        // The exchange can outlive its opening messages. An empty map still prevents a second Sleep offer.
+        $refusals = $root['request_payload']['rechat_seal']['group_refusals'] ?? null;
+        $declined = $refusals === null ? null : ($refusals[$rid->value] ?? null) === $characterId;
         return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined];
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
@@ -5737,11 +5736,6 @@ function processDialogue(
             // Decide before either publisher can claim a cooldown or create an action message.
             $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
             if ($rechat !== null || isset($input['rechat_mode'])) {
-                // Rechat reads only the opening, even when it contains narration alone.
-                // An empty map still marks a group turn so Rechat cannot repeat Sleep.
-                if ($index === 0 && $rechat === null && $groupRefusals !== null) {
-                    $payload['group_refusals'] = $groupRefusals;
-                }
                 // As below, a line sent before the reply is finished first reserves the next one.
                 if ($moreFollow) {
                     $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
@@ -5750,7 +5744,7 @@ function processDialogue(
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
-                    $contextText, $historyVisible, $narrationProof, $batch);
+                    $contextText, $historyVisible, $narrationProof, $batch, $groupRefusals);
                 DialogueStageTiming::published($messageIds[0]);
                 $publishedMessageIds[] = array_shift($messageIds);
                 return;
@@ -7882,11 +7876,12 @@ function publishRechatSegment(
     ?string $contextText = null,
     bool $showInHistory = true,
     ?array $narrationProof = null,
-    array $batch = []
+    array $batch = [],
+    ?array $groupRefusals = null
 ): void {
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $request, $messages, $messageId, $payload, $final, $listener, $speaker, $endsConversation,
-        $contextText, $showInHistory, $narrationProof, $batch
+        $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals
     ) {
         $root = DialogueRechat::root($input);
         $expectedRoot = $input['rechat_root'] ?? $request->requestId;
@@ -7920,7 +7915,8 @@ function publishRechatSegment(
                     $request->requestId,
                     $payload['result']['segment']['count'],
                     $payload['result']['rechat']['target'],
-                    $endsConversation
+                    $endsConversation,
+                    isset($input['rechat_root']) ? null : $groupRefusals
                 );
             }
             DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
