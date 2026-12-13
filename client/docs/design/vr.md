@@ -1,7 +1,8 @@
 # Skyrim VR
 
 What `chim.dll` does on Skyrim VR 1.4.15 (SKSEVR), what it needs there, and what stays off. Nothing in
-this note has been tried in a headset; see "Not verified".
+this guide replaces a headset test. For each candidate, use the
+[VR release checklist](#vr-release-checklist). See [Not verified](#not-verified) for the limits of the offline checks.
 
 ## How VR is told apart
 
@@ -108,14 +109,39 @@ matching Inworld voice can be linked on first use without exporting a sample.
 VR uses the same server as the desktop game. The server is told the same flags and objects on every runtime: `held_item` is still
 `{rid, name}`, and the hand is only logged by the plugin.
 
+## VR release checklist
+
+Before each release, copy this record into the release PR or test notes. Use the candidate build
+in a headset with controllers and a disposable save. Record **Pass**, **Fail** or **Not run** for
+each row. For failures, include the steps and a log excerpt or recording. For skipped checks,
+note what was missing. A build or log alone cannot confirm what the player saw or heard.
+
+- Date and tester:
+- Client build or commit and server version:
+- VR runtime, headset and controllers:
+- Modlist or profile, overlay state and save:
+
+| Check | What to verify | Result | Evidence or notes |
+| --- | --- | --- | --- |
+| Main menu | Start the game. The menu appears and responds to controller input without freezing. | Not run | |
+| Load | Load the test save. CHIM initializes and connects to the server. | Not run | |
+| Conversation | Speak to an NPC. Listen in the headset for an audible reply that answers what you said. | Not run | |
+| Companion orders | Ask an eligible companion to follow, then wait. Observe both changes in game. | Not run | |
+| Action prompt | Read the question in the headset. Choose Cancel, then Confirm on a new prompt. Only the confirmed action runs, once. | Not run | |
+| Trading | Cancel a purchase, then approve a new one. Check both gold and inventory. Only the approved trade changes them, once. | Not run | |
+| Reload | After a confirmed action, reload the test save. Check that no old prompt returns and no action repeats. | Not run | |
+| Normal update | Check for `player_update_hook_installed` without a fallback in the same session. | Not run | |
+| Conflicting plugin | Run the steps below with a plugin that occupies the update slot. Record its name and the fallback log lines. | Not run | |
+
+For the conflict run, look for `player_update_hook_refused reason=slot_mismatch` followed by
+`player_update_fallback_installed source=vr_input`. Repeat a companion order and a confirmed trade.
+With controllers idle, speak through open mic and listen for one reply. Pause, resume and reload.
+Check that no action repeats. If the conflict cannot be reproduced, leave that row **Not run**.
+
 ## Not verified
 
-Nothing here has been run on Skyrim VR. Checked offline only: the two table slots above against
+Checked offline only: the two table slots above against
 SkyrimVR.exe 1.4.15.0, and the Address Library IDs against the public VR database (not the copy a player
 installs). Not checked: that the hooks fire, that HIGGS answers and reports hands as expected, that idles
 play, that the menu voice reads the VR menu's list, the headset/controller target order, and every
 feature that now runs from the player update on VR.
-
-With a conflicting plugin loaded, check the two log entries above. Verify a companion order, a confirmed
-trade and open mic while the controllers are idle, then pause and reload. Check that each action happens
-once. Repeat without the conflict and verify that only the native hook is installed.
