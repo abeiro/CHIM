@@ -50,6 +50,9 @@ final class ConfigManagerTest extends TestCase
         self::assertTrue($manager->get(ConfigManager::BGL_LLM_ENABLED));
         self::assertTrue($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
         self::assertNull($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID));
+        self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED));
+        self::assertTrue($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT));
+        self::assertTrue($manager->get(ConfigManager::BIOGRAPHY_AUTOFILL_ENABLED));
         self::assertNull($manager->get(ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID));
         $connectors = ConfigManager::connectorSettings();
         $definitions = array_column($manager->definitions(), null, 'key');
