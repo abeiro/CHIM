@@ -2512,6 +2512,23 @@ function eventCommentRecentLines(string $playthroughId, int $characterId): array
 }
 
 /**
+ * What an idle NPC is told to do for its bored line, in place of a player's line.
+ *
+ * @return array{instruction: string, situation: string}
+ */
+function boredLineTurn(string $direction): array
+{
+    return [
+        'instruction' => 'It has been quiet for a while and nobody has said anything to you. On your own initiative, say one brief '
+            . 'sentence, at most 20 words, to ' . PlayerName::forDisplay() . ', who is near you. Follow this direction in your own voice: '
+            . json_encode($direction, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . '. '
+            . 'Write only the words you say aloud: no actions, gestures, sighs or stage directions, and no asterisks. '
+            . 'Do not address anyone else, do not repeat what you already said, and do not invent facts.',
+        'situation' => '',
+    ];
+}
+
+/**
  * The history an idle NPC's bored line is based on, as CommentHistory writes it; none when it cannot be read, so the
  * line is then written from the profile and the scene.
  *
@@ -2611,7 +2628,12 @@ function processCompanionComment(
             return;
         }
         $name = $npc->getCanonicalName();
-        $profile = $plugin === null ? $npc->getProfileTexts() : [];
+        // The Director of a bored line reads the profile as the dialogue prompt shows it.
+        $profile = match (true) {
+            $plugin !== null => [],
+            $bored => $npc->getPromptProfileTexts(),
+            default => $npc->getProfileTexts(),
+        };
         $instruction = null;
         $cancelWhen = null;
         $cancelled = false;
@@ -2634,7 +2656,10 @@ function processCompanionComment(
                 $checkedAt = $now;
                 return $cancelled = !$current();
             };
-            $instruction = NpcBoredInstruction::forConnector($directorId)->instruct($name, $profile, $request->requestId, $cancelWhen, $recent);
+            $instruction = NpcBoredInstruction::forConnector($directorId)->instruct(
+                $name, $profile, $request->requestId, $cancelWhen, $recent,
+                unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId)
+            );
             if ($instruction === null || $cancelled || !$current()) {
                 return;
             }
@@ -2657,15 +2682,19 @@ function processCompanionComment(
             if (!$current()) {
                 return;
             }
+        } elseif ($bored) {
+            // The whole dialogue prompt, with the Director's instruction in place of a player's line.
+            ['messages' => $prompt, 'forced' => $pluginForced] = unpromptedLinePrompt(
+                $input, (int) $input['speaker_character_id'], $name, TurnKind::BORED, boredLineTurn($instruction),
+                PromptManager::replyInstructions($language, 20), $request->requestId, withoutIdleActions: true
+            );
+            if (!$current()) {
+                return;
+            }
         } else {
             $scene = unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId);
             $inScene = $scene === '' ? '' : ', the scene below';
-            if ($bored) {
-                $situation = "Address the player, who is near you. Only one brief sentence, at most 20 words, spoken aloud. No actions. "
-                    . "It has been quiet for a while and nobody has said anything to you. Follow this direction in your own voice: "
-                    . json_encode($instruction, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) . ". "
-                    . "Do not address or name anyone else, and do not claim facts beyond that direction{$inScene} and what you recently witnessed. ";
-            } elseif ($overheard) {
+            if ($overheard) {
                 $situation = "Only one brief sentence, at most 20 words, spoken aloud. No actions. " . $eventFact . ' '
                     . "Add one brief remark of your own about what they said, to the player beside you or to them. "
                     . "Do not repeat their words, do not answer for them, and do not claim facts beyond what you heard. ";
@@ -2679,9 +2708,7 @@ function processCompanionComment(
                     . "The fighting has quieted for the moment. Nobody has said anything to you. "
                     . "Do not claim a victory, a kill, a death, an injury, or facts about any opponent. ";
             }
-            if ($bored) {
-                $cue = '[Game event: A quiet moment. Say your brief line now.]';
-            } elseif ($eventFact !== null) {
+            if ($eventFact !== null) {
                 $cue = '[Game event: ' . $eventFact . ' Give your brief remark now.]';
             } else {
                 $cue = '[Game event: The fighting has quieted. Give your brief remark now.]';
@@ -2713,8 +2740,9 @@ function processCompanionComment(
             },
             $input['playthrough_id'], $input['gamets'], (int) $input['speaker_character_id'], $name, $input['chain_id']
         );
-        // A plugin comment already filtered its core sections above; the other comments have none of their own.
-        $prompt = $plugin !== null ? $turnHooks->messages($request->requestId, $prompt) : $turnHooks->prompt($request->requestId, $prompt);
+        // A plugin comment and a bored line already filtered their core sections above; the other comments have none of their own.
+        $ownSections = $plugin !== null || $bored;
+        $prompt = $ownSections ? $turnHooks->messages($request->requestId, $prompt) : $turnHooks->prompt($request->requestId, $prompt);
         if (!$current()) {
             return;
         }
@@ -2730,14 +2758,15 @@ function processCompanionComment(
                 return new DateTimeImmutable('now', new DateTimeZone('UTC')) < $expires && !($cancelWhen !== null && $cancelWhen());
             });
         // The emotion and listener a plugin forced for this line (API 1.10) replace the model's own.
-        $forced = $plugin !== null ? $pluginForced : $turnHooks->forcedReplyFields();
+        $forced = $ownSections ? $pluginForced : $turnHooks->forcedReplyFields();
         $data = is_array($response?->data) ? $forced + $response->data : null;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
         if ($cancelled || !$current()) {
             return;
         }
         if ($plugin === null) {
-            $line = UnpromptedLine::read($text);
+            $clean = npcReplyCleaner($config, (int) $input['speaker_character_id']);
+            $line = UnpromptedLine::read($clean === null ? $text : $clean($text));
         } else {
             // A plugin's line keeps its own limit exactly.
             $words = (int) preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text);
@@ -2835,11 +2864,13 @@ function processCompanionComment(
  * @param array<string, mixed> $input The playthrough, chain and game times, and the scene the game observed, if any.
  * @param string $turnKind One of TurnKind's kinds, for the hook.
  * @param array{instruction: string, situation: string} $turn What the NPC is to do now.
+ * @param bool $withoutIdleActions Whether the history passes over who sat down and the like (DialogueContextRequest).
  * @return array{messages: list<array{role: string, content: string}>, forced: array<string, string>} forced holds the
  *     reply fields a plugin fixed for the line (API 1.10).
  */
 function unpromptedLinePrompt(
-    array $input, int $npcId, string $name, string $turnKind, array $turn, string $replyInstructions, string $requestId
+    array $input, int $npcId, string $name, string $turnKind, array $turn, string $replyInstructions, string $requestId,
+    bool $withoutIdleActions = false
 ): array {
     $config = new ConfigManager();
     $forced = [];
@@ -2860,6 +2891,7 @@ function unpromptedLinePrompt(
         includeMiddleTermMemory: !$selection->excludes('character.middle_term_memory'),
         includeAuthoredSkills: !$selection->excludes('character.skills'),
         includeLetterCorrespondence: false,
+        withoutIdleActions: $withoutIdleActions,
     ), $historyMode === 'compact' && $config->isOn(ConfigManager::MEMORY_COMPACT_SCENE_HISTORY, $npcId));
     $plugins = PluginHost::shared();
     if ($plugins->isUsed(Hooks::DIALOGUE_CONTEXT_SECTIONS)) {
@@ -7950,6 +7982,20 @@ function withObservationsBeforeHistory(array $prompt, array $observations): arra
 }
 
 /**
+ * Returns what takes stage directions out of the NPC's lines under its narration settings, or null to leave them as written.
+ */
+function npcReplyCleaner(ConfigManager $config, int $npcId): ?Closure
+{
+    if ($config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId) !== true) {
+        return null;
+    }
+
+    return $config->get(ConfigManager::INLINE_NARRATION_MODE) === InlineNarration::DISABLED
+        ? InlineNarration::spokenOnly(...)
+        : InlineNarration::withoutKnownEmotes(...);
+}
+
+/**
  * Gets cleanup and marked-history settings for a direct or Rechat reply on the single-speech path.
  *
  * @return array{0: Closure|null, 1: bool}
@@ -7970,16 +8016,7 @@ function singleSpeechNarrationSettings(
         return [null, false];
     }
     try {
-        $values = $config->getMany(ConfigManager::INLINE_NARRATION_MODE, ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT);
-        $mode = $values[ConfigManager::INLINE_NARRATION_MODE];
-        $cleanReply = null;
-        if ($config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId) === true) {
-            $cleanReply = $mode === InlineNarration::DISABLED
-                ? InlineNarration::spokenOnly(...)
-                : InlineNarration::withoutKnownEmotes(...);
-        }
-
-        return [$cleanReply, $values[ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT] === true];
+        return [npcReplyCleaner($config, $npcId), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', 'Narration formatting unavailable (' . $exception::class . '); the reply is unchanged.');
 

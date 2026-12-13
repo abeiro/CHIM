@@ -180,8 +180,8 @@ store a field it does not recognize.
 ## Idle bored line instruction
 
 `NpcBoredInstruction` makes the one Director model call behind an idle NPC's bored line
-(`dialogue.npc_bored`, see `api/v1/dialogue/PLAN.md`). It sends the chosen NPC's name and the
-profile fields a companion comment uses, and asks for `character`, `listener` and `instruction`
+(`dialogue.npc_bored`, see `api/v1/dialogue/PLAN.md`). It sends the chosen NPC's name, the
+profile fields a companion comment uses as dialogue shows them, the scene and the recent history, and asks for `character`, `listener` and `instruction`
 (`BoredInstructionParser`, strict schema). The NPC's exact name and `player` are the only allowed
 values; a different actor or listener, an empty, multi-line or over-300-character instruction, a failure
 or a cancellation returns null, and the caller then says nothing. It is never retried.
