@@ -904,6 +904,9 @@ among the places really holding it (a house a mod hangs under a city far
 outside it is in none). The merchants in other places say the same after their
 place. It also says where the NPC is heading or keeping to, and its last 3 moves.
 
+**Home in prompts.** A set `bgl.home` is also named in the NPC's dialogue and other
+prompts, whether or not Background Life is on (see PromptManager).
+
 **Return home.** The NPC's `bgl.home` setting (npc, profile or global; a
 location name such as `Elysium Estate`, matched to the catalog in any case;
 a custom location typed City, Town or Home counts too, as the game location it

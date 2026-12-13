@@ -511,7 +511,7 @@ and `character.basic_summary`, `character.personality`, `character.appearance`,
 retired skills text stored apart from the background; the background and a
 generated expertise note stay), `character.listener_skills` (only the private
 current-turn level and skills message; the turn stays private),
-`character.occupation`, `character.groups`, `character.goals`, `character.recent_developments`
+`character.occupation`, `character.home`, `character.groups`, `character.goals`, `character.recent_developments`
 (what has changed lately, noted from the NPC's memories), and `character.observed_appearance` (the stored look,
 apart from the written appearance), `character.in_sight` (what the NPC can see from its own eyes, from the game's
 point-of-view scan) and `character.middle_term_memory`

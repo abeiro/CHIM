@@ -1191,6 +1191,7 @@ final class PromptManagerTest extends TestCase
                 'observed_appearance' => 'OBSERVED-TOKEN',
                 'speech_style' => 'SPEECH-TOKEN',
                 'occupation' => 'OCCUPATION-TOKEN',
+                'home' => 'HOME-TOKEN',
                 'goals' => 'GOALS-TOKEN',
                 'bio' => 'BIO-TOKEN',
                 'recent_developments' => 'RECENT-TOKEN',
@@ -1229,7 +1230,7 @@ final class PromptManagerTest extends TestCase
                 foreach ([
                     'GUIDANCE-TOKEN', 'LOC-TOKEN', 'PLACE-TOKEN', 'LOOK-TOKEN', 'HOLD-TOKEN', 'WEATHER-TOKEN',
                     'DATE-TOKEN', 'TIME-TOKEN', 'PERIOD-TOKEN', 'indoors', 'ROLE-TOKEN', 'SUMMARY-TOKEN',
-                    'PERSONALITY-TOKEN', 'OBSERVED-TOKEN', 'RECENT-TOKEN', 'AUTHOR-TOKEN', 'BACKGROUND-TOKEN',
+                    'PERSONALITY-TOKEN', 'OBSERVED-TOKEN', 'RECENT-TOKEN', 'AUTHOR-TOKEN', 'BACKGROUND-TOKEN', 'Your home is HOME-TOKEN.',
                     'CONDITION-TOKEN', 'RUMOR-TOKEN', 'ORDER-TOKEN', 'CREATURE-TOKEN', 'MEMORY-TOKEN',
                     'ACTION-TOKEN', 'PLUGIN-TOKEN', 'Stay in character',
                 ] as $marker) {
@@ -1255,6 +1256,7 @@ final class PromptManagerTest extends TestCase
             'nearby_creatures' => 'CREATURE-TOKEN',
             'character.observed_appearance' => 'OBSERVED-TOKEN',
             'character.recent_developments' => 'RECENT-TOKEN',
+            'character.home' => 'HOME-TOKEN',
         ];
         foreach ([false, true] as $compact) {
             foreach ([false, true] as $isRechat) {

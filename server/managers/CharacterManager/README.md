@@ -35,6 +35,9 @@ evolved value the worker keeps there for a field the NPC still selects
 written. The former per-field notes ("Lately, generated from your own
 memories ...") are retired and no longer shown.
 
+`home` is the NPC's `bgl.home` setting (its own, else its profile's, else the
+global one), added by `Npc::getProfileTexts()`; the key is absent when none is set.
+
 ## Dynamic profile controls
 
 `DynamicProfileControl` serves the NPC editor: `status()`, `refresh()` ("Update

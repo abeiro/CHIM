@@ -366,6 +366,7 @@ final class ConfigManager
         'character.skills' => "the NPC's authored skills text stored apart from its background, keeping the background",
         'character.listener_skills' => "the game's private reading of the NPC's own level and skills on a typed line",
         'character.occupation' => "the NPC's occupation",
+        'character.home' => "the NPC's home, as set in Background Life",
         'character.groups' => 'the factions the game says the NPC belongs to',
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',

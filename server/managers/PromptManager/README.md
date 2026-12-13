@@ -156,6 +156,12 @@ text) is written as `<short_description>`, the first section inside
 `<character>` after the role line, apart from `<bio>`, which keeps the
 background as it is.
 
+An NPC's home (`character.home`, its `bgl.home` Background Life setting as resolved
+for the NPC) is written as `<home>` after `<occupation>`: "Your home is ...". No
+setting leaves the section out; the place where a trip started is never used
+here. The short lines, Background Life and diary prompts get the same value as
+`home` in the NPC's profile.
+
 An NPC's recent developments (`character.recent_developments`, kept by the
 `dynamic-biography` worker) are written as `<recent_developments>` after
 `<bio>`, under one line saying they come from the NPC's memories and that the

@@ -1581,6 +1581,9 @@ final class PromptManager
             'equipment' => implode("\n", $equipment),
             'spells' => implode(', ', array_map('strval', $profile['spells'] ?? [])),
             'occupation' => (string) ($profile['occupation'] ?? ''),
+            'home' => is_string($profile['home'] ?? null) && trim($profile['home']) !== ''
+                ? 'Your home is ' . trim($profile['home']) . '.'
+                : '',
             'groups' => self::ownGroups($profile['groups'] ?? []),
             'goals' => (string) ($profile['goals'] ?? ''),
             'bio' => (string) ($profile['bio'] ?? ''),
