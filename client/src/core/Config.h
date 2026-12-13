@@ -86,6 +86,10 @@ namespace chim {
         static constexpr std::uint32_t FIRST_VR_KEY = 282;
         static constexpr std::uint32_t LAST_VR_KEY = FIRST_VR_KEY + 6 * 64 - 1;
         bool vr = false;
+        bool vrHaptics = true;
+        float vrStrength = 50.0f;
+        float vrHapticHand = 0.0f;
+        bool vrLeftHanded = false;
         bool vrGestures = true;
         float cancelReplyKey = 0.0f;
         bool vrBackgroundKeyboard = false;

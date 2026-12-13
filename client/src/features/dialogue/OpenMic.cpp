@@ -3,6 +3,7 @@
 // push-to-talk worker waits for the utterance and uploads it. They share only the state under mutex and
 // a few atomics, and the audio never leaves this process except in the take's upload.
 
+#include "skyrim/VrHaptics.h"
 #include "features/dialogue/OpenMic.h"
 
 #include "audio/AudioManager.h"
@@ -220,6 +221,7 @@ namespace chim {
             // A take already listening for this utterance is dropped with it.
             PushToTalk::get().cancelOpenMic("muted");
         }
+        VrHaptics::play(nowMuted ? VrHaptics::Cue::MUTE : VrHaptics::Cue::UNMUTE);
         spdlog::info("open_mic_muted value={}", nowMuted);
         RE::DebugNotification(nowMuted ? "CHIM: Open mic muted." : "CHIM: Open mic listening.", nullptr, false);
     }

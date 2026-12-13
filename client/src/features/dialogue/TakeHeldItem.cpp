@@ -5,6 +5,7 @@
 // then Actor::PickUpObject, and the NPC's count of that base must have grown. Nothing is saved and no
 // receipt is sent.
 
+#include "skyrim/VrHaptics.h"
 #include "features/dialogue/TakeHeldItem.h"
 
 #include "core/AgentRegistry.h"
@@ -427,6 +428,8 @@ namespace chim {
                 finish(argPending, "still_held", false);
                 return;
             }
+            const auto hands = PlayerGrab::heldRefs();
+            VrHaptics::play(VrHaptics::Cue::RELEASE, hands[0].get() == item ? VrHaptics::Hand::RIGHT : VrHaptics::Hand::LEFT);
             RE::DebugNotification(std::format("Let go of {} for {}.", argPending.itemName, argPending.npcName).c_str(), nullptr, false);
             spdlog::info("take_held_item_waiting_release message_id={} item={:08X}", argPending.messageId, argPending.itemId);
             std::optional<Pending> replaced;
