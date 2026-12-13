@@ -5,9 +5,40 @@
 #include "skyrim/PluginForms.h"
 
 #include <vector>
+#include "core/Config.h"
+#include "core/LoadEpoch.h"
 
 namespace chim {
     namespace {
+        std::uint64_t previewEpoch = 0;
+        std::chrono::steady_clock::time_point previewEnd{};
+
+        // Project into the headset camera basis at speech onset, independent of body yaw.
+        std::string caption(RE::TESObjectREFR* speaker, const std::string& text) {
+            const auto& config = Config::get();
+            if (!config.vr || !config.vrDirectional || !speaker->As<RE::Actor>() || speaker->IsPlayerRef()) {
+                return text;
+            }
+            std::string label;
+            if (const auto* name = speaker->GetDisplayFullName(); config.vrCaptionNames && name) {
+                label = name;
+            }
+            auto* camera = RE::PlayerCamera::GetSingleton();
+            if (config.vrCaptionArrows && camera && camera->cameraRoot) {
+                const auto& pose = camera->cameraRoot->world;
+                const auto offset = speaker->GetPosition() - pose.translate;
+                const auto& r = pose.rotate.entry;
+                const float right = offset.x * r[0][0] + offset.y * r[1][0];
+                const float forward = offset.x * r[0][1] + offset.y * r[1][1];
+                if (forward < -std::abs(right)) {
+                    label = "[Behind] " + label;
+                } else if (std::abs(right) > forward) {
+                    label = right < 0 ? "< " + label : label + " >";
+                }
+            }
+            return label.empty() ? text : label + "\n" + text;
+        }
+
         // CHIM.esp's narration speaker, CHIM_NarrationSpeaker (plugin/build_speaker_records.py).
         constexpr RE::FormID NARRATION_SPEAKER_LOCAL_ID = 0x8B3;
 
@@ -32,24 +63,70 @@ namespace chim {
     }
 
     bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText) {
-        // As in the old plugin: clear the current subtitles, then push one forced entry. The manager's
-        // lock is held while its list changes, because the game reads it every frame.
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager || !argSpeaker || argText.empty()) {
             return false;
         }
+        if (argSpeaker->IsPlayerRef() && previewEnd != std::chrono::steady_clock::time_point{}) {
+            previewEnd = {};
+            previewEpoch = 0;
+        }
         RE::SubtitleInfo subtitle;
         subtitle.speaker = argSpeaker->GetHandle();
         subtitle.pad04 = AI_SUBTITLE_MARK;
-        subtitle.subtitle = argText.c_str();
+        const auto line = caption(argSpeaker, argText);
+        subtitle.subtitle = line.c_str();
         subtitle.targetDistance = 10.0f;
         subtitle.forceDisplay = true;
 
-        manager->KillSubtitles();
         RE::BSSpinLockGuard lock(manager->lock);
-        manager->subtitles.clear();
+        auto& entries = manager->subtitles;
+        auto oldest = entries.end();
+        int count = 0;
+        for (auto it = entries.begin(); it != entries.end(); ++it) {
+            if (it->pad04 != AI_SUBTITLE_MARK) {
+                continue;
+            }
+            if (it->speaker == subtitle.speaker) {
+                *it = subtitle;
+                return true;
+            }
+            if (++count == 1) {
+                oldest = it;
+            }
+        }
+        if (Config::get().vr && count >= Config::get().vrCaptionLimit && oldest != entries.end()) {
+            entries.erase(oldest);
+        }
         manager->subtitles.push_back(subtitle);
         return true;
+    }
+
+    void Subtitles::requestPreview() {
+        previewEpoch = LoadEpoch::ready();
+        previewEnd = {};
+    }
+
+    void Subtitles::pollPreview() {
+        if (!previewEpoch) {
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (LoadEpoch::ready() != previewEpoch || !player) {
+            previewEpoch = 0;
+            previewEnd = {};
+        } else if (ui && !ui->GameIsPaused()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (previewEnd == std::chrono::steady_clock::time_point{}) {
+                show(player, Config::get().vrDirectional ? "< CHIM\nSubtitle preview" : "CHIM subtitle preview");
+                previewEnd = now + std::chrono::seconds(4);
+            } else if (now >= previewEnd) {
+                clear(player);
+                previewEnd = {};
+                previewEpoch = 0;
+            }
+        }
     }
 
     bool Subtitles::showNarration(const std::string& argName, const std::string& argText) {
@@ -98,7 +175,7 @@ namespace chim {
         if (!manager || !argSpeaker) {
             return;
         }
-        // When nothing else is left the HUD line is also killed, as show() does before a new line.
+        // Retire the HUD line only when the collection is empty.
         const auto speaker = argSpeaker->GetHandle();
         bool       nothingLeft = false;
         {

@@ -200,3 +200,11 @@ SkyrimVR.exe 1.4.15.0, and the Address Library IDs against the public VR databas
 installs). Not checked: that the hooks fire, that HIGGS answers and reports hands as expected, that idles
 play, that the menu voice reads the VR menu's list, the headset/controller target order, and every
 feature that now runs from the player update on VR.
+
+## VR Interface
+
+Native subtitles remain the default. Directional adds the speaker and headset-relative
+left, right or behind hints at line start. Disable names if the renderer adds them.
+Size, background, placement and timing remain with the native subtitle renderer.
+Test subtitles in VR Status runs locally for four seconds after closing the menu.
+Check two NPCs, ambient dialogue, narration, interruption and save reload together.

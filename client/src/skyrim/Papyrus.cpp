@@ -347,6 +347,7 @@ namespace {
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"VR.Strength", [](const chim::Config& argConfig) { return argConfig.vrStrength; }},
         {"VR.HapticHand", [](const chim::Config& argConfig) { return argConfig.vrHapticHand; }},
+        {"VR.CaptionLimit", [](const chim::Config& argConfig) { return argConfig.vrCaptionLimit; }},
         {"VR.TargetMode", [](const chim::Config& argConfig) { return argConfig.vrTargetMode; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
         {"LipSync.Intensity", [](const chim::Config& argConfig) { return argConfig.lipSync.intensity; }},
@@ -370,6 +371,9 @@ namespace {
         {"VR.Haptics", [](const chim::Config& argConfig) { return argConfig.vrHaptics; }},
         {"VR.LeftHanded", [](const chim::Config& argConfig) { return argConfig.vrLeftHanded; }},
         {"VR.ShowTarget", [](const chim::Config& argConfig) { return argConfig.vrShowTarget; }},
+        {"VR.CaptionArrows", [](const chim::Config& argConfig) { return argConfig.vrCaptionArrows; }},
+        {"VR.CaptionNames", [](const chim::Config& argConfig) { return argConfig.vrCaptionNames; }},
+        {"VR.Directional", [](const chim::Config& argConfig) { return argConfig.vrDirectional; }},
         {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
