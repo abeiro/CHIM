@@ -52,8 +52,11 @@ final class ActionResolver
 
     /** Leave room for the JEV envelope around the state, instruction and criteria. */
     private const MAX_CHOICE_BYTES = 12000;
+    private const MIN_REFERENCE_CONFIDENCE = 0.75;
     private const REFERENCE_RULE = ' Use recent_dialogue only to identify an offered person or item referenced now. '
-        . 'Never take an order, consent, quantity or price from history. If the reference is ambiguous, choose none.';
+        . 'Never take an order, consent, quantity or price from history. '
+        . 'An explicit correction replaces the earlier name. If multiple people or items still fit, choose none. '
+        . 'Never break a tie by mention order.';
 
     /** Limits of the chat call: short, since the player waits for the action. */
     private const CHAT_READ_TIMEOUT = 6.0;
@@ -460,6 +463,23 @@ final class ActionResolver
         }
         if ($chosen === null) {
             return ['action' => ''];
+        }
+        // Only tighten the configured floor when history could steer a choice between people or items.
+        // Other actions also store unrelated values such as pace and task status in target and item.
+        if (isset($question->context['recent_dialogue'])
+            && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
+            && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION], true)
+                || in_array(ActionRegistry::find($chosen['action'])?->resolution, [
+                    'actor', 'follow_actor', 'gear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
+                    CombatAction::RESOLUTION_TARGET, CastKnownSpellAction::ACTION,
+                ], true))) {
+            foreach ($options as $option) {
+                $alternative = $option['answer'];
+                if ($alternative['action'] === $chosen['action']
+                    && ($alternative['target'] !== $chosen['target'] || $alternative['item'] !== $chosen['item'])) {
+                    return ['action' => '', 'failure' => ChoiceResult::REASON_LOW_CONFIDENCE];
+                }
+            }
         }
 
         return self::fieldsFor($chosen, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, $castOffer);
