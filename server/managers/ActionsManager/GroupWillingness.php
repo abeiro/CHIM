@@ -203,15 +203,32 @@ final class GroupWillingness {
         // Reserve space for the driver envelope and the choice type it adds to each question.
         $budget = JevDecisionsDriver::MAX_REQUEST_BYTES - strlen(json_encode($questions, $flags)) - 512;
         $json = json_encode($state, $flags);
-        for ($bytes = 400; strlen($json) > $budget && $bytes >= 50; $bytes = intdiv($bytes, 2)) {
+        // Trim general background first. Keep goals, personality and recent events longer,
+        // and only shorten recalled memories if the compact profiles still do not fit.
+        foreach ([[200, 500], [100, 300], [50, 200], [50, 100], [50, 50]] as [$backgroundBytes, $detailBytes]) {
+            if (strlen($json) <= $budget) {
+                return $json;
+            }
             foreach ($state['companions'] as $key => $actor) {
                 foreach (self::PROFILE_FIELDS as $field) {
                     if (isset($actor[$field])) {
-                        $state['companions'][$key][$field] = mb_strcut($actor[$field], 0, $bytes, 'UTF-8');
+                        $limit = in_array($field, ['short_description', 'bio'], true) ? $backgroundBytes : $detailBytes;
+                        $state['companions'][$key][$field] = mb_strcut($actor[$field], 0, $limit, 'UTF-8');
                     }
                 }
+            }
+            $json = json_encode($state, $flags);
+        }
+
+        // A promise or refusal may come at the end of a memory. Keep both ends on UTF-8 boundaries.
+        for ($bytes = 400; strlen($json) > $budget && $bytes >= 50; $bytes = intdiv($bytes, 2)) {
+            foreach ($state['companions'] as $key => $actor) {
                 foreach ($actor['memories'] ?? [] as $i => $text) {
-                    $state['companions'][$key]['memories'][$i] = mb_strcut($text, 0, $bytes, 'UTF-8');
+                    if (strlen($text) > $bytes) {
+                        $half = intdiv($bytes - 3, 2);
+                        $state['companions'][$key]['memories'][$i] = mb_strcut($text, 0, $half, 'UTF-8')
+                            . '...' . mb_strcut($text, strlen($text) - $half, null, 'UTF-8');
+                    }
                 }
             }
             $json = json_encode($state, $flags);
