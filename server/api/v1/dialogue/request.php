@@ -210,6 +210,7 @@ use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\ReferenceField;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
 use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ContextManager\PlayerHeldObject;
 use Chim\Managers\WorldManager\CrosshairDescription;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
@@ -4737,6 +4738,7 @@ function processDialogue(
                 castPolicy: $castPolicy,
                 toast: $offersToast,
                 takeHeldItem: $offersTakeHeldItem,
+                heldItemName: $takeHeldItem['name'] ?? null,
                 forgiveCrime: $offersForgive,
                 addBounty: $offersAddBounty,
                 payBounty: $offersPayBounty,
@@ -4852,11 +4854,9 @@ function processDialogue(
                 $offeredActions = array_values(array_filter($offeredActions, static fn (array $row): bool =>
                     ($row['name'] ?? null) !== GiveItemToAction::ACTION));
             }
-            if ($takeHeldItem !== null && $rechat === null && $playerText !== null && $speaker->rid === RuntimeId::PLAYER
-                && $listener !== null && $listener->isResolved() && $listener->rid === ($takeHeldItemOrigin['owner_rid'] ?? null)
-                && $prompt !== []) {
-                // What the player holds is told to the NPC it was captured for, whether or not it may take it now.
-                $observationMessages[] = ['role' => 'user', 'content' => TakeHeldItemAction::fact($takeHeldItem, $offersTakeHeldItem)];
+            if ($offersTakeHeldItem && $prompt !== []) {
+                // The turn itself says what the player holds (PlayerHeldObject); this only says how to take it.
+                $observationMessages[] = ['role' => 'user', 'content' => TakeHeldItemAction::hint($takeHeldItem)];
             }
             if ($offersFollow && $followActorTargets !== [] && $prompt !== [] && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 if (!$twoStep) {
@@ -8642,6 +8642,8 @@ function rememberActionOffer(
  * @param bool $guardActionsOnly An add-bounty comment whose fresh origin matched this owner. The prompt
  *     then keeps only the guard rows already built for that comment. Book controls, plugin rows and
  *     plugin rows stay off. Pay and every other observation leave this false.
+ * @param string|null $heldItemName The item of a take_held_item offer, told as what the player holds when the request
+ *     carries no player_held_object of its own.
  * @return array{messages: array<int, array{role: string, content: string}>, nearbyFact: string, dialogueNearbyFact: string,
  *     actions: list<mixed>, inventoryKeys: array<int, array{string, int, string, string}>|null,
  *     selection: PromptContextSelection|null, sceneLines: list<string>,
@@ -8731,6 +8733,7 @@ function buildPromptMessages(
     array $actionGates = [],
     array $combatActionRows = [],
     ?array $pluginTurn = null,
+    ?string $heldItemName = null
 ): array {
     if ($playthroughId === null) {
         return ['messages' => buildLlmMessages($input, $speaker, $extraFields), 'nearbyFact' => '', 'dialogueNearbyFact' => '', 'actions' => [],
@@ -9222,6 +9225,9 @@ function buildPromptMessages(
             'speaker' => is_string($input['dialogue']['speaker_name'] ?? null) ? $input['dialogue']['speaker_name'] : PlayerName::forDisplay(),
             'text' => requiredString($input['dialogue']['text'], 'dialogue.text'),
             ...PlayerLineDelivery::fromDialogue($input['dialogue']),
+            // What the player holds with the grab key is a fact of the player's own line, whoever answers it.
+            'held_object' => speakerRid($input) === RuntimeId::PLAYER
+                ? PlayerHeldObject::fromRequest($input, $heldItemName) : null,
         ] : null,
         freeAction: $twoStep,
         observationTurn: $observationTurn ?? $directedTurn,

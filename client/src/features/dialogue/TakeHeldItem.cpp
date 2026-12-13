@@ -142,9 +142,11 @@ namespace chim {
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(argItemId);
         if (!player || !ref || ref->GetHandle().native_handle() != argHandle || !takeableRef(*ref) || !ref->GetBaseObject() ||
-            ref->GetBaseObject()->GetFormID() != argBaseId || ref->GetParentCell() != player->GetParentCell()) {
+            ref->GetBaseObject()->GetFormID() != argBaseId) {
             return nullptr;
         }
+        // The distance is negative in another interior or worldspace. Cells are not compared: outdoors a persistent
+        // reference, such as a quest item, belongs to the worldspace's persistent cell and not to the player's.
         const float gap = ActorApproach::distance(ref, player);
         return gap >= 0.0f && gap <= ITEM_RANGE ? ref : nullptr;
     }
@@ -167,8 +169,13 @@ namespace chim {
         if (!grabbed) {
             return false;
         }
-        if (!takeableRef(*grabbed) || grabbed->GetParentCell() != player->GetParentCell()) {
+        if (!takeableRef(*grabbed)) {
             spdlog::info("take_held_item_declined chain_id={} item={:08X} reason=item_not_takeable", argChainId, grabbed->GetFormID());
+            return false;
+        }
+        // Negative in another interior or worldspace; see liveItem() for why cells are not compared.
+        if (ActorApproach::distance(grabbed.get(), player) < 0.0f) {
+            spdlog::info("take_held_item_declined chain_id={} item={:08X} reason=item_out_of_place", argChainId, grabbed->GetFormID());
             return false;
         }
         const float gap = ActorApproach::distance(&argActor, player);

@@ -16,6 +16,7 @@ use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use Chim\Lib\PlayerName;
 use Chim\Managers\CharacterManager\InventoryObservation;
 use Chim\Managers\ContextManager\DialogueContext;
+use Chim\Managers\ContextManager\PlayerHeldObject;
 use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\ContextManager\NarrativeText;
 use Chim\Managers\PromptManager\PromptContextSelection;
@@ -292,6 +293,29 @@ final class PromptManagerTest extends TestCase
         $this->assertStringContainsString('Answer this line from Varek', $messages[3]['content']);
         // Without a known line the turn stays the template alone.
         $this->assertSame($plain, $manager->render($context, 'Nodie', answering: ['speaker' => 'Varek', 'text' => ' ']));
+    }
+
+    /**
+     * What the player holds while speaking is the turn's last line, with the pronoun and owner the game knew.
+     */
+    public function testTheHeldObjectEndsTheTurn(): void
+    {
+        $manager = new PromptManager();
+        $context = $this->context(['history' => []]);
+        $line = ['speaker' => 'Varek', 'text' => 'You should keep this.'];
+        $turn = static function (array $request, array $extra = []) use ($manager, $context, $line): string {
+            $messages = $manager->render($context, 'Alva', answering: [...$line, ...$extra, 'held_object' => PlayerHeldObject::fromRequest($request)]);
+
+            return $messages[count($messages) - 2]['content'];
+        };
+        $held = ['player_held_object' => ['name' => "Alva's  <Journal>", 'owner' => 'Alva']];
+
+        $note = "\n>>Note: Varek is holding Alva&apos;s &lt;Journal&gt; in their hands right now. It belongs to Alva.";
+        $this->assertStringEndsWith($note, $turn($held));
+        $this->assertStringEndsWith($note, $turn($held, ['compliance' => 'obey']));
+        $this->assertStringContainsString('in his hands', $turn($held + ['scene_observation' => ['player' => ['sex' => 'male']]]));
+        $this->assertStringContainsString('in her hands', $turn($held + ['scene_observation' => ['player' => ['sex' => 'female']]]));
+        $this->assertStringNotContainsString('>>Note', $turn(['player_held_object' => ['name' => ' ']]));
     }
 
     /**

@@ -83,6 +83,7 @@
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
 #include "skyrim/NearbyEquippedItems.h"
+#include "skyrim/PlayerGrab.h"
 #include "skyrim/QuestJournal.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
@@ -1911,6 +1912,14 @@ namespace chim {
         if (directPlayerLine) {
             if (auto state = voiceState(argListener, argSession, chainId, gamets, gametm); !state.is_null()) {
                 body["listener_voice_state"] = std::move(state);
+            }
+        }
+
+        // What the player holds with the grab key is told to whoever answers, whether or not the NPC may take it
+        // (TakeHeldItem); older servers ignore the key.
+        if (directPlayerLine && ActorCondition::onMainThread()) {
+            if (auto held = PlayerGrab::describeHeld(); !held.is_null()) {
+                body["player_held_object"] = std::move(held);
             }
         }
 
