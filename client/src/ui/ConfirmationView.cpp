@@ -83,6 +83,7 @@ namespace chim {
                 case ConfirmationView::Kind::PAYMENT: return "payment";
                 case ConfirmationView::Kind::ARREST: return "arrest";
                 case ConfirmationView::Kind::ROLLBACK: return "rollback";
+                case ConfirmationView::Kind::ROLLBACK_DELETE: return "rollbackDelete";
                 case ConfirmationView::Kind::CONSOLE: return "console";
                 case ConfirmationView::Kind::ACTION: return "action";
                 default: return "purchase";
@@ -256,10 +257,11 @@ namespace chim {
         return true;
     }
 
-    bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
+    bool ConfirmationView::openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
         RollbackAnswerHandler argOnAnswer) {
         // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.
-        if (!show(Kind::ROLLBACK, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
+        if ((argKind != Kind::ROLLBACK && argKind != Kind::ROLLBACK_DELETE) ||
+            !show(argKind, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
             return false;
         }
         onRollbackAnswered = argOnAnswer;
@@ -439,6 +441,7 @@ namespace chim {
         switch (openKind) {
             case Kind::ARREST: known = choice == "submit" || choice == "resist" || choice == "dismiss"; break;
             case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
+            case Kind::ROLLBACK_DELETE: known = choice == "confirmDelete" || choice == "dismiss"; break;
             case Kind::ROLLBACK: known = choice == "keep" || choice == "delete" || choice == "dismiss"; break;
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
@@ -467,14 +470,15 @@ namespace chim {
             retire();
             return;
         }
-        if (answeredKind == Kind::ROLLBACK) {
+        if (answeredKind == Kind::ROLLBACK || answeredKind == Kind::ROLLBACK_DELETE) {
             auto result = RollbackAnswer::DISMISS;
             if (effective && choice == "keep") {
                 result = RollbackAnswer::KEEP;
-            } else if (effective && choice == "delete") {
+            } else if (effective && (choice == "delete" || choice == "confirmDelete")) {
                 result = RollbackAnswer::DISCARD;
             }
-            spdlog::info("confirmation_answered token={} kind=rollback answer={} result={}", answeredToken, choice, rollbackAnswerName(result));
+            spdlog::info("confirmation_answered token={} kind={} answer={} result={}", answeredToken, kindName(answeredKind), choice,
+                rollbackAnswerName(result));
             retire();
             rollbackHandler(answeredToken, answeredEpoch, result);
             return;
