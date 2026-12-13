@@ -37,7 +37,7 @@ final class NpcDialogueAudio
      * resolveVoiceId() then supplies the cache identity. An array without a
      * fallback or default_gender is left as it was, including an explicit ''.
      *
-     * @param array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female'} $voice
+     * @param array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}} $voice
      */
     public static function synthesize(
         array $input,
@@ -64,7 +64,7 @@ final class NpcDialogueAudio
      * The voice is resolved as in synthesize() and written back to $voice, so the later lines of a reply use the
      * same voice. Collect the audio with finish() on the returned job; a job never collected is closed when dropped.
      *
-     * @param array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female'} $voice
+     * @param array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}} $voice
      * @throws TTSException When no connector is chosen or the request cannot be started.
      */
     public static function start(
@@ -92,11 +92,22 @@ final class NpcDialogueAudio
         }
         $candidate = $voice['voice_id'] !== '' ? $voice['voice_id'] : ($voice['fallback_voice_id'] ?? '');
         if ($inworld && $candidate !== '' && !str_contains($candidate, '__') && !$tts->speaksGameVoice($candidate)) {
-            if (self::prepareAccountVoice($connectorId, $candidate)) {
+            if (self::prepareAccountVoice($connectorId, $candidate, $missing)) {
                 $tts = TTSWrapper::fromConnectorId($connectorId);
-            }
-            // Keep direct provider IDs usable while falling back for unlinked game names.
-            if ($voice['voice_id'] !== '' && !$tts->speaksGameVoice($candidate) && $tts->isGameVoiceName($candidate)) {
+            } elseif ($missing && isset($voice['fallback_actor'])) {
+                // Only a confirmed account miss can replace an unfamiliar saved ID.
+                $alternate = NpcVoiceFallback::choose(null, null, $voice['fallback_actor'], true);
+                $raceVoice = $alternate['fallback_voice_id'];
+                if ($raceVoice !== null && strcasecmp($candidate, $raceVoice) !== 0 && !$tts->speaksGameVoice($raceVoice)
+                    && self::prepareAccountVoice($connectorId, $raceVoice, lookupOnly: true)) {
+                    $tts = TTSWrapper::fromConnectorId($connectorId);
+                }
+                // Keep a direct ID usable if no substitute exists. Leave the NPC's saved choice untouched.
+                $replacement = NpcVoiceFallback::requestedVoice($tts, $alternate)[0];
+                if ($replacement !== '' || $tts->resolveVoiceId('') !== '') {
+                    $voice = ['voice_id' => $replacement, 'fallback_voice_id' => null];
+                }
+            } elseif ($voice['voice_id'] !== '' && $tts->isGameVoiceName($candidate)) {
                 $voice['voice_id'] = '';
             }
         }
@@ -127,9 +138,17 @@ final class NpcDialogueAudio
      * is logged and the line goes on as before; the voice is then not tried again for
      * the provider retry interval, so a missing workspace or sample never costs a provider
      * call or a log entry on every line. A busy Studio lock is retried on the next line.
+     *
+     * @param bool|null $missing Reports a completed lookup with no usable account voice.
+     * @param bool $lookupOnly Allow a link but never create a substitute voice.
      */
-    private static function prepareAccountVoice(int $connectorId, string $voiceId): bool
-    {
+    private static function prepareAccountVoice(
+        int $connectorId,
+        string $voiceId,
+        ?bool &$missing = null,
+        bool $lookupOnly = false
+    ): bool {
+        $missing = false;
         if (trim($voiceId) === '') {
             return false;
         }
@@ -140,16 +159,29 @@ final class NpcDialogueAudio
         // Changing the workspace, endpoint or credential ID must invalidate an earlier failure.
         $scope = StudioVoiceBindings::scope($connector);
         $marker = sys_get_temp_dir() . '/chim-account-voice-' . hash('sha256', $connectorId . '|' . $scope . '|' . strtolower(trim($voiceId)));
-        $retry = strtolower((string) $connector->getDriver()) === 'inworld' ? self::INWORLD_RETRY_SECONDS : self::ACCOUNT_VOICE_RETRY_SECONDS;
+        $inworld = strtolower((string) $connector->getDriver()) === 'inworld';
+        $retry = $inworld ? self::INWORLD_RETRY_SECONDS : self::ACCOUNT_VOICE_RETRY_SECONDS;
+        // Remember confirmed misses across replies without mistaking a timeout for a missing voice.
+        if ($lookupOnly) {
+            $marker .= '.lookup';
+        }
+        $missMarker = $marker . '.missing';
+        if ($inworld && is_file($missMarker) && time() - (int) filemtime($missMarker) < $retry) {
+            $missing = true;
+
+            return false;
+        }
         if (is_file($marker) && time() - (int) filemtime($marker) < $retry) {
             return false;
         }
         try {
-            $added = StudioVoiceBindings::prepare($connector, $voiceId);
+            $added = StudioVoiceBindings::prepare($connector, $voiceId, $lookupOnly);
         } catch (DomainException $exception) {
-            Logger::log(Logger::ERROR, 'NpcDialogueAudio', "Account voice for \"{$voiceId}\" on connector #{$connectorId} not prepared: {$exception->getMessage()}");
+            $missing = $inworld && in_array($exception->getMessage(), ['unknown_sample', 'voice_not_found'], true);
+            Logger::log($missing ? Logger::WARN : Logger::ERROR, 'NpcDialogueAudio',
+                "Account voice for \"{$voiceId}\" on connector #{$connectorId} not prepared: {$exception->getMessage()}");
             if ($exception->getMessage() !== 'studio_busy') {
-                @touch($marker);
+                @touch($missing ? $missMarker : $marker);
             }
 
             return false;
