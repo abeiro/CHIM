@@ -297,9 +297,13 @@ final class StudioAdmin
      * On first speech a key alone can reuse a unique account voice. A workspace is
      * still mandatory for creating voices and for all manual Studio operations.
      */
-    public function prepareAccountVoice(TtsConnector $connector, string $voiceId): void {
+    public function prepareAccountVoice(TtsConnector $connector, string $voiceId, bool $lookupOnly = false): void {
         $provider = $this->provider($connector);
-        if ($provider !== 'inworld' || $this->workspacePresent($connector)) {
+        // Only the original voice may create a clone. A substitute can reuse an existing account voice.
+        if ($lookupOnly && $provider !== 'inworld') {
+            throw new DomainException('unsupported');
+        }
+        if (!$lookupOnly && ($provider !== 'inworld' || $this->workspacePresent($connector))) {
             $this->voice($connector, $voiceId, 'sync', null);
 
             return;
@@ -314,7 +318,8 @@ final class StudioAdmin
             }
             $found = $this->findInworld($connector, $voiceId);
             if ($found === '') {
-                throw new DomainException('not_configured');
+                // A complete list with no match is distinct from an unconfigured connector.
+                throw new DomainException('voice_not_found');
             }
             $this->putBinding($connector, $voiceId, $found, false, '');
         });

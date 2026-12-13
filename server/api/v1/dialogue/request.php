@@ -5264,7 +5264,7 @@ function processDialogue(
         }
         // Every request is recorded in the LLM request log, observations, books and ephemeral features included.
         $recorder = null;
-        $voice = $qualifiedVoice ? ['voice_id' => $savedVoice, 'fallback_voice_id' => null]
+        $voice = $qualifiedVoice ? NpcVoiceFallback::choose($savedVoice, null, $listener?->details, true)
             : npcVoiceChoice($input, $listener, $request->requestId);
         // The NPC's saved filter; book reading always keeps it.
         $voiceFilterId = npcVoiceFilterId($listener, $request->requestId);
@@ -11745,8 +11745,10 @@ function startPlayerSynthesis(
  * (the resolver's details), not of other actors sharing its character ID.
  * Book reading stores this same proposal and speaks it through NpcDialogueAudio.
  *
+ * A saved name retains the actor's race and gender for an unavailable account voice.
+ *
  * @param array<string, mixed> $input
- * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female'}
+ * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}}
  */
 function npcVoiceChoice(array $input, ?ReferenceResolution $listener, string $requestId): array
 {
