@@ -45,6 +45,8 @@ namespace chim {
         // Returns false when the thread cannot start; XAudio2 failures are logged by the thread and
         // make every play() a silent no-op.
         bool start(float argDistanceScaler);
+        // Report actual output initialization separately from worker startup.
+        bool outputReady() const { return initialized.load(); }
 
         // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
         // Returns an ID to compare with playingId().
@@ -108,6 +110,7 @@ namespace chim {
         Desired                 desired;
         std::uint64_t           nextLineId = 1;
         std::thread             worker;
+        std::atomic_bool initialized{false};
         bool                    started = false;
         float                   distanceScaler = 2.0f;
         std::atomic<std::uint64_t> playing{0};

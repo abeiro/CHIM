@@ -137,6 +137,7 @@ namespace chim {
             master->GetChannelMask(&channelMask);
             X3DAudioInitialize(channelMask, X3DAUDIO_SPEED_OF_SOUND, positioner);
             matrix.resize(masterDetails.InputChannels);
+            initialized = true;
             spdlog::info("audio_started output_channels={} channel_mask={:08X}", masterDetails.InputChannels, channelMask);
         }
 

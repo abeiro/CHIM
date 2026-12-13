@@ -112,6 +112,13 @@ Two strong pulses signal a question. A handover pulses the holding hand.
 Open mic does not pulse for each utterance. Feedback requires a connected controller and the
 game's OpenVR interface. Missing feedback never blocks the action.
 
+## VR Status
+
+VR Controls contains the headset bindings and preferences. VR Status reads the current runtime,
+update path, integrations, microphone and initial listener. Refresh after changing devices.
+Controller tests request a pulse on the chosen side. Verify the result by touch.
+The microphone test stays local. Recognition shows the last known open mic configuration.
+
 ## Optional quick actions
 
 Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside

@@ -118,6 +118,9 @@ bool function isServerConnected() Global Native
 string function microphoneSetup(string a_command, int a_index = 0) global native
 string[] function microphoneChoices() global native
 
+; Read one VR status value or request a controller pulse.
+string function vrStatus(int a_row) global native
+
 ; Dispatch one optional controller gesture.
 function vrGesture(string a_eventName) global native
 

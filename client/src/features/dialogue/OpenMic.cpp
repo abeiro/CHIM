@@ -321,6 +321,9 @@ namespace chim {
         if (mic.deviceListWanted || mic.reconnect) {
             mic.wakeUp.notify_all();
         }
+        if (argCommand == "recognition") {
+            return !mic.settings.serverReady ? "Not verified" : mic.settings.sttReady ? "Configured" : "Unavailable";
+        }
         if (argCommand == "status") {
             if (mic.muted) {
                 return "Muted";

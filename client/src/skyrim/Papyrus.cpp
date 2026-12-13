@@ -606,6 +606,7 @@ namespace chim {
         // state, so they run without waiting for the main thread and a page opens without delay.
         argVm->RegisterFunction("microphoneSetup", SCRIPT_NAME, OpenMic::microphoneSetup, false);
         argVm->RegisterFunction("microphoneChoices", SCRIPT_NAME, OpenMic::microphoneChoices, false);
+        argVm->RegisterFunction("vrStatus", SCRIPT_NAME, GameEvents::vrStatus, false);
         argVm->RegisterFunction("vrGesture", SCRIPT_NAME, GameEvents::vrGesture, false);
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
         argVm->RegisterFunction("getConfigFlag", SCRIPT_NAME, getConfigFlag, true);
