@@ -76,6 +76,7 @@ namespace chim {
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::NARRATOR: return "narrator";
+                case ConfirmationView::Kind::PLUGIN_ISSUES: return "pluginIssues";
                 case ConfirmationView::Kind::VERSION: return "version";
                 case ConfirmationView::Kind::INCOMPATIBLE: return "incompatible";
                 case ConfirmationView::Kind::PLUGIN: return "plugin";
@@ -216,9 +217,16 @@ namespace chim {
         return true;
     }
 
-    bool ConfirmationView::openCompatibility(const std::string& argMessage, bool argIncompatible) {
-        // Dismissal has no gameplay callback or transaction token.
-        return show(argIncompatible ? Kind::INCOMPATIBLE : Kind::VERSION, 0, LoadEpoch::ready(), argMessage, true);
+    bool ConfirmationView::openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)()) {
+        // Only dismissible warnings may omit a gameplay answer handler.
+        if (argKind != Kind::VERSION && argKind != Kind::INCOMPATIBLE && argKind != Kind::PLUGIN_ISSUES) {
+            return false;
+        }
+        if (!show(argKind, 0, LoadEpoch::ready(), argMessage, argOnClosed != nullptr)) {
+            return false;
+        }
+        onNoticeClosed = argOnClosed;
+        return true;
     }
 
     bool ConfirmationView::openPlugin(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
@@ -397,6 +405,10 @@ namespace chim {
         onAnswered = nullptr;
         onArrestAnswered = nullptr;
         onRollbackAnswered = nullptr;
+        // Recheck pending warnings after dismissal or an interruption, once focus is released.
+        if (const auto closed = std::exchange(onNoticeClosed, nullptr)) {
+            closed();
+        }
     }
 
     void ConfirmationView::onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration) {
@@ -431,6 +443,7 @@ namespace chim {
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
+            case Kind::PLUGIN_ISSUES:
             case Kind::VERSION:
             case Kind::INCOMPATIBLE: known = choice == "dismiss"; break;
             case Kind::PLUGIN: known = choice == "allow" || choice == "cancel"; break;
@@ -450,7 +463,7 @@ namespace chim {
         const auto purchaseHandler = onAnswered;
         const auto arrestHandler = onArrestAnswered;
         const auto rollbackHandler = onRollbackAnswered;
-        if (answeredKind == Kind::VERSION || answeredKind == Kind::INCOMPATIBLE) {
+        if (onNoticeClosed) {
             retire();
             return;
         }

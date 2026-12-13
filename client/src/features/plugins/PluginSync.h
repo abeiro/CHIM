@@ -197,12 +197,13 @@ namespace chim {
         std::map<std::string, std::string> installedVersions;
         bool                    installedLoaded = false;
         bool                    hudReady = false;
-        // Under mutex: combine the current connection's release check and completed plugin report.
+        // Under mutex: track the release and plugin results independently.
         std::string versionWarning;
         bool protocolMismatch = false;
         bool reportReady = false;
         std::vector<std::string> pluginIssues;
-        std::string lastWarning;
+        std::string lastVersionWarning;
+        std::string lastPluginWarning;
         // Under mutex: (id, since) pairs the last sync answer listed as removed, and the pairs already announced.
         std::vector<std::pair<std::string, std::string>> removedListed;
         std::set<std::pair<std::string, std::string>>    removedSent;

@@ -64,6 +64,7 @@ body {
 }
 
 #chim-confirmation[data-kind="version"] .confirmation-title { color: #ffd36a; }
+#chim-confirmation[data-kind="pluginIssues"] .confirmation-title,
 #chim-confirmation[data-kind="incompatible"] .confirmation-title { color: #ff9487; }
 
 .confirmation-title {

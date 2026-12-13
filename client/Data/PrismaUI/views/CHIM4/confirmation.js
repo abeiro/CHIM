@@ -97,7 +97,12 @@
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         incompatible: {
-            title: 'CHIM compatibility issues',
+            title: 'CHIM version mismatch',
+            closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
+        pluginIssues: {
+            title: 'CHIM plugin issues',
             closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
@@ -151,7 +156,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;

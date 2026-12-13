@@ -925,7 +925,7 @@ namespace chim {
         // game thread so a reconnect cannot leave a stale warning queued for the next game.
         {
             std::lock_guard lock(mutex);
-            if (!hudReady || !reportReady || !LoadEpoch::ready()) {
+            if (!hudReady || !LoadEpoch::ready() || (!reportReady && versionWarning.empty())) {
                 return;
             }
         }
@@ -935,21 +935,24 @@ namespace chim {
             return;
         }
         GameTask::add(tasks, [this]() {
+            if (ConfirmationView::showingCompatibility()) {
+                return;
+            }
             const auto generation = ServerHandshake::get().connectionGeneration();
+            using Kind = ConfirmationView::Kind;
+            auto kind = Kind::PLUGIN_ISSUES;
             std::string message;
-            bool incompatible = false;
             {
                 std::lock_guard lock(mutex);
-                if (!reportReady || requestedGeneration != generation || !LoadEpoch::ready()) {
+                if (requestedGeneration != generation || runningStop.stop_requested() || !LoadEpoch::ready()) {
                     return;
                 }
-                message = versionWarning;
-                incompatible = protocolMismatch || !pluginIssues.empty();
-                if (!pluginIssues.empty()) {
-                    if (!message.empty()) {
-                        message += "\n\n";
-                    }
-                    message += "Plugin issues";
+                // The mod warning can appear before sync finishes. A second task checks the latest
+                // plugin results after dismissal, even if the connection changed in the meantime.
+                if (versionWarning != lastVersionWarning && !versionWarning.empty()) {
+                    message = versionWarning;
+                    kind = protocolMismatch ? Kind::INCOMPATIBLE : Kind::VERSION;
+                } else if (reportReady && !pluginIssues.empty()) {
                     // Leave room for the overflow line. Never split a UTF-8 name to fit the dialog.
                     constexpr std::size_t OVERFLOW_BYTES = 80;
                     std::size_t shown = 0;
@@ -957,25 +960,32 @@ namespace chim {
                         if (shown == MAX_DETAIL_LINES || message.size() + issue.size() + 3 + OVERFLOW_BYTES > ConfirmationView::MAX_MESSAGE_BYTES) {
                             break;
                         }
-                        message += "\n- " + issue;
+                        message += (shown == 0 ? "- " : "\n- ") + issue;
                         ++shown;
                     }
                     if (shown < pluginIssues.size()) {
                         message += std::format("\n{} more - see Settings > Server Plugins", pluginIssues.size() - shown);
                     }
                 }
-                if (message == lastWarning) {
-                    return;
+                lastVersionWarning = versionWarning;
+                if (kind == Kind::PLUGIN_ISSUES) {
+                    if (!reportReady || message == lastPluginWarning) {
+                        return;
+                    }
+                    lastPluginWarning = message;
                 }
-                lastWarning = message;
             }
-            if (!message.empty() && !ConfirmationView::openCompatibility(message, incompatible)) {
+            const auto checkNext = []() { PluginSync::get().queueCompatibilityNotice(); };
+            if (!message.empty() && !ConfirmationView::openCompatibility(message, kind, checkNext)) {
                 // Busy or unavailable view: leave other dialogs alone and use the game's HUD.
                 std::istringstream lines(message);
                 for (std::string line; std::getline(lines, line);) {
                     if (!line.empty()) {
                         RE::DebugNotification(line.c_str(), nullptr, false);
                     }
+                }
+                if (kind != Kind::PLUGIN_ISSUES) {
+                    checkNext();
                 }
             }
         });
