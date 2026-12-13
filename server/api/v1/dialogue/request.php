@@ -6240,7 +6240,7 @@ function processDialogue(
             } elseif ($resolveOrders && $actionIntent === '' && DialogueActions::resolverRuns('order', $resolvable, $listener !== null,
                 $rechat !== null, $observation !== null, false, $journalGrounded)) {
                 // The reply names no action, but its words may agree to an order in the player's line ("I'll sit").
-                $modelData['action'] = ActionResolver::forJevDecisions()->agreedOrder(
+                $modelData['action'] = ActionResolver::forDecisions()->agreedOrder(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',

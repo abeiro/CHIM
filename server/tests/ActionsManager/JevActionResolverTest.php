@@ -9,6 +9,7 @@ namespace Chim\Tests\ActionsManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\ActionsManager\AcceptGiftAction;
 use Chim\Managers\ActionsManager\ActionGroups;
 use Chim\Managers\ActionsManager\ActionReceipt;
@@ -116,6 +117,33 @@ final class JevActionResolverTest extends TestCase
         $asked = false;
         $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder(DialogueActions::resolvable(ConfirmedTrading::actions()), 'Take a seat.', "I'll sit.", $live));
         $this->assertFalse($asked, 'Nothing is asked when the line offers no order.');
+    }
+
+    /**
+     * With only the chat connector, its own prompt asks for the order, and a request the player did not say gives none.
+     */
+    public function testAgreedOrderOnTheChatConnectorNeedsThePlayersOwnWords(): void
+    {
+        $live = static fn (): bool => false;
+        $seated = DialogueActions::resolvable(CompanionOrders::actions(true));
+        $sent = null;
+        $answering = static function (string $request, bool $accepted, string $order) use (&$sent): ActionResolver {
+            return new ActionResolver(chatComplete: static function (LLMRequest $call) use ($request, $accepted, $order, &$sent): array {
+                $sent = $call;
+
+                return ['request' => $request, 'accepted' => $accepted, 'order' => $order];
+            });
+        };
+
+        $this->assertSame('take_seat', $answering('Take a seat', true, 'take_seat')->agreedOrder($seated, 'Please, take a seat.', "I'll sit.", $live));
+        $this->assertSame('decision.dialogue.agreed_order', $sent?->meta['purpose'] ?? null);
+        $this->assertStringContainsString('take_seat: ', $sent->messages[0]['content']);
+        $this->assertStringContainsString('Please, take a seat.', $sent->messages[1]['content']);
+
+        $this->assertSame('', $answering("I'll sit", true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
+        $this->assertSame('', $answering('', true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
+        $this->assertSame('', $answering('take a seat', false, 'take_seat')->agreedOrder($seated, 'Take a seat.', 'No.', $live));
+        $this->assertSame('', $answering('take a seat', true, 'none')->agreedOrder($seated, 'Take a seat.', 'Very well.', $live));
     }
 
     /**
