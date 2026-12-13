@@ -9,6 +9,7 @@ namespace Chim\Tests\ActionsManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\ActionsManager\AcceptGiftAction;
 use Chim\Managers\ActionsManager\ActionGroups;
 use Chim\Managers\ActionsManager\ActionReceipt;
@@ -93,6 +94,56 @@ final class JevActionResolverTest extends TestCase
             ['action' => ''],
             ActionResolver::forJevDecisions()->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
         );
+    }
+
+    /**
+     * A reply that agrees in words only gives the offered order it agrees to; an unsure answer or an order not offered gives none.
+     */
+    public function testAgreedOrderNeedsAnOfferedOrderAndAClearAnswer(): void
+    {
+        $asked = false;
+        $live = static fn (): bool => false;
+        $choosing = fn (string $word, float $weight): ActionResolver => $this->resolver(static function (array $criteria) use ($word, $weight): array {
+            return array_map(static fn (string $text): float => str_contains($text, $word) ? $weight : (1.0 - $weight) / (count($criteria) - 1), $criteria);
+        }, $asked);
+        $seated = DialogueActions::resolvable(CompanionOrders::actions(true));
+
+        $this->assertSame('take_seat', $choosing('Sit down on', 1.0)->agreedOrder($seated, 'Take a seat.', "I'll sit.", $live));
+        // Waiting by mistake leaves a follower behind, so it needs a surer answer than sitting.
+        $this->assertSame('take_seat', $choosing('Sit down on', 0.8)->agreedOrder($seated, 'Take a seat.', "I'll sit.", $live));
+        $this->assertSame('', $choosing('Stay where', 0.8)->agreedOrder($seated, 'Relax.', 'I shall try.', $live));
+        $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder($seated, 'Take a seat.', "I'll sit.", static fn (): bool => true));
+
+        $asked = false;
+        $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder(DialogueActions::resolvable(ConfirmedTrading::actions()), 'Take a seat.', "I'll sit.", $live));
+        $this->assertFalse($asked, 'Nothing is asked when the line offers no order.');
+    }
+
+    /**
+     * With only the chat connector, its own prompt asks for the order, and a request the player did not say gives none.
+     */
+    public function testAgreedOrderOnTheChatConnectorNeedsThePlayersOwnWords(): void
+    {
+        $live = static fn (): bool => false;
+        $seated = DialogueActions::resolvable(CompanionOrders::actions(true));
+        $sent = null;
+        $answering = static function (string $request, bool $accepted, string $order) use (&$sent): ActionResolver {
+            return new ActionResolver(chatComplete: static function (LLMRequest $call) use ($request, $accepted, $order, &$sent): array {
+                $sent = $call;
+
+                return ['request' => $request, 'accepted' => $accepted, 'order' => $order];
+            });
+        };
+
+        $this->assertSame('take_seat', $answering('Take a seat', true, 'take_seat')->agreedOrder($seated, 'Please, take a seat.', "I'll sit.", $live));
+        $this->assertSame('decision.dialogue.agreed_order', $sent?->meta['purpose'] ?? null);
+        $this->assertStringContainsString('take_seat: ', $sent->messages[0]['content']);
+        $this->assertStringContainsString('Please, take a seat.', $sent->messages[1]['content']);
+
+        $this->assertSame('', $answering("I'll sit", true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
+        $this->assertSame('', $answering('', true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
+        $this->assertSame('', $answering('take a seat', false, 'take_seat')->agreedOrder($seated, 'Take a seat.', 'No.', $live));
+        $this->assertSame('', $answering('take a seat', true, 'none')->agreedOrder($seated, 'Take a seat.', 'Very well.', $live));
     }
 
     /**
