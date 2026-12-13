@@ -104,14 +104,7 @@ final class SpeechTarget
         $address = '/\A\s*([a-zA-Z]{5,32})\s*(?:[,!?.:;]|\z)/u';
         // A greeting can make the first fragment look like a complete name. Check both words up to the pause first.
         if (preg_match($split, $input['text'], $heard) && !in_array(strtolower($heard[1]), self::NAME_OPENERS, true)) {
-            $left = strtolower($heard[1]);
-            $right = strtolower($heard[2]);
-            // A silent e can separate the repeated sound, as in "Gore Rags".
-            if (str_ends_with($left, $right[0] . 'e')) {
-                $left = substr($left, 0, -1);
-            }
-            $spoken = $left . (str_ends_with($left, $right[0]) ? substr($right, 1) : $right);
-            $joined = self::phoneticMatches($input['candidates'], $spoken);
+            $joined = self::phoneticMatches($input['candidates'], self::joinName($heard[1], $heard[2]));
             if ($joined !== []) {
                 return $joined;
             }
@@ -124,6 +117,76 @@ final class SpeechTarget
         }
 
         return [];
+    }
+
+    /** Rejoin two pieces of a spoken name, including a repeated boundary sound. */
+    private static function joinName(string $first, string $second): string {
+        $left = strtolower($first);
+        $right = strtolower($second);
+        // A silent e can separate the repeated sound, as in "Gore Rags".
+        if (str_ends_with($left, $right[0] . 'e')) {
+            $left = substr($left, 0, -1);
+        }
+        return $left . (str_ends_with($left, $right[0]) ? substr($right, 1) : $right);
+    }
+
+    /**
+     * Find possible names within a voice order without changing its words or selecting an action.
+     * Exact names take priority. A sound shared by two actors or an explicit alternative needs clarification.
+     *
+     * @param array<string, string> $names Offered actor names by runtime ID.
+     * @return array{hints: list<array{heard: string, name: string}>, ambiguous: bool}
+     */
+    public static function actionNames(string $text, array $names): array {
+        $candidates = [];
+        $exact = [];
+        foreach ($names as $id => $name) {
+            $candidates[] = ['id' => $id, 'name' => $name];
+            $exact[mb_strtolower(trim($name))][] = $id;
+        }
+
+        // An explicit correction supersedes the earlier target, including a previously ambiguous one.
+        $parts = preg_split('/\b(?:i meant|i mean|no,? make that)\s+/iu', $text);
+        $text = $parts ? end($parts) : $text;
+        preg_match_all("/[\\p{L}'-]+/u", $text, $matches, PREG_OFFSET_CAPTURE);
+        $words = $matches[0];
+        $hints = [];
+        $previousEnd = null;
+        foreach ($words as $i => [$word, $offset]) {
+            if ($previousEnd !== null && $offset < $previousEnd) {
+                continue;
+            }
+            $heard = $word;
+            $ids = $exact[mb_strtolower($word)] ?? [];
+            $next = $words[$i + 1] ?? null;
+            if ($next !== null && trim(substr($text, $offset + strlen($word), $next[1] - $offset - strlen($word))) === '') {
+                $pair = $word . ' ' . $next[0];
+                $pairIds = $exact[mb_strtolower($pair)] ?? [];
+                if ($pairIds === [] && $ids === [] && !isset($exact[mb_strtolower($next[0])])
+                    && preg_match('/^[a-z]{2,16} [a-z]{2,16}$/iD', $pair)) {
+                    $pairIds = self::phoneticMatches($candidates, self::joinName($word, $next[0]));
+                }
+                if ($pairIds !== []) {
+                    $ids = $pairIds;
+                    $heard = $pair;
+                }
+            }
+            if ($ids === [] && preg_match('/^[a-z]{5,32}$/iD', $word)) {
+                $ids = self::phoneticMatches($candidates, strtolower($word));
+            }
+            if ($ids === []) {
+                continue;
+            }
+            if (count($ids) > 1 || ($previousEnd !== null && preg_match('/^\s*,?\s*or\s+$/iu', substr($text, $previousEnd, $offset - $previousEnd)))) {
+                return ['hints' => [], 'ambiguous' => true];
+            }
+            $previousEnd = $heard === $word ? $offset + strlen($word) : $next[1] + strlen($next[0]);
+            if (!isset($exact[mb_strtolower($heard)]) && count($hints) < 4) {
+                $hints[] = ['heard' => $heard, 'name' => $names[$ids[0]]];
+            }
+        }
+
+        return ['hints' => $hints, 'ambiguous' => false];
     }
 
     /** Keep competing candidates for clarification, whether the name was spoken in one piece or two. */
