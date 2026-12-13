@@ -2,8 +2,8 @@
 // The walk uses the shared KeepOffsetFromActor slot through CHIM_Helpers.TakeHeldItemFromPlayer, which also
 // plays IdleTake; a near NPC does not take the slot. The reference moves only after the helper reports
 // "arrived" and every capture is read again: the player's grab ends (on VR the hand must let go by itself),
-// then Actor::PickUpObject, and the NPC's count of that base must have grown. Nothing is saved and no
-// receipt is sent.
+// then Actor::PickUpObject, and the NPC's count of that base must have grown. The transfer is
+// then sent to the history (ItemEvents::reportGiven). Nothing is saved and no receipt is sent.
 
 #include "features/dialogue/TakeHeldItem.h"
 
@@ -11,6 +11,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ItemEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -474,6 +475,8 @@ namespace chim {
             finish(argPending, "not_observed", false);
             return;
         }
+        // The history says who has the item now, so the NPC does not ask for it, or accept it, again.
+        ItemEvents::reportGiven(*npc, argPending.baseId, argPending.itemName, count);
         finish(argPending, "item_transferred", true);
     }
 

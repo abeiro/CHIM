@@ -52,6 +52,9 @@ namespace chim {
         // cell's when taking it would be stealing. Left out when there is none, it is a faction or it is the player.
         static nlohmann::json describeHeld();
 
+        // Game thread. True when a physics body is found on argRef's model, where startGrabKey looks for it.
+        static bool hasBody(const RE::TESObjectREFR& argRef);
+
         // The hand as text for the log: "flat", "left" or "right".
         static const char* handName(Hand argHand);
     };

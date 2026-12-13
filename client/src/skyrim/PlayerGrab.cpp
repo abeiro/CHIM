@@ -183,6 +183,11 @@ namespace chim {
         return grabKeyRef().get() == &argRef;
     }
 
+    bool PlayerGrab::hasBody(const RE::TESObjectREFR& argRef) {
+        // Log detail for a refused grab.
+        return findRigidBody(argRef.Get3D(), 0) != nullptr;
+    }
+
     nlohmann::json PlayerGrab::describeHeld() {
         // The server reads at most this many bytes of each name.
         constexpr std::size_t MAX_NAME_BYTES = 160;

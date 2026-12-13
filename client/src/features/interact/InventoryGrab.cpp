@@ -141,21 +141,43 @@ namespace chim {
             return;
         }
 
-        // One attempt. If the player already holds something, or the engine refuses, the item stays on the ground.
-        active = false;
+        // Several attempts: right after the drop the engine can refuse a grab it accepts a few frames later. If the
+        // player already holds something else, or the engine keeps refusing, the item stays on the ground.
+        if ((pending.loadedUpdates - SETTLE_UPDATES) % RETRY_UPDATES != 0) {
+            return;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (pending.attempts++ == 0) {
+            pending.firstAttempt = now;
+        }
+        const bool        last = now - pending.firstAttempt >= RETRY_TIME;
+        const int         attempts = pending.attempts;
         const std::string name = pending.name;
-        lock.unlock();
-        if (PlayerGrab::grabKeyRef()) {
+        const auto        holding = PlayerGrab::grabKeyRef();
+        if (holding && holding.get() != ref.get()) {
+            active = false;
+            lock.unlock();
             spdlog::info("inventory_grab_failed item={} reason=already_holding", name);
             notify(name + " is on the ground: you are already holding something.");
             return;
         }
-        if (!PlayerGrab::startGrabKey(*ref)) {
-            spdlog::warn("inventory_grab_failed item={} ref={:08X} reason=engine_refused", name, ref->GetFormID());
-            notify("could not grab " + name + "; it is on the ground.");
+        // The player may have grabbed it by hand between two attempts.
+        if (holding || PlayerGrab::startGrabKey(*ref)) {
+            active = false;
+            lock.unlock();
+            spdlog::info("inventory_grab_started item={} ref={:08X} attempts={}", name, ref->GetFormID(), attempts);
             return;
         }
-        spdlog::info("inventory_grab_started item={} ref={:08X}", name, ref->GetFormID());
+        if (!last) {
+            return;
+        }
+        active = false;
+        lock.unlock();
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        spdlog::warn("inventory_grab_failed item={} ref={:08X} reason=engine_refused attempts={} body={} distance={:.0f} weapon_drawn={}", name,
+            ref->GetFormID(), attempts, PlayerGrab::hasBody(*ref), player ? player->GetPosition().GetDistance(ref->GetPosition()) : -1.0f,
+            player && player->AsActorState()->IsWeaponDrawn());
+        notify("could not grab " + name + "; it is on the ground.");
     }
 
     void InventoryGrab::notify(const std::string& argText) {

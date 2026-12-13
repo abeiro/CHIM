@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -17,6 +18,10 @@ namespace chim {
         static constexpr int MAX_WAIT_UPDATES = 300;
         // Player updates to wait after the 3D appears, so its physics body is in the world before the grab.
         static constexpr int SETTLE_UPDATES = 2;
+        // The engine may refuse the first grabs of an item that has just appeared, so the grab is tried again every
+        // this many player updates, for at most this long after the first try.
+        static constexpr int RETRY_UPDATES = 3;
+        static constexpr std::chrono::milliseconds RETRY_TIME{1500};
         // Where the item is dropped: this far in front of the player and this high above the feet, in game units.
         static constexpr float DROP_DISTANCE = 70.0f;
         static constexpr float DROP_HEIGHT = 100.0f;
@@ -47,6 +52,8 @@ namespace chim {
             std::string         name;
             int                 waitedUpdates = 0;
             int                 loadedUpdates = 0;
+            int                 attempts = 0;
+            std::chrono::steady_clock::time_point firstAttempt{};
         };
 
         std::mutex mutex;

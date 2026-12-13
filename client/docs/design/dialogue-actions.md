@@ -1136,7 +1136,9 @@ it), for at most 15 s, stopping at 160. Close enough, it faces the player and pl
 After `arrived` everything is read again and the NPC must be within 300 units of the player. If the
 player is still grabbing that reference the grab ends (`PlayerCharacter::DestroyMouseSprings`, as `EndGrabObject` does), then
 `Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
-when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
+when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown. The
+transfer is also sent as an `items_transferred` context event (`ItemEvents::reportGiven`), so the next reply
+knows the NPC already has it ("Varek gave Alva's Journal x1 to Alva.").
 
 On VR the held object is the one in a hand, read through HIGGS (see vr.md); without HIGGS nothing is
 held and the flag is not sent. An object still in the hand when the NPC arrives is not pulled out of it:
