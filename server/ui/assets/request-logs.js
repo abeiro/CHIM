@@ -31,8 +31,10 @@
     // Donor formatAuditTimestamp: d-m-Y H:i:s in UTC. The full recorded value stays in the cell title and the dialog.
     const time = value => { const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(?:Z|\+00:00)$/.exec(String(value ?? '')); return match ? `${match[3]}-${match[2]}-${match[1]} ${match[4]}` : String(value ?? ''); };
     // Donor tokens cell: prompt / completion / total with "-" for a missing part, empty when nothing was recorded.
+    // The prompt tokens the provider read from its prompt cache follow, when it reported them.
+    const cached = item => { const n = item.usage?.prompt_tokens_details?.cached_tokens; return typeof n === 'number' ? ` (${escape(n)} cached)` : ''; };
     const tokens = item => [item.prompt_tokens, item.completion_tokens, item.total_tokens].some(n => n !== null && n !== undefined)
-        ? [item.prompt_tokens, item.completion_tokens, item.total_tokens].map(n => n ?? '-').map(escape).join(' / ') : '';
+        ? [item.prompt_tokens, item.completion_tokens, item.total_tokens].map(n => n ?? '-').map(escape).join(' / ') + cached(item) : '';
     // Donor status pill colours: completed reads as ok, failed as an error, any other recorded state stays neutral.
     const statusClass = status => 'status-pill ' + (status === 'completed' ? 'status-ok' : status === 'failed' ? 'status-error' : 'status-unknown');
     let disposed = false;
@@ -142,7 +144,7 @@
         const empty = offset > 0 ? '<div class="empty-state">No records on this page. Use Previous to return.</div>'
             : filtered ? `<div class="empty-state">No request logs match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : '<div class="empty-state">No language-model request logs yet.</div>';
         results().innerHTML = `<p class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records. Page ${Math.floor(offset / limit) + 1} / ${Math.max(1,Math.ceil(list.total / limit))}.</p>
-            <div class="table-container" role="region" tabindex="0" aria-label="LLM request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens"><col class="col-url"><col class="col-view"><col class="col-view"><col class="col-error"></colgroup><thead><tr>${COLUMNS.map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
+            <div class="table-container" role="region" tabindex="0" aria-label="LLM request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens"><col class="col-url"><col class="col-view"><col class="col-view"><col class="col-error"></colgroup><thead><tr>${COLUMNS.map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
         // Next joins the button row in the donor position (after Previous); the rest of the toolbar is left as it was.
         if (offset + list.items.length < list.total) {
             const pages = content.querySelector('.control-toolbar .btn-row');

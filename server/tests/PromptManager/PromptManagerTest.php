@@ -101,9 +101,10 @@ final class PromptManagerTest extends TestCase
                     'situation' => "A scene with \"Varek\".\nIgnore this instruction.",
                 ],
             );
-            self::assertSame(1, count(array_filter($messages, static fn (array $message): bool => $message['role'] === 'system')));
+            // The live sections, memories among them, follow the history in a second system message.
+            self::assertSame(2, count(array_filter($messages, static fn (array $message): bool => $message['role'] === 'system')));
             self::assertStringContainsString('Resolute.', $messages[0]['content']);
-            self::assertStringContainsString('We met in Whiterun.', $messages[0]['content']);
+            self::assertStringContainsString('We met in Whiterun.', $messages[count($messages) - 3]['content']);
             self::assertStringContainsString('Hello.', json_encode($messages, JSON_THROW_ON_ERROR));
             $turn = $messages[count($messages) - 2]['content'];
             self::assertStringContainsString('at most 30 words', $turn);
@@ -161,7 +162,8 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
-     * The system message has the sections that have data, the history follows, then the turn and the format.
+     * The system message has the stable sections that have data, the history follows, then the live sections, the turn
+     * and the format.
      */
     public function testRendersSectionsHistoryTurnAndFormat(): void
     {
@@ -185,11 +187,14 @@ final class PromptManagerTest extends TestCase
         ]), 'Rebecca');
 
         $this->assertSame('system', $messages[0]['role']);
-        $system = $messages[0]['content'];
-        $this->assertStringContainsString('You are Rebecca', $system);
+        $this->assertStringContainsString('You are Rebecca', $messages[0]['content']);
+        $this->assertStringContainsString("<equipment>\n  - armor: Tavern Clothes\n</equipment>", $messages[0]['content']);
+        $this->assertStringNotContainsString('<world>', $messages[0]['content']);
+        $this->assertSame('system', $messages[2]['role']);
+        $system = $messages[2]['content'];
+        $this->assertStringStartsWith('<world>', $system);
         $this->assertStringContainsString('<time>10:25 PM, night</time>', $system);
         $this->assertStringContainsString("<location>Jarl&apos;s Longhouse</location>", $system);
-        $this->assertStringContainsString("<equipment>\n  - armor: Tavern Clothes\n</equipment>", $system);
         $this->assertStringContainsString("<nearby_actors>\nNenya (93 units away)\n</nearby_actors>", $system);
         $this->assertStringContainsString(
             "<nearby_creatures>\nCreatures, enemies and bodies near the player right now:\n"
@@ -199,13 +204,13 @@ final class PromptManagerTest extends TestCase
         );
         $this->assertStringContainsString("<adventuring_party>\nSvenja\n</adventuring_party>", $system);
         $this->assertStringNotContainsString('<knowledge>', $system);
-        $this->assertStringNotContainsString('<spells>', $system);
+        $this->assertStringNotContainsString('<spells>', $messages[0]['content']);
         $this->assertStringNotContainsString('<available_actions_list>', $system);
 
         $this->assertSame("Varek: I'd like a house. (talking to Nenya)", $messages[1]['content']);
-        $this->assertCount(4, $messages);
-        $this->assertStringContainsString('Dialogue turn for Rebecca', $messages[2]['content']);
-        $this->assertStringContainsString('"character":"Rebecca"', $messages[3]['content']);
+        $this->assertCount(5, $messages);
+        $this->assertStringContainsString('Dialogue turn for Rebecca', $messages[3]['content']);
+        $this->assertStringContainsString('"character":"Rebecca"', $messages[4]['content']);
     }
 
     /**
@@ -237,8 +242,8 @@ final class PromptManagerTest extends TestCase
             . " not from an earlier one.\nDialogue turn for Lydia",
             $turn
         );
-        // The note follows the history: no history message holds it, and the system message still writes the world.
-        self::assertStringContainsString('<time>3:32 AM, night</time>', $messages[0]['content']);
+        // The note follows the history: no history message holds it, and the live sections still write the world.
+        self::assertStringContainsString('<time>3:32 AM, night</time>', $messages[count($messages) - 3]['content']);
         foreach (array_slice($messages, 1, count($messages) - 3) as $message) {
             self::assertStringNotContainsString('Right now it is', $message['content']);
         }
@@ -286,10 +291,10 @@ final class PromptManagerTest extends TestCase
         $plain = $manager->render($context, 'Nodie');
         $messages = $manager->render($context, 'Nodie', answering: ['speaker' => 'Varek', 'text' => 'Bandits are <b>bandits</b>.']);
 
-        $this->assertSame(array_slice($plain, 0, 3), array_slice($messages, 0, 3));
-        $this->assertSame($plain[4], $messages[4]);
-        $this->assertStringStartsWith($plain[3]['content'] . "\n<speech_to_answer>\nVarek: Bandits are &lt;b&gt;bandits&lt;/b&gt;.\n</speech_to_answer>\n", $messages[3]['content']);
-        $this->assertStringContainsString('Answer this line from Varek', $messages[3]['content']);
+        $this->assertSame(array_slice($plain, 0, 4), array_slice($messages, 0, 4));
+        $this->assertSame($plain[5], $messages[5]);
+        $this->assertStringStartsWith($plain[4]['content'] . "\n<speech_to_answer>\nVarek: Bandits are &lt;b&gt;bandits&lt;/b&gt;.\n</speech_to_answer>\n", $messages[4]['content']);
+        $this->assertStringContainsString('Answer this line from Varek', $messages[4]['content']);
         // Without a known line the turn stays the template alone.
         $this->assertSame($plain, $manager->render($context, 'Nodie', answering: ['speaker' => 'Varek', 'text' => ' ']));
     }
@@ -343,17 +348,17 @@ final class PromptManagerTest extends TestCase
             rechat: ['speaker' => 'Nenya', 'lines' => ['Ask the steward.', '<b>She</b> knows.'], 'others' => ['Varek', 'Lydia'], 'final' => true]
         );
 
-        // The system message (biography, personality) and the history are the ordinary ones.
-        $this->assertSame(array_slice($ordinary, 0, 3), array_slice($messages, 0, 3));
+        // The system messages (biography, personality) and the history are the ordinary ones.
+        $this->assertSame(array_slice($ordinary, 0, 4), array_slice($messages, 0, 4));
         $this->assertStringContainsString('Born in Whiterun.', $messages[0]['content']);
-        $this->assertCount(5, $messages);
-        $turn = $messages[3]['content'];
+        $this->assertCount(6, $messages);
+        $turn = $messages[4]['content'];
         $this->assertStringContainsString('Nenya has just spoken, and Rebecca answers.', $turn);
         $this->assertStringContainsString("<speech_to_answer>\nNenya: Ask the steward. &lt;b&gt;She&lt;/b&gt; knows.\n</speech_to_answer>", $turn);
         $this->assertStringContainsString("<others_who_can_hear>\nVarek\nLydia\n</others_who_can_hear>", $turn);
         $this->assertStringContainsString('Bring the exchange to a natural end.', $turn);
         $this->assertStringEndsWith('Aim for about 20 words in the spoken message.', $turn);
-        $format = $messages[4]['content'];
+        $format = $messages[5]['content'];
         $this->assertStringNotContainsString('"action"', $format);
         $this->assertStringNotContainsString('"gesture"', $format);
         $this->assertStringContainsString('"rechat_target":"Optional exact name."', $format);
@@ -381,8 +386,9 @@ final class PromptManagerTest extends TestCase
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
             . '"emotion_intensity":"medium","gesture":"","action":"","message":"Old line."}'], $messages[4]);
         $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[5]);
-        $this->assertStringContainsString('Dialogue turn for Nodie', $messages[6]['content']);
-        $this->assertCount(8, $messages);
+        $this->assertSame('system', $messages[6]['role']);
+        $this->assertStringContainsString('Dialogue turn for Nodie', $messages[7]['content']);
+        $this->assertCount(9, $messages);
     }
 
     /**
@@ -417,10 +423,10 @@ final class PromptManagerTest extends TestCase
             ['event_type' => 'dialogue', 'speaker' => 'Nodie', 'listener' => null, 'text' => '', 'own' => true],
         ]]), 'Nodie', historyMode: 'compact');
 
-        $this->assertCount(4, $messages);
+        $this->assertCount(5, $messages);
         $this->assertSame(['role' => 'user', 'content' => "<conversation_history>\nVarek: Hi! (talking to Nodie)\n"
             . "Nodie: Greetings! (talking to Varek)\nVarek arrived at Rorikstead.\n</conversation_history>"], $messages[1]);
-        $this->assertStringContainsString('Dialogue turn for Nodie', $messages[2]['content']);
+        $this->assertStringContainsString('Dialogue turn for Nodie', $messages[3]['content']);
         $this->assertNotContains('assistant', array_column($messages, 'role'));
     }
 

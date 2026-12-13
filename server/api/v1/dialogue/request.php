@@ -4577,7 +4577,7 @@ function processDialogue(
                 $actorVoiceState, $listener->rid, $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $request->requestId
             );
         }
-        // Private readings for this turn only, written before the history once every one is known.
+        // Private readings for this turn only, written after the history once every one is known.
         $observationMessages = [];
         $offeredActions = [];
         // Owner and policy revision admitted with this turn's opted-in rows. Direct and two-step
@@ -5162,7 +5162,7 @@ function processDialogue(
                 $ephemeralFeaturePrompt = true;
             }
         }
-        $prompt = withObservationsBeforeHistory($prompt, $observationMessages);
+        $prompt = withObservationsAfterHistory($prompt, $observationMessages, $rendered['messages']);
         if ($relationship !== null && $listener !== null && $listener->isResolved() && $npcId !== null
             && $bookContext === null && $observation === null && $prompt !== []
         ) {
@@ -8101,15 +8101,19 @@ function closeFailedRechat(array $input, string $requestId): void
 }
 
 /**
- * Inserts the turn's private game readings after the leading system messages, so they sit between the profile and the history.
+ * Inserts the turn's private game readings right after the live sections that follow the history, so the history stays
+ * in the prefix a provider can reuse from its prompt cache.
  *
+ * The live sections are the rendered prompt's last system message after the history. When the prompt hook changed the
+ * number or roles of the messages, or there is no history, the readings go after the leading system messages instead.
  * An empty prompt stays empty, so the LLM request still rejects it as before.
  *
  * @param list<array{role: string, content: string}> $prompt
  * @param list<array{role: string, content: string}> $observations
+ * @param list<array{role: string, content: string}> $rendered The messages as rendered, before the prompt hook.
  * @return list<array{role: string, content: string}>
  */
-function withObservationsBeforeHistory(array $prompt, array $observations): array
+function withObservationsAfterHistory(array $prompt, array $observations, array $rendered): array
 {
     if ($prompt === [] || $observations === []) {
         return $prompt;
@@ -8117,6 +8121,15 @@ function withObservationsBeforeHistory(array $prompt, array $observations): arra
     $position = 0;
     while ($position < count($prompt) && ($prompt[$position]['role'] ?? null) === 'system') {
         $position++;
+    }
+    if (array_column($prompt, 'role') === array_column($rendered, 'role')) {
+        $live = null;
+        for ($index = $position; $index < count($rendered); $index++) {
+            if ($rendered[$index]['role'] === 'system') {
+                $live = $index;
+            }
+        }
+        $position = $live === null ? $position : $live + 1;
     }
     array_splice($prompt, $position, 0, $observations);
 
@@ -8539,6 +8552,7 @@ function nearbyActorSampleKept(array $input, array $sample): bool
  * ones included. The player, the answering NPC and runtime (FF) actors are
  * skipped before resolving; names are never matched and nothing is
  * registered. An unresolved or ambiguous actor is left out, never guessed.
+ * The resolved actors after the speaker are sorted by character_id.
  * This list does not change the scene's actors or which history is chosen.
  *
  * @param array<string, mixed> $input
@@ -8585,8 +8599,13 @@ function relationshipTargetIds(array $input, ReferenceResolution $speaker, ?Refe
             $targets[] = $characterId;
         }
     }
+    $targets = array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
+    // The speaker stays first; the others go by ID, so the game's actor order does not reorder the prompt every turn.
+    $lead = $isPlacedNpc($speaker) && characterId($speaker) !== $sourceId ? 1 : 0;
+    $others = array_slice($targets, $lead);
+    sort($others);
 
-    return array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
+    return [...array_slice($targets, 0, $lead), ...$others];
 }
 
 /**

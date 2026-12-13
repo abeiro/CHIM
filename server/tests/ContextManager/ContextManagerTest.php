@@ -1167,9 +1167,10 @@ final class ContextManagerTest extends TestCase
         ], self::OTHER_PLAYTHROUGH);
 
         $this->assertSame(0, $firstMeeting($this->lydia));
-        $this->assertStringContainsString('this is their first conversation', (new PromptManager())->render($this->manager->buildContext(
+        // The note is a live section, so it follows any history.
+        $this->assertStringContainsString('this is their first conversation', implode("\n", array_column((new PromptManager())->render($this->manager->buildContext(
             new DialogueContextRequest(self::PLAYTHROUGH, 2000, 0, chainId: 'now', npcCharacterId: $this->lydia, talksToPlayer: true)
-        ), 'Lydia')[0]['content']);
+        ), 'Lydia'), 'content')));
         // Faendal was the listener of one menu line; a Rechat turn and a scene never get the note.
         $this->assertSame(1, $firstMeeting($faendal));
         $this->assertNull($firstMeeting($this->lydia, toPlayer: false));
@@ -1181,9 +1182,9 @@ final class ContextManagerTest extends TestCase
             $this->record('player.action', 1500, $i, ['characters_present' => [['rid' => self::PLAYER_RID, 'role' => 'actor'], ['rid' => self::LYDIA_RID, 'role' => 'target']], 'payload' => ['action' => 'wave']]);
         }
         $this->assertSame(1, $firstMeeting($this->lydia, maxEvents: 2));
-        $this->assertStringContainsString('met Player only recently', (new PromptManager())->render($this->manager->buildContext(
+        $this->assertStringContainsString('met Player only recently', implode("\n", array_column((new PromptManager())->render($this->manager->buildContext(
             new DialogueContextRequest(self::PLAYTHROUGH, 2000, 0, chainId: 'now', npcCharacterId: $this->lydia, talksToPlayer: true)
-        ), 'Lydia')[0]['content']);
+        ), 'Lydia'), 'content')));
         // Two lines of one chain are one exchange; at five exchanges (the default) Lydia knows the player.
         $this->spokenDialogue('long-ago', 600, 0);
         $this->assertSame(1, $firstMeeting($this->lydia));

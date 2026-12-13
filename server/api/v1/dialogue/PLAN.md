@@ -2668,7 +2668,7 @@ valid response, the section omits complete quests (current step equal to the
 step count). At most
 `PromptManager::MAX_CURRENT_QUESTS` (3) quests are written, oldest
 activation first, with their text escaped. The section goes in among the
-private readings before the history. It stays out of prompt hooks, stored
+private readings after the history. It stays out of prompt hooks, stored
 prompts and payload logs. Oghma topic routing runs before this section is
 added and receives only the player's line on eligible turns.
 
@@ -3674,7 +3674,7 @@ answering NPC must be resolved and be exactly that runtime ID.
 
 The section is rendered after the `dialogue.prompt.messages` hook, for the
 provider only, while the line is still pending in the active load, as a
-private `<target_equipment>` message before the history. Hidden item names
+private `<target_equipment>` message after the history. Hidden item names
 (`context.prompt_excluded_items`) are left out, and only names are written. It
 says the list is a sample that does not tell where an item is worn or what
 else the NPC is or is not wearing. A turn that carries it is kept out of stored
