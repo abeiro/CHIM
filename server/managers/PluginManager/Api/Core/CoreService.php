@@ -18,6 +18,7 @@ use Chim\Core\DbManager\Dao\PlaythroughDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Managers\ContextManager\ContextEventInput;
@@ -111,7 +112,8 @@ final class CoreService
         foreach (WaitDiaries::nativeParty($newest->getParty())[0] as $characterId) {
             $party[] = [
                 'characterId' => $characterId,
-                'name' => $this->npcs()->get($characterId)['name'] ?? null,
+                // The name only: npcs()->get() asks party() whether the NPC follows, so calling it here never ends.
+                'name' => Npc::findByCharacterId($characterId)?->getCanonicalName(),
                 'rid' => $rids[$characterId] ?? '',
                 'order' => null,
             ];
