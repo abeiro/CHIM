@@ -258,7 +258,7 @@ namespace chim {
         if (running) {
             return true;
         }
-        if (!AudioManager::get().start(Config::get().audio.distanceScaler)) {
+        if (!AudioManager::get().start(Config::get().audio.distanceScaler, Config::get().vr)) {
             return false;
         }
         try {

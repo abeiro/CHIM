@@ -58,6 +58,33 @@ namespace chim {
         }
     }
 
+    bool VrHaptics::headsetRemoved() {
+        // Only a proximity reading can resume capture. Motion alone cannot prove the headset is worn.
+        static bool removed = false;
+        static int wornSamples = 0;
+        static Clock::time_point nextRead{};
+        const auto now = Clock::now();
+        if (now < nextRead) {
+            return removed;
+        }
+        nextRead = now + std::chrono::milliseconds(100);
+        auto* system = runtime();
+        constexpr auto HMD = vr::k_unTrackedDeviceIndex_Hmd;
+        vr::VRControllerState_t state{};
+        if (!system || !system->GetBoolTrackedDeviceProperty(HMD, vr::Prop_ContainsProximitySensor_Bool) ||
+            !system->GetControllerState(HMD, &state, sizeof(state))) {
+            wornSamples = 0;
+            return removed;
+        }
+        if (!(state.ulButtonPressed & vr::ButtonMaskFromId(vr::k_EButton_ProximitySensor))) {
+            removed = true;
+            wornSamples = 0;
+        } else if (removed && ++wornSamples >= 3) {
+            removed = false;
+        }
+        return removed;
+    }
+
     std::string VrHaptics::controllers() {
         // A connected device still requires a physical pulse test.
         auto* system = runtime();
