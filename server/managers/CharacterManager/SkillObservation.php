@@ -87,24 +87,32 @@ final class SkillObservation {
         return ['owner_rid' => $owner, 'level' => $value->level, 'skills' => $skills];
     }
 
-    // Show each measurement and its own proficiency band without rounding.
+    // Show each measurement and its own proficiency band without rounding, one Markdown line per skill.
+    // Equal base and current readings are written once.
     public static function render(array $observation): string {
-        $skills = [];
+        $band = static fn (int|float $number): string => match (true) {
+            $number >= 100 => 'Master',
+            $number >= 75 => 'Expert',
+            $number >= 50 => 'Adept',
+            $number >= 25 => 'Apprentice',
+            default => 'Novice',
+        };
+        $lines = [];
         foreach ($observation['skills'] as $name => $pair) {
-            foreach ($pair as $measurement => $number) {
-                $band = match (true) {
-                    $number >= 100 => 'Master',
-                    $number >= 75 => 'Expert',
-                    $number >= 50 => 'Adept',
-                    $number >= 25 => 'Apprentice',
-                    default => 'Novice',
-                };
-                $skills[$name][$measurement] = [$number, $band];
+            $label = ucwords(str_replace('_', ' ', $name));
+            if (isset($pair['base'], $pair['current']) && $pair['base'] === $pair['current']) {
+                $lines[] = "- {$label}: {$pair['base']} ({$band($pair['base'])})";
+                continue;
             }
+            $readings = [];
+            foreach ($pair as $measurement => $number) {
+                $readings[] = "{$measurement} {$number} ({$band($number)})";
+            }
+            $lines[] = "- {$label}: " . implode(', ', $readings);
         }
         return 'Live game readings of your own level and skills. Each skill lists literal base and/or current '
             . 'values with their proficiency bands. Missing readings are unknown. Do not infer why the values differ, '
-            . 'what you own or can cast, whether you can train someone, crafting effectiveness, or a guaranteed outcome. '
-            . json_encode(['level' => $observation['level'], 'skills' => (object) $skills], JSON_THROW_ON_ERROR);
+            . 'what you own or can cast, whether you can train someone, crafting effectiveness, or a guaranteed outcome.'
+            . "\nLevel: {$observation['level']}\nSkills:" . ($lines === [] ? ' none read' : "\n" . implode("\n", $lines));
     }
 }

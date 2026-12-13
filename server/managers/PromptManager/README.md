@@ -20,10 +20,11 @@ guidance; then `<relationships>`, `<player_background>`, `<player_identity>`,
 clock changes every turn), `<player_condition>`, `<knowledge>`, `<memories>`,
 `<rumors>`, `<first_meeting>`, `<general_instructions>`,
 `<available_actions_list>`, `<nearby_actors>`, `<nearby_creatures>`,
-`<nearby_items>`, `<adventuring_party>` and `<points_of_interest>`; then `<context_guidance>`
-and `<history_timestamps>`. Inside `<character>` the stored profile blocks
-come first and the live game readings (`<in_sight>`, `<activity>`,
-`<condition>`) last. Texts that say "the sections above" (`first_meeting`,
+`<nearby_items>`, `<in_sight>`, `<adventuring_party>` and `<points_of_interest>`; then `<context_guidance>`
+and `<history_timestamps>`. `<in_sight>` (what the NPC sees from its own eyes) changes as
+anyone moves, so it is a live section rather than part of `<character>`. Inside
+`<character>` the stored profile blocks come first and the live game readings
+(`<activity>`, `<condition>`) last. Texts that say "the sections above" (`first_meeting`,
 `general_instructions`) keep the same sections above them as before. A plugin
 section still follows the core section it names.
 
@@ -506,7 +507,9 @@ prompt generation uses the shipped wording.
 
 ### Compact Prompt Info
 
-The global dialogue setting changes generated outer information sections to
-Markdown headings and keeps the section body in a blockquote. Nested
-structured data, managed template text, and the response JSON format keep
-their existing representation.
+The global dialogue setting (on by default) changes generated outer information
+sections to Markdown: a `##` heading, nested sections as `###` headings and
+one-line fields such as `<location>` as `- Location: value` lines. Escaped game
+text never forms a tag, a data line that starts with `#` is escaped, and quotes
+are written plainly while `<` and `>` stay escaped. Managed template text and
+the response JSON format keep their representation.

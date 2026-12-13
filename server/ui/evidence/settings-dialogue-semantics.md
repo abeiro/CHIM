@@ -66,7 +66,7 @@ lines 11–27 and 72. Each field is traced to its donor consumer and a native ow
 - `RELATIONSHIP_UPDATE_CHANCE`: new global `relationships.update_chance`. It defaults
   to 100, not the donor 50, so current admission is unchanged. The gate is at
   acknowledged-exchange admission, which is deterministic per grant and exchange.
-- `PROMPT_HEAD_MARKDOWN_ENABLED`: global `dialogue.compact_prompt_info` (off).
+- `PROMPT_HEAD_MARKDOWN_ENABLED`: global `dialogue.compact_prompt_info` (on).
   Generated outer information sections use Markdown headings. Authored text
   stays escaped and quoted within its section. Nested structured data keeps
   its tags and managed templates keep their text.

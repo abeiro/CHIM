@@ -3933,11 +3933,12 @@ function processDialogue(
         if (in_array($input['rechat_mode'] ?? $input['rechat_child_mode'] ?? null, ['conversational', 'group'], true)) {
             $extraFields['rechat_target'] = 'Optional exact name of the nearby NPC invited to speak next. Leave empty to defer to the listener.';
         }
+        // The action_item rule of each offered action that takes one; written once all are known.
+        $itemRules = [];
         $canRead = $rechat === null && $observation === null && $speaker->rid === '00000014' && $npcId !== null &&
             ($intent->offersActions() || $bookContext !== null);
         if ($canRead) {
-            $bookItemInstruction = 'When action is read_book, put 0xXXXXXXXX:BookTitle if that exact form is already known; otherwise the title only. Do not invent an id.';
-            $extraFields['action_item'] = $bookItemInstruction . ' Omit it for every other action.';
+            $itemRules[] = 'read_book: 0xXXXXXXXX:BookTitle if that exact form is known, otherwise the title; never invent an id.';
         }
         // Follow, Wait and Release only for the direct line the game offered them on, to that resolved NPC.
         $offersOrders = $companionOrderOrigin !== null && $rechat === null && $observation === null && $bookContext === null
@@ -4132,7 +4133,7 @@ function processDialogue(
         if ($offersEquip && $twoStep) {
             // The first call may still mention the form. Single-step does not ask the dialogue model for it.
             // Two-step shows the first call no base FormIDs, so it names the item. The second call maps that name.
-            $extraFields['action_item'] = ($canRead ? $bookItemInstruction . ' ' : '') . EquipGearAction::TWO_STEP_ACTION_ITEM;
+            $itemRules[] = EquipGearAction::TWO_STEP_ACTION_ITEM;
         }
         // Consume uses that same direct line, and only forms the fenced inventory still marks as food, drink, or potion.
         $consumeForms = ConsumeAction::offeredForms($consumeInventory);
@@ -4140,8 +4141,7 @@ function processDialogue(
             && $listener->rid === ($consumeOrigin['owner_rid'] ?? null)
             && $consumeForms !== [];
         if ($offersConsume && $twoStep) {
-            $priorItem = $extraFields['action_item'] ?? ($canRead ? $bookItemInstruction : '');
-            $extraFields['action_item'] = trim($priorItem . ' ' . ConsumeAction::TWO_STEP_ACTION_ITEM);
+            $itemRules[] = ConsumeAction::TWO_STEP_ACTION_ITEM;
         }
         // Give gold uses that same direct line, and only the frozen recipients and fenced gold.
         $offersGiveGold = $readsActions && $giveGoldOrigin !== null
@@ -4189,11 +4189,11 @@ function processDialogue(
         }
         if ($offersCreateTask) {
             // The commitment text is the one argument the dialogue model writes; the resolver only picks the action.
-            $priorItem = $extraFields['action_item'] ?? '';
-            if ($canRead && $priorItem === $bookItemInstruction . ' Omit it for every other action.') {
-                $priorItem = $bookItemInstruction;
-            }
-            $extraFields['action_item'] = trim($priorItem . ' ' . NpcTaskAction::TWO_STEP_ACTION_ITEM);
+            $itemRules[] = NpcTaskAction::TWO_STEP_ACTION_ITEM;
+        }
+        // One rule per offered action above, then a single closing rule for every other action.
+        if ($itemRules !== []) {
+            $extraFields['action_item'] = implode(' ', $itemRules) . ' Omit it for any other action.';
         }
         // Travel to, move to and set pace use that same direct line on the resolver path, outside Rechat.
         // Each is a closed choice of what the game attested and this server still accepts (movementChoices()).

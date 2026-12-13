@@ -37,7 +37,7 @@ final class EquipGearAction
 
     /** The equip clause when this direct line offers an inventory form. */
     /** Two-step first call: it sees no base FormIDs, so it names the item; the second call maps the name. */
-    public const TWO_STEP_ACTION_ITEM = 'When action is equip_gear, the exact item name as written in your inventory. Otherwise omit it.';
+    public const TWO_STEP_ACTION_ITEM = 'equip_gear: the exact item name from your inventory.';
 
     public const ACTION_ITEM_ONLY = 'When action is equip_gear, one exact offered base FormID, as 0x and eight '
         . 'hexadecimal digits or eight hexadecimal digits. Otherwise omit it.';
