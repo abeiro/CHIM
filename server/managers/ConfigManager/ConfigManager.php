@@ -1120,7 +1120,7 @@ final class ConfigManager
             'description' => 'Asks for a short private thought during eligible NPC dialogue. The thought is unspoken and can appear in that NPC\'s later prompts. Off by default.',
         ],
         self::DIALOGUE_COMPACT_PROMPT_INFO => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Use Markdown headings for the information sections in NPC dialogue prompts.',
         ],
         // Read for the answering NPC; [] at a level clears what it would inherit, an absent value inherits.
@@ -1465,9 +1465,10 @@ final class ConfigManager
         ],
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
-            'type' => 'prompt_section_list', 'default' => [], 'scopes' => self::EVERY_SCOPE,
+            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions'], 'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'Empty by default, so nothing is omitted. The answer format, action list, long-term recall and history stay available.',
+                . 'By default only the descriptions of nearby NPCs\' equipped items are omitted; their names stay. '
+                . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
         self::CONTEXT_PROMPT_EXCLUDED_ITEMS => [
@@ -1557,7 +1558,7 @@ final class ConfigManager
             'description' => 'Tells the answering NPC it is currently a werewolf or vampire lord, from the fresh state the game sends with a direct line or a Rechat follow-up for that NPC.',
         ],
         self::CONTEXT_GROUP_NEARBY_ITEMS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Show repeated loose objects of the same kind with a count and the nearest distance when Nearby loose items is on.',
         ],
         // Only eligible NPC dialogue reads it; actions and confirmed trades keep the full inventory.

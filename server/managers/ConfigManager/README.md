@@ -262,10 +262,10 @@ characters). Stored `dialogue.lines.first_min_characters`,
 `dialogue.lines.min_cut_characters` rows are ignored and are not settings.
 See [Long replies](../ListenerManager/README.md#long-replies).
 
-**Markdown prompt headings** (`dialogue.compact_prompt_info`, global, off) writes
-Markdown headings for generated outer dialogue information sections. Their
-escaped content is quoted. Nested data, managed templates, and individual
-standard history messages keep their format.
+**Markdown prompt headings** (`dialogue.compact_prompt_info`, global, on) writes
+generated outer dialogue information sections as Markdown: headings, with
+one-line fields as list lines. Managed templates and individual standard
+history messages keep their format. Off writes the XML-style tags.
 
 **Reply emotions** (`dialogue.emotions`, global, profile or NPC) is a JSON
 list of up to 32 unique lowercase words (letters, `-` and `_`, up to 32
@@ -473,7 +473,8 @@ Settings page shows both under Context & Knowledge, "History and event
 context".
 
 **Excluded prompt sections** (`context.prompt_excluded_sections`, type
-`prompt_section_list`, every scope, default `[]`) is a JSON list of prompt
+`prompt_section_list`, every scope, default `["nearby_actors.equipment_descriptions"]`,
+so nearby NPCs' equipped items keep their names without descriptions) is a JSON list of prompt
 sections and `<character>` fields that NPC dialogue prompts leave out, read
 for the answering NPC like the history exclusions (`[]` clears an inherited
 list; an absent key inherits). Only the keys of
@@ -571,7 +572,7 @@ prompt hooks, stored prompts and payload logs. Voice effects use the actor
 state separately.
 
 **Group repeated nearby items** (`context.group_nearby_items`, every scope,
-default off) combines matching loose objects in the answering NPC’s admitted
+default on) combines matching loose objects in the answering NPC’s admitted
 dialogue sample and shows their count and nearest distance.
 
 **Item Blacklist** (`context.prompt_excluded_items`) and **Location
