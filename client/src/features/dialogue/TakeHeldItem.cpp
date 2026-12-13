@@ -8,6 +8,7 @@
 #include "features/dialogue/TakeHeldItem.h"
 
 #include "core/AgentRegistry.h"
+#include "features/context/ActionEvents.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
@@ -467,6 +468,7 @@ namespace chim {
             finish(argPending, "not_observed", false);
             return;
         }
+        ActionEvents::pollGrabs(argPending.itemId);
         finish(argPending, "item_transferred", true);
     }
 

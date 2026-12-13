@@ -168,7 +168,7 @@ namespace chim {
         int eventRank(std::string_view argEvent) {
             static constexpr std::pair<std::string_view, int> RANKS[] = {{MIGHTY_KILL, 1}, {"shout_learned", 2}, {"dragon_soul", 3},
                 {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
-                {"location_entered", 9}, {"lockpick", 10}, {"overheard_conversation", 11}};
+                {"location_entered", 9}, {"lockpick", 10}, {"grab_item", 11}, {"release_item", 12}, {"overheard_conversation", 13}};
             for (const auto& [event, rank] : RANKS) {
                 if (event == argEvent) {
                     return rank;
@@ -549,6 +549,11 @@ namespace chim {
                     }))) {
                     continue;
                 }
+                // A late arrival cannot have seen the grab, even if now standing beside the player.
+                if (const auto seen = held.details.find("witnesses"); seen != held.details.end() &&
+                    std::find(seen->begin(), seen->end(), ReferenceResolver::toRid(actor->GetFormID())) == seen->end()) {
+                    continue;
+                }
                 if (auto candidate = DialogueRequests::idleSpeaker(actor.get(), *session)) {
                     found.emplace_back(std::move(*candidate), follower);
                 }
@@ -576,6 +581,7 @@ namespace chim {
             comment->idle = true;
             comment->event = held.event;
             comment->details = held.details;
+            comment->details.erase("witnesses");
             // The arrival names the place the player stands in now; during the fast travel event it may still be loading.
             if (held.event == "fast_travel_arrival") {
                 const auto* location = argPlayer.GetCurrentLocation();
@@ -614,6 +620,35 @@ namespace chim {
         }
     }
 
+    void DialogueRequests::noteGrabChange(const char* argEvent, const std::string& argRid, const std::string& argName, bool argTransferred) {
+        // Retire only the opposite transition for this exact instance, including a line waiting for audio.
+        const auto opposite = std::string_view(argEvent) == "grab_item" ? "release_item" : "grab_item";
+        const auto stale = [&](const auto& entry) {
+            return entry.event == opposite && entry.details.value("reference_rid", "") == argRid;
+        };
+        std::erase_if(heldEvents, stale);
+        if (const auto comment = pending.load(); comment && stale(*comment) && !comment->started.load()) {
+            retire(comment, true);
+        }
+        if (argTransferred || !ServerHandshake::get().eventCommentType(argEvent)) {
+            return;
+        }
+        // Capture sight now; the existing comment selector checks proximity and availability again later.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto seen = nlohmann::json::array();
+        for (const auto& rid : ContextEvents::witnesses()) {
+            const auto id = ReferenceResolver::parseRid(rid);
+            auto* actor = id ? ReferenceResolver::findActor(*id) : nullptr;
+            bool unused = false;
+            if (actor && actor->Is3DLoaded() && !actor->IsDead() && actor->HasLineOfSight(player, unused)) {
+                seen.push_back(rid);
+            }
+        }
+        if (!seen.empty()) {
+            noteEventComment(argEvent, {{"item", argName}, {"reference_rid", argRid}, {"witnesses", std::move(seen)}});
+        }
+    }
+
     void DialogueRequests::noteEventComment(const char* argEvent, nlohmann::json argDetails) {
         const auto epoch = LoadEpoch::ready();
         if (!argEvent || !epoch || !ActorCondition::onMainThread()) {
@@ -621,10 +656,13 @@ namespace chim {
         }
         const std::string event = argEvent;
         const auto now = Clock::now();
+        // A physical gesture is only interesting for a few seconds, even if the player is still busy.
+        const auto lifetime = event == "grab_item" || event == "release_item" ? std::chrono::seconds(5) :
+            (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD);
         // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
         std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });
         heldEvents.push_back({event, argDetails.is_object() ? std::move(argDetails) : nlohmann::json::object(), epoch, now,
-            now + (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD), event == "location_entered" ? locationGeneration : 0});
+            now + lifetime, event == "location_entered" ? locationGeneration : 0});
         if (heldEvents.size() > MAX_HELD_EVENTS) {
             // The least important goes first; between equals, the oldest.
             const auto worst = std::max_element(heldEvents.begin(), heldEvents.end(), [](const HeldEvent& a, const HeldEvent& b) {

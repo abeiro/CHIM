@@ -213,7 +213,7 @@ final class ConfigManager
     // Per-event chance and cooldown overrides, keyed by event; an event left out uses EventCommentCatalog's defaults.
     // Every selectable event, the default of dialogue.event_comments.types.
     public const EVENT_COMMENT_DEFAULT_TYPES = ['mighty_kill', 'shout_learned', 'dragon_soul', 'level_up', 'bleedout', 'woke_up',
-        'fast_travel_arrival', 'location_entered', 'lockpick'];
+        'fast_travel_arrival', 'location_entered', 'lockpick', 'grab_item', 'release_item'];
     public const EVENT_COMMENTS_RULES = 'dialogue.event_comments.rules';
     // The longest cooldown one game event comment may have: a day.
     public const MAX_EVENT_COMMENT_COOLDOWN = 86400;
