@@ -31,6 +31,7 @@
 #include "ui/ChatProfilePanel.h"
 #include "ui/MasterMenuView.h"
 #include "features/vision/SoulgazeHandoff.h"
+#include "features/vision/Soulgaze.h"
 #include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -1173,10 +1174,10 @@ namespace chim {
         std::string nobody;
         soulgazeListener = DialogueRequests::prepareTarget(nobody, true);
         soulgazeProblem.clear();
-        if (REL::Module::IsVR()) {
-            soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+        if (Config::key(Hotkey::Soulgaze) == 0) {
             soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
+        } else if (REL::Module::IsVR() && !Soulgaze::mirrorAvailable()) {
+            soulgazeProblem = "Soulgaze needs a single-eye VR mirror.";
         }
         // Capture Visual Description is of the place; Update Targeted NPC Portrait is of the same NPC as Describe Scene.
         const auto* player = RE::PlayerCharacter::GetSingleton();

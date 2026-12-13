@@ -132,7 +132,8 @@ namespace chim {
         }
 
         // Own a separate device and frame pool for one capture. No game context, monitor, or hook is used.
-        std::string captureWindow(HWND argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait) {
+        std::string captureWindow(HWND argWindow, std::uint64_t argEpoch, std::stop_token argStop,
+            PortraitPixels* argPortrait, bool argVrMirror) {
             if (argStop.stop_requested() || !GraphicsCaptureSession::IsSupported() || !isGameWindow(argWindow) || !LoadEpoch::isReady(argEpoch)) {
                 throw std::runtime_error("window_capture_unavailable");
             }
@@ -141,7 +142,7 @@ namespace chim {
             DWORD_PTR characters = 0;
             if (!SendMessageTimeoutW(argWindow, WM_GETTEXT, std::size(title), reinterpret_cast<LPARAM>(title),
                     SMTO_ABORTIFHUNG | SMTO_BLOCK, 50, &characters) || !characters ||
-                std::wstring_view(title) != L"Skyrim Special Edition") {
+                std::wstring_view(title) != (argVrMirror ? L"Skyrim VR" : L"Skyrim Special Edition")) {
                 throw std::runtime_error("window_title");
             }
             auto interop = winrt::get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
@@ -234,6 +235,23 @@ namespace chim {
             if (argStop.stop_requested() || !isGameWindow(argWindow) || !LoadEpoch::isReady(argEpoch)) {
                 throw std::runtime_error("capture_stale");
             }
+            if (argVrMirror) {
+                // A disabled or sleeping mirror can return a black frame. Do not send it for description.
+                bool lit = false;
+                for (int y = 0; y < size.Height && !lit; y += 16) {
+                    const auto* row = static_cast<const BYTE*>(pixels.pData) + y * pixels.RowPitch;
+                    for (int x = 0; x < size.Width; x += 16) {
+                        const auto* pixel = row + x * 4;
+                        if (std::max({pixel[0], pixel[1], pixel[2]}) > 12) {
+                            lit = true;
+                            break;
+                        }
+                    }
+                }
+                if (!lit) {
+                    throw std::runtime_error("vr_mirror_blank");
+                }
+            }
             return encodeJpeg(pixels, static_cast<UINT>(size.Width), static_cast<UINT>(size.Height), argPortrait);
         }
     }
@@ -284,14 +302,15 @@ namespace chim {
         return encodeJpeg({argRgba.data(), argWidth * 4, 0}, argWidth, argHeight, argPortrait);
     }
 
-    std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait) {
+    std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop,
+            PortraitPixels* argPortrait, bool argVrMirror) {
         try {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             struct Apartment {
                 ~Apartment() { winrt::uninit_apartment(); }
             } apartment;
             try {
-                return captureWindow(reinterpret_cast<HWND>(argWindow), argEpoch, argStop, argPortrait);
+                return captureWindow(reinterpret_cast<HWND>(argWindow), argEpoch, argStop, argPortrait, argVrMirror);
             } catch (const winrt::hresult_error& error) {
                 spdlog::warn("soulgaze_capture_unavailable hresult={:#x}", static_cast<std::uint32_t>(error.code().value));
             }

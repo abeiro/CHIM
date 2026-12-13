@@ -3,8 +3,10 @@
 #include "skyrim/GameTask.h"
 
 #include "features/references/ReferenceResolver.h"
+#include "features/dialogue/PushToTalk.h"
 #include "features/vision/UseSoulGaze.h"
 #include "features/vision/InterfaceHide.h"
+#include "features/vision/ManualCapture.h"
 #include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "ui/ChatView.h"
@@ -17,12 +19,57 @@
 #include "ui/ConfigManagerView.h"
 #include "ui/UtilitiesView.h"
 
+#include <future>
 #include <thread>
 
 namespace chim {
     Soulgaze& Soulgaze::get() {
         static auto* instance = new Soulgaze();
         return *instance;
+    }
+
+    bool Soulgaze::mirrorAvailable() {
+        if (!REL::Module::IsVR()) {
+            return false;
+        }
+        const auto settings = RE::INISettingCollection::GetSingleton();
+        const auto* mode = settings ? settings->GetSetting("uraVrEyePresentMode:VR") : nullptr;
+        return mode && mode->GetType() == RE::Setting::Type::kUnsignedInteger && mode->GetUInt() <= 1;
+    }
+
+    std::optional<std::string> Soulgaze::captureMirror(const SKSE::TaskInterface* argTasks, std::uintptr_t argWindow,
+        const LoadSession& argSession, std::stop_token argStop, RE::FormID argPlaceOrCell, const DialogueTarget* argTarget) {
+        // Capture only the game's own eye mirror. Never open the desktop or a compositor overlay.
+        auto image = captureSkyrimWindow(argWindow, argSession.localEpoch, argStop, nullptr, true);
+        if (!image || argStop.stop_requested() || !LoadEpoch::matches(argSession)) {
+            return std::nullopt;
+        }
+        auto check = std::make_shared<std::promise<bool>>();
+        auto ready = check->get_future();
+        GameTask::add(argTasks, [check, argSession, argStop, argPlaceOrCell, scene = argTarget != nullptr,
+            handle = argTarget ? argTarget->listenerHandle : RE::ActorHandle{}] {
+            bool valid = false;
+            if (!argStop.stop_requested() && LoadEpoch::matches(argSession) && !inputBlocked() &&
+                PushToTalk::gameInForeground() && mirrorAvailable()) {
+                const auto* player = RE::PlayerCharacter::GetSingleton();
+                const auto* cell = player ? player->GetParentCell() : nullptr;
+                const auto actor = handle.get();
+                if (!scene) {
+                    const auto* place = player ? player->GetCurrentLocation() : nullptr;
+                    valid = place && place->GetFormID() == argPlaceOrCell;
+                } else if (actor && cell && cell->GetFormID() == argPlaceOrCell) {
+                    std::string problem;
+                    const auto selected = DialogueRequests::prepareTarget(problem);
+                    valid = selected && selected->listenerId == actor->GetFormID() &&
+                        RE::TESForm::LookupByID<RE::Actor>(selected->listenerId) == actor.get();
+                }
+            }
+            check->set_value(valid);
+        });
+        if (ready.wait_for(std::chrono::milliseconds(750)) != std::future_status::ready || !ready.get() || argStop.stop_requested()) {
+            return std::nullopt;
+        }
+        return image;
     }
 
     bool Soulgaze::inputBlocked() {
@@ -50,8 +97,13 @@ namespace chim {
     void Soulgaze::onKeyDown(Deliver argDeliver, const DialogueTarget* argExpected) {
         // The key keeps the window. An autonomous capture in flight is stopped before this one starts.
         UseSoulGaze::get().cancel("superseded");
-        const bool isBusy = busy.load();
-        if (REL::Module::IsVR() || isBusy || inputBlocked()) {
+        const bool vr = REL::Module::IsVR();
+        if (vr && !mirrorAvailable()) {
+            RE::DebugNotification("CHIM: Soulgaze needs a single-eye VR mirror.", nullptr, false);
+            return;
+        }
+        const bool isBusy = busy.load() || ManualCapture::get().isBusy();
+        if (isBusy || inputBlocked()) {
             // The key stays silent here. A menu closed itself for this, so it is told why nothing follows.
             if (argExpected) {
                 spdlog::info("soulgaze_refused reason={}", isBusy ? "busy" : "blocked");
@@ -60,7 +112,7 @@ namespace chim {
             return;
         }
         std::string problem;
-        auto target = DialogueRequests::prepareTarget(problem);
+        auto target = DialogueRequests::prepareTarget(problem, vr);
         if (argExpected) {
             // The earlier choice is compared by game, form and live actor, so no capture starts for
             // another NPC, for a reused form or for a game loaded since.
@@ -100,10 +152,11 @@ namespace chim {
             token = stop.get_token();
         }
         try {
-            std::thread([this, target = *target, hwnd, cellId, token, tasks, deliver = std::move(argDeliver)] {
+            std::thread([this, target = *target, vr, hwnd, cellId, token, tasks, deliver = std::move(argDeliver)] {
                 try {
                     std::string description;
-                    const auto image = InterfaceHide::capture(tasks, hwnd, target.session.localEpoch, token);
+                    const auto image = vr ? captureMirror(tasks, hwnd, target.session, token, cellId, &target) :
+                        InterfaceHide::capture(tasks, hwnd, target.session.localEpoch, token);
                     if (image && !token.stop_requested() && LoadEpoch::matches(target.session)) {
                         const ApiClient::Headers headers{
                             {"X-Chim-Listener-Rid", ReferenceResolver::toRid(target.listenerId)},
