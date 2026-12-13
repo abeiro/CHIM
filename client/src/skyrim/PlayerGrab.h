@@ -42,7 +42,7 @@ namespace chim {
         // True only after the optional hand API answered.
         static bool connected();
 
-        // Game thread. The object the player holds, or an empty ref. On VR the right hand is read first.
+        // Game thread. Return one distinct held object. Two different objects make a handover ambiguous.
         static Held held();
 
         // Game thread. The object held with the SE/AE grab key, or an empty ref. Read by the runtime's own offset

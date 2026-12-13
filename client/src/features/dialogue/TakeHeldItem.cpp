@@ -151,9 +151,15 @@ namespace chim {
         return gap >= 0.0f && gap <= ITEM_RANGE ? ref : nullptr;
     }
 
+    RE::ObjectRefHandle TakeHeldItem::captureHeldItem() {
+        const auto holding = PlayerGrab::held();
+        return holding.ref ? holding.ref->GetHandle() : RE::ObjectRefHandle{};
+    }
+
     bool TakeHeldItem::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        const std::optional<RE::ObjectRefHandle>& argHeldAtStart,
         nlohmann::json& argHeld) {
-        // The grab-key hold of SE/AE, or the object in a VR hand (right hand first) when HIGGS is installed.
+        // Never substitute another object while speech is being transcribed.
         argHeld = nlohmann::json();
         if (argChainId.empty() || argConnection == 0) {
             return false;
@@ -166,7 +172,7 @@ namespace chim {
         }
         const auto holding = PlayerGrab::held();
         const auto& grabbed = holding.ref;
-        if (!grabbed) {
+        if (!grabbed || (argHeldAtStart && argHeldAtStart->get().get() != grabbed.get())) {
             return false;
         }
         if (!takeableRef(*grabbed) || grabbed->GetParentCell() != player->GetParentCell()) {

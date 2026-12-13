@@ -74,6 +74,10 @@ namespace chim {
             } else {
                 face.state = mic == "listening" ? "Listening" : mic == "muted" ? "Muted" : mic == "paused" ? "Paused" : "Open mic off";
             }
+            face.listener = talk.recordingListener();
+            if (!face.listener.empty()) {
+                return face;
+            }
             if (NarratorDialogue::isTarget(session)) {
                 face.listener = "Narrator";
             } else if (AssistantDialogue::isTarget(session)) {
@@ -81,10 +85,7 @@ namespace chim {
             } else {
                 std::string problem;
                 const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
-                face.listener = target ? target->listenerName : "No listener";
-                if (target && target->otherListeners) {
-                    face.listener += std::format(" + {}", target->otherListeners);
-                }
+                face.listener = target ? target->listenerLabel() : "No listener";
             }
             return face;
         }

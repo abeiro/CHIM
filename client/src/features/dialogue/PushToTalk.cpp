@@ -119,6 +119,7 @@ namespace chim {
             heldTake = takeId;
             narratorTakeAdmission = admission;
             pending = Take{takeId, {}, std::move(turn), maxLength};
+            listenerLabel = "Narrator";
             pending->gesture = argGesture;
             gestureTake = argGesture ? takeId : 0;
         }
@@ -263,6 +264,7 @@ namespace chim {
             if (toAssistant) {
                 pending->assistant = *readySession;
             }
+            listenerLabel = toAssistant ? "Assistant" : pending->target.listenerLabel();
             transcript.reset();
             notice.clear();
         }
@@ -315,13 +317,13 @@ namespace chim {
             const auto* cell = player ? player->GetParentCell() : nullptr;
             pending = Take{takeId, *target, std::nullopt, std::chrono::milliseconds(15000),
                 ServerSocket::get().connectionEpoch(), cell ? cell->GetFormID() : 0, argUtterance};
+            listenerLabel = target->listenerLabel();
             transcript.reset();
             notice.clear();
         }
         wakeUp.notify_all();
         if (Config::get().vr && Config::get().vrShowTarget) {
-            const auto suffix = target->otherListeners ? std::format(" + {}", target->otherListeners) : std::string{};
-            RE::DebugNotification(("CHIM: " + target->listenerName + suffix).c_str());
+            RE::DebugNotification(("CHIM: " + target->listenerLabel()).c_str());
         }
         spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={} source=open_mic utterance={}", takeId, target->listenerId, target->reason,
             argUtterance);
@@ -336,6 +338,14 @@ namespace chim {
             }
         }
         cancel(argReason);
+    }
+
+    std::string PushToTalk::recordingListener() {
+        std::lock_guard lock(mutex);
+        if (pending || transcript || targeting || (activeTake && isCurrent(activeTake))) {
+            return listenerLabel.empty() ? "No listener" : listenerLabel;
+        }
+        return {};
     }
 
     bool PushToTalk::recordingHeld() {
@@ -422,6 +432,7 @@ namespace chim {
             }
             narratorTakeAdmission = 0;
             pending.reset();
+            listenerLabel.clear();
             transcript.reset();
             notice.clear();
             upload = uploadStop;
@@ -643,10 +654,7 @@ namespace chim {
                         started = true;
                         VrHaptics::play(VrHaptics::Cue::START, hand);
                         if (Config::get().vr && Config::get().vrShowTarget && !argTake.narrator) {
-                            auto name = argTake.assistant ? std::string("Assistant") : argTake.target.listenerName;
-                            if (argTake.target.otherListeners) {
-                                name += std::format(" + {}", argTake.target.otherListeners);
-                            }
+                            auto name = argTake.assistant ? std::string("Assistant") : argTake.target.listenerLabel();
                             GameTask::add(SKSE::GetTaskInterface(), [this, id = argTake.id, name = std::move(name)]() {
                                 if (isCurrent(id) && !name.empty()) {
                                     RE::DebugNotification(("CHIM: " + name).c_str());

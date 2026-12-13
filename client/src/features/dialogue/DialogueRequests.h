@@ -42,6 +42,13 @@ namespace chim {
         // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
         // listenerHandle stays empty. Empty for an actor.
         std::string objectRid;
+        // Absent outside VR voice. An empty captured handle means no unambiguous offer.
+        std::optional<RE::ObjectRefHandle> heldAtStart;
+
+        // Use the same initial listener and group count in the recording notice and on the wrist.
+        std::string listenerLabel() const {
+            return otherListeners ? listenerName + " + " + std::to_string(otherListeners) : listenerName;
+        }
     };
 
     struct ObjectNpcPresence;
@@ -495,7 +502,8 @@ namespace chim {
         // Auto Chat choices are left out, the line is shown only with showLine, Rechat follows its rechat, and the
         // server's answer goes to its answer instead of the chat.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0, std::int64_t argActionMessageId = 0,
+            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0,
+            std::optional<RE::ObjectRefHandle> argHeldAtStart = std::nullopt, std::int64_t argActionMessageId = 0,
             std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
             std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,

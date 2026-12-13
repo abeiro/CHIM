@@ -43,9 +43,13 @@ namespace chim {
         // The one TakeHeldItem of the plugin.
         static TakeHeldItem& get();
 
+        // Only the handle crosses the voice worker. A hand swap can retain the same object.
+        static RE::ObjectRefHandle captureHeldItem();
+
         // Game thread. True when the player holds a takeable object and argActor may take it. On success
         // argHeld is the request object {rid, name} and the offer is captured for argChainId.
         bool offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+            const std::optional<RE::ObjectRefHandle>& argHeldAtStart,
             nlohmann::json& argHeld);
 
         // Game thread. A direct line moved on. Drops a captured offer that is not this line, and ends a

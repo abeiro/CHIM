@@ -112,17 +112,14 @@ namespace chim {
         if (!REL::Module::IsVR()) {
             return Held{grabKeyRef(), Hand::FLAT};
         }
-        auto* api = higgs.load();
-        if (!api) {
+        const auto hands = heldRefs();
+        if (hands[0] && hands[1] && hands[0].get() != hands[1].get()) {
             return {};
         }
-        if (auto ref = heldIn(*api, false)) {
-            return {ref, Hand::RIGHT};
+        if (hands[0]) {
+            return {hands[0], Hand::RIGHT};
         }
-        if (auto ref = heldIn(*api, true)) {
-            return {ref, Hand::LEFT};
-        }
-        return {};
+        return hands[1] ? Held{hands[1], Hand::LEFT} : Held{};
     }
 
     using HandRefs = std::array<RE::NiPointer<RE::TESObjectREFR>, 2>;
@@ -130,7 +127,7 @@ namespace chim {
     // Read once per caller. A missing hand interface must not be reported as an observed release.
     static std::optional<HandRefs> readHands() {
         if (!REL::Module::IsVR()) {
-            return HandRefs{PlayerGrab::held().ref, {}};
+            return HandRefs{PlayerGrab::grabKeyRef(), {}};
         }
         auto* api = higgs.load();
         if (!api) {
