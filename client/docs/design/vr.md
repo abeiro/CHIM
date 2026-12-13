@@ -98,6 +98,16 @@ open mic stream and refreshes the list. Push-to-talk opens the chosen device for
 Test microphone shows the local peak for five seconds. No test audio is sent.
 Select Calibrate open mic, then close the menu and follow the notifications.
 
+With a supported proximity sensor, removing the headset suspends open mic and
+discards unfinished speech. Three consecutive worn readings resume normal listening
+unless manually muted or otherwise paused. Missing readings cannot clear an existing
+headset pause. Headsets without sensor support still need manual mute.
+
+NPC speech follows the default audio output. On VR, CHIM retries a failed output
+every two seconds. Interrupted or missed lines do not automatically replay.
+Check removal during speech, manual mute across removal, standby and a change
+of audio output in a headset.
+
 ## Voice targeting
 
 In Controls, choose Automatic (dominant hand, headset, other hand), Headset, Right hand,

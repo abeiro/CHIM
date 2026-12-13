@@ -42,9 +42,8 @@ namespace chim {
 
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
-        // Returns false when the thread cannot start; XAudio2 failures are logged by the thread and
-        // make every play() a silent no-op.
-        bool start(float argDistanceScaler);
+        // VR can reopen a lost default output for subsequent lines.
+        bool start(float argDistanceScaler, bool argRecoverOutput = false);
         // Report actual output initialization separately from worker startup.
         bool outputReady() const { return initialized.load(); }
 
@@ -105,7 +104,7 @@ namespace chim {
         AudioManager() = default;
 
         // Audio thread: creates XAudio2, then applies the desired state every AUDIO_TICK forever.
-        void run();
+        void run(bool argRecoverOutput);
 
         std::mutex              mutex;
         std::condition_variable wakeUp;
