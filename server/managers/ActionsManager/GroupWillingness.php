@@ -172,8 +172,13 @@ final class GroupWillingness {
             maxResponseBytes: 16384, cancelWhen: $stop,
             meta: ['purpose' => 'decision.dialogue.group_willingness', 'omit_payload_logs' => true],
         ));
-        $rows = json_decode($reply->content, true, 16, JSON_THROW_ON_ERROR);
-        if (!is_array($rows) || array_diff(array_keys($rows), $keys) || JevDecisionsDriver::hasDuplicateKey($reply->content)) {
+        // Accept one enclosing Markdown fence, as in ordinary choices. Keep the full object for duplicate checks.
+        $content = trim($reply->content, " \t\r\n");
+        if (preg_match('/\A```(?:json)?\s*(\{.*\})\s*```\z/is', $content, $match) === 1) {
+            $content = $match[1];
+        }
+        $rows = json_decode($content, true, 16, JSON_THROW_ON_ERROR);
+        if (!is_array($rows) || array_diff(array_keys($rows), $keys) || JevDecisionsDriver::hasDuplicateKey($content)) {
             return [];
         }
         foreach ($rows as $key => $scores) {
