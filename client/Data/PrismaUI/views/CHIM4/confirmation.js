@@ -4,7 +4,7 @@
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 10;
+    window.chim4ConfirmationVersion = 11;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -59,13 +59,21 @@
             effectful: {submit: true, resist: true}
         },
         rollback: {
-            title: 'Another timeline',
+            title: 'Dragon Break Warning',
             closeLabel: 'Decide later',
-            cancelText: 'Later',
+            cancelText: 'Decide Later',
             dismiss: 'dismiss',
             shown: [deleteButton, keepButton],
             controls: [cancelButton, deleteButton, keepButton, closeButton],
             effectful: {keep: true, 'delete': true}
+        },
+        rollbackDelete: {
+            title: 'Delete History?',
+            closeLabel: 'Cancel',
+            dismiss: 'dismiss',
+            shown: [deleteButton],
+            controls: [cancelButton, deleteButton, closeButton],
+            effectful: {confirmDelete: true}
         },
         console: {
             title: 'Console command',
@@ -140,6 +148,9 @@
         closeButton.setAttribute('aria-label', kind.closeLabel);
         closeButton.title = kind.closeLabel + ' (Esc)';
         cancelButton.textContent = kind.cancelText || 'Cancel';
+        if (kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
+            deleteButton.textContent = kind === KINDS.rollback ? 'Delete History' : 'Delete';
+        }
         ANSWER_BUTTONS.forEach(function (button) { button.hidden = kind.shown.indexOf(button) < 0; });
     }
 
@@ -156,7 +167,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "rollbackDelete" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -174,7 +185,8 @@
         opening = state.opening;
         applyKind(KINDS[state.kind], state.kind);
         // Keep the action or count prominent and all supplied names as plain text.
-        if (state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues') {
+        if (state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues' ||
+            kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
             var lead = document.createElement('strong');
             lead.textContent = state.message.split('\n', 1)[0];
             message.textContent = '';
@@ -197,7 +209,7 @@
     submitButton.addEventListener('click', function () { answer('submit'); });
     resistButton.addEventListener('click', function () { answer('resist'); });
     keepButton.addEventListener('click', function () { answer('keep'); });
-    deleteButton.addEventListener('click', function () { answer('delete'); });
+    deleteButton.addEventListener('click', function () { answer(kind === KINDS.rollbackDelete ? 'confirmDelete' : 'delete'); });
     runButton.addEventListener('click', function () { answer('run'); });
     confirmButton.addEventListener('click', function () { answer('confirm'); });
     allowButton.addEventListener('click', function () { answer('allow'); });

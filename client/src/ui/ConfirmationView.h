@@ -28,7 +28,7 @@ namespace chim {
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "10";
+        static constexpr auto PAGE_VERSION = "11";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
@@ -40,7 +40,7 @@ namespace chim {
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, CONSOLE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ROLLBACK_DELETE, CONSOLE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES };
 
         // A dismiss-only startup notice. False leaves the caller responsible for a HUD fallback.
         static bool openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)());
@@ -91,11 +91,10 @@ namespace chim {
         // take Kind::ACTION, so an action token never matches another caller's opening.
         static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
-        // Shows argMessage with Later, Delete and Keep, refusing in exactly the cases open() does; false
-        // then means the caller uses the game's message box. Later has the focus. isAnswerable() and
-        // close() take Kind::ROLLBACK. Each caller numbers its own tokens; isAnswerable() and close()
-        // also compare the kind, so a rollback token never matches another caller's opening.
-        static bool openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
+        // ROLLBACK asks what to do with the archive. ROLLBACK_DELETE separately confirms deletion.
+        // Both focus the safe answer and fall back to the game message box when refused.
+        static bool openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
+            RollbackAnswerHandler argOnAnswer);
 
         // Shows argMessage (it names the NPC and the exact command) with Run and Cancel, refusing in exactly
         // the cases open() does, so false means the caller uses the game's message box. Cancel has the focus;

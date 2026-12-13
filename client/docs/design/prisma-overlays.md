@@ -139,8 +139,8 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   `{"opening", "answer": "buy" | "give" | "cancel"}`. An NPC action question (`ConfirmationView::openAction`,
   used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
-  "rollback" | "console" | "action", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `7` (`window.chim4ConfirmationVersion`,
+  "rollback" | "rollbackDelete" | "console" | "action", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `11` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
 - A Cheat Mode console question (`kind: "console"`, `ConfirmationView::openConsole`) shows the NPC and the exact
   command in a fixed-width face with Cancel and Run; the page answers `"run"` or `"cancel"`. Run is ignored for
@@ -247,7 +247,7 @@ the ready session), so it is dropped as soon as another game loads.
 ```cpp
 enum class ConfirmationView::RollbackAnswer { KEEP, DISCARD, DISMISS }; // DELETE is a <Windows.h> macro
 using RollbackAnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, RollbackAnswer argAnswer);
-static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t argEpoch,
+static bool ConfirmationView::openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch,
                                            const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
 ```
 
@@ -258,22 +258,18 @@ static bool ConfirmationView::openRollback(std::uint64_t argToken, std::uint64_t
   lockpicking, book, sleep/wait, item menus and the rest of `INTERRUPTING_MENUS`) open, game in the
   foreground, chat and any other confirmation closed. An offer unanswered for 30 minutes is dropped,
   also while a message box is (or was) shown for it.
-- **Text.** "You went back 3 days. 41 events and 6 memories happened after this save. Keep them as
-  another timeline, or delete them?" (singular forms, one decimal for partial days, "less than a
-  day" below 0.95).
-- **Page.** Title "Another timeline", then Later, Delete and Keep. Keep has the accented look of
-  Buy; Delete has the danger tint of Resist. Later is the Cancel button relabelled and has the focus
-  at opening; Escape, Later and the close control ("Decide later") send `dismiss`. Keep and Delete
-  are ignored for the first 400 ms. Native code accepts only `"keep" | "delete" | "dismiss"` for a
-  rollback opening; Keep or Delete counts only while the dialog still owns the screen of its own
-  game, otherwise it is `DISMISS`.
-- **Fallback.** When `openRollback()` refuses (gamepad, page missing or of another version, focus
-  taken), the game's message box asks the same text with Later, Delete and Keep, in the view's
-  order, so its default button answers nothing.
+- **Dragon Break Warning** shows the time rewound and the archived event and memory counts.
+  Decide Later has focus. Keep History keeps the archive. Delete History opens a separate
+  Delete History? dialog with Cancel focused. Neither choice changes what NPCs remember.
+- **Confirmation** uses a fresh opening and token. Only the second dialog accepts `confirmDelete`.
+  The page ignores consequential clicks for the first 400 ms of each opening. Cancel, Escape
+  and closing either prompt leave the archive pending. An interrupted confirmation starts
+  over at the first question.
+- **Fallback.** The game message box follows the same two steps, with the safe choice first.
 - **Interruption.** A dialog that a game menu, pause or page reload takes away is asked again once
   the world is clear, at most three openings in all. Combat, death or bleedout that starts under the
   open dialog closes it without an answer and does not use up an opening.
-- **Answer.** Keep or Delete posts `POST /api/v1/save/rollback-decision` with `{type:
+- **Answer.** Keep or confirmed Delete posts `POST /api/v1/save/rollback-decision` with `{type:
   "save.rollback_decision", playthrough_id, branch_id, decision: "keep" | "delete"}` through
   `ApiClient`, tied to the load's epoch so a newer load withdraws it. It is sent once and never
   retried; `404`/`409` are logged. Later, Escape, the close control, an interrupted or expired

@@ -63,7 +63,9 @@ body {
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+#chim-confirmation[data-kind="rollback"] .confirmation-title,
 #chim-confirmation[data-kind="version"] .confirmation-title { color: #ffd36a; }
+#chim-confirmation[data-kind="rollbackDelete"] .confirmation-title,
 #chim-confirmation[data-kind="pluginIssues"] .confirmation-title,
 #chim-confirmation[data-kind="incompatible"] .confirmation-title { color: #ff9487; }
 
@@ -110,6 +112,12 @@ body {
     white-space: pre-line;
     overflow-wrap: anywhere;
     overflow-y: auto;
+}
+
+@media (max-width: 520px) {
+    #chim-confirmation[data-kind="rollback"] .confirmation-button {
+        width: 100%;
+    }
 }
 
 .confirmation-actions {

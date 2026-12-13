@@ -3,7 +3,7 @@
 // object: the discarded events and memories were already moved into a timeline branch and the live
 // data is already rewound. Nothing waits for this prompt. Once the game world is clear the player is
 // asked Keep, Delete or Later (ConfirmationView, else the game's message box), and only Keep or
-// Delete is posted to /api/v1/save/rollback-decision. A closed, ignored or withdrawn prompt sends
+// confirmed Delete is posted to /api/v1/save/rollback-decision. A closed, ignored or withdrawn prompt sends
 // nothing: the branch then stays pending, which the server treats as kept, and the Control Panel's
 // Playthrough Management > Other timelines can still answer it. See docs/design/prisma-overlays.md.
 
@@ -74,7 +74,7 @@ namespace chim {
         static void onViewAnswer(std::uint64_t argToken, std::uint64_t argEpoch, ConfirmationView::RollbackAnswer argAnswer);
         static void onBoxAnswer(std::uint64_t argToken, std::uint64_t argEpoch, std::int32_t argButton);
 
-        // Ends the waiting question of argToken with argDecision ("keep", "delete" or nullptr for none).
+        // Only a second, separately opened question may send a delete decision.
         static void finish(std::uint64_t argToken, std::uint64_t argEpoch, const char* argDecision);
 
         // Posts the decision, tied to the offer's epoch so a newer load withdraws it.
@@ -83,8 +83,9 @@ namespace chim {
         // Game thread only.
         static inline std::optional<Offer>                    pending;
         static inline Stage                                   stage = Stage::WAITING;
+        static inline ConfirmationView::Kind                 question = ConfirmationView::Kind::ROLLBACK;
         // RollbackPrompt numbers its own openings. The numbers may equal another caller's tokens:
-        // ConfirmationView also compares Kind::ROLLBACK, and the message box answers only here.
+        // ConfirmationView also compares the question kind, and the message box answers only here.
         static inline std::uint64_t                           token = 0;
         static inline std::uint64_t                           nextToken = 0;
         static inline int                                     openings = 0;
