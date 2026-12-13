@@ -4,6 +4,7 @@
 // a few atomics, and the audio never leaves this process except in the take's upload.
 
 #include "skyrim/VrHaptics.h"
+#include "skyrim/VrWrist.h"
 #include "features/dialogue/OpenMic.h"
 
 #include "audio/AudioManager.h"
@@ -429,6 +430,7 @@ namespace chim {
     }
 
     void OpenMic::onSamples(const std::int16_t* argSamples, std::size_t argCount) {
+        VrWrist::samples({reinterpret_cast<const char*>(argSamples), argCount * sizeof(*argSamples)});
         bool                 bargeInAllowed = false;
         bool                 loudness = false;
         std::optional<float> speechLevel;

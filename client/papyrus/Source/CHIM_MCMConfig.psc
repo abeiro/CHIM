@@ -429,6 +429,9 @@ endFunction
 
 ; Headset presentation preferences.
 function ShowVrInterface()
+	AddHeaderOption("Wrist")
+	AddNumber("Wrist Display", "VR.WristMode", 0.0, 2.0, 1.0, "{0}", "", "0 off, 1 glance, 2 always visible. Requires controller tracking. Restart after changes.")
+	AddNumber("Display Hand", "VR.WristHand", 0.0, 2.0, 1.0, "{0}", "", "0 non-dominant, 1 right, 2 left.")
 	AddHeaderOption("Subtitles")
 	AddFlag("Directional Subtitles", "VR.Directional", "Add speaker details to native NPC dialogue. Restart after changes.")
 	AddFlag("Speaker Names", "VR.CaptionNames", "Disable if another subtitle renderer adds names.")

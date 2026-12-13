@@ -347,6 +347,8 @@ namespace {
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"VR.Strength", [](const chim::Config& argConfig) { return argConfig.vrStrength; }},
         {"VR.HapticHand", [](const chim::Config& argConfig) { return argConfig.vrHapticHand; }},
+        {"VR.WristHand", [](const chim::Config& argConfig) { return argConfig.vrWristHand; }},
+        {"VR.WristMode", [](const chim::Config& argConfig) { return argConfig.vrWristMode; }},
         {"VR.CaptionLimit", [](const chim::Config& argConfig) { return argConfig.vrCaptionLimit; }},
         {"VR.TargetMode", [](const chim::Config& argConfig) { return argConfig.vrTargetMode; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},

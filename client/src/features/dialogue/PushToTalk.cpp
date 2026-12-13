@@ -4,6 +4,7 @@
 // Desktop focus protects open mic and keyboard input unless the user allows background VR hotkeys.
 
 #include "skyrim/VrHaptics.h"
+#include "skyrim/VrWrist.h"
 #include "features/dialogue/PushToTalk.h"
 
 #include "audio/Microphone.h"
@@ -337,6 +338,11 @@ namespace chim {
         cancel(argReason);
     }
 
+    bool PushToTalk::recordingHeld() {
+        std::lock_guard lock(mutex);
+        return heldTake != 0;
+    }
+
     bool PushToTalk::keyTakeActive() {
         std::lock_guard lock(mutex);
         const bool takeInProgress = pending.has_value() || transcript.has_value() || targeting.has_value() || activeTake != 0;
@@ -632,6 +638,7 @@ namespace chim {
                     return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
                 argTake.maxLength, [&](std::string_view argSamples) {
+                    VrWrist::samples(argSamples);
                     if (!started && takeCurrent(argTake)) {
                         started = true;
                         VrHaptics::play(VrHaptics::Cue::START, hand);
