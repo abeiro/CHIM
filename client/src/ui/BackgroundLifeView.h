@@ -43,6 +43,7 @@ namespace chim {
         static bool isVisible() { return isOpen; }
 
     private:
+        static void openReady();
         // DOM callbacks can arrive on another thread; generations invalidate the old page at once.
         static void onDomReady(std::uint64_t argGeneration);
         // Only commands of the current page and opening act; reads and writes also need the ready session.

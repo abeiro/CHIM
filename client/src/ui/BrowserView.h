@@ -33,6 +33,7 @@ namespace chim {
         static bool isVisible() { return isOpen; }
 
     private:
+        static void openReady(Page argPage);
         // A replacement local document must complete its own version handshake.
         static void onDomReady(std::uint64_t argGeneration);
         // Only the current local document may close its current opening.

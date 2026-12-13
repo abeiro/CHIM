@@ -143,6 +143,7 @@ namespace chim {
         static void toggle();
         static void open(bool argPlaceOnly = false);
         static void close();
+        static void openReady(bool argPlaceOnly);
         // Retires the old opening and checks only the newest reported page, on the game thread.
         static void onDomReady(std::uint64_t argGeneration);
 

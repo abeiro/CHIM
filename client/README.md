@@ -129,6 +129,24 @@ Client and server must be updated together: this client needs a chim server that
 
 Not verified in game or against a live server.
 
+## CHIM windows
+
+CHIM prefers Magelight UI 1.9.2 or newer and falls back to PrismaUI. Install either one.
+With Magelight UI 1.11.0 or newer, choose CHIM from the mod launcher (Page Up by default).
+Existing hotkeys and the title buttons still work when the launcher is disabled.
+
+- On a flat display, use the left stick to move the cursor and the bottom face button to click.
+  Click the right stick to switch between cursor and key input. Confirmations start with
+  directional selection on the safe choice. The right face button backs out.
+  If the host cannot use the controller, Interact and confirmations keep their previous fallback.
+- In VR, use existing controller bindings to open windows. Interactive panels recenter on focus.
+  The Info HUD follows your head. Recent Context shares the interactive chat view.
+- On flat displays the initial scale is 125% at 1440p and 175% at 2160p when the width permits.
+  The passive Info HUD occupies a narrow strip at the top right.
+- Diaries, Background Life and the server browser can sleep after one minute hidden,
+  Utilities after two and Settings after three. Opening a sleeping page waits up to five seconds
+  for a compatible document. Escape cancels the pending opening. Exports continue while hidden.
+
 ## Conversation continuity
 
 Every typed or push-to-talk line still starts its own cancellable `chain_id`. It also carries a

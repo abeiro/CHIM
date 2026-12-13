@@ -112,6 +112,7 @@
 #include "ui/BackgroundLifeView.h"
 #include "ui/BrowserView.h"
 #include "ui/StatusHudView.h"
+#include "ui/UiHost.h"
 #include "ui/ConfirmationView.h"
 #include "ui/InteractView.h"
 #include "features/vision/SoulgazeHandoff.h"
@@ -223,6 +224,8 @@ namespace chim {
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
             PluginApi::get().onPlayerUpdate();
+            // Finish a lazy page opening only while the original game is still active.
+            UiHost::pollOpening();
             // A waiting plugin turn is asked for here once the floor is free. Returns at once when none waits.
             PluginTurns::get().poll();
             // A gold gift waiting for its Yes/No box is shown or expired here. It returns at once when none is waiting.
@@ -447,6 +450,9 @@ namespace chim {
                         }
                         key = button->GetIDCode();
                         down = button->IsDown();
+                        if (down && key == 1) {  // Escape before a deferred page takes focus.
+                            UiHost::cancelOpening();
+                        }
                         up = button->IsUp();
                         held = button->HeldDuration();
                     } else {

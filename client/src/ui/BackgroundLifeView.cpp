@@ -375,6 +375,12 @@ namespace chim {
     }
 
     void BackgroundLifeView::open() {
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            openReady);
+    }
+
+    void BackgroundLifeView::openReady() {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() || ViewSupport::isGameMenuBlocking() ||
             (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {

@@ -560,6 +560,12 @@ namespace chim {
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            openReady);
+    }
+
+    void ConfigManagerView::openReady() {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
@@ -598,8 +604,8 @@ namespace chim {
         if (isOpen) {
             return;
         }
-        if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
-            ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
+        if (!prisma || !view || ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) ||
+            api(prisma)->HasAnyActiveFocus()) {
             spdlog::info("npc_editor_key_ignored reason=unavailable");
             RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
             return;
@@ -639,7 +645,20 @@ namespace chim {
         }
         const auto characterId = agent->characterId;
         spdlog::info("npc_editor_key_open actor={:08X} character={} source={}", actor->GetFormID(), characterId, source);
-        session = *current;
+        // Preserve the selection at key-down without carrying an actor pointer across a page load.
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            [characterId, origin = *current]() {
+                if (isOpen || !compatible || generation != latestGeneration.load() ||
+                    !LoadEpoch::isReady(origin.localEpoch) || api(prisma)->HasAnyActiveFocus()) {
+                    return;
+                }
+                openEditorReady(origin, characterId);
+            });
+    }
+
+    void ConfigManagerView::openEditorReady(const LoadSession& argSession, std::int64_t characterId) {
+        // Start the editor read only once the page can receive its state.
+        session = argSession;
         OpenMic::get().requestDeviceList();
         ++opening;
         ++request;

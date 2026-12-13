@@ -254,7 +254,7 @@ namespace chim {
     bool ConfirmationView::show(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, bool argHasHandler) {
         // Every refusal happens before anything is shown, so the caller's own fallback (the message
         // box of a purchase or a payment, an unavailable notice of an arrest) is the only question on screen. The
-        // page has no gamepad handling, so an enabled gamepad always refuses.
+        // host must be able to handle an active gamepad before we take focus.
         // The menu count is read before the screen is checked: a menu that opens during the checks is
         // then either seen by them or counted as an interruption of this opening.
         const auto interruptionsBefore = menuInterruptions.load();
@@ -271,7 +271,7 @@ namespace chim {
         } else if (argEpoch == 0 || argEpoch != LoadEpoch::current() || !LoadEpoch::isReady(argEpoch)) {
             refusal = "other_game";
         // On VR IsGamepadEnabled() reads a device pointer that is not a device there and crashes.
-        } else if (!input || (!REL::Module::IsVR() && input->IsGamepadEnabled())) {
+        } else if (!input || (!REL::Module::IsVR() && input->IsGamepadEnabled() && !UiHost::supportsGamepad(view))) {
             refusal = "gamepad";
         } else if (!ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking() || api(prisma)->HasAnyActiveFocus()) {
             refusal = "screen_in_use";
