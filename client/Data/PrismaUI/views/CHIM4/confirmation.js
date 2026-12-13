@@ -92,17 +92,17 @@
             effectful: {allow: true}
         },
         version: {
-            title: 'CHIM version mismatch',
+            title: 'CHIM Version Warning',
             closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         incompatible: {
-            title: 'CHIM version mismatch',
+            title: 'CHIM Version Warning',
             closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         pluginIssues: {
-            title: 'CHIM plugin issues',
+            title: 'CHIM Plugin Warning',
             closeLabel: 'Dismiss', cancelText: 'Dismiss', dismiss: 'dismiss',
             shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
