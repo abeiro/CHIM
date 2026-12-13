@@ -39,7 +39,9 @@ start_one() {
         return 0
     fi
     cd "$CHIM_DIR" || { echo "cannot cd to $CHIM_DIR"; return 1; }
-    nohup "$PHP" "bin/$name.php" >>"log/$name.out" 2>&1 &
+    # Its own session: closing the shell that started it (a wsl.exe call, for example) sends SIGHUP to the whole
+    # process group. nohup protects the PHP process itself but not the workers the supervisor launches.
+    setsid nohup "$PHP" "bin/$name.php" >>"log/$name.out" 2>&1 </dev/null &
     echo $! >"$RUN_DIR/$name.pid"
     sleep 1
     if pid="$(pid_of "$name")"; then
