@@ -56,7 +56,7 @@ namespace chim {
         // npc.add.result, to the feature that handles it, and game calls (rpc.request) to RpcDispatcher.
         static void onServerMessage(const nlohmann::json& argMessage);
 
-        // Any thread: true once the player update hook is installed (Skyrim 1.6.1170 with the update slot free).
+        // Any thread: true once the native hook or the VR input fallback supplies player updates.
         // Every automatic narrator feature (welcome, book readings and summaries, random and bored lines, quest
         // comments, Smart Wait and the authored sync retry) runs from that update, so callers refuse or fall back
         // while it is false rather than arming work that would never start.
