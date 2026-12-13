@@ -67,6 +67,22 @@ final class DialogueRechatChoiceTest extends TestCase
         $this->schema?->drop();
     }
 
+    /** Later turns still need the group's refusals after the opening queue entries expire. */
+    public function testGroupRefusalsSurviveOpeningExpiry(): void {
+        $connection = $this->schema->connection;
+        $refusals = [self::CAMILLA => $this->ids[self::CAMILLA]];
+        $connection->executeStatement("UPDATE core_dialogue_request SET status = 'pending' WHERE request_id = ?", [self::ROOT]);
+        DialogueRequest::sealRechatReply(self::ROOT, 2, self::FAENDAL, groupRefusals: $refusals);
+        DialogueRequest::markCompleted(self::ROOT, new DateTimeImmutable());
+        $connection->executeStatement('UPDATE core_message_queue SET expires_at = now() WHERE request_id = ?', [self::ROOT]);
+
+        self::assertSame([], DialogueRequest::rechatSegments(self::ROOT, self::PLAYTHROUGH, 1));
+        $seal = $this->root()['request_payload']['rechat_seal'];
+        self::assertSame($refusals, $seal['group_refusals']);
+        self::assertSame(self::FAENDAL, $seal['target']);
+        self::assertSame(2, $seal['count']);
+    }
+
     /**
      * A valid report reserves the reply. While that reservation is still asking, the same report can be read
      * again so a lost response can be settled. Settlement stores the usual first NPC, and a second settlement

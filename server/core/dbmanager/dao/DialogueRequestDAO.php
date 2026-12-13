@@ -186,14 +186,26 @@ final class DialogueRequestDAO
      *
      * Called under the active-playthrough dialogue lock, together with the final line and the request's completion.
      */
-    public static function sealRechatReply(string $requestId, int $count, ?string $target, bool $endsConversation = false): void
-    {
+    public static function sealRechatReply(
+        string $requestId,
+        int $count,
+        ?string $target,
+        bool $endsConversation = false,
+        ?array $groupRefusals = null
+    ): void {
+        $seal = ['count' => $count, 'target' => $target];
+        if ($endsConversation) {
+            $seal['ends_conversation'] = true;
+        }
+        // Keep the root's public decisions for later turns, including a group with no refusals.
+        if ($groupRefusals !== null) {
+            $seal['group_refusals'] = $groupRefusals;
+        }
         self::getInstance()->entityManager->getConnection()->executeStatement(
             "UPDATE core_dialogue_request SET request_payload = request_payload
-                 || jsonb_build_object('rechat_seal', jsonb_build_object('count', CAST(? AS INTEGER), 'target', CAST(? AS TEXT))
-                    || CASE WHEN ? = 1 THEN '{\"ends_conversation\":true}'::jsonb ELSE '{}'::jsonb END)
+                 || jsonb_build_object('rechat_seal', CAST(? AS JSONB))
              WHERE request_id = ? AND status = 'pending'",
-            [$count, $target, (int) $endsConversation, $requestId]
+            [json_encode($seal, JSON_THROW_ON_ERROR), $requestId]
         );
     }
 

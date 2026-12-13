@@ -105,10 +105,11 @@ final class JevDecisionsDriver
         int $maxResponseBytes,
         ?Closure $cancelWhen = null,
         ?Closure $afterSend = null,
+        bool $record = true,
     ): array {
         $question = ['instructions' => $instructions, 'criteria' => $criteria];
 
-        return $this->chooseMany($stateJson, [self::QUESTION_ID => $question], $limitSeconds, $maxResponseBytes, $cancelWhen, $afterSend)[self::QUESTION_ID];
+        return $this->chooseMany($stateJson, [self::QUESTION_ID => $question], $limitSeconds, $maxResponseBytes, $cancelWhen, $afterSend, $record)[self::QUESTION_ID];
     }
 
     /**
@@ -125,6 +126,7 @@ final class JevDecisionsDriver
         int $maxResponseBytes,
         ?Closure $cancelWhen = null,
         ?Closure $afterSend = null,
+        bool $record = true,
     ): array {
         if ($questions === []) {
             throw new DriverRequestException('A decision needs at least one question.');
@@ -139,7 +141,8 @@ final class JevDecisionsDriver
         $single = count($questions) === 1 ? ($questions[self::QUESTION_ID] ?? null) : null;
         $instructions = $single['instructions'] ?? 'Independent choices';
         $options = $single === null ? array_keys($questions) : $keys[self::QUESTION_ID];
-        $logId = $this->logStarted($body, $instructions, $options, $limitSeconds);
+        // Private character decisions must leave neither the request nor the reply in the request log.
+        $logId = $record ? $this->logStarted($body, $instructions, $options, $limitSeconds) : null;
         $startedAt = hrtime(true);
         $request = new HttpRequest(
             url: $this->endpoint,
