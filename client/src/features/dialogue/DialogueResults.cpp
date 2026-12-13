@@ -92,6 +92,25 @@ namespace chim {
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
 
+        // A delivered closing line can carry a fixed failure code. Never display model text here.
+        void showActionFeedback(std::string_view argCode, std::uint64_t argEpoch, const std::string& argSessionId) {
+            const char* notice = nullptr;
+            if (argCode == "unclear") {
+                notice = "CHIM: Please be more specific about the action.";
+            } else if (argCode == "unavailable") {
+                notice = "CHIM: Could not process that action. Try again.";
+            } else {
+                return;
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [argEpoch, argSessionId, notice]() {
+                    if (LoadEpoch::matches(argEpoch, argSessionId)) {
+                        RE::DebugNotification(notice, nullptr, false);
+                    }
+                });
+            }
+        }
+
         // Ids already stored on the turn. Missing or unsafe text is a dash, never the raw field.
         std::string turnIds(std::string_view argRequestId, std::string_view argChainId, std::string_view argSessionId) {
             return std::format("request_id={} chain_id={} session_id={}", Log::shown(argRequestId), Log::shown(argChainId), Log::shown(argSessionId));
@@ -2198,11 +2217,15 @@ namespace chim {
                     };
                 } else {
                     group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId, echoed,
+                                        feedback = text(groupResult, "action_feedback"),
                                         speakerId = canonical.speakerId](const SpeechGroupResult& argResult) {
                         const bool spoken = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
                             argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
                         EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                         noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
+                        if (spoken) {
+                            showActionFeedback(feedback, argOriginEpoch, sessionId);
+                        }
                         std::optional<std::vector<SpeechOutputProof>> proofs;
                         if (echoed) {
                             proofs = argResult.partProofs;
@@ -2313,11 +2336,15 @@ namespace chim {
             // to the player may also have meant a vanilla quest line; that is asked after the report.
             const bool directReply = kind == "npc_reply" && line->listenerId == SpeechLine::PLAYER_ID && !result.contains("rechat");
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
-                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted, directReply](SpeechOutcome argOutcome) {
+                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted,
+                                directReply, feedback = text(result, "action_feedback")](SpeechOutcome argOutcome) {
                 const bool spoken = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED ||
                     argOutcome == SpeechOutcome::TEXT_COMPLETED;
                 EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
+                if (directReply && spoken) {
+                    showActionFeedback(feedback, argOriginEpoch, sessionId);
+                }
                 // Only a reply the server recorded as spoken can be quest evidence, so the vanilla quest
                 // decision starts from the played report's own answer, never before it.
                 std::function<void()> onRecorded;

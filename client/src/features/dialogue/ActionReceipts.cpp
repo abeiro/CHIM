@@ -222,6 +222,35 @@ namespace chim {
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
 
+        // Only concrete game failures have player-facing text. Cancellations and stale offers stay silent.
+        const char* failureNotice(std::string_view argReason) {
+            if (argReason == "no_bed") {
+                return "CHIM: No available bed nearby.";
+            }
+            if (argReason == "target_unreachable" || argReason == "out_of_reach") {
+                return "CHIM: The target is out of reach.";
+            }
+            if (argReason == "target_unavailable") {
+                return "CHIM: The target is unavailable.";
+            }
+            if (argReason == "ambiguous_stack") {
+                return "CHIM: More than one item matches.";
+            }
+            if (argReason == "item_absent") {
+                return "CHIM: The item is missing.";
+            }
+            if (argReason == "item_unequippable") {
+                return "CHIM: That item cannot be equipped.";
+            }
+            if (argReason == "quest_item") {
+                return "CHIM: That item is needed for a quest.";
+            }
+            if (argReason == "apply_failed" || argReason == "engine_refused") {
+                return "CHIM: The game could not perform that action.";
+            }
+            return nullptr;
+        }
+
         // True only for a recorded receipt whose follow_up is the JSON integer 1. A bool, a string or
         // any other integer is not this option, and a body without the field is not either.
         bool recordedFollowUp(const nlohmann::json& argBody) {
@@ -266,7 +295,8 @@ namespace chim {
             spdlog::info("action_receipt_dropped message_id={} reason=incomplete", argMessageId);
             return std::nullopt;
         }
-        return ActionReceipt{argMessageId, origin, chainId, argSession, owner, narrator ? 0 : *characterId, action, get().dropGeneration.load()};
+        return ActionReceipt{argMessageId, origin, chainId, argSession, owner, narrator ? 0 : *characterId, action, get().dropGeneration.load(),
+            text(result, "kind") == "npc_action" && integer(argPayload, "direct_action_feedback") == 1};
     }
 
     void ActionReceipts::invalidate() {
@@ -300,6 +330,16 @@ namespace chim {
         if (argReason && argReason[0] != '\0' && !reason) {
             spdlog::warn("action_receipt_reason_omitted message_id={} request_id={} chain_id={} session_id={}", argReceipt.messageId,
                 Log::shown(argReceipt.originRequestId), Log::shown(argReceipt.chainId), Log::shown(argReceipt.session.sessionId));
+        }
+        if (argReceipt.directReply && reason && (argOutcome == Outcome::FAILED || argOutcome == Outcome::REFUSED)) {
+            const auto* notice = failureNotice(reason);
+            if (const auto* tasks = SKSE::GetTaskInterface(); notice && tasks) {
+                GameTask::add(tasks, [receipt = argReceipt, notice]() {
+                    if (ActionReceipts::get().current(receipt) && LoadEpoch::matches(receipt.session)) {
+                        RE::DebugNotification(notice, nullptr, false);
+                    }
+                });
+            }
         }
         nlohmann::json body = {{"action_message_id", argReceipt.messageId}, {"origin_request_id", argReceipt.originRequestId},
             {"chain_id", argReceipt.chainId}, {"session_id", argReceipt.session.sessionId},

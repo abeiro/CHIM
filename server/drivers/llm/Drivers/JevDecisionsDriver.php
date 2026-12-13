@@ -170,7 +170,7 @@ final class JevDecisionsDriver
     /**
      * Records a decision request in the LLM request log and returns its ID, or null when it could not be recorded.
      *
-     * The body is stored as sent, without the API key (it travels in a header). A failure to record
+     * The log omits prior dialogue and the API key (it travels in a header). A failure to record
      * never stops the decision.
      *
      * @param list<string> $options Option keys for a single choice or question IDs for a batch.
@@ -179,6 +179,8 @@ final class JevDecisionsDriver
     {
         try {
             $decoded = json_decode($body, true);
+            // Keep prior spoken lines out of the request log. The outgoing body is unchanged.
+            unset($decoded['state']['recent_dialogue']);
 
             return LlmRequestLog::start(
                 $this->settings->driver,
