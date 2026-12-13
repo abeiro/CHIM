@@ -2,8 +2,8 @@
 // The walk uses the shared KeepOffsetFromActor slot through CHIM_Helpers.TakeHeldItemFromPlayer, which also
 // plays IdleTake; a near NPC does not take the slot. The reference moves only after the helper reports
 // "arrived" and every capture is read again: the player's grab ends (on VR the hand must let go by itself),
-// then Actor::PickUpObject, and the NPC's count of that base must have grown. Nothing is saved and no
-// receipt is sent.
+// then Actor::PickUpObject, and the NPC's count of that base must have grown. The transfer is
+// then sent to the history (ItemEvents::reportGiven). Nothing is saved and no receipt is sent.
 
 #include "features/dialogue/TakeHeldItem.h"
 
@@ -11,6 +11,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
+#include "features/context/ItemEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -142,9 +143,11 @@ namespace chim {
         auto* player = RE::PlayerCharacter::GetSingleton();
         auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(argItemId);
         if (!player || !ref || ref->GetHandle().native_handle() != argHandle || !takeableRef(*ref) || !ref->GetBaseObject() ||
-            ref->GetBaseObject()->GetFormID() != argBaseId || ref->GetParentCell() != player->GetParentCell()) {
+            ref->GetBaseObject()->GetFormID() != argBaseId) {
             return nullptr;
         }
+        // The distance is negative in another interior or worldspace. Cells are not compared: outdoors a persistent
+        // reference, such as a quest item, belongs to the worldspace's persistent cell and not to the player's.
         const float gap = ActorApproach::distance(ref, player);
         return gap >= 0.0f && gap <= ITEM_RANGE ? ref : nullptr;
     }
@@ -167,8 +170,13 @@ namespace chim {
         if (!grabbed) {
             return false;
         }
-        if (!takeableRef(*grabbed) || grabbed->GetParentCell() != player->GetParentCell()) {
+        if (!takeableRef(*grabbed)) {
             spdlog::info("take_held_item_declined chain_id={} item={:08X} reason=item_not_takeable", argChainId, grabbed->GetFormID());
+            return false;
+        }
+        // Negative in another interior or worldspace; see liveItem() for why cells are not compared.
+        if (ActorApproach::distance(grabbed.get(), player) < 0.0f) {
+            spdlog::info("take_held_item_declined chain_id={} item={:08X} reason=item_out_of_place", argChainId, grabbed->GetFormID());
             return false;
         }
         const float gap = ActorApproach::distance(&argActor, player);
@@ -467,6 +475,13 @@ namespace chim {
             finish(argPending, "not_observed", false);
             return;
         }
+        // The history says who has the item now, so the NPC does not ask for it, or accept it, again.
+        ItemEvents::reportGiven(*npc, argPending.baseId, argPending.itemName, count);
+        {
+            std::lock_guard lock(mutex);
+            justTookActor = argPending.actorId;
+            justTookAt = std::chrono::steady_clock::now();
+        }
         finish(argPending, "item_transferred", true);
     }
 
@@ -536,6 +551,16 @@ namespace chim {
         }
     }
 
+    bool TakeHeldItem::consumeJustTook(RE::FormID argActorId) {
+        // A line to another NPC leaves the mark for the one that took the item.
+        std::lock_guard lock(mutex);
+        if (justTookActor == 0 || justTookActor != argActorId) {
+            return false;
+        }
+        justTookActor = 0;
+        return std::chrono::steady_clock::now() - justTookAt <= JUST_TOOK;
+    }
+
     void TakeHeldItem::clear() {
         // A load drops the offer locally and does not clear an offset on the actors of the new game.
         std::optional<Pending> dropped;
@@ -543,6 +568,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             capturedOffer.reset();
+            justTookActor = 0;
             activeChain.clear();
             activeConnection.reset();
             dropped = std::move(running);

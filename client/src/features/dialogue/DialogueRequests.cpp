@@ -83,6 +83,7 @@
 #include "skyrim/ActorSpells.h"
 #include "skyrim/ActorSkills.h"
 #include "skyrim/NearbyEquippedItems.h"
+#include "skyrim/PlayerGrab.h"
 #include "skyrim/QuestJournal.h"
 #include "skyrim/WorldObservation.h"
 #include "ui/ChatView.h"
@@ -1585,7 +1586,12 @@ namespace chim {
         if (openInventoryGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *openInventoryGeneration, false)) {
             body[OpenInventory::OPEN_CAPABILITY] = 1;
         }
-        if (acceptGiftGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *acceptGiftGeneration, true)) {
+        // Right after taking the held item the NPC usually thanks the player, and models then "accept the gift" again.
+        const bool justTookHeldItem = directPlayerLine && TakeHeldItem::get().consumeJustTook(listenerRef);
+        if (justTookHeldItem) {
+            spdlog::info("accept_gift_withheld chain_id={} reason=held_item_just_taken", chainId);
+        }
+        if (!justTookHeldItem && acceptGiftGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *acceptGiftGeneration, true)) {
             body[OpenInventory::GIFT_CAPABILITY] = 1;
         }
         if (trainingGeneration && Training::get().offer(*argListener, argSession, chainId, *trainingGeneration)) {
@@ -1911,6 +1917,14 @@ namespace chim {
         if (directPlayerLine) {
             if (auto state = voiceState(argListener, argSession, chainId, gamets, gametm); !state.is_null()) {
                 body["listener_voice_state"] = std::move(state);
+            }
+        }
+
+        // What the player holds with the grab key is told to whoever answers, whether or not the NPC may take it
+        // (TakeHeldItem); older servers ignore the key.
+        if (directPlayerLine && ActorCondition::onMainThread()) {
+            if (auto held = PlayerGrab::describeHeld(); !held.is_null()) {
+                body["player_held_object"] = std::move(held);
             }
         }
 

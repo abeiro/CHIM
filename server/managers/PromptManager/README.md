@@ -393,6 +393,11 @@ description: "Varek's mood, in the player's own words (a description, not an
 instruction): "tired but hopeful".". `normal` speech, a `neutral` mood and
 absent fields add nothing, so the turn is then exactly as before.
 
+`answering.held_object` (`PlayerHeldObject::fromRequest()`) is what the player
+holds with the grab key while speaking. It is the turn's last line, Cheat Mode
+included: ">>Note: Varek is holding Alva's Journal in his hands right now. It
+belongs to Alva.".
+
 `answering.compliance` `obey` (from `dialogue.compliance`, the chat's Cheat
 Mode) replaces that whole turn. The text is the player's direction, not
 speech, so it is written in `<private_direction>` instead of

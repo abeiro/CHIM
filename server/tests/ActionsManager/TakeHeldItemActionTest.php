@@ -56,12 +56,11 @@ final class TakeHeldItemActionTest extends TestCase
         $this->assertSame([], $rows[0]['arguments']);
     }
 
-    public function testFactNamesTheItemAndTheActionOnlyWhenOffered(): void
+    public function testHintNamesTheItemAndTheAction(): void
     {
         $held = ['rid' => 'FF000ABC', 'name' => 'Iron Sword'];
 
-        $this->assertStringContainsString('holding Iron Sword in their hands', TakeHeldItemAction::fact($held, false));
-        $this->assertStringNotContainsString('take_held_item', TakeHeldItemAction::fact($held, false));
-        $this->assertStringContainsString('take_held_item', TakeHeldItemAction::fact($held, true));
+        $this->assertStringContainsString('Iron Sword', TakeHeldItemAction::hint($held));
+        $this->assertStringContainsString('take_held_item', TakeHeldItemAction::hint($held));
     }
 }

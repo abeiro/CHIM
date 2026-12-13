@@ -3124,8 +3124,8 @@ rewritten line or a Rechat continuation loses them (`TakeHeldItemAction`). The
 player line that opens a Rechat (`rechat_mode`) keeps them, so the NPC who
 answers it first may take the item; the turns that follow do not offer it.
 
-The NPC the line was captured for reads the private fact "Right now the player
-is holding <name> in their hands, in front of you." Such a line always offers
+The turn says what the player holds (next section); the NPC the line was
+captured for also reads how to take it. Such a line always offers
 actions, whatever the action trigger decided, and lists `take_held_item` after
 the actions it already offers. The row takes no argument: a target, item or
 amount the model writes is ignored. In two-step resolution the second call
@@ -3140,6 +3140,24 @@ The game checks the captured NPC and reference again, walks a distant NPC to
 the player, plays the take animation and moves the item into the NPC's
 inventory. The message is not marked with `action_receipt`. The donor plugin's
 command was `TakeHeldItem`.
+
+## What the player is holding
+
+A direct typed or spoken line may carry `player_held_object` `{"name": "Alva's
+Journal", "owner": "Alva"}` while the player holds an object with the grab key
+or in a VR hand. It is a scene fact with no capability of its own, sent whether
+or not an NPC may take the object, and it is not checked against anything.
+`owner` is optional: the NPC the object belongs to, never the player. A missing
+or malformed value is ignored. The ordinary turn then ends, after
+`<speech_to_answer>` and its instruction, with
+
+```text
+>>Note: Varek is holding Alva's Journal in his hands right now. It belongs to Alva.
+```
+
+The pronoun follows the player's sex in `scene_observation`, "their" when the
+game did not read it (`PlayerHeldObject`). A game that sends only `held_item`
+gets the same note without the owner. Rechat follow-ups do not write it.
 
 ## Director scene notes
 

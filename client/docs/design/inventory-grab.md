@@ -26,12 +26,14 @@ Code: `src/features/interact/InventoryGrab` (the feature) and `PlayerGrab::start
 3. **Grab (player update).** The player update runs only while the game is not paused, which is also when
    physics runs. Each update checks: same load, reference still there and enabled, no inventory open, 3D
    loaded, then two more updates so the physics body is in the world. After 300 updates without 3D it
-   gives up. Then one attempt:
+   gives up. Then it tries every third update for up to 1.5 seconds, because the engine can refuse an item
+   that has just appeared (a single try 33 to 59 ms after the drop was refused in game on 2026-12-13):
    - If the player already holds something, the item stays on the ground with a notice.
    - Otherwise `PlayerGrab::startGrabKey` points the crosshair's grab pick (`grabPickRef`, the collision
      point and the item's rigid body, found on the root or a child node up to four levels down) at the item and calls the engine's
      `PlayerCharacter::StartGrabObject()`. It succeeds when `PlayerGrab::grabKeyRef()` then reports the item.
-   - On failure the item stays on the ground and the player is told.
+   - When the last try fails the item stays on the ground, the player is told, and the log line carries the
+     number of tries, whether a physics body was found, the distance and whether a weapon was drawn.
 
 A second press before the first item is grabbed replaces it; the first one stays on the ground.
 

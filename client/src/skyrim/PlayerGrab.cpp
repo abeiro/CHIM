@@ -2,6 +2,8 @@
 
 #include "skyrim/PlayerGrab.h"
 
+#include "core/Text.h"
+
 #include <spdlog/spdlog.h>
 
 #include <atomic>
@@ -179,6 +181,39 @@ namespace chim {
         }
         player->StartGrabObject();
         return grabKeyRef().get() == &argRef;
+    }
+
+    bool PlayerGrab::hasBody(const RE::TESObjectREFR& argRef) {
+        // Log detail for a refused grab.
+        return findRigidBody(argRef.Get3D(), 0) != nullptr;
+    }
+
+    nlohmann::json PlayerGrab::describeHeld() {
+        // The server reads at most this many bytes of each name.
+        constexpr std::size_t MAX_NAME_BYTES = 160;
+        const auto ref = held().ref;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ref || !player || ref->As<RE::Actor>()) {
+            return nullptr;
+        }
+        auto name = Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES);
+        if (name.empty()) {
+            return nullptr;
+        }
+        nlohmann::json object = {{"name", std::move(name)}};
+        // A cell owner counts only when the engine would call it theft: the player's own things in an NPC's house
+        // are not the NPC's.
+        const auto* owner = ref->extraList.GetOwner();
+        if (!owner && ref->IsCrimeToActivate()) {
+            owner = ref->GetOwner();
+        }
+        const auto* npc = owner ? owner->As<RE::TESNPC>() : nullptr;
+        if (npc && npc != player->GetActorBase()) {
+            if (auto ownerName = Text::limit(Text::from(npc->GetName()), MAX_NAME_BYTES); !ownerName.empty()) {
+                object["owner"] = std::move(ownerName);
+            }
+        }
+        return object;
     }
 
     const char* PlayerGrab::handName(Hand argHand) {

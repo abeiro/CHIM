@@ -1106,10 +1106,15 @@ Sword"}`, once health reports `take_held_item`. The object must be a weapon, arm
 book, potion, ingredient, key, soul gem or scroll with a playable base, enabled, loaded, not blocked
 for activation. A quest object (a reference filling a quest alias) is offered too, with a warning in
 the log (`take_held_item_quest_object`), because handing it over can stall or break that quest. A held
-object that is not offered logs `take_held_item_declined` with `item_not_takeable` or
+object that is not offered logs `take_held_item_declined` with `item_not_takeable`, `item_out_of_place` or
 `npc_out_of_range`. The player line that opens a Rechat keeps both fields, so the NPC who answers it
-first may take the item; Rechat turns after it do not carry them. The server tells the NPC what the
-player holds and may answer:
+first may take the item; Rechat turns after it do not carry them.
+
+Apart from the offer, every direct line says what the player holds in `"player_held_object": {"name":
+"Alva's Journal", "owner": "Alva"}` (`PlayerGrab::describeHeld`), takeable or not, and the server ends
+the turn with it. `owner` is the owning NPC, left out when there is none, it is a faction or the player.
+
+The server may answer:
 
 ```json
 "result": {"kind": "npc_action", "action": "take_held_item", "owner_rid": "0001A694",
@@ -1122,7 +1127,7 @@ logged. The server does not mark it for a receipt.
 
 On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
 combat, on the captured load, chain and capability generation. The object must still be the same
-reference and base, in the player's cell and within 512 units of the player: still held, or just
+reference and base, in the player's interior or worldspace and within 512 units of the player: still held, or just
 dropped. `CHIM_Helpers.TakeHeldItemFromPlayer` then runs. Farther than 200 units the NPC walks to
 the player on the shared KeepOffset slot (refused with `movement_held` while another purpose holds
 it), for at most 15 s, stopping at 160. Close enough, it faces the player and plays `IdleTake`
@@ -1131,7 +1136,11 @@ it), for at most 15 s, stopping at 160. Close enough, it faces the player and pl
 After `arrived` everything is read again and the NPC must be within 300 units of the player. If the
 player is still grabbing that reference the grab ends (`PlayerCharacter::DestroyMouseSprings`, as `EndGrabObject` does), then
 `Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
-when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
+when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown. The
+transfer is also sent as an `items_transferred` context event (`ItemEvents::reportGiven`), so the next reply
+knows the NPC already has it ("Varek gave Alva's Journal x1 to Alva."). Models still answered the
+player's next words ("it's yours") with `accept_gift` now and then, so the first direct line to that NPC
+within two minutes of the take does not offer it (`accept_gift_withheld` in the log).
 
 On VR the held object is the one in a hand, read through HIGGS (see vr.md); without HIGGS nothing is
 held and the flag is not sent. An object still in the hand when the NPC arrives is not pulled out of it:
