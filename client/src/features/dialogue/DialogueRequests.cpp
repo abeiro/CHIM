@@ -1586,7 +1586,12 @@ namespace chim {
         if (openInventoryGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *openInventoryGeneration, false)) {
             body[OpenInventory::OPEN_CAPABILITY] = 1;
         }
-        if (acceptGiftGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *acceptGiftGeneration, true)) {
+        // Right after taking the held item the NPC usually thanks the player, and models then "accept the gift" again.
+        const bool justTookHeldItem = directPlayerLine && TakeHeldItem::get().consumeJustTook(listenerRef);
+        if (justTookHeldItem) {
+            spdlog::info("accept_gift_withheld chain_id={} reason=held_item_just_taken", chainId);
+        }
+        if (!justTookHeldItem && acceptGiftGeneration && OpenInventory::get().offer(*argListener, argSession, chainId, *acceptGiftGeneration, true)) {
             body[OpenInventory::GIFT_CAPABILITY] = 1;
         }
         if (trainingGeneration && Training::get().offer(*argListener, argSession, chainId, *trainingGeneration)) {

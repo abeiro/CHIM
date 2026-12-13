@@ -1138,7 +1138,9 @@ player is still grabbing that reference the grab ends (`PlayerCharacter::Destroy
 `Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
 when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown. The
 transfer is also sent as an `items_transferred` context event (`ItemEvents::reportGiven`), so the next reply
-knows the NPC already has it ("Varek gave Alva's Journal x1 to Alva.").
+knows the NPC already has it ("Varek gave Alva's Journal x1 to Alva."). Models still answered the
+player's next words ("it's yours") with `accept_gift` now and then, so the first direct line to that NPC
+within two minutes of the take does not offer it (`accept_gift_withheld` in the log).
 
 On VR the held object is the one in a hand, read through HIGGS (see vr.md); without HIGGS nothing is
 held and the flag is not sent. An object still in the hand when the NPC arrives is not pulled out of it:

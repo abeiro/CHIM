@@ -477,6 +477,11 @@ namespace chim {
         }
         // The history says who has the item now, so the NPC does not ask for it, or accept it, again.
         ItemEvents::reportGiven(*npc, argPending.baseId, argPending.itemName, count);
+        {
+            std::lock_guard lock(mutex);
+            justTookActor = argPending.actorId;
+            justTookAt = std::chrono::steady_clock::now();
+        }
         finish(argPending, "item_transferred", true);
     }
 
@@ -546,6 +551,16 @@ namespace chim {
         }
     }
 
+    bool TakeHeldItem::consumeJustTook(RE::FormID argActorId) {
+        // A line to another NPC leaves the mark for the one that took the item.
+        std::lock_guard lock(mutex);
+        if (justTookActor == 0 || justTookActor != argActorId) {
+            return false;
+        }
+        justTookActor = 0;
+        return std::chrono::steady_clock::now() - justTookAt <= JUST_TOOK;
+    }
+
     void TakeHeldItem::clear() {
         // A load drops the offer locally and does not clear an offset on the actors of the new game.
         std::optional<Pending> dropped;
@@ -553,6 +568,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             capturedOffer.reset();
+            justTookActor = 0;
             activeChain.clear();
             activeConnection.reset();
             dropped = std::move(running);
