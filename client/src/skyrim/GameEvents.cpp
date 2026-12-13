@@ -2,6 +2,7 @@
 
 #include "skyrim/VrHaptics.h"
 #include "skyrim/GameEvents.h"
+#include "audio/AudioManager.h"
 
 #include "net/ServerSocket.h"
 #include "skyrim/GameTask.h"
@@ -645,6 +646,47 @@ namespace chim {
                 }
             }
         };
+    }
+
+    std::string GameEvents::vrStatus(RE::StaticFunctionTag*, std::int32_t argRow) {
+        // Snapshot only when the player opens or refreshes the MCM. No server requests.
+        const auto& config = Config::get();
+        if (!config.vr) {
+            return {};
+        }
+        switch (argRow) {
+            case 0: return REL::Module::get().version().string(".");
+            case 1: return !playerUpdateHooked() ? "Unavailable" : originalPlayerUpdate.load() ? "Native hook" : "Input fallback";
+            case 2: return !config.vrGestures ? "Disabled" : GetModuleHandleW(L"VRIK.dll") ? "Plugin loaded" : "Not loaded";
+            case 3: return PlayerGrab::connected() ? "Connected" : "Unavailable";
+            case 4: return VrInput::wheelInstalled() ? "Preset found" : GetModuleHandleW(L"SpellWheelVR.dll") ? "No preset" : "Not loaded";
+            case 5: return UiHost::supportsVr() ? "VR supported" : "Unavailable";
+            case 6: return VrHaptics::controllers();
+            case 7: return AudioManager::get().outputReady() ? "Initialized" : "Unavailable";
+            case 8: {
+                const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                if (session && NarratorDialogue::isTarget(*session)) {
+                    return "Narrator";
+                }
+                if (session && AssistantDialogue::isTarget(*session)) {
+                    return "Assistant";
+                }
+                std::string problem;
+                const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
+                return target ? target->listenerName : "None";
+            }
+            case 9: return std::array{"Automatic", "Headset", "Right hand", "Left hand", "Focus"}[static_cast<int>(config.vrTargetMode)];
+            case 10:
+            case 11:
+                // The normal update loop can be paused while this menu is open.
+                if (!config.vrHaptics || config.vrStrength <= 0) {
+                    return "Haptics disabled";
+                }
+                VrHaptics::play(VrHaptics::Cue::START, argRow == 10 ? VrHaptics::Hand::LEFT : VrHaptics::Hand::RIGHT);
+                VrHaptics::poll();
+                return "Pulse requested";
+            default: return {};
+        }
     }
 
     void GameEvents::vrGesture(RE::StaticFunctionTag*, std::string argAction) {

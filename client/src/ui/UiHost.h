@@ -35,6 +35,8 @@ namespace chim {
         // Snapshot at the menu edge. Tasks queued during a load may not run until it ends.
         static void onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing);
         enum class VrShortcut { Menu, Chat, Utilities };
+        // Only report a live host that advertises headset rendering.
+        static bool supportsVr();
         static void bindVrShortcut(std::uint64_t argView, VrShortcut argShortcut, void (*argToggle)());
         static bool enableMainMenu(std::uint64_t argView);
         static void registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)());

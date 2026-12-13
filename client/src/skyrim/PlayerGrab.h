@@ -39,6 +39,8 @@ namespace chim {
         // Main thread, at kPostPostLoad. On Skyrim VR asks HIGGS for its API once and logs whether it
         // answered. Does nothing on SE/AE.
         static void connect();
+        // True only after the optional hand API answered.
+        static bool connected();
 
         // Game thread. The object the player holds, or an empty ref. On VR the right hand is read first.
         static Held held();

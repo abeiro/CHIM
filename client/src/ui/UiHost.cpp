@@ -649,6 +649,9 @@ namespace chim {
                 api->ShowView(view, true);
             }
 
+            // Capability check on the game thread for the status page.
+            bool supportsVr() const { return api && api->QueryCapability("vr") == 1; }
+
             void bindVrShortcut(PrismaView argView, UiHost::VrShortcut argShortcut, void (*argToggle)()) {
                 if (!REL::Module::IsVR() || api->QueryCapability("vr") != 1) {
                     return;
@@ -1098,6 +1101,11 @@ namespace chim {
         if (bridge) {
             bridge->onLoadingMenu(argOpen, argConnected, argSyncing);
         }
+    }
+
+    bool UiHost::supportsVr() {
+        auto* bridge = MagelightBridge::current.load();
+        return bridge && bridge->supportsVr();
     }
 
     void UiHost::bindVrShortcut(std::uint64_t argView, VrShortcut argShortcut, void (*argToggle)()) {

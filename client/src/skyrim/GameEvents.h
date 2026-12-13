@@ -42,6 +42,7 @@ namespace chim {
         static bool start();
 
         // Route optional gesture callbacks through the bounded game queue.
+        static std::string vrStatus(RE::StaticFunctionTag*, std::int32_t argRow);
         static void vrGesture(RE::StaticFunctionTag*, std::string argAction);
 
         // Server socket connected (socket thread). A new connection may be a restarted server, so

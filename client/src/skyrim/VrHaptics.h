@@ -11,6 +11,8 @@ namespace chim {
         static void play(Cue argCue, Hand argHand = Hand::AUTO_HAND);
         // Only the game thread touches the VR runtime.
         static void poll();
+        // Probe both roles without starting a runtime or vibrating a controller.
+        static std::string controllers();
         // A load or disconnect invalidates the current pattern.
         static void clear();
     };

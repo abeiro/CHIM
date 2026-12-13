@@ -19,6 +19,16 @@ namespace chim {
         std::mutex patternMutex;
         Pattern pattern;
         Clock::time_point retryError{};
+
+        vr::IVRSystem* runtime() {
+            // Resolve only the versioned interface supplied by the already loaded runtime.
+            const auto module = GetModuleHandleW(L"openvr_api.dll");
+            const auto getInterface = module ? reinterpret_cast<decltype(&vr::VR_GetGenericInterface)>(
+                GetProcAddress(module, "VR_GetGenericInterface")) : nullptr;
+            vr::EVRInitError error = vr::VRInitError_None;
+            auto* system = getInterface ? static_cast<vr::IVRSystem*>(getInterface(vr::IVRSystem_Version, &error)) : nullptr;
+            return error == vr::VRInitError_None ? system : nullptr;
+        }
     }
 
     void VrHaptics::play(Cue argCue, Hand argHand) {
@@ -48,6 +58,21 @@ namespace chim {
         }
     }
 
+    std::string VrHaptics::controllers() {
+        // A connected device still requires a physical pulse test.
+        auto* system = runtime();
+        if (!system) {
+            return "Unavailable";
+        }
+        const auto connected = [system](vr::ETrackedControllerRole role) {
+            const auto index = system->GetTrackedDeviceIndexForControllerRole(role);
+            return index != vr::k_unTrackedDeviceIndexInvalid && system->IsTrackedDeviceConnected(index);
+        };
+        const bool left = connected(vr::TrackedControllerRole_LeftHand);
+        const bool right = connected(vr::TrackedControllerRole_RightHand);
+        return left && right ? "Both connected" : left ? "Left only" : right ? "Right only" : "Disconnected";
+    }
+
     void VrHaptics::clear() {
         std::lock_guard lock(patternMutex);
         pattern = {};
@@ -69,13 +94,8 @@ namespace chim {
             pattern = {};
             return;
         }
-        // Resolve only the versioned interface supplied by the already loaded runtime.
-        const auto module = GetModuleHandleW(L"openvr_api.dll");
-        const auto getInterface = module ? reinterpret_cast<decltype(&vr::VR_GetGenericInterface)>(
-            GetProcAddress(module, "VR_GetGenericInterface")) : nullptr;
-        vr::EVRInitError error = vr::VRInitError_None;
-        auto* system = getInterface ? static_cast<vr::IVRSystem*>(getInterface(vr::IVRSystem_Version, &error)) : nullptr;
-        if (!system || error != vr::VRInitError_None) {
+        auto* system = runtime();
+        if (!system) {
             pattern = {};
             return;
         }

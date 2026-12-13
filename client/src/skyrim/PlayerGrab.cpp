@@ -50,6 +50,10 @@ namespace chim {
         }
     }
 
+    bool PlayerGrab::connected() {
+        return higgs.load() != nullptr;
+    }
+
     void PlayerGrab::connect() {
         // Only VR has hands. HIGGS registers its listener while plugins load, so it can answer after PostLoad.
         if (!REL::Module::IsVR() || higgs.load()) {
