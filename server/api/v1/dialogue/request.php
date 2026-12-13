@@ -4583,7 +4583,8 @@ function processDialogue(
             && ($rechat !== null || ($playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener->rid === listenerRid($input)))) {
             $sceneLane = SceneClassifier::laneFor(new ConfigManager());
         }
-        $sceneRequestId = $sceneLane === null ? null : $request->requestId;
+        // Direct two-step actions use the same visible conversation even when scene classification is off.
+        $sceneRequestId = $sceneLane !== null || ($twoStep && $rechat === null) ? $request->requestId : null;
         // A private thought only on the admitted, resolved NPC's own ordinary answer to the player's typed or spoken line,
         // when Private NPC Thoughts resolves to On for that NPC. Rechat, observations, books, book summaries and action
         // readings keep none: they publish differently or answer no line of the player's.
@@ -5382,9 +5383,10 @@ function processDialogue(
             ];
         };
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
+        $actionFeedback = null;
         $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
-            &$hasNpcAudio,
+            &$hasNpcAudio, &$actionFeedback,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
@@ -5609,6 +5611,8 @@ function processDialogue(
             );
             if ($songAudio !== null) {
                 $payload['result']['bard_song'] = true;
+            } elseif ($actionFeedback !== null && $count === $index + 1 && $replyListener->rid === RuntimeId::PLAYER) {
+                $payload['result']['action_feedback'] = $actionFeedback;
             }
             // The parsed cue only. A miss or a failed catalog read leaves this payload unchanged.
             $resolvedGesture = ResolvedGesture::forDeliveredLine(
@@ -6255,7 +6259,7 @@ function processDialogue(
                     $firstCallItem === null ? $modelData : ['action_item' => $firstCallItem] + $modelData,
                     $listener->rid,
                     $nearbyFactUsed,
-                    ['request_id' => $request->requestId, 'omit_payload_logs' => $privatePrompt],
+                    ['request_id' => $request->requestId, 'omit_payload_logs' => $privatePrompt || $rendered['sceneLines'] !== []],
                     supersededCheck($messages, $request),
                     $offersEquip ? $equipGearInventory : null,
                     $offersConsume ? $consumeInventory : null,
@@ -6264,8 +6268,16 @@ function processDialogue(
                     $offersGiveItem ? $giveItemRecipients : [],
                     $offersGiveItem ? $giveItemStacks : [],
                     $offersFollow ? $followActorTargets : [],
-                    $offersCast && is_array($castSpellOffer) ? $castSpellOffer : []
+                    $offersCast && is_array($castSpellOffer) ? $castSpellOffer : [],
+                    $rendered['sceneLines'],
+                    $decisionFailure
                 );
+                $actionFeedback = match ($decisionFailure) {
+                    ChoiceResult::REASON_LOW_CONFIDENCE => 'unclear',
+                    ChoiceResult::REASON_CALL_FAILED, ChoiceResult::REASON_TIMEOUT,
+                    ChoiceResult::REASON_NO_CONNECTOR, ChoiceResult::REASON_INVALID_ANSWER => 'unavailable',
+                    default => null,
+                };
                 $inspectTarget = $resolved[InspectAction::RESULT_FIELD] ?? null;
                 unset($resolved[InspectAction::RESULT_FIELD]);
                 if (($resolved['action'] ?? null) === GiveGoldToAction::ACTION) {
@@ -8666,7 +8678,7 @@ function rememberActionOffer(
  *     kept in this process only; read only with $inventoryDescriptionsOnly.
  * @param bool $oghmaRouting Whether processDialogue() found the line eligible for Oghma topic routing, once every
  *     private reading of the turn was known; checked again here, so Rechat, observation and book turns never route.
- * @param string|null $sceneRequestId The request whose scene classification may run; its delivered conversation lines
+ * @param string|null $sceneRequestId The request using scene classification or direct action resolution. Its spoken lines
  *     are then read from the loaded history lines the prompt still shows unchanged (SceneClassifier::dialogueLines()). Null reads none.
  * @param string $profileGuidance The answering NPC's own profile group guidance (PromptManager::profileGuidance()),
  *     written into its character block only; '' adds nothing.
@@ -11018,6 +11030,9 @@ function publishDialogueAction(
     // Only a core inspect or companion order of a line that still holds the original offer is marked.
     if ($actionReceipts && ActionReceipt::covers($action)) {
         $payload = ActionReceipt::mark($payload);
+        if (($input['type'] ?? null) === 'dialogue.request') {
+            $payload['direct_action_feedback'] = 1;
+        }
     }
     $messages->complete($messageId, $payload);
     Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: action '{$action['action']}' sent as message #{$messageId}");
@@ -11286,6 +11301,9 @@ function publishCooldownAction(
         }
         if (!$rechatToast && $actionReceipts && ActionReceipt::covers($action)) {
             $payload = ActionReceipt::mark($payload);
+            if (($input['type'] ?? null) === 'dialogue.request') {
+                $payload['direct_action_feedback'] = 1;
+            }
         }
 
         return $messages->complete($messageId, $payload, announceNow: false);
