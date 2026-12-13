@@ -521,14 +521,8 @@ final class InworldDriver extends AbstractHttpTtsDriver
     private function spokenLine(TTSRequest $request): string {
         $delivery = '';
         $text = preg_replace_callback(
-            '/^\h*\(\h*to \p{Lu}[\p{L} \'-]{0,40}\h*\)|'
-            . '\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\{([^{}\r\n]{1,48})\}|\*([^*\r\n]{1,48})\*/u',
+            '/\(([^()\r\n]{1,48})\)|\[([^\[\]\r\n]{1,48})\]|\{([^{}\r\n]{1,48})\}|\*([^*\r\n]{1,48})\*/u',
             static function (array $match) use (&$delivery): string {
-                // Only the leading recipient note has no capture. Keep destinations inside dialogue.
-                if (count($match) === 1) {
-                    return ' ';
-                }
-
                 // Ignore paired emphasis for matching only. Unknown asides retain their original text.
                 $cue = strtolower(trim(end($match)));
                 if (str_starts_with($cue, '*') && str_ends_with($cue, '*')) {
@@ -558,6 +552,11 @@ final class InworldDriver extends AbstractHttpTtsDriver
             },
             $request->text
         );
+        // Delivery cues are gone now. Only approved sounds may precede a recipient note.
+        if ($text !== null && str_contains($text, 'to ')) {
+            $sounds = implode('|', self::NON_VERBAL_TAGS);
+            $text = preg_replace('/^(\h*(?:\[(?:' . $sounds . ')\]\h*)*)\(\h*to \p{Lu}[\p{L} \'-]{0,40}\h*\)/u', '$1 ', $text);
+        }
         if ($text === null || trim($text) === '') {
             throw new TTSRequestException('No spoken words remain after delivery directions.');
         }
