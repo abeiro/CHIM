@@ -115,6 +115,9 @@ namespace chim {
         // location display name and argSaveFile. A key whose value cannot be read is left out.
         static nlohmann::json readPlayer(const std::string& argSaveFile);
 
+        // A skipped or unreadable record is not evidence that this save never had CHIM history.
+        static inline bool         sawPlaythroughRecord = false;
+        static inline bool         startedHistory = false;
         static inline std::string  currentPlaythroughId;
         // gamets read from the loaded save's co-save; -1 when the save had none.
         static inline std::int64_t loadedGamets = -1;

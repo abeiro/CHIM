@@ -4,7 +4,7 @@
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 11;
+    window.chim4ConfirmationVersion = 12;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -99,6 +99,11 @@
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
         },
+        newPlaythrough: {
+            title: 'New Playthrough Detected',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
         version: {
             title: 'CHIM Version Warning',
             closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
@@ -167,7 +172,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "rollbackDelete" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "rollbackDelete" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "newPlaythrough", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -186,7 +191,7 @@
         applyKind(KINDS[state.kind], state.kind);
         // Keep the action or count prominent and all supplied names as plain text.
         if (state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues' ||
-            kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
+            kind === KINDS.newPlaythrough || kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
             var lead = document.createElement('strong');
             lead.textContent = state.message.split('\n', 1)[0];
             message.textContent = '';

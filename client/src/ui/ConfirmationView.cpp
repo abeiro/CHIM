@@ -76,6 +76,7 @@ namespace chim {
         const char* kindName(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::NARRATOR: return "narrator";
+                case ConfirmationView::Kind::NEW_PLAYTHROUGH: return "newPlaythrough";
                 case ConfirmationView::Kind::PLUGIN_ISSUES: return "pluginIssues";
                 case ConfirmationView::Kind::VERSION: return "version";
                 case ConfirmationView::Kind::INCOMPATIBLE: return "incompatible";
@@ -216,6 +217,11 @@ namespace chim {
         }
         onAnswered = argOnAnswer;
         return true;
+    }
+
+    bool ConfirmationView::openNewPlaythrough(const std::string& argMessage) {
+        // The notice has no decision callback. Dismissal only returns focus to the game.
+        return show(Kind::NEW_PLAYTHROUGH, 0, LoadEpoch::ready(), argMessage, true);
     }
 
     bool ConfirmationView::openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)()) {
@@ -446,6 +452,7 @@ namespace chim {
             case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
+            case Kind::NEW_PLAYTHROUGH:
             case Kind::PLUGIN_ISSUES:
             case Kind::VERSION:
             case Kind::INCOMPATIBLE: known = choice == "dismiss"; break;
@@ -466,7 +473,7 @@ namespace chim {
         const auto purchaseHandler = onAnswered;
         const auto arrestHandler = onArrestAnswered;
         const auto rollbackHandler = onRollbackAnswered;
-        if (onNoticeClosed) {
+        if (answeredKind == Kind::NEW_PLAYTHROUGH || onNoticeClosed) {
             retire();
             return;
         }
