@@ -202,6 +202,8 @@
         document.getElementById('startup-version').textContent = data.version || '—';
         document.getElementById('startup-guide').textContent = state[1];
         check.disabled = data.health === 'checking';
+        window.chimAnnounce('connection', data.opening + ':' + data.health + ':' + data.socket,
+            'Server: ' + state[0] + '. ' + state[1], data.health !== 'compatible' && !check.disabled);
         if (fresh) {
             opening = data.opening;
             apiAddress.value = data.apiUrl;
@@ -337,6 +339,21 @@
     // Esc closes the menu anywhere on the page. The key code is checked as well because the in-game
     // browser does not always report the key name for Esc, as in the chat.
     document.addEventListener('keydown', function (event) {
+        // Do not intercept editing keys in the connection fields or the NPC form.
+        if (event.target.tagName === 'BUTTON' && !event.defaultPrevented &&
+            ['Home', 'End', 'ArrowUp', 'ArrowDown'].indexOf(event.key) !== -1) {
+            var panel = startup.hidden ? modal : startup;
+            var choices = Array.prototype.filter.call(panel.querySelectorAll('button, input, textarea'), function (item) {
+                return !item.disabled && item.tabIndex >= 0 && item.getClientRects().length;
+            });
+            var index = choices.indexOf(event.target);
+            if (index < 0) { return; }
+            var next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 :
+                index + (event.key === 'ArrowDown' ? 1 : -1);
+            event.preventDefault();
+            choices[Math.max(0, Math.min(next, choices.length - 1))].focus();
+            return;
+        }
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             sendCommand('close');

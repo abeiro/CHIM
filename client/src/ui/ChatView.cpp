@@ -413,6 +413,7 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         UiHost::onFocusLost(view, []() { close(); });
+        UiHost::bindVrShortcut(view, UiHost::VrShortcut::Chat, &ChatView::toggle);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             const auto originEpoch = LoadEpoch::ready();
             const auto generation = latestDomGeneration.load();
@@ -645,11 +646,11 @@ namespace chim {
         clear.dispatch();
     }
 
-    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind) {
+    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory) {
         // The log keeps lines even while the window is hidden, so they are there when it opens. Each
         // line carries the local epoch it is shown in, so the page can drop one of a game already ended.
         callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
-                                        {"context", std::to_string(LoadEpoch::current())}}
+                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
@@ -676,7 +677,7 @@ namespace chim {
                     }
                     const bool player = item.value("kind", std::string()) == "player";
                     addLine(Text::limit(item["speaker"].get<std::string>(), 128), Text::limit(item["text"].get<std::string>(), MAX_LINE_LENGTH),
-                        player ? "player" : "npc");
+                        player ? "player" : "npc", true);
                 }
             });
         }, argSession.localEpoch);

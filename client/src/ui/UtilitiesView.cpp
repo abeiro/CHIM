@@ -47,6 +47,7 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         UiHost::onFocusLost(view, []() { close(); });
+        UiHost::bindVrShortcut(view, UiHost::VrShortcut::Utilities, &UtilitiesView::toggle);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
             const auto epoch = LoadEpoch::current();

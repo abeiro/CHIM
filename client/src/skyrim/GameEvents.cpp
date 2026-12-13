@@ -1,6 +1,8 @@
 // Game event routing. See GameEvents.h.
 
 #include "skyrim/GameEvents.h"
+
+#include "net/ServerSocket.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Crosshair.h"
 
@@ -1318,8 +1320,12 @@ namespace chim {
                 if (!argEvent.opening && argEvent.menuName == RE::MainMenu::MENU_NAME) {
                     ViewSupport::onGameThread(&MasterMenuView::onTitleClosed);
                 }
-                if (argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
-                    CarriageTravel::get().onLoadingMenuOpened();
+                if (argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
+                    UiHost::onLoadingMenu(argEvent.opening, argEvent.opening && !ServerSocket::get().clientId().empty(),
+                        argEvent.opening && PluginSync::get().isSyncing());
+                    if (argEvent.opening) {
+                        CarriageTravel::get().onLoadingMenuOpened();
+                    }
                 }
                 // The local map is drawn while the map menu is open; Background Life may save it for the town.
                 if (argEvent.menuName == RE::MapMenu::MENU_NAME) {

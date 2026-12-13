@@ -87,6 +87,12 @@ namespace chim {
         bool vr = false;
         bool vrBackgroundKeyboard = false;
         bool vrMenuChord = false;
+        bool vrChatChord = false;
+        bool vrUtilitiesChord = false;
+        bool vrPlaceAtGaze = false;
+        float vrPanelDistance = 1.2F;
+        float vrPanelOffset = 0.0F;
+        float vrPanelScale = 1.0F;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;

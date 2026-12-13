@@ -160,6 +160,32 @@ namespace chim {
                     spdlog::warn("magelight_page_root_failed reason={}", lastError());
                 }
                 current = this;
+                if (!REL::Module::IsVR() && api->hostVersionNumber >= 11000 && api->QueryCapability("loadingScreen") == 1) {
+                    // Keep the loading panel separate from the in-game HUD. It never owns focus or a hotkey.
+                    const auto path = toUtf8(viewsFolder / "CHIM4" / "loading.html");
+                    ML::ViewDesc panel{};
+                    panel.size = sizeof(panel);
+                    panel.name = "CHIM loading";
+                    panel.htmlPath = path.c_str();
+                    panel.layer = ML::Layer::Hud;
+                    panel.clickThrough = true;
+                    panel.w = 352;
+                    panel.h = 104;
+                    panel.uiScale = 1.0F;
+                    panel.onDomReady = [](ML::ViewId argId) {
+                        if (auto* bridge = current.load()) {
+                            bridge->InteropCall(argId, "chimLoading", bridge->loadingText.load());
+                        }
+                    };
+                    ML::ViewId id = 0;
+                    if (api->CreateViewEx(mod, &panel, &id) == ML::Result::Ok) {
+                        if (api->SetViewLoadingScreen(id, true) == ML::Result::Ok) {
+                            loadingView = id;
+                        } else {
+                            api->DestroyView(id);
+                        }
+                    }
+                }
                 otherHost = static_cast<PRISMA_UI_API::IVPrismaUI1*>(PRISMA_UI_API::RequestPluginAPI(PRISMA_UI_API::InterfaceVersion::V1));
                 return true;
             }
@@ -270,6 +296,16 @@ namespace chim {
                         placement.widthMeters = 1.35F;
                     } else if (popup || page == "CHIM4/interact.html") {
                         placement.widthMeters = 1.15F;
+                    }
+                    if (!hud) {
+                        const auto& config = Config::get();
+                        placement.distanceMeters = config.vrPanelDistance;
+                        placement.widthMeters *= config.vrPanelScale;
+                        placement.heightOffset += config.vrPanelOffset;
+                        if (config.vrPlaceAtGaze && api->QueryCapability("vrGaze") == 1) {
+                            placement.mode = 1;  // World locked until the next focus and recenter.
+                            placement.flags = ML::kVRPlacementAtGaze;
+                        }
                     }
                     if (api->SetViewVRPlacement(view, &placement) != ML::Result::Ok) {
                         spdlog::warn("ui_vr_placement_failed page={}", page);
@@ -591,30 +627,65 @@ namespace chim {
                     api->SetViewMainMenu(argView, true) == ML::Result::Ok;
             }
 
+            // Only fixed labels cross the page boundary, including on a late first document load.
+            std::atomic<const char*> loadingText{""};
+            std::atomic<ML::ViewId> loadingView{0};
+
+            void onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing) {
+                const auto view = loadingView.load();
+                if (!view || rendererDead) {
+                    return;
+                }
+                if (!argOpen) {
+                    api->ShowView(view, false);
+                    loadingText = "";
+                    return;
+                }
+                // The game thread can stop for the entire load. Show a snapshot, never an estimated percentage.
+                const char* text = !argConnected ? "Socket offline" : argSyncing ? "Connected - Syncing plugins" :
+                    LoadEpoch::ready() ? "Connected - Session ready" : "Connected - Starting session";
+                loadingText = text;
+                InteropCall(view, "chimLoading", text);
+                api->ShowView(view, true);
+            }
+
+            void bindVrShortcut(PrismaView argView, UiHost::VrShortcut argShortcut, void (*argToggle)()) {
+                if (!REL::Module::IsVR() || api->QueryCapability("vr") != 1) {
+                    return;
+                }
+                const auto& config = Config::get();
+                if ((argShortcut == UiHost::VrShortcut::Menu && !config.vrMenuChord) ||
+                    (argShortcut == UiHost::VrShortcut::Chat && !config.vrChatChord) ||
+                    (argShortcut == UiHost::VrShortcut::Utilities && !config.vrUtilitiesChord)) {
+                    return;
+                }
+                ML::VRHotkeyDesc chord{};
+                chord.size = sizeof(chord);
+                chord.hand = argShortcut == UiHost::VrShortcut::Chat ? 2 : 1;
+                chord.modifier = ML::kVRButtonGrip;
+                chord.button = argShortcut == UiHost::VrShortcut::Utilities ? ML::kVRButtonA : ML::kVRButtonStickClick;
+                const auto pressed = [](ML::ViewId argId, void* argUser) {
+                    const PageCallbackScope scope;
+                    const auto epoch = LoadEpoch::ready();
+                    if (epoch) {
+                        UiHost::postFromPageCallback([epoch, argId, argUser]() {
+                            auto* bridge = current.load();
+                            if (bridge && bridge->IsValid(argId) && LoadEpoch::isReady(epoch) &&
+                                !UiHost::openingPending() && !ViewSupport::isGameMenuBlocking() &&
+                                (!bridge->HasAnyActiveFocus() || bridge->HasFocus(argId))) {
+                                reinterpret_cast<void (*)()>(argUser)();
+                            }
+                        });
+                    }
+                };
+                if (api->BindVRHotkeyCallback(argView, &chord, pressed, reinterpret_cast<void*>(argToggle)) != ML::Result::Ok) {
+                    spdlog::warn("ui_vr_chord_unavailable view={}", argView);
+                }
+            }
+
             // Use the normal CHIM opener after the host has released its launcher focus.
             void registerLauncher(PrismaView argView, void (*argOpen)(), void (*argToggle)()) {
-                // The optional chord goes through the normal menu checks, even without the launcher.
-                if (REL::Module::IsVR() && Config::get().vrMenuChord && api->QueryCapability("vr") == 1) {
-                    ML::VRHotkeyDesc chord{};
-                    chord.size = sizeof(chord);
-                    chord.hand = 1;
-                    chord.modifier = ML::kVRButtonGrip;
-                    chord.button = ML::kVRButtonStickClick;
-                    const auto pressed = [](ML::ViewId, void* argUser) {
-                        const PageCallbackScope scope;
-                        const auto epoch = LoadEpoch::ready();
-                        if (epoch) {
-                            UiHost::postFromPageCallback([epoch, argUser]() {
-                                if (LoadEpoch::isReady(epoch) && !UiHost::openingPending()) {
-                                    reinterpret_cast<void (*)()>(argUser)();
-                                }
-                            });
-                        }
-                    };
-                    if (api->BindVRHotkeyCallback(argView, &chord, pressed, reinterpret_cast<void*>(argToggle)) != ML::Result::Ok) {
-                        spdlog::warn("ui_menu_chord_unavailable");
-                    }
-                }
+                bindVrShortcut(argView, UiHost::VrShortcut::Menu, argToggle);
                 if (api->hostVersionNumber < 11100 || api->QueryCapability("launcher") != 1) {
                     return;
                 }
@@ -1020,6 +1091,19 @@ namespace chim {
     bool UiHost::enableMainMenu(std::uint64_t argView) {
         auto* bridge = MagelightBridge::current.load();
         return bridge && bridge->enableMainMenu(argView);
+    }
+
+    void UiHost::onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing) {
+        auto* bridge = MagelightBridge::current.load();
+        if (bridge) {
+            bridge->onLoadingMenu(argOpen, argConnected, argSyncing);
+        }
+    }
+
+    void UiHost::bindVrShortcut(std::uint64_t argView, VrShortcut argShortcut, void (*argToggle)()) {
+        if (auto* bridge = MagelightBridge::current.load()) {
+            bridge->bindVrShortcut(argView, argShortcut, argToggle);
+        }
     }
 
     void UiHost::registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)()) {

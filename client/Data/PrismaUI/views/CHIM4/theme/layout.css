@@ -12,3 +12,9 @@
     line-height: 1;
     font-size: 18px;
 }
+
+/* Match the controller focus ring when navigating with the keyboard. */
+body.chim-keyboard :focus {
+    outline: 2px solid #ffda89 !important;
+    outline-offset: -2px;
+}

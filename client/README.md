@@ -141,6 +141,16 @@ server's API, reports its version and socket status, and lets you save new API o
 addresses. Check again tests the current connection. Restart the game to use saved changes.
 Character, playthrough and gameplay controls remain available only in the game.
 
+With Magelight UI 1.10 or newer and a listening screen reader, CHIM announces the chat target,
+incoming NPC lines in visible chat or Recent Context, NPC profiles, diary pages and connection
+or settings problems. Use Up and Down or Home and End on menu buttons and diary authors.
+Enter selects the focused author. The keys still edit text normally in address fields.
+
+On supported flat-screen loading screens, a small passive CHIM panel shows the socket state
+when loading began and whether plugins were syncing or a session was starting or ready.
+It needs loading-screen pages and the page thread enabled. It disappears when loading ends.
+PrismaUI keeps the existing windows without this overlay.
+
 - On a flat display, use the left stick to move the cursor and the bottom face button to click.
   The CHIM menu, Settings, Utilities, Diaries and Background Life start with directional navigation
   when the page helper is available. Click the right stick to switch between directional or key input
@@ -150,7 +160,12 @@ Character, playthrough and gameplay controls remain available only in the game.
 - In VR, use existing controller bindings to open windows. Interactive panels recenter on focus.
   The Info HUD follows your head. Recent Context shares the interactive chat view.
   To toggle the CHIM menu with left Grip plus left stick click, set `MenuChord=1` under `[VR]`
-  in chim.ini before starting the game. This optional shortcut defaults to off.
+  in chim.ini before starting the game. For chat use right Grip plus right stick click
+  (`ChatChord=1`). For Utilities use left Grip plus X (`UtilitiesChord=1`). All three are opt-in.
+  Under the same section, `PanelDistance` (0.6 to 3 metres), `PanelOffset` (-0.5 to 0.5 metres
+  vertically) and `PanelScale` (0.5 to 1.5 times the usual width) apply to interactive panels.
+  Defaults are 1.2, 0 and 1. Set `PlaceAtGaze=1` to place panels where you look on focus
+  and keep them there until reopened. Leave it at 0 for gentle follow. Restart after editing.
 - Magelight UI can play opening and closing sounds, tint the pointer and theme the VR keyboard.
   Confirmation questions are announced when a screen reader is listening. The flat-screen menu
   can paint before first use. A display resize updates the scale and HUD bounds without reopening pages.
