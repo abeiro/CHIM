@@ -128,6 +128,7 @@ namespace chim {
                 }
                 spdlog::info("rollback_prompt_dropped branch_id={} reason=replaced", Log::shown(pending->branchId));
             }
+            newHistoryEpoch = 0;
             pending = std::move(offer);
             question = ConfirmationView::Kind::ROLLBACK;
             stage = Stage::WAITING;
@@ -167,10 +168,30 @@ namespace chim {
             !ConfirmationView::isInterruptingMenuOpen() && PushToTalk::gameInForeground() && !ChatView::isVisible() && !ConfirmationView::isVisible();
     }
 
+    void RollbackPrompt::offerNewHistory(std::uint64_t argEpoch) {
+        // Share the post-load quiet period. An actual rollback always takes priority.
+        if (LoadEpoch::isReady(argEpoch) && (!pending || pending->session.localEpoch != argEpoch)) {
+            newHistoryEpoch = argEpoch;
+            clearSince.reset();
+        }
+    }
+
     void RollbackPrompt::poll() {
         // Order: drop what no longer belongs to the game, leave an open question alone, take back an
         // interrupted one, then wait for SETTLE_TIME of clear world before asking.
         if (!pending) {
+            if (!newHistoryEpoch) {
+                return;
+            }
+            if (!LoadEpoch::isReady(newHistoryEpoch)) {
+                newHistoryEpoch = 0;
+            } else if (worldSettled(false)) {
+                newHistoryEpoch = 0;
+                if (!ConfirmationView::openNewPlaythrough("CHIM started a new history for this save.\n\n"
+                        "Your other playthroughs are unchanged.")) {
+                    RE::DebugNotification("CHIM started a new history for this save.", nullptr, false);
+                }
+            }
             return;
         }
         // A load or new game since the offer: the question belonged to the old game. A box still on
@@ -219,17 +240,23 @@ namespace chim {
                 return;
             }
         }
-        if (!worldClear()) {
-            clearSince.reset();
-            return;
-        }
-        if (!clearSince) {
-            clearSince = now;
-            return;
-        }
-        if (question == ConfirmationView::Kind::ROLLBACK_DELETE || now - *clearSince >= SETTLE_TIME) {
+        if (worldSettled(question == ConfirmationView::Kind::ROLLBACK_DELETE)) {
             ask();
         }
+    }
+
+    bool RollbackPrompt::worldSettled(bool argImmediate) {
+        // Only the second delete question can skip the delay after a clear frame.
+        if (!worldClear()) {
+            clearSince.reset();
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!clearSince) {
+            clearSince = now;
+            return false;
+        }
+        return argImmediate || now - *clearSince >= SETTLE_TIME;
     }
 
     void RollbackPrompt::ask() {

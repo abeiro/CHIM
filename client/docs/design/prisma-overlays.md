@@ -144,8 +144,8 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   `{"opening", "answer": "buy" | "give" | "cancel"}`. An NPC action question (`ConfirmationView::openAction`,
   used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
-  "rollback" | "rollbackDelete" | "console" | "action", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `11` (`window.chim4ConfirmationVersion`,
+  "rollback" | "rollbackDelete" | "console" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "newPlaythrough", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `12` (`window.chim4ConfirmationVersion`,
   `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
 - A Cheat Mode console question (`kind: "console"`, `ConfirmationView::openConsole`) shows the NPC and the exact
   command in a fixed-width face with Cancel and Run; the page answers `"run"` or `"cancel"`. Run is ignored for
@@ -234,6 +234,14 @@ static bool ConfirmationView::openArrest(std::uint64_t argToken, std::uint64_t a
   `DISMISS`. Every closing without an answer (withdrawn, interrupted, page reload, load) reports
   nothing, as for a purchase. The handler is called once, on the game thread, after the view
   gave its focus back.
+
+## New Playthrough Detected
+
+When loading an existing save with no CHIM playthrough record creates a fresh ID,
+the server's save.restored reply replaces the usual Continuing line with a notice.
+The notice waits for three seconds of clear gameplay. OK, Escape and close only
+dismiss it. A missing view falls back to a HUD line. A newer load cancels it.
+New games, stored or reused IDs and unreadable playthrough records skip the notice.
 
 ## Save rollback question
 
