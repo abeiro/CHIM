@@ -55,8 +55,8 @@ final class NpcTaskAction
     public const OFFER_KEY = 'task_offer';
 
     /** Instruction for the first call's action_item while create_task is offered. */
-    public const TWO_STEP_ACTION_ITEM = 'For create_task, write the commitment itself in action_item: one short sentence of at most '
-        . self::TEXT_MAX_LENGTH . ' characters naming what you will do and when, such as "Meet the player at the Bannered Mare tonight".';
+    public const TWO_STEP_ACTION_ITEM = 'create_task: one sentence of at most ' . self::TEXT_MAX_LENGTH
+        . ' characters saying what you will do and when, such as "Meet the player at the Bannered Mare tonight".';
 
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 

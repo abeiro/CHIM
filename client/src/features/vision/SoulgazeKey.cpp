@@ -3,6 +3,7 @@
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
+#include "core/LoadEpoch.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/vision/BackgroundVision.h"
@@ -52,6 +53,17 @@ namespace chim {
     }
 
     void SoulgazeKey::onButton(bool argDown, bool argUp, float argHeldSeconds) {
+        if (Config::get().vr) {
+            const auto epoch = LoadEpoch::ready();
+            if (!epoch || inputEpoch != epoch || !PushToTalk::gameInForeground()) {
+                inputEpoch = epoch;
+                tapPending = pressed = holdFired = swallowRelease = false;
+                ++generation;
+                if (!epoch || !argDown || !PushToTalk::gameInForeground()) {
+                    return;
+                }
+            }
+        }
         if (!Config::get().soulgazeGestures) {
             if (argDown) {
                 describe();
@@ -134,6 +146,10 @@ namespace chim {
             return;
         }
         tapPending = false;
+        if (Config::get().vr && (!LoadEpoch::isReady(inputEpoch) || !PushToTalk::gameInForeground() ||
+            !Config::key(Hotkey::Soulgaze))) {
+            return;
+        }
         if (pressed || Soulgaze::inputBlocked()) {
             return;
         }

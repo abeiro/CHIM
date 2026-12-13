@@ -6,6 +6,7 @@
 #include <atomic>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <stop_token>
 
 namespace chim {
@@ -15,6 +16,11 @@ namespace chim {
         using Deliver = std::function<void(const DialogueTarget&, const std::string&)>;
 
         static Soulgaze& get();
+        // Game thread. The VR mirror must be set to a single eye.
+        static bool mirrorAvailable();
+        // Worker only. Recheck the subject on the game thread before releasing a VR frame for upload.
+        static std::optional<std::string> captureMirror(const SKSE::TaskInterface* argTasks, std::uintptr_t argWindow,
+            const LoadSession& argSession, std::stop_token argStop, RE::FormID argPlaceOrCell, const DialogueTarget* argTarget);
         // Starts one capture for the NPC who would answer now. A caller that chose its NPC earlier,
         // such as SoulgazeHandoff for the chat, passes it as argExpected with its actor pinned: no capture
         // starts unless that same actor in that same game is still the one who would answer, and the

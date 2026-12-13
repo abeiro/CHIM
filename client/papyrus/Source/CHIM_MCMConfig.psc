@@ -97,6 +97,7 @@ event OnGameReload()
 		RegisterGesture("CHIM_HUD", "CHIM HUD")
 		RegisterGesture("CHIM_Narrator", "CHIM Narrator")
 		RegisterGesture("CHIM_HaltAIActions", "CHIM Halt AI Actions")
+		RegisterGesture("CHIM_Soulgaze", "CHIM Describe Scene")
 	endif
 endEvent
 
@@ -485,7 +486,7 @@ function ShowControls()
 	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
 	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
-	AddKey("Soulgaze", "Soulgaze.Key", "Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.")
+	AddKey("Soulgaze", "Soulgaze.Key", "Sends the game window or single-eye VR mirror to the vision server. Unbind to disable, including chat and gestures.")
 	AddFlag("Soulgaze Gestures", "Soulgaze.Gestures", "Tap: store this place's look. Double-tap: the crosshair NPC's look and portrait. Hold: the NPC comments. Off: every press comments.")
 
 	SetCursorPosition(1)
