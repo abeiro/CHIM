@@ -262,6 +262,28 @@ namespace chim {
         return {resource.detach(), [](ID3D11ShaderResourceView* argView) { argView->Release(); }};
     }
 
+    std::string encodeActorStill(std::string argRgba, unsigned argWidth, unsigned argHeight, PortraitPixels* argPortrait) {
+        if (!argWidth || !argHeight || argWidth > MAX_SIDE || argHeight > MAX_SIDE ||
+            argRgba.size() != 4ULL * argWidth * argHeight) {
+            return {};
+        }
+        // The renderer supplies premultiplied colour on black. Keep the black background for JPEG.
+        bool visible = false;
+        for (std::size_t i = 0; i < argRgba.size(); i += 4) {
+            visible |= argRgba[i + 3] != 0;
+            std::swap(argRgba[i], argRgba[i + 2]);
+            argRgba[i + 3] = static_cast<char>(255);
+        }
+        if (!visible) {
+            return {};
+        }
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        struct Apartment {
+            ~Apartment() { winrt::uninit_apartment(); }
+        } apartment;
+        return encodeJpeg({argRgba.data(), argWidth * 4, 0}, argWidth, argHeight, argPortrait);
+    }
+
     std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait) {
         try {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);

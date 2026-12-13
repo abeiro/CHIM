@@ -253,6 +253,17 @@ CHIM sends a short observation only when a gesture completes. Tracking samples s
 Gestures cannot press confirmation buttons. Menus, combat, recording, speech and a change
 of target interrupt recognition. Headset accuracy and accidental triggers still need testing.
 
+## Character portraits
+
+Install Phantasm separately for isolated head-and-shoulders portraits. Bind Soulgaze,
+look at a managed NPC and double-tap with Soulgaze Gestures enabled, or use Update
+Targeted NPC Portrait in chat. The existing vision connector describes the still.
+Image storage follows the server gallery setting. Existing authored and locked
+descriptions stay protected. VR does not display a live portrait texture.
+
+Without the renderer, desktop retains window capture and VR declines the portrait.
+A failed render never switches to a screenshot mid-request.
+
 ## Repeat Last
 
 Choose CHIM Repeat Last on the wheel or assign the gesture in VRIK. Only a completed NPC

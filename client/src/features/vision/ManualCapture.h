@@ -27,6 +27,8 @@ namespace chim {
         };
 
         static ManualCapture& get();
+        // Check the optional still API independently of live UI textures.
+        static bool hasActorRenderer();
 
         // Game thread, once the chat has closed and the game runs again. Place stores the look of the
         // player's current location; Portrait stores the look of argNpc, the NPC noted with its actor
