@@ -260,6 +260,23 @@ final class MemoryManagerTest extends TestCase
         $this->assertSame('dragon:* | watchtower:* | axe', MemoryManager::textQuery('The dragon at the watchtower, recuerdas? Axe!'));
     }
 
+    /** English inflections match, while other languages retain their literal prefixes. */
+    public function testRecallLanguage(): void {
+        $id = $this->database->addMemory(1000, 'The monks tested a voice.', [$this->lydia], $this->lydia);
+        $manager = new MemoryManager(null, false);
+        $matches = function (string $line) use ($manager): array {
+            return array_column($manager->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line, null), 'id');
+        };
+        $this->assertContains($id, $matches('testing'));
+        $this->assertNotContains($id, $matches('¿Quién testing?'));
+        $config = new ConfigManager();
+        $config->set(ConfigManager::DIALOGUE_REPLY_LANGUAGE, 'es');
+        $this->assertNotContains($id, $matches('testing'));
+        $this->assertContains($id, $matches('tested'));
+        $config->set(ConfigManager::DIALOGUE_REPLY_LANGUAGE, 'en');
+        $this->assertContains($id, $matches('testing'));
+    }
+
     /**
      * MiniMe saying a line needs no memory does not stop the search.
      */

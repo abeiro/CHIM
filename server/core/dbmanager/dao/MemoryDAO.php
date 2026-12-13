@@ -625,7 +625,8 @@ final class MemoryDAO
         int $dimensions,
         string $textQuery,
         array $excludeIds,
-        int $perSignal
+        int $perSignal,
+        bool $english = false
     ): array {
         if ($embedding === null && $textQuery === '') {
             return [];
@@ -650,31 +651,36 @@ final class MemoryDAO
                 . "THEN 1 - (m.{$column} <=> CAST(:vector AS vector)) END";
         $byVector = $embedding === null ? '' : "SELECT m.id FROM scope m WHERE m.{$column} IS NOT NULL AND m.embedding_model = :model "
             . "ORDER BY m.{$column} <=> CAST(:vector AS vector) LIMIT :perSignal";
-        $byText = $textQuery === '' ? '' : 'SELECT m.id FROM scope m, q WHERE m.search_fts @@ q.query '
-            . 'ORDER BY ts_rank_cd(m.search_fts, q.query, 32) DESC LIMIT :perSignal';
+        // Match the query and document configuration. Keep the indexed expression identical to the migration.
+        $config = $english ? 'english' : 'simple';
+        $document = $english
+            ? "(setweight(to_tsvector('english', coalesce(m.text, '')), 'A') || setweight(to_tsvector('english', coalesce(m.tags, '')), 'B'))"
+            : 'm.search_fts';
+        $byText = $textQuery === '' ? '' : 'SELECT id FROM hits ORDER BY text_rank DESC LIMIT :perSignal';
         // Give major events a second chance within the same visibility scope and query.
         // UNION removes duplicates. The manager still requires a relevant match.
         $major = $embedding === null ? '' : "SELECT m.id FROM scope m WHERE m.importance >= 0.8 "
             . "AND m.{$column} IS NOT NULL AND m.embedding_model = :model "
             . "ORDER BY m.{$column} <=> CAST(:vector AS vector) LIMIT 5";
-        $majorText = $textQuery === '' ? '' : 'SELECT m.id FROM scope m, q WHERE m.importance >= 0.8 AND m.search_fts @@ q.query '
-            . 'ORDER BY ts_rank_cd(m.search_fts, q.query, 32) DESC LIMIT 5';
+        $majorText = $textQuery === '' ? '' : 'SELECT id FROM hits WHERE importance >= 0.8 ORDER BY text_rank DESC LIMIT 5';
         $candidates = implode(' UNION ', array_map(
             static fn (string $sql): string => "({$sql})",
             array_filter([$byVector, $byText, $major, $majorText])
         ));
 
         $rows = self::getInstance()->connection()->fetchAllAssociative(
-            "WITH q AS (SELECT CASE WHEN :query = '' THEN NULL ELSE to_tsquery('simple', :query) END AS query), "
-            . "scope AS (SELECT m.id, m.text, m.tags, m.gamets, m.search_fts, m.{$column}, m.embedding_model, m.location_id, "
+            "WITH q AS (SELECT CASE WHEN :query = '' THEN NULL ELSE to_tsquery('{$config}', :query) END AS query), "
+            . "scope AS (SELECT m.id, m.text, m.tags, m.gamets, m.{$column}, m.embedding_model, m.location_id, "
             . 'm.character_ids::text AS character_ids, m.emotion, m.importance, m.memory_type FROM core_memory m '
             . 'WHERE m.playthrough_id = :playthrough AND m.gamets <= :newest AND m.id NOT IN (:excluded) AND '
             . self::bankRecallSql('CAST(:character AS integer)') . ') '
+            . ", hits AS (SELECT m.id, m.importance, ts_rank_cd({$document}, q.query, 32) AS text_rank "
+            . "FROM core_memory m CROSS JOIN q WHERE {$document} @@ q.query AND m.id IN (SELECT id FROM scope)) "
             . "SELECT m.id, m.text, m.gamets, {$similarity} AS similarity, "
-            . 'COALESCE(ts_rank_cd(m.search_fts, q.query, 32), 0) AS text_rank, '
+            . 'COALESCE(h.text_rank, 0) AS text_rank, '
             . 'm.location_id, loc.name AS location_name, m.tags, m.character_ids, m.emotion, m.importance, m.memory_type, '
             . 'followups.reinforced_at, followups.strength '
-            . 'FROM scope m LEFT JOIN core_location loc ON loc.location_id = m.location_id CROSS JOIN q CROSS JOIN LATERAL ('
+            . 'FROM scope m LEFT JOIN hits h ON h.id = m.id LEFT JOIN core_location loc ON loc.location_id = m.location_id CROSS JOIN LATERAL ('
             // Count distinct windows, never multiple episodes from a single follow-up.
             . 'SELECT MAX(f.gamets) AS reinforced_at, COUNT(DISTINCT f.source_key) AS strength FROM core_memory f '
             . 'WHERE f.reinforces_id = m.id AND f.playthrough_id = :playthrough '

@@ -53,6 +53,7 @@ use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Npc;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\MemoryManager\MiniMe\MiniMeClient;
@@ -527,6 +528,10 @@ final class MemoryManager implements MemoryManagerInterface
         if ($embedding !== null && count($embedding) !== $dimensions) {
             $embedding = null;
         }
+        // Follow the configured reply language. Automatic keeps non-ASCII words intact.
+        $connector = false;
+        $language = NpcVoice::replyLanguage(new ConfigManager(), $characterId, $connector);
+        $english = $language === 'en' || ($language === 'auto' && !preg_match('/(?![a-zA-Z])\p{L}/u', $text));
         $candidates = Memory::search(
             $playthroughId,
             $characterId,
@@ -535,7 +540,8 @@ final class MemoryManager implements MemoryManagerInterface
             $dimensions,
             self::textQuery($text, self::namesOf($characterId)),
             $excludeIds,
-            self::CANDIDATES_PER_SIGNAL
+            self::CANDIDATES_PER_SIGNAL,
+            $english
         );
         $textThreshold = self::FTS_THRESHOLD;
         $now = $scene?->gamets ?? $newestGamets;
@@ -796,7 +802,7 @@ final class MemoryManager implements MemoryManagerInterface
      * A conversational line rarely contains every word of a memory, so the
      * words are joined with OR; the rank then prefers memories with more of
      * them. Words of PREFIX_MIN_LENGTH letters or more also match longer
-     * words, because the index does not reduce words to their root. Common
+     * words with either the English or the language-neutral index. Common
      * words and the words of $names are left out. Only letters and digits
      * are kept, so the query is always valid.
      *

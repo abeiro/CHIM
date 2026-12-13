@@ -133,10 +133,13 @@ These cutoffs are fixed. Rows still stored under the old
 
 The full-text query matches any meaningful word of the text (`word:* | word`,
 words of three letters or more, common English and Spanish words and words
-about remembering itself left out), with the `simple` configuration, so it
-does not depend on the language. Words of four letters or more also match
-longer forms (`farm:*` finds "farms" and "farmer"), because `simple` does not
-reduce words to their root. The listening NPC's name and the player's name are
+about remembering itself left out). The NPC's resolved reply language selects
+the search dictionary. English uses `english` for both the query and the
+weighted text and tags, so "testing" can find "tested". Other configured
+languages keep `simple`. When the language remains automatic, lines with
+letters outside A-Z use `simple`. Other lines use English. This heuristic can
+misclassify unaccented text. Words of four letters or more also match longer
+forms (`farm:*` finds "farms" and "farmer"). The listening NPC's name and the player's name are
 left out too: nearly all of that NPC's memories contain them, so they would
 raise every candidate alike. The rank is `ts_rank_cd(..., 32)`, which is 0 to
 1; the memory text counts more than its tags.
@@ -214,6 +217,9 @@ pgvector extension:
   (`Memory::embeddingInput()`; migration `Version20261227090000` makes the
   older text-only vectors of tagged memories again);
 - a GIN index on `search_fts` and an HNSW index on `embedding_384`.
+  Migration `Version20261231180000` adds a second GIN index for English
+  word forms. It leaves stored embeddings unchanged. The recall benchmark
+  uses the same text and tag input as the embedding worker by default.
 
 The migration `Version20261228090000` drops the unused `embedding_768` column
 and its index. A memory that had only a 768-number vector is embedded again

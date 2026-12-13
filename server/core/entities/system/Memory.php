@@ -277,9 +277,10 @@ class Memory extends AbstractMemory
         int $dimensions,
         string $textQuery,
         array $excludeIds,
-        int $perSignal
+        int $perSignal,
+        bool $english = false
     ): array {
-        return MemoryDAO::search($playthroughId, $characterId, $newestGamets, $embedding, $dimensions, $textQuery, $excludeIds, $perSignal);
+        return MemoryDAO::search($playthroughId, $characterId, $newestGamets, $embedding, $dimensions, $textQuery, $excludeIds, $perSignal, $english);
     }
 
     /**
