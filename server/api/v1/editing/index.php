@@ -96,7 +96,8 @@
  *          Body is {"event_limit"?: 25..400, "direction"?: string}. Same-origin, marker
  *          npc-relationship-build, checked before the body is read. Nothing is stored. Applying a
  *          proposal is a later relationship PUT at that revision.
- * - PATCH  /edit/gesture-variants/enabled                 stores your on/off choice for one shipped animation variant.
+ * - PATCH  /edit/gesture-variants/enabled                 stores your on/off choice for one animation variant.
+ * - POST   /edit/gesture-variants/packs                   transfers mappings and generates the local patch.
  * - GET    /edit/server-logs?source=server   reads the retained diagnostic generations, newest first.
  *          Optional severity, component, q and cursor are checked by the reader. Answers are never cached.
  *
@@ -123,6 +124,7 @@ use Chim\Core\Entities\System\OghmaArticle;
 use Chim\Core\Entities\System\Profile;
 use Chim\Core\Entities\System\ProfileSettingsPreset;
 use Chim\Core\Entities\System\MemoryRecords;
+use Chim\Core\Entities\System\GesturePack;
 use Chim\Core\Entities\System\GestureVariantAdmin;
 use Chim\Core\Entities\System\ItemDescriptionAdmin;
 use Chim\Core\Entities\System\OghmaCatalogAdmin;
@@ -504,7 +506,10 @@ try {
         if ($_GET !== []) {
             throw EditError::invalid('Animation switches do not accept query parameters.');
         }
-        if ($editKey === ['enabled']) {
+        if ($editKey === ['packs']) {
+            requireEditMethod($editMethod, ['POST']);
+            sendJsonResponse(200, GesturePack::transfer(readEditBody(131072)));
+        } elseif ($editKey === ['enabled']) {
             requireEditMethod($editMethod, ['PATCH']);
             sendJsonResponse(200, GestureVariantAdmin::setEnabled(readEditBody(1024)));
         } else {

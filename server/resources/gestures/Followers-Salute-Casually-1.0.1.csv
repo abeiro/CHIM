@@ -1,0 +1,5 @@
+id,name,category,mod,animation,gender,enabled
+FSC_NodF,Thoughtful head nod,positive_response,Followers Salute Casually,Animations\OpenAnimationReplacer\FSC\Fneutr\_variants_idlesalute\Thoughtful Head Nod F.hkx,female,false
+FSC_ShakeF,Thoughtful head shake,negative_response,Followers Salute Casually,Animations\OpenAnimationReplacer\FSC\Fneg\_variants_idlesalute\Thoughtful Head Shake F.hkx,female,false
+FSC_NodM,Thoughtful head nod,positive_response,Followers Salute Casually,Animations\OpenAnimationReplacer\FSC\Mneutr\_variants_idlesalute\Thoughtful Head Nod M.hkx,male,false
+FSC_ShakeM,Thoughtful head shake,negative_response,Followers Salute Casually,Animations\OpenAnimationReplacer\FSC\Mneg\_variants_idlesalute\Thoughtful Head Shake M.hkx,male,false

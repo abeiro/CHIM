@@ -1,0 +1,4 @@
+id,name,category,mod,animation,gender,enabled
+GAR_ScratchF,Scratch head,nervous,Gesture Animation Remix,Animations\OpenAnimationReplacer\GAR\-233scrhF\female\dialogueneutralexpressivea.hkx,female,true
+GAR_AgreeF,Dramatic agreement,positive_response,Gesture Animation Remix,Animations\OpenAnimationReplacer\GAR\-221dragree\female\dialogueneutralexpressiveb.hkx,female,true
+GAR_WipeM,Wipe brow,clean_sweat,Gesture Animation Remix,Animations\OpenAnimationReplacer\GAR\-234wipe\male\dialogueneutralexpressivea.hkx,male,true

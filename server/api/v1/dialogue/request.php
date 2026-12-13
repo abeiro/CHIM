@@ -681,7 +681,8 @@ try {
     $inlineNarrationCheckpoint = $input['inline_narration_checkpoint'] ?? null;
     // Only boolean true opts in. Plugins cannot add the flag; it is restored after they run.
     $supportsResolvedGesture = ($input[ResolvedGesture::REQUEST_FIELD] ?? null) === true;
-    unset($input[ResolvedGesture::REQUEST_FIELD]);
+    $customGestures = $input['custom_gestures'] ?? null;
+    unset($input[ResolvedGesture::REQUEST_FIELD], $input['custom_gestures']);
     unset($input['relationship_context']);
     $relationshipBinding = $relationshipEcho === null ? null : relationshipRequestBinding($input);
     $plugins = PluginHost::shared();
@@ -996,7 +997,11 @@ try {
     } else {
         unset($input['inline_narration_checkpoint']);
     }
+    unset($input['custom_gestures']);
     if ($supportsResolvedGesture) {
+        if (is_array($customGestures)) {
+            $input['custom_gestures'] = $customGestures;
+        }
         $input[ResolvedGesture::REQUEST_FIELD] = true;
     } else {
         unset($input[ResolvedGesture::REQUEST_FIELD]);

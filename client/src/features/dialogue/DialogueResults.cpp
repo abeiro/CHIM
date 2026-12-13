@@ -273,7 +273,7 @@ namespace chim {
                 return;
             }
             const auto decision = ResolvedGesture::accept(*found);
-            if (decision.state != ResolvedGesture::DecisionState::ACCEPTED || !decision.gesture.localFormId) {
+            if (decision.state != ResolvedGesture::DecisionState::ACCEPTED) {
                 spdlog::info("resolved_gesture_refused message_id={} reason={}", argLine.messageId, decision.reason ? decision.reason : "invalid");
                 return;
             }

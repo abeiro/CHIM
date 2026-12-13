@@ -54,7 +54,7 @@
         if (row) {
             const playable = enabled && row.dataset.eligibleWhenOn === '1';
             row.dataset.playable = playable ? '1' : '0';
-            if (chosen !== null) renderSource(row, chosen, enabled);
+            if (chosen !== null && row.dataset.source !== 'custom') renderSource(row, chosen, enabled);
         }
     }
 
@@ -106,7 +106,7 @@
                 if (disposed) return;
                 render(button, saved, result.chosen);
                 root.dispatchEvent(new CustomEvent('anim:enabled-change', {detail: {key, enabled: saved}}));
-                say(key + (saved ? ' enabled' : ' disabled') + (result.chosen ? ' (your choice; stock stays as shipped).' : ' (back to stock).') + (!saved && button.dataset.canEnable !== '1' ? ' It can’t be enabled again: ' + button.dataset.reason + '.' : ''));
+                say(key + (saved ? ' enabled' : ' disabled') + (key.startsWith('custom:') ? '.' : result.chosen ? ' (your choice; stock stays as shipped).' : ' (back to stock).') + (!saved && button.dataset.canEnable !== '1' ? ' It can’t be enabled again: ' + button.dataset.reason + '.' : ''));
             } catch (error) {
                 if (disposed) return;
                 if (error.status >= 400 && error.status < 500) {
@@ -121,4 +121,101 @@
             }
         });
     }
+})();
+
+// Import and export one mod at a time. The patch always covers the whole catalog.
+(() => {
+    const panel = document.querySelector('.animations-page .chim-library-cards');
+    if (!panel) return;
+    const review = panel.querySelector('[data-pack-review]');
+    let reviewedCsv = null;
+    const preset = panel.querySelector('[data-preset]');
+    const mod = panel.querySelector('[data-mod]');
+    const upload = panel.querySelector('[data-upload]');
+    const endpoint = panel.closest('[data-api-base]').dataset.apiBase + '/gesture-variants/packs';
+    const transfer = async (action, value) => {
+        const response = await fetch(endpoint, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-Chim-Request': 'gesture-variants'},
+            body: JSON.stringify({action, value}),
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Animation pack request failed.');
+        return data;
+    };
+
+    // Download generated data without embedding user-provided paths in the request URL.
+    function download(name, content, type) {
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([content], {type}));
+        link.download = name;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    }
+
+    // Keep the reviewed bytes until the user explicitly imports or changes the selection.
+    function clearReview() {
+        reviewedCsv = null;
+        review.hidden = true;
+        review.querySelector('ol').replaceChildren();
+    }
+
+    async function run(button) {
+        const action = button.dataset.pack;
+        const status = button.closest('details').querySelector('[data-pack-status]');
+        const file = upload.files[0];
+        if (action === 'remove' && !confirm('Remove all custom clips from ' + mod.value + '?')) return;
+        const controls = panel.querySelectorAll('button, input, select');
+        controls.forEach(control => control.disabled = true);
+        status.textContent = 'Working...';
+        try {
+            if (action === 'cancel') {
+                clearReview();
+                status.textContent = 'Import cancelled.';
+                return;
+            }
+            if (action === 'upload' || action === 'preset') {
+                clearReview();
+                if (action === 'upload' && !file) throw new Error('Choose a CSV file first.');
+                if (action === 'upload' && file.size > 65536) throw new Error('Choose a CSV up to 64 KiB.');
+                const csv = action === 'upload' ? await file.text() : (await transfer('preset', preset.value)).csv;
+                const {rows} = await transfer('preview', csv);
+                for (const row of rows) {
+                    const item = document.createElement('li');
+                    item.textContent = [row.update ? 'Update' : 'Add', row.name, row.id, row.category, row.gender,
+                        row.enabled ? 'enabled' : 'disabled', row.animation].join(' · ');
+                    review.querySelector('ol').append(item);
+                }
+                reviewedCsv = csv;
+                review.hidden = false;
+                status.textContent = rows[0].mod + ' · ' + rows.length + ' animations to review.';
+                return;
+            }
+            if (action === 'patch') {
+                const {zip} = await transfer('patch', '');
+                download('CHIM-Gestures.zip', Uint8Array.from(atob(zip), c => c.charCodeAt(0)), 'application/zip');
+            } else if (action === 'export' || action === 'sample') {
+                const sample = action === 'sample';
+                const {csv} = await transfer(sample ? 'preset' : 'export', sample ? preset.value : mod.value);
+                download(sample ? preset.value : mod.value + '.csv', csv, 'text/csv');
+            } else {
+                if (action === 'remove') {
+                    await transfer('remove', mod.value);
+                } else if (action === 'import' && reviewedCsv !== null) {
+                    await transfer('import', reviewedCsv);
+                }
+                location.reload();
+                return;
+            }
+            status.textContent = 'Download prepared.';
+        } catch (error) {
+            status.textContent = error.message;
+        } finally {
+            controls.forEach(control => control.disabled = false);
+        }
+    }
+
+    upload.addEventListener('change', clearReview);
+    preset.addEventListener('change', clearReview);
+    panel.querySelectorAll('[data-pack]').forEach(button => button.addEventListener('click', () => run(button)));
 })();

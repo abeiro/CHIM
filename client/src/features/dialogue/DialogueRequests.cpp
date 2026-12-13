@@ -4,6 +4,7 @@
 
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/BardPerformance.h"
+#include "features/speech/NamedGesture.h"
 #include "features/dialogue/SceneObservation.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
@@ -1666,6 +1667,7 @@ namespace chim {
         // The flag is the JSON boolean true. Book, scene and action requests do not send it.
         if (directPlayerLine) {
             body["supports_resolved_gesture"] = true;
+            NamedGesture::offer(*argListener, body);
         }
         if (equipGearGeneration && EquipGear::get().offer(*argListener, argSession, chainId, *equipGearGeneration, body["listener_inventory"])) {
             body[EquipGear::CAPABILITY] = 1;

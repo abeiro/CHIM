@@ -1,0 +1,3 @@
+id,name,category,mod,animation,gender,enabled
+NPCAR_StretchF,Stretch both arms,stretch,NPC Animation Remix,Animations\OpenAnimationReplacer\NPCAR\540armsstr\female\mt_idle_a_sway_fast.hkx,female,true
+NPCAR_StretchM,Stretch both arms,stretch,NPC Animation Remix,Animations\OpenAnimationReplacer\NPCAR\540armsstr\male\mt_idle_a_sway_fast.hkx,male,true

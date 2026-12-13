@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Attaches one playable vanilla gesture to a normal direct NPC audio line.
+ * Attaches one playable stock or locally installed gesture to a normal direct NPC audio line.
  *
  * The game opts in with supports_resolved_gesture set to boolean true. The
  * cue is selected from the enabled catalog and checked again at delivery. A later step plays plugin and form_id; event is only the
@@ -12,6 +12,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\DialogueManager;
 
+use Chim\Core\Entities\System\GesturePack;
 use Chim\Core\Entities\System\GestureVariant;
 use Chim\Lib\Logger;
 use Chim\Managers\ActionsManager\DialogueActions;
@@ -81,7 +82,7 @@ final class ResolvedGesture
         }
 
         try {
-            $cues = GestureVariant::enabledCueKeys();
+            $cues = array_merge(GestureVariant::enabledCueKeys(), array_keys(GesturePack::available($input)));
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'ResolvedGesture', 'Gesture catalog unavailable (' . $exception::class . ').');
 
@@ -141,7 +142,7 @@ final class ResolvedGesture
      * GestureVariant::pickForCue() then resolvedGesture().
      *
      * @param callable(string): ?array<string, mixed>|null $pick
-     * @return array{cue: string, variant: string, event: string, plugin: string, form_id: string}|null
+     * @return array{cue: string, variant: string, event: string, plugin: string, form_id: string}|array{cue: string, custom_token: string}|null
      */
     public static function forDeliveredLine(
         array $input,
@@ -158,8 +159,12 @@ final class ResolvedGesture
             || !is_string($cue) || preg_match('/^[a-z][a-z0-9_]{0,47}$/D', $cue) !== 1) {
             return null;
         }
-        $pick ??= static function (string $cueKey): ?array {
-            $variant = GestureVariant::pickForCue($cueKey);
+        $pick ??= static function (string $cueKey) use ($input): ?array {
+            $tokens = GesturePack::available($input)[$cueKey] ?? [];
+            $variant = GestureVariant::pickForCue($cueKey, customTokens: $tokens);
+            if (is_string($variant)) {
+                return ['cue' => $cueKey, 'custom_token' => $variant];
+            }
 
             return $variant?->resolvedGesture();
         };
@@ -181,6 +186,10 @@ final class ResolvedGesture
             Logger::log(Logger::ERROR, 'ResolvedGesture', 'Resolved gesture dropped: the catalog record failed validation.');
 
             return null;
+        }
+        if (array_keys($resolved) === ['cue', 'custom_token'] && $resolved['cue'] === $cue
+            && is_string($resolved['custom_token']) && preg_match('/^[0-9a-f]{32}$/D', $resolved['custom_token'])) {
+            return $resolved;
         }
         $admitted = self::admit($resolved, $cue);
         if ($admitted === null) {

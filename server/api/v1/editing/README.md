@@ -1648,7 +1648,13 @@ The Descriptions web screen adapts the donor's four-column UTF-8 CSV to this
 native contract; JSON is used for null-preserving backups. See
 [validation and remaining gates](../../../ui/evidence/descriptions.md).
 
-## Vanilla animation switches
+## Animation packs and switches
+
+`POST /gesture-variants/packs` uses the same access and header checks as the switches.
+Send `{action,value}`. Use `preview` with a CSV string to review changes,
+`preset` with a shipped filename for its CSV, `import` with one CSV string,
+`export` or `remove` with a mod name, or `patch` with an empty string for the
+combined base64 ZIP. Custom switches use `custom:<id>`.
 
 `PATCH /gesture-variants/enabled` accepts `{key,enabled}` with a boolean
 `enabled` and returns the stored pair. The endpoint requires local admin access,

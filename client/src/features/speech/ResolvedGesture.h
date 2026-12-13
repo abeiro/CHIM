@@ -18,6 +18,7 @@ namespace chim {
         std::string   eventName;
         std::string   plugin;
         std::uint32_t localFormId = 0;
+        std::string   customToken;
 
         // How accept() classified one JSON value.
         enum class DecisionState { ACCEPTED, REFUSED };
