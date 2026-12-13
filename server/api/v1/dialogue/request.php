@@ -175,6 +175,7 @@ use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\ContextManager\EventCommentCatalog;
 use Chim\Managers\ContextManager\EventCommentSpeaker;
 use Chim\Managers\ContextManager\NpcRecentHistory;
+use Chim\Managers\ContextManager\UnpromptedLine;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\ContextSectionsPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
@@ -1692,18 +1693,22 @@ function acceptCompanionComment(array $wire): void
     $expires = $received->modify('+15 seconds');
     Database::boot();
     // Overrides and dialogue.unprompted.decide may skip or claim the line before anything is stored (API 1.6).
+    $skip = static function (string $reason) use ($input, $npcId): void {
+        Logger::log(Logger::INFO, 'DialogueApi', "Companion comment chain {$input['chain_id']} of character {$npcId} skipped ({$reason}).");
+        sendJsonResponse(200, ['type' => 'dialogue.companion_comment', 'status' => 'skipped', 'reason' => $reason]);
+    };
     $decision = UnpromptedSpeech::decide('core_comment', $input['playthrough_id'], $input['gamets'], [], $npcId);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
-        sendJsonResponse(200, ['type' => 'dialogue.companion_comment', 'status' => 'skipped', 'reason' => $decision['reason']]);
+        $skip((string) $decision['reason']);
         return;
     }
     $messages = MessageHandler::createDefault();
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $rid, $npcId, $messages, $expires
-    ): ?array {
+    ): array {
         if (!Playthrough::companionCommentSessionMatches($input['playthrough_id'], $input['session_id'])
             || DialogueRequest::companionCommentRequestId($input['chain_id'], $input['playthrough_id'], $input['session_id']) !== null) {
-            return null;
+            return ['skipped' => 'stale'];
         }
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         $request = $messages->createRequest('companion_comment', $input);
@@ -1715,34 +1720,38 @@ function acceptCompanionComment(array $wire): void
         $npc = Npc::findByCharacterId($npcId);
         $model = NpcDialogueModel::connectorFor($npcId, NpcDialogueModel::activeMode());
         $tts = NpcVoice::connectorFor($npcId);
-        $admitted = $resolved && $now < $expires && $npc !== null
-            && $model['source'] !== NpcVoice::SOURCE_FALLBACK && $model['connector_id'] !== null
-            && $config->getForCharacter(ConfigManager::COMPANION_COMMENTS_ENABLED, $npcId)
-            && unpromptedSpeechAllowed($config, $input['playthrough_id'], $now)
-            && !unpromptedFloorTaken($input['playthrough_id'], $input['session_id'], $now)
-            && random_int(1, 100) <= $config->getForCharacter(ConfigManager::COMPANION_COMMENTS_CHANCE, $npcId);
+        // The first check that fails is the reason logged and returned; the chance is rolled last.
+        $reason = match (true) {
+            !$resolved || $now >= $expires || $npc === null => 'stale',
+            $model['source'] === NpcVoice::SOURCE_FALLBACK || $model['connector_id'] === null => 'no_model',
+            !$config->getForCharacter(ConfigManager::COMPANION_COMMENTS_ENABLED, $npcId) => 'disabled',
+            !unpromptedSpeechAllowed($config, $input['playthrough_id'], $now) => 'gap_or_budget',
+            unpromptedFloorTaken($input['playthrough_id'], $input['session_id'], $now) => 'busy',
+            random_int(1, 100) > $config->getForCharacter(ConfigManager::COMPANION_COMMENTS_CHANCE, $npcId) => 'chance',
+            default => null,
+        };
         DialogueRequest::create(
             $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $input['chain_id'],
             $rid->value, RuntimeId::PLAYER, $resolved ? $npcId : null, null, 'companion_comment', $input, $request->createdAt
         );
-        if (!$admitted) {
+        if ($reason !== null) {
             DialogueRequest::markCancelled($request->requestId, $now);
-            return null;
+            return ['skipped' => $reason];
         }
 
         $message = $messages->enqueue($request, 'dialogue', $expires);
-        return [$request, $message->id, $npc, is_string($voice) ? $voice : '', $model['connector_id'], $tts['connector_id']];
+        return ['admitted' => [$request, $message->id, $npc, is_string($voice) ? $voice : '', $model['connector_id'], $tts['connector_id']]];
     }, serializeDialogue: true);
     if (($outcome['outcome'] ?? null) !== Playthrough::ACCEPTED) {
         sendErrorResponse(409, 'inactive_playthrough');
         return;
     }
-    if (!isset($outcome['result'])) {
-        sendJsonResponse(200, ['type' => 'dialogue.companion_comment', 'status' => 'skipped']);
+    if (!isset($outcome['result']['admitted'])) {
+        $skip($outcome['result']['skipped'] ?? 'busy');
         return;
     }
 
-    [$request, $id, $npc, $voice, $llmId, $ttsId] = $outcome['result'];
+    [$request, $id, $npc, $voice, $llmId, $ttsId] = $outcome['result']['admitted'];
     sendAcceptedResponse();
     processCompanionComment($input, $request, $id, $npc, $voice, $llmId, $ttsId, $expires, $messages);
 }
@@ -2724,15 +2733,22 @@ function processCompanionComment(
         $forced = $plugin !== null ? $pluginForced : $turnHooks->forcedReplyFields();
         $data = is_array($response?->data) ? $forced + $response->data : null;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
-        $body = preg_replace('/[.!?。！？…"”’»）)]+\z/u', '', $text);
-        $words = preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text);
-        // A comment is one sentence of at most 20 words; a plugin's line may hold a few sentences up to its own limit.
-        $tooLong = $plugin === null
-            ? mb_strlen($text) > 160 || preg_match('/[.!?。！？…]/u', (string) $body) || $words > 20
-            : mb_strlen($text) > $maxWords * 12 || $words > $maxWords;
-        if ($cancelled || !$current() || $body === null || $body === '' || preg_match('/[\r\n]/', $text) || $tooLong) {
+        if ($cancelled || !$current()) {
             return;
         }
+        if ($plugin === null) {
+            $line = UnpromptedLine::read($text);
+        } else {
+            // A plugin's line keeps its own limit exactly.
+            $words = (int) preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text);
+            $line = $words === 0 || $words > $maxWords || mb_strlen($text) > $maxWords * 12 || preg_match('/[\r\n]/', $text) ? null : $text;
+        }
+        if ($line === null) {
+            Logger::log(Logger::WARNING, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment')
+                . " {$request->requestId} dropped: the model's line of " . mb_strlen($text) . ' characters is empty' . ($plugin === null ? '.' : ' or over its limit.'));
+            return;
+        }
+        $text = $line;
         $voice = ['voice_id' => $voiceId, 'fallback_voice_id' => null];
         $filterId = Npc::findVoiceFilter($input['speaker_character_id']);
         $filter = $filterId === VoiceFilterCatalog::NONE ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
@@ -3278,11 +3294,11 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
-        $body = preg_replace('/[.!?。！？…"”’»）)]+\z/u', '', $text);
-        if ($cancelled || $body === null || $body === '' || mb_strlen($text) > 200 || preg_match('/[\r\n]/', $text)
-            || preg_match('/[.!?。！？…]/u', $body) || preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text) > 25) {
+        $line = UnpromptedLine::read($text);
+        if ($cancelled || $line === null) {
             return;
         }
+        $text = $line;
         if (!$finish($text) || !$current()) {
             return;
         }
