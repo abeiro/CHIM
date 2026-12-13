@@ -10,7 +10,9 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Dialogue;
 
+use Chim\Core\Entities\System\GesturePack;
 use Chim\Core\Entities\System\GestureVariant;
+use Chim\Core\Entities\System\GestureVariantAdmin;
 use Chim\Managers\DialogueManager\ResolvedGesture;
 use Chim\Migrations\Version20261122203000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -47,6 +49,33 @@ final class GestureCatalogTest extends TestCase
     protected function tearDown(): void
     {
         $this->schema?->drop();
+    }
+
+    /** A preview cannot enable a clip. Delivery rechecks the installed mapping, gender and switch. */
+    public function testCustomClipRequiresCurrentActorAndMapping(): void
+    {
+        $csv = "id,name,category,mod,animation,gender,enabled\n"
+            . 'Nod,Nod,nod,Example,Animations\Nod.hkx,female,true';
+        $preview = GesturePack::transfer(['action' => 'preview', 'value' => $csv]);
+        $this->assertSame([], GesturePack::clips());
+        $token = GesturePack::token($preview['rows'][0]);
+        GesturePack::transfer(['action' => 'import', 'value' => $csv]);
+        $input = [
+            'type' => 'dialogue.request', ResolvedGesture::REQUEST_FIELD => true,
+            'dialogue' => ['input_mode' => 'voice'], 'routing' => ['target_mode' => 'direct'],
+        ];
+        $line = static fn (array $request): ?array => ResolvedGesture::forDeliveredLine(
+            $request, 'nod', 0, '00000014', '00000014', true, false, false
+        );
+        $this->assertNull($line($input));
+        $input['custom_gestures'] = ['tokens' => [$token], 'gender' => 'male'];
+        $this->assertNull($line($input));
+        $input['custom_gestures']['gender'] = 'female';
+        $this->assertSame(['Nod' => 'nod'], ResolvedGesture::offeredCategories($input, '00000014'));
+        $this->assertSame(['cue' => 'nod', 'custom_token' => $token], $line($input));
+        GestureVariantAdmin::setEnabled(['key' => 'custom:Nod', 'enabled' => false]);
+        GesturePack::transfer(['action' => 'import', 'value' => $csv]);
+        $this->assertNull($line($input));
     }
 
     /**

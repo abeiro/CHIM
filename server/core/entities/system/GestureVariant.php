@@ -63,18 +63,20 @@ class GestureVariant extends AbstractGestureVariant
      * picked. An unknown or malformed cue gives null. A seeded Randomizer makes
      * the pick repeatable in tests.
      */
-    public static function pickForCue(string $cueKey, ?Randomizer $randomizer = null): ?self
+    public static function pickForCue(string $cueKey, ?Randomizer $randomizer = null, array $customTokens = []): self|string|null
     {
         if (preg_match(self::CUE_KEY_PATTERN, $cueKey) !== 1) {
             return null;
         }
         $variants = GestureVariantDAO::eligibleForCue($cueKey, self::MAX_VARIANTS_PER_CUE);
+        // A matching custom clip gets the same probability as one eligible stock idle.
+        $variants = array_merge($variants, $customTokens);
         if ($variants === []) {
             return null;
         }
         $index = ($randomizer ?? new Randomizer())->getInt(0, count($variants) - 1);
 
-        return self::withChoice($variants[$index], GestureVariantDAO::choices());
+        return is_string($variants[$index]) ? $variants[$index] : self::withChoice($variants[$index], GestureVariantDAO::choices());
     }
 
     /**

@@ -8,7 +8,25 @@ The server may answer an ordinary NPC reply with `result.resolved_gesture`:
 {"cue": "point_hand", "variant": "PointClose", "event": "IdlePointClose", "plugin": "Skyrim.esm", "form_id": "000FFA0C"}
 ```
 
-Those five fields are required and no other field is accepted.
+Stock replies require exactly those five fields.
+
+## Optional animation packs
+
+On SE and AE, the client reads the generated patch index once, on the first direct request.
+It requires Animation Injector, the local XML and each loose clip to be visible to the game.
+It sends `custom_gestures` with the NPC's `gender` and compatible `tokens`.
+Older clients and VR continue using stock gestures.
+
+A custom reply has exactly two fields, `cue` and `custom_token`. The token is the
+first 32 hex digits of a SHA-256 hash of the mod, ID, clip and gender separated by NUL.
+The game rechecks the local mapping and actor restriction at voice start before sending
+`CHIM_<token>` once. No server-supplied graph event or file path is executed.
+A refusal leaves speech intact. Stopping the line cancels a pending attempt. Once started,
+the clip exits through the behavior graph. CHIM sends no blanket idle reset.
+
+See the [catalog guide](../../../server/core/entities/GESTURE_CATALOG.md) for installation.
+
+## Stock idle validation
 
 - `cue` is a name of up to 48 letters, digits or underscores. The model sees category names. The server selects an enabled variant and sends its internal cue in this field.
 - `variant` is the shipped variant identifier of up to 64 characters.

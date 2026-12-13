@@ -309,7 +309,7 @@ $dataLoaders = [
         return ['vars' => ['npc_diary' => $npcDiary], 'no_store' => true];
     },
     // Animations (World & Behavior): one bounded read of the global gesture catalog, only for this page. The page is
-    // read-only; it groups the variants by cue key in alphabetical order and keeps donor order inside each cue.
+    // grouped by cue key in alphabetical order with stock records first inside each cue.
     // A failed read is "unavailable", which the page shows apart from a catalog that has no rows.
     'gestureCatalog' => static function (): array {
         $gestureCatalog = ['state' => 'unavailable', 'cues' => [], 'totals' => [], 'capped' => false];
@@ -354,11 +354,29 @@ $dataLoaders = [
                 $totals['playable'] += $row['playable'] ? 1 : 0;
                 $totals['chosen'] += $row['chosen'] ? 1 : 0;
             }
+            $packs = [];
+            foreach (\Chim\Core\Entities\System\GesturePack::clips() as $clip) {
+                $cue = $clip['category'];
+                $packs[$clip['mod']] = true;
+                $cues[$cue] ??= ['key' => $cue, 'offered' => false, 'variants' => []];
+                $cues[$cue]['category'] = \Chim\Managers\DialogueManager\ResolvedGesture::categoryLabel($cue);
+                $cues[$cue]['offered'] = $cues[$cue]['offered'] || $clip['enabled'];
+                $cues[$cue]['variants'][] = $clip + [
+                    'identity' => 'custom:' . $clip['id'], 'can_enable' => true, 'chosen' => false,
+                    'playable' => $clip['enabled'], 'plugin' => null, 'form_id' => null, 'editor_id' => null,
+                    'status' => 'pending', 'match' => 'clip', 'event' => $clip['id'],
+                ];
+                $totals['variants']++;
+                $totals['enabled'] += (int) $clip['enabled'];
+                $totals['playable'] += (int) $clip['enabled'];
+            }
             ksort($cues, SORT_STRING);
             $totals['cues'] = count($cues);
             $totals['offered'] = count(array_filter($cues, static fn (array $cue): bool => $cue['offered']));
             $gestureCatalog = [
-                'state' => $variants === [] ? 'empty' : 'ok',
+                'state' => $cues === [] ? 'empty' : 'ok',
+                'presets' => \Chim\Core\Entities\System\GesturePack::presets(),
+                'packs' => array_keys($packs),
                 'cues' => array_values($cues),
                 'totals' => $totals,
                 // all() stops at MAX_VARIANTS, so a full read may be missing rows; the page says so.

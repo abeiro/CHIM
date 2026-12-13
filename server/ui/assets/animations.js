@@ -1,6 +1,6 @@
 /**
  * Animations (Configuration > World & Behavior): filters the server-rendered gesture catalog, one row per variant.
- * Vanilla catalog only; this script makes no requests. The category buttons (one per router-supplied cue category plus Unmapped, as Oghma's
+ * Filters the combined catalog. The category buttons (one per router-supplied cue category plus Unmapped, as Oghma's
  * Filter by Category) show one category or all, matching each row's data-category; data-cue keeps the precise dialogue
  * cue. The search matches the category label, the cue key and label, or a variant's identity, donor event, EditorID, plugin, local FormID (leading
  * zeros kept), or plugin:FormID. Both apply together. The catalog-eligible
@@ -20,7 +20,7 @@
     const noneText = page.querySelector('[data-anim-none-text]');
     const categoryButtons = [...page.querySelectorAll('[data-anim-category]')];
     // Source, as on every library page: Stock ships with the install; Manual is a variant whose Enabled switch you
-    // changed from its stock default (read from each row, so it follows each toggle); Custom (uploaded) lists none.
+    // changed from its stock default (read from each row, so it follows each toggle); Custom shows imported clips.
     const sourceButtons = [...page.querySelectorAll('[data-anim-source]')];
     const SOURCE_NAMES = {stock: 'Stock', custom: 'Custom', manual: 'Manual'};
     const norm = (value) => String(value ?? '').toLowerCase().replace(/[_\s]+/g, ' ').trim();
@@ -69,7 +69,7 @@
         if (empty) {
             let text = `No variants ${scope}. Try All Categories, another category, a cue such as applause, an event such as IdleWave or a FormID such as 000D8730.`;
             if (source === 'custom') {
-                text = `No variants ${scope}. Animations come only from the stock catalog; they cannot be uploaded.`;
+                text = `No variants ${scope}. Add a pack with Batch Upload.`;
             } else if (source === 'manual' && query === '' && category === '') {
                 text = 'No variants from Manual. Switch a variant on or off to make your own choice; the stock default stays as shipped.';
             }
