@@ -2,6 +2,7 @@
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/BardPerformance.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -89,6 +90,25 @@ namespace chim {
             }
             const auto found = argObject.find(argKey);
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+
+        // A delivered closing line can carry a fixed failure code. Never display model text here.
+        void showActionFeedback(std::string_view argCode, std::uint64_t argEpoch, const std::string& argSessionId) {
+            const char* notice = nullptr;
+            if (argCode == "unclear") {
+                notice = "CHIM: Please be more specific about the action.";
+            } else if (argCode == "unavailable") {
+                notice = "CHIM: Could not process that action. Try again.";
+            } else {
+                return;
+            }
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [argEpoch, argSessionId, notice]() {
+                    if (LoadEpoch::matches(argEpoch, argSessionId)) {
+                        RE::DebugNotification(notice, nullptr, false);
+                    }
+                });
+            }
         }
 
         // Ids already stored on the turn. Missing or unsafe text is a dash, never the raw field.
@@ -253,7 +273,7 @@ namespace chim {
                 return;
             }
             const auto decision = ResolvedGesture::accept(*found);
-            if (decision.state != ResolvedGesture::DecisionState::ACCEPTED || !decision.gesture.localFormId) {
+            if (decision.state != ResolvedGesture::DecisionState::ACCEPTED) {
                 spdlog::info("resolved_gesture_refused message_id={} reason={}", argLine.messageId, decision.reason ? decision.reason : "invalid");
                 return;
             }
@@ -1914,6 +1934,7 @@ namespace chim {
         bool toastOffered = false;
         std::optional<std::uint64_t> actionGeneration;
         if (ActorCondition::onMainThread() && responderActor) {
+            offerBardPerformance(body, *responderActor);
             actionGeneration = ServerHandshake::get().actionReceiptsGeneration();
             if (actionGeneration) {
                 const auto sleepNow = ServerHandshake::get().sleepOrdersGeneration();
@@ -2196,11 +2217,15 @@ namespace chim {
                     };
                 } else {
                     group.onEnded = [argMessageId, requestId, chainId, argOriginEpoch, sessionId, echoed,
+                                        feedback = text(groupResult, "action_feedback"),
                                         speakerId = canonical.speakerId](const SpeechGroupResult& argResult) {
                         const bool spoken = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
                             argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
                         EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                         noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
+                        if (spoken) {
+                            showActionFeedback(feedback, argOriginEpoch, sessionId);
+                        }
                         std::optional<std::vector<SpeechOutputProof>> proofs;
                         if (echoed) {
                             proofs = argResult.partProofs;
@@ -2213,6 +2238,8 @@ namespace chim {
                     parsed.parts.size(), parsed.hasNpc, rechat.match == RechatMatch::Matched, turnIds(requestId, chainId, sessionId));
                 // A narration-only group never carries the NPC's action. A Rechat follow-up still may not trade.
                 const bool rechatChild = rechat.match == RechatMatch::Matched && rechat.line && rechat.line->ordinal > 0;
+                auto batch = parsed.hasNpc && !rechatChild ? CompanionOrders::get().takeGroup(groupResult, canonical, sessionId)
+                    : std::vector<CompanionOrderCommand>{};
                 auto order = parsed.hasNpc ? CompanionOrders::get().takeReplyOrder(groupResult, canonical, sessionId) : std::nullopt;
                 auto trade = parsed.hasNpc && !rechatChild ? ConfirmedTrading::get().takeReplyOffer(groupResult, canonical, sessionId) : std::nullopt;
                 if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -2223,6 +2250,7 @@ namespace chim {
                     });
                 }
                 const bool accepted = SpeakerManager::get().sayGroup(std::move(group));
+                CompanionOrders::get().queueGroup(std::move(batch), accepted);
                 if (order && accepted) {
                     CompanionOrders::get().queue(std::move(*order));
                 } else if (order) {
@@ -2311,11 +2339,15 @@ namespace chim {
             // to the player may also have meant a vanilla quest line; that is asked after the report.
             const bool directReply = kind == "npc_reply" && line->listenerId == SpeechLine::PLAYER_ID && !result.contains("rechat");
             line->onEnded = [argMessageId, requestId = line->requestId, chainId = line->chainId, argOriginEpoch, sessionId,
-                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted, directReply](SpeechOutcome argOutcome) {
+                                speakerId = line->speakerId, relationship, completed = line->relationshipOutputCompleted,
+                                directReply, feedback = text(result, "action_feedback")](SpeechOutcome argOutcome) {
                 const bool spoken = argOutcome == SpeechOutcome::SPOKEN || argOutcome == SpeechOutcome::OUTPUT_COMPLETED ||
                     argOutcome == SpeechOutcome::TEXT_COMPLETED;
                 EndConversation::get().noteClosingSpeech(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
                 noteSharedReplyPlayback(argMessageId, requestId, chainId, sessionId, argOriginEpoch, speakerId, spoken);
+                if (directReply && spoken) {
+                    showActionFeedback(feedback, argOriginEpoch, sessionId);
+                }
                 // Only a reply the server recorded as spoken can be quest evidence, so the vanilla quest
                 // decision starts from the played report's own answer, never before it.
                 std::function<void()> onRecorded;
@@ -2564,6 +2596,8 @@ namespace chim {
         spdlog::info("dialogue_result_received message_id={} speaker={:08X} audio={} {}", argMessageId, line->speakerId, !line->audioPath.empty(),
             turnIds(line->requestId, line->chainId, sessionId));
         // An order is taken here, at most once, and applied only if its line is accepted for playback.
+        auto batch = !isPlayerLine && kind == "npc_reply" && !line->rechatChild ? CompanionOrders::get().takeGroup(result, *line, sessionId)
+            : std::vector<CompanionOrderCommand>{};
         auto order = !isPlayerLine && kind == "npc_reply" ? CompanionOrders::get().takeReplyOrder(result, *line, sessionId) : std::nullopt;
         // A sale offer the same way, never from a Rechat follow-up line.
         auto trade = !isPlayerLine && kind == "npc_reply" && !line->rechatChild
@@ -2584,6 +2618,7 @@ namespace chim {
         const auto tradeSpeakerId = line->speakerId;
         const auto tradeRechatChild = line->rechatChild;
         const bool accepted = SpeakerManager::get().say(std::move(*line));
+        CompanionOrders::get().queueGroup(std::move(batch), accepted);
         if (order && accepted) {
             CompanionOrders::get().queue(std::move(*order));
         } else if (order) {
@@ -2721,6 +2756,7 @@ namespace chim {
         }
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
+        line.bardSong = result->value("bard_song", nlohmann::json(false)) == true;
         // Legacy wire name identifies book passages; it no longer makes audio mandatory.
         line.readingPassage = result->value("requires_audio", nlohmann::json(false)) == true;
         line.expression = expressionFor(text(speech, "mood"));

@@ -34,6 +34,7 @@ $navigation = [
             ['key' => 'ttscfg', 'icon' => '🔊', 'label' => 'TTS', 'entity' => 'tts-connector', 'href' => '/configuration?tab=ttscfg'],
             ['key' => 'sttcfg', 'icon' => '🎤', 'label' => 'STT', 'entity' => 'stt-connector', 'href' => '/configuration?tab=sttcfg'],
             ['key' => 'ittcfg', 'icon' => '🖼️', 'label' => 'ITT', 'entity' => 'itt-connector', 'href' => '/configuration?tab=ittcfg'],
+            ['key' => 'musiccfg', 'icon' => '🎵', 'label' => 'Music', 'entity' => 'music-connector', 'href' => '/configuration?tab=musiccfg'],
             ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'entity' => 'api-badge', 'href' => '/configuration?tab=keys'],
         ]],
         ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
@@ -45,7 +46,6 @@ $navigation = [
             ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'entity' => 'prompts', 'href' => '/configuration?tab=prompts'],
             ['key' => 'locations', 'icon' => '📍', 'label' => 'Locations', 'entity' => 'locations', 'href' => '/configuration?tab=locations'],
             ['key' => 'factions', 'icon' => '🛡️', 'label' => 'Factions', 'entity' => 'factions', 'href' => '/configuration?tab=factions'],
-            ['key' => 'triggers', 'icon' => '⚡', 'label' => 'Triggers', 'entity' => 'trigger-rules', 'href' => '/configuration?tab=triggers'],
         ]],
     ],
 
@@ -93,6 +93,7 @@ $navigation = [
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
             ['key' => 'memory', 'icon' => '🧠', 'label' => 'Memories', 'href' => '/?section=roleplay&tab=memory'],
             ['key' => 'diaries', 'icon' => '📔', 'label' => 'CHIM Diaries', 'href' => '/?section=roleplay&tab=diaries'],
+            ['key' => 'bardsongs', 'icon' => '🎵', 'label' => 'Bard Songs', 'href' => '/?section=roleplay&tab=bardsongs'],
             ['key' => 'soulgaze', 'icon' => '🖼️', 'label' => 'Soulgaze', 'href' => '/?section=roleplay&tab=soulgaze'],
         ]],
         ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
@@ -107,21 +108,19 @@ $navigation = [
         ['key' => 'studio', 'icon' => '📢', 'label' => 'Studio', 'href' => '/tts-studio'],
     ],
 
-    // TTS Studio's Voice Management row. Order follows HerikaServer origin/aiagent ui/xtts_clone.php, with chim's
-    // server-local Voice Samples first. Every tab but Pronunciations (`own_page`) is a ?tab= of /tts-studio, which
+    // Voice Samples comes first. Provider tabs follow the TTS connector order and use ?tab= links, which
     // tts-studio-providers.js switches in place. `provider` tabs share the provider panel and start "Not Checked".
     'studio' => [
         ['key' => 'samples', 'label' => 'Voice Samples', 'href' => '/tts-studio', 'status' => 'Local', 'status_class' => 'configured', 'title' => 'Voice samples stored on this server'],
-        ['key' => 'xtts', 'label' => 'XTTS', 'href' => '/tts-studio?tab=xtts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'XTTS server voices', 'provider' => true],
-        ['key' => 'chatterbox', 'label' => 'Chatterbox', 'href' => '/tts-studio?tab=chatterbox', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Chatterbox server voices', 'provider' => true],
         ['key' => 'pockettts', 'label' => 'PocketTTS', 'href' => '/tts-studio?tab=pockettts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'PocketTTS server voices', 'provider' => true],
+        ['key' => 'chatterbox', 'label' => 'Chatterbox', 'href' => '/tts-studio?tab=chatterbox', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Chatterbox server voices', 'provider' => true],
+        ['key' => 'xtts', 'label' => 'XTTS', 'href' => '/tts-studio?tab=xtts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'XTTS server voices', 'provider' => true],
         ['key' => 'higgs', 'label' => 'Higgs TTS 3', 'href' => '/tts-studio?tab=higgs', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Higgs TTS 3 reference voices', 'provider' => true],
         ['key' => 'omnivoice', 'label' => 'OmniVoice', 'href' => '/tts-studio?tab=omnivoice', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'OmniVoice language library voices', 'provider' => true],
         ['key' => 'cartesia', 'label' => 'Cartesia', 'href' => '/tts-studio?tab=cartesia', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Cartesia cloned voices', 'provider' => true],
         ['key' => 'inworld', 'label' => 'Inworld', 'href' => '/tts-studio?tab=inworld', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Inworld cloned voices', 'provider' => true],
-        ['key' => 'piper', 'label' => 'Piper', 'href' => '/tts-studio?tab=piper', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Piper preset voices', 'provider' => true],
-        ['key' => 'kokoro', 'label' => 'Kokoro', 'href' => '/tts-studio?tab=kokoro', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Kokoro preset voices', 'provider' => true],
         ['key' => 'fallbacks', 'label' => 'Fallback Voices', 'href' => '/tts-studio?tab=fallbacks', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global race and gender voice fallbacks used by every TTS connector'],
+        ['key' => 'fillers', 'label' => 'Filler Voices', 'href' => '/tts-studio/fillers', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Manage short hesitations while waiting for NPC replies', 'own_page' => true],
         ['key' => 'pronunciations', 'label' => 'Pronunciations', 'href' => '/tts-studio/pronunciations', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global pronunciation dictionary applied to spoken audio for every TTS connector', 'own_page' => true],
     ],
 ];
@@ -163,14 +162,14 @@ $navigation['chim'] = [
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player'], ['player' => ['entity' => 'playthrough']]),
         $pick(['roleplay'],
-            ['eventlog', 'responselog', 'memory', 'diaries', 'questgen', 'backgroundlife', 'soulgaze'],
+            ['eventlog', 'responselog', 'memory', 'diaries', 'bardsongs', 'questgen', 'backgroundlife', 'soulgaze'],
             ['eventlog' => ['label' => 'Event Log'] + $scoped, 'responselog' => $scoped, 'memory' => $scoped,
-                'diaries' => ['label' => 'Diaries'] + $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
+                'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
     ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
-        ['locations', 'oghma', 'items', 'animations', 'actions', 'triggers'])],
+        ['locations', 'oghma', 'items', 'animations', 'actions'])],
     // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section.
     ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => array_merge(
@@ -178,7 +177,7 @@ $navigation['chim'] = [
         $pick(['hub'], ['prompts', 'serverplugins'])
     )],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
-        ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'keys'])],
+        ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
 ];
 
 $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (array $section): bool => $section['items'] !== []));

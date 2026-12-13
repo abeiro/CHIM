@@ -1,7 +1,8 @@
 # Skyrim VR
 
 What `chim.dll` does on Skyrim VR 1.4.15 (SKSEVR), what it needs there, and what stays off. Nothing in
-this note has been tried in a headset; see "Not verified".
+this guide replaces a headset test. For each candidate, use the
+[VR release checklist](#vr-release-checklist). See [Not verified](#not-verified) for the limits of the offline checks.
 
 ## How VR is told apart
 
@@ -21,7 +22,7 @@ can run on VR are listed below with their VR status.
 | Feature | Before | Now on VR | What it needs |
 | --- | --- | --- | --- |
 | Player update hook | 1.6.1170 only | Installed on VR 1.4.15 | `PlayerCharacter` table slot 0xAF (0xAD on SE/AE) holding SE ID 39375. Read offline from SkyrimVR.exe: slot 0xAF holds 0x1406BEC10, the VR address of 39375. Same slot-owner check as 1.6.1170. |
-| Open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook. Each feature's own runtime gate still applies. |
+| Open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook or the VR input fallback. Each feature's own runtime gate still applies. |
 | Smart Wait | Refused on VR | Offered | The hook, and `ToggleOpenSleepWaitMenu` (SE 51618, bit-identical in VR) and `CanSleepWait` (SE 39371). |
 | Toast | Not offered on VR | Offered | `AIProcess::SetupSpecialIdle` (38290) and `Actor::CanUseIdle` (36224), both bit-identical in VR. |
 | Named gestures | Skipped on VR | Played | The same two idle calls. |
@@ -45,6 +46,11 @@ the hand, the player sees `Let go of <item> for <NPC>.`; the player update check
 take runs as usual once the hand lets go. After 8 seconds still holding it, the take ends as
 `still_held`. A new line, the NPC leaving, combat or a load ends the wait, as they end a take.
 
+Hold one distinct object to offer it. Two hands on the same object count as one.
+With different objects in each hand, both remain visible to dialogue but neither is
+offered for transfer. For voice, the same object must be the only one held at the
+start of the take and when the request is prepared. Switching hands is fine.
+
 ### The aimed-at reference on VR
 
 `CrosshairPickData` on VR keeps one target per device in the place of the flat game's three handles:
@@ -53,24 +59,101 @@ names `target`, `targetActor` and `grabPickRef` therefore land on those three, a
 read the left controller. `Crosshair::target` reads the right controller first, then the headset, then the
 left controller on VR, and `target` unchanged on SE/AE. No other field of that object is read.
 
+## Orders and transactions on VR 1.4.15
+
+Companion orders and schedules check the VR reference-alias functions (24523 and 24522) against
+their function boundaries and register saves. Older VR libraries omit 24522, so clear uses its fixed
+1.4.15 offset. Background Life does not opt into these VR helpers.
+Trading, gold gifts, room rental and carriage or ferry hire use the native Yes/Cancel menu on VR.
+Action and arrest questions use Skyrim's own menu even without a web overlay. Cancel comes first,
+then Confirm for actions, or Submit and Resist for arrests. A choice within 400 ms of queuing cancels.
+The message factory, interface strings and queue IDs must match the VR build. A refusal never grants permission.
+If a question expires or is withdrawn, Skyrim may still display its box. A late answer has no effect.
+
+In the headset, check every button with the overlay disabled. Repeat with the overlay enabled.
+Try a load, a menu interruption and an action left open past 60 seconds. Check that stale answers do nothing.
+
+Headset checks still needed: follow, wait, sit, sleep, release and a scheduled task across a load.
+Check Yes and Cancel for each transaction, including cancellation by a load before answering.
+
 ## What stays off on VR, and why
 
 - **Soulgaze, background vision, manual capture, perception reads, Use Soul Gaze.** The capture is the
   Skyrim window (`Skyrim Special Edition`); there is no proven headset image. Unchanged.
 - **Background Life local map capture.** It reads the flat renderer's local map target. Unchanged.
 - **Better Facial Animations.** Its API reports VR as unsupported; the built-in lip sync's VR profile is used.
-- **Everything pinned to 1.6.1170 bytes:** companion orders and quest alias helpers, schedules, trading,
-  room rental, carriage hire, gold gifts, container item events, quest journal reads, quest milestones and
+- **Other features pinned to 1.6.1170:** container item events, quest journal reads, quest milestones and
   objective comments, nearby equipped items, faction and spell reads. These check the bytes of the
   functions they call on 1.6.1170 and refuse any other runtime, VR included. Each would need the same
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
+## Microphone setup
+
+Open Voice & Audio in the CHIM MCM. Refresh devices after connecting a headset.
+Voice input selects the push-to-talk device and fallback for open mic. A separate open mic
+device in CHIM Settings takes priority. Windows default follows the system recording device.
+An explicitly chosen microphone stays selected while disconnected. Reconnect retries the
+open mic stream and refreshes the list. Push-to-talk opens the chosen device for every take.
+Test microphone shows the local peak for five seconds. No test audio is sent.
+Select Calibrate open mic, then close the menu and follow the notifications.
+
+## Voice targeting
+
+In Controls, choose Automatic (dominant hand, headset, other hand), Headset, Right hand,
+Left hand or Conversation focus. Restart after changing these settings. An eligible actor
+on another device can still answer when the preferred device points at scenery.
+Focus falls back to the last accepted voice partner before searching for the nearest NPC.
+A new load, connection or cell ends focus. A selected group limits who can answer.
+During recording and transcription, the wrist shows the same initial listener and
+additional group count as the optional notice. It resumes live targeting afterward. A spoken name
+can still change the recipient. Object conversations and non-voice controls keep their own rules.
+
+## Controller feedback
+
+In Controls, enable haptics and choose pulse strength and hand. Restart after changing these options.
+A short pulse means the microphone captured samples, two light pulses mean submission and three
+mean recording failed. Cancel gives a longer pulse. Mute descends and unmute ascends.
+Two strong pulses signal a question. A handover pulses the holding hand.
+Open mic does not pulse for each utterance. Feedback requires a connected controller and the
+game's OpenVR interface. Missing feedback never blocks the action.
+
+## VR Status
+
+VR Controls contains the headset bindings and preferences. VR Status reads the current runtime,
+update path, integrations, microphone and initial listener. Refresh after changing devices.
+Controller tests request a pulse on the chosen side. Verify the result by touch.
+The microphone test stays local. Recognition shows the last known open mic configuration.
+
+## Optional quick actions
+
+Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
+Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F24.
+Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
+Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
+Remove the separate preset and restart to disable it. VRIK is independent.
+
+## Controller gestures
+
+With the optional CHIM MCM and VRIK installed, assign CHIM actions in the VRIK gesture menu.
+Voice Chat starts a recording and the next gesture submits it. Keep the game focused.
+A bound push-to-talk button still uses hold and release. Open Mic requests listening for this session
+if no button is bound, subject to the server settings. Repeat to mute or unmute.
+Cancel Reply discards a take or stops the reply and associated pending actions. It can also
+be bound separately in Controls. Halt AI Actions asks before stopping established orders.
+Activate NPC, Interact, Chat, Menu, HUD and Narrator use existing CHIM commands.
+Disable Gestures under [VR] and restart to ignore gesture events. No gestures are assigned automatically.
+
 ## Controls and voice setup
 
 Bind push-to-talk in the MCM with a controller button. Open Utilities from the CHIM menu.
-If another plugin owns the player update slot, check the log for `player_update_hook_refused`. The input fallback covers
-push-to-talk only. Other features that need the update hook may still be unavailable.
+On VR 1.4.15, if another plugin owns the player update slot, CHIM leaves it alone. Look for
+`player_update_hook_refused reason=slot_mismatch` followed by `player_update_fallback_installed source=vr_input`.
+The first line names the module containing the slot address when available. A trampoline can show as `unknown`.
+
+The fallback runs CHIM's player services once per input batch, including empty batches, after queued work.
+Gameplay polling waits through pauses and loading screens. Without the VR input pump, update-dependent
+features stay off. The fallback does not apply to unsupported runtimes or a failed hook write.
 
 Background keyboard shortcuts are off by default. To use them when the desktop window
 is unfocused, set `BackgroundKeyboard=1` under `[VR]` in `chim.ini`. A bound key can
@@ -87,10 +170,63 @@ matching Inworld voice can be linked on first use without exporting a sample.
 VR uses the same server as the desktop game. The server is told the same flags and objects on every runtime: `held_item` is still
 `{rid, name}`, and the hand is only logged by the plugin.
 
+## VR release checklist
+
+Before each release, copy this record into the release PR or test notes. Use the candidate build
+in a headset with controllers and a disposable save. Record **Pass**, **Fail** or **Not run** for
+each row. For failures, include the steps and a log excerpt or recording. For skipped checks,
+note what was missing. A build or log alone cannot confirm what the player saw or heard.
+
+- Date and tester:
+- Client build or commit and server version:
+- VR runtime, headset and controllers:
+- Modlist or profile, overlay state and save:
+
+| Check | What to verify | Result | Evidence or notes |
+| --- | --- | --- | --- |
+| Main menu | Start the game. The menu appears and responds to controller input without freezing. | Not run | |
+| Load | Load the test save. CHIM initializes and connects to the server. | Not run | |
+| Conversation | Speak to an NPC. Listen in the headset for an audible reply that answers what you said. | Not run | |
+| Companion orders | Ask an eligible companion to follow, then wait. Observe both changes in game. | Not run | |
+| Action prompt | Read the question in the headset. Choose Cancel, then Confirm on a new prompt. Only the confirmed action runs, once. | Not run | |
+| Trading | Cancel a purchase, then approve a new one. Check both gold and inventory. Only the approved trade changes them, once. | Not run | |
+| Reload | After a confirmed action, reload the test save. Check that no old prompt returns and no action repeats. | Not run | |
+| Normal update | Check for `player_update_hook_installed` without a fallback in the same session. | Not run | |
+| Conflicting plugin | Run the steps below with a plugin that occupies the update slot. Record its name and the fallback log lines. | Not run | |
+
+For the conflict run, look for `player_update_hook_refused reason=slot_mismatch` followed by
+`player_update_fallback_installed source=vr_input`. Repeat a companion order and a confirmed trade.
+With controllers idle, speak through open mic and listen for one reply. Pause, resume and reload.
+Check that no action repeats. If the conflict cannot be reproduced, leave that row **Not run**.
+
 ## Not verified
 
-Nothing here has been run on Skyrim VR. Checked offline only: the two table slots above against
+Checked offline only: the two table slots above against
 SkyrimVR.exe 1.4.15.0, and the Address Library IDs against the public VR database (not the copy a player
 installs). Not checked: that the hooks fire, that HIGGS answers and reports hands as expected, that idles
 play, that the menu voice reads the VR menu's list, the headset/controller target order, and every
 feature that now runs from the player update on VR.
+
+## VR Interface
+
+Native subtitles remain the default. Directional adds the speaker and headset-relative
+left, right or behind hints at line start. Disable names if the renderer adds them.
+Size, background, placement and timing remain with the native subtitle renderer.
+Test subtitles in VR Status runs locally for four seconds after closing the menu.
+Check two NPCs, ambient dialogue, narration, interruption and save reload together.
+
+## Wrist display
+
+Opt in under VR Interface. Choose glance or always visible, then restart. Automatic uses
+the non-dominant controller. Look down at the raised controller with its top facing you.
+The display reads local voice state, the current target and server connection. Thinking
+indicates a pending narrator turn. The normal HUD remains usable without overlay support.
+Check both controller roles, tracking loss, menus, wheel clearance and reload in a headset.
+
+## Repeat Last
+
+Choose CHIM Repeat Last on the wheel or assign the gesture in VRIK. Only a completed NPC
+voice message up to 16 MiB is retained in memory. Busy voice playback takes priority.
+Replay is local audio only. It sends no message and repeats no animation or action.
+Loading a game, starting another or disconnecting clears the clip. Verify with an
+action-bearing line, then interrupt a second line and check the previous clip still plays.

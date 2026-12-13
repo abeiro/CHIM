@@ -46,7 +46,6 @@ final class ApiKeyPolicy
         ],
         'tts' => [
             'inworld' => ['inworld'],
-            'elevenlabs' => ['elevenlabs'],
             'cartesia' => ['cartesia'],
         ],
         'stt' => [
@@ -68,6 +67,16 @@ final class ApiKeyPolicy
      */
     public static function providers(string $kind, string $driver): array
     {
+        // Music uses the single global default at dispatch. It has no editable badge binding.
+        if ($kind === 'music') {
+            return match ($driver) {
+                'suno' => ['sunoapi'],
+                'minimax' => ['fal'],
+                'eleven' => ['elevenlabs'],
+                'ace' => ['ace_step'],
+                default => [],
+            };
+        }
         if ($kind === 'llm' && $driver === self::OPENROUTER_DECISION_DRIVER) {
             return self::OPENROUTER_DECISION_PROVIDERS;
         }

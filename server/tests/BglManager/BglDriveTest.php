@@ -24,6 +24,7 @@ use Chim\Managers\BglManager\BglMerchants;
 use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\BglManager\BglManager;
 use Chim\Managers\BglManager\BglPositionResolver;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameTimeoutException;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
@@ -170,6 +171,39 @@ final class BglDriveTest extends TestCase
         self::assertStringContainsString("Places Lydia knows the way to (where each is, and how long the walk takes from here):\n- Bleak Falls Barrow (~2 h away)\n- Riverwood (~2 h away)", $completion->promptText(0));
         $row = BglHistory::findRecent(self::PLAYTHROUGH, $this->npcs['Lydia'], 5)[0];
         self::assertSame(['travel', 'executed', self::BARROW], [$row['action'], $row['status'], $row['args']['location_id']]);
+    }
+
+    /** Automatic movement must use the guarded mode and release only automatic slots when disabled. */
+    public function testAutoDriveYieldsToPersonalControl(): void {
+        $lydia = $this->npcs['Lydia'];
+        $config = new ConfigManager();
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET metadata = (metadata #- '{settings,bgl.control}') || CAST(? AS jsonb) WHERE character_id = ?",
+            [json_encode(['bgl_auto_enroll' => ['playthrough_id' => self::PLAYTHROUGH, 'drive_events' => 300]], JSON_THROW_ON_ERROR), $lydia]
+        );
+        \Chim\Core\DbManager\Database::getEntityManager()->clear();
+        $drive = $this->drive();
+        self::assertFalse($drive->isDriven($lydia));
+        $config->set(ConfigManager::BGL_AUTO_DRIVE_ENABLED, true);
+        self::assertTrue($drive->isDriven($lydia));
+        $row = $drive->propose(self::PLAYTHROUGH, $lydia, self::HOUR, ['name' => 'travel', 'place' => 'Riverwood', 'reason' => null],
+            self::DRAGONSREACH, $drive->destinations(self::DRAGONSREACH, []));
+        $drive->execute($row, [['plugin' => 'skyrim.esm', 'refid' => self::LYDIA]]);
+        self::assertSame('auto_travel', $this->calls[0][1]['mode']);
+
+        // A manual Drive on another NPC does not depend on either automatic switch.
+        $config->set(ConfigManager::BGL_AUTO_DRIVE_ENABLED, false);
+        self::assertFalse($drive->isDriven($lydia));
+        self::assertTrue($drive->isDriven($this->npcs['Farengar']));
+        self::assertSame(1, $drive->supervise(self::PLAYTHROUGH, BglManager::createDefault()->roster(), 2 * self::HOUR)['released']);
+        self::assertSame(BglDrive::RELEASE_METHOD, $this->calls[1][0]);
+
+        // A competing package after a reload must not start a loop of restore attempts.
+        $config->set(ConfigManager::BGL_AUTO_DRIVE_ENABLED, true);
+        $this->addState($lydia, 'travel', self::RIVERWOOD, 'Riverwood', 3 * self::HOUR, 2.0);
+        $this->driveError = 'package_conflict';
+        self::assertSame(0, $drive->supervise(self::PLAYTHROUGH, BglManager::createDefault()->roster(), 4 * self::HOUR)['restored']);
+        self::assertSame('release', $drive->state(self::PLAYTHROUGH, $lydia)['action']);
     }
 
     /**
@@ -599,7 +633,7 @@ final class BglDriveTest extends TestCase
         $completion = FakeTextCompletion::always('{"thought": "Farengar has the ingots.", "action": {"name": "buy", "item": "Iron Ingot", "count": 2, "from": "Farengar", "reason": "the order"}}');
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(callGame: $game), inventoryReader: static fn (int $id): array => ['gold' => 100, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -660,7 +694,7 @@ final class BglDriveTest extends TestCase
         $completion = new FakeTextCompletion(static fn (int $call): string => $answers[$call - 1] ?? '{"thought": "Done."}');
         $worker = fn (): BglLifeWorker => new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(callGame: $game), inventoryReader: static fn (int $id): array => ['gold' => 100, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: $game, register: $register));
 
         self::assertSame(1, $worker()->run(new WorkerLimits(5, 60))->unitsDone);
@@ -729,7 +763,7 @@ final class BglDriveTest extends TestCase
         $worker = fn (): BglLifeWorker => new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(random: static fn (int $min, int $max): int => $max, callGame: $game),
             inventoryReader: static fn (int $id): array => ['gold' => 10, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: $game));
 
         // Four hours in: no shift yet, and the work action is not settled for a driven NPC.
@@ -802,7 +836,7 @@ final class BglDriveTest extends TestCase
             inventoryReader: static fn (int $id): array => ['gold' => 10, 'truncated' => false, 'items' => [
                 ['rid' => '0005ACE4', 'name' => 'Iron Ingot', 'count' => 5, 'value' => 7, 'equipped' => false, 'type' => 'MISC'],
             ]],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]),
+            gameState: self::running(),
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
         $this->addPosition($lydia, 10 * self::HOUR, self::RIVERWOOD);
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -869,7 +903,7 @@ final class BglDriveTest extends TestCase
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: FakeTextCompletion::always('{"thought": "Still hoeing."}'),
             drive: $this->drive(), economy: new BglEconomy(callGame: $game),
             inventoryReader: static fn (int $id): array => ['gold' => 10, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]), merchants: new BglMerchants(callGame: $game));
+            gameState: self::running(), merchants: new BglMerchants(callGame: $game));
         $this->addPosition($lydia, 16 * self::HOUR, self::RIVERWOOD);
         BglTask::addManualRun(self::PLAYTHROUGH, $lydia, 16 * self::HOUR);
 
@@ -1014,7 +1048,7 @@ final class BglDriveTest extends TestCase
         $game = $this->conversationGame([['rid' => self::FARENGAR, 'name' => 'Farengar', 'race' => 'NordRace', 'gender' => 'male', 'distance' => 300]]);
         $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1 ? '{"thought": "A quiet evening in the keep."}' : self::TALK);
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: new BglDrive(callGame: $game),
-            gameState: new BglGameState(static fn (): array => ['paused' => false]), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
+            gameState: self::running(), conversation: new BglConversation(callGame: $game, pick: static fn (int $count): int => 0));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
 
@@ -1106,7 +1140,7 @@ final class BglDriveTest extends TestCase
         });
         $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
             economy: new BglEconomy(callGame: $game), inventoryReader: static fn (int $id): array => ['gold' => 100, 'items' => []],
-            gameState: new BglGameState(static fn (): array => ['paused' => false]), conversation: new BglConversation(callGame: $this->game(...)),
+            gameState: self::running(), conversation: new BglConversation(callGame: $this->game(...)),
             merchants: new BglMerchants(callGame: static fn (): array => ['merchants' => []]));
 
         self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
@@ -1175,7 +1209,13 @@ final class BglDriveTest extends TestCase
     private function lifeWorker(FakeTextCompletion $completion): BglLifeWorker
     {
         return new BglLifeWorker(BglManager::createDefault(), completion: $completion, drive: $this->drive(),
-            gameState: new BglGameState(static fn (): array => ['paused' => false]));
+            gameState: self::running());
+    }
+
+    /** The game is running and the scheduled actor is away. */
+    private static function running(): BglGameState {
+        return new BglGameState(static fn (string $method): array => $method === 'bgl.position.get'
+            ? ['samples' => [['loaded' => false]], 'missing' => []] : ['paused' => false]);
     }
 
     /**

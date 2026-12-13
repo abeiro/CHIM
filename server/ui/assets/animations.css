@@ -106,3 +106,8 @@ body .animations-page .anim-toggle[aria-disabled="true"] { color: #8a8a8a !impor
     .animations-page .anim-toggle[aria-disabled="true"] .anim-toggle-thumb { background: GrayText; }
     body.herika-pilot .animations-page .chim-library-toolbar .alphabet-button[aria-pressed="true"] { border: 2px solid Highlight !important; }
 }
+
+.animations-page .chim-library-card :is(input, select) { max-width: 100%; }
+.animations-page [data-pack-review] ol { max-height: 16rem; overflow: auto; overflow-wrap: anywhere; }
+.animations-page [data-pack-review] li { margin-block: .5rem; }
+.animations-page [data-pack-status]:empty { display: none; }

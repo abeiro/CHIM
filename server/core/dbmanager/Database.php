@@ -21,7 +21,7 @@ use Chim\Core\DbManager\Dao\UseSoulGazeClaimDAO;
 use Chim\Core\DbManager\Dao\CompanionReadingDAO;
 use Chim\Core\DbManager\Dao\DirectorSceneNoteDAO;
 use Chim\Core\DbManager\Dao\DirectorScenePlanDAO;
-use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\DbManager\Dao\DirectorMomentDAO;
 use Chim\Core\DbManager\Dao\ContextEventDAO;
 use Chim\Core\DbManager\Dao\PrismaHistoryReadDAO;
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
@@ -87,6 +87,7 @@ use Chim\Core\DbManager\Dao\ServerDAO;
 use Chim\Core\DbManager\Dao\SkyrimStatSnapshotDAO;
 use Chim\Core\DbManager\Dao\SttConnectorDAO;
 use Chim\Core\DbManager\Dao\TtsConnectorDAO;
+use Chim\Core\DbManager\Dao\TtsFillerDAO;
 use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 use Chim\Core\DbManager\Dao\NpcPerceptionDAO;
 use Chim\Core\DbManager\Dao\VisionDescriptionDAO;
@@ -124,7 +125,7 @@ final class Database
         DialogueResponseDAO::class,
         DirectorSceneNoteDAO::class,
         DirectorScenePlanDAO::class,
-        TriggerDAO::class,
+        DirectorMomentDAO::class,
         PluginDAO::class,
         PluginDataDAO::class,
         PluginGameDAO::class,
@@ -185,6 +186,7 @@ final class Database
         SkyrimStatSnapshotDAO::class,
         SttConnectorDAO::class,
         TtsConnectorDAO::class,
+        TtsFillerDAO::class,
         SoulgazeImageDAO::class,
         NpcPerceptionDAO::class,
         VisionDescriptionDAO::class,

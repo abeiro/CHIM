@@ -9,6 +9,7 @@
 #include "core/Log.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/bgl/BglDrive.h"
 #include "features/bgl/BglRoster.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/narrator/NarratorCheckpoint.h"
@@ -152,6 +153,7 @@ namespace chim {
         // Loading the same such save file again in this game session keeps the UUID it got the first
         // time, so one old save does not turn into several playthroughs. Without a file name there is
         // nothing to match, and a new UUID is made as before.
+        startedHistory = false;
         if (currentPlaythroughId.empty()) {
             const auto known = loadingSaveFile.empty() ? unrecordedSaves.end() : unrecordedSaves.find(loadingSaveFile);
             if (known != unrecordedSaves.end()) {
@@ -160,6 +162,7 @@ namespace chim {
                     Text::limit(loadingSaveFile, SAVE_FILE_BYTES));
             } else {
                 currentPlaythroughId = Uuid::random();
+                startedHistory = !sawPlaythroughRecord;
                 spdlog::info("playthrough_created playthrough_id={} reason=save_without_state", currentPlaythroughId);
                 if (!loadingSaveFile.empty() && unrecordedSaves.size() < UNRECORDED_SAVE_LIMIT) {
                     unrecordedSaves.emplace(loadingSaveFile, currentPlaythroughId);
@@ -303,6 +306,12 @@ namespace chim {
         QuestAssets::write(*argInterface);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
+        // Slots have fixed numbers across loads. Old saves only have manually driven slots.
+        const auto automatic = BglDrive::get().automaticSlots;
+        if (automatic && (!argInterface->OpenRecord(BglDrive::AUTO_RECORD, 1) ||
+            !argInterface->WriteRecordData(&automatic, sizeof(automatic)))) {
+            spdlog::error("bgl_auto_slots_write_failed");
+        }
         NpcTravel::write(*argInterface);
         ObjectNpcs::write(*argInterface);
         VanillaDialogue::write(*argInterface);
@@ -352,6 +361,16 @@ namespace chim {
                 VanillaVoiceMute::read(*argInterface, version, length);
                 continue;
             }
+            if (type == BglDrive::AUTO_RECORD) {
+                std::uint32_t automatic = 0;
+                if (version == 1 && length == sizeof(automatic) &&
+                    argInterface->ReadRecordData(&automatic, sizeof(automatic)) == sizeof(automatic)) {
+                    BglDrive::get().automaticSlots = automatic;
+                } else {
+                    spdlog::warn("bgl_auto_slots_record_invalid");
+                }
+                continue;
+            }
             if (type == BglRoster::RECORD_TYPE) {
                 BglRoster::read(*argInterface, version, length);
                 continue;
@@ -371,6 +390,9 @@ namespace chim {
             if (type == CompanionOrders::RECORD_TYPE) {
                 CompanionOrders::get().read(*argInterface, version, length);
                 continue;
+            }
+            if (type == RECORD_TYPE) {
+                sawPlaythroughRecord = true;
             }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
@@ -398,10 +420,12 @@ namespace chim {
         QuestProgress::reset();
         QuestAssets::reset();
         BglRoster::reset();
+        BglDrive::get().automaticSlots = 0;
         NpcTravel::reset();
         ObjectNpcs::reset();
         VanillaDialogue::reset();
         CompanionOrders::get().resetSaved();
+        sawPlaythroughRecord = false;
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }
@@ -465,8 +489,15 @@ namespace chim {
                     // and only while the load it belongs to is still the one being played.
                     if (path == LOADED_PATH) {
                         if (const auto* tasks = SKSE::GetTaskInterface()) {
-                            GameTask::add(tasks, [postedSession, continuing]() {
+                            const bool restored = argResponse.body.is_object() && argResponse.body.contains("type") &&
+                                argResponse.body["type"] == "save.restored";
+                            GameTask::add(tasks, [postedSession, continuing, restored]() {
                                 if (LoadEpoch::matches(postedSession)) {
+                                    // Only this load can replace its usual Continuing line with the first-history notice.
+                                    if (startedHistory && restored) {
+                                        RollbackPrompt::offerNewHistory(postedSession.localEpoch);
+                                        return;
+                                    }
                                     const auto text = "Continuing " + continuing;
                                     RE::DebugNotification(text.c_str(), nullptr, false);
                                     spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));

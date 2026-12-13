@@ -10,9 +10,7 @@
  * sample by reference. The older local servers use /upload_sample and
  * DELETE /voices/{name}. Cartesia and Inworld keep a voice-id ledger in
  * configuration; unsync forgets it, and delete removes only a clone this
- * server created. Preset providers (Piper, Kokoro) are only
- * tested by voice name: nothing is listed, uploaded or cloned on them. There
- * is no multi-voice call: the page repeats one voice.
+ * server created. The page repeats one voice at a time.
  */
 declare(strict_types=1);
 
@@ -24,9 +22,7 @@ use Chim\Drivers\Tts\Drivers\CartesiaDriver;
 use Chim\Drivers\Tts\Drivers\ChatterboxDriver;
 use Chim\Drivers\Tts\Drivers\HiggsTtsDriver;
 use Chim\Drivers\Tts\Drivers\InworldDriver;
-use Chim\Drivers\Tts\Drivers\KokoroDriver;
 use Chim\Drivers\Tts\Drivers\OmniVoiceDriver;
-use Chim\Drivers\Tts\Drivers\PiperTtsDriver;
 use Chim\Drivers\Tts\Drivers\PocketTtsDriver;
 use Chim\Drivers\Tts\Drivers\XttsFastApiDriver;
 use Chim\Drivers\Tts\Exception\TTSConfigurationException;
@@ -59,14 +55,12 @@ final class StudioAdmin
     /** @var array<string, class-string<TTSDriverInterface>> */
     private const DRIVER_CLASSES = [
         'pockettts' => PocketTtsDriver::class,
-        'higgs' => HiggsTtsDriver::class,
-        'inworld' => InworldDriver::class,
         'chatterbox' => ChatterboxDriver::class,
         'xtts-fastapi' => XttsFastApiDriver::class,
+        'higgs' => HiggsTtsDriver::class,
         'omnivoice' => OmniVoiceDriver::class,
         'cartesia' => CartesiaDriver::class,
-        'piper-tts' => PiperTtsDriver::class,
-        'kokoro' => KokoroDriver::class,
+        'inworld' => InworldDriver::class,
     ];
 
     private readonly VoiceSampleCache $samples;
@@ -96,19 +90,23 @@ final class StudioAdmin
     }
 
     /**
-     * Lists the Studio providers and the stored connectors, without contacting a provider.
+     * Lists the Studio providers and supported saved connectors, without contacting a provider.
      *
      * @param iterable<TtsConnector> $connectors
      * @return array<string, mixed>
      */
     public function inventory(iterable $connectors): array
     {
+        $order = array_flip(TTSWrapper::driverNames());
         $shown = [];
         foreach ($connectors as $connector) {
             if ($connector->getId() === null) {
                 continue;
             }
             $driver = strtolower(trim((string) $connector->getDriver()));
+            if (!isset($order[$driver])) {
+                continue;
+            }
             $shown[] = [
                 'id' => (int) $connector->getId(),
                 'label' => self::shown((string) $connector->getLabel()),
@@ -120,7 +118,9 @@ final class StudioAdmin
                 'hinted_mode' => $this->hintedMode($connector),
             ];
         }
-        usort($shown, static fn (array $first, array $second): int => $first['id'] <=> $second['id']);
+        usort($shown, static fn (array $first, array $second): int =>
+            ($order[$first['driver']] <=> $order[$second['driver']]) ?: ($first['id'] <=> $second['id'])
+        );
 
         return [
             'providers' => StudioCatalog::inventory(),
@@ -159,19 +159,6 @@ final class StudioAdmin
                 'detected_provider' => '',
                 'code' => $configured ? 'configured' : 'not_configured',
                 'message' => $configured ? 'The connector has the fields this provider requires.' : 'The connector is missing a credential or workspace.',
-            ];
-        }
-        if ($family === 'preset') {
-            // No probe: these services have no shared identity route, so only the saved connector is read.
-            $configured = $base['endpoint_present'];
-
-            return $base + [
-                'configured' => $configured,
-                'reachable' => null,
-                'mode' => 'preset',
-                'detected_provider' => '',
-                'code' => $configured ? 'configured' : 'not_configured',
-                'message' => $configured ? 'The connector has the fields this provider requires.' : 'The connector is missing a service address.',
             ];
         }
         if (!$base['endpoint_present']) {
@@ -223,9 +210,6 @@ final class StudioAdmin
             $remote = $provider === 'higgs' ? $this->higgsNames($connector) : null;
 
             return $this->speakerReport($connector, $provider, $mode, null, $local, $localIds, $remote ?? [], $remote !== null);
-        }
-        if ($mode === 'preset') {
-            return $this->speakerReport($connector, $provider, $mode, null, $local, $localIds, [], false);
         }
         if ($mode === 'account') {
             $this->requireCloud($connector, $provider);
@@ -310,6 +294,38 @@ final class StudioAdmin
     }
 
     /**
+     * On first speech a key alone can reuse a unique account voice. A workspace is
+     * still mandatory for creating voices and for all manual Studio operations.
+     */
+    public function prepareAccountVoice(TtsConnector $connector, string $voiceId, bool $lookupOnly = false): void {
+        $provider = $this->provider($connector);
+        // Only the original voice may create a clone. A substitute can reuse an existing account voice.
+        if ($lookupOnly && $provider !== 'inworld') {
+            throw new DomainException('unsupported');
+        }
+        if (!$lookupOnly && ($provider !== 'inworld' || $this->workspacePresent($connector))) {
+            $this->voice($connector, $voiceId, 'sync', null);
+
+            return;
+        }
+        if (!$this->hasEndpoint($connector) || !$this->credentialPresent($connector)) {
+            throw new DomainException('not_configured');
+        }
+        $this->state->locked(function () use ($connector, $voiceId): void {
+            // Check again under the same lock as manual sync. Never create from an unscoped lookup.
+            if ($this->binding($connector, $voiceId) !== null) {
+                return;
+            }
+            $found = $this->findInworld($connector, $voiceId);
+            if ($found === '') {
+                // A complete list with no match is distinct from an unconfigured connector.
+                throw new DomainException('voice_not_found');
+            }
+            $this->putBinding($connector, $voiceId, $found, false, '');
+        });
+    }
+
+    /**
      * Forgets the cached cloud voice IDs for one connector. Local samples stay.
      *
      * @return array<string, mixed>
@@ -383,7 +399,7 @@ final class StudioAdmin
         try {
             $audio = $this->speak($connector, $spokenAs, $mode === 'audio_cpp');
         } catch (DomainException $exception) {
-            if ($exception->getMessage() !== 'provider_failed' || $prepared !== 'none' || in_array($mode, ['audio_cpp', 'preset'], true)) {
+            if ($exception->getMessage() !== 'provider_failed' || $prepared !== 'none' || $mode === 'audio_cpp') {
                 throw $exception;
             }
             if ($mode === 'account') {
@@ -503,9 +519,6 @@ final class StudioAdmin
         $provider = $this->provider($connector);
         if ($this->family($provider) === 'cloud') {
             return 'account';
-        }
-        if ($this->family($provider) === 'preset') {
-            return 'preset';
         }
         if ($provider === 'higgs') {
             return 'audio_cpp';
@@ -786,7 +799,7 @@ final class StudioAdmin
             'provider' => $provider,
             'mode' => $mode,
             'language' => $language,
-            'speaker_source' => in_array($mode, ['audio_cpp', 'preset'], true) ? 'local_samples' : ($mode === 'account' ? 'account' : 'provider'),
+            'speaker_source' => $mode === 'audio_cpp' ? 'local_samples' : ($mode === 'account' ? 'account' : 'provider'),
             'remote_supported' => $remoteSupported,
             'local_samples' => $local,
             'remote_speakers' => $remote,
@@ -1293,7 +1306,7 @@ final class StudioAdmin
         $matches = [];
         foreach ($rows as $row) {
             $id = (string) ($row['id'] ?? '');
-            if (str_contains($id, '__') && strtolower(explode('__', $id, 2)[1]) === $needle) {
+            if (strtolower($id) === $needle || (str_contains($id, '__') && strtolower(explode('__', $id, 2)[1]) === $needle)) {
                 $exact[$id] = $id;
             } elseif (in_array($needle, $this->acceptNames([$this->inworldName($row)]), true)) {
                 $matches[$id] = $id;
@@ -1480,26 +1493,11 @@ final class StudioAdmin
     }
 
     /**
-     * Returns the key a driver sends: required for the cloud drivers,
-     * optional for Kokoro (a remote OpenAI-compatible host), none otherwise.
+     * Only cloud drivers send credentials.
      */
     private function driverKey(TtsConnector $connector, string $name): string
     {
-        if (in_array($name, ['cartesia', 'inworld'], true)) {
-            return $this->apiKey($connector);
-        }
-        if ($name !== 'kokoro') {
-            return '';
-        }
-        try {
-            return $this->apiKey($connector);
-        } catch (DomainException $exception) {
-            if ($exception->getMessage() !== 'not_configured') {
-                throw $exception;
-            }
-
-            return '';
-        }
+        return in_array($name, ['cartesia', 'inworld'], true) ? $this->apiKey($connector) : '';
     }
 
     /**

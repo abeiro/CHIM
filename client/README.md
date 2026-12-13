@@ -1,5 +1,7 @@
 # CHIM 4 (SKSE plugin)
 
+Ask a [bard](../server/managers/Bard/README.md) for a song in normal typed or voice dialogue.
+
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. The project is being
 rebuilt from scratch. Source layout:
 
@@ -129,6 +131,54 @@ Client and server must be updated together: this client needs a chim server that
 
 Not verified in game or against a live server.
 
+## CHIM windows
+
+CHIM prefers Magelight UI 1.9.2 or newer and falls back to PrismaUI. Install either one.
+With Magelight UI 1.11.0 or newer, choose CHIM from the mod launcher (Page Up by default).
+Existing hotkeys and the title buttons still work when the launcher is disabled.
+
+On a flat display with Magelight UI main-menu support enabled, open CHIM from the launcher
+or press the configured menu key at the title screen. The connection panel checks the running
+server's API, reports its version and socket status, and lets you save new API or socket
+addresses. Check again tests the current connection. Restart the game to use saved changes.
+Character, playthrough and gameplay controls remain available only in the game.
+
+With Magelight UI 1.10 or newer and a listening screen reader, CHIM announces the chat target,
+incoming NPC lines in visible chat or Recent Context, NPC profiles, diary pages and connection
+or settings problems. Use Up and Down or Home and End on menu buttons and diary authors.
+Enter selects the focused author. The keys still edit text normally in address fields.
+
+On supported flat-screen loading screens, a small passive CHIM panel shows the socket state
+when loading began and whether plugins were syncing or a session was starting or ready.
+It needs loading-screen pages and the page thread enabled. It disappears when loading ends.
+PrismaUI keeps the existing windows without this overlay.
+
+- On a flat display, use the left stick to move the cursor and the bottom face button to click.
+  The CHIM menu, Settings, Utilities, Diaries and Background Life start with directional navigation
+  when the page helper is available. Click the right stick to switch between directional or key input
+  and the cursor. The highlighted control has a gold outline in directional mode. Confirmations start with
+  directional selection on the safe choice. The right face button backs out.
+  If the host cannot use the controller, Interact and confirmations keep their previous fallback.
+- In VR, use existing controller bindings to open windows. Interactive panels recenter on focus.
+  The Info HUD follows your head. Recent Context shares the interactive chat view.
+  To toggle the CHIM menu with left Grip plus left stick click, set `MenuChord=1` under `[VR]`
+  in chim.ini before starting the game. For chat use right Grip plus right stick click
+  (`ChatChord=1`). For Utilities use left Grip plus X (`UtilitiesChord=1`). All three are opt-in.
+  Under the same section, `PanelDistance` (0.6 to 3 metres), `PanelOffset` (-0.5 to 0.5 metres
+  vertically) and `PanelScale` (0.5 to 1.5 times the usual width) apply to interactive panels.
+  Defaults are 1.2, 0 and 1. Set `PlaceAtGaze=1` to place panels where you look on focus
+  and keep them there until reopened. Leave it at 0 for gentle follow. Restart after editing.
+- Magelight UI can play opening and closing sounds, tint the pointer and theme the VR keyboard.
+  Confirmation questions are announced when a screen reader is listening. The flat-screen menu
+  can paint before first use. A display resize updates the scale and HUD bounds without reopening pages.
+  A failed document gets one reload attempt. Reopen the window to try your action again.
+  If the renderer shuts down, restart the game to restore the UI.
+- On flat displays the initial scale is 125% at 1440p and 175% at 2160p when the width permits.
+  The passive Info HUD occupies a narrow strip at the top right.
+- With player updates or input dispatch available, Diaries, Background Life and the server browser can sleep after one minute hidden,
+  Utilities after two and Settings after three. Opening a sleeping page waits up to five seconds
+  for a compatible document. Escape cancels the pending opening. Exports continue while hidden.
+
 ## Conversation continuity
 
 Every typed or push-to-talk line still starts its own cancellable `chain_id`. It also carries a
@@ -177,6 +227,11 @@ original plugin) so the NPC fills more of the frame, then puts your own field of
 field of view already at or below 60 is left alone. Other overlays (Steam, ENB, other mods' windows) can
 still appear in that frame. Use windowed or borderless mode and close any overlays you do not want
 to share.
+With accelerated Magelight UI, an NPC portrait accepted by the gallery also supplies a
+192 × 256 local texture. The next chat with that target, Diaries, Background Life and NPC
+cards and profiles use the captured portrait. Up to eight recent portraits stay in memory
+until a load or revert. There is no continuous camera feed or extra capture. PrismaUI,
+older servers and unavailable textures retain the existing gallery or race art where provided.
 The screenshot stays in memory on the client. The NPC comments on the scene through
 normal dialogue and voice delivery. Loading, changing the target or cell before the
 description returns, and cancelling the turn discard the pending client result.

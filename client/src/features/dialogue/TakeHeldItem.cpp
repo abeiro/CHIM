@@ -5,9 +5,11 @@
 // then Actor::PickUpObject, and the NPC's count of that base must have grown. The transfer is
 // then sent to the history (ItemEvents::reportGiven). Nothing is saved and no receipt is sent.
 
+#include "skyrim/VrHaptics.h"
 #include "features/dialogue/TakeHeldItem.h"
 
 #include "core/AgentRegistry.h"
+#include "features/context/ActionEvents.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
@@ -152,9 +154,15 @@ namespace chim {
         return gap >= 0.0f && gap <= ITEM_RANGE ? ref : nullptr;
     }
 
+    RE::ObjectRefHandle TakeHeldItem::captureHeldItem() {
+        const auto holding = PlayerGrab::held();
+        return holding.ref ? holding.ref->GetHandle() : RE::ObjectRefHandle{};
+    }
+
     bool TakeHeldItem::offer(RE::Actor& argActor, const LoadSession& argSession, const std::string& argChainId, std::uint64_t argConnection,
+        const std::optional<RE::ObjectRefHandle>& argHeldAtStart,
         nlohmann::json& argHeld) {
-        // The grab-key hold of SE/AE, or the object in a VR hand (right hand first) when HIGGS is installed.
+        // Never substitute another object while speech is being transcribed.
         argHeld = nlohmann::json();
         if (argChainId.empty() || argConnection == 0) {
             return false;
@@ -167,7 +175,7 @@ namespace chim {
         }
         const auto holding = PlayerGrab::held();
         const auto& grabbed = holding.ref;
-        if (!grabbed) {
+        if (!grabbed || (argHeldAtStart && argHeldAtStart->get().get() != grabbed.get())) {
             return false;
         }
         if (!takeableRef(*grabbed)) {
@@ -434,6 +442,8 @@ namespace chim {
                 finish(argPending, "still_held", false);
                 return;
             }
+            const auto hands = PlayerGrab::heldRefs();
+            VrHaptics::play(VrHaptics::Cue::RELEASE, hands[0].get() == item ? VrHaptics::Hand::RIGHT : VrHaptics::Hand::LEFT);
             RE::DebugNotification(std::format("Let go of {} for {}.", argPending.itemName, argPending.npcName).c_str(), nullptr, false);
             spdlog::info("take_held_item_waiting_release message_id={} item={:08X}", argPending.messageId, argPending.itemId);
             std::optional<Pending> replaced;
@@ -482,6 +492,7 @@ namespace chim {
             justTookActor = argPending.actorId;
             justTookAt = std::chrono::steady_clock::now();
         }
+        ActionEvents::pollGrabs(argPending.itemId);
         finish(argPending, "item_transferred", true);
     }
 

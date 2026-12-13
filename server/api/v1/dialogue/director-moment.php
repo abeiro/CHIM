@@ -6,14 +6,14 @@
  * The game sends dialogue.director.moment from its idle poll with the nearby
  * NPCs. The answer is immediate: a skip with a reason, or an offered moment
  * that the game may turn into one Director scene (director-scene.php with
- * moment_id) within DirectorMoments::LIFETIME_SECONDS. Rule fires go first; a
+ * moment_id) within DirectorMoments::LIFETIME_SECONDS. A
  * Decisions model judgement only runs within its chance and hourly cap, never
  * under the dialogue lock. Nothing is queued and no line is spoken here.
  * See api/v1/dialogue/PLAN.md, "Automatic director".
  */
 declare(strict_types=1);
 
-use Chim\Core\DbManager\Dao\TriggerDAO;
+use Chim\Core\DbManager\Dao\DirectorMomentDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\CombatBark;
 use Chim\Core\Entities\System\Playthrough;
@@ -31,7 +31,7 @@ use Chim\Managers\DecisionManager\ChoiceResult;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\ReferenceResolver\RuntimeId;
-use Chim\Managers\TriggerManager\DirectorMoments;
+use Chim\Managers\DialogueManager\DirectorMoments;
 
 const DIRECTOR_MOMENT_TYPE = 'dialogue.director.moment';
 
@@ -83,10 +83,10 @@ try {
         if (DialogueRechat::holdsFloor($pt, $now)) {
             return 'rechat';
         }
-        if (TriggerDAO::hasOpenScenePlan($pt, $load)) {
+        if (DirectorMomentDAO::hasOpenScenePlan($pt, $load)) {
             return 'scene_open';
         }
-        $since = TriggerDAO::secondsSincePlayerRequest($pt);
+        $since = DirectorMomentDAO::secondsSincePlayerRequest($pt);
         if ($since !== null && $since < (int) $config->get(ConfigManager::DIRECTOR_AUTO_QUIET_SECONDS)) {
             return 'player_recent';
         }

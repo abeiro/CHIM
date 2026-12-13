@@ -7,9 +7,11 @@
 #include <cstdint>
 #include <functional>
 #include <string_view>
+#include <string>
 
 namespace chim {
-    // Shared by every view. request() decides the host once; the other methods are safe from any thread.
+    struct PortraitPixels;
+    // Shared by every view. request() decides the host once; opening and polling run on the game thread.
     class UiHost {
     public:
         // Returns the host as a PRISMA_UI_API::IVPrismaUI1*, or null when neither host is installed.
@@ -22,6 +24,28 @@ namespace chim {
         // Runs argHandler on the game thread when the host takes argView's focus away by itself, such as
         // Magelight's own close key or a load. PrismaUI never does this, so it never calls the handler.
         static void onFocusLost(std::uint64_t argView, void (*argHandler)());
+
+        // Optional host features. Other hosts retain the normal synchronous opening path.
+        // Game-thread portrait lookups use the exact gallery image or the pinned actor of this load.
+        static bool supportsPortraits();
+        static void updatePortrait(std::uint32_t argHandle, std::string_view argImage, const PortraitPixels& argPixels);
+        static std::string portraitFor(std::string_view argImage, std::uint32_t argHandle = 0);
+        static void clearPortraits();
+
+        // Snapshot at the menu edge. Tasks queued during a load may not run until it ends.
+        static void onLoadingMenu(bool argOpen, bool argConnected, bool argSyncing);
+        enum class VrShortcut { Menu, Chat, Utilities };
+        // Only report a live host that advertises headset rendering.
+        static bool supportsVr();
+        static void bindVrShortcut(std::uint64_t argView, VrShortcut argShortcut, void (*argToggle)());
+        static bool enableMainMenu(std::uint64_t argView);
+        static void registerLauncher(std::uint64_t argView, void (*argOpen)(), void (*argToggle)());
+        static bool supportsGamepad(std::uint64_t argView);
+        static void openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen);
+        static void cancelOpening();
+        static void enableOpeningPump();
+        static bool openingPending();
+        static void pollOpening();
 
         // Hands the work to Magelight inside its page callbacks or defers the post on VR.
         // Flat PrismaUI callbacks continue to use the normal game task queue directly.

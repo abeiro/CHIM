@@ -40,7 +40,6 @@
 
 namespace chim {
     namespace {
-        constexpr REL::Version BOX_RUNTIME{1, 6, 1170, 0};
         constexpr RE::FormID GOLD_FORM_ID = 0xF;
         constexpr auto BUTTON_YES = "Yes";
         constexpr auto BUTTON_CANCEL = "Cancel";
@@ -182,7 +181,7 @@ namespace chim {
 
         // Shows the game's Yes/No box. False means no box was queued.
         bool showBox(const std::string& argBody, std::uint64_t argToken, std::uint64_t argBoxEpoch) {
-            if (REL::Module::get().version() != BOX_RUNTIME) {
+            if (!ConfirmationView::supportsNativeBox()) {
                 return false;
             }
             auto* factory = RE::MessageDataFactoryManager::GetSingleton();

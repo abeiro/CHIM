@@ -876,6 +876,7 @@
             line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
                 : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.'
                 : 'Changes save automatically. Keys and Rechat apply immediately. Restart Skyrim for other changes.';
+            if (active) { window.chimAnnounce('settings', opening + ':mcm:' + mcm.status, line.textContent, mcm.status === 'error'); }
             byId('editor-reload').disabled = !!saving || view.status === 'loading';
             byId('save-notice').hidden = canSave;
             return;
@@ -886,6 +887,7 @@
             : view.status === 'error' ? 'The CHIM server could not be read. Press Refresh to try again.'
             : saving ? 'Saving...'
             : canSave ? 'Changes require Save.' : 'Read only.';
+        if (active) { window.chimAnnounce('settings', opening + ':' + line.textContent, line.textContent, view.status === 'error'); }
         byId('editor-reload').disabled = !!saving || view.status === 'loading';
         byId('save-notice').hidden = canSave;
     }
@@ -1709,7 +1711,8 @@
     var PORTRAIT_PATTERN = /^http:\/\/[^\s"'<>]+$/;
     function showPortrait(holder, npc) {
         var initial = npc && npc.name ? npc.name.charAt(0).toUpperCase() : (npc ? '?' : '');
-        holder.textContent = initial;
+        var placeholder = document.createTextNode(initial);
+        holder.replaceChildren(placeholder);
         if (!npc || typeof npc.portrait !== 'string' || !PORTRAIT_PATTERN.test(npc.portrait)) {
             return;
         }
@@ -1717,10 +1720,10 @@
         image.alt = '';
         image.className = 'npc-portrait-image';
         image.addEventListener('load', function () {
-            holder.textContent = '';
-            holder.appendChild(image);
+            // A late gallery response must not replace the next NPC in the shared editor.
+            if (placeholder.parentNode === holder) { holder.replaceChild(image, placeholder); }
         });
-        image.src = npc.portrait;
+        window.chimPortrait(image, npc.livePortrait, npc.portrait);
     }
 
     function showEditorTab(name) {
@@ -2346,6 +2349,9 @@
             review(scope);
         }
         render();
+        if (view.status === 'ready' && view.what === 'npc' && editorNpc === view.id) {
+            window.chimAnnounce('profile', state.opening + ':' + state.request, 'NPC profile: ' + byId('editor-title').textContent);
+        }
         if (direct && state.status === 'loading' && editorNpc && !document.querySelector('#editor-modal :focus')) {
             document.querySelector('.editor-tab').focus();
         }
@@ -2581,8 +2587,8 @@
     function askMcm(text, yesText, onYes) {
         mcm.confirm = {text: text, yesText: yesText, onYes: onYes};
         render();
-        var yes = byId('mcm-confirm-yes');
-        if (yes) { yes.focus(); }
+        var no = byId('mcm-confirm-no');
+        if (no) { no.focus(); }
     }
 
     // The CHIM key other than argSetting that has argCode, or null.
@@ -2953,7 +2959,9 @@
             });
             yes.id = 'mcm-confirm-yes';
             actions.appendChild(yes);
-            actions.appendChild(mcmButton('No', '', function () { mcm.confirm = null; render(); }));
+            var no = mcmButton('No', '', function () { mcm.confirm = null; render(); });
+            no.id = 'mcm-confirm-no';
+            actions.appendChild(no);
             box.appendChild(actions);
         }
         MCM_PAGES.forEach(function (group) {

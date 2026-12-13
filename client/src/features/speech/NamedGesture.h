@@ -56,6 +56,9 @@ namespace chim {
             std::shared_ptr<LineGuard> guard;
         };
 
+        // Advertise only local mappings that this actor can play.
+        static void offer(RE::Actor& argActor, nlohmann::json& argBody);
+
         // Worker thread. A guard when this line is an ordinary NPC line with a gesture, else empty.
         static std::shared_ptr<LineGuard> openLine(const SpeechLine& argLine);
 

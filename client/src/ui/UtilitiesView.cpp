@@ -47,6 +47,7 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         UiHost::onFocusLost(view, []() { close(); });
+        UiHost::bindVrShortcut(view, UiHost::VrShortcut::Utilities, &UtilitiesView::toggle);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // Copied before leaving PrismaUI's thread; the page's string is not ours to keep.
             const auto epoch = LoadEpoch::current();
@@ -88,7 +89,7 @@ namespace chim {
 
     void UtilitiesView::setVoiceExport(const VoiceExportState& argState) {
         // Before the page is ready its functions do not exist yet; the window asks again when it opens.
-        if (!prisma || !view || !domReady) {
+        if (!prisma || !view || !domReady || !isOpen) {
             return;
         }
         const auto json = nlohmann::json{{"running", argState.running},
@@ -109,7 +110,7 @@ namespace chim {
 
     void UtilitiesView::setLocationExport(const LocationExportState& argState) {
         // Same rule as the voice export: nothing is sent before the page is ready.
-        if (!prisma || !view || !domReady) {
+        if (!prisma || !view || !domReady || !isOpen) {
             return;
         }
         const auto json = nlohmann::json{{"running", argState.running},
@@ -130,7 +131,7 @@ namespace chim {
 
     void UtilitiesView::setMapTiles(const MapTilesState& argState) {
         // Same rule as the exports: nothing is sent before the page is ready.
-        if (!prisma || !view || !domReady) {
+        if (!prisma || !view || !domReady || !isOpen) {
             return;
         }
         const auto json = nlohmann::json{{"running", argState.running},
@@ -155,7 +156,7 @@ namespace chim {
     void UtilitiesView::setNamedPlace(const NamedPlaceState& argState) {
         // Same rule as the exports: nothing is sent before the page is ready. The place ID goes as
         // text, so the page never rounds a large number.
-        if (!prisma || !view || !domReady) {
+        if (!prisma || !view || !domReady || !isOpen) {
             return;
         }
         const auto json = nlohmann::json{{"busy", argState.busy},
@@ -183,7 +184,7 @@ namespace chim {
 
     void UtilitiesView::setQuestStop(const QuestStopState& argState) {
         // Same rule as the exports: nothing is sent before the page is ready.
-        if (!prisma || !view || !domReady) {
+        if (!prisma || !view || !domReady || !isOpen) {
             return;
         }
         const auto json = nlohmann::json{{"busy", argState.busy}, {"message", Text::limit(argState.message, 1000)}}
@@ -223,6 +224,12 @@ namespace chim {
             RE::DebugNotification("CHIM utilities need Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
+        UiHost::openWhenReady(view, []() { return pageChecked && domGeneration == latestDomGeneration.load(); },
+            [argPlaceOnly]() { openReady(argPlaceOnly); });
+    }
+
+    void UtilitiesView::openReady(bool argPlaceOnly) {
+        // Recheck the opening conditions after the document has loaded.
         if (!domReady || !pageChecked || domGeneration != latestDomGeneration.load()) {
             RE::DebugNotification("CHIM utilities are still loading.", nullptr, false);
             return;
@@ -238,7 +245,6 @@ namespace chim {
         ++openingSequence;
         openEpoch = LoadEpoch::current();
         const auto opening = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"place", argPlaceOnly}}.dump();
-        api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         api(prisma)->Show(view);
         if (!api(prisma)->Focus(view, true, false)) {
             close();
@@ -246,13 +252,18 @@ namespace chim {
             return;
         }
         isOpen = true;
+        api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, opening.c_str());
         if (onOpen) {
             onOpen();
         }
     }
 
     void UtilitiesView::close() {
-        // Gives keyboard focus back to the game before hiding the page. A running export goes on.
+        // Retire the old tool before a later wake-up can show its contents. Exports keep running.
+        if (prisma && view && isOpen) {
+            const auto closed = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"closed", true}}.dump();
+            api(prisma)->InteropCall(view, SET_OPENING_FUNCTION, closed.c_str());
+        }
         if (prisma && view) {
             api(prisma)->Unfocus(view);
             api(prisma)->Hide(view);

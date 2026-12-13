@@ -3,6 +3,8 @@
 // guarded gameplay poll. Narrator text uses the worker and its frozen admission.
 // Desktop focus protects open mic and keyboard input unless the user allows background VR hotkeys.
 
+#include "skyrim/VrHaptics.h"
+#include "skyrim/VrWrist.h"
 #include "features/dialogue/PushToTalk.h"
 
 #include "audio/Microphone.h"
@@ -78,7 +80,7 @@ namespace chim {
     }
 
     // This path uses the explicit target and published admission only, even on the input thread.
-    bool PushToTalk::onNarratorKeyDown() {
+    bool PushToTalk::onNarratorKeyDown(bool argGesture) {
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session || !NarratorDialogue::isTarget(*session)) {
             return false;
@@ -117,6 +119,9 @@ namespace chim {
             heldTake = takeId;
             narratorTakeAdmission = admission;
             pending = Take{takeId, {}, std::move(turn), maxLength};
+            listenerLabel = "Narrator";
+            pending->gesture = argGesture;
+            gestureTake = argGesture ? takeId : 0;
         }
         wakeUp.notify_all();
         spdlog::info("push_to_talk_pressed take={} mode=narrator", takeId);
@@ -135,6 +140,9 @@ namespace chim {
     // A changed target or cancelled take cannot redirect the original narrator key release.
     bool PushToTalk::onNarratorKeyUp() {
         std::lock_guard lock(mutex);
+        if (gestureTake && gestureTake == heldTake) {
+            return true;
+        }
         if (narratorPress == 0) {
             return false;
         }
@@ -161,11 +169,30 @@ namespace chim {
         }
     }
 
+    void PushToTalk::toggleGesture() {
+        // Never submit a button-owned take or treat a stale release as a new press.
+        {
+            std::lock_guard lock(mutex);
+            if (gestureTake && heldTake == gestureTake) {
+                releasedTake = heldTake;
+                heldTake = 0;
+                narratorPress = 0;
+                return;
+            }
+            if (heldTake || queuedPress) {
+                return;
+            }
+        }
+        if (gameInForeground() && !onNarratorKeyDown(true)) {
+            startOrdinaryTake(nullptr, true);
+        }
+    }
+
     void PushToTalk::onKeyDown() {
         startOrdinaryTake(nullptr);
     }
 
-    void PushToTalk::startOrdinaryTake(const QueuedPress* argPress) {
+    void PushToTalk::startOrdinaryTake(const QueuedPress* argPress, bool argGesture) {
         // Presses in menus and the chat are ignored, as the key may mean something else there. The
         // listener is chosen now, when the player starts speaking, and kept for the whole take. Speaking
         // interrupts the NPCs: replies the server has not delivered yet are cancelled now, so none of
@@ -232,9 +259,12 @@ namespace chim {
             const auto* cell = player ? player->GetParentCell() : nullptr;
             pending = Take{takeId, target ? *target : DialogueTarget{}, std::nullopt, maxLength,
                 ServerSocket::get().connectionEpoch(), cell ? cell->GetFormID() : 0};
+            pending->gesture = argGesture;
+            gestureTake = argGesture ? takeId : 0;
             if (toAssistant) {
                 pending->assistant = *readySession;
             }
+            listenerLabel = toAssistant ? "Assistant" : pending->target.listenerLabel();
             transcript.reset();
             notice.clear();
         }
@@ -287,10 +317,14 @@ namespace chim {
             const auto* cell = player ? player->GetParentCell() : nullptr;
             pending = Take{takeId, *target, std::nullopt, std::chrono::milliseconds(15000),
                 ServerSocket::get().connectionEpoch(), cell ? cell->GetFormID() : 0, argUtterance};
+            listenerLabel = target->listenerLabel();
             transcript.reset();
             notice.clear();
         }
         wakeUp.notify_all();
+        if (Config::get().vr && Config::get().vrShowTarget) {
+            RE::DebugNotification(("CHIM: " + target->listenerLabel()).c_str());
+        }
         spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={} source=open_mic utterance={}", takeId, target->listenerId, target->reason,
             argUtterance);
         return true;
@@ -304,6 +338,19 @@ namespace chim {
             }
         }
         cancel(argReason);
+    }
+
+    std::string PushToTalk::recordingListener() {
+        std::lock_guard lock(mutex);
+        if (pending || transcript || targeting || (activeTake && isCurrent(activeTake))) {
+            return listenerLabel.empty() ? "No listener" : listenerLabel;
+        }
+        return {};
+    }
+
+    bool PushToTalk::recordingHeld() {
+        std::lock_guard lock(mutex);
+        return heldTake != 0;
     }
 
     bool PushToTalk::keyTakeActive() {
@@ -325,7 +372,7 @@ namespace chim {
         std::lock_guard lock(mutex);
         ++keyEdge;
         queuedPress.reset();
-        if (heldTake != 0) {
+        if (heldTake != 0 && heldTake != gestureTake) {
             releasedTake = heldTake;
             heldTake = 0;
         }
@@ -378,12 +425,14 @@ namespace chim {
             }
             active = pending.has_value() || transcript.has_value() || targeting.has_value() || (activeTake != 0 && activeTake == cancelledTake);
             heldTake = 0;
+            gestureTake = 0;
             openMicTake = 0;
             if (narratorTakeAdmission != 0) {
                 NarratorDialogue::retireVoiceStatus(cancelledTake);
             }
             narratorTakeAdmission = 0;
             pending.reset();
+            listenerLabel.clear();
             transcript.reset();
             notice.clear();
             upload = uploadStop;
@@ -396,6 +445,9 @@ namespace chim {
         upload.request_stop();
         decision.request_stop();
         if (active) {
+            if (std::string_view(argReason) == "player_cancel") {
+                VrHaptics::play(VrHaptics::Cue::CANCEL);
+            }
             spdlog::info("push_to_talk_cancelled take={} reason={}", cancelledTake, argReason);
         }
         return cancelledTake + 1;
@@ -414,6 +466,13 @@ namespace chim {
             std::chrono::steady_clock::time_point decisionDeadline;
             {
                 std::unique_lock lock(mutex);
+                if (gestureTake && gestureTake == activeTake) {
+                    if (heldTake == gestureTake) {
+                        heldTake = 0;
+                        narratorPress = 0;
+                    }
+                    gestureTake = 0;
+                }
                 activeTake = 0;
                 wakeUp.wait(lock, [this]() { return pending || (targeting && !targeting->request.empty()); });
                 if (pending) {
@@ -524,6 +583,10 @@ namespace chim {
         // An open mic take receives the utterance open mic is cutting instead of recording while a key is held.
         // It shows no progress and no notice for nothing heard: open mic hears many sounds that were not a line.
         const bool openMic = argTake.openMic != 0;
+        const auto key = Config::key(Hotkey::PushToTalk);
+        const bool automatic = Config::get().vrHapticHand == 0 && !argTake.gesture && key >= Config::FIRST_VR_KEY;
+        const auto hand = automatic ? (((key - Config::FIRST_VR_KEY) / 64) % 2 ? VrHaptics::Hand::LEFT : VrHaptics::Hand::RIGHT)
+                                    : VrHaptics::Hand::AUTO_HAND;
         const auto tell = [this, &argTake, openMic](const std::string& argText, bool argImportant) {
             if (!openMic) {
                 notify(argTake, argText);
@@ -567,13 +630,15 @@ namespace chim {
             } else if (!argTake.narrator) {
                 notify(argTake, "Listening...");
             }
+            // First captured samples prove the microphone started. Gestures have no controller ID.
+            bool started = false;
             recording = Microphone::record(
-                Config::get().voice.microphoneDeviceId,
+                OpenMic::get().recordingDevice(),
                 [this, &argTake, &focusLost]() {
                     if (!takeCurrent(argTake)) {
                         return Microphone::Control::DISCARD;
                     }
-                    if (!allowsBackgroundTalk() && !gameInForeground()) {
+                    if ((argTake.gesture || !allowsBackgroundTalk()) && !gameInForeground()) {
                         focusLost = true;
                         return Microphone::Control::DISCARD;
                     }
@@ -584,6 +649,19 @@ namespace chim {
                     return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
                 argTake.maxLength, [&](std::string_view argSamples) {
+                    VrWrist::samples(argSamples);
+                    if (!started && takeCurrent(argTake)) {
+                        started = true;
+                        VrHaptics::play(VrHaptics::Cue::START, hand);
+                        if (Config::get().vr && Config::get().vrShowTarget && !argTake.narrator) {
+                            auto name = argTake.assistant ? std::string("Assistant") : argTake.target.listenerLabel();
+                            GameTask::add(SKSE::GetTaskInterface(), [this, id = argTake.id, name = std::move(name)]() {
+                                if (isCurrent(id) && !name.empty()) {
+                                    RE::DebugNotification(("CHIM: " + name).c_str());
+                                }
+                            });
+                        }
+                    }
                     if (!argTake.narrator && !argTake.assistant && Config::get().voice.streamPushToTalk) {
                         stream.append(argSamples, uploadHeaders);
                     }
@@ -597,6 +675,10 @@ namespace chim {
         if (!takeCurrent(argTake) || recording.discarded) {
             spdlog::info("push_to_talk_discarded take={} reason=cancelled", argTake.id);
             return std::nullopt;
+        }
+        if (!openMic && (!recording.error.empty() || recording.reachedLimit ||
+                recording.seconds < std::chrono::duration<double>(MIN_RECORDING).count() || recording.peak < SILENCE_PEAK)) {
+            VrHaptics::play(VrHaptics::Cue::ERROR_TAKE, hand);
         }
         if (!recording.error.empty()) {
             tell(recording.error, true);
@@ -629,6 +711,9 @@ namespace chim {
                 return std::nullopt;
             }
             uploadStop = stop;
+        }
+        if (!openMic) {
+            VrHaptics::play(VrHaptics::Cue::SEND, hand);
         }
         // While the upload blocks, a scoped observer polls only the Win32 foreground window. Focus
         // lost even once stops this upload and fails the take, even if it is regained before the
@@ -833,6 +918,7 @@ namespace chim {
     void PushToTalk::askForTarget(std::uint64_t argId, const std::string& argBody, std::stop_token argStop,
         std::chrono::steady_clock::time_point argDeadline) {
         std::string selected;
+        bool ambiguous = false;
         try {
             if (!argStop.stop_requested() && isCurrent(argId) && std::chrono::steady_clock::now() < argDeadline) {
                 const auto response = ApiClient::get().postSpeechTarget(argBody, argStop);
@@ -840,6 +926,8 @@ namespace chim {
                     response.body.contains("type") && response.body["type"] == "speech.target" &&
                     response.body.contains("id") && response.body["id"].is_string()) {
                     selected = response.body["id"].get<std::string>();
+                } else if (response.status == 200 && response.body == nlohmann::json{{"type", "speech.ambiguous"}, {"id", nullptr}}) {
+                    ambiguous = true;
                 }
             }
         } catch (const std::exception&) {
@@ -849,6 +937,7 @@ namespace chim {
         if (targeting && targeting->line.take.id == argId && isCurrent(argId)) {
             if (std::chrono::steady_clock::now() < targeting->deadline) {
                 targeting->selected = std::move(selected);
+                targeting->ambiguous = ambiguous;
             }
             targeting->finished = true;
         }
@@ -871,6 +960,11 @@ namespace chim {
         completed->stop.request_stop();
         const auto& take = completed->line.take;
         if (!targetContextCurrent(take) || std::chrono::steady_clock::now() >= completed->deadline + DELIVERY_TIMEOUT) {
+            return;
+        }
+        // A known tie must never turn into a command for whoever happens to stand closest.
+        if (completed->ambiguous) {
+            RE::DebugNotification("CHIM: Who did you mean? Look at them and say it again.", nullptr, false);
             return;
         }
         const auto target = DialogueRequests::resolveSpeechTarget(take.target, completed->candidates, completed->selected);

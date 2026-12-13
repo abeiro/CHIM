@@ -641,12 +641,7 @@ unfiltered audio, never without audio. The player's own line uses the global
 `ConfigManager::getPlayerTtsFilterPreset()` after its synthesis completes, on
 both player speech routes; `none` (the default) or a read failure delivers the
 dry audio, and a failed filter delivers the dry audio too (see
-[player settings](../../../managers/ConfigManager/README.md#player)). On an
-ElevenLabs player connector both routes also send the `player.elevenlabs.*`
-values as the request option `elevenlabs`, read through
-`ConfigManager::getPlayerTtsRequestOptions()`; an unreadable or invalid value
-means the line is synthesized without them. NPC, Narrator and book lines never
-carry the option.
+[player settings](../../../managers/ConfigManager/README.md#player)).
 Filtering happens before `complete()`, so a line cancelled or superseded
 meanwhile is still dropped there as before.
 
@@ -2097,6 +2092,19 @@ The DLL uses it to turn that NPC's head to the player at once, so the NPC does
 not look away while the player's subtitle shows and the reply is generated.
 Older clients ignore it.
 
+A direct player request may opt in with `filler_voices: true`. When enabled,
+the acknowledgement may include `filler_clips`, up to six `{file, text}`
+pairs for the resolved responder. Each file is an already published WAV
+under `cache/audio`. An absent or empty list means silence. After a successful
+turn, the server can fill up to six missing clips while dialogue is idle.
+Ready clips rotate across all enabled lines in TTS Studio. Shipped lines
+can be disabled or restored. Custom lines can also be edited or deleted. This uses the
+configured voice provider and may incur synthesis charges.
+
+The plugin may play one short hesitation after 2–3 seconds of silence. A
+new turn, normal speech, combat, microphone capture or a changed connection
+retires it. These clips have no dialogue message, subtitle or spoken receipt.
+
 The endpoint must not pretend that a response is ready when generation is
 still pending.
 
@@ -2171,11 +2179,15 @@ Every admitted player line and Rechat follow-up writes one `DialogueTiming` info
 Each stage is milliseconds since PHP started the HTTP request, sorted by time; a stage the turn never reached is
 absent. Stages: `received`, `admitted`, `player_speech` (player line recorded and voiced), `minime`, `game_reads`
 (journal, faction, nearby items), `quest_facts`, `context_built` (prompt and hooks), `scene_classified`, `llm_sent`,
-`llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts`, `line1_published`,
+`llm_first_update`, `llm_first_text` (first words of `message`), `line1_chunked`, `line1_tts_start` (first plain NPC voice attempt),
+`line1_tts` (audio processing finished), `line1_published`,
 `game_fetched` (only when the game already fetched line 1), `llm_done`, `reply_completed` and `end` (after the
 memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON is the server's ID used by
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
+
+A relationship turn can start the first voice before `llm_done` while publication still waits for validation.
+A cancelled turn can have a start without a published line.
 
 ## 15. Implementation Order
 
@@ -2667,7 +2679,7 @@ valid response, the section omits complete quests (current step equal to the
 step count). At most
 `PromptManager::MAX_CURRENT_QUESTS` (3) quests are written, oldest
 activation first, with their text escaped. The section goes in among the
-private readings before the history. It stays out of prompt hooks, stored
+private readings after the history. It stays out of prompt hooks, stored
 prompts and payload logs. Oghma topic routing runs before this section is
 added and receives only the player's line on eligible turns.
 
@@ -3624,18 +3636,15 @@ queued or spoken:
   published in the last two minutes), `player_recent` (the player spoke within
   `director.auto.quiet_seconds`), `unprompted_gap`, `gap`
   (`director.auto.min_gap_seconds` since the last offered scene), `hour_cap`
-  (`director.auto.max_per_hour` scenes in the last hour), then, when no rule
-  fired, `no_pair`, `chance` (`director.auto.chance`), `judgement_cap`
+  (`director.auto.max_per_hour` scenes in the last hour), then
+  `no_pair`, `chance` (`director.auto.chance`), `judgement_cap`
   (`director.auto.max_judgements_per_hour`), `no_judgement` (no usable
   Decisions model, or Decisions off) and `declined`.
 - `200 {"type": …, "status": "scene", "moment_id": "<uuid>", "roster": [rid, …]}`:
   the server offers a scene for those NPCs, closest first.
 - `400` for a malformed request, `503 {"error": …}` on a server failure.
 
-Waiting `npc_comment` and `scene` [trigger rule](../../managers/TriggerManager/README.md)
-fires of the load, and the `idle` rules, go first: the best by priority becomes
-the moment with the rule's text as the direction. Otherwise a chance-gated,
-hourly-capped Decisions model question picks one pair of nearby NPCs, or none,
+A chance-gated, hourly-capped Decisions model question picks one pair of nearby NPCs, or none,
 with a 2.5-second limit. It never runs under the dialogue lock, and every gate
 is checked again before the moment is offered. Offered, claimed and declined
 moments are stored in `core_director_moment` (migration
@@ -3691,7 +3700,7 @@ answering NPC must be resolved and be exactly that runtime ID.
 
 The section is rendered after the `dialogue.prompt.messages` hook, for the
 provider only, while the line is still pending in the active load, as a
-private `<target_equipment>` message before the history. Hidden item names
+private `<target_equipment>` message after the history. Hidden item names
 (`context.prompt_excluded_items`) are left out, and only names are written. It
 says the list is a sample that does not tell where an item is worn or what
 else the NPC is or is not wearing. A turn that carries it is kept out of stored

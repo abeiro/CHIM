@@ -290,7 +290,8 @@ final class BglLettersTest extends TestCase
      */
     private static function running(): BglGameState
     {
-        return new BglGameState(static fn (): array => ['paused' => false]);
+        return new BglGameState(static fn (string $method): array => $method === 'bgl.position.get'
+            ? ['samples' => [['loaded' => false]], 'missing' => []] : ['paused' => false]);
     }
 
     /**

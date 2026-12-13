@@ -2,6 +2,7 @@
 
 #include "features/rpc/BglPositionRpc.h"
 
+#include "features/bgl/BglRoster.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "skyrim/ActorPosition.h"
@@ -12,6 +13,11 @@ namespace chim {
     void BglPositionRpc::install() {
         // Positions are engine data, so the call runs on the game thread.
         RpcDispatcher::get().add(METHOD, RpcDispatcher::Thread::Game, getPositions);
+        // An enrollment batch changed the server roster. Fetch the current load's copy through the usual ready check.
+        RpcDispatcher::get().add("bgl.roster.sync", RpcDispatcher::Thread::Game, [](const nlohmann::json&) {
+            BglRoster::synchronize();
+            return RpcOutcome::success({{"requested", true}});
+        });
     }
 
     RpcOutcome BglPositionRpc::getPositions(const nlohmann::json& argParams) {
@@ -44,6 +50,15 @@ namespace chim {
             }
         }
 
+        // A tracking read can recover a missed enrollment notice. Other position lookups include non-roster actors.
+        if (argParams.value("roster", false)) {
+            for (const auto* actor : found) {
+                if (actor && !BglRoster::contains(actor->GetFormID())) {
+                    BglRoster::synchronize();
+                    break;
+                }
+            }
+        }
         const auto     gamets = SaveState::currentGamets();
         nlohmann::json samples = nlohmann::json::array();
         nlohmann::json missing = nlohmann::json::array();

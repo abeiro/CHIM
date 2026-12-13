@@ -55,6 +55,8 @@ namespace Chim\Core\DbManager\Editor;
 use BackedEnum;
 use Chim\Core\DbManager\Dao\ApiBadgeDAO;
 use Chim\Core\DbManager\Dao\ConnectorReferences;
+use Chim\Core\Entities\System\MusicConnector;
+use Chim\Managers\Bard\MusicProvider;
 use Chim\Core\DbManager\Dao\NpcDAO;
 use Chim\Core\DbManager\Dao\NpcProfileRevisionDAO;
 use Chim\Core\DbManager\Database;
@@ -1370,6 +1372,9 @@ final class EntityEditor
             $this->applyIndividualMemory($metadata, $record, $individualMemory['enabled'], true);
         }
 
+        if ($name === 'music-connector') {
+            MusicConnector::validate($values);
+        }
         $change = fn () => $this->entityManager->persist($record);
         // A new profile's backup connector is checked; there is no earlier value to compare.
         $slots = $name === self::PROFILE ? array_intersect_key($values, array_flip([self::FALLBACK])) : [];
@@ -1447,6 +1452,14 @@ final class EntityEditor
                 return $this->updateNpcDefaultsPrompt($key, $values['prompt'], $values['expected_prompt']);
             }
             $this->refuseNpcDefaults($metadata, $record, 'changed here');
+        }
+        if ($name === 'music-connector') {
+            return $this->entityManager->getConnection()->transactional(function () use ($name, $metadata, $key, $values): array {
+                $record = $this->findRecord($name, $metadata, $key);
+                $this->entityManager->refresh($record, LockMode::PESSIMISTIC_WRITE);
+                MusicConnector::validate($values + $this->toArray($name, $metadata, $record));
+                return $this->changeRecord($name, $metadata, $record, $values);
+            });
         }
         // A badge change is serialized on its row, so its revision rises exactly once per change.
         if ($name === self::API_BADGE) {
@@ -2069,14 +2082,10 @@ final class EntityEditor
             }
         }
 
-        foreach ([
-            ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID => 'Uses the Decisions connector.',
-            ConfigManager::SPEECH_TARGET_CONNECTOR_ID => 'Local targeting only.',
-            ConfigManager::OGHMA_ROUTING_CONNECTOR_ID => 'Built-in matching only.',
-            ConfigManager::QUEST_ENGINE_CONNECTOR_ID => NpcDialogueModel::globalOnly()
-                ? 'Uses the Decisions connector.' : 'Off. Choose a JEV connector.',
-        ] as $key => $emptyMessage) {
-            $routes[$key] = $this->decisionSettingSummary($manager, $key, $emptyMessage);
+        foreach (ConfigManager::DECISION_CONNECTOR_KEYS as $key) {
+            if ($key !== ConfigManager::LLM_DECISIONS) {
+                $routes[$key] = $this->decisionSettingSummary($manager, $key);
+            }
         }
 
         return [
@@ -2117,6 +2126,12 @@ final class EntityEditor
         foreach (ConfigManager::DECISION_CONNECTOR_KEYS as $key) {
             $choices[$key] = $jev;
         }
+        $choices['music.connector_id'] = [];
+        foreach ($connection->fetchAllAssociative('SELECT id, label, driver, model FROM core_music_connector ORDER BY driver, label, id') as $row) {
+            $service = MusicConnector::SERVICES[$row['driver']] ?? $row['driver'];
+            $row['label'] = $service === $row['label'] ? $service : $service . ' · ' . $row['label'];
+            $choices['music.connector_id'][] = $row;
+        }
         $choices['stt.connector_id'] = $connection->fetchAllAssociative('SELECT id, label FROM core_stt_connector ORDER BY label, id');
         // The driver tells the Player page which provider settings apply to the chosen connector; no URL or key is sent.
         $choices['player.tts_connector_id'] = $connection->fetchAllAssociative('SELECT id, label, driver FROM core_tts_connector ORDER BY label, id');
@@ -2125,12 +2140,12 @@ final class EntityEditor
     }
 
     /**
-     * Shows one decision assignment. A chat ID stays visible and is not ready. Empty and explicit Off do not call a provider.
+     * Shows one decision assignment. A chat ID stays visible and is not ready. Empty inherits Decisions and zero disables the role.
      */
-    private function decisionSettingSummary(ConfigManager $manager, string $key, string $emptyMessage): array
+    private function decisionSettingSummary(ConfigManager $manager, string $key): array
     {
         $stored = $manager->explain($key)['value'];
-        $explicitOff = $key === ConfigManager::QUEST_ENGINE_CONNECTOR_ID && $stored === 0;
+        $explicitOff = $stored === 0;
         $id = ConfigManager::connectorIdOf($stored);
         $summary = $this->connectorSummary('llm', [
             'connector_id' => $id,
@@ -2143,7 +2158,7 @@ final class EntityEditor
             $summary['readiness'] = ['status' => 'disabled', 'message' => 'Off.', 'provider_tested' => false];
         } elseif ($id === null) {
             $summary['source'] = 'unset';
-            $summary['readiness'] = ['status' => 'unset', 'message' => $emptyMessage, 'provider_tested' => false];
+            $summary['readiness'] = ['status' => 'unset', 'message' => 'Uses the Decisions connector.', 'provider_tested' => false];
         }
 
         return $summary;
@@ -2617,9 +2632,9 @@ final class EntityEditor
             });
             return;
         }
-        if (in_array($name, self::CONNECTORS, true)) {
+        if ($name === 'music-connector' || in_array($name, self::CONNECTORS, true)) {
             $id = (int) $key[0];
-            $type = substr($name, 0, 3);
+            $type = explode('-', $name)[0];
             $this->entityManager->getConnection()->transactional(function (Connection $connection) use ($id, $type, $change): void {
                 if (!ConnectorReferences::lock($connection, $type, $id, deleting: true)) {
                     throw EditError::notFound('Connector no longer exists.');
@@ -2971,6 +2986,10 @@ final class EntityEditor
             };
         }
 
+        if ($name === 'music-connector') {
+            $values['service'] = MusicConnector::SERVICES[$values['driver']] ?? $values['driver'];
+            $values['key_status'] = MusicProvider::keyStatus($values);
+        }
         if (in_array($name, ['npc', 'profile'], true)) {
             $values['metadata_revision'] = self::metadataRevision($values['metadata']);
         }

@@ -56,6 +56,15 @@ final class JevDecisionLogTest extends TestCase
         self::assertStringNotContainsString(self::API_KEY, json_encode($row), 'the key is never stored');
     }
 
+    /** An actor's private willingness prompt and its answer stay out of the shared log. */
+    public function testPrivateDecisionIsNotRecorded(): void {
+        $reply = '{"answers":{"q1":{"type":"choice","choice":"accept","probabilities":{"accept":1.0,"refuse":0.0}}}}';
+        $answer = $this->driver([$reply])->choose('{"memory":"private"}', 'Decide for yourself.',
+            ['accept' => 'Agree.', 'refuse' => 'Decline.'], 1.5, 65536, record: false);
+        self::assertSame(1.0, $answer['accept']);
+        self::assertSame(0, (int) $this->database->connection->fetchOne('SELECT COUNT(*) FROM core_llm_request_log'));
+    }
+
     /**
      * A reply that is not a usable answer is recorded as failed, with the reply and the error.
      */

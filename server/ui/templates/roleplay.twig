@@ -19,6 +19,8 @@
 {% set scope_query = roleplay_scope ? '&playthrough=' ~ roleplay_scope|url_encode : '' %}
 {% block title %}{{ roleplay_title }} · CHIM{% endblock %}
 {% block styles %}
+{% if page_tab == 'bardsongs' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/bard-songs.css">
+<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/music-icons.css">{% endif %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css">
 {% if page_tab == 'memory' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-memory-edits.css">{% endif %}
 {% endblock %}
@@ -39,7 +41,7 @@
     questgen: 'Write, generate, save and activate CHIM dialogue quests for the current playthrough',
     backgroundlife: 'Where your roster NPCs are and what they do while you are away',
 } %}
-<div class="roleplay-page{{ page_tab in ['adventure', 'diaries', 'soulgaze', 'questgen', 'backgroundlife'] ? ' roleplay-embedded' : '' }}" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-roleplay-tab="{{ page_tab|e }}"{% if activity_view %} data-activity-tab="{{ page_tab|e }}"{% endif %}>
+<div class="roleplay-page{{ page_tab in ['adventure', 'diaries', 'bardsongs', 'soulgaze', 'questgen', 'backgroundlife'] ? ' roleplay-embedded' : '' }}" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" data-roleplay-tab="{{ page_tab|e }}"{% if activity_view %} data-activity-tab="{{ page_tab|e }}"{% endif %}>
 {% set head_actions = '' %}
 {% if roleplay_tab == 'backgroundlife' %}
 {# The roster count and Refresh positions sit in the header bar; roleplay-bgl.js fills the count and hides both on History. #}
@@ -70,6 +72,7 @@
 {% elseif roleplay_tab == 'backgroundlife' %}
         <div id="roleplay-content"><p role="status">Loading Background Life…</p></div>
 {% elseif roleplay_tab == 'questgen' %}{% include 'quest-authoring.twig' %}
+{% elseif roleplay_tab == 'bardsongs' %}{% include 'roleplay-bard-songs.twig' %}
 {% elseif roleplay_tab == 'diaries' %}{% include 'roleplay-diaries.twig' %}
 {% elseif roleplay_tab == 'soulgaze' %}{% include 'roleplay-soulgaze.twig' %}
 {% else %}
@@ -78,6 +81,7 @@
 </div>
 {% endblock %}
 {% block scripts %}
+{% if page_tab == 'bardsongs' %}<script src="{{ ui_base_path|e }}/assets/bard-songs.js"></script>{% endif %}
 {% if activity_view %}<script src="{{ ui_base_path|e }}/assets/roleplay-events.js"></script>{% endif %}
 {% if page_tab == 'eventlog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-event-edits.js"></script>{% endif %}
 {% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-ratings.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>

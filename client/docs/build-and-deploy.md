@@ -101,6 +101,13 @@ Run `cmake --build <build-dir> --config Release --target installer` to write
 and compiled scripts. It stages a clean mod folder under the build directory and ignores the
 configured deploy destination.
 
-Open the archive in your mod manager and choose one appearance. Classic is recommended.
-To switch, back up your edited `chim.ini`, reinstall and select a different picture.
+For a first install, choose **Install default settings** to include the documented
+`chim.ini`. This option also resets an existing file.
+
+For updates or theme changes, back up `chim.ini`, select **Keep existing settings**
+and choose **Merge** when prompted. The installer skips the INI in this mode. **Replace** can
+delete the previous mod folder, including the INI. If your manager only replaces the folder,
+restore your backup after installing. CHIM uses built-in defaults when the file is absent.
+
+Choose one appearance. Classic is recommended.
 A separate mod that overrides `PrismaUI/views/CHIM4/theme/override.css` can take precedence.

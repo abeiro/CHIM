@@ -78,7 +78,7 @@ final class ActionDeclaration
      */
     public function forbidsModelArguments(): bool
     {
-        return $this->resolution === 'surroundings' || $this->resolution === 'inventory'
+        return $this->resolution === PerformSongAction::ACTION || $this->resolution === 'surroundings' || $this->resolution === 'inventory'
             || $this->resolution === 'conversation' || $this->resolution === 'weapon'
             || $this->resolution === 'approach' || $this->resolution === 'toast'
             || $this->resolution === 'bounty' || $this->resolution === 'inventory_open'

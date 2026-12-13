@@ -79,8 +79,7 @@ namespace chim {
         // The one ConfirmedTrading of the plugin.
         static ConfirmedTrading& get();
 
-        // kDataLoaded (game thread): trading needs Skyrim 1.6.1170, where the box and the transfer were
-        // qualified, the game's message box factory and the gold form. Returns true when it can work;
+        // kDataLoaded (game thread): trading needs a supported runtime, the game's message box factory and the gold form. Returns true when it can work;
         // it is offered only after enable(), once the player update hook is installed.
         bool install();
 

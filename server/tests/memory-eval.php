@@ -10,7 +10,7 @@
  * stores them: source_type context, one window per game day whose memories
  * are its numbered episodes, tags, emotion, importance and type, owned by
  * the NPC who remembers them. The player has the dataset's name, which the
- * full-text query leaves out like in dialogue. It embeds every memory's text and question with the real
+ * full-text query leaves out like in dialogue. It embeds each memory with the worker's text and tags, and each question with
  * MiniMe, then asks each question as a dialogue line on the dataset's last
  * day, through MemoryManager's own search, scoring and thresholds. A question
  * counts as answered when a gold memory is among the memories the prompt
@@ -29,7 +29,7 @@
  *   leak     another NPC's private memory is returned
  * "related" memories are acceptable answers that are not the best one.
  *
- * It only reads the live configuration for memory.recall.limit and writes
+ * It uses the test schema's recall limit and NPC language settings and writes
  * only to its own schema, which it drops at the end. Embeddings are cached in
  * a file, so a second run makes no MiniMe calls for unchanged texts.
  *
@@ -44,7 +44,7 @@
  * --json     writes this run's results, for a later --compare
  * --compare  prints what changed against the results of an earlier run
  * --show     which questions to print in detail (default: failures)
- * --embed-tags   embeds each memory's text followed by "Tags: <tags>" instead of the text alone
+ * --embed-tags   retained for compatibility. The worker's tag format is now the default.
  * --rerank       a cross-encoder service (POST {query, documents} -> {scores} from 0 to 1) that
  *                re-scores every candidate with the question; prints, for each --rerank-pass
  *                value (default 0.1,0.3,0.5,0.7), the totals when only candidates at or above it
@@ -132,7 +132,7 @@ try {
     $rows = $database->connection->fetchAllAssociative('SELECT id, text, tags FROM core_memory');
     $texts = array_column($rows, 'text', 'id');
     foreach ($rows as $row) {
-        $input = isset($options['embed-tags']) && $row['tags'] !== '' ? "{$row['text']}\nTags: {$row['tags']}" : (string) $row['text'];
+        $input = Memory::embeddingInput((string) $row['text'], (string) $row['tags']);
         $vector = cachedEmbedding($cache, $client, $input);
         Memory::saveEmbedding((int) $row['id'], Memory::EMBEDDING_DIMENSIONS, $vector, Memory::EMBEDDING_MODEL);
     }

@@ -27,6 +27,7 @@ namespace chim {
         OpenMic,          // [Voice] OpenMicKey
         Soulgaze,         // [Soulgaze] Key
         Interact,         // [Interact] Key
+        CancelReply,
         NpcEdit,          // [Npcs] EditKey
         Count
     };
@@ -80,12 +81,36 @@ namespace chim {
         // added to AI context. It is only the starting value: the chat's Vanilla Dialogue switch changes it for the
         // game being played, and each save keeps its own choice (VanillaDialogue).
         bool vanillaDialogue = true;
+        // [Context] GripEvents: whether the GRIP mod's grabs, touches, leading, pins and the NPC's mood about them are
+        // added to AI context. Nothing arrives when GRIP is not installed.
+        bool gripEvents = true;
 
         // VR controller buttons use six consecutive 64-button blocks after the keyboard, mouse and gamepad.
         static constexpr std::uint32_t FIRST_VR_KEY = 282;
         static constexpr std::uint32_t LAST_VR_KEY = FIRST_VR_KEY + 6 * 64 - 1;
         bool vr = false;
+        bool vrHaptics = true;
+        float vrStrength = 50.0f;
+        float vrHapticHand = 0.0f;
+        bool vrLeftHanded = false;
+        bool vrShowTarget = true;
+        float vrWristHand = 0.0f;
+        float vrWristMode = 0.0f;
+        float vrCaptionLimit = 4.0f;
+        bool vrCaptionArrows = true;
+        bool vrCaptionNames = true;
+        bool vrDirectional = false;
+        float vrTargetMode = 0.0f;
+        bool vrGestures = true;
+        float cancelReplyKey = 0.0f;
         bool vrBackgroundKeyboard = false;
+        bool vrMenuChord = false;
+        bool vrChatChord = false;
+        bool vrUtilitiesChord = false;
+        bool vrPlaceAtGaze = false;
+        float vrPanelDistance = 1.2F;
+        float vrPanelOffset = 0.0F;
+        float vrPanelScale = 1.0F;
 
         // [Chat] ToggleKey: DirectInput code of the key that opens the chat (79 = Numpad 1; 0 = no key).
         float chatToggleKey = 79.0f;

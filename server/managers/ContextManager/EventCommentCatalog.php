@@ -87,9 +87,13 @@ final class EventCommentCatalog
             'label' => 'Player picks a lock', 'rank' => 10, 'chance' => 5, 'cooldown' => 1800, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just watched the player pick the lock of {target}{owned}.',
         ],
+        'grab_item' => [
+            'label' => 'Player grabs an object', 'rank' => 11, 'chance' => 1, 'cooldown' => 300, 'audience' => self::AUDIENCE_NEARBY,
+            'fact' => 'You just saw the player grab {item}.',
+        ],
         // Ambient talk the player only overheard ranks after everything the player did.
         self::OVERHEARD => [
-            'label' => 'Follower overhears two NPCs talking', 'rank' => 11, 'chance' => 10, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
+            'label' => 'Follower overhears two NPCs talking', 'rank' => 12, 'chance' => 10, 'cooldown' => 300, 'audience' => self::AUDIENCE_PARTY,
             'fact' => 'You have just overheard {speakers} talking nearby.',
         ],
     ];
@@ -107,6 +111,7 @@ final class EventCommentCatalog
         'destination' => 'their destination',
         'name' => 'a new place',
         'target' => 'something locked',
+        'item' => 'an object',
         'owned' => '',
     ];
 
@@ -124,6 +129,7 @@ final class EventCommentCatalog
         'fast_travel_arrival' => 'Party arrives after fast travel',
         'location_entered' => 'Party enters a named place',
         'lockpick' => 'Player picks a lock',
+        'grab_item' => 'Player grabs an object',
     ];
 
     // Event names older games and saved settings may still use, and the event each now is.
@@ -185,6 +191,7 @@ final class EventCommentCatalog
         $hours = static fn (mixed $value): ?float => (is_int($value) || is_float($value)) && $value >= 0 && $value <= 8760 ? (float) $value : null;
         $rid = static fn (mixed $value): ?string => RuntimeId::tryParse($value)?->value;
         $kept = match ($event) {
+            'grab_item' => ['item' => $text($details['item'] ?? null)],
             'lockpick' => ['target' => $text($details['target'] ?? null), 'owner_rid' => $rid($details['owner_rid'] ?? null),
                 'owned' => is_bool($details['owned'] ?? null) ? $details['owned'] : null],
             'fast_travel_arrival' => ['hours' => $hours($details['hours'] ?? null), 'location' => $text($details['location'] ?? null)],
@@ -227,7 +234,7 @@ final class EventCommentCatalog
         if (($details['finisher'] ?? false) === true) {
             $values['finisher'] = ', ending it with a deadly finishing move';
         }
-        foreach (['target', 'destination', 'name', 'location', 'victim'] as $slot) {
+        foreach (['target', 'destination', 'name', 'location', 'victim', 'item'] as $slot) {
             if (isset($details[$slot])) {
                 $values[$slot] = $details[$slot];
             }

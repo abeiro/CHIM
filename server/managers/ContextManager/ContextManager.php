@@ -38,6 +38,7 @@ use Chim\Managers\MemoryManager\MemoryManagerInterface;
 use Chim\Managers\MemoryManager\MemoryRecallQuery;
 use Chim\Managers\OghmaManager\OghmaManager;
 use Chim\Managers\OghmaManager\OghmaManagerInterface;
+use Chim\Managers\OghmaManager\OghmaTopicRouter;
 use Chim\Managers\RumorManager\RumorManager;
 use Chim\Managers\RumorManager\RumorManagerInterface;
 use Chim\Managers\WorldManager\CrosshairDescription;
@@ -132,7 +133,7 @@ final class ContextManager
 
     private CharacterManagerInterface $characters;
     private WorldManagerInterface $world;
-    private OghmaManagerInterface $knowledge;
+    private ?OghmaManagerInterface $knowledge;
     private MemoryManagerInterface $memories;
     private RumorManagerInterface $rumors;
     private ActionsManagerInterface $actions;
@@ -169,7 +170,7 @@ final class ContextManager
         $this->characters = $characters ?? new CharacterManager();
         // The crosshair item's description is decoded with the same resolver and active manifest as the actors.
         $this->world = $world ?? new WorldManager(new CrosshairDescription($resolver));
-        $this->knowledge = $knowledge ?? new OghmaManager();
+        $this->knowledge = $knowledge;
         $this->memories = $memories ?? new MemoryManager();
         $this->rumors = $rumors ?? new RumorManager();
         $this->actions = $actions ?? new ActionsManager();
@@ -649,17 +650,50 @@ final class ContextManager
                 || (is_string($line['text'] ?? null) && $line['text'] !== '')
         ));
 
-        // The answering NPC's prompt may leave out its middle-term summary; recall is chosen as before.
         $memories = [];
+        $knowledge = [];
         if ($npcId !== null) {
-            $recallQuery = self::recallQuery($request, $recent);
-            $memories = $this->memories instanceof MemoryManager
-                ? $this->memories->memoriesFor($npcId, $request->gamets, $recallQuery, $request->includeMiddleTermMemory)
-                : $this->memories->memoriesFor($npcId, $request->gamets, $recallQuery);
-            // A standard history may start well after the middle-term summary ends; the newest memories of that gap
-            // follow the summary. Compact Chat fills the gap with its own scene episodes instead.
-            if (!$includeSceneHistory && !$request->currentChainOnly && $this->memories instanceof MemoryManager) {
-                $memories = $this->withGapMemories($memories, $request, $npcId, [...$recent, ...$pending], $excluded);
+            // A lore shortlist may need Jev. Use its network wait to read memories once.
+            // Surface a recall error here instead of letting the decision driver treat it as a failed choice.
+            $memories = null;
+            $memoryError = null;
+            $recall = function () use (
+                $npcId, $request, $recent, $pending, $excluded, $includeSceneHistory, &$memories, &$memoryError
+            ): void {
+                try {
+                    $recallQuery = self::recallQuery($request, $recent);
+                    $memories = $this->memories instanceof MemoryManager
+                        ? $this->memories->memoriesFor($npcId, $request->gamets, $recallQuery, $request->includeMiddleTermMemory)
+                        : $this->memories->memoriesFor($npcId, $request->gamets, $recallQuery);
+                    // A standard history may start well after the middle-term summary ends; the newest memories of that gap
+                    // follow the summary. Compact Chat fills the gap with its own scene episodes instead.
+                    if (!$includeSceneHistory && !$request->currentChainOnly && $this->memories instanceof MemoryManager) {
+                        $memories = $this->withGapMemories($memories, $request, $npcId, [...$recent, ...$pending], $excluded);
+                    }
+                } catch (\Throwable $error) {
+                    $memoryError = $error;
+                }
+            };
+            $source = $this->knowledge ?? new OghmaManager(
+                static fn (int $id, int $timeout): OghmaTopicRouter => OghmaTopicRouter::forConnector($id, $timeout, $recall)
+            );
+            // The line may be routed only when the dialogue route marked it eligible, never for a chain-only history.
+            // The hold is the world section's (the game's, else the location catalog's), used only by a forced location.
+            $knowledge = $source->knowledgeFor(
+                $npcId,
+                $profile['oghma_tags'] ?? null,
+                $world['location'],
+                $request->playerText,
+                $request->knowledgeRouting && $request->playerText !== null && !$request->currentChainOnly,
+                $world['hold'],
+                $request->oghmaRequestId,
+                $request->gamets
+            );
+            if ($memories === null && $memoryError === null) {
+                $recall();
+            }
+            if ($memoryError !== null) {
+                throw $memoryError;
             }
         }
 
@@ -678,18 +712,7 @@ final class ContextManager
             // The player's race, sex and visible gear, read from the game for this line.
             'playerLook' => $npcId === null ? null : $request->playerLook,
             // Only the NPC's stored tags decide what it may know; the place and the player's line choose the topics.
-            // The line may be routed only when the dialogue route marked it eligible, never for a chain-only history.
-            // The hold is the world section's (the game's, else the location catalog's), used only by a forced location.
-            'knowledge' => $npcId === null ? [] : $this->knowledge->knowledgeFor(
-                $npcId,
-                $profile['oghma_tags'] ?? null,
-                $world['location'],
-                $request->playerText,
-                $request->knowledgeRouting && $request->playerText !== null && !$request->currentChainOnly,
-                $world['hold'],
-                $request->oghmaRequestId,
-                $request->gamets
-            ),
+            'knowledge' => $knowledge,
             'memories' => $memories,
             // Gameplay Dynamic Oghma facts that have reached this NPC, read with the same stored tags as its knowledge.
             'rumors' => $npcId === null ? [] : $this->rumors->rumorsFor($npcId, $request->gamets, $profile['oghma_tags'] ?? null),

@@ -171,8 +171,10 @@
                 portrait.alt = '';
                 portrait.className = 'list-portrait';
                 portrait.loading = 'lazy';
-                portrait.addEventListener('error', function () { this.remove(); });
-                portrait.src = npc.portrait;
+                portrait.addEventListener('error', function () {
+                    if (!this.onerror) { this.remove(); }
+                });
+                window.chimPortrait(portrait, npc.livePortrait, npc.portrait);
                 name.appendChild(portrait);
             }
             name.appendChild(title);

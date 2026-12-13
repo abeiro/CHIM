@@ -400,7 +400,7 @@ final class GameBridge
         }
         $momentId = self::uuid();
         DirectorMoment::store(
-            $momentId, $session['playthrough_id'], $session['session_id'], self::DIRECTOR_SOURCE, null, false, DirectorMoment::OFFERED,
+            $momentId, $session['playthrough_id'], $session['session_id'], self::DIRECTOR_SOURCE, false, DirectorMoment::OFFERED,
             array_map(static fn (int $characterId): array => ['character_id' => $characterId], $characterIds),
             $instruction, 'plugin ' . $pluginId, self::TURN_LIFETIME_SECONDS
         );

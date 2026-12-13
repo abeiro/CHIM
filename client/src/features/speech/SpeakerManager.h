@@ -21,6 +21,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <utility>
+#include <unordered_map>
 
 namespace chim {
     // How a line ended, reported to SpeechLine::onEnded.
@@ -54,6 +56,9 @@ namespace chim {
         // True for a line whose words are already on screen, such as a dialogue-menu choice (MenuVoice):
         // no subtitle is shown for it.
         bool hideSubtitle = false;
+        // A filler is disposable audio, never a dialogue result or a game subtitle.
+        std::uint64_t fillerTicket = 0;
+        std::uint64_t fillerConnection = 0;
         // True for a game dialogue line CHIM only gives a voice to (SilentLineVoice): the game is already saying it,
         // so the NPC's vanilla voice is not muted (muting stops the line being said), no fake dialogue is started
         // and the line is not added to the chat. Head tracking, lip sync and the expression still apply.
@@ -66,6 +71,8 @@ namespace chim {
         std::shared_ptr<const WavData> audio;
         // A reading passage keeps its own chain/epoch checks, including when delivered as text.
         bool readingPassage = false;
+        // A sung performance must have real audio and stops when the scene becomes unsafe.
+        bool bardSong = false;
         std::function<bool()> journalCurrent;
         std::function<bool()> journalActorsCurrent;
         // A companion comment keeps an independent encounter witness for audio or text delivery.
@@ -193,6 +200,13 @@ namespace chim {
         // Queues argLine (any thread). Returns false when the queue is full or the worker is not running.
         bool say(SpeechLine argLine);
 
+        // Invalidate any pending or audible hesitation and reserve a fresh turn number.
+        std::uint64_t cancelFiller();
+        // Prepare at most one cached clip on the independent download thread.
+        void offerFiller(std::uint64_t argTicket, std::chrono::steady_clock::time_point argSubmitted,
+            std::uint64_t argConnection, std::uint64_t argEpoch, const std::string& argChain, RE::FormID argActor,
+            std::vector<std::pair<std::string, std::string>> argClips);
+
         // Queues every part of argGroup at once, or none of them (any thread). The parts share one stop:
         // stopAll() or a microphone hold ends the part playing and skips the rest, so nothing plays after
         // it. Returns false when the group is refused; its onEnded is still called once, with SKIPPED, so
@@ -220,6 +234,10 @@ namespace chim {
 
         // Includes download and queued work, while excluding the comment itself.
         bool busyForCompanionComment();
+
+        // Replay only the audio of the last completed NPC line, bypassing all speech callbacks.
+        bool repeatLast();
+        void clearReplay();
 
         // Any thread, after a Rechat exchange ended: every queued plain line whose rechatTurnCurrent now returns false
         // is removed and reported skipped. Its prefetched audio is discarded with it. Lines already playing finish.
@@ -351,7 +369,7 @@ namespace chim {
 
         // Game thread: removes the line's subtitle and, when argMoveMouth, closes the speaker's mouth.
         // argGameLine: a game line (SpeechLine::gameLine) started no fake dialogue, so none is ended.
-        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false);
+        static void clearSpeaker(RE::FormID argSpeakerId, bool argMoveMouth, bool argGameLine = false, bool argFiller = false);
 
         // Calls argLine.onEnded with argOutcome, when set.
         static void report(const SpeechLine& argLine, SpeechOutcome argOutcome, const char* argPresentation = nullptr, bool argSubtitleDispatched = false);
@@ -380,6 +398,16 @@ namespace chim {
         std::condition_variable wakeUp;
         std::deque<QueuedLine>  queue;
         std::thread             worker;
+        // A single replaceable offer, protected by mutex. The speaker never waits for this download.
+        void runFillers();
+        std::thread fillerWorker;
+        std::condition_variable fillerWake;
+        std::atomic<std::uint64_t> fillerGeneration{1};
+        std::optional<SpeechLine> fillerOffer;
+        std::chrono::steady_clock::time_point fillerDue{};
+        std::chrono::steady_clock::time_point playerFinished{};
+        std::string lastFiller;
+        std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point> fillerCooldowns;
         // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
         std::condition_variable prefetchWakeUp;
         std::thread             prefetcher;
@@ -401,6 +429,11 @@ namespace chim {
         RE::FormID              preparedSpeaker = 0;
         // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.
         std::uint64_t           preparedLine = 0;
+        // One immutable clip under mutex. Never keep the originating actions or callbacks.
+        std::shared_ptr<const WavData> replayClip;
+        std::uint64_t replayEpoch = 0;
+        std::uint64_t replayConnection = 0;
+        std::uint64_t replayId = 0;
         std::uint64_t           lineSerials = 0;
         // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
         std::atomic<std::uint64_t> interruptedLine{0};

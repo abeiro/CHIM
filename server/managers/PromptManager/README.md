@@ -2,11 +2,12 @@
 
 `PromptManager::render(DialogueContext $context, string $npcName)` returns the
 LLM messages: a system message with the XML sections that have data, the
-history (see [History](#history)), the turn instruction, and the JSON answer
-format. The dialogue route adds the turn's private game readings (spellbook,
-active effects, skills, guard bounty, faction and nearby item facts) right
-after the system messages, before the history, once every plugin hook has
-run.
+history (see [History](#history)), a second system message with the live
+sections, the turn instruction, and the JSON answer format. The dialogue route
+adds the turn's private game readings (spellbook, active effects, skills, guard
+bounty, faction and nearby item facts) right after the live sections, once
+every plugin hook has run. When a hook changed the number or roles of the
+messages, the readings go after the leading system messages instead.
 
 ## Section order
 
@@ -25,6 +26,13 @@ come first and the live game readings (`<in_sight>`, `<activity>`,
 `<condition>`) last. Texts that say "the sections above" (`first_meeting`,
 `general_instructions`) keep the same sections above them as before. A plugin
 section still follows the core section it names.
+
+`<world>` and every section after it change each turn, so they are not part of
+the first system message. They go in a second system message right after the
+history, so the history stays in the prefix a provider can reuse from its
+cache. Without history the two parts stay one system message, as written
+above. The relationship targets after the speaker are sorted by character ID,
+so the game's actor order does not change `<relationships>` between turns.
 
 ## History
 
@@ -74,7 +82,7 @@ answered: `Happened recently`, `Moments ago`, `A few minutes ago`,
 1.5, 4, 12 and 36 game hours, on the `WorldManager::GAMETS_PER_HOUR` scale).
 These are ages, not calendar days. Consecutive rows of one age form a group.
 Standard history writes the groups in the same `<history_timestamps>` index at
-the end of the system message that exact timestamps use, with its own header,
+the end of the live sections that exact timestamps use, with its own header,
 and leaves every history message as written; compact puts a
 `[Rough time: <age>]` divider before each group in `<conversation_history>`.
 The rows exact timestamps leave undated (time skips, unknown game times and

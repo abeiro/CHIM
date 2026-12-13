@@ -1,6 +1,7 @@
 // Registration and implementation of the native functions chim.dll offers to Papyrus.
 
 #include "skyrim/Papyrus.h"
+#include "skyrim/GameEvents.h"
 
 #include "features/interact/InteractExecutors.h"
 
@@ -340,9 +341,16 @@ namespace {
         {"Npcs.ActivateKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcActivate)); }},
         {"Npcs.ResetKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcReset)); }},
         {"Interact.Key", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::Interact)); }},
+        {"VR.CancelReplyKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::CancelReply)); }},
         {"Npcs.EditKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcEdit)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
+        {"VR.Strength", [](const chim::Config& argConfig) { return argConfig.vrStrength; }},
+        {"VR.HapticHand", [](const chim::Config& argConfig) { return argConfig.vrHapticHand; }},
+        {"VR.WristHand", [](const chim::Config& argConfig) { return argConfig.vrWristHand; }},
+        {"VR.WristMode", [](const chim::Config& argConfig) { return argConfig.vrWristMode; }},
+        {"VR.CaptionLimit", [](const chim::Config& argConfig) { return argConfig.vrCaptionLimit; }},
+        {"VR.TargetMode", [](const chim::Config& argConfig) { return argConfig.vrTargetMode; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
         {"LipSync.Intensity", [](const chim::Config& argConfig) { return argConfig.lipSync.intensity; }},
         // DialogueResults uses the whole number of turns (1.7 is 1, 0.5 is 0 and so unlimited), so the
@@ -362,6 +370,13 @@ namespace {
         {"Dialogue.RechatOffWhileSneaking", [](const chim::Config& argConfig) { return argConfig.rechatOffWhileSneaking; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
         {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
+        {"VR.Haptics", [](const chim::Config& argConfig) { return argConfig.vrHaptics; }},
+        {"VR.LeftHanded", [](const chim::Config& argConfig) { return argConfig.vrLeftHanded; }},
+        {"VR.ShowTarget", [](const chim::Config& argConfig) { return argConfig.vrShowTarget; }},
+        {"VR.CaptionArrows", [](const chim::Config& argConfig) { return argConfig.vrCaptionArrows; }},
+        {"VR.CaptionNames", [](const chim::Config& argConfig) { return argConfig.vrCaptionNames; }},
+        {"VR.Directional", [](const chim::Config& argConfig) { return argConfig.vrDirectional; }},
+        {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
 
@@ -379,6 +394,7 @@ namespace {
     };
 
     constexpr Dependency DEPENDENCIES[] = {
+        {"VRIK", "VRIK.dll"},
         {"PrismaUI", "PrismaUI.dll"},
         {"BetterFacialAnimations", BFA_PLUGIN_NAME ".dll"},
     };
@@ -594,6 +610,10 @@ namespace chim {
         argVm->RegisterFunction("noteCastSpell", SCRIPT_NAME, noteCastSpell, false);
         // The MCM readers only read Config, the socket's locked client ID and loaded DLLs, never game
         // state, so they run without waiting for the main thread and a page opens without delay.
+        argVm->RegisterFunction("microphoneSetup", SCRIPT_NAME, OpenMic::microphoneSetup, false);
+        argVm->RegisterFunction("microphoneChoices", SCRIPT_NAME, OpenMic::microphoneChoices, false);
+        argVm->RegisterFunction("vrStatus", SCRIPT_NAME, GameEvents::vrStatus, false);
+        argVm->RegisterFunction("vrGesture", SCRIPT_NAME, GameEvents::vrGesture, false);
         argVm->RegisterFunction("getConfigNumber", SCRIPT_NAME, getConfigNumber, true);
         argVm->RegisterFunction("getConfigFlag", SCRIPT_NAME, getConfigFlag, true);
         argVm->RegisterFunction("getConfigText", SCRIPT_NAME, getConfigText, true);
@@ -1436,6 +1456,9 @@ namespace chim {
 
     // The same module lookup PrismaUI's API header and FacialAnimation make before using those mods.
     bool Papyrus::isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency) {
+        if (sameName(argDependency, "VR")) {
+            return chim::Config::get().vr;
+        }
         for (const auto& dependency : DEPENDENCIES) {
             if (sameName(dependency.name, argDependency)) {
                 return GetModuleHandleA(dependency.moduleName) != nullptr;

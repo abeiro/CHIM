@@ -31,6 +31,8 @@ use Chim\Core\Entities\System\QuestAuthoring;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Managers\Bard\BardSong;
+use Chim\Managers\ActionsManager\PerformSongAction;
 use Chim\Managers\BglManager\BglDrive;
 use Chim\Core\DbManager\Dao\RequestedDiaryDAO;
 use Chim\Drivers\Llm\Exception\DriverException;
@@ -45,6 +47,7 @@ use Chim\Drivers\Llm\Response\IncrementalJsonDecoder;
 use Chim\Drivers\Llm\StreamResult;
 use Chim\Drivers\Tts\Audio\VoiceFilter;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
+use Chim\Drivers\Tts\DeliveryCues;
 use Chim\Drivers\Tts\Exception\TTSException;
 use Chim\Drivers\Tts\NpcVoiceFallback;
 use Chim\Drivers\Tts\Storage\AudioCache;
@@ -88,6 +91,8 @@ use Chim\Managers\ActionsManager\ActionDefinitions;
 use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\GroupOrders;
+use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\TakeGoldFromPlayerAction;
 use Chim\Managers\ActionsManager\RentRoomAction;
@@ -134,6 +139,7 @@ use Chim\Managers\ActionsManager\CastKnownSpellAction;
 use Chim\Managers\ActionsManager\InspectAction;
 use Chim\Managers\ActionsManager\InspectSurroundingsAction;
 use Chim\Managers\CharacterManager\NpcBoredInstruction;
+use Chim\Managers\CharacterManager\FillerVoices;
 use Chim\Managers\CharacterManager\NpcDialogueAudio;
 use Chim\Managers\CharacterManager\PendingNpcAudio;
 use Chim\Managers\CharacterManager\PendingPlayerAudio;
@@ -673,7 +679,8 @@ try {
     $inlineNarrationCheckpoint = $input['inline_narration_checkpoint'] ?? null;
     // Only boolean true opts in. Plugins cannot add the flag; it is restored after they run.
     $supportsResolvedGesture = ($input[ResolvedGesture::REQUEST_FIELD] ?? null) === true;
-    unset($input[ResolvedGesture::REQUEST_FIELD]);
+    $customGestures = $input['custom_gestures'] ?? null;
+    unset($input[ResolvedGesture::REQUEST_FIELD], $input['custom_gestures']);
     unset($input['relationship_context']);
     $relationshipBinding = $relationshipEcho === null ? null : relationshipRequestBinding($input);
     $plugins = PluginHost::shared();
@@ -983,7 +990,11 @@ try {
     } else {
         unset($input['inline_narration_checkpoint']);
     }
+    unset($input['custom_gestures']);
     if ($supportsResolvedGesture) {
+        if (is_array($customGestures)) {
+            $input['custom_gestures'] = $customGestures;
+        }
         $input[ResolvedGesture::REQUEST_FIELD] = true;
     } else {
         unset($input[ResolvedGesture::REQUEST_FIELD]);
@@ -1052,9 +1063,9 @@ try {
     }
 
     Database::boot();
-    // MiniMe reads only the player's line, so it is asked now and answers while the line is admitted and stored.
-    // processDialogue() collects it through MemoryManager::intentFor() of the same line, within the same budget.
-    if ($observation === null && is_string($input['dialogue']['text'] ?? null)) {
+    // Voice uses the original transcript for dialogue and text memory search. Skip both MiniMe calls.
+    if ($observation === null && ($input['dialogue']['input_mode'] ?? null) !== 'voice'
+        && is_string($input['dialogue']['text'] ?? null)) {
         MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
     }
     // An admitted Rechat root stores the dialogue.rechat.mode policy in place of the game's mode, and
@@ -1150,7 +1161,31 @@ try {
     }
 
     // This closes the HTTP connection to the client while allowing the PHP process to continue running.
-    sendAcceptedResponse(acceptedDialogueAnswer($input, $speakerRid, $listenerRid, $observation));
+    $answer = acceptedDialogueAnswer($input, $speakerRid, $listenerRid, $observation);
+    $foreground = FillerVoices::beginDialogue();
+    $fillers = null;
+    $voicedReply = false;
+    $responder = $admission['listener'];
+    if (($input['filler_voices'] ?? false) === true && isset($answer['responder_rid']) && $pluginTurn === null
+        && $responder !== null && $responder->rid === $listenerRid && characterId($responder) !== null
+        && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)) {
+        try {
+            $settings = new ConfigManager();
+            if ($settings->isOn(ConfigManager::TTS_FILLER_VOICES)) {
+                $npc = characterId($responder);
+                $fillers = FillerVoices::forVoice(
+                    NpcVoice::connectorId($npc),
+                    npcVoiceChoice($input, $responder, $request->requestId),
+                    ActorVoiceState::filterFor($actorVoiceState, $listenerRid, npcVoiceFilterId($responder, $request->requestId)),
+                    $settings->explain(ConfigManager::DIALOGUE_REPLY_LANGUAGE, $npc)['value']
+                );
+                $answer['filler_clips'] = $fillers->available();
+            }
+        } catch (Throwable $failure) {
+            Logger::log(Logger::WARN, 'FillerVoices', 'Skipping unavailable voice: ' . $failure::class);
+        }
+    }
+    sendAcceptedResponse($answer);
     DialogueStageTiming::admitted($request->requestId);
     ignore_user_abort(true);
 
@@ -1183,6 +1218,7 @@ try {
         journalOrigin: $journalOrigin,
         activeQuestsOrigin: $activeQuestsOrigin,
         relationshipEcho: $relationshipEcho,
+        groupOffer: $dialogueActionsOrigin !== null && $dialogueActionsOrigin === $actionReceiptOrigin ? ($groupOffer ?? null) : null,
         companionOrderOrigin: $companionOrderOrigin,
         confirmedTradingOrigin: $confirmedTradingOrigin,
         confirmedTradingTwoStepOrigin: $confirmedTradingTwoStepOrigin,
@@ -1273,8 +1309,18 @@ try {
         makeFollowerOrigin: $makeFollowerOrigin ?? null,
         returnBackHomeBinding: $returnBackHomeBinding ?? null,
         pluginTurn: $pluginTurn,
+        voicedReply: $voicedReply,
+        bardRole: $dialogueActionsOrigin !== null && !($autoChatWritten ?? false) && $pluginTurnWire === null
+            && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true) ? ($bardRole ?? null) : null,
     );
     runQuestProgression($questProgression);
+    // Release the foreground lease before borrowing idle time. The game already has its answer.
+    if (is_resource($foreground)) {
+        fclose($foreground);
+        if ($fillers !== null && $voicedReply) {
+            $fillers->warm();
+        }
+    }
 } catch (JsonException|InvalidArgumentException $exception) {
     sendErrorResponse(400, $exception->getMessage());
 } catch (Throwable $exception) {
@@ -1779,6 +1825,9 @@ function acceptNpcBored(array $wire): void
         'speaker_rid' => $rid->value,
         'speaker_character_id' => $npcId,
     ];
+    if (in_array($wire['bard_performer'] ?? null, ['bard', 'other'], true)) {
+        $input['bard_performer'] = $wire['bard_performer'];
+    }
     $input = withObservedScene($input, $wire, [$rid->value]);
     $received = new DateTimeImmutable('now', new DateTimeZone('UTC'));
     $expires = $received->modify('+15 seconds');
@@ -2747,7 +2796,19 @@ function processCompanionComment(
         if (!$current()) {
             return;
         }
-        $parser = new DialogueResponseParser(speechOnly: true);
+        $reprise = null;
+        if ($bored && isset($input['bard_performer']) && $config->isOn('bard.autonomous')
+            && PerformSongAction::allowed($config, $input['speaker_character_id'], $input['bard_performer'])
+            && ActionEligibility::filterRows(PerformSongAction::actions(), $input['speaker_character_id'])['rows'] !== []) {
+            $reprise = BardSong::reprise($config, $input['playthrough_id'], $input['speaker_character_id']);
+        }
+        $songHint = null;
+        if ($reprise !== null) {
+            $songHint = 'Use perform_song only to reprise your last ballad now. Otherwise leave action empty.';
+            $prompt[] = ['role' => 'system', 'content' => 'In this inn you have one exception to speech alone. '
+                . $songHint . ' Supply a short fallback message in either case.'];
+        }
+        $parser = new DialogueResponseParser(speechOnly: true, onlyAction: $songHint);
         $llmRequest = new LLMRequest(
             messages: $prompt, jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
             connectTimeout: 3.0, readTimeout: 12.0, totalTimeout: 12.0, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
@@ -2782,8 +2843,16 @@ function processCompanionComment(
         $voice = ['voice_id' => $voiceId, 'fallback_voice_id' => null];
         $filterId = Npc::findVoiceFilter($input['speaker_character_id']);
         $filter = $filterId === VoiceFilterCatalog::NONE ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
-        // A comment is one line checked as a whole, so it is ready for voice only once the model has finished.
-        $audio = audioOrNull(
+        $song = null;
+        if ($reprise !== null && ($response?->data['action'] ?? '') === PerformSongAction::ACTION && $current()) {
+            $live = new ConfigManager();
+            if (PerformSongAction::allowed($live, $input['speaker_character_id'], $input['bard_performer'])) {
+                $song = BardSong::reprise($live, $input['playthrough_id'], $input['speaker_character_id'], $reprise['hash']);
+            }
+        }
+        // An inn reprise already has its own audio. The idle line is the fallback if its cache was cleared.
+        $text = $song['lyrics'] ?? $text;
+        $audio = $song ?? audioOrNull(
             static fn (): array => NpcDialogueAudio::synthesize(
                 $input, $data, $text, $voice, $ttsId, $filter, $filterId, $request->requestId,
                 PronunciationSpeaker::fromVerifiedSpeaker((string) ($input['speaker_rid'] ?? ''), (int) $npc->getCharacterId())
@@ -2804,7 +2873,7 @@ function processCompanionComment(
             $speech['emotion_intensity'] = $forced['emotion_intensity'] ?? '';
         }
         $envelope = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
-            $input, $request, $id, $speech, $name, $messages, $current
+            $input, $request, $id, $speech, $name, $messages, $current, $song
         ) {
             if (!$current()) {
                 return null;
@@ -2822,7 +2891,8 @@ function processCompanionComment(
                     'kind' => 'companion_comment',
                     'speaker_rid' => $input['speaker_rid'],
                     'speaker_character_id' => $input['speaker_character_id'],
-                    'requires_audio' => false,
+                    ...($song === null ? [] : ['bard_song' => true]),
+                    'requires_audio' => $song !== null,
                     'speech' => $speech,
                 ],
             ], announceNow: false);
@@ -3567,13 +3637,16 @@ function acceptRechat(array $wire): void
         );
         $queued = $messages->enqueue($request, 'dialogue');
 
-        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines']];
+        // The exchange can outlive its opening messages. An empty map still prevents a second Sleep offer.
+        $refusals = $root['request_payload']['rechat_seal']['group_refusals'] ?? null;
+        $declined = $refusals === null ? null : ($refusals[$rid->value] ?? null) === $characterId;
+        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined];
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
         sendErrorResponse(409, 'rechat_unavailable');
         return;
     }
-    [$input, $request, $id, $speaker, $listener, $lines] = $outcome['result'];
+    [$input, $request, $id, $speaker, $listener, $lines, $declined] = $outcome['result'];
     // Only the approved responder's state, read for this follow-up's session, chain and game times, shapes its voice,
     // and only while the follow-up still names the playthrough captured from its wire body.
     $voiceState = ActorVoiceState::validate(
@@ -3583,7 +3656,8 @@ function acceptRechat(array $wire): void
     sendAcceptedResponse();
     DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
-        rechat: ['lines' => $lines], relationshipEcho: $wire['relationship_context'] ?? null, actorVoiceState: $voiceState);
+        bardRole: is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
+        rechat: ['lines' => $lines, 'declined' => $declined], relationshipEcho: $wire['relationship_context'] ?? null, actorVoiceState: $voiceState);
 }
 
 /**
@@ -3788,6 +3862,7 @@ function processDialogue(
     ?array $nearbyItemOrigin = null,
     mixed $relationshipEcho = null,
     ?array $companionOrderOrigin = null,
+    ?array $groupOffer = null,
     ?array $confirmedTradingOrigin = null,
     ?array $confirmedTradingTwoStepOrigin = null,
     ?array $dialogueActionsOrigin = null,
@@ -3853,6 +3928,8 @@ function processDialogue(
     bool $castSpellAdvertised = false,
     ?array $nearbyFactions = null,
     ?array $pluginTurn = null,
+    bool &$voicedReply = false,
+    ?string $bardRole = null,
 ): void {
     $messages = MessageHandler::createDefault();
     $npcEventId = null;
@@ -3909,7 +3986,7 @@ function processDialogue(
         );
         $plugins = PluginHost::shared();
         // The same memory manager builds the prompt's memories and, after the reply, recalls one for the next line.
-        $memories = new MemoryManager();
+        $memories = new MemoryManager(useConfiguredMiniMe: ($input['dialogue']['input_mode'] ?? null) !== 'voice');
         $npcId = $listener === null ? null : characterId($listener);
         // A muted NPC (an API 1.6 override) says nothing: the player's line stays recorded and no reply is written.
         if ($npcId !== null && ActorOverrides::silenced([$npcId], true) !== []) {
@@ -4386,7 +4463,8 @@ function processDialogue(
             && CompanionOrders::rechatActionsPermitted($npcId)) {
             // A Rechat follow-up names its intent in free text, as every direct line now does.
             $rechatActionMode = 'intent';
-            if (($input[CompanionOrders::SLEEP_CAPABILITY] ?? null) === 1) {
+            // Sleep is also a group order. Never retry it on a continuation, even after a timeout.
+            if (!isset($rechat['declined']) && ($input[CompanionOrders::SLEEP_CAPABILITY] ?? null) === 1) {
                 $rechatPolicy = CompanionOrders::readSleepPolicy();
                 if ($rechatPolicy !== null && $rechatPolicy['enabled'] === true) {
                     $offersRechatSleep = true;
@@ -4398,8 +4476,18 @@ function processDialogue(
                 $offersRechatToast = true;
             }
         }
-        $offersRechatAction = $offersRechatSleep || $offersRechatToast;
+        // Use the same resolved actor and original turn as other actions. Rechat is separately opt-in.
+        $offersSong = $npcId !== null && $listener !== null && $listener->isResolved() && $listener->rid === listenerRid($input)
+            && $pluginTurn === null && ($readsActions || ($rechat !== null && $bardRole !== null
+                && $config->isOn('bard.autonomous') && CompanionOrders::rechatActionsPermitted($npcId)))
+            && PerformSongAction::allowed($config, $npcId, $bardRole);
+        $rechatSong = $offersSong && $rechat !== null;
+        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong;
         $rechatActionNames = [];
+        if ($rechatSong) {
+            $rechatActionMode = 'intent';
+            $rechatActionNames[] = PerformSongAction::ACTION;
+        }
         if ($offersRechatSleep) {
             $rechatActionNames[] = CompanionOrders::SLEEP_ACTION;
         }
@@ -4620,7 +4708,7 @@ function processDialogue(
                 $actorVoiceState, $listener->rid, $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $request->requestId
             );
         }
-        // Private readings for this turn only, written before the history once every one is known.
+        // Private readings for this turn only, written after the history once every one is known.
         $observationMessages = [];
         $offeredActions = [];
         // Owner and policy revision admitted with this turn's opted-in rows. Direct and two-step
@@ -4635,7 +4723,8 @@ function processDialogue(
             && ($rechat !== null || ($playerText !== null && $speaker->rid === RuntimeId::PLAYER && $listener->rid === listenerRid($input)))) {
             $sceneLane = SceneClassifier::laneFor(new ConfigManager());
         }
-        $sceneRequestId = $sceneLane === null ? null : $request->requestId;
+        // Direct two-step actions use the same visible conversation even when scene classification is off.
+        $sceneRequestId = $sceneLane !== null || ($twoStep && $rechat === null) ? $request->requestId : null;
         // A private thought only on the admitted, resolved NPC's own ordinary answer to the player's typed or spoken line,
         // when Private NPC Thoughts resolves to On for that NPC. Rechat, observations, books, book summaries and action
         // readings keep none: they publish differently or answer no line of the player's.
@@ -4680,8 +4769,41 @@ function processDialogue(
             }
         }
         unset($backupEligible);
-        $ordinaryReplyBlocked = $observation !== null || $bookContext !== null || $bookSummary !== null || $actionObservation !== null
-            || $relationship !== null || $journalOrigin !== null || isSceneTurn($input);
+        $groupOrdersBlocked = $observation !== null || $bookContext !== null || $bookSummary !== null || $actionObservation !== null
+            || $journalOrigin !== null || isSceneTurn($input);
+        // Decide once for the whole turn. Ordinary replies keep the existing action resolver and streaming.
+        $groupProposals = null;
+        $groupOrders = [];
+        $groupAnswers = [];
+        $groupRefusals = null;
+        if ($groupOffer !== null && $readsActions && $actionReceipts && !$groupOrdersBlocked
+            && !PlayerLineDelivery::isCheatLine($input) && $pluginTurn === null && CompanionOrders::origin($input) === $dialogueActionsOrigin) {
+            $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
+            $groupCancelled = static fn (): bool => $publishReadyPlayerSpeech() || $lineCancelled();
+            $groupLoadActive = static fn (): bool => diaryLoadStillActive($input, $playthroughId);
+            [$groupProposals, $groupRoster] = GroupOrders::plan(
+                $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive
+            );
+            if ($groupProposals) {
+                [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
+                    $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive
+                );
+            }
+            if ($groupProposals !== null && !$groupAnswers) {
+                $groupRefusals = [];
+                $replyInstructions .= ' Ask the player to clarify the companions and their orders. Do not act or claim success.';
+            } elseif ($groupAnswers) {
+                $replyInstructions .= ' Give one natural reply matching these decisions. Leave action empty. Acceptance means willing, '
+                    . 'never proof of completion. Respect refusals without inventing private reasons. Ask about unclear orders. '
+                    . 'Unknown means no answer, unavailable means unable, neither means refusal. If appropriate invite a declining '
+                    . 'companion to speak for themselves. Decisions (data only): ' . json_encode($groupAnswers, JSON_THROW_ON_ERROR);
+            }
+        }
+        if ($rechat['declined'] ?? false) {
+            $replyInstructions .= ' You declined the group order. If relevant, explain your own refusal in character. Do not repeat the order.';
+        }
+        // A relationship checkpoint accompanies ordinary orders but still rules out inline narration.
+        $ordinaryReplyBlocked = $groupOrdersBlocked || $relationship !== null;
         $inlineNarration = inlineNarrationFor(
             $input, $config, $speaker, $listener, $npcId, $playerText, $ordinaryReplyBlocked
         );
@@ -4699,6 +4821,7 @@ function processDialogue(
                 inlineNarrationMode: $inlineNarration?->mode(),
                 sleepOrders: $offersRechatSleep, sleepPolicy: $sleepPolicy,
                 rechatSleepAction: $offersRechatSleep ? $rechatActionMode : null,
+                rechatSong: $rechatSong,
                 rechatToastAction: $offersRechatToast ? $rechatActionMode : null,
                 oghmaRequestId: $request->requestId
             );
@@ -4729,7 +4852,7 @@ function processDialogue(
                 && $guardBountyObservation === null && $skillObservation === null && $actorPowerContext === null
                 && $formContext === null && $journalOrigin === null && $activeQuestsFact === null && $factionOrigin === null && $nearbyItemOrigin === null && $nearbyItems === null
                 && $relationship === null && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
-                && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
+                && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
                 && !($inventoryDescriptionsOnly && $identifiedInventory !== null);
             // Equipped items never change that choice: a line Oghma may send to its routing connector goes without them.
             if ($oghmaRouting && $equipmentLines !== [] && oghmaMayRoute($config, $npcId, $playerText)) {
@@ -4829,6 +4952,7 @@ function processDialogue(
                 makeFollower: $offersMakeFollower,
                 returnBackHome: $offersReturnBackHome,
                 actionGates: [
+                    PerformSongAction::ACTION => $offersSong,
                     NpcTaskAction::CREATE => $offersCreateTask,
                     NpcTaskAction::RESOLVE => $offersResolveTask,
                 ],
@@ -5167,7 +5291,7 @@ function processDialogue(
                 $ephemeralFeaturePrompt = true;
             }
         }
-        $prompt = withObservationsBeforeHistory($prompt, $observationMessages);
+        $prompt = withObservationsAfterHistory($prompt, $observationMessages, $rendered['messages']);
         if ($relationship !== null && $listener !== null && $listener->isResolved() && $npcId !== null
             && $bookContext === null && $observation === null && $prompt !== []
         ) {
@@ -5283,7 +5407,7 @@ function processDialogue(
         }
         // Every request is recorded in the LLM request log, observations, books and ephemeral features included.
         $recorder = null;
-        $voice = $qualifiedVoice ? ['voice_id' => $savedVoice, 'fallback_voice_id' => null]
+        $voice = $qualifiedVoice ? NpcVoiceFallback::choose($savedVoice, null, $listener?->details, true)
             : npcVoiceChoice($input, $listener, $request->requestId);
         // The NPC's saved filter; book reading always keeps it.
         $voiceFilterId = npcVoiceFilterId($listener, $request->requestId);
@@ -5386,6 +5510,7 @@ function processDialogue(
             $input, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
         ): PendingNpcAudio|Throwable {
             try {
+                DialogueStageTiming::mark('line1_tts_start', $ttsConnectorId !== null);
                 return NpcDialogueAudio::start(
                     $input,
                     $replyData,
@@ -5397,7 +5522,8 @@ function processDialogue(
                     $request->requestId,
                     PronunciationSpeaker::fromResolution($listener),
                     soundTag: $soundTag,
-                    protectInlineTags: $speechTagAllowlist !== []
+                    protectInlineTags: $speechTagAllowlist !== [],
+                    dialogueCues: true
                 );
             } catch (Throwable $exception) {
                 return $exception;
@@ -5430,12 +5556,15 @@ function processDialogue(
             ];
         };
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
-        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null) use (
+        $actionFeedback = null;
+        $hasNpcAudio = false;
+        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
+            &$hasNpcAudio, &$actionFeedback,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
-            &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
+            $groupOrders, $groupRefusals, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
             &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
             $publishPlayerSpeech
@@ -5443,7 +5572,7 @@ function processDialogue(
             if ($journalGrounded && !mayUseJournal($journalOrigin, $request->requestId, $npcId, $messageIds[0])) {
                 throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
             }
-            // A line cancelled meanwhile, or a follow-up whose exchange closed, is not voiced at all.
+            // A cancelled line or closed follow-up must never reach playback.
             checkLineStillWanted($input, $messageIds[0]);
             $replyListener = $line['listener'];
             $listenerReferences[$replyListener->rid] ??= replyListenerReference($replyListener, $speaker, $request->requestId);
@@ -5471,7 +5600,7 @@ function processDialogue(
             // A direction-only line is still delivered when history is off. It carries no order, sale, gesture or action.
             $presentation = null;
             $npcSpeaks = false;
-            if ($inlineNarration !== null) {
+            if ($songAudio === null && $inlineNarration !== null) {
                 try {
                     $projection = $inlineNarration->project(
                         $line['text'],
@@ -5493,7 +5622,7 @@ function processDialogue(
                     foreach ($projected as $partIndex => $part) {
                         $canVoice = $part['audio'] === 'npc' || $part['audio'] === 'narrator';
                         $said = $canVoice ? $part['speech'] : null;
-                        $subtitle = $part['subtitle'];
+                        $subtitle = $part['role'] === 'npc' ? DeliveryCues::display($part['subtitle']) : $part['subtitle'];
                         $wire = ['index' => $partIndex, 'role' => $part['role'], 'text' => is_string($said) && $said !== '' ? $said : $subtitle];
                         if ($subtitle !== '' && $subtitle !== $wire['text']) {
                             $wire['subtitle'] = $subtitle;
@@ -5521,18 +5650,31 @@ function processDialogue(
                 $replyData['gesture'] = '';
                 $replyData['action'] = '';
             }
-            if ($presentation === null) {
+            if ($songAudio !== null) {
+                $audio = $songAudio;
+            } elseif ($presentation === null) {
                 // A line whose voice was started ahead reuses that job. A job started for other words or fields is dropped,
                 // keeping the opening sound it took. The opening sound is only for this NPC's voice; the line text stays free of tags.
                 $ahead = $lineAhead;
                 $lineAhead = null;
-                if ($ahead !== null && $ahead['line'] === $line && $ahead['voice'] === $voiceFields($replyData)) {
+                // A validated batch rebuilds listener objects and the opening sound from the final message.
+                $sameLine = $ahead !== null && $ahead['line'] === $line;
+                if ($relationship !== null && $index === 0 && $ahead !== null) {
+                    $sound = $speechTags->takeNpcSound($line['text']);
+                    $sameLine = $ahead['line']['text'] === $line['text']
+                        && $ahead['line']['listener']->rid === $replyListener->rid
+                        && $ahead['line']['listener']->name === $replyListener->name
+                        && $ahead['sound'] === $sound;
+                } else {
+                    $sound = $ahead['sound'] ?? $speechTags->takeNpcSound($line['text']);
+                }
+                if ($sameLine && $ahead['voice'] === $voiceFields($replyData)) {
                     $lineAudio = $ahead['audio'];
                 } else {
                     if ($ahead !== null && $ahead['audio'] instanceof PendingNpcAudio) {
                         $ahead['audio']->close();
                     }
-                    $lineAudio = $startLineAudio($line, $replyData, $ahead['sound'] ?? $speechTags->takeNpcSound($line['text']));
+                    $lineAudio = $startLineAudio($line, $replyData, $sound);
                 }
                 if ($next !== null) {
                     $startLineAhead($next['line'], $next['data']);
@@ -5588,14 +5730,15 @@ function processDialogue(
                         $soundTag = $speechTags->takeNpcSound($partText);
                         $partAudio = audioOrNull(
                             static function () use (
-                                $input, $replyData, $partText, $soundTag, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
+                                $input, $replyData, $part, $partText, $soundTag, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
                             ): array {
                                 return NpcDialogueAudio::synthesize(
                                     $input, $replyData, $partText, $voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId,
                                     $request->requestId,
                                     PronunciationSpeaker::fromResolution($listener),
                                     soundTag: $soundTag,
-                                    protectInlineTags: $speechTagAllowlist !== []
+                                    protectInlineTags: $speechTagAllowlist !== [],
+                                    dialogueCues: $part['wire']['role'] === 'npc'
                                 );
                             },
                             $request->requestId,
@@ -5626,12 +5769,14 @@ function processDialogue(
                         );
                     }
                     if ($partAudio !== null) {
+                        $hasNpcAudio = $hasNpcAudio || $part['audio'] === 'npc';
                         $presentation['parts'][$partIndex]['wire']['audio_file'] = $partAudio['cache_key'];
                         $presentation['proof'][$partIndex]['audio'] = true;
                     }
                 }
                 checkLineStillWanted($input, $messageIds[0]);
             }
+            $hasNpcAudio = $hasNpcAudio || $audio !== null;
             DialogueStageTiming::mark('line1_tts');
             $partReceipts = $presentation !== null && ($input['inline_narration_part_receipts'] ?? null) === true;
             $spokenLine = $partReceipts ? (string) ($projection['speech'] ?? '') : $line['text'];
@@ -5649,6 +5794,15 @@ function processDialogue(
                 ['index' => $index, 'count' => $count],
                 $presentation === null ? null : array_column($presentation['parts'], 'wire')
             );
+            if ($songAudio === null && $presentation === null) {
+                // Keep the source text for playback receipts. Narration parts have their own subtitles.
+                $payload['result']['speech']['subtitle'] = DeliveryCues::display($spokenLine);
+            }
+            if ($songAudio !== null) {
+                $payload['result']['bard_song'] = true;
+            } elseif ($actionFeedback !== null && $count === $index + 1 && $replyListener->rid === RuntimeId::PLAYER) {
+                $payload['result']['action_feedback'] = $actionFeedback;
+            }
             // The parsed cue only. A miss or a failed catalog read leaves this payload unchanged.
             $resolvedGesture = ResolvedGesture::forDeliveredLine(
                 $input,
@@ -5715,6 +5869,8 @@ function processDialogue(
                     'answers' => $speaker->rid,
                 ];
             }
+            // Decide before either publisher can claim a cooldown or create an action message.
+            $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
             if ($rechat !== null || isset($input['rechat_mode'])) {
                 // As below, a line sent before the reply is finished first reserves the next one.
                 if ($moreFollow) {
@@ -5724,7 +5880,7 @@ function processDialogue(
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
-                    $contextText, $historyVisible, $narrationProof);
+                    $contextText, $historyVisible, $narrationProof, $batch, $groupRefusals);
                 DialogueStageTiming::published($messageIds[0]);
                 $publishedMessageIds[] = array_shift($messageIds);
                 return;
@@ -5739,10 +5895,13 @@ function processDialogue(
             // A follow or wait order is claimed in that same locked completion. A late loss removes only the order.
             $orderVerb = $payload['result'][CompanionOrders::RESULT_FIELD]['verb'] ?? null;
             $heldOrder = CompanionOrders::heldActionForVerb($orderVerb) !== null;
-            if (isset($payload['relationship_origin']) || $heldOrder) {
+            if (isset($payload['relationship_origin']) || $heldOrder || $batch) {
                 $outcome = Playthrough::withActivePlaythrough($playthroughId, static function () use (
-                    $playthroughId, $input, $request, $messageIds, $payload, $messages, &$npcEventId, $contextText, $historyVisible, $narrationProof
+                    $playthroughId, $input, $request, $messageIds, $payload, $messages, &$npcEventId, $contextText, $historyVisible, $narrationProof, $batch
                 ) {
+                    if ($batch) {
+                        $payload['result']['group_orders'] = GroupOrders::publish($batch, $input, $request, $messages, $playthroughId);
+                    }
                     $payload = settlePublishedOrder($payload, $input, $messageIds[0]);
                     $npcEventId = recordNpcReply(
                         $playthroughId, $input, $request->requestId, $messageIds[0], $payload['result']['speech'], $contextText, $historyVisible, $narrationProof
@@ -5778,12 +5937,19 @@ function processDialogue(
         $forcedReplyFields = $rendered['forcedReplyFields'] ?? [];
         // A direct single-step line must not publish a model-written action before JEV has chosen.
         $singleStepJev = !$twoStep && DialogueActions::resolvable($offeredActions) !== [];
-        // Relationship receipts and journal answers require the complete line set. A Rechat turn streams only for a game
-        // that opted in, as it reads a null segment count as "more lines follow". Since plugin API 2 no plugin
-        // hook can turn streaming off.
-        $canStreamLines = !$journalGrounded && $relationship === null
+        // A relationship turn can prepare one voice, but its receipts still need the full validated batch.
+        // Rechat can publish early only when the game accepts a null segment count for unfinished replies.
+        $prepareOnly = $relationship !== null;
+        $canStreamLines = !$offersSong && !$journalGrounded
+            && (!$prepareOnly || (!$groupOrdersBlocked && !$inRechat && $voicesAhead && $ttsConnectorId !== null))
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
+        // Wait for the complete proposal before publishing the first group reply.
+        $canStreamLines = $canStreamLines && $groupProposals === null;
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
+        if ($prepareOnly) {
+            // A late language could otherwise require synthesizing the same words twice.
+            $fieldsBeforeSpeech[] = 'lang';
+        }
         if ($singleStepJev || $canRead || $deferredPlayerSpeech !== null || $offersOrders || $offersTrade || $offersTakeGold || $offersRentRoom || $paidRides[HireCarriageAction::class]['offered'] || $paidRides[HireFerryAction::class]['offered'] || $twoStep || $offersInspect
             || $offersSurroundings || $offersInventory || $offersEnd || $offersSheathe || $offersComeCloser || $offersUseSoulGaze || $offersEquip || $offersConsume || $offersGiveGold || $offersGiveItem || $offersFollow || $offersCast || $offersToast || $offersForgive || $offersAddBounty || $offersPayBounty || $offersArrest || $offersOpenInventory || $offersAcceptGift || $offersTraining || $offersMakeFollower || $offersReturnBackHome
             || $offersRechatAction || $offersTakeHeldItem) {
@@ -5818,14 +5984,20 @@ function processDialogue(
         };
         // Called between stream reads, also when no reply data arrived, so a waiting line goes within a few
         // milliseconds of its voice being ready. While a line still waits, reads wait at most 5 ms, not the usual 50.
-        $onStreamStep = static function () use (&$streamLineAhead, $sendReadyStreamLine): ?float {
+        $onStreamStep = static function () use (&$streamLineAhead, $sendReadyStreamLine, $prepareOnly, &$lineAhead): ?float {
+            // Poll the transfer while the model streams, without releasing the line to the game.
+            if ($prepareOnly && $lineAhead !== null) {
+                $audio = $lineAhead['audio'];
+
+                return $audio instanceof PendingNpcAudio && !$audio->isReady() ? 0.005 : null;
+            }
             $sendReadyStreamLine();
 
             return $streamLineAhead === null ? null : 0.005;
         };
         $onUpdate = static function (StreamResult $update) use (
             &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText, &$heldLines,
-            &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead,
+            &$streamLineAhead, $sendStreamLineAhead, $sendReadyStreamLine, $startLineAhead, $voicesAhead, $prepareOnly,
             &$rechatRoute, $fieldsBeforeSpeech, $isBookAction, $singleStepJev, $showPlayerSpeech, $deliverLine, $input, $listener, $request, $speechTags,
             $offersTrade, $offersTakeGold, $offersRentRoom, $paidRides, $offersOrders, $twoStep, $offersInspect, $offersSurroundings, $offersInventory, $offersEnd, $offersSheathe,
             $offersComeCloser, $offersUseSoulGaze, $offersEquip, $offersConsume, $offersGiveGold, $offersGiveItem, $offersFollow, $offersCast, $offersToast, $offersForgive, $offersAddBounty, $offersPayBounty, $offersArrest, $offersOpenInventory, $offersAcceptGift, $offersTraining, $offersMakeFollower,
@@ -5836,8 +6008,11 @@ function processDialogue(
             $text = $update->getFragment('message');
             DialogueStageTiming::mark('llm_first_text', $text !== '');
             if ($chunker === null) {
+                if (!$canStreamLines || ($prepareOnly && isset($receivedFields['message']))) {
+                    return;
+                }
                 $heldText .= $text;
-                if (!$canStreamLines || array_diff($fieldsBeforeSpeech, array_keys($receivedFields)) !== []) {
+                if (array_diff($fieldsBeforeSpeech, array_keys($receivedFields)) !== []) {
                     return;
                 }
                 $action = is_string($receivedFields['action'] ?? null) ? $receivedFields['action'] : '';
@@ -5930,7 +6105,9 @@ function processDialogue(
                     $canStreamLines = false;
                     return;
                 }
-                $showPlayerSpeech($action);
+                if (!$prepareOnly) {
+                    $showPlayerSpeech($action);
+                }
                 // A Rechat follow-up uses the model's listener among the exchange's audience; the player's nicknames do not apply.
                 $chunker = $replyChunker(replyListenerPicker($input, $receivedFields, $rechat === null ? $listener : null, $request->requestId));
                 if ($inRechat) {
@@ -5954,6 +6131,16 @@ function processDialogue(
             $streamedText .= $text;
             foreach ($chunker->feed($text) as $line) {
                 DialogueStageTiming::mark('line1_chunked');
+                if ($prepareOnly) {
+                    // Only the first complete sentence can overlap generation. Recut all lines after validation.
+                    if ($chunker->firstLineMayGoEarly()) {
+                        $startLineAhead($line, $receivedFields);
+                    }
+                    $canStreamLines = false;
+                    $chunker = null;
+
+                    return;
+                }
                 // A first line that is not a whole sentence of its own (closed for another listener, by the length limit
                 // or at a comma) holds the reply, which then goes out as one validated batch. A Rechat reply also keeps
                 // its last allowed line for the end, so everything past the limit joins it.
@@ -5995,6 +6182,7 @@ function processDialogue(
             gestures: array_keys($gestureCategories),
             tolerateNumericAmount: ($offersGiveGold || $offersGiveItem) && !$twoStep,
             onlyAction: match (true) {
+                $rechatSong => 'A short intent for one listed action now, or an empty string for speech alone.',
                 $offersRechatSleep && $offersRechatToast => $rechatActionMode === 'intent'
                     ? ToastAction::RECHAT_WITH_SLEEP_INTENT : ToastAction::RECHAT_WITH_SLEEP_NAME,
                 $offersRechatToast => $rechatActionMode === 'intent' ? ToastAction::RECHAT_INTENT : ToastAction::RECHAT_NAME,
@@ -6024,7 +6212,7 @@ function processDialogue(
                 'request_id' => $request->requestId,
                 'omit_payload_logs' => $privatePrompt || $thoughtOwner !== null,
             ]);
-        $loadBoundPrompt = $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
+        $loadBoundPrompt = $groupProposals !== null || $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
         // Sets the request's cancel check. While the model is awaited, that check also publishes the player's line once
         // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line.
         $pollingPlayerSpeech = static fn (LLMRequest $llm, ?Closure $cancelled): LLMRequest =>
@@ -6137,6 +6325,10 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
+        if ($groupProposals !== null) {
+            // A group reply never doubles as a separate order for the speaking NPC.
+            $modelData['action'] = '';
+        }
         // Check fields the single-step schema omits before a reply hook sees the choice.
         // The parsed reply has already dropped undeclared fields.
         $rawAction = $modelData['action'] ?? null;
@@ -6283,7 +6475,7 @@ function processDialogue(
             $resolvable = NpcTaskAction::withOffer($resolvable, $offersResolveTask ? $npcTaskView['open'] : []);
             // The player's own line is resolved also when it opened a conversation (rechat_mode); only a Rechat continuation
             // ($rechat, an NPC's follow-up turn) is not. See DialogueActions::resolverRuns().
-            if (DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
+            if ($groupProposals === null && DialogueActions::resolverRuns($actionIntent, $resolvable, $listener !== null, $rechat !== null, $observation !== null,
                 $readsGuardActions, $journalGrounded)) {
                 $resolverIntent = $actionIntent;
                 $resolved = actionResolver($npcId, $recorder)->resolve(
@@ -6293,7 +6485,7 @@ function processDialogue(
                     $firstCallItem === null ? $modelData : ['action_item' => $firstCallItem] + $modelData,
                     $listener->rid,
                     $nearbyFactUsed,
-                    ['request_id' => $request->requestId, 'omit_payload_logs' => $privatePrompt],
+                    ['request_id' => $request->requestId, 'omit_payload_logs' => $privatePrompt || $rendered['sceneLines'] !== []],
                     supersededCheck($messages, $request),
                     $offersEquip ? $equipGearInventory : null,
                     $offersConsume ? $consumeInventory : null,
@@ -6302,8 +6494,16 @@ function processDialogue(
                     $offersGiveItem ? $giveItemRecipients : [],
                     $offersGiveItem ? $giveItemStacks : [],
                     $offersFollow ? $followActorTargets : [],
-                    $offersCast && is_array($castSpellOffer) ? $castSpellOffer : []
+                    $offersCast && is_array($castSpellOffer) ? $castSpellOffer : [],
+                    $rendered['sceneLines'],
+                    $decisionFailure
                 );
+                $actionFeedback = match ($decisionFailure) {
+                    ChoiceResult::REASON_LOW_CONFIDENCE => 'unclear',
+                    ChoiceResult::REASON_CALL_FAILED, ChoiceResult::REASON_TIMEOUT,
+                    ChoiceResult::REASON_NO_CONNECTOR, ChoiceResult::REASON_INVALID_ANSWER => 'unavailable',
+                    default => null,
+                };
                 $inspectTarget = $resolved[InspectAction::RESULT_FIELD] ?? null;
                 unset($resolved[InspectAction::RESULT_FIELD]);
                 if (($resolved['action'] ?? null) === GiveGoldToAction::ACTION) {
@@ -6407,7 +6607,7 @@ function processDialogue(
             }
         }
         if ($offersRechatAction && $listener !== null && $npcId !== null) {
-            // Keep the validated hint private. The resolver sees only this parent's two supported actions.
+            // Keep the validated hint private. The resolver sees only this continuation's offers.
             $actionIntent = $rechatActionMode === 'intent' || in_array($chatAction, $rechatActionNames, true)
                 ? DialogueActions::intentOf($chatAction) : '';
             $modelData['action'] = '';
@@ -6425,6 +6625,7 @@ function processDialogue(
                 $resolvedAction = $resolved['action'] ?? null;
                 $valid = match ($resolvedAction) {
                     CompanionOrders::SLEEP_ACTION => !CompanionOrders::sleepReplyHasArguments($resolved),
+                    PerformSongAction::ACTION => $rechatSong,
                     ToastAction::ACTION => !ToastAction::replyHasArguments($resolved),
                     default => false,
                 };
@@ -6593,7 +6794,17 @@ function processDialogue(
             );
             $replyData = AddBountyAction::suppressReply($replyData, $modelData, $offersAddBounty);
         }
+        if ($groupProposals !== null) {
+            $replyData['action'] = '';
+        }
         $action = $replyData['action'] ?? '';
+        // A performance is an audio segment, never a second native action or an LLM-supplied URL.
+        $performSong = $offersSong && !$journalGrounded && $action === PerformSongAction::ACTION
+            && ($modelData['action'] ?? null) === $action && in_array($action, array_column($offeredActions, 'name'), true);
+        if ($action === PerformSongAction::ACTION) {
+            $replyData['action'] = $action = '';
+            $resolverIntent = '';
+        }
         $showPlayerSpeech($action);
         $bookAction = $isBookAction($action);
         if ($bookAction) {
@@ -6851,7 +7062,7 @@ function processDialogue(
                 $inlineNarration = null;
                 $speechTags->reset();
             } elseif ($speechTagAllowlist !== []) {
-                // Nothing was voiced while streaming, so the opening sound is read from the whole message.
+                // Recheck the opening sound against the complete message before reusing any prepared audio.
                 $speechTags->reset();
                 $speechTags->push($generatedText);
                 $speechTags->finish();
@@ -6872,7 +7083,26 @@ function processDialogue(
                 throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
             }
             $closingAction = $rechat === null && is_array($dialogueAction) && rechatClosingAction((string) ($dialogueAction['action'] ?? ''));
+            $songIndex = null;
+            if ($performSong && $segments !== []) {
+                $cancelSong = replyCancelledCheck($messages, $request, $input, $messageIds);
+                $topic = $rechatSong ? implode(' ', $rechat['lines']) : $playerText;
+                $topic = mb_substr(trim(preg_replace('/\s+/u', ' ', $topic) ?? ''), 0, 300);
+                if ($topic !== '' && !$cancelSong(true) && ($rechatSong || PerformSongAction::requested($topic, $cancelSong))) {
+                    // Reserve a cancellable line after the introduction. Do not start ordinary TTS for it.
+                    if ($rechat !== null || isset($input['rechat_mode'])) {
+                        $segments = cappedRechatSegments($segments, DialogueRechat::MAX_SEGMENTS - 1);
+                    }
+                    $songIndex = count($segments);
+                    $segments[] = ['text' => '', 'listener' => $segments[$songIndex - 1]['listener']];
+                }
+            }
             $rechatRoute = !$journalGrounded && !$bookAction && !$closingAction ? rechatRoute($input, $replyData) : null;
+            if ($songIndex !== null && $rechatRoute !== null) {
+                // Keep receipt ownership for both lines, then let the performance end the exchange.
+                $rechatRoute['target'] = null;
+                $rechatRoute['ends_conversation'] = true;
+            }
             if (isset($input['rechat_mode']) && $rechat === null && $rechatRoute === null) {
                 Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: Rechat not opened: "
                     . ($journalGrounded ? 'journal reply' : ($bookAction ? 'book action'
@@ -6882,7 +7112,7 @@ function processDialogue(
             for ($index = 1; $index < count($segments); $index++) {
                 $messageIds[] = $messages->enqueue($request, 'dialogue')->id;
             }
-            $relationshipOrigin = $relationship === null || $bookAction || $bookContext !== null || $npcId === null
+            $relationshipOrigin = $songIndex !== null || $relationship === null || $bookAction || $bookContext !== null || $npcId === null
                 ? null
                 : relationshipOrigin($relationship, $playthroughId, $request->requestId, $speaker, $npcId, $originalEventId, $segments, $messageIds);
             $relationshipMessages = $messageIds;
@@ -6891,7 +7121,32 @@ function processDialogue(
             }
             foreach ($segments as $index => $segment) {
                 // The first line is voiced alone, as the player waits for it; from the second on, the next one starts ahead.
-                $next = $index > 0 && isset($segments[$index + 1]) && $voicesAhead ? ['line' => $segments[$index + 1], 'data' => $replyData] : null;
+                if ($index === $songIndex) {
+                    $song = null;
+                    try {
+                        $live = new ConfigManager();
+                        if (!$cancelSong(true) && PerformSongAction::allowed($live, $npcId, $bardRole)
+                            && (!$rechatSong || ($live->isOn('bard.autonomous') && CompanionOrders::rechatActionsPermitted($npcId)))
+                            && rechatActionActorStillBound($input, $request->requestId, $listener->rid, $npcId)
+                            && ActorOverrides::silenced([$npcId], true) === []) {
+                            $song = BardSong::prepare($live->get(ConfigManager::MUSIC_CONNECTOR_ID), $topic, $playthroughId, $npcId,
+                                Npc::findByCharacterId($npcId)->getCanonicalName(), $llmConnectorId, $request->requestId, $cancelSong,
+                                $live->isOn('bard.memories') ? $spokenText : '', $input['location']['name'] ?? $input['location']['hold'] ?? '',
+                                $input['gamets']);
+                        }
+                    } catch (Throwable $failure) {
+                        // A provider error may contain credentials or lyrics.
+                        Logger::log(Logger::ERROR, 'DialogueApi', "Bard request {$request->requestId} failed (" . $failure::class . ').');
+                    }
+                    if ($cancelSong(true) || !rechatActionActorStillBound($input, $request->requestId, $listener->rid, $npcId)
+                        || ActorOverrides::silenced([$npcId], true) !== []) {
+                        throw new MessageStateException($messageIds[0], null, MessageStatus::Completed);
+                    }
+                    $segment['text'] = $song['lyrics'] ?? 'I cannot perform that song right now.';
+                    $deliverLine($segment, $index, count($segments), [], false, null, $song['audio'] ?? null);
+                    continue;
+                }
+                $next = $index > 0 && $index + 1 !== $songIndex && isset($segments[$index + 1]) && $voicesAhead ? ['line' => $segments[$index + 1], 'data' => $replyData] : null;
                 $deliverLine($segment, $index, count($segments), $replyData, false, $next);
             }
         }
@@ -6969,6 +7224,8 @@ function processDialogue(
             ActionOfferCapture::noteUnfulfilled($request->requestId, $npcId, $resolverIntent);
         }
         DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        // Never start background synthesis for a cancelled, text-only or failed voice request.
+        $voicedReply = $hasNpcAudio;
         DialogueStageTiming::mark('reply_completed');
         noteDialogueDiagnostic(false, $input, $request->requestId, $rechat !== null);
         $plugins->defer(Hooks::DIALOGUE_REPLY_COMPLETED, new DialogueReplyCompletedEvent(
@@ -7036,6 +7293,8 @@ function processDialogue(
             ? 'Unexpected dialogue failure: ' . PrivateReplyAudit::errorMessage($exception)
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
+        // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
+        $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);
         $publishPlayerSpeech(true);
         if ($deferredPlayerSpeech !== null && isPendingPlayerSpeech($deferredPlayerSpeech)) {
@@ -7776,11 +8035,13 @@ function publishRechatSegment(
     bool $endsConversation = false,
     ?string $contextText = null,
     bool $showInHistory = true,
-    ?array $narrationProof = null
+    ?array $narrationProof = null,
+    array $batch = [],
+    ?array $groupRefusals = null
 ): void {
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $request, $messages, $messageId, $payload, $final, $listener, $speaker, $endsConversation,
-        $contextText, $showInHistory, $narrationProof
+        $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals
     ) {
         $root = DialogueRechat::root($input);
         $expectedRoot = $input['rechat_root'] ?? $request->requestId;
@@ -7814,12 +8075,17 @@ function publishRechatSegment(
                     $request->requestId,
                     $payload['result']['segment']['count'],
                     $payload['result']['rechat']['target'],
-                    $endsConversation
+                    $endsConversation,
+                    isset($input['rechat_root']) ? null : $groupRefusals
                 );
             }
             DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
         }
 
+        // Only the opening player turn can carry a batch. Publish in the same transaction as its speech.
+        if ($batch && !isset($input['rechat_root'])) {
+            $payload['result']['group_orders'] = GroupOrders::publish($batch, $input, $request, $messages, $input['playthrough_id']);
+        }
         $payload = settlePublishedOrder($payload, $input, $messageId);
         return $messages->complete($messageId, relationshipPublication($input, $payload, $eventId), announceNow: false);
     }, serializeDialogue: true);
@@ -7935,7 +8201,7 @@ function latestDiaryContext(
 
 /**
  * Returns whether the line's admitted playthrough is still the active one, on the same load, for a prompt holding a
- * diary entry about to be sent. One read; a failure counts as not active.
+ * diary entry or another load-specific decision. A failed read counts as inactive.
  */
 function diaryLoadStillActive(array $input, string $playthroughId): bool
 {
@@ -7960,15 +8226,19 @@ function closeFailedRechat(array $input, string $requestId): void
 }
 
 /**
- * Inserts the turn's private game readings after the leading system messages, so they sit between the profile and the history.
+ * Inserts the turn's private game readings right after the live sections that follow the history, so the history stays
+ * in the prefix a provider can reuse from its prompt cache.
  *
+ * The live sections are the rendered prompt's last system message after the history. When the prompt hook changed the
+ * number or roles of the messages, or there is no history, the readings go after the leading system messages instead.
  * An empty prompt stays empty, so the LLM request still rejects it as before.
  *
  * @param list<array{role: string, content: string}> $prompt
  * @param list<array{role: string, content: string}> $observations
+ * @param list<array{role: string, content: string}> $rendered The messages as rendered, before the prompt hook.
  * @return list<array{role: string, content: string}>
  */
-function withObservationsBeforeHistory(array $prompt, array $observations): array
+function withObservationsAfterHistory(array $prompt, array $observations, array $rendered): array
 {
     if ($prompt === [] || $observations === []) {
         return $prompt;
@@ -7976,6 +8246,15 @@ function withObservationsBeforeHistory(array $prompt, array $observations): arra
     $position = 0;
     while ($position < count($prompt) && ($prompt[$position]['role'] ?? null) === 'system') {
         $position++;
+    }
+    if (array_column($prompt, 'role') === array_column($rendered, 'role')) {
+        $live = null;
+        for ($index = $position; $index < count($rendered); $index++) {
+            if ($rendered[$index]['role'] === 'system') {
+                $live = $index;
+            }
+        }
+        $position = $live === null ? $position : $live + 1;
     }
     array_splice($prompt, $position, 0, $observations);
 
@@ -8403,6 +8682,7 @@ function nearbyActorSampleKept(array $input, array $sample): bool
  * ones included. The player, the answering NPC and runtime (FF) actors are
  * skipped before resolving; names are never matched and nothing is
  * registered. An unresolved or ambiguous actor is left out, never guessed.
+ * The resolved actors after the speaker are sorted by character_id.
  * This list does not change the scene's actors or which history is chosen.
  *
  * @param array<string, mixed> $input
@@ -8449,8 +8729,13 @@ function relationshipTargetIds(array $input, ReferenceResolution $speaker, ?Refe
             $targets[] = $characterId;
         }
     }
+    $targets = array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
+    // The speaker stays first; the others go by ID, so the game's actor order does not reorder the prompt every turn.
+    $lead = $isPlacedNpc($speaker) && characterId($speaker) !== $sourceId ? 1 : 0;
+    $others = array_slice($targets, $lead);
+    sort($others);
 
-    return array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
+    return [...array_slice($targets, 0, $lead), ...$others];
 }
 
 /**
@@ -8651,7 +8936,7 @@ function rememberActionOffer(
  *     kept in this process only; read only with $inventoryDescriptionsOnly.
  * @param bool $oghmaRouting Whether processDialogue() found the line eligible for Oghma topic routing, once every
  *     private reading of the turn was known; checked again here, so Rechat, observation and book turns never route.
- * @param string|null $sceneRequestId The request whose scene classification may run; its delivered conversation lines
+ * @param string|null $sceneRequestId The request using scene classification or direct action resolution. Its spoken lines
  *     are then read from the loaded history lines the prompt still shows unchanged (SceneClassifier::dialogueLines()). Null reads none.
  * @param string $profileGuidance The answering NPC's own profile group guidance (PromptManager::profileGuidance()),
  *     written into its character block only; '' adds nothing.
@@ -8781,6 +9066,7 @@ function buildPromptMessages(
     ?array $sleepPolicy = null,
     ?string $rechatSleepAction = null,
     ?string $rechatToastAction = null,
+    bool $rechatSong = false,
     ?string $oghmaRequestId = null,
     bool $guardActionsOnly = false,
     array $nearbyFactions = [],
@@ -9146,6 +9432,10 @@ function buildPromptMessages(
         if ($rechatToastAction !== null) {
             array_push($offeredRows, ...ToastAction::actions());
         }
+        if ($rechatSong) {
+            $songs = ActionEligibility::filterRows(PerformSongAction::actions(), $npcId);
+            array_push($offeredRows, ...$songs['rows']);
+        }
     }
     if ($guardActionsOnly) {
         // Books are built in whenever actions are offered. This comment lists only the four guard
@@ -9173,6 +9463,14 @@ function buildPromptMessages(
     // An object the player turned into an NPC can talk but never act, so it is offered no action at all.
     if ($npcId !== null && Npc::isObject($npcId)) {
         $offeredRows = [];
+    }
+    // Interpret the transcript in place without rewriting the player's words.
+    if ($ordinaryTurn && $directedTurn === null && $speaker->rid === RuntimeId::PLAYER
+        && ($input['dialogue']['input_mode'] ?? null) === 'voice') {
+        $replyInstructions .= ' This is speech recognition. Infer split or misheard names and words from sound, nearby people and conversation.'
+            . ' Respect corrections. Questions about plans, quotes, negations and cancellations do not authorize action.'
+            . ' If the request or target is unclear, ask briefly in character and leave action empty. Never invent a missing command or target.'
+            . ' When accepting a clear request now, fill action from the offered list. Never promise an unavailable action or claim success before the game confirms it.';
     }
     // Emotion words a plugin added and its request to prefer an action, for this turn only (API 1.8).
     if ($contextPayload !== null) {
@@ -9271,6 +9569,7 @@ function buildPromptMessages(
             ...($rechatSleepAction === 'name' || $rechatSleepAction === 'intent'
                 ? ['sleep_action' => $rechatSleepAction] : []),
             ...($rechatToastAction === null ? [] : ['toast_action' => $rechatToastAction]),
+            'song_action' => $rechatSong && in_array(PerformSongAction::ACTION, array_column($offeredActions, 'name'), true),
         ],
         // The ordinary turn quotes the line it answers, so the NPC does not answer an earlier unanswered line instead.
         // A whispered or shouted line and the player's mood go with it; both were checked with the request.
@@ -9587,7 +9886,7 @@ function oghmaMayRoute(ConfigManager $config, int $npcId, ?string $playerText): 
         }
 
         return $config->isOn(ConfigManager::OGHMA_ENABLED, $npcId)
-            && ConfigManager::connectorIdOf($config->get(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID)) !== null;
+            && $config->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID) !== null;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading the Oghma routing setting', $exception);
         return true;
@@ -10909,7 +11208,7 @@ function reserveDialogueAction(MessageHandler $messages, MessageRequest $request
  * @param array{action: string, fields: array<string, mixed>} $action What dialogueActionFields() returned.
  */
 /**
- * Re-checks the admitted Rechat responder before a sleep receipt is sent.
+ * Re-checks the assigned actor before publishing a Rechat action or bard performance.
  *
  * A lookup failure or a different actor withholds the receipt. The spoken continuation stays.
  */
@@ -10995,6 +11294,9 @@ function publishDialogueAction(
     // Only a core inspect or companion order of a line that still holds the original offer is marked.
     if ($actionReceipts && ActionReceipt::covers($action)) {
         $payload = ActionReceipt::mark($payload);
+        if (($input['type'] ?? null) === 'dialogue.request') {
+            $payload['direct_action_feedback'] = 1;
+        }
     }
     $messages->complete($messageId, $payload);
     Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: action '{$action['action']}' sent as message #{$messageId}");
@@ -11263,6 +11565,9 @@ function publishCooldownAction(
         }
         if (!$rechatToast && $actionReceipts && ActionReceipt::covers($action)) {
             $payload = ActionReceipt::mark($payload);
+            if (($input['type'] ?? null) === 'dialogue.request') {
+                $payload['direct_action_feedback'] = 1;
+            }
         }
 
         return $messages->complete($messageId, $payload, announceNow: false);
@@ -11590,6 +11895,7 @@ function audioOrNull(callable $synthesize, string $requestId, string $lineName, 
 /**
  * Sends the player's validated line to the player's TTS connector and returns its job without waiting for the audio.
  *
+ * Returns null for an unconfigured Inworld voice so the normal subtitle-only path can run.
  * PendingPlayerAudio::finish() collects the file and applies the player's voice
  * filter once synthesis completes; it describes the filtered file, or the dry one
  * when there is no filter or it fails.
@@ -11603,9 +11909,12 @@ function startPlayerSynthesis(
     string $voiceId,
     bool $omitPayloadLogs = false,
     string $requestId = ''
-): PendingPlayerAudio {
+): ?PendingPlayerAudio {
     $cacheKey = hash('sha256', 'player|' . $text . '|' . ($input['dialogue']['speaker_name'] ?? '') . '|' . $voiceId) . '.wav';
     $tts = TTSWrapper::fromConnectorId(ConfigManager::getPlayerTtsConnectorId());
+    if ($tts->getDriverName() === 'inworld' && $voiceId === '' && $tts->resolveVoiceId('') === '') {
+        return null;
+    }
     $request = new TTSRequest(
         text: $text,
         cacheKey: $cacheKey,
@@ -11641,8 +11950,10 @@ function startPlayerSynthesis(
  * (the resolver's details), not of other actors sharing its character ID.
  * Book reading stores this same proposal and speaks it through NpcDialogueAudio.
  *
+ * A saved name retains the actor's race and gender for an unavailable account voice.
+ *
  * @param array<string, mixed> $input
- * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female'}
+ * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}}
  */
 function npcVoiceChoice(array $input, ?ReferenceResolution $listener, string $requestId): array
 {

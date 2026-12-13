@@ -11,6 +11,7 @@ use InvalidArgumentException;
 
 final class SpeechTarget
 {
+    public const AMBIGUOUS = 'ambiguous';
     public const MAX_BODY_BYTES = 4096;
     public const MAX_TIMEOUT_MS = TypedChoice::TIMEOUT_MS;
 
@@ -61,18 +62,17 @@ final class SpeechTarget
     private const MIN_FIRST_NAME_LETTERS = 3;
 
     /**
-     * Returns the offered ID of the one candidate the transcript addresses by name, or null.
+     * Returns candidate IDs so the caller can distinguish an ambiguous name from no name.
      *
      * Only a name used to address someone counts: "Lydia, wait here", "Lydia!", "Hey Lydia, wait here"
      * and "Hey Lydia wait here" name Lydia; "Lydia is coming with us" does not. The candidate's full name or
      * its first word (at least MIN_FIRST_NAME_LETTERS letters) must open the transcript, directly followed
-     * by punctuation or the end, or come right after an opener. When no candidate or more than one
-     * matches, the answer is null and the usual routing applies. No provider is asked.
+     * by punctuation or the end, or come right after an opener. Exact names always take precedence.
      */
-    public static function namedAtStart(array $input): ?string
-    {
+    public static function candidatesNamedAtStart(array $input): array {
         $openers = implode('|', array_map(static fn (string $opener): string => preg_quote($opener, '/'), self::NAME_OPENERS));
         $matches = [];
+        $fullNames = [];
         foreach ($input['candidates'] as $candidate) {
             // The name as written ("J'zargo", "Jarl Balgruuf the Greater"), so apostrophes and hyphens still match.
             $words = preg_split('/\s+/u', trim($candidate['name']), -1, PREG_SPLIT_NO_EMPTY) ?: [];
@@ -84,13 +84,149 @@ final class SpeechTarget
                 $pattern = implode('\s+', array_map(static fn (string $word): string => preg_quote($word, '/'), explode(' ', $form)));
                 $vocative = '/\A\s*(?:' . $pattern . '\s*(?:[,!?.:;]|\z)|(?:' . $openers . ')[\s,!]+' . $pattern . '(?=[\s,!?.:;]|\z))/iu';
                 if (preg_match($vocative, $input['text']) === 1) {
-                    $matches[$candidate['id']] = true;
+                    if (str_contains($form, ' ')) {
+                        $fullNames[] = $candidate['id'];
+                    }
+                    $matches[] = $candidate['id'];
                     break;
                 }
             }
         }
 
-        return count($matches) === 1 ? array_key_first($matches) : null;
+        if ($fullNames !== []) {
+            return $fullNames;
+        }
+
+        // Join a split address only before a pause. STT can repeat the boundary sound ("Gor Rags").
+        $split = '/\A\s*(?:(?i:' . $openers . ')[\s,!]+)?([a-zA-Z]{2,16})\s+([a-zA-Z]{2,16})\s*(?:[,!?.:;]|\z)/u';
+        // A greeting can replace the pause after a name in an unpunctuated transcript.
+        $greeting = '/\A\s*(?i:' . $openers . ')[\s,!]+([a-zA-Z]{5,32})(?=[\s,!?.:;]|\z)/u';
+        $address = '/\A\s*([a-zA-Z]{5,32})\s*(?:[,!?.:;]|\z)/u';
+        // A greeting can make the first fragment look like a complete name. Check both words up to the pause first.
+        if (preg_match($split, $input['text'], $heard) && !in_array(strtolower($heard[1]), self::NAME_OPENERS, true)) {
+            $joined = self::phoneticMatches($input['candidates'], self::joinName($heard[1], $heard[2]));
+            if ($joined !== []) {
+                return $joined;
+            }
+        }
+        if ($matches !== []) {
+            return $matches;
+        }
+        if (preg_match($greeting, $input['text'], $heard) || preg_match($address, $input['text'], $heard)) {
+            return self::phoneticMatches($input['candidates'], strtolower($heard[1]));
+        }
+
+        return [];
+    }
+
+    /** Rejoin two pieces of a spoken name, including a repeated boundary sound. */
+    private static function joinName(string $first, string $second): string {
+        $left = strtolower($first);
+        $right = strtolower($second);
+        // A silent e can separate the repeated sound, as in "Gore Rags".
+        if (str_ends_with($left, $right[0] . 'e')) {
+            $left = substr($left, 0, -1);
+        }
+        return $left . (str_ends_with($left, $right[0]) ? substr($right, 1) : $right);
+    }
+
+    /**
+     * Find possible names within a voice order without changing its words or selecting an action.
+     * Exact names take priority. A sound shared by two actors or an explicit alternative needs clarification.
+     *
+     * @param array<string, string> $names Offered actor names by runtime ID.
+     * @return array{hints: list<array{heard: string, name: string}>, ambiguous: bool}
+     */
+    public static function actionNames(string $text, array $names): array {
+        $candidates = [];
+        $exact = [];
+        foreach ($names as $id => $name) {
+            $candidates[] = ['id' => $id, 'name' => $name];
+            $exact[mb_strtolower(trim($name))][] = $id;
+        }
+
+        // An explicit correction supersedes the earlier target, including a previously ambiguous one.
+        $parts = preg_split('/\b(?:i meant|i mean|no,? make that)\s+/iu', $text);
+        $text = $parts ? end($parts) : $text;
+        preg_match_all("/[\\p{L}'-]+/u", $text, $matches, PREG_OFFSET_CAPTURE);
+        $words = $matches[0];
+        $hints = [];
+        $previousEnd = null;
+        foreach ($words as $i => [$word, $offset]) {
+            if ($previousEnd !== null && $offset < $previousEnd) {
+                continue;
+            }
+            $heard = $word;
+            $ids = $exact[mb_strtolower($word)] ?? [];
+            $next = $words[$i + 1] ?? null;
+            if ($next !== null && trim(substr($text, $offset + strlen($word), $next[1] - $offset - strlen($word))) === '') {
+                $pair = $word . ' ' . $next[0];
+                $pairIds = $exact[mb_strtolower($pair)] ?? [];
+                if ($pairIds === [] && $ids === [] && !isset($exact[mb_strtolower($next[0])])
+                    && preg_match('/^[a-z]{2,16} [a-z]{2,16}$/iD', $pair)) {
+                    $pairIds = self::phoneticMatches($candidates, self::joinName($word, $next[0]));
+                }
+                if ($pairIds !== []) {
+                    $ids = $pairIds;
+                    $heard = $pair;
+                }
+            }
+            if ($ids === [] && preg_match('/^[a-z]{5,32}$/iD', $word)) {
+                $ids = self::phoneticMatches($candidates, strtolower($word));
+            }
+            if ($ids === []) {
+                continue;
+            }
+            if (count($ids) > 1 || ($previousEnd !== null && preg_match('/^\s*,?\s*or\s+$/iu', substr($text, $previousEnd, $offset - $previousEnd)))) {
+                return ['hints' => [], 'ambiguous' => true];
+            }
+            $previousEnd = $heard === $word ? $offset + strlen($word) : $next[1] + strlen($next[0]);
+            if (!isset($exact[mb_strtolower($heard)]) && count($hints) < 4) {
+                $hints[] = ['heard' => $heard, 'name' => $names[$ids[0]]];
+            }
+        }
+
+        return ['hints' => $hints, 'ambiguous' => false];
+    }
+
+    /** Keep competing candidates for clarification, whether the name was spoken in one piece or two. */
+    private static function phoneticMatches(array $candidates, string $spoken): array {
+        $matches = [];
+        // Sound alone is too broad. Require close spelling too, and keep every plausible rival.
+        if (in_array($spoken, self::NAME_OPENERS, true)) {
+            return [];
+        }
+        // A final voiced s can be transcribed as "gs". Compare both readings so a close rival still blocks a guess.
+        $voiced = str_ends_with($spoken, 'gs') ? substr($spoken, 0, -2) . 'z' : null;
+        $sound = metaphone($spoken);
+        $similar = [];
+        foreach ($candidates as $candidate) {
+            if (preg_match("/\\A\\s*([a-zA-Z'-]{4,32})(?=\\s|\\z)/u", $candidate['name'], $first) !== 1) {
+                continue;
+            }
+            $name = strtolower(str_replace(["'", '-'], '', $first[1]));
+            $length = min(strlen($name), strlen($spoken));
+            if ($length < 4) {
+                continue;
+            }
+            $distance = levenshtein($name, $spoken);
+            $sameSound = $sound !== '' && metaphone($name) === $sound;
+            $voicedDistance = $voiced === null ? null : levenshtein($name, $voiced);
+            if ($distance <= 2 || ($sameSound && $distance === 3) || ($voicedDistance !== null && $voicedDistance <= 2)) {
+                $similar[] = $candidate['id'];
+            }
+            // Require the same consonants and at most one changed vowel for the alternate reading.
+            $softEnding = $voiced !== null && str_ends_with($name, 'z') && $voicedDistance <= 1
+                && strlen($voiced) === strlen($name) && metaphone($name) === metaphone($voiced)
+                && preg_replace('/[aeiou]/', '', $name) === preg_replace('/[aeiou]/', '', $voiced);
+            // A short name can block a guess but cannot win one.
+            if ($length >= 5 && $name[0] === $spoken[0]
+                && ($softEnding || ($sameSound && $distance <= ($length >= 6 ? 2 : 1)))) {
+                $matches[] = $candidate['id'];
+            }
+        }
+
+        return $matches === [] ? [] : $similar;
     }
 
     /** Lowercases, turns punctuation into spaces and collapses spaces. */
@@ -113,17 +249,25 @@ final class SpeechTarget
             $context[$key] = ['name' => $candidate['name'], 'distance' => $candidate['distance']];
             $options[] = ['id' => $key, 'description' => 'The player is clearly addressing candidate ' . $key . '.'];
         }
+        $options[] = ['id' => self::AMBIGUOUS, 'description' => 'The player addresses someone but several offered names plausibly match.'];
+        $offered[self::AMBIGUOUS] = self::AMBIGUOUS;
         $answer = $ask(new ChoiceQuestion(
             purpose: 'speech.target',
-            instruction: 'Choose the NPC the player is clearly speaking to. Choose none if the line has no clear addressee. Proximity alone does not establish an addressee.',
+            instruction: 'Choose who the player addresses by sound and meaning. Speech recognition may split or misspell names. '
+                . 'A mention, quote or proximity alone is not an address. Select the competing-names option for a tie and none for ordinary undirected speech.',
             context: ['transcript' => $input['text'], 'candidates' => $context],
             options: $options,
             fallback: ChoiceQuestion::NONE,
             allowNone: true,
             timeoutMs: min($timeoutMs, self::MAX_TIMEOUT_MS),
             cancelWhen: $cancelWhen,
-            noneDescription: 'The line has no single clear addressee.',
+            noneDescription: 'No candidate is being addressed by name or other clear cue.',
         ));
+
+        // A split vote is different from a confident "nobody". Do not redirect it to the nearest NPC.
+        if ($answer->reason === ChoiceResult::REASON_LOW_CONFIDENCE) {
+            return self::AMBIGUOUS;
+        }
 
         return $answer->isFromModel() ? ($offered[$answer->chosen] ?? null) : null;
     }

@@ -36,6 +36,7 @@ namespace chim {
             {Hotkey::OpenMic, "Voice.OpenMicKey", "Voice", "OpenMicKey"},
             {Hotkey::Soulgaze, "Soulgaze.Key", "Soulgaze", "Key"},
             {Hotkey::Interact, "Interact.Key", "Interact", "Key"},
+            {Hotkey::CancelReply, "VR.CancelReplyKey", "VR", "CancelReplyKey"},
             {Hotkey::NpcEdit, "Npcs.EditKey", "Npcs", "EditKey"},
         };
         static_assert(std::size(HOTKEYS) == static_cast<std::size_t>(Hotkey::Count));
@@ -58,6 +59,7 @@ namespace chim {
                 case Hotkey::OpenMic: return argConfig.voice.openMicKey;
                 case Hotkey::Soulgaze: return argConfig.soulgazeKey;
                 case Hotkey::Interact: return argConfig.interactKey;
+                case Hotkey::CancelReply: return argConfig.cancelReplyKey;
                 case Hotkey::NpcEdit: return argConfig.npcEditKey;
                 default: return 0.0f;
             }
@@ -66,6 +68,12 @@ namespace chim {
         // The numeric settings the MCM can change. load reads each with this range; step is the finest
         // difference a saved value keeps (the MCM sliders move in whole multiples of it).
         constexpr Config::NumberSetting NUMBERS[] = {
+            {"VR.Strength", "VR", "Strength", 0.0f, 100.0f, 1.0f},
+            {"VR.HapticHand", "VR", "HapticHand", 0.0f, 2.0f, 1.0f},
+            {"VR.WristHand", "VR", "WristHand", 0.0f, 2.0f, 1.0f},
+            {"VR.WristMode", "VR", "WristMode", 0.0f, 2.0f, 1.0f},
+            {"VR.CaptionLimit", "VR", "CaptionLimit", 1.0f, 8.0f, 1.0f},
+            {"VR.TargetMode", "VR", "TargetMode", 0.0f, 4.0f, 1.0f},
             {"Audio.Volume", "Audio", "Volume", 0.0f, 500.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
@@ -444,6 +452,8 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.locationSettleSeconds);
             } else if (section == "context" && key == "vanilladialogue") {
                 config.vanillaDialogue = flag(value);
+            } else if (section == "context" && key == "gripevents") {
+                config.gripEvents = flag(value);
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
                 if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {
@@ -481,8 +491,50 @@ namespace chim {
                 number(key, value, 0.0f, 120.0f, config.audio.headTrackingReleaseSeconds);
             } else if (section == "audio" && key == "mouthbusywaitseconds") {
                 number(key, value, 0.0f, 120.0f, config.audio.mouthBusyWaitSeconds);
+            } else if (section == "vr" && key == "haptics") {
+                config.vrHaptics = flag(value);
+            } else if (section == "vr" && key == "strength") {
+                number(key, value, "VR.Strength", config.vrStrength);
+            } else if (section == "vr" && key == "haptichand") {
+                number(key, value, "VR.HapticHand", config.vrHapticHand);
+            } else if (section == "vr" && key == "lefthanded") {
+                config.vrLeftHanded = flag(value);
+            } else if (section == "vr" && key == "showtarget") {
+                config.vrShowTarget = flag(value);
+            } else if (section == "vr" && key == "wristhand") {
+                number(key, value, "VR.WristHand", config.vrWristHand);
+            } else if (section == "vr" && key == "wristmode") {
+                number(key, value, "VR.WristMode", config.vrWristMode);
+            } else if (section == "vr" && key == "captionlimit") {
+                number(key, value, "VR.CaptionLimit", config.vrCaptionLimit);
+            } else if (section == "vr" && key == "captionarrows") {
+                config.vrCaptionArrows = flag(value);
+            } else if (section == "vr" && key == "captionnames") {
+                config.vrCaptionNames = flag(value);
+            } else if (section == "vr" && key == "directional") {
+                config.vrDirectional = flag(value);
+            } else if (section == "vr" && key == "targetmode") {
+                number(key, value, "VR.TargetMode", config.vrTargetMode);
+            } else if (section == "vr" && key == "gestures") {
+                config.vrGestures = flag(value);
+            } else if (argVr && section == "vr" && key == "cancelreplykey") {
+                readKey(key, value, config.cancelReplyKey);
             } else if (section == "vr" && key == "backgroundkeyboard") {
                 config.vrBackgroundKeyboard = argVr && flag(value);
+            } else if (section == "vr" && key == "menuchord") {
+                config.vrMenuChord = argVr && flag(value);
+            } else if (section == "vr" && key == "chatchord") {
+                config.vrChatChord = argVr && flag(value);
+            } else if (section == "vr" && key == "utilitieschord") {
+                config.vrUtilitiesChord = argVr && flag(value);
+            } else if (section == "vr" && key == "placeatgaze") {
+                config.vrPlaceAtGaze = argVr && flag(value);
+            } else if (section == "vr" && key == "paneldistance") {
+                number(key, value, 0.6F, 3.0F, config.vrPanelDistance);
+            } else if (section == "vr" && key == "paneloffset") {
+                number(key, value, -0.5F, 0.5F, config.vrPanelOffset);
+            } else if (section == "vr" && key == "panelscale") {
+                number(key, value, 0.5F, 1.5F, config.vrPanelScale);
             } else if (section == "npcs" && key == "activatekey") {
                 readKey(key, value, config.npcActivateKey);
             } else if (section == "npcs" && key == "resetkey") {
@@ -649,6 +701,11 @@ namespace chim {
             config.npcEditKey = 0.0f;
         }
         // The keys in use start as the checked startup values; the MCM may change them from here on.
+        for (const auto& spec : HOTKEYS) {
+            if (spec.key != Hotkey::CancelReply && startupKey(config, spec.key) == config.cancelReplyKey) {
+                config.cancelReplyKey = 0;
+            }
+        }
         publishKeys(config);
         spdlog::info("config_loaded path={} api_transport={} socket_transport={} npc_keywords={} npc_races={} npc_add_distance={} npc_name_settle_seconds={} "
                      "listen_distance={} nearby_distance={} location_settle_seconds={}",

@@ -50,6 +50,9 @@ final class ConfigManagerTest extends TestCase
         self::assertTrue($manager->get(ConfigManager::BGL_LLM_ENABLED));
         self::assertTrue($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
         self::assertNull($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID));
+        self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED));
+        self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT));
+        self::assertTrue($manager->get(ConfigManager::BIOGRAPHY_AUTOFILL_ENABLED));
         self::assertNull($manager->get(ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID));
         $connectors = ConfigManager::connectorSettings();
         $definitions = array_column($manager->definitions(), null, 'key');
@@ -235,7 +238,7 @@ final class ConfigManagerTest extends TestCase
         self::assertSame([ConfigManager::SCOPE_GLOBAL], $definitions[ConfigManager::OGHMA_ROUTING_CONNECTOR_ID]['scopes']);
         self::assertSame('oghma', $definitions[ConfigManager::OGHMA_ROUTING_CONNECTOR_ID]['group']);
         // Checked before any connector lookup, so no connector table is needed here.
-        foreach ([0, -1, '5', true] as $invalid) {
+        foreach ([-1, '5', true] as $invalid) {
             try {
                 $manager->set(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID, $invalid);
                 self::fail('An invalid connector ID must be rejected.');

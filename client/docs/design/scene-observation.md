@@ -4,6 +4,30 @@ Every request that asks an NPC to speak says what is going on right now, read
 once on the game thread when the request is built. Nothing is polled or kept,
 so a reading is never older than its request.
 
+Physical grabs are separate from inventory pickups and equipped gear. The live
+`player.grabbed` reading maps `flat` or VR `right` and `left` to object names.
+An empty object clears the previous hold. Without a hand interface the field
+is omitted. This reading never grants permission to take an item.
+
+The game checks for changes after grab and release notifications and every
+250 ms while playing. VR notifications settle for 75 ms so switching hands
+can preserve the same reference. A queued gesture expires after five seconds. The game sends `grab_item` and `release_item`
+as player actions with `item_name`, base `item_rid`, exact `reference_rid` and
+`hand`. Only a nearby witness with sight of the player can comment.
+Grabbing an object has a 1% base chance and a five-minute cooldown. Releasing
+updates context and cancels a queued grab remark without prompting a new one.
+
+## NPC contact
+
+With GRIP events enabled, `[Context] GripEvents=1` (default) records the
+affected NPC and the body part reported by the mod, including left or right
+when supplied. Grabs, yanks and pins use `body_part`. Touches and brushes
+use `body_area` and suppress repeats on the same NPC and area for ten seconds.
+Release, leading, unpinning, mood and fed-up events also enter context.
+Ending a touch is ignored. No body part is inferred from a release or from
+the crosshair. These events do not trigger automatic speech or use the
+object grab chance. Without the mod, normal object handling is unchanged.
+
 `SceneObservation` is the one builder. It writes only while the server's health
 answer has `capabilities.scene_observation: true`.
 

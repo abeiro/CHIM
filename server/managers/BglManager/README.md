@@ -10,6 +10,26 @@ is a separate receipt and only for letters written after courier capability.
 The player can write to a roster NPC too: a courier carries the letter, and
 the NPC reads it and may write back (see "Letters from the player").
 
+## Automatic Background Life
+
+In Global Settings → World rules → Background Life, Auto Observe is on by
+default at 200 shared events. Existing saved switches are respected. The NPC
+must have spoken to the player in this playthrough. Turning it off stops new
+enrollments. An NPC explicitly switched off stays out.
+
+Auto Drive is experimental and off by default. At 300 shared events it can
+move an automatically enrolled NPC. Both thresholds must be met. A personal
+Observe or Drive choice wins over automation. Disabling Auto Drive returns
+automatic NPCs to Observe and the next connected tracking pass releases their
+movement. Manually enrolled NPCs keep their usual control settings.
+
+**Warning** — Movement can interrupt AI packages, quests and other mods.
+Make a separate save first. Automatic moves use the existing drive calls with
+an `auto_` mode prefix so older clients refuse them. They do not force arrivals
+or move aliases to the front. The plugin checks for competing quest packages
+at assignment and during slot checks. The BGAD co-save record remembers which
+slots are automatic. These checks cannot identify every scripted routine.
+
 ## Roster
 
 An NPC is on the roster when it is active and its own `bgl.enabled` setting is
@@ -315,13 +335,21 @@ An NPC is due when it has no sample or its newest one is older than its max
 age, measured against the playthrough's newest game time. It asks the game
 with `bgl.position.get`, 20 NPCs per call.
 
+After a successful auto-enrollment batch, `bgl-enroll` asks the game once
+to synchronize the roster (`bgl.roster.sync`). A roster position read also
+requests a sync if a resolved actor is absent from the plugin roster.
+
 ## Inner life
 
 `bgl-life` (see `workers/README.md`) gives each roster NPC one run per slot:
 the slot is `floor(newest gamets / period)`, 8 game hours
 (`bgl.standard.period_hours`) for `standard` NPCs and one game day for
 `daily` ones. Game time must move for a new slot, so a paused game costs
-nothing, and an NPC whose newest position is `loaded` (near the player) waits.
+nothing. A loaded sighting defers scheduled work for up to one game hour.
+Before generating, the worker asks `bgl.position.get` for the NPC's actors.
+Every reference must resolve and report `loaded: false`. A timeout, missing
+actor or nearby actor leaves the slot open. This presence check does not
+change the map tracking interval. Manual runs and letter requests bypass it.
 
 Runs also wait, Run now and inception included, while the game cannot answer:
 before a pass with due NPCs the worker asks `game.state` (`BglGameState`, 2 s).

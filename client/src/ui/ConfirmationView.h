@@ -1,5 +1,5 @@
-// The one CHIM confirmation dialog, a PrismaUI web view styled like the original CHIM confirmation
-// (Data/PrismaUI/views/CHIM4/confirmation.html). It asks Buy/Cancel for a confirmed purchase,
+// VR uses Skyrim message boxes for actions and arrests. The shared web view
+// (Data/PrismaUI/views/CHIM4/confirmation.html) asks Buy/Cancel for a confirmed purchase,
 // Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest,
 // Keep/Delete/Later for an archived save rollback, Confirm/Cancel for an
 // NPC action (attack, brawl, surrender), or Allow/Cancel for a typed narrator action or a plugin's CHIM_API.Confirm. It only asks: it reads no inventory, crime or jail state and
@@ -20,12 +20,15 @@ namespace chim {
     // before they act.
     class ConfirmationView {
     public:
+        // Native prompts use the game factory only on supported builds.
+        static bool supportsNativeBox();
+
         static constexpr auto VIEW_PATH = "CHIM4/confirmation.html";
         // JavaScript functions: web -> native answer, native -> web state.
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
-        static constexpr auto PAGE_VERSION = "9";
+        static constexpr auto PAGE_VERSION = "12";
         // Longest answer the page may send and longest question shown, in bytes.
         static constexpr std::size_t MAX_ANSWER_LENGTH = 128;
         static constexpr std::size_t MAX_MESSAGE_BYTES = 1024;
@@ -37,7 +40,16 @@ namespace chim {
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ACTION, NARRATOR, PLUGIN };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ROLLBACK_DELETE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES, NEW_PLAYTHROUGH };
+
+        // Informational only. No answer changes the save or its history.
+        static bool openNewPlaythrough(const std::string& argMessage);
+
+        // A dismiss-only startup notice. False leaves the caller responsible for a HUD fallback.
+        static bool openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)());
+
+        // Wait for the active warning to release focus before presenting another.
+        static bool showingCompatibility() { return onNoticeClosed != nullptr; }
 
         enum class ArrestAnswer { SUBMIT, RESIST, DISMISS };
         // Receives the one answer of an arrest opening, after the dialog gave its focus back. Called on
@@ -69,24 +81,20 @@ namespace chim {
         // shares one space with the purchase and arrest tokens.
         static bool openPayment(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
-        // Shows argMessage with Submit, Resist and Cancel, refusing in exactly the cases open() does;
-        // false then means the caller reports that the dialog is unavailable. Cancel has the focus, so
-        // Enter answers Submit or Resist only after the player moved to it. isAnswerable(), close(),
-        // and every closing below apply to this opening as to a purchase. The token shares one space
-        // with the purchase and payment tokens: a caller's token must not be one another caller may also pass.
+        // Shows Submit, Resist and Cancel. VR uses a native menu with Cancel first. On desktop
+        // Cancel has focus until the player moves it. A refusal means the dialog is unavailable.
+        // Use Kind::ARREST to check or close this opening. Tokens must be unique across callers.
         static bool openArrest(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, ArrestAnswerHandler argOnAnswer);
 
-        // Shows argMessage with Confirm and Cancel for an NPC action the player must allow first, refusing
-        // in exactly the cases open() does; false then means the caller cancels the action. Cancel has the
-        // focus; Cancel, Escape and the close control answer argAccepted false. isAnswerable() and close()
+        // Ask before an NPC action. VR uses a native menu with Cancel first. On desktop Cancel has
+        // focus. Only Confirm grants permission. Refusal cancels the action. isAnswerable() and close()
         // take Kind::ACTION, so an action token never matches another caller's opening.
         static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
-        // Shows argMessage with Later, Delete and Keep, refusing in exactly the cases open() does; false
-        // then means the caller uses the game's message box. Later has the focus. isAnswerable() and
-        // close() take Kind::ROLLBACK. Each caller numbers its own tokens; isAnswerable() and close()
-        // also compare the kind, so a rollback token never matches another caller's opening.
-        static bool openRollback(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, RollbackAnswerHandler argOnAnswer);
+        // ROLLBACK asks what to do with the archive. ROLLBACK_DELETE separately confirms deletion.
+        // Both focus the safe answer and fall back to the game message box when refused.
+        static bool openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
+            RollbackAnswerHandler argOnAnswer);
 
         // Shows argMessage (it names the narrator and the exact effect) with Allow and Cancel, refusing in exactly
         // the cases open() does, so false means the caller uses the game's message box. Cancel has the focus;
@@ -123,10 +131,17 @@ namespace chim {
         // over a map, journal, lockpicking, book or any other such menu.
         static bool isInterruptingMenuOpen();
 
-        // True while the dialog is shown and owns the keyboard, for the guards of other inputs.
-        static bool isVisible() { return isOpen; }
+        // Block competing inputs while the page or a native prompt owns the question.
+        static bool isVisible();
+
+        // Game thread, after the question owners have checked cancellation and expiry.
+        static void pollVrPrompt();
 
     private:
+        // Queue a native VR question with exactly one of the two typed handlers.
+        static bool openVrPrompt(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
+            AnswerHandler argAction, ArrestAnswerHandler argArrest);
+
         // Which buttons the open dialog shows and which handler gets its answer.
 
 
@@ -166,6 +181,7 @@ namespace chim {
         // The question the open dialog asks, the game it belongs to and who gets the answer; only the
         // handler of openKind is set: onAnswered for a purchase or a payment, onArrestAnswered for an
         // arrest.
+        static inline void (*onNoticeClosed)() = nullptr;
         static inline Kind          openKind = Kind::PURCHASE;
         static inline std::uint64_t token = 0;
         static inline std::uint64_t openEpoch = 0;

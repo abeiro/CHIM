@@ -11,8 +11,9 @@
  * previous recent developments. The events are the lasting lines the NPC
  * was present for, with private types, hidden lines and switched-off context
  * left out. The summary is this NPC's own newest middle-term summary; memory
- * rows, another NPC's summary and private thoughts are not read. Then one
- * model call per selected field
+ * rows, another NPC's summary and private thoughts are not read.
+ * On automatic updates the Decisions model may skip fields without evidence
+ * of change. One model call per remaining field
  * (templates/field-<field>.txt) answers a new text or UNCHANGED. The new text
  * replaces the old one whole, in the form of the authored one, which is shown
  * with each text field's request, and it never tells what changed: one more
@@ -48,6 +49,7 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -73,6 +75,9 @@ final class DynamicBiographyWorker implements WorkerInterface
     // The request_id suffix of the recent developments call.
     public const RECENT_DEVELOPMENTS = 'recent_developments';
 
+    // Background decisions can wait longer than a player-facing choice.
+    private const DECISION_TIMEOUT_SECONDS = 5.0;
+
     // NPCs considered per run; the rest wait for the next run.
     private const MAX_CANDIDATES = 200;
     // The answer is at most a long paragraph; this leaves room for a model that thinks before it writes.
@@ -87,6 +92,16 @@ final class DynamicBiographyWorker implements WorkerInterface
         'appearance' => 'Appearance',
         'speechstyle' => 'Speech style',
         'goals' => 'Goals',
+    ];
+
+    // Each choice concerns just one field. Recent developments always gets its own writing pass.
+    private const UPDATE_CRITERIA = [
+        'personality' => 'Lasting change to traits, values, trust or how they treat people. Repeated patterns count, single moods do not.',
+        'occupation' => 'Lasting change to job, standing at work or assigned duties. Ignore temporary tasks.',
+        'speechstyle' => 'Established change to recurring vocabulary, address, accent or speaking habits. Ignore isolated quotes.',
+        'goals' => 'An explicit new personal ambition, completion or abandonment of a listed goal. Ignore routine tasks and progress alone.',
+        'appearance' => 'Lasting visible physical or habitual clothing change. Ignore temporary clothing.',
+        'core' => 'Change in defining identity, allegiance or fundamental status. Routine job promotions alone do not count.',
     ];
 
     // Event types whose text somebody says.
@@ -303,11 +318,7 @@ final class DynamicBiographyWorker implements WorkerInterface
         $logsBefore = NpcDynamicBiography::latestPromptLogId();
         $called = [];
 
-        foreach ($work['fields'] as $field) {
-            if (!array_key_exists($field, $current)) {
-                // Goals still kept as free text from before goals were structured cannot take operations.
-                continue;
-            }
+        foreach ($this->fieldsToUpdate($input, $current) as $field) {
             if (!$this->settings()['enabled']) {
                 return null;
             }
@@ -391,6 +402,74 @@ final class DynamicBiographyWorker implements WorkerInterface
         }
 
         return true;
+    }
+
+    /**
+     * Screens the captured evidence once, outside the publication transaction. A manual request or
+     * an unavailable decision always keeps every eligible field, including on an oversized request.
+     *
+     * @param array<string, mixed> $input
+     * @param array<string, mixed> $current
+     * @return list<string>
+     */
+    private function fieldsToUpdate(array $input, array $current): array
+    {
+        $work = $input['work'];
+        // Legacy free-text goals cannot take structured operations.
+        $fields = array_values(array_intersect($work['fields'], array_keys($current)));
+        if ($fields === [] || $work['requested']) {
+            return $fields;
+        }
+
+        try {
+            if ($this->config->get(ConfigManager::DECISIONS_ENABLED) !== true) {
+                return $fields;
+            }
+            $connectorId = ConfigManager::usableDecisionConnectorId($this->config->get(ConfigManager::LLM_DECISIONS));
+            if ($connectorId === null || !$this->settings()['enabled']) {
+                return $fields;
+            }
+            $questions = [];
+            foreach ($fields as $field) {
+                $questions[$field] = [
+                    'instructions' => "Should the biography writer review {$work['name']}'s {$field} based on the new evidence compared with the current profile?",
+                    'criteria' => [
+                        'update' => self::UPDATE_CRITERIA[$field],
+                        'skip' => 'No relevant new evidence for this specific field, or already reflected in it.',
+                    ],
+                ];
+            }
+            // Keep every event in order. Omit repeated dates and times only in the decision copy.
+            $events = [];
+            $lastDate = $lastTime = null;
+            foreach ($input['events'] as $line) {
+                if (preg_match('/^- (.+?, 4E [0-9]+), ([0-9]+:[0-9]{2} [AP]M): /', $line, $parts) !== 1) {
+                    $events[] = $line;
+                    $lastDate = $lastTime = null;
+                    continue;
+                }
+                [$prefix, $date, $time] = $parts;
+                $stamp = $date !== $lastDate ? "{$date}, {$time}: " : ($time !== $lastTime ? "{$time}: " : '');
+                $events[] = $stamp . substr($line, strlen($prefix));
+                $lastDate = $date;
+                $lastTime = $time;
+            }
+            $state = json_encode([
+                'current_profile' => $current + ['recent' => $work['document']['text']],
+                'middle_term_summary' => $work['middle_term']['text'],
+                'new_events' => $events,
+                'relationships' => $input['relationships'],
+                'player_attitude' => $input['player'],
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $answers = LLMWrapper::forJevConnectorId($connectorId)->chooseMany($state, $questions, self::DECISION_TIMEOUT_SECONDS, 4096);
+
+            // A tie keeps the writer's opportunity to decide.
+            return array_values(array_filter($fields, static fn (string $field): bool => $answers[$field]['update'] >= 0.5));
+        } catch (Throwable $exception) {
+            Logger::log(Logger::INFO, 'DynamicBiographyWorker', 'Reviewing all fields after decision failure: ' . $exception::class);
+
+            return $fields;
+        }
     }
 
     /**

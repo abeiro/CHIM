@@ -253,7 +253,8 @@ final class IndividualMemoryWorker implements WorkerInterface
             'purpose' => 'worker.' . self::NAME,
             'request_id' => $work['source_key'],
         ]);
-        $episode = MemoryContextWorker::parseEpisodes($answer)[0];
+        $episode = MemoryContextWorker::parseEpisodes($answer, MemoryContextWorker::playerEvidence($work['events']), $work['names'])[0];
+        $episode['reinforces_id'] = MemoryContextWorker::reinforcedId($episode, $work['previous'], $work['character_id']);
         $published = Playthrough::withCurrentWorkerCapture($capture, function () use ($capture, $work, $episode): bool {
             if ($this->currentSummaryConnectorId() !== $work['connector_id']) {
                 return false;
@@ -303,7 +304,7 @@ final class IndividualMemoryWorker implements WorkerInterface
         $bio = $this->biography($work);
         $values = ['{{npc}}' => $name, '{{bio}}' => $bio === '' ? '- (none)' : $bio];
         $messages = [['role' => 'system', 'content' => PromptWording::worker('individual_memory', $this->template('system'), $values)]];
-        $previous = trim((string) $work['previous']);
+        $previous = implode("\n\n", array_column($work['previous'], 'text'));
         if ($previous !== '') {
             $messages[] = ['role' => 'user', 'content' => "#PREVIOUS NPC MEMORY SUMMARY#\n{$previous}\n#END OF PREVIOUS NPC MEMORY SUMMARY#"];
         }
@@ -311,12 +312,17 @@ final class IndividualMemoryWorker implements WorkerInterface
             fn (array $event): string => $this->describe($event, $work['names']),
             $work['events']
         ));
-        $messages[] = ['role' => 'user', 'content' => "#NPC EVENT HISTORY#\n{$history}\n#END OF NPC EVENT HISTORY#"];
+
         $messages[] = ['role' => 'user', 'content' => strtr(
-            "Write one memory for {$name} as JSON {\"memories\":[{\"summary\":\"...\",\"tags\":[],\"emotion\":\"...\",\"importance\":0.5,\"type\":\"experience\"}]}\n"
-            . 'Emotions: {{emotions}}. Types: {{types}}.',
+            MemoryContextWorker::SIGNIFICANCE_GUIDE
+            . "\nEmotions: {{emotions}}. Types: {{types}}."
+            . "\nWrite one memory for {$name} as JSON. Use a single factual sentence and up to three distinct tags."
+            . "\nFormat: {\"memories\":[{\"summary\":\"...\",\"significance\":{\"personal\":0,\"consequences\":0,\"emotion\":0,"
+            . "\"relationship\":0,\"novelty\":0},\"emotion\":\"calm\",\"type\":\"experience\",\"tags\":[]}]}"
+            . "\nScore the outcome, not just the mood. Survival, lasting loss or a life-changing commitment has consequences 9-10."
+            . " A promise of future help alone has smaller consequences. Copy no examples. Describe only what happened below in at most 25 words.\n",
             ['{{emotions}}' => implode(', ', Memory::EMOTIONS), '{{types}}' => implode(', ', Memory::TYPES)]
-        )];
+        ) . "#NPC EVENT HISTORY#\n{$history}\n#END OF NPC EVENT HISTORY#"];
 
         return $messages;
     }
@@ -338,6 +344,10 @@ final class IndividualMemoryWorker implements WorkerInterface
         }
         if ($goals !== '') {
             $lines[] = "- Goals: {$goals}";
+        }
+
+        foreach ($work['relationships'] as $pair) {
+            $lines[] = "- {$pair['target_name']}: {$pair['baseline_type']} (affinity {$pair['baseline_affinity']}/100)";
         }
 
         return implode("\n", $lines);

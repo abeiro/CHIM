@@ -375,6 +375,12 @@ namespace chim {
     }
 
     void BackgroundLifeView::open() {
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            openReady);
+    }
+
+    void BackgroundLifeView::openReady() {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() || ViewSupport::isGameMenuBlocking() ||
             (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
@@ -514,6 +520,7 @@ namespace chim {
                         const auto finite = std::isfinite(placement.x) && std::isfinite(placement.y);
                         npcs.push_back({
                             {"id", std::to_string(characterId)},
+                            {"livePortrait", BrowserView::livePortrait(npc)},
                             {"portrait", BrowserView::portraitUrl(npc)},
                             {"name", Text::limit(name.get<std::string>(), MAX_NAME)},
                             {"schedule", wordOf(npc, "schedule", {"standard", "daily"})},

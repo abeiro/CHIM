@@ -103,6 +103,8 @@ namespace chim {
         // NPC's schedules.
         enum class SideRead { NPCS, PAIR, HISTORY, SCHEDULES };
 
+        static void openReady();
+        static void openEditorReady(const LoadSession& argSession, std::int64_t characterId);
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
         // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |

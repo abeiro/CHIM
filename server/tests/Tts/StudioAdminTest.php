@@ -60,7 +60,7 @@ final class StudioAdminTest extends TestCase
         $encoded = json_encode($listed, JSON_THROW_ON_ERROR);
 
         $this->assertSame(
-            ['higgs', 'xtts', 'chatterbox', 'pockettts', 'omnivoice', 'cartesia', 'inworld', 'piper', 'kokoro'],
+            ['pockettts', 'chatterbox', 'xtts', 'higgs', 'omnivoice', 'cartesia', 'inworld'],
             array_column($listed['providers'], 'id'),
         );
         $providers = array_column($listed['providers'], null, 'id');
@@ -69,7 +69,6 @@ final class StudioAdminTest extends TestCase
         $this->assertTrue($providers['pockettts']['operations']['standard']['sync']);
         $this->assertFalse($providers['xtts']['operations']['standard']['unsync']);
         $this->assertTrue($providers['cartesia']['operations']['account']['unsync']);
-        $this->assertSame(['list_speakers', 'test'], array_keys(array_filter($providers['piper']['operations']['preset'])));
         $this->assertSame('single', $listed['batch']);
         $this->assertSame('xtts', $listed['connectors'][0]['provider']);
         $this->assertTrue($listed['connectors'][0]['endpoint_present']);
@@ -78,13 +77,12 @@ final class StudioAdminTest extends TestCase
         $this->assertSame([], (new FakeTtsTransport())->requests);
     }
 
-    public function testDriverMapMatchesTheSpeechDriversExceptTheProviderOutsideStudio(): void
+    public function testStudioAndSpeechUseTheSameDriverOrder(): void
     {
         $studio = (new ReflectionClass(StudioAdmin::class))->getConstant('DRIVER_CLASSES');
         $speech = (new ReflectionClass(TTSWrapper::class))->getConstant('DRIVERS');
-        unset($speech['elevenlabs']);
 
-        $this->assertEqualsCanonicalizing(array_keys($speech), array_keys($studio));
+        $this->assertSame(array_keys($speech), array_keys($studio));
     }
 
     public function testABodyCannotNameAnAddress(): void

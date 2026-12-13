@@ -161,7 +161,7 @@ final class BglTrackWorker implements WorkerInterface
                     $actors[] = $actor['plugin'] === '' ? ['rid' => $actor['refid']] : $actor;
                 }
                 $capture = Playthrough::captureWorkerControl();
-                $answer = $this->callGame(self::METHOD, ['actors' => $actors], self::GAME_TIMEOUT_MS);
+                $answer = $this->callGame(self::METHOD, ['actors' => $actors, 'roster' => true], self::GAME_TIMEOUT_MS);
                 $published = Playthrough::withCurrentWorkerCapture(
                     $capture,
                     fn (): array => $this->manager()->recordPositions($playthroughId, 'rpc', $answer['samples'] ?? null)
@@ -204,7 +204,7 @@ final class BglTrackWorker implements WorkerInterface
         }
         $capture = Playthrough::captureWorkerControl();
         try {
-            $answer = $this->callGame(self::METHOD, ['actors' => $actors], self::GAME_TIMEOUT_MS);
+            $answer = $this->callGame(self::METHOD, ['actors' => $actors, 'roster' => true], self::GAME_TIMEOUT_MS);
         } catch (GameNotConnectedException | GameTimeoutException $exception) {
             // Neither says anything about these NPCs; run() ends idle.
             throw $exception;

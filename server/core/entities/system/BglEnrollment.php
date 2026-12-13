@@ -31,23 +31,25 @@ final class BglEnrollment
      *
      * @param array<int, string> $eventTypes The event types that count.
      * @param string $excludedRacePattern PostgreSQL regular expression on the lower-cased race words; a matching actor keeps its NPC out.
-     * @return list<array{character_id: int, name: string, events: int}>
+     * @return list<array{character_id: int, name: string, events: int, promotion: bool, drive: bool}>
      */
     public static function findCandidates(
         string $playthroughId,
         array $eventTypes,
         int $minEvents,
         string $excludedRacePattern,
-        int $limit
+        int $limit,
+        bool $observe,
+        ?int $driveMinimum
     ): array {
-        return BglDAO::findAutoEnrollCandidates($playthroughId, $eventTypes, $minEvents, $excludedRacePattern, $limit);
+        return BglDAO::findAutoEnrollCandidates($playthroughId, $eventTypes, $minEvents, $excludedRacePattern, $limit, $observe, $driveMinimum);
     }
 
     /**
      * Turns bgl.enabled on for an NPC that still may be added automatically, with the marker; returns whether this call did it.
      */
-    public static function enroll(int $characterId, string $playthroughId, ?int $gamets, int $events): bool
+    public static function enroll(int $characterId, string $playthroughId, ?int $gamets, int $events, bool $promotion, bool $drive): bool
     {
-        return BglDAO::autoEnroll($characterId, $playthroughId, $gamets, $events);
+        return BglDAO::autoEnroll($characterId, $playthroughId, $gamets, $events, $promotion, $drive);
     }
 }

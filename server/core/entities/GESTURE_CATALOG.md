@@ -86,7 +86,24 @@ default. The Animations page lists such a variant as Manual. Migration `Version2
 switch into that table and put the stock rows back to their default.
 The custom transfer API does not do that.
 
-## Reading it
+## Adding custom clips
+
+1. Enable the original animation mod and Animation Injector in the SE or AE profile.
+2. Open **Configuration → Animations → Batch Upload**. Choose **Upload CSV** for a file or **Review preset** for a bundled pack. Review the ID, cue, gender, switch and path for each clip. Select **Import** to save the whole pack.
+3. Under **Database Management**, select **Download combined patch**. Install the ZIP as a mod and restart Skyrim. It contains one generated XML file, no animations. The server needs PHP zip support.
+4. Filter by **Custom** to enable clips. Followers Salute Casually and Immersive Folded Hands start disabled pending gameplay checks. Direct playback bypasses the replacer's usual conditions. Test short solo gestures on a standing NPC, including interruption and return to idle.
+5. Export one mod's CSV to share it. Keep IDs unique across mods. Reimporting updates those IDs and preserves switches. Remove the pack before importing if obsolete rows should disappear. Replace the combined patch after adding, removing or remapping clips. Switch changes alone need no restart.
+
+CSV columns are `id,name,category,mod,animation,gender,enabled`. Download a preset for examples.
+Use one stable ID per clip, a lowercase cue such as `positive_response`, and a path starting
+with `Animations\` relative to `meshes\actors\character`. Gender is `any`, `female` or `male`.
+Enabled is `true` or `false`. The limits are 128 clips, 64 total categories and 16 variants per cue.
+The model selects a category. Each enabled compatible clip in it has the same chance as a stock idle.
+
+Direct clips live in `core_gesture_clip` (migration `Version20261231190000`) because they have no idle record.
+They share the table view and switches with stock rows. The reserved record-based custom band stays untouched.
+
+## Reading the stock catalog
 
 Code outside `core/entities` and `core/dbmanager` uses `GestureVariant` only:
 

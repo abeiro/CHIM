@@ -35,18 +35,22 @@ final class NpcVoiceFallback
      *
      * When $reportGender is true and this same case applies, default_gender is
      * that exact actor's known gender ("male" or "female"), or "male" when
-     * the gender is unknown. A failed lookup, no actor details, an explicit
-     * voice, or a saved voice (including '') adds no key, so callers that do
-     * not pass $reportGender keep the two-key array.
+     * the gender is unknown. For a saved name, retain only the exact actor's
+     * race and gender so an account miss can use the same defaults lazily.
      *
      * @param mixed $requested options.voice_id from the request.
      * @param array<string, mixed>|null $actorDetails
-     * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female'}
+     * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}}
      */
     public static function choose(string|false|null $stored, mixed $requested, ?array $actorDetails, bool $reportGender = false): array
     {
         if (is_string($stored)) {
-            return ['voice_id' => $stored, 'fallback_voice_id' => null];
+            $choice = ['voice_id' => $stored, 'fallback_voice_id' => null];
+            if ($reportGender && $stored !== '' && $actorDetails !== null) {
+                $choice['fallback_actor'] = ['race' => $actorDetails['race'] ?? null, 'gender' => $actorDetails['gender'] ?? null];
+            }
+
+            return $choice;
         }
         $voiceId = is_string($requested) ? mb_strtolower(trim($requested)) : '';
         $mayDefault = $voiceId === '' && $stored === null && $actorDetails !== null;

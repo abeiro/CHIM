@@ -8,11 +8,27 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <optional>
+#include <string>
+#include <vector>
 
 namespace chim {
     // Reads what the player is holding, the same way on every runtime the plugin supports.
     class PlayerGrab {
     public:
+        // Plain values only. Two instances of the same base item remain distinct.
+        struct Item {
+            RE::FormID id;
+            RE::FormID base;
+            std::string name;
+            std::string hand;
+        };
+
+        // An absent reading means no hand interface. A present, empty reading means nothing held.
+        static std::optional<std::vector<Item>> items();
+        static void changed();
+        static bool refreshDue();
+
         // Which hand holds the object. FLAT is the grab key of SE/AE, which has no hand.
         enum class Hand { FLAT, LEFT, RIGHT };
 
@@ -25,8 +41,10 @@ namespace chim {
         // Main thread, at kPostPostLoad. On Skyrim VR asks HIGGS for its API once and logs whether it
         // answered. Does nothing on SE/AE.
         static void connect();
+        // True only after the optional hand API answered.
+        static bool connected();
 
-        // Game thread. The object the player holds, or an empty ref. On VR the right hand is read first.
+        // Game thread. Return one distinct held object. Two different objects make a handover ambiguous.
         static Held held();
 
         // Game thread. The object held with the SE/AE grab key, or an empty ref. Read by the runtime's own offset
@@ -55,7 +73,7 @@ namespace chim {
         // Game thread. True when a physics body is found on argRef's model, where startGrabKey looks for it.
         static bool hasBody(const RE::TESObjectREFR& argRef);
 
-        // The hand as text for the log: "flat", "left" or "right".
+        // The hand label for actions, scenes and logs: "flat", "left" or "right".
         static const char* handName(Hand argHand);
     };
 }

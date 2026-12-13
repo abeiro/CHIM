@@ -173,6 +173,44 @@ final class BglLifeWorkerTest extends TestCase
         self::assertSame(1, $worker->pendingUnits());
     }
 
+    /** Missing or stale sightings cannot authorize a thought or permanently suppress it. */
+    public function testScheduledRunNeedsLivePresence(): void {
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $completion = FakeTextCompletion::always(self::ANSWER);
+        $answer = ['samples' => [], 'missing' => [0]];
+        $state = new BglGameState(static function (string $method, array $params) use (&$answer): array {
+            if ($method === 'game.state') {
+                return ['paused' => false];
+            }
+            self::assertSame('bgl.position.get', $method);
+            self::assertTrue($params['roster']);
+            if ($params['actors'][0]['refid'] === strtoupper(substr(md5('Farengar'), 0, 8))) {
+                return ['samples' => [['loaded' => true]], 'missing' => []];
+            }
+            return $answer instanceof GameTimeoutException ? throw $answer : $answer;
+        });
+        $worker = new BglLifeWorker(BglManager::createDefault(), completion: $completion, gameState: $state);
+        $this->setNpc($this->farengar, ['bgl.enabled' => false]);
+        self::assertSame(0, $worker->run(new WorkerLimits())->unitsDone);
+        $this->addPosition($this->lydia, 8 * self::HOUR, false);
+        foreach ([new GameTimeoutException('busy'), ['samples' => [[]], 'missing' => []],
+            ['samples' => [['loaded' => true]], 'missing' => []]] as $answer) {
+            self::assertSame(0, $worker->run(new WorkerLimits())->unitsDone);
+        }
+        self::assertSame([], $completion->calls);
+        self::assertSame(1, $worker->pendingUnits());
+
+        // The last sighting was nearby an hour ago. The game now confirms she left.
+        $this->addPosition($this->lydia, 9 * self::HOUR, true);
+        $this->database->addLocation(10 * self::HOUR, 'Whiterun');
+        // Farengar's daily slot sorts first. His presence must not consume the only available run.
+        $this->setNpc($this->farengar, ['bgl.enabled' => true]);
+        $answer = ['samples' => [['loaded' => false]], 'missing' => []];
+        self::assertSame(1, $worker->run(new WorkerLimits())->unitsDone);
+        self::assertCount(1, $completion->calls);
+        self::assertStringContainsString('Lydia', $completion->promptText(0));
+    }
+
     /**
      * An NPC near the player waits for its scheduled run, but Run now runs it anyway, once.
      */
@@ -1643,7 +1681,8 @@ final class BglLifeWorkerTest extends TestCase
      */
     private static function running(): BglGameState
     {
-        return new BglGameState(static fn (): array => ['paused' => false]);
+        return new BglGameState(static fn (string $method): array => $method === 'bgl.position.get'
+            ? ['samples' => [['loaded' => false]], 'missing' => []] : ['paused' => false]);
     }
 
     /**
