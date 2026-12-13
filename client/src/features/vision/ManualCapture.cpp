@@ -146,7 +146,12 @@ namespace chim {
             RE::DebugNotification("CHIM: install Phantasm for VR portraits.", nullptr, false);
             return;
         }
-        if ((REL::Module::IsVR() && !isPortrait) || Soulgaze::inputBlocked()) {
+        const bool mirror = REL::Module::IsVR() && !isPortrait;
+        if (mirror && !Soulgaze::mirrorAvailable()) {
+            RE::DebugNotification("CHIM: location capture needs a single-eye VR mirror.", nullptr, false);
+            return;
+        }
+        if (Soulgaze::inputBlocked()) {
             spdlog::info("manual_capture_refused subject={} reason=blocked", what);
             RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
@@ -254,7 +259,7 @@ namespace chim {
         try {
             const auto handle = argNpc ? argNpc->listenerHandle : RE::ActorHandle{};
             const bool preview = isPortrait && UiHost::supportsPortraits();
-            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview, renderer, subjectId] {
+            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview, renderer, subjectId, mirror] {
                 PortraitPixels pixels;
                 std::string imageId;
                 int status = 0;
@@ -263,6 +268,7 @@ namespace chim {
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
                     const auto image = renderer ? actorStill(*renderer, subjectId, handle, token, preview ? &pixels : nullptr) :
+                        mirror ? Soulgaze::captureMirror(tasks, hwnd, origin, token, subjectId, nullptr) :
                         InterfaceHide::capture(tasks, hwnd, origin.localEpoch, token,
                             argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f, preview ? &pixels : nullptr);
                     if (image && !image->empty() && !token.stop_requested() && LoadEpoch::matches(origin)) {

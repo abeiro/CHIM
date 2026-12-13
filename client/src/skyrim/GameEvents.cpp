@@ -489,6 +489,12 @@ namespace chim {
                 activateCrosshairActor();
             } else if (action == "CHIM_Interact") {
                 InteractPower::get().onKey();
+            } else if (action == "CHIM_Soulgaze") {
+                if (!Config::key(Hotkey::Soulgaze)) {
+                    RE::DebugNotification("CHIM: bind Soulgaze in Controls first.", nullptr, false);
+                } else if (PushToTalk::gameInForeground()) {
+                    SoulgazeKey::describe();
+                }
             } else if (action == "CHIM_RepeatLast") {
                 if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
                     RE::DebugNotification("CHIM: No completed line available or voice busy.");

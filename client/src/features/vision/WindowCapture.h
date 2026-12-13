@@ -24,5 +24,5 @@ namespace chim {
     std::string encodeActorStill(std::string argRgba, unsigned argWidth, unsigned argHeight, PortraitPixels* argPortrait);
 
     // Worker only. The window and epoch were frozen on the game thread.
-    std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait = nullptr);
+    std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait = nullptr, bool argVrMirror = false);
 }
