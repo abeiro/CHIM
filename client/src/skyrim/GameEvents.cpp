@@ -455,6 +455,39 @@ namespace chim {
         // new press can invalidate an earlier exchange.
         // The keys are read on every batch, so keys the MCM changes apply at once. The open mic key counts
         // only while open mic is installed.
+        // Both optional integrations reach the same game-thread commands and checks.
+        void dispatchVrAction(std::string_view action, std::uint64_t epoch) {
+            if (action == "CHIM_CancelReply") {
+                ChatView::cancelPlayerWork(epoch);
+            } else if (action == "CHIM_Chat") {
+                ChatView::toggle();
+            } else if (action == "CHIM_Context") {
+                ChatView::toggleContextFromKey();
+            } else if (action == "CHIM_Menu") {
+                MasterMenuView::toggleFromKey();
+            } else if (PushToTalk::inputBlocked()) {
+                return;
+            } else if (action == "CHIM_VoiceChat") {
+                PushToTalk::get().toggleGesture();
+            } else if (action == "CHIM_OpenMic") {
+                auto& mic = OpenMic::get();
+                if (mic.installed()) {
+                    mic.toggleMute();
+                } else if (mic.start(true)) {
+                    mic.refreshSettings("vr_gesture");
+                    RE::DebugNotification("CHIM: Open mic requested for this session.");
+                }
+            } else if (action == "CHIM_ActivateNPC") {
+                activateCrosshairActor();
+            } else if (action == "CHIM_Interact") {
+                InteractPower::get().onKey();
+            } else if (action == "CHIM_HUD") {
+                StatusHudView::toggleFromMenu();
+            } else if (action == "CHIM_Narrator" || action == "CHIM_HaltAIActions") {
+                ChatView::vrCommand(epoch, action == "CHIM_Narrator");
+            }
+        }
+
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
@@ -511,6 +544,12 @@ namespace chim {
                     } else {
                         const auto& press = argKeys.front();
                         argKeys = argKeys.subspan(1);
+                        if (press.wheelAction) {
+                            if (const auto epoch = LoadEpoch::ready(); epoch && PushToTalk::gameInForeground()) {
+                                dispatchVrAction(press.wheelAction, epoch);
+                            }
+                            continue;
+                        }
                         if (Config::key(press.binding) != press.code) {
                             // A rebind between input and dispatch must not swallow the old take's release.
                             if (press.binding == Hotkey::PushToTalk && press.up && ptt.keyTakeActive()) {
@@ -616,33 +655,7 @@ namespace chim {
             if (!LoadEpoch::isReady(epoch)) {
                 return;
             }
-            if (action == "CHIM_CancelReply") {
-                ChatView::cancelPlayerWork(epoch);
-            } else if (action == "CHIM_Chat") {
-                ChatView::toggle();
-            } else if (action == "CHIM_Menu") {
-                MasterMenuView::toggleFromKey();
-            } else if (PushToTalk::inputBlocked()) {
-                return;
-            } else if (action == "CHIM_VoiceChat") {
-                PushToTalk::get().toggleGesture();
-            } else if (action == "CHIM_OpenMic") {
-                auto& mic = OpenMic::get();
-                if (mic.installed()) {
-                    mic.toggleMute();
-                } else if (mic.start(true)) {
-                    mic.refreshSettings("vr_gesture");
-                    RE::DebugNotification("CHIM: Open mic requested for this session.");
-                }
-            } else if (action == "CHIM_ActivateNPC") {
-                activateCrosshairActor();
-            } else if (action == "CHIM_Interact") {
-                InteractPower::get().onKey();
-            } else if (action == "CHIM_HUD") {
-                StatusHudView::toggleFromMenu();
-            } else if (action == "CHIM_Narrator" || action == "CHIM_HaltAIActions") {
-                ChatView::vrCommand(epoch, action == "CHIM_Narrator");
-            }
+            dispatchVrAction(action, epoch);
         });
     }
 
@@ -774,7 +787,7 @@ namespace chim {
                 {
                     const bool openMic = OpenMic::get().start();
                     const bool voice = PushToTalk::get().start(openMic ||
-                        (Config::get().vr && Config::get().vrGestures && GetModuleHandleW(L"VRIK.dll")));
+                        (Config::get().vr && (VrInput::wheelInstalled() || (Config::get().vrGestures && GetModuleHandleW(L"VRIK.dll")))));
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.

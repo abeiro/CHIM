@@ -125,6 +125,7 @@ namespace chim {
 
         // VR gestures use the same toggle, target selection and confirmed order commands as chat.
         static void toggle();
+        static void toggleContextFromKey();
         static void vrCommand(std::uint64_t argEpoch, bool argNarrator);
 
         // Game thread: what Cancel reply does, for the game of argEpoch: ends a private narrator turn and
@@ -197,11 +198,6 @@ namespace chim {
         // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.
         static void prepareOpening();
         static void close();
-
-        // [Chat] ContextKey (game thread): shows or hides the passive viewer, as the CHIM menu switch does.
-        // Ignored while any PrismaUI view has the keyboard (the key may be typed in a text box there),
-        // while a game menu blocks play, and while the page is missing or not yet checked.
-        static void toggleContextFromKey();
 
         // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is
         // addressed, and neither while the NPCs are.
