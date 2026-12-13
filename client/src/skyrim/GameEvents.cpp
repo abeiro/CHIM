@@ -266,7 +266,7 @@ namespace chim {
             // The automatic director asks after the narrator and bored rolls; it returns at once unless the server
             // advertises director_moment and the world has stayed quiet.
             DirectorMoment::poll(idle);
-            StatusHudView::poll(*argPlayer);
+            StatusHudView::poll();
         }
 
         // Install only on a qualified runtime: SE/AE 1.6.1170 and Skyrim VR 1.4.15. A different slot owner
@@ -1145,7 +1145,40 @@ namespace chim {
         // Leave other plugins' update hooks intact. Empty input batches also service pending windows.
         if (!playerUpdateHooked() && input) {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
-                UiHost::onInputBatch();
+                // Normally idle. If the engine dispatches input off-thread, queue at most one
+                // desktop task. VR already runs CHIM game tasks on this same input batch.
+                if (!UiHost::openingPending() && (!LoadEpoch::ready() || !StatusHudView::isEnabled())) {
+                    return;
+                }
+                static std::atomic<bool> queued{false};
+                if (queued.exchange(true)) {
+                    return;
+                }
+                // Serialize the deadline with the same flag as the work, so the HUD alone
+                // never queues a task for every frame.
+                static std::chrono::steady_clock::time_point nextHud{};
+                const auto now = std::chrono::steady_clock::now();
+                if (!UiHost::openingPending() && now < nextHud) {
+                    queued = false;
+                    return;
+                }
+                nextHud = now + StatusHudView::POLL_INTERVAL;
+                const auto poll = []() {
+                    UiHost::pollOpening();
+                    if (LoadEpoch::ready()) {
+                        StatusHudView::poll();
+                    }
+                    queued = false;
+                };
+                if (REL::Module::IsVR()) {
+                    GameTask::run(poll);
+                } else if (ActorCondition::onMainThread()) {
+                    poll();
+                } else if (auto* tasks = SKSE::GetTaskInterface()) {
+                    GameTask::add(tasks, poll);
+                } else {
+                    queued = false;
+                }
             }));
         }
         if (playerUpdateHooked() || input) {

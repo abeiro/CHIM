@@ -514,21 +514,6 @@ namespace chim {
                 }
             }
 
-            // On runtimes without the player hook, input batches only schedule a single game task.
-            void onInputBatch() {
-                if (!openingActive.load() || pollQueued.exchange(true)) {
-                    return;
-                }
-                const auto poll = [](void* argUser) {
-                    auto* bridge = static_cast<MagelightBridge*>(argUser);
-                    bridge->pollQueued = false;
-                    GameTask::run([]() { UiHost::pollOpening(); });
-                };
-                if (api->PostGameTask(poll, this) != ML::Result::Ok) {
-                    pollQueued = false;
-                }
-            }
-
             // Run from the player update or the fallback game task. Never block a UI callback or hold focus while waiting.
             void pollOpening() {
                 if (!pending.view) {
@@ -554,6 +539,7 @@ namespace chim {
 
             // The input handler only signals cancellation. All view calls stay on the game thread.
             std::atomic<bool> cancelRequested{false};
+            std::atomic<bool> openingActive{false};
 
             // The bridge in use, set once start() succeeded; null while PrismaUI (or nothing) is the host.
             static inline std::atomic<MagelightBridge*> current{nullptr};
@@ -671,8 +657,6 @@ namespace chim {
             PendingOpen pending;
             std::uintptr_t nextTicket = 0;
             std::atomic<std::uintptr_t> waitingTicket{0};
-            std::atomic<bool> openingActive{false};
-            std::atomic<bool> pollQueued{false};
 
             const ML::MagelightApi4*        api = nullptr;
             ML::ModId                       mod = 0;
@@ -717,11 +701,10 @@ namespace chim {
         openingPumpAvailable = true;
     }
 
-    void UiHost::onInputBatch() {
-        // No task is posted while idle.
-        if (auto* bridge = MagelightBridge::current.load()) {
-            bridge->onInputBatch();
-        }
+    bool UiHost::openingPending() {
+        // The input thread can check this flag without touching game-thread window state.
+        const auto* bridge = MagelightBridge::current.load();
+        return bridge && bridge->openingActive.load();
     }
 
     void UiHost::openWhenReady(std::uint64_t argView, bool (*argReady)(), std::function<void()> argOpen) {
