@@ -90,6 +90,10 @@ final class InlineNarrationTest extends TestCase
         self::assertSame('I do not trust you.', InlineNarration::spokenOnly('I do *not* trust you.'));
         self::assertSame('Never trust that agent.', InlineNarration::spokenOnly('*Never* trust that agent.'));
         self::assertSame('Not again.', InlineNarration::spokenOnly('*Not* again.'));
+        self::assertSame("Well? You gonna say somethin' or just stare?", InlineNarration::spokenOnly(
+            "*Let out an exasperated sigh, then say,* 'Well? You gonna say somethin' or just stare?'"
+        ));
+        self::assertSame('My dear, come in.', InlineNarration::spokenOnly('*My dear,* come in.'));
         self::assertStringContainsString('Do not add narration or stage directions.', PlayerRespeech::instructions(false));
         self::assertStringContainsString('one brief observable third-person direction', PlayerRespeech::instructions(true));
         self::assertStringNotContainsString('You may keep', PlayerRespeech::instructions(false));

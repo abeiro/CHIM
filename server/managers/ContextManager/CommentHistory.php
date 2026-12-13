@@ -21,9 +21,6 @@ final class CommentHistory
     // The longest list, also when the NPC's own context.max_events is higher.
     public const MAX_LINES = 30;
     private const MAX_LINE_CHARS = 500;
-    // How far back events are read. Idle NPCs can leave over a hundred furniture events after the last thing said.
-    private const READ_EVENTS = 400;
-    private const READ_TOKENS = 40000;
     // Lines that tell nothing, by event type: furniture, weapons in hand, and menu topics the game never shows.
     private const NOISE = [
         'npc.action' => '/ (?:(?:starts|stops) using the|draws|sheathes) /',
@@ -45,9 +42,10 @@ final class CommentHistory
             $playthroughId,
             $gamets,
             $gametm,
-            maxEvents: self::READ_EVENTS,
-            maxTokens: max(self::READ_TOKENS, $tokens),
+            maxEvents: $limit,
+            maxTokens: $tokens,
             npcCharacterId: $npcId,
+            withoutIdleActions: true,
         )), $limit, $tokens);
     }
 
