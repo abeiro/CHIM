@@ -92,7 +92,6 @@ final class NpcGreetingDialogue
     public const RETRYABLE = [self::BUSY];
 
     private const MAX_WORDS = 20;
-    private const MAX_CHARACTERS = 160;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 
     /** @var list<string> */
@@ -476,14 +475,7 @@ final class NpcGreetingDialogue
         });
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
-        $body = preg_replace('/[.!?。！？…"”’»）)]+\z/u', '', $text);
-        if ($body === null || $body === '' || mb_strlen($text) > self::MAX_CHARACTERS || preg_match('/[\r\n]/', $text) === 1
-            || preg_match('/[.!?。！？…]/u', $body) === 1
-            || preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text) > self::MAX_WORDS) {
-            return null;
-        }
-
-        return $text;
+        return UnpromptedLine::read($text);
     }
 
     /**

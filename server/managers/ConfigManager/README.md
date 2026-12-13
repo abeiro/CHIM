@@ -1107,14 +1107,19 @@ post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/
 `dialogue.companion_comments.chance` (0–100, default 50) can be set through the
 existing editing API at the global, profile, or NPC scope. Post-combat
 comments, game event comments and bored lines share the unprompted-speech
-limits below.
+limits below. A refusal is logged and returned with its reason (`stale`,
+`no_model`, `disabled`, `gap_or_budget`, `busy`, `chance`).
+
+The prompts of comments, bored lines, greetings and barks ask for one brief
+sentence, but the answer is spoken however long it is; only an empty one is
+dropped (`UnpromptedLine`). A plugin's line keeps the limit its plugin set.
 
 ## Unprompted speech limits
 
 | Setting | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
 | `dialogue.unprompted.min_gap_seconds` | int 10–600 | `30` | global | Seconds between two unprompted lines (post-combat and event comments, interjections, bored lines), counted from the admitted attempt. Replaces the fixed 30 seconds. |
-| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. |
+| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. With a low cap, one bored line can use up the place of the comments that follow it. |
 
 Combat barks keep their own `dialogue.combat_barks.cooldown_seconds`, and NPC
 quest comments keep `quest.npc_comments.cooldown_minutes`.

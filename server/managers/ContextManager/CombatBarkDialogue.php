@@ -89,7 +89,6 @@ final class CombatBarkDialogue
 
     // A bark is one shouted line: shorter than a companion comment.
     private const MAX_WORDS = 12;
-    private const MAX_CHARACTERS = 100;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
     // Work that means something else is being said; a bark waits for all of it.
     private const BUSY_SCOPES = ['player', 'user_input', 'companion_comment', self::SCOPE];
@@ -497,15 +496,7 @@ final class CombatBarkDialogue
         });
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
-        // One sentence: closing marks at the end are allowed, a sentence break inside is not.
-        $body = preg_replace('/[.!?。！？…"”’»）)]+\z/u', '', $text);
-        if ($body === null || $body === '' || mb_strlen($text) > self::MAX_CHARACTERS || preg_match('/[\r\n]/', $text) === 1
-            || preg_match('/[.!?。！？…]/u', $body) === 1
-            || preg_match_all('/[\p{L}\p{N}]+(?:[’\x27-][\p{L}\p{N}]+)*/u', $text) > self::MAX_WORDS) {
-            return null;
-        }
-
-        return $text;
+        return UnpromptedLine::read($text);
     }
 
     /**
