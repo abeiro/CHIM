@@ -180,6 +180,7 @@ final class PostgresTestSchema
         'Version20261231140000' => ['core_music_connector'],
         'Version20261231150000' => ['core_bard_song'],
         'Version20261231160000' => ['core_bard_song'],
+        'Version20261231170000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

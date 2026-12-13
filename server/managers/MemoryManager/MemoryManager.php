@@ -24,11 +24,11 @@
  * before the reply, the best hybrid match is still taken if it clearly leads
  * (see acceptClearBest()). Those cutoffs, the age tiers, the bonus weights
  * and the 30-game-day recency half-life are fixed.
- * That score only decides which memories qualify. The ones that do are then
+ * A routine lead can also admit one closely ranked major event. Results are
  * ordered by the score plus small weighted bonuses for the scene: how recent
  * the memory is, which NPCs of the scene were in it, whether it happened
  * here or in this hold, whether it felt like the NPC's current mood, and how
- * much it mattered. A bonus never lets a memory in that did not qualify.
+ * much it mattered and whether the player followed up.
  * After the reply has reached the game, recallAfterReply() searches again
  * with the player's line and the reply, and stores the best memory above a
  * stricter threshold as a memory.recall event for that NPC only, so it is in
@@ -68,6 +68,9 @@ final class MemoryManager implements MemoryManagerInterface
     private const TEXT_WEIGHT = 0.3;
     // Candidates taken from each signal before scoring.
     private const CANDIDATES_PER_SIGNAL = 20;
+    private const DEFINING_IMPORTANCE = 0.90;
+    private const DEFINING_MARGIN = 0.06;
+    private const PARAPHRASE_SIMILARITY = 0.30;
     // Words of a line that become full-text search terms, at most.
     private const MAX_QUERY_WORDS = 32;
     // Words this long or longer also match longer forms ("farm" finds "farms" and "farmer").
@@ -85,8 +88,7 @@ final class MemoryManager implements MemoryManagerInterface
     public const AGE_TIER_STEP = 0.01;
     // No cutoff rises above this, so a near-exact match is always found.
     private const MAX_THRESHOLD = 0.95;
-    // Before the reply, when nothing passes, the best hybrid match still passes from this score (plus its age rise)
-    // if it leads the next one by BEST_MATCH_MARGIN. tests/memory-eval.php chose both.
+    // Default minimum score and lead for the pre-reply fallback.
     public const BEST_MATCH_FLOOR = 0.30;
     public const BEST_MATCH_MARGIN = 0.08;
     // The bonuses that order the memories that passed, each with its fixed weight.
@@ -95,7 +97,8 @@ final class MemoryManager implements MemoryManagerInterface
         'people' => 0.10,
         'place' => 0.05,
         'emotion' => 0.05,
-        'importance' => 0.10,
+        'importance' => 0.20,
+        'reinforcement' => 0.10,
     ];
     // A memory of the same hold, but another place in it, gets this share of the place bonus.
     private const SAME_HOLD_BONUS = 0.5;
@@ -490,7 +493,7 @@ final class MemoryManager implements MemoryManagerInterface
      * The NPC's and the player's names are left out of the full-text query,
      * because nearly all of the NPC's memories contain them.
      *
-     * Every threshold rises with the memory's age (agePenalty()), counted from
+     * Thresholds account for effective age since the event or its last follow-up, measured at
      * the scene's game time, or $newestGamets without a scene, up to
      * MAX_THRESHOLD.
      * At the threshold before the reply, a clear best match passes even
@@ -498,12 +501,12 @@ final class MemoryManager implements MemoryManagerInterface
      *
      * The order is by rank: the score plus the fixed weighted bonuses of $scene
      * (see withRank()). Without a scene the rank is the score; on equal ranks
-     * the newer memory wins. The rank never changes which memories pass.
+     * the newer memory wins. A routine lead may admit one closely ranked major event.
      *
      * @param array<int, float>|null $embedding
      * @param array<int, int> $excludeIds
      * @param MemoryRecallQuery|null $scene The moment, place, NPCs and mood the memories are ordered for.
-     * @return array<int, array{id: int, text: string, gamets: int, similarity: float|null, text_rank: float,
+     * @return array<int, array{id: int, text: string, gamets: int, reinforced_at: int|null, strength: int, similarity: float|null, text_rank: float,
      *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string,
      *     score: float, age_penalty: float, threshold: float, passes: bool, bonuses: array<string, float>, rank: float}>
      */
@@ -535,7 +538,10 @@ final class MemoryManager implements MemoryManagerInterface
         $now = $scene?->gamets ?? $newestGamets;
 
         $scored = array_map(static function (array $candidate) use ($hybridThreshold, $textThreshold, $now): array {
-            $agePenalty = self::agePenalty($now - $candidate['gamets'], $candidate['importance']);
+            // Apply the normal threshold first. The strongest pre-reply match
+            // gets a separate relevance check once all competitors are known.
+            $age = $now - ($candidate['reinforced_at'] ?? $candidate['gamets']);
+            $agePenalty = self::agePenalty($age, $candidate['importance'], $candidate['similarity'] === null);
             $scored = $candidate + ['age_penalty' => $agePenalty] + ($candidate['similarity'] === null
                 ? ['score' => $candidate['text_rank'], 'threshold' => min(self::MAX_THRESHOLD, $textThreshold + $agePenalty)]
                 : [
@@ -545,10 +551,10 @@ final class MemoryManager implements MemoryManagerInterface
 
             return $scored + ['passes' => $scored['score'] >= $scored['threshold']];
         }, $candidates);
-        if ($hybridThreshold === self::HYBRID_THRESHOLD) {
-            $scored = self::acceptClearBest($scored);
-        }
         $scored = self::withRank($scored, $scene, $characterId);
+        if ($hybridThreshold === self::HYBRID_THRESHOLD) {
+            $scored = self::acceptClearBest($scored, $now);
+        }
         // Best rank first; on equal ranks the newer memory wins.
         usort($scored, static fn (array $a, array $b): int => [$b['rank'], $b['gamets']] <=> [$a['rank'], $a['gamets']]);
 
@@ -556,22 +562,14 @@ final class MemoryManager implements MemoryManagerInterface
     }
 
     /**
-     * Lets the best hybrid match pass when nothing passed, if it reaches BEST_MATCH_FLOOR plus its age rise
-     * and leads the next hybrid match by BEST_MATCH_MARGIN.
-     *
-     * The search usually ranks the right memory first even when its score is
-     * a little under the cutoff; a clear lead is the signal that it is the
-     * one. Full-text-only candidates are left as they are: their rank is on
-     * another scale.
+     * Consider the leading hybrid and semantic matches before discarding an old defining memory.
+     * Only rescue weaker paraphrases when nothing qualifies. Keep keyword-only searches separate.
      *
      * @param array<int, array<string, mixed>> $scored
      * @return array<int, array<string, mixed>>
      */
-    private static function acceptClearBest(array $scored): array
-    {
-        if (array_filter($scored, static fn (array $memory): bool => $memory['passes']) !== []) {
-            return $scored;
-        }
+    private static function acceptClearBest(array $scored, int $now): array {
+        $hasMatch = array_filter($scored, static fn (array $memory): bool => $memory['passes']) !== [];
         $hybrid = array_filter($scored, static fn (array $memory): bool => $memory['similarity'] !== null);
         uasort($hybrid, static fn (array $a, array $b): int => $b['score'] <=> $a['score']);
         $keys = array_keys($hybrid);
@@ -580,41 +578,70 @@ final class MemoryManager implements MemoryManagerInterface
         }
         $best = $hybrid[$keys[0]];
         $next = isset($keys[1]) ? $hybrid[$keys[1]]['score'] : 0.0;
-        if ($best['score'] >= self::BEST_MATCH_FLOOR + $best['age_penalty'] && $best['score'] - $next >= self::BEST_MATCH_MARGIN) {
+        $penalty = self::agePenalty($now - ($best['reinforced_at'] ?? $best['gamets']), $best['importance']);
+        // A defining event that wins on relevance can compete even when a fresher item already passed.
+        // Keep the stricter test for weaker events and for a cluster of similar matches.
+        $defining = $best['importance'] >= self::DEFINING_IMPORTANCE;
+        $margin = $defining ? self::DEFINING_MARGIN : self::BEST_MATCH_MARGIN;
+        if (($defining && $best['score'] >= self::HYBRID_THRESHOLD)
+            || (!$hasMatch && $best['score'] >= self::BEST_MATCH_FLOOR + $penalty && $best['score'] - $next >= $margin)) {
             $scored[$keys[0]]['passes'] = true;
+        } elseif (!$hasMatch) {
+            // With no clear hybrid match, a paraphrase can still lead on meaning alone.
+            uasort($hybrid, static fn (array $a, array $b): int => $b['similarity'] <=> $a['similarity']);
+            $semantic = array_keys($hybrid);
+            $winner = $hybrid[$semantic[0]];
+            $runnerUp = isset($semantic[1]) ? $hybrid[$semantic[1]]['similarity'] : 0.0;
+            if ($winner['importance'] >= 0.7 && $winner['similarity'] >= self::PARAPHRASE_SIMILARITY
+                && $winner['similarity'] - $runnerUp >= self::BEST_MATCH_MARGIN) {
+                $scored[$semantic[0]]['passes'] = true;
+            }
+        }
+
+        // Routine encounters can share words with a major event. Allow one competing
+        // event within the normal rank margin. Prefer the closest meaning over repeated words.
+        if ($best['importance'] < 0.5 && $scored[$keys[0]]['passes']) {
+            $choice = null;
+            foreach ($hybrid as $key => $alternative) {
+                if ($alternative['importance'] >= 0.8 && $alternative['score'] >= 0.4 && $alternative['similarity'] >= 0.35
+                    && $alternative['rank'] + self::BEST_MATCH_MARGIN >= $best['rank']
+                    && ($choice === null || $alternative['similarity'] > $scored[$choice]['similarity'])) {
+                    $choice = $key;
+                }
+            }
+            if ($choice !== null) {
+                $scored[$choice]['passes'] = true;
+            }
         }
 
         return $scored;
     }
 
     /**
-     * Returns how much an older memory's threshold rises: AGE_TIER_STEP for each AGE_TIER_DAYS age it has passed.
-     *
-     * The age is in game days, divided by 0.5 + importance like the recency
-     * bonus, so an important memory reaches each tier later and a minor one
-     * sooner; at the default importance (0.5) it is the age itself. The
-     * Fibonacci tiers grow further apart, so the rise is quick in the first
-     * days and slows after, and it stops at the last tier (89 days).
+     * Preserve the original age tiers for competing hybrid matches. For a clear best match
+     * or keyword search, taper the maximum penalty to zero for defining experiences.
      */
-    public static function agePenalty(int $ageGamets, float $importance): float
-    {
-        $ageDays = max(0, $ageGamets) / WorldManager::GAMETS_PER_DAY / (0.5 + max(0.0, min(1.0, $importance)));
+    public static function agePenalty(int $ageGamets, float $importance, bool $protect = true): float {
+        $importance = max(0.0, min(1.0, $importance));
+        $ageDays = max(0, $ageGamets) / WorldManager::GAMETS_PER_DAY / (0.5 + $importance);
         $tiers = count(array_filter(self::AGE_TIER_DAYS, static fn (int $days): bool => $ageDays >= $days));
+        $scale = $protect && $importance > 0.5
+            ? max(0.0, (self::DEFINING_IMPORTANCE - $importance) / (self::DEFINING_IMPORTANCE - 0.5))
+            : 1.0;
 
-        return $tiers * self::AGE_TIER_STEP;
+        return $tiers * self::AGE_TIER_STEP * $scale;
     }
 
     /**
      * Gives every scored memory its bonuses, each from 0 to 1, and its rank: the score plus each bonus times its weight.
      *
-     * - recency: 1 for a memory of this moment, halving every RECENCY_HALF_LIFE_DAYS game days.
-     *   The half-life is multiplied by 0.5 + importance, so an important memory fades more slowly and one of
-     *   the default importance (0.5) fades at that 30-day pace.
+     * - recency: halves every 30 effective game days, adjusted by importance.
      * - people: 0.5 with one NPC of the scene in the memory, 0.75 with two, 0.875 with three, and so on; the
      *   NPC who remembers does not count.
      * - place: 1 when the memory happened at the scene's location, 0.5 in another place of the same hold.
      * - emotion: 1 when the memory felt like the mood the NPC last answered in, read with Memory::emotionOf().
      * - importance: the memory's importance.
+     * - reinforcement: each distinct active follow-up window adds half the remaining bonus.
      *
      * Without a scene, nothing is read and the rank is the score itself.
      * The holds are read, in one query, when the scene has a location.
@@ -639,13 +666,14 @@ final class MemoryManager implements MemoryManagerInterface
 
         return array_map(static function (array $memory) use ($scene, $mood, $others, $holds): array {
             $importance = max(0.0, min(1.0, $memory['importance']));
-            $ageDays = max(0, $scene->gamets - $memory['gamets']) / WorldManager::GAMETS_PER_DAY;
+            $ageDays = max(0, $scene->gamets - ($memory['reinforced_at'] ?? $memory['gamets'])) / WorldManager::GAMETS_PER_DAY;
             $bonuses = [
                 'recency' => 0.5 ** ($ageDays / (self::RECENCY_HALF_LIFE_DAYS * (0.5 + $importance))),
                 'people' => 1 - 0.5 ** count(array_intersect($others, $memory['character_ids'])),
                 'place' => self::placeBonus($scene->locationId, $memory['location_id'], $holds),
                 'emotion' => $mood !== '' && $memory['emotion'] === $mood ? 1.0 : 0.0,
                 'importance' => $importance,
+                'reinforcement' => 1.0 - 0.5 ** $memory['strength'],
             ];
             $rank = $memory['score'];
             foreach (self::BONUS_WEIGHTS as $bonus => $weight) {

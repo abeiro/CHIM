@@ -48,10 +48,10 @@ final class MemoryDAO
     public const STATUS_SKIPPED = 'skipped';
     private const INSERT_SQL = 'INSERT INTO core_memory (playthrough_id, gamets, gametm, from_gamets, source_type, source_key, '
         . 'source_id_from, source_id_to, episode, owner_character_id, character_ids, location_id, text, tags, '
-        . 'emotion, importance, memory_type, status, plugin_id, created_at) '
+        . 'emotion, importance, memory_type, status, plugin_id, reinforces_id, created_at) '
         . 'VALUES (:playthrough, :gamets, :gametm, :fromGamets, :sourceType, :sourceKey, :sourceIdFrom, :sourceIdTo, '
         . ':episode, :owner, CAST(:characters AS jsonb), :location, :text, :tags, :emotion, :importance, :memoryType, :status, '
-        . ':plugin, NOW()) '
+        . ':plugin, :reinforces, NOW()) '
         . 'ON CONFLICT (playthrough_id, source_type, source_key, episode) DO NOTHING';
 
     private static ?self $instance = null;
@@ -126,14 +126,13 @@ final class MemoryDAO
      * of every event's raw stored values (type, times, status, location,
      * payload, characters present, party), or null when an event is gone or
      * belongs elsewhere; the characters' names as stored (null when missing);
-     * where the last stored window ends; and that window's episodes, each with
-     * who remembers it, used as the previous memory. commitContextWork()
-     * compares all of them again.
+     * the last window boundary, recent reference episodes and observer affinities.
+     * commitContextWork() compares these inputs again before publishing.
      *
      * @param array<int, int> $eventIds
      * @param array<int, int> $characterIds Characters whose names the summary's prompt uses.
      * @return array{fingerprint: ?string, names: array<int, ?string>, end: ?array,
-     *     previous: list<array{text: string, owner: ?int, characters: list<int>}>}
+     *     affinities: array<int, array<int, int>>, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>}
      */
     public static function captureContextWork(string $playthroughId, array $eventIds, array $characterIds): array
     {
@@ -169,22 +168,38 @@ final class MemoryDAO
         );
         $end = $endRow === false ? null
             : ['gamets' => (int) $endRow['gamets'], 'gametm' => (int) $endRow['gametm'], 'event_id' => (int) $endRow['source_id_to']];
-        // The previous memory is the newest window that was summarized, so a skipped window does not lose the reference.
+        // Keep a bounded history of active episodes. Group visibility and the prompt budget
+        // are applied before an excerpt can become reinforcement evidence.
         $previousRows = $connection->fetchAllAssociative(
             'SELECT id, episode, text, tags, owner_character_id, character_ids::text AS characters FROM core_memory '
-            . 'WHERE playthrough_id = :playthrough AND source_type = :context AND source_key = ('
-            . 'SELECT source_key FROM core_memory WHERE playthrough_id = :playthrough AND source_type = :context AND status <> :skipped '
-            . 'ORDER BY gamets DESC, gametm DESC, source_id_to DESC LIMIT 1) ORDER BY id FOR SHARE',
-            ['playthrough' => $playthroughId, 'context' => self::SOURCE_CONTEXT, 'skipped' => self::STATUS_SKIPPED]
+            . "WHERE playthrough_id = :playthrough AND source_type = :context AND status = 'active' "
+            . 'AND (owner_character_id IS NULL OR owner_character_id IN (:owners)) '
+            . 'ORDER BY gamets DESC, gametm DESC, source_id_to DESC, episode, id LIMIT 96 FOR SHARE',
+            ['playthrough' => $playthroughId, 'context' => self::SOURCE_CONTEXT, 'owners' => $characterIds ?: [0]],
+            ['owners' => ArrayParameterType::INTEGER]
         );
-        usort($previousRows, static fn (array $a, array $b): int => [(int) $a['episode'], (int) $a['id']] <=> [(int) $b['episode'], (int) $b['id']]);
+        // Only numerical affinity is needed for observers. Never put one NPC's private notes in a group request.
+        $affinities = [];
+        if (count($characterIds) > 1) {
+            foreach ($connection->fetchAllAssociative(
+                'SELECT source_character_id, target_character_id, baseline_affinity FROM core_relationship_config '
+                . 'WHERE playthrough_id = :playthrough AND source_character_id IN (:ids) AND target_character_id IN (:ids) '
+                . 'AND removed_at_revision IS NULL AND baseline_affinity <> 0 ORDER BY source_character_id, target_character_id',
+                ['playthrough' => $playthroughId, 'ids' => $characterIds],
+                ['ids' => ArrayParameterType::INTEGER]
+            ) as $row) {
+                $affinities[(int) $row['source_character_id']][(int) $row['target_character_id']] = (int) $row['baseline_affinity'];
+            }
+        }
 
         return [
+            'affinities' => $affinities,
             'fingerprint' => count($events) === count($eventIds) ? hash('sha256', json_encode($events, JSON_THROW_ON_ERROR)) : null,
             'names' => $names,
             'end' => $end,
             'previous' => array_values(array_map(
                 static fn (array $row): array => [
+                    'id' => (int) $row['id'],
                     'text' => (string) $row['text'],
                     'owner' => $row['owner_character_id'] === null ? null : (int) $row['owner_character_id'],
                     'characters' => self::characterIds((string) $row['characters']),
@@ -205,7 +220,7 @@ final class MemoryDAO
      * catch it outside that transaction, never inside.
      *
      * @param array{event_ids: array<int, int>, name_ids: array<int, int>, fingerprint: ?string, names: array<int, ?string>,
-     *     end: ?array, previous: list<array{text: string, owner: ?int, characters: list<int>}>, first_id: int, last_id: int,
+     *     end: ?array, affinities: array<int, array<int, int>>, previous: list<array{id: int, text: string, owner: ?int, characters: list<int>}>, first_id: int, last_id: int,
      *     from_gamets: int, gamets: int, gametm: int,
      *     character_ids: array<int, int>, location_id: ?int} $work
      * @param array<int, array{text: string, tags: string, emotion?: string, importance?: float, type?: string}> $episodes
@@ -272,6 +287,7 @@ final class MemoryDAO
                 'sourceKey' => "{$firstEventId}-{$lastEventId}",
                 'sourceIdFrom' => $firstEventId,
                 'sourceIdTo' => $lastEventId,
+                'reinforces' => $episode['reinforces_id'] ?? null,
                 'episode' => $index + 1,
                 'owner' => $episode['owner'] ?? null,
                 'characters' => json_encode(array_values($episode['character_ids'] ?? $characterIds), JSON_THROW_ON_ERROR),
@@ -314,6 +330,7 @@ final class MemoryDAO
                 'sourceKey' => $entry['source_key'],
                 'sourceIdFrom' => $entry['source_id'],
                 'sourceIdTo' => $entry['source_id'],
+                'reinforces' => null,
                 'episode' => 1,
                 'owner' => $entry['owner_character_id'],
                 'characters' => json_encode(array_values($entry['character_ids']), JSON_THROW_ON_ERROR),
@@ -587,6 +604,7 @@ final class MemoryDAO
      * minime-384. A memory with no vector, or a vector named for another
      * model, can still be found by full-text rank; its similarity is null,
      * and its stored vector is not compared and not rewritten.
+     * Up to five major episodes per signal can also compete with the ordinary candidates.
      * Each candidate comes with both signals so the caller can score it:
      * similarity is the cosine similarity (null without a comparable vector)
      * and text_rank is ts_rank_cd normalized to 0..1. Each also says where
@@ -596,7 +614,7 @@ final class MemoryDAO
      * @param array<int, float>|null $embedding The text as a vector of $dimensions numbers.
      * @param string $textQuery A to_tsquery() expression; '' searches by vector only.
      * @param array<int, int> $excludeIds
-     * @return array<int, array{id: int, text: string, gamets: int, similarity: float|null, text_rank: float,
+     * @return array<int, array{id: int, text: string, gamets: int, reinforced_at: int|null, strength: int, similarity: float|null, text_rank: float,
      *     location_id: int|null, character_ids: array<int, int>, emotion: string, importance: float, memory_type: string}>
      */
     public static function search(
@@ -634,9 +652,16 @@ final class MemoryDAO
             . "ORDER BY m.{$column} <=> CAST(:vector AS vector) LIMIT :perSignal";
         $byText = $textQuery === '' ? '' : 'SELECT m.id FROM scope m, q WHERE m.search_fts @@ q.query '
             . 'ORDER BY ts_rank_cd(m.search_fts, q.query, 32) DESC LIMIT :perSignal';
+        // Give major events a second chance within the same visibility scope and query.
+        // UNION removes duplicates. The manager still requires a relevant match.
+        $major = $embedding === null ? '' : "SELECT m.id FROM scope m WHERE m.importance >= 0.8 "
+            . "AND m.{$column} IS NOT NULL AND m.embedding_model = :model "
+            . "ORDER BY m.{$column} <=> CAST(:vector AS vector) LIMIT 5";
+        $majorText = $textQuery === '' ? '' : 'SELECT m.id FROM scope m, q WHERE m.importance >= 0.8 AND m.search_fts @@ q.query '
+            . 'ORDER BY ts_rank_cd(m.search_fts, q.query, 32) DESC LIMIT 5';
         $candidates = implode(' UNION ', array_map(
             static fn (string $sql): string => "({$sql})",
-            array_filter([$byVector, $byText])
+            array_filter([$byVector, $byText, $major, $majorText])
         ));
 
         $rows = self::getInstance()->connection()->fetchAllAssociative(
@@ -647,8 +672,14 @@ final class MemoryDAO
             . self::bankRecallSql('CAST(:character AS integer)') . ') '
             . "SELECT m.id, m.text, m.gamets, {$similarity} AS similarity, "
             . 'COALESCE(ts_rank_cd(m.search_fts, q.query, 32), 0) AS text_rank, '
-            . 'm.location_id, m.character_ids, m.emotion, m.importance, m.memory_type '
-            . "FROM scope m, q WHERE m.id IN ({$candidates})",
+            . 'm.location_id, m.character_ids, m.emotion, m.importance, m.memory_type, '
+            . 'followups.reinforced_at, followups.strength '
+            . 'FROM scope m CROSS JOIN q CROSS JOIN LATERAL ('
+            // Count distinct windows, never multiple episodes from a single follow-up.
+            . 'SELECT MAX(f.gamets) AS reinforced_at, COUNT(DISTINCT f.source_key) AS strength FROM core_memory f '
+            . 'WHERE f.reinforces_id = m.id AND f.playthrough_id = :playthrough '
+            . "AND f.owner_character_id = :character AND f.status = 'active' AND f.gamets <= :newest"
+            . ") followups WHERE m.id IN ({$candidates})",
             $parameters,
             ['excluded' => ArrayParameterType::INTEGER]
         );
@@ -657,6 +688,8 @@ final class MemoryDAO
             'id' => (int) $row['id'],
             'text' => (string) $row['text'],
             'gamets' => (int) $row['gamets'],
+            'strength' => (int) $row['strength'],
+            'reinforced_at' => $row['reinforced_at'] === null ? null : (int) $row['reinforced_at'],
             'similarity' => $row['similarity'] === null ? null : (float) $row['similarity'],
             'text_rank' => (float) $row['text_rank'],
             'location_id' => $row['location_id'] === null ? null : (int) $row['location_id'],
@@ -844,7 +877,7 @@ final class MemoryDAO
         $events = [];
         foreach ($windows as $window) {
             $found = $connection->fetchAllAssociative(
-                'SELECT e.id, e.event_type, e.gamets, e.gametm, e.location_id, e.payload::text AS payload, '
+                'SELECT e.id, e.event_type, e.dialogue_status, e.gamets, e.gametm, e.location_id, e.payload::text AS payload, '
                 . 'e.characters_present::text AS present, e.party::text AS party '
                 . 'FROM core_context_event e '
                 . 'JOIN core_context_event f ON f.id = :fromId AND f.playthrough_id = e.playthrough_id '
@@ -903,19 +936,21 @@ final class MemoryDAO
                 $names[(int) $row['character_id']] = (string) $row['canonical_name'];
             }
         }
-        $previous = $cursor['event_id'] === 0 ? '' : (string) $connection->fetchOne(
-            'SELECT text FROM core_memory WHERE playthrough_id = :playthrough AND source_type = :individual '
-            . 'AND owner_character_id = :character AND gamets = :gamets AND gametm = :gametm AND source_id_to = :event '
-            . 'ORDER BY id DESC LIMIT 1',
-            [
-                'playthrough' => $playthroughId,
-                'individual' => self::SOURCE_INDIVIDUAL,
-                'character' => $characterId,
-                'gamets' => $cursor['gamets'],
-                'gametm' => $cursor['gametm'],
-                'event' => $cursor['event_id'],
-            ]
-        );
+        $previous = [];
+        $remaining = 4000;
+        foreach ($connection->fetchAllAssociative(
+            "SELECT id, text FROM core_memory WHERE playthrough_id = :playthrough AND source_type = :individual AND status = 'active' "
+            . 'AND owner_character_id = :character ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 8 FOR SHARE',
+            ['playthrough' => $playthroughId, 'individual' => self::SOURCE_INDIVIDUAL, 'character' => $characterId]
+        ) as $row) {
+            $remaining -= mb_strlen($row['text']);
+            if ($remaining < 0) {
+                break;
+            }
+            $previous[] = ['id' => (int) $row['id'], 'text' => $row['text'], 'owner' => $characterId];
+        }
+        $targets = array_slice(array_values(array_diff($nameIds, [$characterId])), 0, RelationshipConfigDAO::PROMPT_MAX_TARGETS);
+        $relationships = RelationshipConfigDAO::readForPrompt($playthroughId, $characterId, $targets);
         $first = $windows[0];
         $last = $windows[count($windows) - 1];
         $characterIds = $nameIds;
@@ -944,6 +979,7 @@ final class MemoryDAO
             ], $windows),
             'events' => $events,
             'previous' => $previous,
+            'relationships' => $relationships,
             'source_key' => $characterId . ':' . $first['source_key'] . ':' . $last['source_key'],
             'from_gamets' => (int) $events[0]['gamets'],
             'gamets' => (int) $last['gamets'],
@@ -1001,6 +1037,7 @@ final class MemoryDAO
             'sourceKey' => $work['source_key'],
             'sourceIdFrom' => $work['source_id_from'],
             'sourceIdTo' => $work['source_id_to'],
+            'reinforces' => $episode['reinforces_id'] ?? null,
             'episode' => 1,
             'owner' => $work['character_id'],
             'characters' => json_encode(array_values($work['character_ids']), JSON_THROW_ON_ERROR),

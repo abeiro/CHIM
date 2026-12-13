@@ -70,6 +70,30 @@ final class MemoryManagerTest extends TestCase
         $this->database?->drop();
     }
 
+    /** A later episode refreshes recall only while active and visible at the time of the query. */
+    public function testReinforcementRespectsTimeAndForget(): void {
+        $manager = new MemoryManager(null, false);
+        $followUp = $this->database->addMemory(self::NOW, 'The player thanked Lydia.', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $this->dragon]);
+        $score = function (int $until) use ($manager): array {
+            return $manager->scoreCandidates(
+                WorkerDatabase::PLAYTHROUGH, $this->lydia, $until, 'dragon watchtower', null, scene: $this->scene('dragon watchtower')
+            )[0];
+        };
+        $before = $score(self::NOW - 1);
+        $after = $score(self::NOW);
+        $this->assertSame(0.0, $before['bonuses']['reinforcement']);
+        $this->assertSame(0.5, $after['bonuses']['reinforcement']);
+        $second = $this->database->addMemory(self::NOW, 'The promise was kept.', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $this->dragon]);
+        $this->assertSame(0.75, $score(self::NOW)['bonuses']['reinforcement']);
+        $this->database->connection->update('core_memory', ['status' => 'forgotten'], ['id' => $second]);
+        $this->assertGreaterThan($before['rank'], $after['rank']);
+        $this->assertLessThan($before['threshold'], $after['threshold']);
+        $this->database->connection->update('core_memory', ['status' => 'forgotten'], ['id' => $followUp]);
+        $this->assertSame($before, $score(self::NOW));
+    }
+
     /**
      * Without MiniMe the full-text search alone finds the memory sharing two words with the line.
      */
@@ -196,10 +220,35 @@ final class MemoryManagerTest extends TestCase
 
         $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', $intent)));
 
+        // One year later a clear 0.35 match needs personal significance to survive the age cutoff.
+        $embedding[0] = 0.5;
+        $embedding[383] = sqrt(0.75);
+        $old = $this->query('Hm?', new DialogueIntent(null, null, $embedding), self::NOW);
+        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $old));
+        $this->database->connection->update('core_memory', ['importance' => 0.90], ['id' => $this->dragon]);
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $memories->memoriesFor($this->lydia, 5000, $old));
+
         // A second memory just as close leaves no clear lead.
         $twin = $this->database->addMemory(1100, self::DRAGON, [$this->lydia]);
         Memory::saveEmbedding($twin, 384, FakeMiniMe::vector(self::DRAGON), 'minime-384');
         $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', $intent)));
+    }
+
+    /** A recent passing candidate cannot exclude a better defining experience before ranking. */
+    public function testOldDefiningMatchBeatsRecentRoutineMatch(): void {
+        $this->embedAll();
+        $db = $this->database->connection;
+        $db->update('core_memory', ['importance' => 0.90], ['id' => $this->dragon]);
+        $db->update('core_memory', ['importance' => 0.2, 'gamets' => self::NOW], ['id' => $this->sweetroll]);
+        $vector = array_fill(0, 384, 0.0);
+        $vector[0] = 0.52 / 0.7;
+        $vector[1] = 0.46 / 0.7;
+        $vector[383] = sqrt(1 - $vector[0] ** 2 - $vector[1] ** 2);
+        $matches = (new MemoryManager(null, false))->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 'Hm?', $vector, scene: $this->query('Hm?', null, self::NOW)
+        );
+        $this->assertSame([$this->dragon, $this->sweetroll], array_column($matches, 'id'));
+        $this->assertSame([true, true], array_column($matches, 'passes'));
     }
 
     /**
@@ -399,7 +448,7 @@ final class MemoryManagerTest extends TestCase
         );
         $byId = array_column($scored, null, 'id');
 
-        $this->assertSame(['recency' => 1.0, 'people' => 0.5, 'place' => 1.0, 'emotion' => 1.0, 'importance' => 1.0], $byId[$weak]['bonuses']);
+        $this->assertSame(['recency' => 1.0, 'people' => 0.5, 'place' => 1.0, 'emotion' => 1.0, 'importance' => 1.0, 'reinforcement' => 0.0], $byId[$weak]['bonuses']);
         $this->assertSame(0.5, $byId[$strong]['bonuses']['place']);
         $this->assertSame(0.0, $byId[$strong]['bonuses']['people']);
         $this->assertSame(0.0, $byId[$strong]['bonuses']['emotion']);
@@ -447,8 +496,8 @@ final class MemoryManagerTest extends TestCase
         // 7 days passes the 1, 2, 3 and 5 tiers; 500 days every tier.
         $this->assertEqualsWithDelta(4 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(7 * self::DAY, 0.5), 0.0000001);
         $this->assertEqualsWithDelta(10 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(500 * self::DAY, 0.5), 0.0000001);
-        // 30 days at importance 1 count as 20 (6 tiers); 7 days at importance 0 count as 14 (6 tiers).
-        $this->assertEqualsWithDelta(6 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(30 * self::DAY, 1.0), 0.0000001);
+        $this->assertSame(0.0, MemoryManager::agePenalty(365 * self::DAY, 0.90));
+        $this->assertGreaterThan(0.0, MemoryManager::agePenalty(365 * self::DAY, 0.899));
         $this->assertEqualsWithDelta(6 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(7 * self::DAY, 0.0), 0.0000001);
 
         $old = $this->database->addMemory(self::NOW - 60 * self::DAY, self::STRONG, [$this->lydia], null, '', ['importance' => 0.5]);
@@ -560,7 +609,8 @@ final class MemoryManagerTest extends TestCase
             'people' => 0.10,
             'place' => 0.05,
             'emotion' => 0.05,
-            'importance' => 0.10,
+            'importance' => 0.20,
+            'reinforcement' => 0.10,
         ]);
     }
 

@@ -73,7 +73,9 @@ and its own private ones, of the same playthrough, up to the line's game time
 and older than the first history line in the prompt (those are already told).
 
 The candidates are the 20 best by vector distance and the 20 best by
-full-text rank. Each gets a score from 0 to 1:
+full-text rank. The same query includes up to five more matches per signal
+with importance at least 0.8, removing duplicates. The prompt limit stays
+the same. Each candidate gets a score from 0 to 1:
 
 - with a compatible `minime-384` vector: `0.7 × cosine similarity + 0.3 × full-text rank`,
   compared with 0.45 before the LLM call or 0.65 after the reply;
@@ -92,11 +94,22 @@ is counted from the scene's game time (`MemoryManager::agePenalty()`).
 |---|---|---|---|---|---|---|---|---|
 | Cutoff before the reply | 0.45 | 0.46 | 0.48 | 0.49 | 0.51 | 0.52 | 0.54 | 0.55 |
 
-When nothing reaches its cutoff before the reply, the best hybrid match
-still passes if it scores at least 0.30 (plus its age rise) and leads the next
-hybrid match by 0.08: the search usually ranks the right memory first even
-when it scores a little under the cutoff. The after-reply search and
-full-text-only matches do not use this.
+Before a reply, a defining memory (importance at least 0.90) that leads the
+hybrid search and reaches 0.45 can compete even if a recent item already
+passed. Other candidates retain their normal cutoff.
+
+If nothing passes, the leading hybrid match needs 0.30 plus its age penalty
+and a lead of 0.08 (0.06 for defining memories). For this fallback and for
+keyword-only searches, age penalties taper from full at importance 0.5 to
+zero at 0.90. When nothing else passes, a paraphrase can qualify when the
+closest vector match has importance at least 0.7, cosine similarity at least
+0.30 and a cosine lead of 0.08.
+
+If the leading hybrid match passes and has importance below 0.5, keep at
+most one additional major event (importance 0.8 or above) with hybrid
+score at least 0.4, similarity at least 0.35 and rank within 0.08 of the
+leader or better. Highest similarity wins this comparison. These exceptions
+apply only to the search before a reply.
 
 The 0.45 cutoff and the 0.01 step were chosen with `tests/memory-eval.php`
 (a year of memories with graded questions): against 0.55 with no age rise
@@ -123,15 +136,11 @@ Every search logs its five best candidates with both signals at DEBUG level
 
 ## Order of the memories that pass
 
-The score above is the only test a memory must pass. The memories that pass
-are then ordered by a rank: the score plus five bonuses, each a value from 0
-to 1 times its fixed weight. A bonus never lets in a memory that did not
-pass, so a recent or important memory that has nothing to do with the line
-stays out. On equal ranks the newer memory comes first.
+Rank is the relevance score plus the six weighted bonuses below. It selects
+the strongest qualifying memories up to the prompt limit and helps decide
+whether a major event can compete with a routine lead. Equal ranks prefer
+the more recent event.
 
-The weights are recency, people and importance 0.10, and place and emotion
-0.05. Which memories pass does not change, but with `memory.recall.limit` at
-3 a different 3 can reach the prompt than the three with the highest scores.
 Stored `memory.recall.weight.*` rows are ignored.
 
 | Bonus | Weight | Value |
@@ -140,7 +149,13 @@ Stored `memory.recall.weight.*` rows are ignored.
 | people | 0.10 | 0.5 with one NPC of the scene in the memory, 0.75 with two, 0.875 with three, and so on. The NPC who remembers does not count. |
 | place | 0.05 | 1 when the memory happened at the line's location, 0.5 in another place of the same hold (`core_location.hold_location_id`). The holds are read in one query when the scene has a location. |
 | emotion | 0.05 | 1 when the memory's emotion is the mood of the NPC's newest reply in the prompt's history, mapped onto the emotion list (see below). |
-| importance | 0.10 | The memory's importance. |
+| importance | 0.20 | The memory's importance. |
+| reinforcement | 0.10 | One active follow-up window earns half the bonus, two earn 75%, three earn 87.5%. |
+
+A verified follow-up refreshes the age used for recall and ranking. The
+original event date and authored importance stay intact. Multiple episodes from the same source window count once. Migration `Version20261231170000` adds the optional
+`reinforces_id` link on the later episode. Forgetting or rewinding that
+episode removes its contribution. Retrieval itself never writes a link.
 
 The scene comes with the `MemoryRecallQuery`: the request's `locationId`, its
 `relationshipTargetIds` (the placed NPCs of the scene) and the mood of the
