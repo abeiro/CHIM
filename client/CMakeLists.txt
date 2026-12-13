@@ -323,6 +323,9 @@ add_commonlibsse_plugin(
 set(vrHeader "${CMAKE_CURRENT_BINARY_DIR}/vr/openvr.h")
 file(DOWNLOAD "https://raw.githubusercontent.com/ValveSoftware/openvr/v1.0.12/headers/openvr.h"
     "${vrHeader}" EXPECTED_HASH SHA256=b2e21b2cdbe4df61478176dd137f02e086b9ad25027dc1a2999b808a939bb471 TLS_VERIFY ON)
+# Header only. The optional renderer is supplied by the player.
+file(DOWNLOAD "https://raw.githubusercontent.com/Severause/Phantasm/b807b9a8577dec50082cbab1dca55b9a7f99a396/api/Phantasm_API.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/vr/Phantasm_API.h" EXPECTED_HASH SHA256=065bfa871f88035ba2235050662e7f8830729a4f6f720f076ca9f221ddaef16c TLS_VERIFY ON)
 target_include_directories(chim SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/vr")
 target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp src/skyrim/VrWrist.cpp)
 target_link_libraries(chim PRIVATE gdiplus)

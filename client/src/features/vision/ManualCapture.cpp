@@ -16,12 +16,104 @@
 #include "features/vision/InterfaceHide.h"
 #include "features/vision/WindowCapture.h"
 #include "skyrim/ActorsInView.h"
+#include "skyrim/Crosshair.h"
 #include "ui/UiHost.h"
 
+#include <Windows.h>
+#include <Phantasm_API.h>
+#include <condition_variable>
 #include <thread>
 #include <vector>
 
 namespace chim {
+    namespace {
+        namespace ph = PHANTASM_API;
+
+        // Resolve after plugin load. A missing or older renderer leaves the desktop path available.
+        const ph::Interface1* actorRenderer() {
+            const auto module = GetModuleHandleW(L"Phantasm.dll");
+            const auto getApi = module ? reinterpret_cast<ph::RequestPluginAPIFn>(GetProcAddress(module, "RequestPluginAPI")) : nullptr;
+            auto* api = getApi ? static_cast<const ph::Interface1*>(getApi(ph::kInterface1)) : nullptr;
+            if (!api || api->size < offsetof(ph::Interface1, RequestStillHinted) + sizeof(api->RequestStillHinted) ||
+                api->interfaceVersion != ph::kInterface1 || api->pluginVersion < 200 ||
+                !api->RegisterClient || !api->RequestStill || !api->CancelStill) {
+                return nullptr;
+            }
+            return api;
+        }
+
+        // One manual request at a time. The callback never holds a pointer into the waiting worker's stack.
+        struct ActorShot {
+            std::mutex mutex;
+            std::condition_variable_any ready;
+            std::uint32_t request = 0;
+            RE::ActorHandle handle;
+            RE::FormID actor = 0;
+            std::string rgba;
+            unsigned width = 0;
+            unsigned height = 0;
+        };
+        ActorShot shot;
+
+        // Game thread. Copy borrowed pixels only for the original live actor and request.
+        void receiveStill(const ph::Still* argStill, void*) {
+            std::lock_guard lock(shot.mutex);
+            if (!argStill || !shot.request || argStill->requestId != shot.request) {
+                return;
+            }
+            const auto actor = shot.handle.get();
+            if (argStill->ok && actor && actor->GetFormID() == shot.actor && !Soulgaze::inputBlocked() &&
+                RE::TESForm::LookupByID<RE::Actor>(shot.actor) == actor.get() &&
+                (!REL::Module::IsVR() || Crosshair::target(RE::CrosshairPickData::GetSingleton()).get() == actor.get()) &&
+                argStill->rgba && argStill->width && argStill->height && argStill->width <= 768 && argStill->height <= 1024) {
+                try {
+                    shot.width = argStill->width;
+                    shot.height = argStill->height;
+                    shot.rgba.assign(reinterpret_cast<const char*>(argStill->rgba), shot.width * shot.height * 4);
+                } catch (const std::bad_alloc&) {
+                    shot.rgba.clear();
+                }
+            }
+            shot.request = 0;
+            shot.ready.notify_one();
+        }
+
+        // The worker waits at most one render timeout. Late callbacks cannot satisfy another request.
+        std::optional<std::string> actorStill(const ph::Interface1& argApi, RE::FormID argActor, RE::ActorHandle argHandle,
+            std::stop_token argStop, PortraitPixels* argPreview) {
+            static ph::ClientId client = 0;
+            if (!client && argApi.RegisterClient("chim", [](const ph::Event*, void*) {}, nullptr, &client) != ph::Result::Ok) {
+                return std::nullopt;
+            }
+            std::unique_lock lock(shot.mutex);
+            shot.handle = argHandle;
+            shot.actor = argActor;
+            shot.rgba.clear();
+            if (argStop.stop_requested() || argApi.RequestStill(client, argActor, 768, 1024, ph::Framing::Portrait,
+                receiveStill, nullptr, &shot.request) != ph::Result::Ok) {
+                return std::nullopt;
+            }
+            if (!shot.ready.wait_for(lock, argStop, std::chrono::seconds(12), [] { return !shot.request; })) {
+                const auto id = std::exchange(shot.request, 0);
+                lock.unlock();
+                argApi.CancelStill(client, id);
+                return std::nullopt;
+            }
+            if (argStop.stop_requested() || shot.rgba.empty()) {
+                return std::nullopt;
+            }
+            auto rgba = std::move(shot.rgba);
+            const auto width = shot.width;
+            const auto height = shot.height;
+            lock.unlock();
+            return encodeActorStill(std::move(rgba), width, height, argPreview);
+        }
+    }
+
+    bool ManualCapture::hasActorRenderer() {
+        return actorRenderer() != nullptr;
+    }
+
     ManualCapture& ManualCapture::get() {
         static auto* instance = new ManualCapture();
         return *instance;
@@ -49,7 +141,12 @@ namespace chim {
         // 3. Freeze plain values, capture and upload on a worker, and report on the game thread.
         const bool isPortrait = argSubject == Subject::Portrait;
         const char* what = isPortrait ? "portrait" : "place";
-        if (REL::Module::IsVR() || Soulgaze::inputBlocked()) {
+        const auto* renderer = isPortrait ? actorRenderer() : nullptr;
+        if (REL::Module::IsVR() && isPortrait && !renderer) {
+            RE::DebugNotification("CHIM: install Phantasm for VR portraits.", nullptr, false);
+            return;
+        }
+        if ((REL::Module::IsVR() && !isPortrait) || Soulgaze::inputBlocked()) {
             spdlog::info("manual_capture_refused subject={} reason=blocked", what);
             RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
@@ -73,14 +170,23 @@ namespace chim {
         // they may be named in the description.
         std::vector<std::string> visibleRids;
         bool npcInView = false;
-        for (const auto& actor : ActorsInView::read(BackgroundVision::VIEW_DISTANCE, BackgroundVision::MAX_VISIBLE * 2)) {
-            const auto rid = ReferenceResolver::toRid(actor.formId);
-            const auto agent = AgentRegistry::get().find(rid);
-            if (!agent || agent->state != Agent::State::MANAGED || visibleRids.size() >= BackgroundVision::MAX_VISIBLE) {
-                continue;
+        // The desktop camera projection does not describe the headset. Only name an explicitly aimed VR actor.
+        if (REL::Module::IsVR()) {
+            const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton());
+            if (isPortrait && argNpc && aimed && aimed->GetFormID() == argNpc->listenerId) {
+                const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(argNpc->listenerId));
+                npcInView = agent && agent->state == Agent::State::MANAGED;
             }
-            visibleRids.push_back(rid);
-            npcInView = npcInView || (argNpc && actor.formId == argNpc->listenerId);
+        } else {
+            for (const auto& actor : ActorsInView::read(BackgroundVision::VIEW_DISTANCE, BackgroundVision::MAX_VISIBLE * 2)) {
+                const auto rid = ReferenceResolver::toRid(actor.formId);
+                const auto agent = AgentRegistry::get().find(rid);
+                if (!agent || agent->state != Agent::State::MANAGED || visibleRids.size() >= BackgroundVision::MAX_VISIBLE) {
+                    continue;
+                }
+                visibleRids.push_back(rid);
+                npcInView = npcInView || (argNpc && actor.formId == argNpc->listenerId);
+            }
         }
 
         RE::FormID subjectId = 0;
@@ -110,6 +216,9 @@ namespace chim {
             }
             subjectId = location->GetFormID();
             name = Text::from(location->GetFullName());
+        }
+        if (renderer) {
+            visibleRids = {ReferenceResolver::toRid(subjectId)};
         }
         if (busy.exchange(true)) {
             RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
@@ -145,7 +254,7 @@ namespace chim {
         try {
             const auto handle = argNpc ? argNpc->listenerHandle : RE::ActorHandle{};
             const bool preview = isPortrait && UiHost::supportsPortraits();
-            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview] {
+            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview, renderer, subjectId] {
                 PortraitPixels pixels;
                 std::string imageId;
                 int status = 0;
@@ -153,9 +262,10 @@ namespace chim {
                 std::string reason;
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
-                    const auto image = InterfaceHide::capture(tasks, hwnd, origin.localEpoch, token,
-                                                               argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f, preview ? &pixels : nullptr);
-                    if (image && !token.stop_requested() && LoadEpoch::matches(origin)) {
+                    const auto image = renderer ? actorStill(*renderer, subjectId, handle, token, preview ? &pixels : nullptr) :
+                        InterfaceHide::capture(tasks, hwnd, origin.localEpoch, token,
+                            argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f, preview ? &pixels : nullptr);
+                    if (image && !image->empty() && !token.stop_requested() && LoadEpoch::matches(origin)) {
                         const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
                         status = answer.status;
                         if (answer.body.is_object()) {

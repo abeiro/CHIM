@@ -211,6 +211,7 @@ namespace chim {
         // Soulgaze button never chooses anyone else.
         std::optional<DialogueTarget> soulgazeListener;
         std::string soulgazeProblem;
+        std::string portraitProblem;
         // Game-thread only. Why Capture Visual Description is not offered in this opening, empty when it is.
         // It needs no NPC, only Soulgaze itself and a location to describe.
         std::string captureProblem;
@@ -1184,6 +1185,11 @@ namespace chim {
         if (soulgazeProblem.empty() && !soulgazeListener) {
             soulgazeProblem = nobody;
         }
+        portraitProblem = soulgazeProblem;
+        if (REL::Module::IsVR()) {
+            portraitProblem = !ManualCapture::hasActorRenderer() ? "Install Phantasm for VR portraits." :
+                !Config::key(Hotkey::Soulgaze) ? "Set a Soulgaze key in Controls." : (soulgazeListener ? "" : nobody);
+        }
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         const auto readySession = LoadEpoch::sessionOf(currentEpoch);
         std::uint32_t targetHandle = 0;
@@ -1191,9 +1197,9 @@ namespace chim {
         nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
-                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
+                             {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
                              {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
-                             {"portrait", offersSoulgaze}, {"portraitReason", soulgazeProblem}}},
+                             {"portrait", soulgazeListener && portraitProblem.empty()}, {"portraitReason", portraitProblem}}},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
@@ -1661,9 +1667,10 @@ namespace chim {
             return;
         }
         const bool isPlace = capture == ManualCapture::Subject::Place;
-        const bool offered = isPlace ? captureProblem.empty() : (soulgazeListener && soulgazeProblem.empty());
+        const auto& problem = isPlace ? captureProblem :
+            capture == ManualCapture::Subject::Portrait ? portraitProblem : soulgazeProblem;
+        const bool offered = problem.empty() && (isPlace || soulgazeListener);
         if (!offered) {
-            const auto& problem = isPlace ? captureProblem : soulgazeProblem;
             spdlog::info("chat_soulgaze_refused kind={} reason=not_offered", argKind.empty() ? "describe" : argKind);
             setStatus(problem.empty() ? std::string("Soulgaze is unavailable here.") : problem);
             return;

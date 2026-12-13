@@ -20,6 +20,9 @@ namespace chim {
     // Game thread. The texture belongs to the display device, never the capture device.
     std::shared_ptr<ID3D11ShaderResourceView> makePortraitTexture(void* argDevice, const PortraitPixels& argPixels);
 
+    // Worker only. Encode an isolated actor still without changing the game camera.
+    std::string encodeActorStill(std::string argRgba, unsigned argWidth, unsigned argHeight, PortraitPixels* argPortrait);
+
     // Worker only. The window and epoch were frozen on the game thread.
     std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait = nullptr);
 }
