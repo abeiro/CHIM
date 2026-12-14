@@ -880,7 +880,7 @@ namespace chim {
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (joining) {
                 body["join_conversation"] = true;
-            } else if (!argBook && !argCommentary && argTrigger.is_null() && argTurn.addressee.object.is_null()
+            } else if (!argBook && argTrigger.is_null() && argTurn.addressee.object.is_null()
                 && ConversationRegistry::enabled()) {
                 argPrivateConversation = Uuid::random();
             }
