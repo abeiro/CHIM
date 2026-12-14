@@ -4015,12 +4015,6 @@ function processDialogue(
         if (in_array($input['rechat_mode'] ?? $input['rechat_child_mode'] ?? null, ['conversational', 'group'], true)) {
             $extraFields['rechat_target'] = 'Optional exact name of the nearby NPC invited to speak next. Leave empty to defer to the listener.';
         }
-        // Timing belongs to the next speaker's own reply. Scripted scenes never ask for it.
-        if ($rechat !== null && isset($input['multichat'])) {
-            $extraFields['turn_timing'] = 'Choose wait for a normal answer. Choose overlap for a short spontaneous agreement, '
-                . 'laugh or objection that can start over the last words. Choose interrupt only for immediate danger '
-                . 'that cannot wait. Start an interruption with the urgent instruction itself. Past or hypothetical danger is not urgent.';
-        }
         // The action_item rule of each offered action that takes one; written once all are known.
         $itemRules = [];
         $canRead = $rechat === null && $observation === null && $speaker->rid === '00000014' && $npcId !== null &&
@@ -5320,13 +5314,21 @@ function processDialogue(
         DialogueStageTiming::mark('context_built');
         $publishReadyPlayerSpeech();
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
+        $timing = 'wait';
         if ($sceneLane !== null && $prompt !== []) {
             $sceneCue = sceneToneCue(
-                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll
+                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
+                $rechat !== null && isset($input['multichat']) ? implode(' ', $rechat['lines']) : null, $timing
             );
             if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
+        }
+        if ($timing !== 'wait') {
+            $guidance = $timing === 'interrupt'
+                ? 'Give the protective instruction immediately, in one short sentence. Do not preface it.'
+                : 'React briefly and spontaneously in a few words as the speaker finishes.';
+            array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $guidance]]);
         }
         DialogueStageTiming::mark('scene_classified');
         $publishReadyPlayerSpeech();
@@ -5557,7 +5559,7 @@ function processDialogue(
         $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
             $groupOffer, &$hasNpcAudio, &$actionFeedback,
-            $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
+            $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
@@ -5867,8 +5869,9 @@ function processDialogue(
                 ];
             }
             if ($index === 0 && $rechat !== null && isset($input['multichat'], $payload['result']['rechat'])
-                && in_array($replyData['turn_timing'] ?? null, ['overlap', 'interrupt'], true)) {
-                $payload['result']['rechat']['timing'] = $replyData['turn_timing'];
+                && $timing !== 'wait' && mb_strlen($partText) <= 140 && $presentation === null && $audio !== null
+                && !$moreFollow && $count === 1 && empty($replyData['action'])) {
+                $payload['result']['rechat']['timing'] = $timing;
             }
             // Decide before either publisher can claim a cooldown or create an action message.
             $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
@@ -5956,7 +5959,7 @@ function processDialogue(
             && (!$prepareOnly || (!$groupOrdersBlocked && !$inRechat && $voicesAhead && $ttsConnectorId !== null))
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.
-        $canStreamLines = $canStreamLines && $groupProposals === null && !isset($extraFields['turn_timing']);
+        $canStreamLines = $canStreamLines && $groupProposals === null && $timing === 'wait';
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($prepareOnly) {
             // A late language could otherwise require synthesizing the same words twice.
@@ -8190,7 +8193,7 @@ function checkLineStillWanted(array $input, int $messageId): void
  */
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
-    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null
+    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null, ?string $speech = null, ?string &$timing = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
@@ -8198,9 +8201,13 @@ function sceneToneCue(
         }
         $superseded = supersededCheck($messages, $request);
         $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
-            : static fn (): bool => $whileWaiting() || $superseded());
+            : static fn (): bool => $whileWaiting() || $superseded(), speech: $speech, timing: $choice);
+        if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
+            return null;
+        }
+        $timing = $choice;
 
-        return $cue !== null && sceneTurnStillOwned($input, $playthroughId, $dialogueId) ? $cue : null;
+        return $cue;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene tone', $exception);
         return null;
