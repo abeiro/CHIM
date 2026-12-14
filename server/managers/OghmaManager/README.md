@@ -844,9 +844,10 @@ suppression):
 
 - `spread`: the judged severity sets reach and lifetime (from the fact's game time);
 - `none`: an active rumor stays with its witnesses (minor), a pending one is suppressed;
-- judge (`oghma.gameplay.rumors.judge`) or Decisions off, or no usable
-  connector: every rumor is published at once by its rule severity
-  (`judge.source` `score`, reason `off`), without a warning;
+- judge (`oghma.gameplay.rumors.judge`), Decisions or `rumors.enabled` off,
+  or no usable connector: every rumor is published at once by its rule
+  severity (`judge.source` `score`, reason `off`), without a warning;
+- a renewal a repeat wrote before the verdict is cut to the judged lifetime;
 - a failed call leaves the rumors undecided for the next run; one still
   undecided ten real minutes after it was written is published by score
   (reason `retry_window`).
@@ -864,9 +865,11 @@ Dynamic Oghma → Add Rumor, or `POST /api/v1/edit/oghma-updates/rumor`
 `{where, type?, text, lifetime_days?}`: a fact with `source = 'manual'` on the
 hold's article (or Skyrim's for `everywhere`), heard at once by that hold (or
 everyone) for 1 to 365 game days (default 7), dated like a manual append. It is
-never judged and never spreads, and a load keeps it. Extend
-(`POST …/<id>/extend {days}`) writes a renewal for any live rumor. Both need
-Dynamic Oghma on and out of shadow mode.
+never judged and never spreads. A load keeps it; after loading an earlier save
+it is told again once the game reaches the time it was added. Extend
+(`POST …/<id>/extend {days}`) writes a renewal for any live rumor (one renewal
+per fact and game day, whether an author's or a repeat's). Both need Dynamic
+Oghma on and out of shadow mode.
 
 **Rewind.** Rumors, renewals and spread steps carry their game time and
 source event, so loading an earlier save removes them; verdicts on rumors

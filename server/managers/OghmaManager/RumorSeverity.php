@@ -51,7 +51,6 @@ final class RumorSeverity
     public const SCORE_ASSAULT = 2;
     public const SCORE_FIGHT = 1;
     public const SCORE_FOLLOWER = 1;
-    public const SCORE_EXTRA_DEATH = 2;
     public const SCORE_FAMOUS = 7;
     public const SCORE_SETTLEMENT = 1;
     public const SCORE_WITNESSED = 1;

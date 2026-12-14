@@ -17,8 +17,10 @@
  *   (minor);
  * - an unsure answer (below the confidence floor) keeps the rule severity.
  * Only a Jev decision connector is asked (llm.decisions_connector_id), never a
- * chat model. With the judge or Decisions off, or no usable connector, every
- * rumor is published at once by its score (judge source "score"). A failed
+ * chat model. With the judge or Decisions off, no usable connector, or
+ * rumors not spreading (oghma.gameplay.rumors.enabled off, so no verdict would
+ * be used), every rumor is published at once by its score (judge source
+ * "score"). A failed
  * call leaves the rumors undecided for the next run; one still undecided after
  * RETRY_SECONDS of real time is published by its score.
  */
@@ -99,14 +101,15 @@ final class RumorJudgeWorker implements WorkerInterface
      */
     public function run(WorkerLimits $limits): WorkerReport
     {
-        if (!OghmaGameplaySettings::load()->enabled) {
+        $settings = OghmaGameplaySettings::load();
+        if (!$settings->enabled) {
             return WorkerReport::idle(self::NAME, 'disabled');
         }
         $activeId = PlaythroughDAO::findActiveId();
         if ($activeId === null) {
             return WorkerReport::idle(self::NAME, 'no_active_playthrough');
         }
-        $decide = $this->decider();
+        $decide = $settings->rumors ? $this->decider() : null;
         $report = new WorkerReport(self::NAME);
         $attempted = 0;
         while (!$limits->reached($attempted)) {

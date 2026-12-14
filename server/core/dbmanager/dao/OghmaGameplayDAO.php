@@ -28,7 +28,6 @@ final class OghmaGameplayDAO
     public const KIND_KNOWS = 'knows';
     public const KIND_FACT = 'fact';
     public const KIND_SPREAD = 'spread';
-    public const KIND_RENEW = 'renew';
     private const GAME_DAY = 10000000;
     // The SQL condition of a rumor the judge has not decided yet; it matches core_oghma_update_unjudged_idx.
     private const UNJUDGED = "f.gameplay_kind = 'fact' AND f.status IN ('pending', 'active') AND jsonb_exists(f.provenance, 'severity') "
@@ -853,22 +852,34 @@ final class OghmaGameplayDAO
      * Besides a suppression this is the only edit of a rumor: once, it sets the severity, the expiry (the fact's game
      * time plus the severity's lifetime) and the verdict. A row the judge keeps becomes active; a pending row the judge
      * drops becomes suppressed, an active one stays with its witnesses. A row decided, suppressed or removed meanwhile
-     * is left alone.
+     * is left alone. A renewal a repeat wrote before the verdict is cut to the judged lifetime from its own game
+     * time, so a repeat never outlives the judge's severity. The caller runs both statements in one transaction.
      *
      * @param array<string, mixed> $verdict
      */
     public static function judgeHappening(string $playthroughId, string $eventKey, bool $keep, string $severity, int $lifetimeDays, array $verdict): int
     {
-        return self::connection()->executeStatement(
+        $judged = self::connection()->fetchFirstColumn(
             "UPDATE core_oghma_update f SET status = CASE WHEN :keep OR f.status = 'active' THEN 'active' ELSE 'suppressed' END, "
             . 'expires_gamets = f.gamets + :lifetime, provenance = f.provenance || CAST(:patch AS jsonb) '
-            . "WHERE f.playthrough_id = :playthrough AND COALESCE(f.provenance ->> 'event_key', f.update_id::text) = :key AND " . self::UNJUDGED,
+            . "WHERE f.playthrough_id = :playthrough AND COALESCE(f.provenance ->> 'event_key', f.update_id::text) = :key AND " . self::UNJUDGED
+            . ' RETURNING f.update_id',
             [
                 'playthrough' => $playthroughId, 'key' => $eventKey, 'keep' => $keep, 'lifetime' => $lifetimeDays * self::GAME_DAY,
                 'patch' => json_encode(['severity' => $severity, 'judge' => $verdict], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             ],
             ['keep' => ParameterType::BOOLEAN]
         );
+        if ($judged !== []) {
+            self::connection()->executeStatement(
+                'UPDATE core_oghma_update SET expires_gamets = LEAST(expires_gamets, gamets + :lifetime) '
+                . "WHERE playthrough_id = :playthrough AND gameplay_kind = 'renew' AND parent_update_id IN (:ids)",
+                ['playthrough' => $playthroughId, 'lifetime' => $lifetimeDays * self::GAME_DAY, 'ids' => array_map('intval', $judged)],
+                ['ids' => ArrayParameterType::INTEGER]
+            );
+        }
+
+        return count($judged);
     }
 
     /**

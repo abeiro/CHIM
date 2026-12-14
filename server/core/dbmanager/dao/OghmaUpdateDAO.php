@@ -217,7 +217,8 @@ final class OghmaUpdateDAO
     /**
      * Suppresses or restores one append of the active playthrough; returns false when there is no such append.
      *
-     * A rumor still waiting for the judge (pending) can be suppressed; restoring makes it active.
+     * A rumor still waiting for the judge (pending) can be suppressed, never made active: nobody has heard it yet.
+     * Restoring it later makes it active (it then spreads after its verdict, as any witnessed rumor).
      */
     public static function setStatus(int $updateId, string $status): bool
     {
@@ -227,7 +228,8 @@ final class OghmaUpdateDAO
 
         return self::connection()->executeStatement(
             'UPDATE core_oghma_update u SET status = :status FROM core_playthrough p '
-            . "WHERE u.update_id = :id AND p.playthrough_id = u.playthrough_id AND p.active AND u.status IN ('active', 'suppressed', 'pending')",
+            . "WHERE u.update_id = :id AND p.playthrough_id = u.playthrough_id AND p.active "
+            . "AND (u.status IN ('active', 'suppressed') OR (u.status = 'pending' AND :status = 'suppressed'))",
             ['status' => $status, 'id' => $updateId]
         ) === 1;
     }
@@ -237,7 +239,8 @@ final class OghmaUpdateDAO
      * (a hold tag, or common for everyone) for $lifetimeDays game days; returns its ID, or null without a playthrough.
      *
      * It is a fact (source manual) on the hold's article, or Skyrim's, never judged and never spread. Its game time is
-     * the one addManual() uses; loading an earlier save keeps it, as it is the author's decision.
+     * the one addManual() uses; loading an earlier save keeps it, as it is the author's decision, and it is told again
+     * once the game reaches the time it was added.
      *
      * @param array<string, string> $provenance
      */
@@ -268,8 +271,8 @@ final class OghmaUpdateDAO
 
     /**
      * Extends one live rumor of the active playthrough: it is told $days more game days from now. Returns null when
-     * there is no such rumor, false when that changes nothing (it has no lifetime, already lives longer, or was
-     * renewed earlier this game day), true when a renewal was written.
+     * there is no such rumor or it has expired, false when that changes nothing (it has no lifetime, already lives
+     * longer, or was renewed earlier this game day, by an author or by a repeat), true when a renewal was written.
      *
      * The renewal is dated now, so loading a save from before it removes it.
      */
@@ -287,7 +290,7 @@ final class OghmaUpdateDAO
                 . "WHERE u.update_id = :id AND u.playthrough_id = :playthrough AND u.gameplay_kind = 'fact' AND u.status IN ('active', 'pending')",
                 ['id' => $updateId, 'playthrough' => $playthroughId]
             );
-            if ($row === false) {
+            if ($row === false || ($row['lives_until'] !== null && (int) $row['lives_until'] <= (int) $row['now'])) {
                 return null;
             }
             $until = (int) $row['now'] + $days * self::GAME_DAY;

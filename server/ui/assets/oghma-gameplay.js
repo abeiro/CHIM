@@ -227,6 +227,7 @@ ChimUi.page('oghma-gameplay', ctx => {
         const text = days === null ? `Day ${dayOf(until).toLocaleString()}` : (days <= 0 ? 'Expired' : (days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`));
         return h('td', {class: 'oghma-gp-when', title: `Game day ${dayOf(until).toLocaleString()}`, text});
     };
+    // Extend: the rumor is told EXTEND_DAYS more game days (a renewal); the list reloads to show the new expiry.
     const extend = async (item, button) => {
         button.disabled = true;
         try {
