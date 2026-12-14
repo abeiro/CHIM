@@ -71,6 +71,7 @@ final class OpenMicLimitReached extends RuntimeException
 
 try {
     $multichat = !$privateNarrator && ($_SERVER['HTTP_X_CHIM_MULTICHAT'] ?? null) === '1';
+    $echoGuard = false;
     if ($route === 'speech/stream') {
         // Never cache the selected connector across takes or accept hands-free audio here.
         header('Cache-Control: no-store');
@@ -98,11 +99,11 @@ try {
             sendJsonResponse(429, ['error' => 'Speech input is busy; try again.']);
             return;
         }
-        if ($multichat && droppedTranscriptReason($text, null) === 'echo') {
+        if ($multichat && droppedTranscriptReason($text, null, $echoGuard) === 'echo') {
             sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => '', 'dropped' => 'echo']);
             return;
         }
-        sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text]);
+        sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text] + ($multichat && $echoGuard ? ['check_playback' => true] : []));
         return;
     }
 
@@ -145,7 +146,7 @@ try {
         return;
     }
     // Only open mic uses the filler filter. Multichat can pick up two other casts during push-to-talk.
-    $dropped = $openMic || $multichat ? droppedTranscriptReason($text, $openMic ? $body : null) : null;
+    $dropped = $openMic || $multichat ? droppedTranscriptReason($text, $openMic ? $body : null, $echoGuard) : null;
     if ($dropped !== null) {
         Logger::log(
             Logger::INFO,
@@ -161,7 +162,7 @@ try {
         sprintf('Transcribed %.1f s of speech into %d characters.', $recording->seconds, mb_strlen($text, 'UTF-8'))
     );
     DiagnosticEvents::recover(DiagnosticEvents::STT_RECOVERED);
-    sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text]);
+    sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text] + ($multichat && $echoGuard ? ['check_playback' => true] : []));
 } catch (InvalidArgumentException $exception) {
     sendJsonResponse(400, ['error' => $privateNarrator ? 'Private speech transcription failed.' : $exception->getMessage()]);
 } catch (STTConfigurationException $exception) {
@@ -331,7 +332,7 @@ function openMicAdmitted(): bool
  * playthrough named by X-Chim-Playthrough-Id during the last TranscriptGuard::ECHO_WINDOW_SECONDS,
  * and is skipped when that header is missing or malformed. A failed history read keeps the transcript.
  */
-function droppedTranscriptReason(string $text, ?string $wav): ?string
+function droppedTranscriptReason(string $text, ?string $wav, bool &$echoGuard): ?string
 {
     $settings = (new ConfigManager())->getMany(ConfigManager::SPEECH_FILLER_FILTER, ConfigManager::SPEECH_ECHO_GUARD);
     if ($wav !== null && ($settings[ConfigManager::SPEECH_FILLER_FILTER] ?? true) !== false
@@ -344,13 +345,15 @@ function droppedTranscriptReason(string $text, ?string $wav): ?string
         return null;
     }
     try {
-        $lines = ContextEventDAO::recentNpcLineTexts($playthroughId, TranscriptGuard::ECHO_WINDOW_SECONDS, TranscriptGuard::ECHO_MAX_LINES);
+        $echoGuard = true;
+        $lines = ContextEventDAO::recentNpcLineTexts($playthroughId, TranscriptGuard::ECHO_WINDOW_SECONDS, TranscriptGuard::ECHO_MAX_LINES, $wav === null);
     } catch (Throwable $exception) {
         Logger::log(Logger::WARN, 'SpeechTranscribeApi', 'The echo guard could not read recent lines (' . $exception::class . ').');
 
         return null;
     }
 
-    return TranscriptGuard::echoesLine($text, $lines)
-        || ($wav === null && TranscriptGuard::echoesPair($text, $lines)) ? 'echo' : null;
+    $echo = $wav === null ? TranscriptGuard::echoesPlayback($text, $lines) : TranscriptGuard::echoesLine($text, $lines);
+
+    return $echo ? 'echo' : null;
 }

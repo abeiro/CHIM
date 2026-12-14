@@ -112,14 +112,24 @@ final class TranscriptGuard
      *
      * @param list<string> $recentLines
      */
-    public static function echoesPair(string $text, array $recentLines): bool
+    public static function echoesPlayback(string $text, array $recentLines): bool
     {
-        $words = explode(' ', self::normalize($text));
+        $normalized = self::normalize($text);
+        $words = explode(' ', $normalized);
         $count = count($words);
-        if ($count < self::ECHO_MIN_WORDS * 2 || $count > 24) {
+        if ($count < self::ECHO_MIN_WORDS) {
             return false;
         }
         $lines = array_map(static fn (string $line): string => ' ' . self::normalize($line) . ' ', $recentLines);
+        foreach ($lines as $line) {
+            if ($line === ' ' . $normalized . ' '
+                || ($count >= self::ECHO_MIN_CONTAINED_WORDS && str_contains($line, ' ' . $normalized . ' '))) {
+                return true;
+            }
+        }
+        if ($count < self::ECHO_MIN_WORDS * 2 || $count > 24) {
+            return false;
+        }
         for ($cut = self::ECHO_MIN_WORDS; $cut <= $count - self::ECHO_MIN_WORDS; ++$cut) {
             $first = ' ' . implode(' ', array_slice($words, 0, $cut)) . ' ';
             $second = ' ' . implode(' ', array_slice($words, $cut)) . ' ';
