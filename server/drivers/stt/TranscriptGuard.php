@@ -3,7 +3,7 @@
 /**
  * Checks a transcript before it is answered to the game: the echo guard and the filler filter.
  *
- * Both apply to open mic recordings only: a push-to-talk line was meant by the player. Both checks only
+ * Open mic uses both checks. Multichat push-to-talk uses the echo guard alone. Both checks only
  * ever turn a transcript into an empty one, which the game
  * treats as "nothing heard"; neither changes words. Everything they read is
  * computed by the server from the recording and the stored history, never
@@ -104,6 +104,38 @@ final class TranscriptGuard
         }
 
         return $voicedSeconds < self::FILLER_MAX_VOICED_SECONDS && in_array($normalized, self::FILLERS, true);
+    }
+
+    /**
+     * Two overlapping voices can produce one short transcript. Require complete coverage by
+     * consecutive phrases from different lines so a player's own extra words survive.
+     *
+     * @param list<string> $recentLines
+     */
+    public static function echoesPair(string $text, array $recentLines): bool
+    {
+        $words = explode(' ', self::normalize($text));
+        $count = count($words);
+        if ($count < self::ECHO_MIN_WORDS * 2 || $count > 24) {
+            return false;
+        }
+        $lines = array_map(static fn (string $line): string => ' ' . self::normalize($line) . ' ', $recentLines);
+        for ($cut = self::ECHO_MIN_WORDS; $cut <= $count - self::ECHO_MIN_WORDS; ++$cut) {
+            $first = ' ' . implode(' ', array_slice($words, 0, $cut)) . ' ';
+            $second = ' ' . implode(' ', array_slice($words, $cut)) . ' ';
+            foreach ($lines as $line) {
+                if (!str_contains($line, $first)) {
+                    continue;
+                }
+                foreach ($lines as $other) {
+                    if ($line !== $other && str_contains($other, $second)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

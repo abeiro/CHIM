@@ -13,6 +13,7 @@
 #include "core/Uuid.h"
 #include "features/assistant/AssistantDialogue.h"
 #include "features/dialogue/ConversationManners.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/references/ReferenceResolver.h"
@@ -604,6 +605,9 @@ namespace chim {
         if (Uuid::isValid(argTake.target.session.playthroughId)) {
             uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
                              {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
+            if (!openMic && !argTake.narrator && !argTake.assistant && ConversationRegistry::enabled()) {
+                uploadHeaders.emplace_back("X-Chim-Multichat", "1");
+            }
         }
         ApiClient::SpeechStream stream;
         MicrophoneTake recording;

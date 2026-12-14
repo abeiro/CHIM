@@ -26,7 +26,7 @@
  * Before answering an open mic recording, TranscriptGuard may empty the text:
  * the filler filter (speech.filler_filter) and, when the playthrough header is
  * valid, the echo guard (speech.echo_guard) against that playthrough's recent
- * NPC lines. Push-to-talk transcripts are never checked. An
+ * NPC lines. Multichat push-to-talk uses only the echo guard. An
  * emptied transcript answers 200 with "text": "" and "dropped": "filler" or
  * "echo"; the game treats it as nothing heard. Neither applies to the private
  * narrator transcription that shares this script.
@@ -70,6 +70,7 @@ final class OpenMicLimitReached extends RuntimeException
 }
 
 try {
+    $multichat = !$privateNarrator && ($_SERVER['HTTP_X_CHIM_MULTICHAT'] ?? null) === '1';
     if ($route === 'speech/stream') {
         // Never cache the selected connector across takes or accept hands-free audio here.
         header('Cache-Control: no-store');
@@ -95,6 +96,10 @@ try {
         $text = transcribeAlone($stt, null);
         if ($text === null) {
             sendJsonResponse(429, ['error' => 'Speech input is busy; try again.']);
+            return;
+        }
+        if ($multichat && droppedTranscriptReason($text, null) === 'echo') {
+            sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => '', 'dropped' => 'echo']);
             return;
         }
         sendJsonResponse(200, ['type' => 'speech.transcript', 'text' => $text]);
@@ -139,8 +144,8 @@ try {
         sendJsonResponse(429, ['error' => 'Speech input is busy; try again.']);
         return;
     }
-    // Only open mic recordings are checked: a push-to-talk line is one the player chose to send.
-    $dropped = $openMic ? droppedTranscriptReason($text, $body) : null;
+    // Only open mic uses the filler filter. Multichat can pick up two other casts during push-to-talk.
+    $dropped = $openMic || $multichat ? droppedTranscriptReason($text, $openMic ? $body : null) : null;
     if ($dropped !== null) {
         Logger::log(
             Logger::INFO,
@@ -326,10 +331,10 @@ function openMicAdmitted(): bool
  * playthrough named by X-Chim-Playthrough-Id during the last TranscriptGuard::ECHO_WINDOW_SECONDS,
  * and is skipped when that header is missing or malformed. A failed history read keeps the transcript.
  */
-function droppedTranscriptReason(string $text, string $wav): ?string
+function droppedTranscriptReason(string $text, ?string $wav): ?string
 {
     $settings = (new ConfigManager())->getMany(ConfigManager::SPEECH_FILLER_FILTER, ConfigManager::SPEECH_ECHO_GUARD);
-    if (($settings[ConfigManager::SPEECH_FILLER_FILTER] ?? true) !== false
+    if ($wav !== null && ($settings[ConfigManager::SPEECH_FILLER_FILTER] ?? true) !== false
         && TranscriptGuard::isFiller($text, TranscriptGuard::voicedSeconds($wav))) {
         return 'filler';
     }
@@ -346,5 +351,6 @@ function droppedTranscriptReason(string $text, string $wav): ?string
         return null;
     }
 
-    return TranscriptGuard::echoesLine($text, $lines) ? 'echo' : null;
+    return TranscriptGuard::echoesLine($text, $lines)
+        || ($wav === null && TranscriptGuard::echoesPair($text, $lines)) ? 'echo' : null;
 }
