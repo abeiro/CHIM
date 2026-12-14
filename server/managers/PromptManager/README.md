@@ -35,6 +35,28 @@ cache. Without history the two parts stay one system message, as written
 above. The relationship targets after the speaker are sorted by character ID,
 so the game's actor order does not change `<relationships>` between turns.
 
+### Standard history: one system message
+
+With `context.history_mode` set to `standard` (Compact Chat off) the prompt has
+exactly one system message: the roleplay instructions and the shared roleplay
+guidance. Every other section is its own user message, before the history:
+`<character>` first (its bio is always its own `### Bio` section), then the
+profile sections that come before it in the list above (`<relationships>` to
+`<inventory>`, so the quest journal and inventory follow the character), then
+`<world>`, `<memories>` and the other live sections in their order, each apart,
+and the rough timestamps index. A plugin section stays with the core section it
+follows. The dialogue route puts the turn's private game readings (target
+equipment, loose objects, spellbook, effects, skills, active quests) after these
+sections, right before the history. A user message `## Historic context`
+(`<historic_context>` without Markdown) opens the history; there is none
+without history. The turn, the answer format and the gesture list follow the
+history as before. Guidance the dialogue route adds after the render (the gold
+amount rule, the timetable rules, a Background Life assignment) is sent as user
+messages: `PromptManager::withSingleSystem()` joins leading system messages
+(such as the paused reading note) into the first one and turns any later
+system message, a plugin's included, into a user message.
+Compact history keeps the two system messages described above.
+
 ## History
 
 `ContextManager` gives one line per reply: the segments a reply was split
