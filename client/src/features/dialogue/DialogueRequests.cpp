@@ -107,6 +107,11 @@
 namespace chim {
     ConversationRegistry::Conversation ConversationRegistry::player;
 
+    // Queue allocation is fixed at startup. The server capability belongs to the current connection.
+    bool ConversationRegistry::enabled() {
+        return SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable();
+    }
+
     namespace {
         constexpr auto SEAT_OUTCOME_CAPABILITY = "seat_outcomes";
         // One request-time snapshot. The socket thread can redeem it without touching the game.
@@ -173,6 +178,17 @@ namespace chim {
                 spdlog::info("dialogue_group_ended reason=scene_changed conversation_id={} members={}", current.id, current.group.size());
                 tellPlayer("The group conversation ended.");
             }
+            if (!current.id.empty() && current.sessionId == argSession.sessionId && current.localEpoch == argSession.localEpoch &&
+                ConversationRegistry::enabled()) {
+                {
+                    std::lock_guard lock(ConversationRegistry::identityMutex);
+                    ConversationRegistry::playerId.clear();
+                }
+                nlohmann::json cancel = {{"type", "dialogue.cancel"}, {"playthrough_id", argSession.playthroughId},
+                    {"session_id", argSession.sessionId}, {"conversation_id", current.id}, {"reason", "place_changed"},
+                    {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
+                ApiClient::get().post(DialogueRequests::CANCEL_PATH, std::move(cancel), {}, argSession.localEpoch);
+            }
             groupSelected = false;
             current = {};
             if (!usable) {
@@ -196,6 +212,11 @@ namespace chim {
             if (current->id.empty()) {
                 current->id = Uuid::random();
                 spdlog::info("dialogue_conversation_started conversation_id={} session_id={}", current->id, current->sessionId);
+            }
+            if (ConversationRegistry::enabled()) {
+                std::lock_guard lock(ConversationRegistry::identityMutex);
+                ConversationRegistry::playerSession = argSession.sessionId;
+                ConversationRegistry::playerId = current->id;
             }
             return current->id;
         }
@@ -394,7 +415,7 @@ namespace chim {
         CombatBark::get().invalidate("typed_line");
         // A typed line goes to whoever would answer right now, in the session it was typed for. The
         // chat keeps the player's text unless this returns true.
-        DialogueResults::resetRechat(true);
+        DialogueResults::resetRechat(true, true);
         if (!argSession) {
             tellPlayer(NOT_READY_NOTICE);
             return false;
@@ -443,6 +464,12 @@ namespace chim {
         for (const auto& member : currentGroup(argSession, *player)) {
             groupRids.emplace(member.rid, member.joined);
         }
+        if (ConversationRegistry::enabled()) {
+            if (const auto id = conversationFor(argSession, *player); !id.empty()) {
+                body["conversation_id"] = id;
+                body["multichat"] = true;
+            }
+        }
         DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
         const auto repliesTicket = DialogueResults::olderRepliesTicket();
         const auto onAnswer = [listenerName = argObject.name, repliesTicket, session = argSession, chainId](const ApiResponse& argResponse) {
@@ -482,7 +509,7 @@ namespace chim {
         // the server writes the turn itself. Earlier automatic lines and Rechat give way to it as to a typed line.
         invalidateCompanionComment();
         CombatBark::get().invalidate("continue_speaking");
-        DialogueResults::resetRechat(true);
+        DialogueResults::resetRechat(true, true);
         if (!argSession) {
             tellPlayer(NOT_READY_NOTICE);
             return false;
@@ -544,8 +571,8 @@ namespace chim {
             invalidateCompanionComment();
             CombatBark::get().invalidate("director_scene");
             invalidateObservation();
-            // A second independent cast must not move the first cast's cancellation fence.
-            if (!DirectorSceneRequest::hasConcurrentScene()) {
+            // An independent cast leaves the player and any other cast in progress.
+            if (!ConversationRegistry::enabled()) {
                 DialogueResults::resetRechat(true);
                 ConfirmedTrading::get().cancelPending("director_order");
                 RoomRental::get().cancelPending("director_order");
@@ -582,7 +609,7 @@ namespace chim {
         invalidateCompanionComment();
         CombatBark::get().invalidate("director_line");
         invalidateObservation();
-        DialogueResults::resetRechat(true);
+        DialogueResults::resetRechat(true, true);
         ConfirmedTrading::get().cancelPending("director_order");
         // A director line is not a room request. A grant already started on this save is rolled back.
         RoomRental::get().cancelPending("director_order");
@@ -591,6 +618,16 @@ namespace chim {
         nlohmann::json body = {{"type", "dialogue.director"}, {"playthrough_id", argSession->playthroughId},
             {"session_id", argSession->sessionId}, {"chain_id", chainId}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"listener_rid", rid}, {"listener_character_id", agent->characterId}, {"text", argText}};
+        if (ConversationRegistry::enabled()) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            const auto id = player ? conversationFor(*argSession, *player) : std::string{};
+            if (id.empty()) {
+                orders.withdrawOffer(chainId);
+                return false;
+            }
+            body["multichat"] = true;
+            body["conversation_id"] = id;
+        }
         if (orders.supportsSit()) {
             body["seat_orders"] = 1;
         }
@@ -1381,10 +1418,14 @@ namespace chim {
         // joins from the next line, and one that leaves can no longer follow up.
         std::string                          conversationId;
         std::map<std::string, std::uint64_t> groupRids;
-        if (directPlayerLine && ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
+        if ((directPlayerLine || (continueTurn && ConversationRegistry::enabled())) &&
+            ActorCondition::onMainThread() && LoadEpoch::matches(argSession)) {
             conversationId = conversationFor(argSession, *player);
             if (!conversationId.empty()) {
                 body["conversation_id"] = conversationId;
+                if (ConversationRegistry::enabled()) {
+                    body["multichat"] = true;
+                }
                 for (const auto& member : currentGroup(argSession, *player)) {
                     groupRids.emplace(member.rid, member.joined);
                 }
@@ -1797,7 +1838,7 @@ namespace chim {
         if (directPlayerLine && (!argPluginTurn || argPluginTurn->rechat)) {
             DialogueResults::beginRechat(body, argSession, argListener, groupRids, narrationV2 ? narrationPartsGeneration : std::nullopt);
         } else {
-            DialogueResults::resetRechat();
+            DialogueResults::resetRechat(false, ConversationRegistry::enabled());
         }
         // The player line that opens a Rechat (rechat_mode) keeps every action offer: the NPC who answers it first may act.
         // The server keeps that Rechat closed when the action it publishes ends the talk or opens a menu. Rechat
@@ -2826,7 +2867,7 @@ namespace chim {
         MakeFollower::get().cancel("player_cancel");
         // Hold replies before stopping playback so an in-flight fetch cannot bring back the old turn.
         const auto ticket = DialogueResults::holdOlderReplies();
-        SpeakerManager::get().stopAll();
+        SpeakerManager::get().stopAll(!ConversationRegistry::enabled());
         ChatView::setStatus({});
         tellPlayer("Reply cancelled.");
         const auto originEpoch = LoadEpoch::ready();
@@ -2929,6 +2970,15 @@ namespace chim {
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
             {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
         const auto sessionId = session->sessionId;
+        if (ConversationRegistry::enabled()) {
+            std::lock_guard lock(ConversationRegistry::identityMutex);
+            if (ConversationRegistry::playerSession != sessionId || ConversationRegistry::playerId.empty()) {
+                // There was no player exchange on this load. Never widen that to a global cancel.
+                DialogueResults::releaseOlderReplies(argTicket);
+                return;
+            }
+            body["conversation_id"] = ConversationRegistry::playerId;
+        }
         const auto onAnswer = [argReason, argTicket, sessionId](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {
                 DialogueResults::releaseOlderReplies(argTicket);

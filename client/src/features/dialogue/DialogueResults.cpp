@@ -3,6 +3,7 @@
 
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/ConversationRegistry.h"
+#include <unordered_set>
 #include "features/dialogue/BardPerformance.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorScenePlayback.h"
@@ -559,6 +560,7 @@ namespace chim {
     struct ConversationRegistry::Exchange {
         LoadSession session;
         std::string chain;
+        std::string conversationId;
         std::map<std::string, RechatActor> audience;
         std::string responder;
         std::string priorSpeaker;
@@ -621,19 +623,15 @@ namespace chim {
         // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
         // once it changes. Written under rechatMutex; read without it by the speaker.
         std::atomic<std::uint64_t> rechatResets{0};
-        // The chains of the last exchanges a reset ended, oldest first. A reply of one that arrives after the
-        // reset is reported skipped instead of playing as an ordinary line. Guarded by rechatMutex.
-        struct EndedRechatChain {
-            std::string chain;
-            std::string sessionId;
-        };
-        std::deque<EndedRechatChain> endedRechatChains;
-        constexpr std::size_t MAX_ENDED_RECHAT_CHAINS = 16;
+        // Keep the load's reset roots under rechatMutex. Once full, fail closed for unmatched
+        // roots instead of allowing a late reply through when its ID falls out of a small ring.
+        constexpr std::size_t MAX_ENDED_RECHAT_CHAINS = 1024;
+        std::string endedSession;
+        std::unordered_set<std::string> endedRechatChains;
 
-        // Called only while holding rechatMutex. True when a reset ended the exchange of argChain in argSessionId.
         bool rechatChainEnded(const std::string& argChain, const std::string& argSessionId) {
-            return std::any_of(endedRechatChains.begin(), endedRechatChains.end(),
-                [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
+            return endedSession == argSessionId &&
+                (endedRechatChains.size() >= MAX_ENDED_RECHAT_CHAINS || endedRechatChains.contains(argChain));
         }
 
         // Called only while holding rechatMutex. A plugin may send the player's line to another present NPC (chim
@@ -826,6 +824,9 @@ namespace chim {
             nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", current.session.playthroughId},
                 {"session_id", current.session.sessionId}, {"chain_id", current.chain}, {"gamets", current.gamets},
                 {"gametm", current.gametm}, {"rechat_only", true}};
+            if (!current.conversationId.empty()) {
+                body["conversation_id"] = current.conversationId;
+            }
             ApiClient::get().post(DialogueRequests::CANCEL_PATH, std::move(body), nullptr, current.session.localEpoch);
         }
 
@@ -1499,10 +1500,16 @@ namespace chim {
             {"disgusted", "DialogueDisgusted"}, {"neutral", "MoodNeutral"}};
     }
 
-    void DialogueResults::resetRechat(bool argCloseServer) {
-        // A multi-actor scene is part of the exchange this reset closes: new input, cancel, load and disconnect.
-        DirectorScenePlayback::get().invalidate(argCloseServer ? "disconnect" : "dialogue");
-        DirectorSceneRequest::cancel();
+    bool DialogueResults::reservedForPlayer(const std::string& argRid) {
+        std::lock_guard lock(rechatMutex);
+        return exchange && (exchange->responder == argRid || exchange->pendingResponder == argRid || exchange->roster.contains(argRid));
+    }
+
+    void DialogueResults::resetRechat(bool argCloseServer, bool argPlayerOnly) {
+        if (!argPlayerOnly || !DirectorSceneRequest::hasConcurrentScene()) {
+            DirectorScenePlayback::get().invalidate(argCloseServer ? "disconnect" : "dialogue");
+            DirectorSceneRequest::cancel();
+        }
         RelationshipCheckpoint::invalidateRequest();
         // No live actor work is performed when the socket or a new input invalidates the exchange.
         {
@@ -1515,9 +1522,12 @@ namespace chim {
             CompanionOrders::get().clearRechatSleepOffers();
             Toast::get().clearRechatOffers();
             if (exchange && !exchange->chain.empty()) {
-                endedRechatChains.push_back({exchange->chain, exchange->session.sessionId});
-                if (endedRechatChains.size() > MAX_ENDED_RECHAT_CHAINS) {
-                    endedRechatChains.pop_front();
+                if (endedSession != exchange->session.sessionId) {
+                    endedSession = exchange->session.sessionId;
+                    endedRechatChains.clear();
+                }
+                if (endedRechatChains.size() < MAX_ENDED_RECHAT_CHAINS) {
+                    endedRechatChains.insert(exchange->chain);
                 }
             }
             clearRechat();
@@ -1596,7 +1606,7 @@ namespace chim {
                     SpeakerManager::get().stopSpeaker(reference);
                 }
                 spdlog::info("rechat_ended reason=object_changed reference={:08X} chain={}", reference, chain);
-                resetRechat(true);
+                resetRechat(true, true);
             });
         }
     }
@@ -1621,7 +1631,7 @@ namespace chim {
         rechatChoice = static_cast<int>(found - RECHAT_MODES.begin());
         if (previous != *found) {
             // A follow-up of the old mode must not go on under the new one: the exchange ends as on a new line.
-            resetRechat();
+            resetRechat(false, true);
             spdlog::info("rechat_mode_changed mode={} previous={} source=chat", *found, previous);
         }
         return true;
@@ -1629,7 +1639,7 @@ namespace chim {
 
     std::uint64_t DialogueResults::holdOlderReplies() {
         // An interruption closes the previous exchange before its cancellation is queued.
-        resetRechat();
+        resetRechat(false, true);
         return ++repliesHeld;
     }
 
@@ -1637,7 +1647,7 @@ namespace chim {
         const std::map<std::string, std::uint64_t>& argGroup, std::optional<std::uint64_t> argNarrationV2Generation,
         const ObjectNpcPresence* argObjectResponder) {
         // Capture stable handles only on the main thread. Ordinary dialogue still proceeds on failure.
-        resetRechat();
+        resetRechat(false, argRequest.contains("multichat"));
         const auto mode = rechatMode();
         if (mode == "off") {
             return;
@@ -1659,6 +1669,9 @@ namespace chim {
         fresh.session = argSession;
         fresh.narrationV2Generation = argNarrationV2Generation;
         fresh.chain = text(argRequest, "chain_id");
+        if (argRequest.contains("multichat")) {
+            fresh.conversationId = text(argRequest, "conversation_id");
+        }
         fresh.responder = argResponder ? ReferenceResolver::toRid(argResponder->GetFormID()) : argObjectResponder->rid;
         fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
@@ -1766,9 +1779,9 @@ namespace chim {
                 argRequest["rechat_roster"] = std::move(roster);
             }
             // A chain that starts a new exchange is live again, so its replies are matched as usual.
-            std::erase_if(endedRechatChains, [&](const EndedRechatChain& argEnded) {
-                return argEnded.chain == fresh.chain && argEnded.sessionId == fresh.session.sessionId;
-            });
+            if (endedSession == fresh.session.sessionId) {
+                endedRechatChains.erase(fresh.chain);
+            }
             rechatHasObject = std::ranges::any_of(fresh.audience, [](const auto& argMember) { return argMember.second.object; });
             exchange = std::move(fresh);
         }
@@ -2094,6 +2107,14 @@ namespace chim {
         if (!LoadEpoch::matches(argOriginEpoch, sessionId)) {
             spdlog::info("dialogue_message_dropped message_id={} reason=other_session session_id={}", argMessageId, sessionId);
             return;
+        }
+        // Even a non-Rechat answer can be in flight when the player changes place.
+        if (const auto id = text(*payload, "conversation_id"); !id.empty() && ConversationRegistry::enabled()) {
+            std::lock_guard lock(ConversationRegistry::identityMutex);
+            if (sessionId != ConversationRegistry::playerSession || id != ConversationRegistry::playerId) {
+                spdlog::info("dialogue_message_dropped message_id={} reason=retired_conversation", argMessageId);
+                return;
+            }
         }
         // An ordinary npc_reply with presentation_parts is spoken as one group with one receipt. A
         // malformed list is refused and reported skipped, never falling back to result.speech or its

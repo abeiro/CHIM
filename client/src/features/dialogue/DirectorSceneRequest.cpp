@@ -48,6 +48,7 @@ namespace chim {
 
         struct PendingScene {
             std::string                    chainId;
+            std::string                    conversationId;
             LoadSession                    session;
             std::uint64_t                  connection = 0;
             std::uint64_t                  fence = 0;
@@ -393,7 +394,7 @@ namespace chim {
             return (!argPending.channel || argPending.admitted || std::chrono::steady_clock::now() < argPending.deadline) &&
                 LoadEpoch::matches(argPending.session) && ServerSocket::get().connectionEpoch() == argPending.connection &&
                 ServerHandshake::get().directorSceneGeneration() == argPending.capability &&
-                DirectorScenePlayback::get().dialogueFence() == argPending.fence;
+                DirectorScenePlayback::get(argPending.channel).dialogueFence() == argPending.fence;
         }
 
         // Shows argText when this load is still the one being played.
@@ -552,11 +553,13 @@ namespace chim {
 
         // The plan the controller can admit, or nothing when the message is not the captured roster.
         std::optional<DirectorScenePlan> planFrom(const PendingScene& argPending, std::int64_t argMessageId, const nlohmann::json& argPayload) {
-            if (!onlyKeys(argPayload, {"type", "schema", "plan_id", "chain_id", "playthrough_id", "session_id", "cast", "lines", "actions"})) {
+            if (!onlyKeys(argPayload, {"type", "schema", "plan_id", "chain_id", "conversation_id", "playthrough_id", "session_id", "cast", "lines", "actions"})) {
                 spdlog::info("director_scene_refused reason=shape");
                 return std::nullopt;
             }
             if (textOf(argPayload, "type") != DirectorSceneRequest::REQUEST_TYPE || textOf(argPayload, "schema") != DirectorSceneRequest::PLAN_SCHEMA ||
+                (argPending.conversationId.empty() ? argPayload.contains("conversation_id") :
+                    textOf(argPayload, "conversation_id") != argPending.conversationId) ||
                 textOf(argPayload, "plan_id") != argPending.chainId || textOf(argPayload, "chain_id") != argPending.chainId ||
                 textOf(argPayload, "playthrough_id") != argPending.session.playthroughId ||
                 textOf(argPayload, "session_id") != argPending.session.sessionId) {
@@ -734,8 +737,8 @@ namespace chim {
                 }
                 finishLine(promise, std::nullopt);
             };
-            const auto canSend = [capability, fence, connection, session]() {
-                return ServerHandshake::get().directorSceneGeneration() == capability && DirectorScenePlayback::get().dialogueFence() == fence &&
+            const auto canSend = [capability, fence, connection, session, channel = scene.channel]() {
+                return ServerHandshake::get().directorSceneGeneration() == capability && DirectorScenePlayback::get(channel).dialogueFence() == fence &&
                     ServerSocket::get().connectionEpoch() == connection && LoadEpoch::matches(session);
             };
             spdlog::info("director_scene_line_requested line={} speaker={}", argLine.index, argLine.speaker.rid);
@@ -819,9 +822,15 @@ namespace chim {
 
         // Reserve a disjoint cast before posting. Pending generation counts against the limit too.
         bool queueScene(PendingScene scene, nlohmann::json body, const LoadSession& argSession, std::size_t argActors, bool argAutomatic) {
+            if (body.contains("multichat") && std::ranges::any_of(scene.roster, [](const auto& member) {
+                    return DialogueResults::reservedForPlayer(member.actor.rid) || SpeakerManager::get().hasLineFor(member.actor.formId);
+                })) {
+                return false;
+            }
             const auto chainId = scene.chainId;
             const auto capabilityGeneration = scene.capability;
-            const auto fence = scene.fence;
+            auto channel = scene.channel;
+            auto fence = scene.fence;
             const auto connection = scene.connection;
             {
                 std::lock_guard lock(mutex);
@@ -846,7 +855,10 @@ namespace chim {
                         return false;
                     }
                     scene.channel = static_cast<std::size_t>(free - occupied.begin());
-                    body["multichat"] = scene.channel;
+                    channel = scene.channel;
+                    fence = DirectorScenePlayback::get(channel).dialogueFence();
+                    scene.fence = fence;
+                    body["multichat"] = channel;
                 } else {
                     if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel != 0; })) {
                         return false;
@@ -891,8 +903,8 @@ namespace chim {
                     }
                 }
             };
-            const auto canSend = [capabilityGeneration, fence, connection, session = argSession]() {
-                return ServerHandshake::get().directorSceneGeneration() == capabilityGeneration && DirectorScenePlayback::get().dialogueFence() == fence &&
+            const auto canSend = [capabilityGeneration, fence, connection, channel, session = argSession]() {
+                return ServerHandshake::get().directorSceneGeneration() == capabilityGeneration && DirectorScenePlayback::get(channel).dialogueFence() == fence &&
                     ServerSocket::get().connectionEpoch() == connection && LoadEpoch::matches(session);
             };
             if (!ApiClient::get().post(DirectorSceneRequest::REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, canSend)) {
@@ -972,6 +984,8 @@ namespace chim {
             {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"text", argText},
             {"roster", std::move(roster)}};
         if (SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable()) {
+            scene.conversationId = Uuid::random();
+            body["conversation_id"] = scene.conversationId;
             body["multichat"] = 1;
         }
         while (true) {
@@ -1195,6 +1209,9 @@ namespace chim {
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", scene->session.playthroughId},
             {"session_id", scene->session.sessionId}, {"chain_id", argChainId}, {"gamets", scene->gamets},
             {"gametm", ContextEvents::currentGametm()}, {"reason", "player_cancel"}};
+        if (!scene->conversationId.empty()) {
+            body["conversation_id"] = scene->conversationId;
+        }
         const auto stillConnected = [session = scene->session, connection = scene->connection]() {
             return LoadEpoch::matches(session) && ServerSocket::get().connectionEpoch() == connection;
         };

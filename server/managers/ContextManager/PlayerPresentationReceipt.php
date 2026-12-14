@@ -30,7 +30,7 @@ final class PlayerPresentationReceipt
         $marker = $result['player_presentation'] ?? [];
         $playthrough = $receipt['playthrough_id'];
         $session = $input['session_id'] ?? null;
-        if ($queued?->getStatus() !== MessageStatus::Delivered || $queued->getRequestScope() !== 'player'
+        if ($queued?->getStatus() !== MessageStatus::Delivered || $queued->getRequestScope() !== DialogueRechat::scope($queued->getRequestPayload() ?? [])
             || $queued->getMessageType() !== 'dialogue' || $queued->getRequestId() !== $receipt['request_id']
             || ($queued->getRequestPayload()['playthrough_id'] ?? null) !== $playthrough
             || ($payload['origin_request_id'] ?? null) !== $receipt['request_id']

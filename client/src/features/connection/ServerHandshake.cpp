@@ -213,7 +213,7 @@ namespace chim {
             result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
-            const auto multichat = capabilities->find("multichat");
+            const auto multichat = capabilities->find("conversation_scopes");
             result.multichat = multichat != capabilities->end() && multichat->is_boolean() && multichat->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
             const auto sceneSleep = capabilities->find("director_scene_sleep");

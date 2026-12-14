@@ -513,9 +513,9 @@ namespace chim {
         return true;
     }
 
-    void SpeakerManager::stopAll() {
-        // Fan out before taking a queue lock. No queue holds a sibling lock.
-        if (channel == 0) {
+    void SpeakerManager::stopAll(bool argAllChannels) {
+        // Load and disconnect stop every queue. A Multichat player interruption owns only channel zero.
+        if (channel == 0 && argAllChannels) {
             for (std::size_t i = 1; i < queueCount(); ++i) {
                 get(i).stopAll();
             }

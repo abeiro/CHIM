@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
@@ -37,6 +38,11 @@ namespace chim {
 
         // Off-thread cell events only need the flag to schedule a game-thread check.
         static Conversation player;
+        static bool enabled();
+        // Cancellation also runs on input workers. They need only the session-bound ID, never actor handles.
+        static inline std::mutex identityMutex;
+        static inline std::string playerSession;
+        static inline std::string playerId;
         static inline std::atomic_bool groupSelected{false};
         static inline std::uint64_t groupJoins = 0;
 

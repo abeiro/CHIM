@@ -218,7 +218,7 @@ namespace chim {
         bool sayGroup(SpeechGroup argGroup);
 
         // Drops every queued line and ends the one being spoken (any thread).
-        void stopAll();
+        void stopAll(bool argAllChannels = true);
 
         // Combat began (any thread): the line being heard is finished, every other line waiting or still
         // being prepared is reported skipped. Companion comment and combat bark lines are left alone.

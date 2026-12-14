@@ -153,7 +153,10 @@ class QueuedMessageDAO
      */
     public static function cancelScope(string $scope, DateTimeImmutable $moment): int
     {
-        return count(self::getInstance()->cancelWhere('m.requestScope = :scope', ['scope' => $scope], $moment));
+        // The load fence covers every child of the player scope. Supersession still uses exact equality.
+        $where = $scope === 'player' ? "(m.requestScope = :scope OR m.requestScope LIKE 'player:%')" : 'm.requestScope = :scope';
+
+        return count(self::getInstance()->cancelWhere($where, ['scope' => $scope], $moment));
     }
 
     /**
@@ -165,10 +168,11 @@ class QueuedMessageDAO
      */
     public static function hasLiveInScopes(array $scopes, DateTimeImmutable $now, bool $narratorNoticesDone = false): bool
     {
+        $children = in_array('player', $scopes, true) ? " OR request_scope LIKE 'player:%'" : '';
         $completed = $narratorNoticesDone ? "(status = 'completed' AND request_scope NOT LIKE 'narrator:%')" : "status = 'completed'";
 
         return self::getInstance()->entityManager->getConnection()->fetchOne(
-            "SELECT 1 FROM core_message_queue WHERE request_scope IN (:scopes)
+            "SELECT 1 FROM core_message_queue WHERE (request_scope IN (:scopes){$children})
                 AND (status = 'pending' OR {$completed}) AND (expires_at IS NULL OR expires_at > :now) LIMIT 1",
             ['scopes' => $scopes, 'now' => $now],
             ['scopes' => ArrayParameterType::STRING, 'now' => PreciseDateTimeType::NAME]

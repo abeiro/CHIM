@@ -36,7 +36,6 @@ use Chim\Core\Entities\System\DirectorScenePlan;
 use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\ContextManager;
-use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
@@ -185,7 +184,7 @@ final class SaveStateManager
         // Director scene notes belong to the load that ends here.
         DirectorSceneNote::clearForLoad();
         DirectorScenePlan::clearForLoad();
-        DialogueRechat::close();
+        DialogueRequest::pruneRechat();
         $cancelled = 0;
         foreach (self::DIALOGUE_SCOPES as $scope) {
             $cancelled += $this->messages->cancelScope($scope);

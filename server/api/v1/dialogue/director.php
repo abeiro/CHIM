@@ -65,6 +65,10 @@ try {
         'listener_rid' => $rid->value,
         'listener_character_id' => $npcId,
     ];
+    if (($wire['multichat'] ?? false) === true) {
+        $input['conversation_id'] = requestUuid($wire['conversation_id'] ?? null, 'conversation_id');
+        $input['multichat'] = true;
+    }
     $seats = ($wire['seat_orders'] ?? null) === 1;
     $sleep = $sleepOffer;
     $playthrough = $input['playthrough_id'];
@@ -88,15 +92,15 @@ try {
         if ($connectorId === null) {
             return 'Choose a JEV Decisions connector in Global Settings.';
         }
-        $request = $messages->createRequest('player', $input);
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         $actor = RuntimeReferenceResolver::createDefault()->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid->value, $request->requestId);
         if (!$actor->isResolved() || characterId($actor) !== $npcId
             || new DateTimeImmutable() >= $expires) {
             return 'This companion is no longer available for Director Mode.';
         }
 
-        DialogueRechat::close();
-        DirectorScenePlan::retireOpen($playthrough, $session);
+        DialogueRechat::replace($input['conversation_id'] ?? null);
+        DirectorScenePlan::retireOpen($playthrough, $session, conversation: $input['conversation_id'] ?? null);
         $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
         NpcGreetingDAO::releaseUnconfirmed();
         DialogueRequest::create(
@@ -224,6 +228,7 @@ try {
                 );
                 $lineEnvelope = $messages->complete($lineMessage->id, [
                     'type' => 'dialogue.result',
+                    ...conversationEcho($input),
                     'session_id' => $input['session_id'],
                     'origin_request_id' => $request->requestId,
                     'chain_id' => $input['chain_id'],

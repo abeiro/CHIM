@@ -123,13 +123,13 @@ final class DialogueRequestDAO
     /**
      * Marks every pending request cancelled and returns how many changed.
      */
-    public static function cancelPending(DateTimeImmutable $moment): int
+    public static function cancelPending(DateTimeImmutable $moment, bool $legacyOnly = false): int
     {
         return (int) self::getInstance()->entityManager->createQueryBuilder()
             ->update(AbstractDialogueRequest::class, 'r')
             ->set('r.status', ':cancelled')
             ->set('r.cancelledAt', ':moment')
-            ->where('r.status = :pending')
+            ->where($legacyOnly ? 'r.status = :pending AND r.conversationId IS NULL' : 'r.status = :pending')
             ->setParameter('cancelled', 'cancelled')
             ->setParameter('pending', 'pending')
             ->setParameter('moment', $moment, PreciseDateTimeType::NAME)
@@ -157,12 +157,52 @@ final class DialogueRequestDAO
         $queryBuilder->getQuery()->execute();
     }
 
-    /** Finds the currently open exchange without touching completed request history. */
-    public static function openRechat(): ?array
+    /** Called under the dialogue lock. Expired roots cannot claim another turn after losing the floor. */
+    public static function pruneRechat(?DateTimeImmutable $cutoff): void
     {
+        $connection = self::getInstance()->entityManager->getConnection();
+        if ($cutoff === null) {
+            $connection->executeStatement('UPDATE core_dialogue_request SET rechat_open = FALSE WHERE rechat_open');
+            return;
+        }
+        $connection->executeStatement(
+            'UPDATE core_dialogue_request r SET rechat_open = FALSE WHERE r.rechat_open
+             AND r.conversation_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM core_dialogue_request t WHERE t.chain_id = r.chain_id AND t.created_at > ?
+             )',
+            [$cutoff], [PreciseDateTimeType::NAME]
+        );
+    }
+
+    /** Reads the small partial index, including scoped roots with no queued segments between turns. */
+    public static function openRechatChains(string $playthrough): array
+    {
+        return self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT chain_id FROM core_dialogue_request WHERE rechat_open AND request_payload->>'playthrough_id' = ?",
+            [$playthrough]
+        );
+    }
+
+    /** Select only pending work and undelivered replies of the named load and conversation. */
+    public static function cancellableRequests(string $playthrough, string $session, string $conversation): array
+    {
+        return self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT r.request_id FROM core_dialogue_request r WHERE r.conversation_id = ?
+             AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
+             AND (r.status = 'pending' OR EXISTS (SELECT 1 FROM core_message_queue m
+                 WHERE m.request_id = r.request_id AND m.status IN ('pending', 'completed')))",
+            [$conversation, $playthrough, $session]
+        );
+    }
+
+    /** A receipt names its chain. A new turn replaces only its own conversation. */
+    public static function openRechat(?string $chain = null, ?string $conversation = null): ?array
+    {
+        $where = $chain === null ? 'conversation_id IS NOT DISTINCT FROM CAST(? AS uuid)' : 'chain_id = ?';
         $row = self::getInstance()->entityManager->getConnection()->fetchAssociative(
-            'SELECT request_id, chain_id, request_payload, listener_rid, listener_character_id
-             FROM core_dialogue_request WHERE rechat_open'
+            'SELECT request_id, chain_id, conversation_id, request_payload, listener_rid, listener_character_id
+             FROM core_dialogue_request WHERE rechat_open AND ' . $where,
+            [$chain ?? $conversation]
         );
         if ($row === false) {
             return null;

@@ -73,7 +73,7 @@ final class DirectorScenePlanDAO
                 $other = json_decode($row['document'], true, 64, JSON_THROW_ON_ERROR);
                 $finished = isset($other['lines']) && count($other['completions'] ?? []) === count($other['lines']);
                 if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? 90 : 900)) {
-                    $retire[] = $row['plan_id'];
+                    $retire[$row['plan_id']] = $other['conversation_id'] ?? null;
                     continue;
                 }
                 if (!isset($other['multichat']) || $other['multichat'] === $document['multichat']
@@ -82,8 +82,8 @@ final class DirectorScenePlanDAO
                     return self::CONFLICT;
                 }
             }
-            foreach ($retire as $id) {
-                self::retireOpen($playthroughId, $sessionId, $id);
+            foreach (array_keys($retire) as $id) {
+                self::retireOpen($playthroughId, $sessionId, $id, conversation: $retire[$id]);
             }
         }
         $connection->executeStatement(
@@ -144,7 +144,7 @@ final class DirectorScenePlanDAO
     /**
      * Marks open plans superseded within the supplied load, chain and request scope.
      */
-    public static function retireOpen(string $playthroughId, ?string $sessionId = null, ?string $chainId = null, ?string $requestId = null): void
+    public static function retireOpen(string $playthroughId, ?string $sessionId = null, ?string $chainId = null, ?string $requestId = null, ?string $conversation = null): void
     {
         $sql = 'UPDATE core_director_scene_plan SET status = ? WHERE playthrough_id = ? AND status IN (?, ?)';
         $parameters = [self::SUPERSEDED, $playthroughId, self::PENDING, self::PUBLISHED];
@@ -153,6 +153,12 @@ final class DirectorScenePlanDAO
                 $sql .= ' AND ' . $column . ' = ?';
                 $parameters[] = $value;
             }
+        }
+        if ($conversation !== null) {
+            $sql .= " AND document->>'conversation_id' = ?";
+            $parameters[] = $conversation;
+        } else {
+            $sql .= " AND document->>'conversation_id' IS NULL";
         }
         self::connection()->executeStatement($sql, $parameters);
     }

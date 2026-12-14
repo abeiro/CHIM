@@ -528,7 +528,11 @@ try {
         $input[DialogueRechatChoice::FIELD], $input[DialogueRechatChoice::STORED], $input[DialogueRechatPolicy::TURNS_FIELD]);
     // The optional conversation the DLL groups this line in, held apart from plugins; an invalid one is a 400.
     $conversationId = array_key_exists('conversation_id', $input) ? requestUuid($input['conversation_id'], 'conversation_id') : null;
-    unset($input['conversation_id']);
+    $multichat = ($input['multichat'] ?? false) === true;
+    if ($multichat && $conversationId === null) {
+        throw new InvalidArgumentException('Multichat requires a conversation_id.');
+    }
+    unset($input['conversation_id'], $input['multichat']);
     // The generic hook cannot supply a private observation or redirect one from the original turn.
     unset($input[EffectObservation::FIELD], $input[GuardBountyObservation::FIELD], $input['listener_spells'], $input[SkillObservation::FIELD]);
     $skillObservation ??= null;
@@ -1066,10 +1070,14 @@ try {
     }
     // Only an ordinary typed or spoken player line joins a conversation: a plugin cannot add or change one,
     // and a Soulgaze scene never belongs to one.
-    unset($input['conversation_id']);
-    if ($conversationId !== null && $speakerRid === RuntimeId::PLAYER && $observation === null
-        && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)) {
+    unset($input['conversation_id'], $input['multichat']);
+    $ordinaryLine = $observation === null && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true);
+    if ($conversationId !== null && $speakerRid === RuntimeId::PLAYER
+        && ($ordinaryLine || ($multichat && ContinueSpeaking::isRequest($input)))) {
         $input['conversation_id'] = $conversationId;
+        if ($multichat) {
+            $input['multichat'] = true;
+        }
     }
 
     Database::boot();
@@ -1629,7 +1637,12 @@ function admitDialogue(
         if ($soulgazeDescription !== null && !is_array(UseSoulGazeAction::boundScene($input, $soulgazeDescription))) {
             return 'action_listener_changed';
         }
-        $request = $messages->createRequest('player', $input);
+        $conversation = isset($input['multichat']) ? $input['conversation_id'] : null;
+        if ($conversation !== null && (!is_string($input['session_id'] ?? null)
+            || !Playthrough::companionCommentSessionMatches($playthroughId, $input['session_id']))) {
+            return 'inactive_load_session';
+        }
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         // An actor that cannot be resolved does not stop the dialogue; it continues without a character ID.
         $resolver = RuntimeReferenceResolver::createDefault();
         $listener = $listenerRid === null
@@ -1639,10 +1652,17 @@ function admitDialogue(
         if ($observationCharacter !== null && ($listener === null || characterId($listener) !== $observationCharacter)) {
             return 'action_listener_changed';
         }
-        DialogueRechat::close();
+        if ($conversation !== null && isset($input['rechat_mode'])) {
+            DialogueRequest::pruneRechat(new DateTimeImmutable('-' . DialogueRechat::FLOOR_HOLD_SECONDS . ' seconds'));
+            if (count(DialogueRequest::openRechatChains($playthroughId)) >= 3
+                && DialogueRequest::openRechat(conversation: $conversation) === null) {
+                return 'conversation_limit';
+            }
+        }
+        DialogueRechat::replace($conversation);
         $bookContext = $speakerRid === '00000014' ? CompanionReading::admit($input, $request, $messages, $listenerRid) : null;
         if (is_string($input['session_id'] ?? null)) {
-            DirectorScenePlan::retireOpen($playthroughId, $input['session_id']);
+            DirectorScenePlan::retireOpen($playthroughId, $input['session_id'], conversation: $conversation);
         }
         $supersededMessageIds = $messages->cancelOlderRequests($request);
         $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['companion_comment']));
@@ -3497,7 +3517,12 @@ function acceptRechat(array $wire): void
         if ($conversationId !== null) {
             $input['conversation_id'] = $conversationId;
         }
-        $request = $messages->createRequest('player', $input);
+        unset($input['multichat']);
+        if (isset($root['conversation_id'])) {
+            $input['multichat'] = true;
+            $input['conversation_id'] = $root['conversation_id'];
+        }
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         DialogueRequest::create(
             $request->requestId, $request->createdAt, 'dialogue.rechat', $input['gamets'], $input['gametm'],
             $input['chain_id'], $speaker->rid, $rid->value, $next['speaker_id'], $characterId, null, $input, $request->createdAt

@@ -165,10 +165,23 @@ final class DialogueRechat
             ? $actor : null;
     }
 
-    /** Matches the single open exchange and refuses stale client sessions. */
+    /** Select the queue from validated client identity, never from an arbitrary scope on the wire. */
+    public static function scope(array $input): string
+    {
+        return isset($input['multichat'], $input['conversation_id']) ? 'player:' . $input['conversation_id'] : 'player';
+    }
+
+    /** Matches the exact chain and refuses stale client sessions. */
     public static function root(array $input): ?array
     {
-        $root = DialogueRequest::openRechat();
+        $root = DialogueRequest::openRechat($input['chain_id'] ?? null);
+
+        if (isset($root['conversation_id'])) {
+            $latest = DialogueRequest::latestInChain($root['chain_id']);
+            if ($latest === null || time() - $latest->getTimestamp() >= self::FLOOR_HOLD_SECONDS) {
+                return null;
+            }
+        }
 
         return $root !== null
             && $root['chain_id'] === ($input['chain_id'] ?? null)
@@ -177,7 +190,16 @@ final class DialogueRechat
             ? $root : null;
     }
 
-    /** Closes a matching exchange. Unscoped server load/root replacement can close any exchange. */
+    /** Retire the previous turn of this conversation. Load cleanup is handled separately. */
+    public static function replace(?string $conversation): void
+    {
+        $root = DialogueRequest::openRechat(conversation: $conversation);
+        if ($root !== null) {
+            DialogueRequest::setRechatOpen($root['request_id'], false);
+        }
+    }
+
+    /** Closes a matched chain or the unnamed legacy slot. */
     public static function close(?array $input = null): void
     {
         $root = $input === null ? DialogueRequest::openRechat() : self::root($input);
@@ -195,13 +217,15 @@ final class DialogueRechat
      */
     public static function holdsFloor(string $playthroughId, DateTimeImmutable $now): bool
     {
-        $root = DialogueRequest::openRechat();
-        if ($root === null || ($root['request_payload']['playthrough_id'] ?? null) !== $playthroughId) {
-            return false;
+        DialogueRequest::pruneRechat($now->modify('-' . self::FLOOR_HOLD_SECONDS . ' seconds'));
+        foreach (DialogueRequest::openRechatChains($playthroughId) as $chain) {
+            $latest = DialogueRequest::latestInChain($chain);
+            if ($latest !== null && $now->getTimestamp() - $latest->getTimestamp() < self::FLOOR_HOLD_SECONDS) {
+                return true;
+            }
         }
-        $latest = DialogueRequest::latestInChain($root['chain_id']);
 
-        return $latest !== null && $now->getTimestamp() - $latest->getTimestamp() < self::FLOOR_HOLD_SECONDS;
+        return false;
     }
 
     /** Verifies that the report names this exchange's exact delivered NPC segment. */

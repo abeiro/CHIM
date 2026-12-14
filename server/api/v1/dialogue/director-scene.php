@@ -59,7 +59,7 @@ try {
     }
     $wire = get_object_vars($requestObject);
     foreach (array_keys($wire) as $key) {
-        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat'], true)) {
+        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id'], true)) {
             throw new InvalidArgumentException('The Director scene request has a field it cannot carry.');
         }
     }
@@ -98,6 +98,9 @@ try {
             throw new InvalidArgumentException('Invalid Multichat queue.');
         }
         $input['multichat'] = $wire['multichat'];
+        if (array_key_exists('conversation_id', $wire)) {
+            $input['conversation_id'] = requestUuid($wire['conversation_id'], 'conversation_id');
+        }
     }
     $playthrough = $input['playthrough_id'];
     $session = $input['session_id'];
@@ -145,7 +148,7 @@ try {
             $instruction = $moment['direction'];
         }
 
-        $request = $messages->createRequest('player', $input);
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         $resolver = RuntimeReferenceResolver::createDefault();
         $cast = [];
         $catalogs = [];
@@ -242,6 +245,9 @@ try {
         ];
         if (isset($input['multichat'])) {
             $pending['multichat'] = $input['multichat'];
+            if (isset($input['conversation_id'])) {
+                $pending['conversation_id'] = $input['conversation_id'];
+            }
         }
         if (DirectorScenePlan::begin($playthrough, $session, $chainId, $request->requestId, $pending) !== DirectorScenePlan::STORED) {
             return 'The Director scene belongs to an old game or was already received.';
@@ -414,6 +420,9 @@ try {
             return DirectorSceneSpeech::forNpc($line, $request->requestId);
         });
         $queue = DirectorSceneScript::withoutStoredFields($plan);
+        if (isset($input['conversation_id'])) {
+            $queue['conversation_id'] = $input['conversation_id'];
+        }
         $publication = Playthrough::withActivePlaythrough($playthrough, static function () use (
             $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId, $input
         ) {
@@ -424,6 +433,9 @@ try {
             $stored['eligible'] = $eligible;
             if (isset($input['multichat'])) {
                 $stored['multichat'] = $input['multichat'];
+                if (isset($input['conversation_id'])) {
+                    $stored['conversation_id'] = $input['conversation_id'];
+                }
             }
             if (!DirectorScenePlan::publish($playthrough, $session, $chainId, $stored)) {
                 return null;
