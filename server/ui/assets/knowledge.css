@@ -397,6 +397,7 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-changed.is-sons { background: var(--ws-sons-bg); }
 .oghma-dynamic-rules-page .oghma-ws-hold-name { overflow: hidden; color: #eee; font-size: .86em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold-side { overflow: hidden; color: #9a9a9a; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold-bounty { overflow: hidden; color: #ff9b8a; font-size: .72em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold-jarl { overflow: hidden; color: #cfcfcf; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-imperial .oghma-ws-hold-side { color: var(--ws-imperial); }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-sons .oghma-ws-hold-side { color: var(--ws-sons); }

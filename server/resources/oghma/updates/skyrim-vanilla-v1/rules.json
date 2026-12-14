@@ -3961,6 +3961,96 @@
      "basic_text": "{{player}} bought land in the Pale and is building Heljarchen Hall there."
     }
    ]
+  },
+  {
+   "id": "house.breezehome",
+   "trigger": {
+    "kind": "house_owned",
+    "plugin": "Skyrim.esm",
+    "form_id": "0165A8",
+    "editor_id": "WhiterunBreezehome"
+   },
+   "appends": [
+    {
+     "topic": "breezehome",
+     "basic_text": "{{player}} owns Breezehome, a house in Whiterun."
+    }
+   ]
+  },
+  {
+   "id": "house.proudspire-manor",
+   "trigger": {
+    "kind": "house_owned",
+    "plugin": "Skyrim.esm",
+    "form_id": "016A06",
+    "editor_id": "SolitudeProudspireManor"
+   },
+   "appends": [
+    {
+     "topic": "proudspire_manor",
+     "basic_text": "{{player}} owns Proudspire Manor in Solitude."
+    }
+   ]
+  },
+  {
+   "id": "house.honeyside",
+   "trigger": {
+    "kind": "house_owned",
+    "plugin": "Skyrim.esm",
+    "form_id": "016BDD",
+    "editor_id": "RiftenHoneyside"
+   },
+   "appends": [
+    {
+     "topic": "honeyside",
+     "basic_text": "{{player}} owns Honeyside, a house in Riften."
+    }
+   ]
+  },
+  {
+   "id": "house.vlindrel-hall",
+   "trigger": {
+    "kind": "house_owned",
+    "plugin": "Skyrim.esm",
+    "form_id": "016DFA",
+    "editor_id": "MarkarthVlindrelHall"
+   },
+   "appends": [
+    {
+     "topic": "vlindrel_hall",
+     "basic_text": "{{player}} owns Vlindrel Hall in Markarth."
+    }
+   ]
+  },
+  {
+   "id": "house.hjerim",
+   "trigger": {
+    "kind": "house_owned",
+    "plugin": "Skyrim.esm",
+    "form_id": "016778",
+    "editor_id": "WindhelmHjerim"
+   },
+   "appends": [
+    {
+     "topic": "hjerim",
+     "basic_text": "{{player}} owns Hjerim, a house in Windhelm."
+    }
+   ]
+  },
+  {
+   "id": "house.severin-manor",
+   "trigger": {
+    "kind": "house_owned",
+    "plugin": "Dragonborn.esm",
+    "form_id": "017EBE",
+    "editor_id": "DLC2RRSeverinHouse"
+   },
+   "appends": [
+    {
+     "topic": "severin_manor",
+     "basic_text": "{{player}} was given Severin Manor in Raven Rock."
+    }
+   ]
   }
  ]
 }

@@ -15,7 +15,8 @@
  * Each state shows its rule's own text (what NPCs learn from it), so the view and the articles never disagree.
  * A state whose rules were all deleted is left out.
  *
- * Each hold also shows its sitting Jarl as the game last reported it (OghmaJarls names the candidates). Notable Deaths
+ * Each hold also shows its sitting Jarl and the player's bounty there as the game last reported them (OghmaJarls names
+ * the candidates). The Player card also shows dragon-slayer tiers from the newest game stats of the playthrough. Notable Deaths
  * also lists every other NPC with an Oghma article whose death the game reported (the death watch Dynamic Oghma
  * turns on), named from the article's topic.
  */
@@ -25,7 +26,9 @@ namespace Chim\Managers\OghmaManager;
 
 use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
+use Chim\Core\DbManager\Dao\SkyrimStatSnapshotDAO;
 use Chim\Core\Entities\System\OghmaSubject;
+use RuntimeException;
 
 final class OghmaWorldState
 {
@@ -107,6 +110,13 @@ final class OghmaWorldState
             'byoh.lakeview-land' => 'Bought land for Lakeview Manor',
             'byoh.windstad-land' => 'Bought land for Windstad Manor',
             'byoh.heljarchen-land' => 'Bought land for Heljarchen Hall',
+            'house.breezehome' => 'Owns Breezehome (Whiterun)',
+            'house.proudspire-manor' => 'Owns Proudspire Manor (Solitude)',
+            'house.honeyside' => 'Owns Honeyside (Riften)',
+            'house.vlindrel-hall' => 'Owns Vlindrel Hall (Markarth)',
+            'house.hjerim' => 'Owns Hjerim (Windhelm)',
+            'house.severin-manor' => 'Owns Severin Manor (Raven Rock)',
+            'mg08.eye-of-magnus' => 'Arch-Mage, with the Arch-Mage\'s quarters',
         ]],
         ['id' => 'daedric', 'title' => 'Daedric Princes', 'states' => [
             'da01.azuras-star|da01.black-star' => 'Azura: the Star recovered from Ilinalta\'s Deep',
@@ -166,6 +176,8 @@ final class OghmaWorldState
         ]],
     ];
     // Hold names as players read them; any other hold shows its editor ID without "HoldLocation".
+    // Dragon-slayer tiers by dragon souls absorbed (the game's "Dragon Souls Collected" stat).
+    private const DRAGON_TIERS = [1 => 'Absorbed a first dragon soul', 10 => 'Dragonslayer: 10 dragon souls', 25 => 'Legendary dragonslayer: 25 dragon souls'];
     private const HOLD_NAMES = ['PaleHoldLocation' => 'The Pale', 'RiftHoldLocation' => 'The Rift', 'ReachHoldLocation' => 'The Reach',
         'FalkreathHoldLocation' => 'Falkreath'];
 
@@ -222,6 +234,7 @@ final class OghmaWorldState
                 'gamets' => $change['gamets'] ?? null,
                 'text' => $change === null ? null : ($hold['texts'][$side] ?? null),
                 'jarl' => self::jarl($jarls, $hold, $world['hold_jarls'][$form] ?? null),
+                'bounty' => $world['hold_bounties'][$form]['bounty'] ?? null,
             ];
         }
 
@@ -263,6 +276,7 @@ final class OghmaWorldState
         }
 
         $sections = self::withReportedDeaths($sections, $held, $reached, $total);
+        $sections = self::withDragonTiers($sections, $world === null ? null : (string) $world['playthrough_id'], $reached, $total);
 
         $war = 'war';
         if ($reached['cwobj.imperial-victory'] ?? false) {
@@ -294,6 +308,46 @@ final class OghmaWorldState
             'holds' => $holdRows,
             'sections' => $sections,
         ];
+    }
+
+    /**
+     * Adds the dragon-slayer tiers to the Player card, reached by the newest "Dragon Souls Collected" stat the game sent
+     * for the playthrough. Stats carry no game time, so a reached tier has no day.
+     *
+     * @param list<array{id: string, title: string, states: list<array<string, mixed>>}> $sections
+     * @param array<string, true> $reached
+     * @param array<string, true> $total
+     * @return list<array{id: string, title: string, states: list<array<string, mixed>>}>
+     */
+    private static function withDragonTiers(array $sections, ?string $playthroughId, array &$reached, array &$total): array
+    {
+        $souls = 0;
+        if ($playthroughId !== null) {
+            // An unreadable stored snapshot leaves the tiers unreached rather than failing the whole panel.
+            try {
+                $snapshot = SkyrimStatSnapshotDAO::findLatest($playthroughId);
+            } catch (RuntimeException) {
+                $snapshot = null;
+            }
+            $souls = is_int($snapshot['counters']['Dragon Souls Collected'] ?? null) ? $snapshot['counters']['Dragon Souls Collected'] : 0;
+        }
+        foreach ($sections as &$section) {
+            if ($section['id'] !== 'player') {
+                continue;
+            }
+            foreach (self::DRAGON_TIERS as $threshold => $label) {
+                $key = 'dragon-souls.' . $threshold;
+                $total[$key] = true;
+                if ($souls >= $threshold) {
+                    $reached[$key] = true;
+                }
+                $section['states'][] = ['rule_id' => $key, 'label' => $label, 'reached' => $souls >= $threshold, 'gamets' => null,
+                    'text' => $souls >= $threshold ? "{{player}} has absorbed {$souls} dragon souls." : null];
+            }
+        }
+        unset($section);
+
+        return $sections;
     }
 
     /**

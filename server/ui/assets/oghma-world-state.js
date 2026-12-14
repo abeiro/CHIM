@@ -46,7 +46,7 @@ ChimUi.page('oghma-world-state', ctx => {
     };
 
     // Hold strip: one chip per Civil War hold; a hold that changed hands is tinted and shows the day; the tooltip is what NPCs learned.
-    // The Jarl line appears once the game has reported the hold's Jarl.
+    // The Jarl line appears once the game has reported the hold's Jarl, the Wanted line while the player has a bounty there.
     const renderHolds = () => {
         const holds = Array.isArray(data.holds) ? data.holds : [];
         holdsBox.replaceChildren(...holds.map(hold => {
@@ -57,7 +57,8 @@ ChimUi.page('oghma-world-state', ctx => {
                 title: plain(hold.text) || `${str(hold.name)}: ${SIDES[side] || 'unknown'} since the war began`},
             h('span', {class: 'oghma-ws-hold-name', text: str(hold.name)}),
             h('span', {class: 'oghma-ws-hold-side', text: when || SIDES[side] || 'Unknown'}),
-            hold.jarl ? h('span', {class: 'oghma-ws-hold-jarl', text: hold.jarl.name ? `Jarl ${str(hold.jarl.name)}` : 'No Jarl'}) : null);
+            hold.jarl ? h('span', {class: 'oghma-ws-hold-jarl', text: hold.jarl.name ? `Jarl ${str(hold.jarl.name)}` : 'No Jarl'}) : null,
+            Number(hold.bounty) > 0 ? h('span', {class: 'oghma-ws-hold-bounty', text: `Wanted · ${Number(hold.bounty).toLocaleString()} gold`, title: `Bounty in this hold: ${Number(hold.bounty).toLocaleString()} gold`}) : null);
         }));
     };
 

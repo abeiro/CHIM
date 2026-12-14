@@ -31,8 +31,11 @@
  * deaths and no rule matches.
  *
  * While World Oghma is on, the watch also lists every hold's Jarl candidates
- * (OghmaJarls). A hold_jarl item is kept only when it names a listed hold and
- * one of its candidates (or no Jarl); it matches no rule.
+ * (OghmaJarls) and each hold's crime faction for the player's bounty there. A
+ * hold_jarl item is kept only when it names a listed hold and one of its
+ * candidates (or no Jarl), a hold_bounty item when it names a listed hold;
+ * neither matches any rule. A house_owned item is watched like a quest stage:
+ * only a house a rule names (OghmaUpdateRules::KIND_HOUSE_OWNED).
  *
  * A load's snapshot also matches every milestone the playthrough holds
  * against the rules once more (QuestMilestoneDAO::reapply()), so a newer
@@ -60,7 +63,7 @@ final class QuestProgress
      * @param Closure(): bool $enabled
      * @param Closure(): OghmaUpdateRules $rules
      * @param Closure(): ?string $activePlaythrough
-     * @param Closure(string, int): array{quest_stages: list<array<string, mixed>>, actor_deaths: list<array<string, mixed>>, hold_owners: list<array<string, mixed>>, hold_jarls?: list<array<string, mixed>>} $known
+     * @param Closure(string, int): array{quest_stages: list<array<string, mixed>>, actor_deaths: list<array<string, mixed>>, hold_owners: list<array<string, mixed>>, hold_jarls?: list<array<string, mixed>>, houses_owned?: list<array<string, mixed>>, hold_bounties?: list<array<string, mixed>>} $known
      * @param Closure(QuestProgressRequest, list<array<string, mixed>>, list<array<string, mixed>>, OghmaUpdateRules): array<string, mixed> $apply
      * @param (Closure(OghmaUpdateRules): int)|null $reapply Matches the held milestones again after a snapshot; none when null.
      * @param (Closure(): ?OghmaJarls)|null $world The Jarl list while World Oghma is on, else null; no Jarls when null.
@@ -151,13 +154,16 @@ final class QuestProgress
             'actor_deaths' => array_values(array_filter($recorded['actor_deaths'], static fn (array $item): bool => isset($watched[
                 QuestProgressRequest::itemKey(['kind' => 'actor_death', ...$item, 'stage' => null])
             ]))),
+            'houses_owned' => array_values(array_filter($recorded['houses_owned'] ?? [], static fn (array $item): bool => isset($watched[
+                QuestProgressRequest::itemKey(['kind' => OghmaUpdateRules::KIND_HOUSE_OWNED, ...$item, 'stage' => null])
+            ]))),
             'hold_owners' => array_values(array_filter($recorded['hold_owners'] ?? [], static fn (array $item): bool => isset($watched[
                 QuestProgressRequest::itemKey(['kind' => OghmaUpdateRules::KIND_HOLD_OWNER, 'plugin' => $item['plugin'], 'form_id' => $item['form_id'],
                     'stage' => OghmaUpdateRules::HOLD_OWNERS[$item['owner']] ?? -1])
             ]))),
         ];
         $body = ['version' => $rules->version, 'enabled' => true, 'quests' => $watch['quests'], 'actors' => $watch['actors'],
-            'holds' => $watch['holds'], 'hold_probes' => $watch['hold_probes'], 'known' => $known];
+            'holds' => $watch['holds'], 'hold_probes' => $watch['hold_probes'], 'houses' => $watch['houses'], 'known' => $known];
         // World Oghma also watches each hold's sitting Jarl. An older plugin ignores the list.
         $jarls = $this->world !== null ? ($this->world)() : null;
         if ($jarls !== null) {
@@ -166,6 +172,12 @@ final class QuestProgress
                 'candidates' => array_map(static fn (array $candidate): array => ['plugin' => $candidate['plugin'], 'form_id' => $candidate['form_id']],
                     $hold['candidates']),
             ], $jarls->holds)];
+            $body['bounties'] = array_map(static fn (array $hold): array => [
+                'plugin' => $hold['plugin'], 'form_id' => $hold['form_id'], 'editor_id' => $hold['editor_id'],
+                'faction' => ['plugin' => $hold['crime_faction']['plugin'], 'form_id' => $hold['crime_faction']['form_id']],
+            ], $jarls->holds);
+            $body['known']['hold_bounties'] = array_values(array_filter($recorded['hold_bounties'] ?? [],
+                static fn (array $item): bool => $jarls->hold($item['plugin'], $item['form_id']) !== null));
             $body['known']['hold_jarls'] = array_values(array_filter($recorded['hold_jarls'] ?? [],
                 static fn (array $item): bool => $jarls->hold($item['plugin'], $item['form_id']) !== null));
         }
@@ -196,6 +208,7 @@ final class QuestProgress
         $jarls = $this->world !== null ? ($this->world)() : null;
         $isWatched = static fn (array $item): bool => match ($item['kind']) {
             QuestProgressRequest::KIND_HOLD_JARL => $jarls !== null && self::isCandidate($jarls, $item),
+            QuestProgressRequest::KIND_HOLD_BOUNTY => $jarls !== null && $jarls->hold($item['plugin'], $item['form_id']) !== null,
             default => isset($watched[QuestProgressRequest::itemKey($item)]),
         };
         $add = self::holdChangesFirst(array_values(array_filter($request->add, $isWatched)), $watch['holds']);
@@ -298,6 +311,9 @@ final class QuestProgress
             foreach ($quest['stages'] as $stage) {
                 $keys[QuestProgressRequest::itemKey(['kind' => 'quest_stage', 'plugin' => $quest['plugin'], 'form_id' => $quest['form_id'], 'stage' => $stage])] = true;
             }
+        }
+        foreach ($watch['houses'] ?? [] as $house) {
+            $keys[QuestProgressRequest::itemKey(['kind' => OghmaUpdateRules::KIND_HOUSE_OWNED, 'plugin' => $house['plugin'], 'form_id' => $house['form_id'], 'stage' => null])] = true;
         }
         foreach ($watch['actors'] as $actor) {
             $keys[QuestProgressRequest::itemKey(['kind' => 'actor_death', 'plugin' => $actor['plugin'], 'form_id' => $actor['form_id'], 'stage' => null])] = true;

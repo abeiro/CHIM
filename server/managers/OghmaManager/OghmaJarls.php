@@ -6,7 +6,8 @@
  * resources/oghma/updates/<package>/jarls.json names, per hold location, the placed actors whose base is in
  * JobJarlFaction (from a read-only xEdit dump) and the faction itself. The game reports which candidate is in the
  * faction now, which is how vanilla quests find the sitting Jarl, so the server never guesses a Civil War swap. A
- * report naming a Jarl that is not a candidate of that hold is dropped. The parsed file is kept per process.
+ * report naming a Jarl that is not a candidate of that hold is dropped. Each hold also names its crime faction, whose
+ * crime gold is the player's bounty in that hold. The parsed file is kept per process.
  */
 declare(strict_types=1);
 
@@ -30,7 +31,8 @@ final class OghmaJarls
 
     /**
      * @param array{plugin: string, form_id: string, editor_id: string} $faction
-     * @param list<array{plugin: string, form_id: string, editor_id: string, candidates: list<array{plugin: string, form_id: string, editor_id: string, name: string}>}> $holds
+     * @param list<array{plugin: string, form_id: string, editor_id: string, crime_faction: array{plugin: string, form_id: string, editor_id: string},
+     *     candidates: list<array{plugin: string, form_id: string, editor_id: string, name: string}>}> $holds
      */
     private function __construct(
         public readonly string $version,
@@ -64,7 +66,8 @@ final class OghmaJarls
         $faction = self::form($document['faction'] ?? null, 'faction');
         $holds = [];
         foreach ($document['holds'] as $hold) {
-            $form = self::form($hold, 'hold', ['candidates']);
+            $form = self::form($hold, 'hold', ['candidates', 'crime_faction']);
+            $form['crime_faction'] = self::form($hold['crime_faction'] ?? null, 'crime faction');
             $candidates = $hold['candidates'] ?? null;
             if (!is_array($candidates) || !array_is_list($candidates) || $candidates === [] || count($candidates) > self::MAX_CANDIDATES) {
                 throw new InvalidArgumentException('Each hold must list 1 to ' . self::MAX_CANDIDATES . ' Jarl candidates.');
