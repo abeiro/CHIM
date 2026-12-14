@@ -192,21 +192,27 @@ final class DialogueRechat
             if ($cancelled()) {
                 throw new RuntimeException('Conversation ended while waiting to speak.');
             }
-            // Leave the slot free during playback. Another already admitted call can finish.
-            if (isset($input['ambient'], $input['session_id'])
-                && DialogueRequest::playerTurnBusy($input['playthrough_id'], $input['session_id'])) {
-                usleep(150000);
-                $deadline = hrtime(true) + 60_000_000_000;
-                continue;
-            }
             for ($slot = $first; $slot <= $limit; ++$slot) {
-                if (WorkerUnit::tryLock($worker, $slot)) {
-                    return static function () use ($worker, $slot): void {
-                        WorkerUnit::unlock($worker, $slot);
-                    };
+                if (!WorkerUnit::tryLock($worker, $slot)) {
+                    continue;
                 }
+                $release = static function () use ($worker, $slot): void {
+                    WorkerUnit::unlock($worker, $slot);
+                };
+                // Check after admission, with the prompt ready. Never hold a slot while the player is speaking.
+                try {
+                    if (!isset($input['ambient'], $input['session_id'])
+                        || !DialogueRequest::playerTurnBusy($input['playthrough_id'], $input['session_id'])) {
+                        return $release;
+                    }
+                } catch (\Throwable $error) {
+                    $release();
+                    throw $error;
+                }
+                $release();
+                $deadline = hrtime(true) + 60_000_000_000;
             }
-            usleep(50000);
+            usleep(isset($input['ambient']) ? 150000 : 50000);
         } while (hrtime(true) < $deadline);
 
         throw new RuntimeException('Timed out waiting for a conversation generation slot.');

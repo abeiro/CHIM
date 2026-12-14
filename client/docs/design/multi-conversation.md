@@ -46,6 +46,7 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
    for the player. While a player reply is being prepared or played, idle
    casts keep their reservations but start no new model calls. A call already
    in progress may finish. The next beat waits until one second after playback.
+   A missing receipt releases the pause after 90 seconds in that phase.
    Leaving earshot or joining another conversation cancels
    the remaining turns. Only confirmed lines enter the witnessed history.
 

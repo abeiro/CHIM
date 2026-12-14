@@ -433,6 +433,9 @@ try {
         }
         $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
         try {
+            if ($release !== null && !$current()) {
+                return;
+            }
             $reply = $model->fastRequest(new LLMRequest(
                 messages: $sceneMessages,
                 stream: false,
@@ -476,18 +479,9 @@ try {
         $castNames = array_column($cast, 'name');
         $plan = DirectorScenePerformance::perform(
             $plan,
-            static function (array $line, array $said) use ($input, $castNames, $request, $cancelWhen, $current): ?array {
-                // Each turn waits separately so cancellation and player priority take effect between lines.
-                $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
-                try {
-                    if ($release !== null && !$current()) {
-                        return null;
-                    }
-                    return directorSceneReply($input, $line, $said, $castNames, $request->requestId, $cancelWhen);
-                } finally {
-                    $release?->__invoke();
-                }
-            },
+            static fn (array $line, array $said): ?array => directorSceneReply(
+                $input, $line, $said, $castNames, $request->requestId, $cancelWhen, $current
+            ),
             $playerName,
             $cancelWhen
         );

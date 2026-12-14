@@ -182,18 +182,19 @@ final class DialogueRequestDAO
             "SELECT 1 FROM (SELECT request_id, chain_id, conversation_id, request_type, request_payload, created_at, status
                             FROM core_dialogue_request ORDER BY id DESC LIMIT 256) r
              WHERE r.conversation_id IS NOT NULL AND r.request_type IN ('dialogue.request', 'dialogue.rechat')
-             AND r.created_at > statement_timestamp() - interval '90 seconds'
              AND r.request_payload->>'multichat' = 'true'
              AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
-             AND (r.status = 'pending' OR EXISTS (
+             AND ((r.status = 'pending' AND r.created_at > statement_timestamp() - interval '90 seconds') OR EXISTS (
                  SELECT 1 FROM core_message_queue q
                  LEFT JOIN core_context_event e ON e.request_id = r.request_id AND e.chain_id = r.chain_id
                      AND e.event_type = 'dialogue' AND e.context_metadata->'message_id' = to_jsonb(q.id)
                  WHERE q.request_id = r.request_id AND q.message_type = 'dialogue'
                  AND q.payload #>> '{result,kind}' = 'npc_reply'
-                 AND (q.status = 'completed' OR (q.status = 'delivered' AND (
-                     e.dialogue_status = 'pending' OR (e.dialogue_status = 'spoken' AND (
-                         e.context_metadata->>'multichat_playing' = 'true'
+                 AND ((q.status = 'completed' AND q.completed_at > statement_timestamp() - interval '90 seconds')
+                     OR (q.status = 'delivered' AND (
+                     (e.dialogue_status = 'pending' AND q.delivered_at > statement_timestamp() - interval '90 seconds')
+                     OR (e.dialogue_status = 'spoken' AND (
+                         (e.context_metadata->>'multichat_playing' = 'true' AND e.updated_at > statement_timestamp() - interval '90 seconds')
                          OR e.updated_at > statement_timestamp() - interval '1 second'
                      ))
                  )))

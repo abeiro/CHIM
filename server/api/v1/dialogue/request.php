@@ -3064,7 +3064,15 @@ function unpromptedLinePrompt(
  * @param Closure(): bool $cancelWhen Returns true once the scene is no longer wanted.
  * @return array<string, mixed>|null
  */
-function directorSceneReply(array $input, array $line, array $said, array $castNames, string $requestId, Closure $cancelWhen): ?array
+function directorSceneReply(
+    array $input,
+    array $line,
+    array $said,
+    array $castNames,
+    string $requestId,
+    Closure $cancelWhen,
+    Closure $current
+): ?array
 {
     try {
         $npcId = $line['speaker_character_id'];
@@ -3089,12 +3097,21 @@ function directorSceneReply(array $input, array $line, array $said, array $castN
             return null;
         }
         $parser = new DialogueResponseParser(speechOnly: true);
-        $response = LLMWrapper::forDialogue($model['connector_id'])->run(new LLMRequest(
-            messages: $messages,
-            jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
-            connectTimeout: 3.0, readTimeout: 12.0, totalTimeout: 12.0, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
-            meta: ['purpose' => 'dialogue.director.scene.line', 'request_id' => $requestId, 'omit_payload_logs' => true],
-        ), static fn (): bool => !$cancelWhen());
+        $provider = LLMWrapper::forDialogue($model['connector_id']);
+        $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
+        try {
+            if ($release !== null && !$current()) {
+                return null;
+            }
+            $response = $provider->run(new LLMRequest(
+                messages: $messages,
+                jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
+                connectTimeout: 3.0, readTimeout: 12.0, totalTimeout: 12.0, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
+                meta: ['purpose' => 'dialogue.director.scene.line', 'request_id' => $requestId, 'omit_payload_logs' => true],
+            ), static fn (): bool => !$cancelWhen());
+        } finally {
+            $release?->__invoke();
+        }
         $forced = array_diff_key($prompt['forced'], ['listener' => true]);
 
         return is_array($response?->data) ? $forced + $response->data : null;
