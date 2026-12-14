@@ -216,6 +216,135 @@ final class OghmaUpdateDAO
     }
 
     /**
+     * Lists the active playthrough's rumors, one per happening, newest first, with a summary of every rumor.
+     *
+     * A rumor is a gameplay fact with a severity, or one written by hand. A happening is the rows that share an event
+     * key (a death writes one on the victim's, the killer's and the place's article); its first row gives the text and
+     * provenance. Its state is "live" while an active row is told, then "lore" (a legendary rumor, with $legendaryLore)
+     * or "expired"; "pending" while it waits for the judge; "suppressed" when every row is. $states, $source (trigger,
+     * or rule), $severity, $hold (a hold tag any of its rows' spread plans or its hand-written rumor names) and $query (topic, text or
+     * tags, ignoring case) narrow the page. Each item carries its rows, witnesses (the rows' audiences) and its active
+     * spread and renew steps; "plan" is the spread plan as written, before any severity cap. "summary" counts every
+     * happening by state, and today's (the newest event's game day) by source.
+     *
+     * @param list<string> $states
+     * @return array{playthrough_id: ?string, now_gamets: int, items: list<array<string, mixed>>, has_more: bool, total: int,
+     *     summary: array{states: array<string, int>, today: array<string, int>, sources: list<string>}}
+     */
+    public static function listRumors(array $states, ?string $source, ?string $severity, ?string $hold, ?string $query, int $limit, int $offset, bool $legendaryLore): array
+    {
+        $limit = max(1, min(self::MAX_LIST, $limit));
+        $connection = self::connection();
+        $playthrough = $connection->fetchOne('SELECT playthrough_id FROM core_playthrough WHERE active');
+        $summary = ['states' => array_fill_keys(['live', 'pending', 'lore', 'suppressed', 'expired'], 0), 'today' => [], 'sources' => []];
+        if (!is_string($playthrough)) {
+            return ['playthrough_id' => null, 'now_gamets' => 0, 'items' => [], 'has_more' => false, 'total' => 0, 'summary' => $summary];
+        }
+        $now = self::latestEventGamets() ?? 0;
+        $parameters = ['playthrough' => $playthrough, 'now' => $now, 'lore' => $legendaryLore];
+        $types = ['lore' => ParameterType::BOOLEAN];
+        $search = $query !== null && trim($query) !== '';
+        // Every rumor row with its happening and how long it is told (its expiry or its latest renewal's by now), then
+        // one line per happening with its state; with a search or a hold, whether any of its rows matches.
+        $happenings = static fn (bool $search, bool $inHold): string => 'WITH rumors AS (SELECT f.update_id, COALESCE(f.provenance ->> \'event_key\', f.update_id::text) AS happening, f.topic, '
+            . 'f.basic_text, f.audience_tags, f.status, f.gamets, f.source, f.provenance, '
+            . "GREATEST(f.expires_gamets, (SELECT MAX(r.expires_gamets) FROM core_oghma_update r WHERE r.parent_update_id = f.update_id "
+            . "AND r.gameplay_kind = 'renew' AND r.status = 'active' AND r.gamets <= :now)) AS lives_until "
+            . "FROM core_oghma_update f WHERE f.playthrough_id = :playthrough AND f.gameplay_kind = 'fact' "
+            . "AND (f.source = 'manual' OR jsonb_exists(f.provenance, 'severity'))), "
+            . 'happenings AS (SELECT happening, MIN(gamets) AS gamets, MIN(update_id) AS first_id, '
+            . 'array_agg(update_id ORDER BY update_id) AS ids, '
+            . "json_agg(json_build_object('update_id', update_id, 'topic', topic, 'status', status) ORDER BY update_id) AS articles, "
+            . '(array_agg(basic_text ORDER BY update_id))[1] AS text, (array_agg(provenance ORDER BY update_id))[1] AS provenance, '
+            . "bool_or(source = 'manual') AS by_hand, string_agg(audience_tags, ',') AS audience, MAX(lives_until) AS lives_until, "
+            . "CASE WHEN bool_or(status = 'active') THEN CASE WHEN bool_or(status = 'active' AND (lives_until IS NULL OR lives_until > :now)) THEN 'live' "
+            . "WHEN :lore AND (array_agg(provenance ->> 'severity' ORDER BY update_id))[1] = 'legendary' THEN 'lore' ELSE 'expired' END "
+            . "WHEN bool_or(status = 'pending') THEN 'pending' ELSE 'suppressed' END AS state, "
+            . "COALESCE((array_agg(provenance ->> 'trigger' ORDER BY update_id))[1], (array_agg(provenance ->> 'rule' ORDER BY update_id))[1], '') AS source"
+            . ($search ? ", bool_or(concat_ws(' ', topic, basic_text, audience_tags) ILIKE :query) AS matches" : '')
+            . ($inHold ? ", bool_or(jsonb_exists(COALESCE(provenance -> 'spread' -> 'hold', '[]'::jsonb), :hold) OR provenance ->> 'where' = :hold) AS in_hold" : '')
+            . ' FROM rumors GROUP BY happening) ';
+        $where = ['TRUE'];
+        if ($states !== []) {
+            $where[] = 'h.state IN (:states)';
+            $parameters['states'] = $states;
+            $types['states'] = ArrayParameterType::STRING;
+        }
+        if ($source !== null) {
+            $where[] = 'h.source = :source';
+            $parameters['source'] = $source;
+        }
+        if ($severity !== null) {
+            $where[] = "h.provenance ->> 'severity' = :severity";
+            $parameters['severity'] = $severity;
+        }
+        if ($hold !== null) {
+            $where[] = 'h.in_hold';
+            $parameters['hold'] = $hold;
+        }
+        if ($search) {
+            $where[] = 'h.matches';
+            $parameters['query'] = '%' . addcslashes(trim($query), '%_\\') . '%';
+        }
+        // The page is cut before its steps are read, so only the shown happenings' spread and renew rows are visited.
+        $rows = $connection->fetchAllAssociative(
+            $happenings($search, $hold !== null) . 'SELECT p.*, array_to_json(p.ids) AS update_ids, '
+            . "(SELECT json_agg(json_build_object('kind', s.gameplay_kind, 'step', s.provenance ->> 'step', 'tags', s.audience_tags, "
+            . "'gamets', s.gamets, 'by', s.provenance ->> 'by') ORDER BY s.gamets, s.update_id) FROM core_oghma_update s "
+            . "WHERE s.parent_update_id = ANY(p.ids) AND s.gameplay_kind IN ('spread', 'renew') AND s.status = 'active') AS steps "
+            . 'FROM (SELECT h.*, COUNT(*) OVER () AS total FROM happenings h WHERE ' . implode(' AND ', $where)
+            . ' ORDER BY h.gamets DESC, h.first_id DESC LIMIT ' . ($limit + 1) . ' OFFSET ' . max(0, $offset) . ') p '
+            . 'ORDER BY p.gamets DESC, p.first_id DESC',
+            $parameters,
+            $types
+        );
+        $counts = $connection->fetchAllAssociative(
+            $happenings(false, false) . 'SELECT state, source, gamets >= :today AS today, COUNT(*) AS n FROM happenings GROUP BY 1, 2, 3',
+            ['playthrough' => $playthrough, 'now' => $now, 'lore' => $legendaryLore, 'today' => intdiv($now, self::GAME_DAY) * self::GAME_DAY],
+            ['lore' => ParameterType::BOOLEAN]
+        );
+        foreach ($counts as $count) {
+            $summary['states'][(string) $count['state']] = ($summary['states'][(string) $count['state']] ?? 0) + (int) $count['n'];
+            $summary['sources'][(string) $count['source']] = true;
+            if ($count['today'] === true) {
+                $summary['today'][(string) $count['source']] = ($summary['today'][(string) $count['source']] ?? 0) + (int) $count['n'];
+            }
+        }
+        $summary['sources'] = array_keys($summary['sources']);
+        sort($summary['sources']);
+        $items = array_map(static function (array $row): array {
+            $provenance = json_decode((string) $row['provenance'], true);
+            $steps = json_decode((string) ($row['steps'] ?? 'null'), true);
+
+            return [
+                'happening' => (string) $row['happening'],
+                'update_ids' => array_map('intval', json_decode((string) $row['update_ids'], true) ?: []),
+                'articles' => json_decode((string) $row['articles'], true) ?: [],
+                'text' => (string) $row['text'],
+                'source' => (string) $row['source'],
+                'by_hand' => (bool) $row['by_hand'],
+                'state' => (string) $row['state'],
+                'gamets' => (int) $row['gamets'],
+                'expires_gamets' => $row['lives_until'] === null ? null : (int) $row['lives_until'],
+                'witnesses' => $row['audience'] === null ? [] : OghmaValues::parseTags((string) $row['audience']),
+                'reason' => self::gameplayReason($row['provenance']),
+                'judge' => self::judgeVerdict($row['provenance']),
+                'plan' => is_array($provenance['spread'] ?? null) ? $provenance['spread'] : [],
+                'steps' => is_array($steps) ? $steps : [],
+            ];
+        }, array_slice($rows, 0, $limit));
+
+        return [
+            'playthrough_id' => $playthrough,
+            'now_gamets' => $now,
+            'items' => $items,
+            'has_more' => count($rows) > $limit,
+            'total' => (int) ($rows[0]['total'] ?? 0),
+            'summary' => $summary,
+        ];
+    }
+
+    /**
      * Suppresses or restores one append of the active playthrough; returns false when there is no such append.
      *
      * A rumor still waiting for the judge (pending) can be suppressed, never made active: nobody has heard it yet.

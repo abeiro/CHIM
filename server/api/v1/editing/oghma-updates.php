@@ -7,6 +7,9 @@
  *        source quest (rule, manual, model) or gameplay (with hand-written rumors), kind knows, fact, spread, renew or
  *        learned (knows and fact; each fact lists its rumor steps and renewals); status active, pending or suppressed
  *   GET  /api/v1/edit/oghma-updates/milestones?limit&offset                     milestones, newest first
+ *   GET  /api/v1/edit/oghma-updates/rumors?limit&offset&q&filter[status]&filter[source]&filter[severity]&filter[hold]
+ *        rumors, one per happening, newest first, with their reach and a summary; status is a comma list of live,
+ *        pending, suppressed, expired and lore (DynamicOghmaRumorAdmin::listRumors)
  *   GET  /api/v1/edit/oghma-updates/gameplay                                    Dynamic Oghma status: switches, counts,
  *        worker run and the oghma.gameplay.* settings (OghmaGameplayStatus)
  *   GET  /api/v1/edit/oghma-updates/world-state                                 the active playthrough's world state: Civil War holds,
@@ -41,8 +44,10 @@ use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\OghmaManager\DynamicOghmaAdmin;
 use Chim\Managers\OghmaManager\DynamicOghmaRumorAdmin;
+use Chim\Managers\OghmaManager\OghmaGameplayRules;
 use Chim\Managers\OghmaManager\OghmaGameplayStatus;
 use Chim\Managers\OghmaManager\OghmaWorldState;
+use Chim\Managers\OghmaManager\RumorSeverity;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);
@@ -108,6 +113,43 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
         }
         $changed ? sendJsonResponse(200, ['update_id' => (int) $match[1], 'status' => $match[2] === 'suppress' ? 'suppressed' : 'active'])
             : sendJsonResponse(404, ['error' => 'No such append in the active playthrough, or it waits for the rumor judge and can only be suppressed.']);
+        return;
+    }
+
+    if ($operation === 'rumors') {
+        if ($method !== 'GET') {
+            header('Allow: GET');
+            sendJsonResponse(405, ['error' => 'Method not allowed.']);
+            return;
+        }
+        $limit = filter_var($_GET['limit'] ?? 50, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 100]]);
+        $offset = filter_var($_GET['offset'] ?? 0, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 100000]]);
+        $filters = $_GET['filter'] ?? [];
+        $query = $_GET['q'] ?? null;
+        $statusList = is_array($filters) && is_string($filters['status'] ?? null) ? explode(',', $filters['status']) : [];
+        $source = is_array($filters) ? ($filters['source'] ?? null) : null;
+        $severity = is_array($filters) ? ($filters['severity'] ?? null) : null;
+        $hold = is_array($filters) ? ($filters['hold'] ?? null) : null;
+        if ($limit === false || $offset === false || !is_array($filters)
+            || array_diff(array_keys($filters), ['status', 'source', 'severity', 'hold']) !== []
+            || array_diff(array_keys($_GET), ['limit', 'offset', 'filter', 'q']) !== []
+            || (isset($filters['status']) && !is_string($filters['status']))
+            || array_diff($statusList, ['live', 'pending', 'suppressed', 'expired', 'lore']) !== []
+            || ($source !== null && (!is_string($source) || preg_match('/\A[a-z][a-z_]{0,31}\z/', $source) !== 1))
+            || ($severity !== null && !in_array($severity, RumorSeverity::SEVERITIES, true))
+            || ($hold !== null && !in_array($hold, OghmaGameplayRules::HOLD_TAGS, true))
+            || ($query !== null && (!is_string($query) || mb_strlen($query, 'UTF-8') > 200))
+        ) {
+            sendJsonResponse(400, ['error' => 'Use supported statuses, a source, severity and hold, and a search of at most 200 characters.']);
+            return;
+        }
+        try {
+            Database::boot();
+            sendJsonResponse(200, DynamicOghmaRumorAdmin::listRumors(array_values(array_unique($statusList)), $source, $severity, $hold, $query, $limit, $offset));
+        } catch (Throwable $exception) {
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Listing Dynamic Oghma rumors failed (' . $exception::class . ')');
+            sendJsonResponse(503, ['error' => 'Rumors are temporarily unavailable.']);
+        }
         return;
     }
 

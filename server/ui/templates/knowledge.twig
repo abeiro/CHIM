@@ -184,6 +184,13 @@
 {% block library_database %}{% if knowledge_authored_page %}
     <section data-authored-review aria-label="Custom and Manual entry transfer review"></section>
     {% else %}{{ parent() }}{% endif %}{% endblock %}
-{% block library_database_heading %}{% if knowledge_gameplay_page %}<h2 id="entries" class="chim-library-database-title" tabindex="-1">&#x1F578;&#xFE0F; Learned This Playthrough</h2>{% endif %}{% endblock %}
-{% block library_database_body %}{% if knowledge_gameplay_page %}<div data-gp-rows><p role="status">Loading gameplay knowledge…</p></div>{% else %}<p role="status">{{ knowledge_dynamic_page ? 'Loading rules…' : 'Loading knowledge…' }}</p>{% endif %}{% endblock %}
+{# Dynamic Oghma's two lists share this section: Learned (who knows whom and facts) and Rumors (one line per happening). #}
+{% block library_database_heading %}{% if knowledge_gameplay_page %}<div class="oghma-gp-list-head">
+        <h2 id="entries" class="chim-library-database-title" tabindex="-1">{% if knowledge_rumors_list %}&#x1F4E3;&#xFE0F; Rumors{% else %}&#x1F578;&#xFE0F; Learned This Playthrough{% endif %}</h2>
+        <nav class="oghma-gp-list-switch" aria-label="Dynamic Oghma lists">
+            <a class="alphabet-button" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay#entries"{% if not knowledge_rumors_list %} aria-current="page"{% endif %}>Learned</a>
+            <a class="alphabet-button" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay&amp;list=rumors#entries"{% if knowledge_rumors_list %} aria-current="page"{% endif %}>Rumors</a>
+        </nav>
+    </div>{% endif %}{% endblock %}
+{% block library_database_body %}{% if knowledge_gameplay_page %}<div data-gp-rows{% if knowledge_rumors_list %} data-gp-list="rumors"{% endif %}><p role="status">{{ knowledge_rumors_list ? 'Loading rumors…' : 'Loading gameplay knowledge…' }}</p></div>{% else %}<p role="status">{{ knowledge_dynamic_page ? 'Loading rules…' : 'Loading knowledge…' }}</p>{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ ui_base_path|e }}/assets/library-source.js"></script><script src="{{ ui_base_path|e }}/assets/library-list.js"></script>{% if knowledge_dynamic_page %}<script src="{{ ui_base_path|e }}/assets/oghma-world-state.js"></script>{% endif %}<script src="{{ ui_base_path|e }}/assets/{{ knowledge_gameplay_page ? 'oghma-gameplay.js' : (knowledge_dynamic_page ? 'oghma-dynamic-rules.js' : (knowledge_catalog_page ? 'oghma-catalog.js' : (knowledge_authored_page ? 'oghma-authored.js' : 'knowledge.js'))) }}"></script>{% endblock %}
