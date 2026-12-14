@@ -162,6 +162,9 @@ namespace chim {
         ApiResponse postHypnosis(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int HYPNOSIS_TIMEOUT_SECONDS = 120;
 
+        // One cancellable model call for an unsaved draft. Only use from a worker.
+        ApiResponse postCharacterDraft(const std::string& argBody, std::stop_token argStop) const;
+
         // Sends one free-text Interact plan request (POST /api/v1/interact/plan) outside the ordered queue, because
         // the server waits for its planner model. Blocks up to INTERACT_PLAN_TIMEOUT_SECONDS; call it from a worker
         // thread. argStop cancels it as for postWav().

@@ -71,6 +71,7 @@
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
@@ -843,6 +844,7 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                CharacterCreator::restoreFaces();
                 GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
@@ -909,6 +911,14 @@ namespace chim {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("chat_opened");
                         ConnectionNotice::get().checkNow();
+                        // The NPC a typed line would go to stops and faces the player while the player types.
+                        GameTask::add(SKSE::GetTaskInterface(), []() {
+                            std::string problem;
+                            const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
+                            if (target) {
+                                ConversationManners::holdForChat(target->listenerHandle.get().get());
+                            }
+                        });
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.

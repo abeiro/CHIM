@@ -40,7 +40,7 @@ $navigation = [
         ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
             ['key' => 'npcbio', 'icon' => '🚪', 'label' => 'NPC Biographies', 'entity' => 'biography-template', 'href' => '/configuration?tab=npcbio'],
             ['key' => 'oghma', 'icon' => '📜', 'label' => 'Oghma Infinium', 'entity' => 'oghma-custom', 'href' => '/configuration?tab=oghma'],
-            ['key' => 'items', 'icon' => '📖', 'label' => 'Descriptions', 'entity' => 'item-descriptions', 'href' => '/configuration?tab=items'],
+            ['key' => 'items', 'icon' => '📖', 'label' => 'Items', 'entity' => 'item-descriptions', 'href' => '/configuration?tab=items'],
             ['key' => 'animations', 'icon' => '🎭', 'label' => 'Animations', 'entity' => 'animations', 'href' => '/configuration?tab=animations'],
             ['key' => 'actions', 'icon' => '⚔️', 'label' => 'Action Catalog', 'entity' => 'actions', 'href' => '/configuration?tab=actions'],
             ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'entity' => 'prompts', 'href' => '/configuration?tab=prompts'],

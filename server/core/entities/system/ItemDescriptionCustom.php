@@ -29,12 +29,15 @@ class ItemDescriptionCustom extends AbstractItemDescriptionCustom
      *
      * @throws InvalidArgumentException When the key is not valid, or a text is too long or not valid UTF-8.
      */
-    public static function put(mixed $plugin, mixed $baseid, ?string $name, ?string $description, DateTimeImmutable $now, string $origin = 'manual'): void
+    public static function put(mixed $plugin, mixed $baseid, ?string $name, ?string $description, DateTimeImmutable $now, string $origin = 'manual', ?string $tags = null): void
     {
         $key = ItemDescription::canonicalKey($plugin, $baseid);
         self::checkText($name, 'name', self::MAX_NAME_LENGTH);
         self::checkText($description, 'description', self::MAX_DESCRIPTION_LENGTH);
-        ItemDescriptionCustomDAO::save($key['plugin'], $key['baseid'], $name, $description, $now, $origin);
+        if ($tags !== null && (strlen($tags) > 120 || !mb_check_encoding($tags, 'UTF-8') || preg_match('/[\x00-\x1f\x7f]/', $tags))) {
+            throw new InvalidArgumentException('Item tags must be single-line UTF-8 text up to 120 bytes.');
+        }
+        ItemDescriptionCustomDAO::save($key['plugin'], $key['baseid'], $name, $description, $now, $origin, $tags);
     }
 
     /**

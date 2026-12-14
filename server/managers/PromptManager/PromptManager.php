@@ -19,6 +19,7 @@ use Chim\Core\Entities\System\RelationshipConfig;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ActionsManager\ActionRegistry;
 use Chim\Managers\ActionsManager\DialogueActions;
+use Chim\Managers\ActionsManager\ScheduleAction;
 use Chim\Managers\PluginManager\Api\ActionContract;
 use Chim\Managers\CharacterManager\InventoryObservation;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -420,6 +421,17 @@ final class PromptManager
         }
         $messages[] = ['role' => 'user', 'content' => $turn];
         $format = $this->template($formatId, $values);
+        // Keep the commitment and its argument together before speech in two-step schedule replies.
+        if ($formatId === 'response_format_two_step' && isset($extraFields['action_item'])
+            && array_intersect(array_keys(ScheduleAction::ACTIONS), array_column($sections['actions'] ?? [], 'name'))) {
+            $format = str_replace('physically does now', 'does now, including agreeing to change a schedule,', $format);
+            $speech = strpos($format, ',"message":');
+            if ($speech !== false) {
+                $item = json_encode($extraFields['action_item'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+                $format = substr_replace($format, ',"action_item":' . $item, $speech, 0);
+                unset($extraFields['action_item']);
+            }
+        }
         $format = self::withExtraFields($format, $extraFields);
         $sleepAction = is_array($rechat) ? ($rechat['sleep_action'] ?? null) : null;
         $toastAction = is_array($rechat) ? ($rechat['toast_action'] ?? null) : null;

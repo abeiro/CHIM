@@ -58,6 +58,11 @@ namespace chim {
         // be queued.
         static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.HoldForConversation(npc, player, token). The helper stops npc
+        // where it stands, facing the player, under the approach slot argToken. Returns false when it could
+        // not be queued.
+        static bool holdForConversation(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.<argFunction>(npc, target, token) for a confirmed combat action:
         // CombatAttack, CombatBrawl or CombatSurrender. Each helper calls notifyCombatAction once with what it
         // observed, and brawl and surrender restore what they changed. Returns false when it could not be queued.

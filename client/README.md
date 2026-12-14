@@ -1,5 +1,7 @@
 # CHIM 4 (SKSE plugin)
 
+See [character asset packs](docs/character-assets/README.md) for the working Trail Trader outfit, the face template and instructions for importing inventory through Items.
+
 Ask a [bard](../server/managers/Bard/README.md) for a song in normal typed or voice dialogue.
 
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. The project is being
@@ -30,6 +32,7 @@ focus repeats the footer help in the CHIM menu and Utilities. Escape closes to g
 shows or hides the Context Window during play. The Chat and Utilities shortcuts still open their
 own windows.
 
+- [Daily NPC schedules](docs/design/npc-schedule.md)
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).

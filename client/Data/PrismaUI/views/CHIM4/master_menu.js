@@ -93,6 +93,32 @@
 
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
+    var creator = document.getElementById('creator-panel');
+    var creatorButton = document.getElementById('creator-button');
+
+    function closeCreator() {
+        if (creator.hidden) return;
+        window.ChimCharacterCreator.close();
+        creator.hidden = true;
+        modal.classList.remove('creating-character');
+        menuGroup.hidden = false;
+        creatorButton.focus();
+    }
+
+    function leaveCreator() {
+        if (!window.ChimCharacterCreator.mayLeave()) return;
+        sendCommand('creatorBack');
+        closeCreator();
+    }
+
+    creatorButton.addEventListener('click', function () {
+        if (handedOver || !opening) return;
+        menuGroup.hidden = true;
+        creator.hidden = false;
+        modal.classList.add('creating-character');
+        window.ChimCharacterCreator.open(opening);
+    });
+    document.getElementById('creator-back').addEventListener('click', leaveCreator);
     // True once this opening asked for the chat or the Utilities window. Further clicks on the panel
     // buttons are then dropped, so a double click never asks twice. Closing always stays possible.
     var handedOver = false;
@@ -236,6 +262,7 @@
         }
         objectState = {item: data.objectNpc.item.slice(0, 128), reason: data.objectNpc.reason.slice(0, 200)};
         if (isNewerOpening(data.opening, opening)) {
+            closeCreator();
             opening = data.opening;
             startup.hidden = true;
             modal.hidden = false;
@@ -311,6 +338,7 @@
     });
 
     closeButton.addEventListener('click', function () {
+        if (!creator.hidden && !window.ChimCharacterCreator.mayLeave()) return;
         sendCommand('close');
     });
 
@@ -336,7 +364,7 @@
         showHelpFor(null);
     });
 
-    // Esc closes the menu anywhere on the page. The key code is checked as well because the in-game
+    // Esc goes back from creation or closes the launcher. The key code is checked as well because the in-game
     // browser does not always report the key name for Esc, as in the chat.
     document.addEventListener('keydown', function (event) {
         // Do not intercept editing keys in the connection fields or the NPC form.
@@ -356,6 +384,7 @@
         }
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            if (!creator.hidden) { leaveCreator(); return; }
             sendCommand('close');
         }
     });
