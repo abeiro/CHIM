@@ -33,6 +33,8 @@ namespace chim {
         constexpr auto HOLD_CHECK_DELAY = std::chrono::seconds(10);
         // The keyword whose data on a hold location is its owner (CWScript: 1 Imperials, 2 Sons).
         constexpr auto CW_OWNER_KEYWORD = "CWOwner";
+        // The game's own faction of the player, always Skyrim.esm 000DB1; the purchase scripts make it a house's owner.
+        constexpr RE::FormID PLAYER_FACTION_ID = 0x00000DB1;
         // Bound on the player's quest log walk; a long playthrough holds a few thousand entries.
         constexpr std::size_t MAX_LOG_NODES = 16384;
         // Live items kept for their one resend after watch_stale.
@@ -218,6 +220,9 @@ namespace chim {
                 return 0;
             }
             if (argKind == QuestMilestoneWatch::FormKind::Reference && !form->Is(RE::FormType::ActorCharacter)) {
+                return 0;
+            }
+            if (argKind == QuestMilestoneWatch::FormKind::Cell && !form->Is(RE::FormType::Cell)) {
                 return 0;
             }
             if (argKind == QuestMilestoneWatch::FormKind::Quest) {
@@ -540,6 +545,10 @@ namespace chim {
         auto       jarlChanges = readJarlChanges(argSession, true);
         const auto jarlAdds = jarlChanges.size();
         diff.add.insert(diff.add.end(), std::make_move_iterator(jarlChanges.begin()), std::make_move_iterator(jarlChanges.end()));
+        // Houses owned and bounties, the same way.
+        auto       playerChanges = readPlayerChanges(argSession, true);
+        const auto playerAdds = playerChanges.size();
+        diff.add.insert(diff.add.end(), std::make_move_iterator(playerChanges.begin()), std::make_move_iterator(playerChanges.end()));
         // A known stage of a quest the watch no longer lists has no editor ID yet; the loaded quest
         // gives it. One that is not loaded either cannot be named and is left out.
         std::size_t unnamed = 0;
@@ -558,8 +567,8 @@ namespace chim {
             mayReread = snapshotMayReread;
         }
         const auto elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
-        spdlog::info("quest_milestone_snapshot checked={} done={} add={} holds={} jarls={} remove={} unnamed={} us={}", candidates.size(), done.size(),
-            diff.add.size(), holdAdds, jarlAdds, diff.remove.size(), unnamed, elapsedUs);
+        spdlog::info("quest_milestone_snapshot checked={} done={} add={} holds={} jarls={} player={} remove={} unnamed={} us={}", candidates.size(),
+            done.size(), diff.add.size(), holdAdds, jarlAdds, playerAdds, diff.remove.size(), unnamed, elapsedUs);
         if (diff.add.empty() && diff.remove.empty()) {
             return;
         }
@@ -640,6 +649,68 @@ namespace chim {
         return state.acceptJarls(readings, argSnapshot);
     }
 
+    std::vector<QuestMilestones::Item> QuestMilestones::readPlayerChanges(const LoadSession& argSession, bool argSnapshot) {
+        // At most MAX_WATCHED_HOUSES cell owner reads and MAX_WATCHED_HOLDS crime gold reads. A house counts as owned
+        // when its cell's owner is PlayerFaction (the city houses) or the player (Severin Manor).
+        std::vector<std::uint32_t> cells;
+        std::vector<std::uint32_t> factions;
+        {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession) {
+                return {};
+            }
+            cells = state.houseCells();
+            factions = state.bountyFactions();
+        }
+        auto*       player = RE::PlayerCharacter::GetSingleton();
+        const auto* playerBase = player ? player->GetActorBase() : nullptr;
+        std::vector<std::size_t> owned;
+        for (std::size_t index = 0; index < cells.size(); ++index) {
+            auto*       cell = cells[index] != 0 ? RE::TESForm::LookupByID<RE::TESObjectCELL>(cells[index]) : nullptr;
+            const auto* owner = cell ? cell->GetOwner() : nullptr;
+            if (owner && (owner->GetFormID() == PLAYER_FACTION_ID || owner == playerBase)) {
+                owned.push_back(index);
+            }
+        }
+        std::vector<QuestMilestoneWatch::BountyReading> bounties;
+        for (std::size_t index = 0; index < factions.size(); ++index) {
+            auto* faction = factions[index] != 0 ? RE::TESForm::LookupByID<RE::TESFaction>(factions[index]) : nullptr;
+            if (faction) {
+                bounties.push_back({index, std::max<std::int64_t>(0, faction->GetCrimeGold())});
+            }
+        }
+        std::lock_guard lock(mutex);
+        if (!session || *session != argSession) {
+            return {};
+        }
+        auto items = state.acceptHouses(owned);
+        auto changed = state.acceptBounties(bounties, argSnapshot);
+        items.insert(items.end(), std::make_move_iterator(changed.begin()), std::make_move_iterator(changed.end()));
+        return items;
+    }
+
+    void QuestMilestones::onPlayerLocationSettled() {
+        // A house is bought and a bounty earned or paid while the player is somewhere; the next settled location
+        // after it reads them. Nothing is read before the load's watch is installed.
+        LoadSession current;
+        {
+            std::lock_guard lock(mutex);
+            if (!session || !LoadEpoch::isReady(session->localEpoch) || !state.enabled()) {
+                return;
+            }
+            current = *session;
+        }
+        auto changes = readPlayerChanges(current, false);
+        if (changes.empty()) {
+            return;
+        }
+        for (const auto& item : changes) {
+            spdlog::info("quest_milestone_player kind={} subject={} bounty={}", item.kind == QuestMilestoneWatch::Kind::HouseOwned ? "house" : "bounty",
+                item.editorId, item.bounty);
+        }
+        sendLive(current, std::move(changes), true);
+    }
+
     void QuestMilestones::scheduleHoldCheck(const LoadSession& argSession) {
         // Called under the mutex. One waiting check covers every probe stage of its load set before it runs.
         if (holdCheckPending && *holdCheckPending == argSession) {
@@ -670,6 +741,8 @@ namespace chim {
         auto changes = readHoldChanges(argSession, false);
         auto jarls = readJarlChanges(argSession, false);
         changes.insert(changes.end(), std::make_move_iterator(jarls.begin()), std::make_move_iterator(jarls.end()));
+        auto player = readPlayerChanges(argSession, false);
+        changes.insert(changes.end(), std::make_move_iterator(player.begin()), std::make_move_iterator(player.end()));
         if (changes.empty()) {
             spdlog::debug("quest_milestone_hold_check changes=0");
             return;
@@ -677,6 +750,8 @@ namespace chim {
         for (const auto& item : changes) {
             if (item.kind == QuestMilestoneWatch::Kind::HoldJarl) {
                 spdlog::info("quest_milestone_jarl hold={} jarl={}", item.editorId, item.jarl ? item.jarl->formId() : std::string("none"));
+            } else if (item.kind != QuestMilestoneWatch::Kind::HoldOwner) {
+                spdlog::info("quest_milestone_player subject={} bounty={}", item.editorId, item.bounty);
             } else {
                 spdlog::info("quest_milestone_hold hold={} owner={}", item.editorId, QuestMilestoneWatch::ownerName(item.stage));
             }

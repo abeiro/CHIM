@@ -397,25 +397,43 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-changed.is-sons { background: var(--ws-sons-bg); }
 .oghma-dynamic-rules-page .oghma-ws-hold-name { overflow: hidden; color: #eee; font-size: .86em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold-side { overflow: hidden; color: #9a9a9a; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold-bounty { overflow: hidden; color: #ff9b8a; font-size: .72em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold-jarl { overflow: hidden; color: #cfcfcf; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-imperial .oghma-ws-hold-side { color: var(--ws-imperial); }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-sons .oghma-ws-hold-side { color: var(--ws-sons); }
-.oghma-dynamic-rules-page .oghma-ws-events { margin: 10px 0 0; }
-.oghma-dynamic-rules-page .oghma-ws-events > summary { color: #cfcfcf; font-size: .88em; cursor: pointer; }
-.oghma-dynamic-rules-page .oghma-ws-events > summary:hover, .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { color: rgb(242, 124, 17); }
-.oghma-dynamic-rules-page .oghma-ws-cards { margin-top: 8px; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; align-items: start; }
-.oghma-dynamic-rules-page .oghma-ws-card { padding: 6px 10px 8px; border: 1px solid #333; border-radius: 6px; background: #1c1c1c; }
-.oghma-dynamic-rules-page .oghma-ws-card h3 { display: flex; justify-content: space-between; margin: 0 0 4px; color: #d5a56f; font-size: .74em; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-.oghma-dynamic-rules-page .oghma-ws-count { color: #8f8f8f; font-variant-numeric: tabular-nums; }
+.oghma-dynamic-rules-page .oghma-ws-events { margin: 10px 0 0; border-top: 1px solid #2e2e2e; padding-top: 8px; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; color: #cfcfcf;
+    font-size: .86em; cursor: pointer; list-style: none; user-select: none; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary::-webkit-details-marker { display: none; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary::before { content: ""; flex: 0 0 auto; width: 6px; height: 6px; border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.oghma-dynamic-rules-page .oghma-ws-events[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+.oghma-dynamic-rules-page .oghma-ws-events > summary:hover, .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { background: rgba(242, 124, 17, .08); color: #eee; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 1px; }
+.oghma-dynamic-rules-page .oghma-ws-events-title { font-weight: 600; letter-spacing: .02em; }
+.oghma-dynamic-rules-page .oghma-ws-events-count { color: #9a9a9a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-progress { position: relative; flex: 0 1 160px; height: 4px; overflow: hidden; border-radius: 2px; background: #2c2c2c; }
+.oghma-dynamic-rules-page .oghma-ws-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #8fcf8f; }
+.oghma-dynamic-rules-page .oghma-ws-cards { margin-top: 8px; column-width: 280px; column-gap: 8px; }
+.oghma-dynamic-rules-page .oghma-ws-card { display: inline-block; width: 100%; margin: 0 0 8px; padding: 7px 10px 8px; break-inside: avoid; border: 1px solid #2f2f2f;
+    border-radius: 6px; background: #1b1b1b; }
+.oghma-dynamic-rules-page .oghma-ws-card.has-reached { border-color: #3a3a3a; background: #1e1e1e; }
+.oghma-dynamic-rules-page .oghma-ws-card h3 { display: flex; justify-content: space-between; margin: 0; color: #d5a56f; font-size: .72em; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .05em; }
+.oghma-dynamic-rules-page .oghma-ws-card .oghma-ws-progress { display: block; height: 2px; margin: 5px 0 5px; }
+.oghma-dynamic-rules-page .oghma-ws-count { color: #8f8f8f; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .oghma-dynamic-rules-page .oghma-ws-card ul { margin: 0; padding: 0; list-style: none; }
-.oghma-dynamic-rules-page .oghma-ws-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; padding: 2px 0; font-size: .85em; }
+.oghma-dynamic-rules-page .oghma-ws-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; margin: 0 -4px; padding: 2px 4px; border-radius: 4px;
+    font-size: .84em; }
+.oghma-dynamic-rules-page .oghma-ws-event:hover { background: rgba(255, 255, 255, .03); }
 .oghma-dynamic-rules-page .oghma-ws-event:not(.is-reached) { color: #6f6f6f; }
 .oghma-dynamic-rules-page .oghma-ws-dot { flex: 0 0 auto; width: 7px; height: 7px; border: 1px solid #5a5a5a; border-radius: 50%; transform: translateY(-1px); }
 .oghma-dynamic-rules-page .oghma-ws-event.is-reached .oghma-ws-dot { border-color: #8fcf8f; background: #8fcf8f; }
 .oghma-dynamic-rules-page .oghma-ws-label { flex: 1 1 0; min-width: 0; }
 .oghma-dynamic-rules-page .oghma-ws-event.is-reached .oghma-ws-label { color: #e6e6e6; }
 .oghma-dynamic-rules-page .oghma-ws-when { color: #8f8f8f; font-size: .9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.oghma-dynamic-rules-page .oghma-ws-text { flex: 1 1 100%; margin: 1px 0 3px 14px; color: #9e9e9e; font-size: .92em; line-height: 1.4; }
+.oghma-dynamic-rules-page .oghma-ws-text { flex: 1 1 100%; margin: 2px 0 4px 3px; padding-left: 9px; border-left: 2px solid #3d5a3d; color: #a3a3a3;
+    font-size: .92em; line-height: 1.4; }
 .oghma-dynamic-rules-page .oghma-ws-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
 .oghma-dynamic-rules-page .oghma-ws-empty { margin: 0; color: #9e9e9e; font-size: .88em; }
 @media (max-width: 900px) { .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

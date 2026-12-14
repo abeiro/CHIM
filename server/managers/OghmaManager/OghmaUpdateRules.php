@@ -26,6 +26,10 @@
  * hold must name the same starting side. The package may also list up to
  * MAX_HOLD_PROBES "hold_probes" quests (the sieges, the finale, the peace
  * council): any stage of one makes the game check the watched holds again.
+ *
+ * A house_owned trigger names a player house's interior cell. The game reports
+ * it once the player owns the cell (the purchase scripts make PlayerFaction, or
+ * the player, its owner); a house is never un-owned, so it is stored once.
  */
 declare(strict_types=1);
 
@@ -44,6 +48,7 @@ final class OghmaUpdateRules
     public const KIND_QUEST_STAGE = 'quest_stage';
     public const KIND_ACTOR_DEATH = 'actor_death';
     public const KIND_HOLD_OWNER = 'hold_owner';
+    public const KIND_HOUSE_OWNED = 'house_owned';
     // A hold owner as the game's CWOwner keyword data holds it, and as the milestone stage stores it.
     public const HOLD_OWNERS = ['imperial' => 1, 'sons' => 2];
     // Quests whose stages make the game check the watched holds again; bounded so the check stays cheap.
@@ -431,16 +436,22 @@ final class OghmaUpdateRules
      * @return array{quests: list<array{plugin: string, form_id: string, editor_id: string, stages: list<int>, aliases: list<string>}>,
      *     actors: list<array{plugin: string, form_id: string}>,
      *     holds: list<array{plugin: string, form_id: string, editor_id: string, initial: string, owners: list<string>}>,
-     *     hold_probes: list<array{plugin: string, form_id: string, editor_id: string}>}
+     *     hold_probes: list<array{plugin: string, form_id: string, editor_id: string}>,
+     *     houses: list<array{plugin: string, form_id: string, editor_id: string}>}
      */
     public function watchSet(int $actorLimit = PHP_INT_MAX): array
     {
         $quests = [];
         $actors = [];
         $holds = [];
+        $houses = [];
         foreach ($this->rules as $rule) {
             $trigger = $rule['trigger'];
             $form = strtolower($trigger['plugin']) . ':' . $trigger['form_id'];
+            if ($trigger['kind'] === self::KIND_HOUSE_OWNED) {
+                $houses[$form] = ['plugin' => $trigger['plugin'], 'form_id' => $trigger['form_id'], 'editor_id' => $trigger['editor_id']];
+                continue;
+            }
             if ($trigger['kind'] === self::KIND_ACTOR_DEATH) {
                 $actors[$form] = ['plugin' => $trigger['plugin'], 'form_id' => $trigger['form_id']];
                 continue;
@@ -487,6 +498,7 @@ final class OghmaUpdateRules
         ksort($quests);
         ksort($actors);
         ksort($holds);
+        ksort($houses);
         foreach ($holds as &$hold) {
             // The game's order of the sides, imperial first.
             $hold['owners'] = array_values(array_filter(array_keys(self::HOLD_OWNERS), static fn (string $owner): bool => isset($hold['owners'][$owner])));
@@ -501,7 +513,7 @@ final class OghmaUpdateRules
         unset($quest);
 
         return ['quests' => array_values($quests), 'actors' => array_values($actors), 'holds' => array_values($holds),
-            'hold_probes' => $holds === [] ? [] : $this->holdProbes];
+            'hold_probes' => $holds === [] ? [] : $this->holdProbes, 'houses' => array_values($houses)];
     }
 
     /**
@@ -630,7 +642,9 @@ final class OghmaUpdateRules
             self::KIND_HOLD_OWNER => ['kind', 'plugin', 'form_id', 'editor_id', 'owner', 'initial'],
             default => ['kind', 'plugin', 'form_id', 'editor_id'],
         };
-        if (!in_array($kind, [self::KIND_QUEST_STAGE, self::KIND_ACTOR_DEATH, self::KIND_HOLD_OWNER], true) || array_diff(array_keys($trigger), $allowed) !== []) {
+        if (!in_array($kind, [self::KIND_QUEST_STAGE, self::KIND_ACTOR_DEATH, self::KIND_HOLD_OWNER, self::KIND_HOUSE_OWNED], true)
+            || array_diff(array_keys($trigger), $allowed) !== []
+        ) {
             throw new InvalidArgumentException("Rule {$id} has an unknown trigger kind or key.");
         }
         $plugin = $trigger['plugin'] ?? null;
@@ -648,6 +662,9 @@ final class OghmaUpdateRules
         $requires = [];
         $owner = null;
         $initial = null;
+        if ($kind === self::KIND_HOUSE_OWNED && !is_string($editorId)) {
+            throw new InvalidArgumentException("Rule {$id} needs the house cell's editor ID.");
+        }
         if ($kind === self::KIND_HOLD_OWNER) {
             $owner = $trigger['owner'] ?? null;
             $initial = $trigger['initial'] ?? null;

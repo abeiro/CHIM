@@ -2,7 +2,7 @@
   "format": "chim-oghma-jarls",
   "format_version": 1,
   "package": "skyrim-vanilla-v1",
-  "source": "Read-only xEdit dump of Skyrim.esm (winning overrides): every placed actor whose base is in JobJarlFaction, grouped by the hold of the location it is placed in. Vanilla quests (MQ302, CWResolution01) find the sitting Jarl with GetInFaction JobJarlFaction; the Civil War swaps Jarls by moving them in and out of that faction.",
+  "source": "Read-only xEdit dump of Skyrim.esm (winning overrides): every placed actor whose base is in JobJarlFaction, grouped by the hold of the location it is placed in. Vanilla quests (MQ302, CWResolution01) find the sitting Jarl with GetInFaction JobJarlFaction; the Civil War swaps Jarls by moving them in and out of that faction. Each hold also names its crime faction, whose crime gold is the player's bounty there.",
   "faction": {
     "plugin": "Skyrim.esm",
     "form_id": "050920",
@@ -32,7 +32,12 @@
           "editor_id": "BrylingREF",
           "name": "Bryling"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "029DB0",
+        "editor_id": "CrimeFactionHaafingar"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -51,7 +56,12 @@
           "editor_id": "SorliREF",
           "name": "Sorli the Builder"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "02816D",
+        "editor_id": "CrimeFactionHjaalmarch"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -70,7 +80,12 @@
           "editor_id": "BrinaMerilisREF",
           "name": "Brina Merilis"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "02816E",
+        "editor_id": "CrimeFactionPale"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -89,7 +104,12 @@
           "editor_id": "KraldarRef",
           "name": "Kraldar"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "02816F",
+        "editor_id": "CrimeFactionWinterhold"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -108,7 +128,12 @@
           "editor_id": "ThongvorREF",
           "name": "Thongvor Silver-Blood"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "02816C",
+        "editor_id": "CrimeFactionReach"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -133,7 +158,12 @@
           "editor_id": "HrongarREF",
           "name": "Hrongar"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "0267EA",
+        "editor_id": "CrimeFactionWhiterun"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -152,7 +182,12 @@
           "editor_id": "BrunwulfREF",
           "name": "Brunwulf Free-Winter"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "0267E3",
+        "editor_id": "CrimeFactionEastmarch"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -171,7 +206,12 @@
           "editor_id": "DengeirREF",
           "name": "Dengeir of Stuhn"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "028170",
+        "editor_id": "CrimeFactionFalkreath"
+      }
     },
     {
       "plugin": "Skyrim.esm",
@@ -190,7 +230,12 @@
           "editor_id": "MavenRef",
           "name": "Maven Black-Briar"
         }
-      ]
+      ],
+      "crime_faction": {
+        "plugin": "Skyrim.esm",
+        "form_id": "02816B",
+        "editor_id": "CrimeFactionRift"
+      }
     }
   ]
 }

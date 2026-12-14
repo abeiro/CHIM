@@ -2,7 +2,8 @@
 // the filter and per-load dedupe the TESQuestStageEvent sink runs through, the live batch timing, the
 // load snapshot difference and the POST /api/v1/quests/progress bodies. It also holds the watched Civil War
 // holds: which side holds each one is compared with what the server knows, and a change is reported once. Each listed
-// hold's sitting Jarl is compared the same way. It holds no game pointers and
+// hold's sitting Jarl and the player's bounty there are compared the same way, and a watched house the player came to
+// own is reported once. It holds no game pointers and
 // takes no lock, so it can be checked outside the game; QuestMilestones owns the one instance, guards
 // it with its mutex and does every game read.
 
@@ -42,6 +43,9 @@ namespace chim {
         static constexpr std::uint16_t HOLD_SONS = 2;
         // Placed actors that can be one hold's Jarl (vanilla has two or three).
         static constexpr std::size_t MAX_JARL_CANDIDATES = 8;
+        // Player houses a rule names (vanilla has eleven, Hearthfire included) and holds whose bounty is watched.
+        static constexpr std::size_t MAX_WATCHED_HOUSES = 64;
+        static constexpr std::int64_t MAX_BOUNTY = 2147483647;
         static constexpr std::size_t MAX_KNOWN = 4096;
         static constexpr std::size_t MAX_ALIASES = 16;
         static constexpr std::size_t MAX_NAME_BYTES = 128;
@@ -117,6 +121,31 @@ namespace chim {
             std::optional<std::size_t> candidate;
         };
 
+        // A house a rule names: its interior cell and editor ID.
+        struct WatchedHouse {
+            FormKey     cell;
+            std::string editorId;
+        };
+
+        // A hold whose bounty is watched: the hold location and the crime faction that holds the player's bounty there.
+        struct WatchedBounty {
+            FormKey     hold;
+            std::string editorId;
+            FormKey     faction;
+        };
+
+        // The bounty the server already holds for a hold.
+        struct KnownBounty {
+            FormKey       hold;
+            std::int64_t  bounty = 0;
+        };
+
+        // The bounty read for a watched bounty hold, by its position in the watch.
+        struct BountyReading {
+            std::size_t  index = 0;
+            std::int64_t bounty = 0;
+        };
+
         // One checked 200 answer of the watch read.
         struct Watch {
             std::string               version;
@@ -132,6 +161,11 @@ namespace chim {
             std::optional<FormKey>       jarlFaction;
             std::vector<WatchedJarlHold> jarlHolds;
             std::vector<KnownJarl>       knownJarls;
+            // Watched houses and the ones the server already holds as owned; bounty holds and their newest bounty.
+            std::vector<WatchedHouse>    houses;
+            std::vector<FormKey>         knownHouses;
+            std::vector<WatchedBounty>   bounties;
+            std::vector<KnownBounty>     knownBounties;
         };
 
         // A reference or location an alias held, with the name the player sees.
@@ -141,11 +175,12 @@ namespace chim {
             std::string name;
         };
 
-        enum class Kind { QuestStage, ActorDeath, HoldOwner, HoldJarl };
+        enum class Kind { QuestStage, ActorDeath, HoldOwner, HoldJarl, HouseOwned, HoldBounty };
 
         // One reported milestone. runtimeId is the loaded quest, actor base or hold location, for the game
         // reads made just before sending; logEntry and fills are those reads. A hold's stage is its side. A
-        // Jarl item names its hold and the sitting Jarl (none when empty).
+        // Jarl item names its hold and the sitting Jarl (none when empty); a house item its cell; a bounty item its hold
+        // and the bounty.
         struct Item {
             Kind                     kind = Kind::QuestStage;
             FormKey                  form;
@@ -156,6 +191,7 @@ namespace chim {
             std::optional<int>       logEntry;
             std::vector<AliasFill>   aliases;
             std::optional<FormKey>   jarl;
+            std::int64_t             bounty = 0;
 
             // Identity of the milestone, for the known and sent sets.
             std::string key() const;
@@ -189,7 +225,7 @@ namespace chim {
         enum class Reply { Accepted, Drop, RereadAndResend, RetryLater, Failed };
 
         // What a watched form must be in the game.
-        enum class FormKind { Quest, Actor, Location, Faction, Reference };
+        enum class FormKind { Quest, Actor, Location, Faction, Reference, Cell };
 
         // The loaded form behind a watched key, or 0 when its plugin is not loaded or the form is of
         // the wrong type. The game side may also correct the key's plugin spelling and the quest's
@@ -269,6 +305,20 @@ namespace chim {
         // the first load fills every hold. argSnapshot compares with the server's Jarl only, as in acceptHolds.
         std::vector<Item> acceptJarls(const std::vector<JarlReading>& argReadings, bool argSnapshot);
 
+        // The loaded interior cell of each watched house, in watch order (0 where not loaded).
+        std::vector<std::uint32_t> houseCells() const;
+
+        // The house items for the watched houses at argOwned (positions in houseCells()) the server does not hold as
+        // owned and this load has not reported.
+        std::vector<Item> acceptHouses(const std::vector<std::size_t>& argOwned);
+
+        // The loaded crime faction of each watched bounty hold, in watch order (0 where not loaded).
+        std::vector<std::uint32_t> bountyFactions() const;
+
+        // The bounty changes among argReadings: a bounty that differs from the hold's current one (this load's last
+        // report, else the server's newest; 0 when neither). argSnapshot compares with the server's only.
+        std::vector<Item> acceptBounties(const std::vector<BountyReading>& argReadings, bool argSnapshot);
+
         // Queues a live item and says whether to wait, start the 2 s timer or send a full batch now.
         Flush enqueue(Item argItem);
 
@@ -291,6 +341,9 @@ namespace chim {
     private:
         // Reads the optional jarls and known.hold_jarls fields into argWatch; false when any is malformed.
         static bool parseWorld(const nlohmann::json& argBody, const nlohmann::json& argKnown, Watch& argWatch);
+
+        // Reads the optional houses, bounties, known.houses_owned and known.hold_bounties fields; false when malformed.
+        static bool parsePlayer(const nlohmann::json& argBody, const nlohmann::json& argKnown, Watch& argWatch);
 
         // Packs a loaded quest ID and a stage into one hash key.
         static std::uint64_t stageKey(std::uint32_t argQuestId, std::uint16_t argStage);
@@ -330,6 +383,13 @@ namespace chim {
         std::vector<std::vector<std::uint32_t>>      jarlRuntimeIds;
         std::unordered_map<std::string, std::string> knownJarls;
         std::unordered_map<std::string, std::string> sentJarls;
+        // Each watched house's and bounty faction's loaded form by watch position; owned house cells by key; each bounty
+        // hold's bounty by key after the server's newest record and after this load's last report.
+        std::vector<std::uint32_t>                    houseRuntimeIds;
+        std::vector<std::uint32_t>                    bountyRuntimeIds;
+        std::unordered_set<std::string>               knownHouses;
+        std::unordered_map<std::string, std::int64_t> knownBounties;
+        std::unordered_map<std::string, std::int64_t> sentBounties;
         std::deque<Item>                queue;
         bool                            timerArmed = false;
     };

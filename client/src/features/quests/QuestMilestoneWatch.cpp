@@ -90,6 +90,13 @@ namespace chim {
         if (kind == Kind::HoldJarl) {
             return std::format("j:{}:{}", form.key(), jarl ? jarl->key() : std::string("none"));
         }
+        // A house is owned once; a bounty is one milestone per hold and amount.
+        if (kind == Kind::HouseOwned) {
+            return "o:" + form.key();
+        }
+        if (kind == Kind::HoldBounty) {
+            return std::format("b:{}:{}", form.key(), bounty);
+        }
         return std::format("q:{}:{}", form.key(), stage);
     }
 
@@ -193,7 +200,7 @@ namespace chim {
             }
             watch.knownHolds.push_back({std::move(*form), side});
         }
-        if (!parseWorld(argBody, known, watch)) {
+        if (!parseWorld(argBody, known, watch) || !parsePlayer(argBody, known, watch)) {
             return std::nullopt;
         }
         std::size_t stageCount = 0;
@@ -303,10 +310,61 @@ namespace chim {
         return true;
     }
 
+    bool QuestMilestoneWatch::parsePlayer(const nlohmann::json& argBody, const nlohmann::json& argKnown, Watch& argWatch) {
+        // All four fields are optional (an older server sends none); one bad entry refuses the whole watch.
+        const auto houses = list(argBody, "houses");
+        const auto bounties = list(argBody, "bounties");
+        const auto knownHouses = list(argKnown, "houses_owned");
+        const auto knownBounties = list(argKnown, "hold_bounties");
+        if (!houses || !bounties || !knownHouses || !knownBounties || houses->size() > MAX_WATCHED_HOUSES || bounties->size() > MAX_WATCHED_HOLDS
+            || knownHouses->size() > MAX_KNOWN || knownBounties->size() > MAX_KNOWN) {
+            return false;
+        }
+        for (const auto& entry : *houses) {
+            auto form = parseForm(entry);
+            WatchedHouse house{form ? std::move(*form) : FormKey{}, text(entry, "editor_id")};
+            if (!form || house.editorId.empty()) {
+                return false;
+            }
+            argWatch.houses.push_back(std::move(house));
+        }
+        for (const auto& entry : *bounties) {
+            auto hold = parseForm(entry);
+            auto faction = entry.is_object() && entry.contains("faction") ? parseForm(entry["faction"]) : std::nullopt;
+            WatchedBounty watched{hold ? std::move(*hold) : FormKey{}, text(entry, "editor_id"), faction ? std::move(*faction) : FormKey{}};
+            if (!hold || !faction || watched.editorId.empty()) {
+                return false;
+            }
+            argWatch.bounties.push_back(std::move(watched));
+        }
+        for (const auto& entry : *knownHouses) {
+            auto form = parseForm(entry);
+            if (!form) {
+                return false;
+            }
+            argWatch.knownHouses.push_back(std::move(*form));
+        }
+        for (const auto& entry : *knownBounties) {
+            auto       form = parseForm(entry);
+            const auto value = entry.is_object() ? entry.find("bounty") : entry.end();
+            if (!form || value == entry.end() || !value->is_number_integer() || value->get<std::int64_t>() < 0 || value->get<std::int64_t>() > MAX_BOUNTY) {
+                return false;
+            }
+            argWatch.knownBounties.push_back({std::move(*form), value->get<std::int64_t>()});
+        }
+        return true;
+    }
+
     nlohmann::json QuestMilestoneWatch::itemJson(const Item& argItem, bool argRemove) {
         // A remove names the milestone only; an add also carries the journal entry and alias fills.
         if (argItem.kind == Kind::ActorDeath) {
             return {{"kind", "actor_death"}, {"actor", formJson(argItem.form)}};
+        }
+        if (argItem.kind == Kind::HouseOwned) {
+            return {{"kind", "house_owned"}, {"house", formJson(argItem.form, &argItem.editorId)}};
+        }
+        if (argItem.kind == Kind::HoldBounty) {
+            return {{"kind", "hold_bounty"}, {"hold", formJson(argItem.form, &argItem.editorId)}, {"bounty", argItem.bounty}};
         }
         if (argItem.kind == Kind::HoldJarl) {
             return {{"kind", "hold_jarl"}, {"hold", formJson(argItem.form, &argItem.editorId)},
@@ -430,6 +488,22 @@ namespace chim {
         for (const auto& jarl : watch.knownJarls) {
             knownJarls[jarl.hold.key()] = jarl.jarl ? jarl.jarl->key() : std::string("none");
         }
+        knownHouses.clear();
+        knownBounties.clear();
+        houseRuntimeIds.clear();
+        bountyRuntimeIds.clear();
+        for (auto& house : watch.houses) {
+            houseRuntimeIds.push_back(argResolve ? argResolve(house.cell, nullptr, FormKind::Cell) : 0);
+        }
+        for (auto& bounty : watch.bounties) {
+            bountyRuntimeIds.push_back(argResolve ? argResolve(bounty.faction, nullptr, FormKind::Faction) : 0);
+        }
+        for (const auto& house : watch.knownHouses) {
+            knownHouses.insert(house.key());
+        }
+        for (const auto& bounty : watch.knownBounties) {
+            knownBounties[bounty.hold.key()] = bounty.bounty;
+        }
         for (std::size_t index = 0; index < watch.quests.size(); ++index) {
             auto&      quest = watch.quests[index];
             const auto runtimeId = argResolve ? argResolve(quest.form, &quest.editorId, FormKind::Quest) : 0;
@@ -504,6 +578,11 @@ namespace chim {
         jarlRuntimeIds.clear();
         knownJarls.clear();
         sentJarls.clear();
+        houseRuntimeIds.clear();
+        bountyRuntimeIds.clear();
+        knownHouses.clear();
+        knownBounties.clear();
+        sentBounties.clear();
         queue.clear();
         timerArmed = false;
     }
@@ -691,6 +770,69 @@ namespace chim {
         return items;
     }
 
+    std::vector<std::uint32_t> QuestMilestoneWatch::houseCells() const {
+        // Empty before a watch that lists houses.
+        return watch.enabled ? houseRuntimeIds : std::vector<std::uint32_t>{};
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptHouses(const std::vector<std::size_t>& argOwned) {
+        // A house is owned for good, so one the server holds or this load sent is never sent again.
+        std::vector<Item> items;
+        if (!watch.enabled) {
+            return items;
+        }
+        for (const auto index : argOwned) {
+            if (index >= watch.houses.size()) {
+                continue;
+            }
+            const auto& house = watch.houses[index];
+            Item        item{Kind::HouseOwned, house.cell, house.editorId};
+            if (knownHouses.contains(house.cell.key()) || !sent.insert(item.key()).second) {
+                continue;
+            }
+            items.push_back(std::move(item));
+        }
+        return items;
+    }
+
+    std::vector<std::uint32_t> QuestMilestoneWatch::bountyFactions() const {
+        // Empty before a watch that lists bounty holds.
+        return watch.enabled ? bountyRuntimeIds : std::vector<std::uint32_t>{};
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptBounties(const std::vector<BountyReading>& argReadings, bool argSnapshot) {
+        // The current bounty is this load's last report (live checks), else the server's newest, else 0, so a clean
+        // record is never sent and a bounty paid off (back to 0) is.
+        std::vector<Item> items;
+        if (!watch.enabled) {
+            return items;
+        }
+        for (const auto& reading : argReadings) {
+            if (reading.index >= watch.bounties.size() || reading.bounty < 0 || reading.bounty > MAX_BOUNTY) {
+                continue;
+            }
+            const auto&  hold = watch.bounties[reading.index];
+            const auto   holdKey = hold.hold.key();
+            std::int64_t current = 0;
+            const auto   sentBounty = sentBounties.find(holdKey);
+            const auto   knownBounty = knownBounties.find(holdKey);
+            if (!argSnapshot && sentBounty != sentBounties.end()) {
+                current = sentBounty->second;
+            } else if (knownBounty != knownBounties.end()) {
+                current = knownBounty->second;
+            }
+            if (reading.bounty == current) {
+                continue;
+            }
+            sentBounties[holdKey] = reading.bounty;
+            Item item{Kind::HoldBounty, hold.hold, hold.editorId};
+            item.bounty = reading.bounty;
+            sent.insert(item.key());
+            items.push_back(std::move(item));
+        }
+        return items;
+    }
+
     QuestMilestoneWatch::Flush QuestMilestoneWatch::enqueue(Item argItem) {
         // A full batch goes at once; the first item of an empty queue starts the one timer.
         if (queue.size() >= MAX_QUEUED_ITEMS) {
@@ -790,7 +932,13 @@ namespace chim {
             const bool listedJarl = item.kind == Kind::HoldJarl && std::ranges::any_of(watch.jarlHolds, [&item](const WatchedJarlHold& argHold) {
                 return argHold.hold.key() == item.form.key();
             });
-            const bool wanted = listedJarl || watchedKeys.contains(key);
+            const bool listedHouse = item.kind == Kind::HouseOwned && std::ranges::any_of(watch.houses, [&item](const WatchedHouse& argHouse) {
+                return argHouse.cell.key() == item.form.key();
+            });
+            const bool listedBounty = item.kind == Kind::HoldBounty && std::ranges::any_of(watch.bounties, [&item](const WatchedBounty& argBounty) {
+                return argBounty.hold.key() == item.form.key();
+            });
+            const bool wanted = listedJarl || listedHouse || listedBounty || watchedKeys.contains(key);
             if (wanted && !known.contains(key)) {
                 items.push_back(item);
             }

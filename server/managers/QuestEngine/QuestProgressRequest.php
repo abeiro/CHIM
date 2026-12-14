@@ -7,7 +7,9 @@
  *    "add":    [0..512 x {"kind": "quest_stage", "quest": {"plugin", "form_id", "editor_id"}, "stage", "log_entry", "aliases": {}}
  *                       | {"kind": "actor_death", "actor": {"plugin", "form_id"}}
  *                       | {"kind": "hold_owner", "hold": {"plugin", "form_id", "editor_id"}, "owner": "imperial"|"sons"}
- *                       | {"kind": "hold_jarl", "hold": {"plugin", "form_id", "editor_id"}, "jarl": {"plugin", "form_id"}|null}],
+ *                       | {"kind": "hold_jarl", "hold": {"plugin", "form_id", "editor_id"}, "jarl": {"plugin", "form_id"}|null}
+ *                       | {"kind": "house_owned", "house": {"plugin", "form_id", "editor_id"}}
+ *                       | {"kind": "hold_bounty", "hold": {"plugin", "form_id", "editor_id"}, "bounty": 0..2147483647}],
  *    "remove": [quest_stage items without log_entry and aliases | actor_death items]}
  *
  * A form is named by the plugin that first defines it and its local form ID,
@@ -22,7 +24,9 @@
  * removed and a remove item of that kind refuses the report.
  * A hold_jarl item says which actor sits as a hold's Jarl now (null: none
  * does). It is history too, so it may not be removed; it has no stage. The
- * Jarl is kept in aliases.
+ * Jarl is kept in aliases. A house_owned item says the player owns a
+ * house's interior cell, and a hold_bounty item the player's bounty in a hold
+ * now (kept in aliases); neither may be removed.
  */
 declare(strict_types=1);
 
@@ -43,6 +47,9 @@ final class QuestProgressRequest
     public const MAX_ALIASES = 8;
     // A hold's sitting Jarl, as the game reports it.
     public const KIND_HOLD_JARL = 'hold_jarl';
+    // The player's bounty in a hold, as the game reports it; the house kind is OghmaUpdateRules::KIND_HOUSE_OWNED.
+    public const KIND_HOLD_BOUNTY = 'hold_bounty';
+    public const MAX_BOUNTY = 2147483647;
     private const MAX_GAME_TIME = 9007199254740991;
     private const MAX_JSON_DEPTH = 8;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -174,12 +181,12 @@ final class QuestProgressRequest
             return ['kind' => $kind, ...$form, 'editor_id' => $hold['editor_id'], 'stage' => OghmaUpdateRules::HOLD_OWNERS[$owner],
                 'log_entry' => null, 'aliases' => []];
         }
-        if ($kind === self::KIND_HOLD_JARL) {
+        if ($kind === self::KIND_HOLD_JARL || $kind === self::KIND_HOLD_BOUNTY || $kind === OghmaUpdateRules::KIND_HOUSE_OWNED) {
             if (!$adding) {
                 throw self::invalid();
             }
 
-            return self::jarlItem($item);
+            return self::worldItem($item);
         }
         if ($kind !== 'quest_stage') {
             throw self::invalid();
@@ -207,26 +214,42 @@ final class QuestProgressRequest
     }
 
     /**
-     * Checks a hold_jarl item: the hold location and the sitting Jarl's placed reference, or null when none sits.
+     * Checks a hold_jarl, hold_bounty or house_owned item: a located form with its editor ID and the kind's one value
+     * (the sitting Jarl's placed reference or null, the bounty, nothing for a house), kept in aliases.
      *
      * @param array<string, mixed> $item
      * @return array<string, mixed>
      */
-    private static function jarlItem(array $item): array
+    private static function worldItem(array $item): array
     {
-        self::requireKeys($item, ['kind', 'hold', 'jarl']);
-        $hold = $item['hold'];
-        if (!self::isObject($hold)) {
+        $kind = $item['kind'];
+        $subjectKey = $kind === OghmaUpdateRules::KIND_HOUSE_OWNED ? 'house' : 'hold';
+        $valueKey = match ($kind) {
+            self::KIND_HOLD_JARL => 'jarl',
+            self::KIND_HOLD_BOUNTY => 'bounty',
+            default => null,
+        };
+        self::requireKeys($item, $valueKey === null ? ['kind', $subjectKey] : ['kind', $subjectKey, $valueKey]);
+        $subject = $item[$subjectKey];
+        if (!self::isObject($subject)) {
             throw self::invalid();
         }
-        self::requireKeys($hold, ['plugin', 'form_id', 'editor_id']);
-        if (!is_string($hold['editor_id']) || preg_match(self::EDITOR_ID_PATTERN, $hold['editor_id']) !== 1) {
+        self::requireKeys($subject, ['plugin', 'form_id', 'editor_id']);
+        if (!is_string($subject['editor_id']) || preg_match(self::EDITOR_ID_PATTERN, $subject['editor_id']) !== 1) {
             throw self::invalid();
         }
-        $jarl = $item['jarl'] === null ? null : self::form($item['jarl']);
+        $aliases = [];
+        if ($kind === self::KIND_HOLD_JARL) {
+            $aliases['jarl'] = $item['jarl'] === null ? null : self::form($item['jarl']);
+        } elseif ($kind === self::KIND_HOLD_BOUNTY) {
+            if (!is_int($item['bounty']) || $item['bounty'] < 0 || $item['bounty'] > self::MAX_BOUNTY) {
+                throw self::invalid();
+            }
+            $aliases['bounty'] = $item['bounty'];
+        }
 
-        return ['kind' => self::KIND_HOLD_JARL, ...self::form(['plugin' => $hold['plugin'], 'form_id' => $hold['form_id']]),
-            'editor_id' => $hold['editor_id'], 'stage' => null, 'log_entry' => null, 'aliases' => ['jarl' => $jarl]];
+        return ['kind' => $kind, ...self::form(['plugin' => $subject['plugin'], 'form_id' => $subject['form_id']]),
+            'editor_id' => $subject['editor_id'], 'stage' => null, 'log_entry' => null, 'aliases' => $aliases];
     }
 
     /**

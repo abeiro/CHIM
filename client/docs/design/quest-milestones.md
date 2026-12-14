@@ -52,6 +52,13 @@ record and its local FormID as six upper-case hex digits (light plugins included
   each candidate that is alive, at the same moments as the holds, and reports the first that sits (or none) when
   it differs from the server's newest. A hold none of whose candidates is loaded is not read. Jarls are history
   too and never removed.
+- Houses and bounties (`house_owned`, `hold_bounty`, added 2026-12-13): the house purchase script
+  (`HousePurchaseScript.PurchaseHouse`) makes `PlayerFaction` the owner of the house's interior cell, and Raven Rock makes
+  the player the owner of Severin Manor. The watch's `houses` lists the cells World Oghma rules name; the plugin reports
+  a cell whose owner is `PlayerFaction` (Skyrim.esm 000DB1) or the player once. The watch's `bounties` names each hold's
+  crime faction; `TESFaction::GetCrimeGold()` is the player's bounty there, reported whenever it differs from the
+  server's newest (a clean record is never sent). Both are read in the load snapshot, at the hold checks and when the
+  player settles in a new location.
 
 
 ## Before turning on ReadJournalEntry

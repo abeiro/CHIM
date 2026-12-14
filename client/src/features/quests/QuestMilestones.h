@@ -11,7 +11,9 @@
 // after a stage of a hold probe quest (sieges, the finale, the peace council), when the war's scripts
 // have set the new owner. A changed owner is reported once; a past owner is never removed. Each listed hold's
 // sitting Jarl (the candidate in the Jarl faction, as vanilla quests test it) is read at the same moments and
-// reported when it differs.
+// reported when it differs. The houses a rule names and the player's bounty in each hold are read at the same moments
+// and whenever the player settles in a new location: a house the player came to own is reported once, a bounty
+// whenever it changes.
 
 #pragma once
 
@@ -52,6 +54,10 @@ namespace chim {
 
         // Game thread (death event): a watched actor base that died is queued, tracked or not.
         void onActorDeath(RE::Actor* argVictim);
+
+        // Game thread (ContextEvents, once the player stayed in a new location): reads house ownership and bounties
+        // and sends what changed.
+        void onPlayerLocationSettled();
 
     private:
         using Item = QuestMilestoneWatch::Item;
@@ -95,6 +101,9 @@ namespace chim {
         // Game thread: reads each listed hold's sitting Jarl and returns the changes to report; argSnapshot as in
         // QuestMilestoneWatch::acceptJarls.
         std::vector<Item> readJarlChanges(const LoadSession& argSession, bool argSnapshot);
+
+        // Game thread: the houses the player came to own and the bounties that changed; argSnapshot as in acceptBounties.
+        std::vector<Item> readPlayerChanges(const LoadSession& argSession, bool argSnapshot);
 
         // Any thread: one hold check HOLD_CHECK_DELAY from now, unless one is already waiting.
         void scheduleHoldCheck(const LoadSession& argSession);

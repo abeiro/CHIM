@@ -46,7 +46,7 @@ ChimUi.page('oghma-world-state', ctx => {
     };
 
     // Hold strip: one chip per Civil War hold; a hold that changed hands is tinted and shows the day; the tooltip is what NPCs learned.
-    // The Jarl line appears once the game has reported the hold's Jarl.
+    // The Jarl line appears once the game has reported the hold's Jarl, the Wanted line while the player has a bounty there.
     const renderHolds = () => {
         const holds = Array.isArray(data.holds) ? data.holds : [];
         holdsBox.replaceChildren(...holds.map(hold => {
@@ -57,8 +57,16 @@ ChimUi.page('oghma-world-state', ctx => {
                 title: plain(hold.text) || `${str(hold.name)}: ${SIDES[side] || 'unknown'} since the war began`},
             h('span', {class: 'oghma-ws-hold-name', text: str(hold.name)}),
             h('span', {class: 'oghma-ws-hold-side', text: when || SIDES[side] || 'Unknown'}),
-            hold.jarl ? h('span', {class: 'oghma-ws-hold-jarl', text: hold.jarl.name ? `Jarl ${str(hold.jarl.name)}` : 'No Jarl'}) : null);
+            hold.jarl ? h('span', {class: 'oghma-ws-hold-jarl', text: hold.jarl.name ? `Jarl ${str(hold.jarl.name)}` : 'No Jarl'}) : null,
+            Number(hold.bounty) > 0 ? h('span', {class: 'oghma-ws-hold-bounty', text: `Wanted · ${Number(hold.bounty).toLocaleString()} gold`, title: `Bounty in this hold: ${Number(hold.bounty).toLocaleString()} gold`}) : null);
         }));
+    };
+
+    // A thin bar filled to argDone of argTotal, for the events summary and each card.
+    const progress = (argDone, argTotal) => {
+        const bar = h('span', {class: 'oghma-ws-progress', 'aria-hidden': 'true'}, h('span', {}));
+        bar.firstChild.style.width = `${argTotal > 0 ? Math.round((argDone / argTotal) * 100) : 0}%`;
+        return bar;
     };
 
     // Events: one card per story, one line per event. A happened event shows its day and the text NPCs learn from it;
@@ -67,9 +75,10 @@ ChimUi.page('oghma-world-state', ctx => {
         const sections = Array.isArray(data.sections) ? data.sections : [];
         const cards = sections.map(section => {
             const states = Array.isArray(section.states) ? section.states : [];
-            return h('section', {class: 'oghma-ws-card', 'aria-label': str(section.title)},
-                h('h3', {}, h('span', {text: str(section.title)}),
-                    h('span', {class: 'oghma-ws-count', text: `${states.filter(state => state.reached === true).length}/${states.length}`})),
+            const happened = states.filter(state => state.reached === true).length;
+            return h('section', {class: `oghma-ws-card${happened ? ' has-reached' : ''}`, 'aria-label': str(section.title)},
+                h('h3', {}, h('span', {text: str(section.title)}), h('span', {class: 'oghma-ws-count', text: `${happened}/${states.length}`})),
+                progress(happened, states.length),
                 h('ul', {}, states.map(state => h('li', {class: `oghma-ws-event${state.reached ? ' is-reached' : ''}`, title: state.reached ? null : plain(state.text)},
                     h('span', {class: 'oghma-ws-dot', role: 'img', 'aria-label': state.reached ? 'Happened' : 'Not yet'}),
                     h('span', {class: 'oghma-ws-label', text: str(state.label)}),
@@ -93,7 +102,10 @@ ChimUi.page('oghma-world-state', ctx => {
             renderHolds();
             const reached = Number(data.summary?.reached) || 0;
             const total = Number(data.summary?.total) || 0;
-            eventsSummary.textContent = `World events · ${reached.toLocaleString()} of ${total.toLocaleString()} happened`;
+            eventsSummary.replaceChildren(
+                h('span', {class: 'oghma-ws-events-title', text: 'World events'}),
+                progress(reached, total),
+                h('span', {class: 'oghma-ws-events-count', text: `${reached.toLocaleString()} of ${total.toLocaleString()} happened`}));
             eventsBox.hidden = false;
             renderSections();
         } catch (error) {
