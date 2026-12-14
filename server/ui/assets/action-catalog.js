@@ -68,8 +68,8 @@
     const FIELDS = [
         { name: 'enabled', label: 'Offer this action', type: 'boolean' },
         { name: 'label', label: 'Label', type: 'string', note: 'Shown on this page only. The model and the game use the wire name.' },
-        { name: 'description', label: 'Description', type: 'string', rows: 5, note: 'What the model is told this action does and when to use it.' },
-        { name: 'summary', label: 'Summary', type: 'string', rows: 2, note: 'One line for this list.' },
+        { name: 'description', label: 'Description', type: 'string', rows: 3, note: 'What the model is told this action does and when to use it.' },
+        { name: 'summary', label: 'Summary', type: 'string', rows: 1, note: 'One line for this list.' },
         { name: 'max_price', label: 'Price cap', type: 'integer', unit: 'gold', note: 'The highest price a sale may ask. 0 turns sales off.' },
         // take_gold_from_player's bound; its limits and default come from the projection.
         { name: 'max_amount', label: 'Maximum gold', type: 'integer', unit: 'gold' },
@@ -77,7 +77,7 @@
         { name: 'cost_gold', label: 'Room fee', type: 'integer', unit: 'gold' },
         // hire_carriage's and hire_ferry's driver roster: one exact name per line. The only field whose text keeps line breaks.
         { name: 'allowed_npc_names', label: 'Allowed drivers', type: 'string', rows: 6, multiline: true, note: 'One exact driver name per line.' },
-        { name: 'return_message', label: 'Result message', type: 'string', rows: 2, optional: true, note: 'Told to the NPC after the action happens. Tokens: {npc} {player} {target} {item} {amount} {result}. Empty uses the standard wording.' },
+        { name: 'return_message', label: 'Result message', type: 'string', rows: 1, optional: true, note: 'Told to the NPC after the action happens. Tokens: {npc} {player} {target} {item} {amount} {result}. Empty uses the standard wording.' },
         { name: 'confirmation', label: 'Ask before doing this', type: 'string', note: 'Ask shows Allow and Cancel in game first. Cancel stops it, and the NPC is told it did not happen.' },
         { name: 'category', label: 'Category', type: 'string' },
     ];
