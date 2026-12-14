@@ -375,8 +375,7 @@ Every action can be edited in Configuration > Actions. The values are installati
 **Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
 `description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
 `ActionMetadata::confirmable()` holds, `confirmation` (`none` or `ask`). Confirmable means the action has no confirmation of
-its own (`ActionDefinition::CONFIRM_NONE`), is not self-managed, reports a receipt and has no in-game hold of its own
-(`ActionEligibility::cooldownOwner()`), whose claim a Cancel could not give back. The self-managed actions keep their
+its own (`ActionDefinition::CONFIRM_NONE`), is not self-managed, and reports a receipt. The self-managed actions keep their
 own override path and computed suffixes (fees, fares, targets). For every other built-in, `ActionMetadata::applyToRows()`
 drops a disabled row (withheld reason `disabled`) and puts an edited summary or description in place of the owner's text.
 When the offered text starts with the default text, the list the server adds for the line (targets, choices) is kept after
@@ -388,7 +387,10 @@ on dialogue, Rechat, Director scenes (single and multi-actor) and group orders.
 playback, as a two-step sale does, then asks Confirm or Cancel in the CHIM confirmation view, or in the game's message box
 when that view cannot own the screen. A menu or another open question delays the question. Confirm runs the action only
 while its receipt, load and direct line are still current (otherwise `stale`). Cancel, a newer line, a reply that was not
-played or no answer within 60 seconds reports the receipt `cancelled` or `expired`, and nothing runs.
+played or no answer within 60 seconds reports the receipt `cancelled` or `expired`, and nothing runs. An action with an
+in-game hold (`ActionEligibility::cooldownOwner()`) claims it when the message is published, before the question. The first
+recorded `cancelled` or `expired` receipt of an asked message deletes that claim (`ComeCloserIssuedDAO::release()`: the row
+of that NPC, hold and line gamets), so a cancelled question does not use up the cooldown. A later claim keeps its own row.
 
 **Return messages.** `NpcActionOutcomes` attaches each receipt's effective `return_message`. `PromptManager::actionOutcomes()`
 writes an applied action with that template instead of "x: happened". The tokens are `{npc}`, `{player}`, `{target}`,

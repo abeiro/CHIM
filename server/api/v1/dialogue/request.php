@@ -11565,6 +11565,8 @@ function publishCooldownAction(
             $payload = ActionReceipt::mark($payload);
             if (($input['type'] ?? null) === 'dialogue.request') {
                 $payload['direct_action_feedback'] = 1;
+                // The hold is claimed above; a cancelled or expired question gives it back (ActionReceipt::record).
+                $payload = DialogueActions::askFirst($payload);
             }
         }
 

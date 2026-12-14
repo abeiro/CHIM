@@ -99,6 +99,22 @@ final class ComeCloserIssuedDAO
     }
 
     /**
+     * Deletes the one issue recorded at exactly this gamets for this actor and action, if it is still there.
+     *
+     * A later claim of the same hold has a later gamets, so it stays.
+     */
+    public static function release(string $playthroughId, int $characterId, int $gamets, string $action): void
+    {
+        self::entityManager()->getConnection()->executeStatement(
+            'DELETE FROM core_come_closer_issued WHERE issue_id = ('
+            . 'SELECT issue_id FROM core_come_closer_issued '
+            . 'WHERE playthrough_id = :playthrough AND character_id = :character AND action = :action AND gamets = :gamets '
+            . 'ORDER BY issue_id DESC LIMIT 1)',
+            ['playthrough' => $playthroughId, 'character' => $characterId, 'gamets' => $gamets, 'action' => $action]
+        );
+    }
+
+    /**
      * Deletes issues after a save or load point, for every action in this table. The row at that exact gamets stays, as a context event does.
      */
     public static function rewind(string $playthroughId, int $gamets): void

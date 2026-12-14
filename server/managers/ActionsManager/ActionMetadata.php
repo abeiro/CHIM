@@ -1065,11 +1065,9 @@ final class ActionMetadata
     {
         $definition = ActionDefinitions::forAction($id);
 
-        // An action with its own hold claims it before the question, so a Cancel would still use up its cooldown.
         return $definition !== null && $definition->confirmation === ActionDefinition::CONFIRM_NONE
             && !in_array($id, self::SELF_MANAGED, true)
-            && in_array($id, ActionDefinitions::receiptActions(), true)
-            && ActionEligibility::cooldownOwner($id) === null;
+            && in_array($id, ActionDefinitions::receiptActions(), true);
     }
 
     /**
