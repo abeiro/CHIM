@@ -8,7 +8,7 @@
  * stored pending just before its message is completed, with the message ID in
  * the metadata, so the game's playback confirmation can always find and close it.
  * Both keep the request's conversation_id, when it has a valid one, in the same
- * metadata; context selection uses it only to rank lines already eligible.
+ * metadata. Only opted-in lines participate in explicit memory grouping.
  */
 declare(strict_types=1);
 
@@ -114,13 +114,17 @@ final class DialogueEventRecorder
      * The dialogue endpoint has already validated the field; an invalid value here is left out rather than stored.
      *
      * @param array<string, mixed> $request
-     * @return array<string, string>
+     * @return array{conversation_id?: string, multichat?: true}
      */
     public static function conversationMetadata(array $request): array
     {
         $conversationId = $request['conversation_id'] ?? null;
 
-        return DialogueContextRequest::isConversationId($conversationId) ? [ContextManager::CONVERSATION_ID => $conversationId] : [];
+        if (!DialogueContextRequest::isConversationId($conversationId)) {
+            return [];
+        }
+
+        return [ContextManager::CONVERSATION_ID => $conversationId] + (isset($request['multichat']) ? ['multichat' => true] : []);
     }
 
     /**
