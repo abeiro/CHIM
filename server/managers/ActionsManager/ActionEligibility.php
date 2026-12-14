@@ -154,7 +154,6 @@ final class ActionEligibility
             }
         }
         // Wired by hand outside the registry, but still editable built-ins.
-        $ids[CheatConsoleAction::ACTION] = true;
         $ids[TakeHeldItemAction::ACTION] = true;
         self::$actionIds = array_keys($ids);
 

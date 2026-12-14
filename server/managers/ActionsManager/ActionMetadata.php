@@ -1046,8 +1046,7 @@ final class ActionMetadata
         if (!in_array($id, ActionEligibility::actionIds(), true)) {
             return null;
         }
-        $rows = $id === CheatConsoleAction::ACTION ? CheatConsoleAction::actions()
-            : ($id === TakeHeldItemAction::ACTION ? TakeHeldItemAction::actions() : (ActionDefinitions::forAction($id)?->promptRows() ?? []));
+        $rows = $id === TakeHeldItemAction::ACTION ? TakeHeldItemAction::actions() : (ActionDefinitions::forAction($id)?->promptRows() ?? []);
         foreach ($rows as $row) {
             if (($row['name'] ?? null) !== $id || !is_string($row['description'] ?? null)) {
                 continue;
@@ -1117,7 +1116,7 @@ final class ActionMetadata
             in_array($id, ['rent_room', 'hire_carriage', 'hire_ferry', 'training'], true) => 'services',
             in_array($id, ['forgive_crime', 'add_bounty', 'pay_bounty', 'arrest_player'], true) => 'crime',
             in_array($id, ['perform_song', 'read_book', 'resume_reading', 'stop_reading'], true) => 'books_music',
-            in_array($id, [...NarratorActions::ACTIONS, CheatConsoleAction::ACTION], true) => 'narrator',
+            in_array($id, NarratorActions::ACTIONS, true) => 'narrator',
             default => 'social',
         };
     }

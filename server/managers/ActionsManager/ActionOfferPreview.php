@@ -301,7 +301,7 @@ final class ActionOfferPreview
             ];
         }
         // The hand-wired built-ins and the plugin content actions, gated by the same effective values dialogue reads.
-        $extra = [CheatConsoleAction::ACTION => CheatConsoleAction::class, TakeHeldItemAction::ACTION => TakeHeldItemAction::class];
+        $extra = [TakeHeldItemAction::ACTION => TakeHeldItemAction::class];
         foreach (ContentActions::all() as $content) {
             $extra[$content['id']] = $content['owner'];
         }

@@ -221,10 +221,8 @@ final class ActionCatalog
                 default => self::definedAction($definition, $declaration),
             };
         }
-        // Wired by hand outside the registry, but listed so they can be switched off and edited like the others.
-        foreach ([[CheatConsoleAction::actions()[0], 'Cheat Mode console', CheatConsoleAction::class, 'managers/ActionsManager/CheatConsoleAction.php',
-            'Listed only on a Cheat Mode line the game offered it on, to the resolved NPC. The player confirms the exact command first.'],
-            [TakeHeldItemAction::actions()[0], 'Take held item', TakeHeldItemAction::class, 'managers/ActionsManager/TakeHeldItemAction.php',
+        // Wired by hand outside the registry, but listed so it can be switched off and edited like the others.
+        foreach ([[TakeHeldItemAction::actions()[0], 'Take held item', TakeHeldItemAction::class, 'managers/ActionsManager/TakeHeldItemAction.php',
             'Listed only on the exact direct line the game offered it on, while the player holds an item out.']] as [$row, $familyLabel, $owner, $file, $gate]) {
             $actions[] = self::entry($row, (string) $row['name'], $familyLabel, $owner, $file) + [
                 'inputs' => [],
