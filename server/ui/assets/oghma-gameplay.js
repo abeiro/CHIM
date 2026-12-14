@@ -87,7 +87,10 @@ ChimUi.page('oghma-gameplay', ctx => {
         .map(tag => h('span', {class: cls, title: tag, text: tagName(tag)}));
     const playerText = text => {
         const parts = String(text ?? '').split('{{player}}');
-        return parts.flatMap((part, index) => index === 0 ? [part] : [h('em', {class: 'oghma-gp-player', text: 'you'}), part]);
+        // "the player", capitalised at the start of a sentence, so third-person facts read correctly.
+        const label = before => /(^|[.!?])\s*$/.test(before) ? 'The player' : 'the player';
+        return parts.flatMap((part, index) => index === 0 ? [part]
+            : [h('em', {class: 'oghma-gp-player', text: label(parts[index - 1])}), part]);
     };
     const dayOf = gamets => Math.floor(Number(gamets) / GAME_DAY);
     let nowGamets = null;
