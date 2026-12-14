@@ -52,13 +52,17 @@ still its current load (`core_playthrough.companion_comment_session`). Each
 line must be a `core_context_event` that is:
 
 - `event_type = 'dialogue'`, `dialogue_status = 'spoken'`;
-- `context_metadata.speech_confirmation = 'confirmed'` and `reason = 'played'`,
-  with a positive `message_id`;
+- `context_metadata.speech_confirmation = 'confirmed'` and either `reason = 'played'`,
+  with a positive `message_id`, or `reason = 'player_input'`: the player's own
+  typed or spoken line (`input_mode` `standard` or `voice`, never translated)
+  to one NPC, as the Player diary reads it;
 - involving this NPC as `speaker`, `listener` or `present`;
 - the preview labels the speaker, listener, this NPC's role, and the exact
   speech text; the same attribution accompanies the line sent to the provider.
 - the preview shows the diarist's current prompt profile; the same profile
-  context is included in the provider request.
+  context is included in the provider request. It keeps the stored Recent
+  developments (the dynamic-biography worker's text) even while the Dynamic
+  profile flag is off, which the dialogue prompt hides.
 - made only of known payload, metadata and participant keys, with no
   `visibility` other than `public`, and `source` absent or `companion_comment`.
   An older reply may carry `payload.translation`. The diary uses the original

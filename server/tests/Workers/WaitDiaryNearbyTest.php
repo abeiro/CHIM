@@ -189,6 +189,35 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
+     * The requested diary reads the player's own lines to the NPC and keeps stored Recent developments; automatic ones do not read player lines.
+     */
+    public function testRequestedDiaryIncludesPlayerInputAndRecentDevelopments(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET dynamic_profile = 0, extended_data = CAST(? AS JSONB) WHERE character_id = ?",
+            [json_encode(['dynamic_biography' => ['text' => 'Lydia now trusts Varek with her life.']], JSON_THROW_ON_ERROR), $lydia]
+        );
+        $reply = $this->line($lydia, 'I will keep watch.', 1000);
+        $record = fn (array $payload, int $gamets): int => (int) ContextEvent::record(
+            WorkerDatabase::PLAYTHROUGH, 'dialogue', $gamets, 0, 'spoken',
+            [['player' => true, 'role' => 'speaker'], ['character_id' => $lydia, 'role' => 'listener']], null, [],
+            $payload, ['speech_confirmation' => 'confirmed', 'reason' => 'player_input'], null, null, new DateTimeImmutable()
+        )->getId();
+        $said = $record(['text' => 'Let us rest here.', 'speaker_name' => 'Varek', 'input_mode' => 'voice'], 1001);
+        $record(['text' => 'Translated line.', 'speaker_name' => 'Varek', 'input_mode' => 'standard',
+            'translation' => ['provider' => 'x', 'text' => 'y']], 1002);
+
+        self::assertSame([$reply], array_column(RequestedDiary::readSources(WorkerDatabase::PLAYTHROUGH, $lydia), 'event_id'));
+        $preview = (new RequestedDiaries())->preview($this->diarySubject($lydia));
+        self::assertSame([$reply, $said], array_column($preview['sources'], 'event_id'));
+        $lines = array_column($preview['sources'], 'context_line');
+        self::assertStringContainsString('Speaker: the player (named "Varek")', $lines[1]);
+        self::assertStringContainsString('The diarist ("Lydia") is the listener', $lines[1]);
+        self::assertStringContainsString('"recent_developments":"Lydia now trusts Varek with her life."', $preview['profile_context']);
+    }
+
+    /**
      * The previewed current profile is sent before history, and the roleplay/format instruction is the final user message.
      */
     public function testRequestedDiaryPromptIncludesProfileAndEndsWithInstruction(): void
