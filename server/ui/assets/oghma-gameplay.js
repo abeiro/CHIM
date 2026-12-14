@@ -40,6 +40,8 @@ ChimUi.page('oghma-gameplay', ctx => {
         fight: 'has fought'};
     const DEATHS = {killed: 'killed', died: 'died', murder: 'murdered by you', plain: 'reported by the game'};
     const CRIMES = {murder: 'murder', assault: 'assault', theft: 'theft', pickpocket: 'pickpocketing'};
+    // How far a rumor of a severity travels (oghma.gameplay.rumors.reach.*).
+    const REACHES = {witnesses: 'Witnesses', hold: 'Hold', neighbours: 'Neighbouring holds', skyrim: 'All of Skyrim'};
     const STEPS = {witness: 'the witnesses', hold: 'the hold', faction: 'their factions', neighbour: 'the neighbouring holds', common: 'all of Skyrim'};
     const HOLDS = {haafingar: 'Haafingar', hjaalmarch: 'Hjaalmarch', pale: 'The Pale', winterhold: 'Winterhold', eastmarch: 'Eastmarch',
         rift: 'The Rift', falkreath: 'Falkreath', reach: 'The Reach', whiterun: 'Whiterun', solstheim: 'Solstheim', common: 'All of Skyrim'};
@@ -57,6 +59,21 @@ ChimUi.page('oghma-gameplay', ctx => {
             'oghma.gameplay.rumors.faction_days': 'Days to the factions', 'oghma.gameplay.rumors.neighbour_days': 'Big news: days to neighbours',
             'oghma.gameplay.rumors.common_days': 'Big news: days to all of Skyrim', 'oghma.gameplay.rumors.in_prompt': 'Rumors in dialogue',
             'oghma.gameplay.rumors.max_age_days': 'Oldest rumor told (days)', 'oghma.gameplay.rumors.judge': 'Decisions model judges rumors'}],
+        ['Rumor Severity', {'oghma.gameplay.rumors.lifetime.minor': 'Minor: days told', 'oghma.gameplay.rumors.reach.minor': 'Minor: reach',
+            'oghma.gameplay.rumors.lifetime.notable': 'Notable: days told', 'oghma.gameplay.rumors.reach.notable': 'Notable: reach',
+            'oghma.gameplay.rumors.lifetime.major': 'Major: days told', 'oghma.gameplay.rumors.reach.major': 'Major: reach',
+            'oghma.gameplay.rumors.lifetime.legendary': 'Legendary: days told', 'oghma.gameplay.rumors.reach.legendary': 'Legendary: reach',
+            'oghma.gameplay.rumors.legendary_lore': 'Legendary becomes lore',
+            'oghma.gameplay.rumors.retire_after_days': 'Delete ended rumors after (days)'}],
+        ['Advanced: Rumor Scores', {'oghma.gameplay.rumors.threshold.notable': 'Lowest notable score', 'oghma.gameplay.rumors.threshold.major': 'Lowest major score',
+            'oghma.gameplay.rumors.threshold.legendary': 'Lowest legendary score', 'oghma.gameplay.rumors.points.death': 'Death',
+            'oghma.gameplay.rumors.points.murder': 'Murder by you', 'oghma.gameplay.rumors.points.crime': 'Theft or pickpocketing',
+            'oghma.gameplay.rumors.points.assault': 'Assault', 'oghma.gameplay.rumors.points.fight': 'Background Life fight',
+            'oghma.gameplay.rumors.points.follower': 'Follower', 'oghma.gameplay.rumors.points.famous': 'Famous person',
+            'oghma.gameplay.rumors.points.settlement': 'In a city or town', 'oghma.gameplay.rumors.points.witnessed': 'Witnessed',
+            'oghma.gameplay.rumors.points.crowd': 'Seen by a crowd', 'oghma.gameplay.rumors.crowd_size': 'Crowd (witnesses)',
+            'oghma.gameplay.rumors.points.bounty': 'Bounty', 'oghma.gameplay.rumors.points.big_bounty': 'Big bounty',
+            'oghma.gameplay.rumors.bounty': 'Bounty (gold)', 'oghma.gameplay.rumors.big_bounty': 'Big bounty (gold)'}],
         ['Lore, Books & Places', {'oghma.gameplay.lore.enabled': 'Learn places and lore from lines', 'oghma.gameplay.lore.per_line': 'Topics learned per line',
             'oghma.gameplay.books.enabled': 'Followers learn from books', 'oghma.gameplay.books.topics_per_book': 'Topics per book',
             'oghma.gameplay.places.discovered': 'Places you find', 'oghma.gameplay.followers.enabled': 'Followers joining or leaving'}],
@@ -141,7 +158,10 @@ ChimUi.page('oghma-gameplay', ctx => {
                     h('span', {class: 'oghma-gp-tile-value', text: suppressed.toLocaleString()}), h('span', {class: 'oghma-gp-tile-label', text: 'Suppressed'}))));
     };
 
-    const settingValue = (item, value) => item.type === 'bool' ? (value === true ? 'On' : 'Off') : (str(value) || '—');
+    const settingValue = (item, value) => {
+        if (item.type === 'bool') return value === true ? 'On' : 'Off';
+        return (item.type === 'choice' && REACHES[value]) || str(value) || '—';
+    };
     const renderSettings = settings => {
         const byKey = new Map(settings.map(item => [item.key, item]));
         const listed = new Set();
@@ -226,8 +246,10 @@ ChimUi.page('oghma-gameplay', ctx => {
         const until = item.gameplay?.expires_gamets;
         if (!Number.isSafeInteger(until)) return h('td', {class: 'oghma-muted', text: '—'});
         const days = nowGamets === null ? null : Math.ceil((until - nowGamets) / GAME_DAY);
-        const text = days === null ? `Day ${dayOf(until).toLocaleString()}` : (days <= 0 ? 'Expired' : (days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`));
-        return h('td', {class: 'oghma-gp-when', title: `Game day ${dayOf(until).toLocaleString()}`, text});
+        let text = days === null ? `Day ${dayOf(until).toLocaleString()}` : (days <= 0 ? 'Expired' : (days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`));
+        // A legendary rumor stops being news but stays in its articles for good.
+        if (item.gameplay?.reason?.severity === 'legendary') text = days !== null && days <= 0 ? 'Lore (for good)' : `News ${text}, then lore`;
+        return h('td', {class: 'oghma-gp-when', title: `Told as news until game day ${dayOf(until).toLocaleString()}`, text});
     };
     // Extend: the rumor is told EXTEND_DAYS more game days (a renewal); the list reloads to show the new expiry.
     const extend = async (item, button) => {

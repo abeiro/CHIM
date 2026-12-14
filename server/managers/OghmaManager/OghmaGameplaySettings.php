@@ -3,6 +3,8 @@
 /**
  * Reads the Gameplay Dynamic Oghma settings (oghma.gameplay.*) once per worker run, and the per-NPC switches as needed.
  *
+ * The rumor severity table (lifetimes, reach, score thresholds and points) is read with them as $severity.
+ *
  * The world rules are global settings; whether an NPC learns from play and
  * whether others learn about it can be set per profile or NPC, and are read
  * once per NPC per run.
@@ -42,6 +44,7 @@ final class OghmaGameplaySettings
         public readonly bool $rumors,
         public readonly array $rumorDays,
         public readonly int $batch,
+        public readonly RumorSeverity $severity,
         public readonly bool $bgl = true,
         public readonly bool $bglFacts = true,
         public readonly bool $bglLetters = true,
@@ -86,6 +89,7 @@ final class OghmaGameplaySettings
                 'common_days' => $int(ConfigManager::OGHMA_GAMEPLAY_RUMORS_COMMON_DAYS),
             ],
             $int(ConfigManager::OGHMA_GAMEPLAY_WORKER_BATCH),
+            RumorSeverity::load($config),
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_BGL_ENABLED),
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_BGL_FACTS),
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_BGL_LETTERS),

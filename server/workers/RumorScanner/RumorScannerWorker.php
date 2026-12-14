@@ -148,7 +148,7 @@ final class RumorScannerWorker implements WorkerInterface
         }
         // The article names are read before the write, which only holds the timeline lock for its inserts.
         $index = $proposals === [] ? [] : OghmaArticle::searchIndex();
-        $outcome = PlaythroughDAO::withCurrentWorkerCapture($captured, fn (): bool => $this->publish($activeId, $day, $proposals, $index));
+        $outcome = PlaythroughDAO::withCurrentWorkerCapture($captured, fn (): bool => $this->publish($activeId, $day, $proposals, $index, $settings->severity));
         if ($outcome['outcome'] === PlaythroughDAO::ACCEPTED && $outcome['result'] === true) {
             $report->unitsDone++;
         }
@@ -164,7 +164,7 @@ final class RumorScannerWorker implements WorkerInterface
      * @param list<array{text: string, place: ?string, people: list<string>, severity: string, same_as: ?int}> $proposals
      * @param list<array{topic: string, aliases: string, retrieval_phrases: string}> $index Every article's names.
      */
-    private function publish(string $playthroughId, array $day, array $proposals, array $index): bool
+    private function publish(string $playthroughId, array $day, array $proposals, array $index, RumorSeverity $severityTable): bool
     {
         if (!RumorScanDAO::addMarker($playthroughId, $day['day'], $day['event_id'], count($proposals))) {
             return false;
@@ -173,7 +173,7 @@ final class RumorScannerWorker implements WorkerInterface
             $live = $proposal['same_as'] === null ? [] : OghmaGameplayDAO::happeningOf($playthroughId, $proposal['same_as'], $day['gamets']);
             foreach ($live as $row) {
                 $severity = RumorSeverity::isSeverity($row['severity']) ? $row['severity'] : $proposal['severity'];
-                OghmaGameplayDAO::addRenew($playthroughId, $row['update_id'], $row['topic'], $day['gamets'], RumorSeverity::expires($day['gamets'], $severity),
+                OghmaGameplayDAO::addRenew($playthroughId, $row['update_id'], $row['topic'], $day['gamets'], $severityTable->expires($day['gamets'], $severity),
                     '', $day['event_id'], ['severity' => $severity, 'by' => 'scanner']);
             }
             // A repeat of a rumor gone since the model saw it has no text of its own to write.
@@ -192,7 +192,7 @@ final class RumorScannerWorker implements WorkerInterface
                 'people' => $proposal['people'],
                 'event_key' => "s:{$day['day']}:{$number}",
                 'spread' => OghmaGameplayRules::spreadPlan(OghmaGameplayRules::holdTag($place['hold'] ?? null), [], true),
-            ], RumorSeverity::expires($day['gamets'], $proposal['severity']), OghmaGameplayDAO::STATUS_PENDING);
+            ], $severityTable->expires($day['gamets'], $proposal['severity']), OghmaGameplayDAO::STATUS_PENDING);
         }
 
         return true;

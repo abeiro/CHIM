@@ -58,13 +58,14 @@ final class OghmaUpdateDAO
      * Oghma does. A fact carries "audience": the tags of the readers it has reached, its own and those of its spread
      * and renew steps; any other append has none (null) and is read like the article. Spread and renew steps are
      * folded into their fact and never returned. A fact with a lifetime is left out once it has expired by $nowGamets
-     * (default: the active playthrough's newest event); one without keeps the old behaviour. Gameplay knows edges (a
+     * (default: the active playthrough's newest event), except, with $legendaryLore, a legendary rumor, which stays in its
+     * articles as lore for good; one without a lifetime keeps the old behaviour. Gameplay knows edges (a
      * name tag, no text) are counted apart from the MAX_PER_TOPIC appends with text, so names never push facts out.
      *
      * @param list<string> $topics
      * @return array<string, list<array{basic_text: ?string, basic_tags: ?string, advanced_text: ?string, advanced_tags: ?string, gamets: int, dated: bool, audience: ?list<string>}>>
      */
-    public static function activeFor(array $topics, bool $quest = true, bool $gameplay = false, ?int $nowGamets = null): array
+    public static function activeFor(array $topics, bool $quest = true, bool $gameplay = false, ?int $nowGamets = null, bool $legendaryLore = true): array
     {
         if ($topics === [] || (!$quest && !$gameplay)) {
             return [];
@@ -84,7 +85,7 @@ final class OghmaUpdateDAO
             . "WHERE u.status = 'active' AND u.topic IN (:topics) "
             . "AND ((u.gameplay_kind IS NULL AND :quest AND u.source IN ('rule', 'manual', 'model')) OR (u.gameplay_kind IS NOT NULL AND :gameplay)) "
             . "AND u.gameplay_kind IS DISTINCT FROM 'spread' AND u.gameplay_kind IS DISTINCT FROM 'renew' "
-            . 'AND ' . OghmaGameplayDAO::liveSql('u', ':now') . ') d '
+            . 'AND (' . OghmaGameplayDAO::liveSql('u', ':now') . ($legendaryLore ? " OR (u.gameplay_kind = 'fact' AND u.provenance ->> 'severity' = 'legendary')" : '') . ')) d '
             . 'WHERE d.newest <= CASE WHEN d.knows THEN ' . self::MAX_KNOWS_PER_TOPIC . ' ELSE ' . self::MAX_PER_TOPIC . ' END'
             . ' ORDER BY topic, gamets, gametm, update_id',
             ['topics' => $topics, 'quest' => $quest, 'gameplay' => $gameplay, 'now' => $nowGamets],
