@@ -124,9 +124,14 @@ class DialogueRequest extends AbstractDialogueRequest
     }
 
     /** Records how many lines a Rechat reply has, and whom it invites, with its final line. */
-    public static function sealRechatReply(string $requestId, int $count, ?string $target, bool $endsConversation = false): void
-    {
-        DialogueRequestDAO::sealRechatReply($requestId, $count, $target, $endsConversation);
+    public static function sealRechatReply(
+        string $requestId,
+        int $count,
+        ?string $target,
+        bool $endsConversation = false,
+        ?array $groupRefusals = null
+    ): void {
+        DialogueRequestDAO::sealRechatReply($requestId, $count, $target, $endsConversation, $groupRefusals);
     }
 
     /** Reserves the one next-speaker choice of a completed Rechat reply; false when it already has one. */

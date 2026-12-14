@@ -1,12 +1,12 @@
 <?php
 
 /**
- * Asks OpenRouter's Jev Decisions API one closed-choice question and returns its checked probabilities.
+ * Sends one or more closed-choice questions to the configured decision connector and checks the answers.
  *
  * This is not a chat driver: Jev takes a state, questions keyed by question ID and criteria keyed by
  * option, and answers each question with a choice and a probability per option. One bounded POST, no
- * retry. The request and the reply carry game text and the key, so nothing of either is logged or
- * recorded here, and no error message quotes the provider body.
+ * retry. The request log records the body and reply. The key travels only in the authorization
+ * header, and no error message quotes the provider body.
  */
 declare(strict_types=1);
 
@@ -32,7 +32,7 @@ final class JevDecisionsDriver
     public const LOG_PURPOSE = 'decision';
     public const MODEL = 'typesafe/jev-1.13';
 
-    /** The ID of the one question of a request; short and stable, the model never copies it. */
+    /** The ID used by single-question callers; short and stable, the model never copies it. */
     public const QUESTION_ID = 'q1';
 
     public const DEFAULT_ENDPOINT = 'https://openrouter.ai/api/alpha/decisions';
@@ -91,6 +91,7 @@ final class JevDecisionsDriver
      * @param string $stateJson The state as a JSON object or array, already encoded by the caller.
      * @param array<string, string> $criteria One description per option key.
      * @param (Closure(): bool)|null $cancelWhen True abandons the call and releases the connection.
+     * @param (Closure(): void)|null $afterSend Optional work while the response is pending. It may never run.
      * @return array<string, float>
      * @throws DriverTimeoutException When the time limit passes.
      * @throws DriverRequestException When the call cannot be made, is cancelled or the provider fails.
@@ -103,10 +104,45 @@ final class JevDecisionsDriver
         float $limitSeconds,
         int $maxResponseBytes,
         ?Closure $cancelWhen = null,
+        ?Closure $afterSend = null,
+        bool $record = true,
     ): array {
-        $keys = array_map(strval(...), array_keys($criteria));
-        $body = $this->requestBody($stateJson, $instructions, $criteria);
-        $logId = $this->logStarted($body, $instructions, $criteria, $limitSeconds);
+        $question = ['instructions' => $instructions, 'criteria' => $criteria];
+
+        return $this->chooseMany($stateJson, [self::QUESTION_ID => $question], $limitSeconds, $maxResponseBytes, $cancelWhen, $afterSend, $record)[self::QUESTION_ID];
+    }
+
+    /**
+     * Asks independent questions about one state. Only a complete, valid set of answers is returned.
+     *
+     * @param array<string, array{instructions: string, criteria: array<string, string>}> $questions
+     * @param (Closure(): void)|null $afterSend Optional work inside the original timeout.
+     * @return array<string, array<string, float>>
+     */
+    public function chooseMany(
+        string $stateJson,
+        array $questions,
+        float $limitSeconds,
+        int $maxResponseBytes,
+        ?Closure $cancelWhen = null,
+        ?Closure $afterSend = null,
+        bool $record = true,
+    ): array {
+        if ($questions === []) {
+            throw new DriverRequestException('A decision needs at least one question.');
+        }
+        $keys = [];
+        $choices = [];
+        foreach ($questions as $id => $question) {
+            $choices[$id] = ['type' => 'choice', 'instructions' => $question['instructions'], 'criteria' => (object) $question['criteria']];
+            $keys[$id] = array_map(strval(...), array_keys($question['criteria']));
+        }
+        $body = $this->requestBody($stateJson, $choices);
+        $single = count($questions) === 1 ? ($questions[self::QUESTION_ID] ?? null) : null;
+        $instructions = $single['instructions'] ?? 'Independent choices';
+        $options = $single === null ? array_keys($questions) : $keys[self::QUESTION_ID];
+        // Private character decisions must leave neither the request nor the reply in the request log.
+        $logId = $record ? $this->logStarted($body, $instructions, $options, $limitSeconds) : null;
         $startedAt = hrtime(true);
         $request = new HttpRequest(
             url: $this->endpoint,
@@ -123,8 +159,8 @@ final class JevDecisionsDriver
 
         $reply = null;
         try {
-            $reply = $this->send($request, $limitSeconds, $cancelWhen);
-            $answer = self::parseAnswer($reply, $keys);
+            $reply = $this->send($request, $limitSeconds, $cancelWhen, $afterSend);
+            $answer = self::parseAnswers($reply, $keys);
         } catch (\Throwable $exception) {
             $this->logFinished($logId, $startedAt, $reply, $exception);
             throw $exception;
@@ -137,22 +173,24 @@ final class JevDecisionsDriver
     /**
      * Records a decision request in the LLM request log and returns its ID, or null when it could not be recorded.
      *
-     * The body is stored as sent, without the API key (it travels in a header). A failure to record
+     * The log omits prior dialogue and the API key (it travels in a header). A failure to record
      * never stops the decision.
      *
-     * @param array<string, string> $criteria
+     * @param list<string> $options Option keys for a single choice or question IDs for a batch.
      */
-    private function logStarted(string $body, string $instructions, array $criteria, float $limitSeconds): ?int
+    private function logStarted(string $body, string $instructions, array $options, float $limitSeconds): ?int
     {
         try {
             $decoded = json_decode($body, true);
+            // Keep prior spoken lines out of the request log. The outgoing body is unchanged.
+            unset($decoded['state']['recent_dialogue']);
 
             return LlmRequestLog::start(
                 $this->settings->driver,
                 $this->settings->model,
                 $this->settings->connectorId,
                 $this->settings->toSnapshot(),
-                ['decision' => true, 'instructions' => $instructions, 'options' => array_map(strval(...), array_keys($criteria)),
+                ['decision' => true, 'instructions' => $instructions, 'options' => $options,
                     'total_timeout' => $limitSeconds],
                 is_array($decoded) ? $decoded : null,
                 self::LOG_PURPOSE,
@@ -207,6 +245,17 @@ final class JevDecisionsDriver
      */
     public static function parseAnswer(string $body, array $keys): array
     {
+        return self::parseAnswers($body, [self::QUESTION_ID => $keys])[self::QUESTION_ID];
+    }
+
+    /**
+     * Checks the envelope once and validates each answer against its own options, in request order.
+     *
+     * @param array<string, list<string>> $keys
+     * @return array<string, array<string, float>>
+     */
+    private static function parseAnswers(string $body, array $keys): array
+    {
         try {
             $reply = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
         } catch (JsonException) {
@@ -227,10 +276,25 @@ final class JevDecisionsDriver
             }
         }
         $answers = $reply['answers'] ?? null;
-        if (!is_array($answers) || array_keys($answers) !== [self::QUESTION_ID]) {
-            throw self::invalid('The reply must answer exactly question "' . self::QUESTION_ID . '".');
+        if (!is_array($answers) || count($answers) !== count($keys) || array_diff_key($keys, $answers) !== []) {
+            throw self::invalid('The reply must answer exactly the requested questions.');
         }
-        $answer = $answers[self::QUESTION_ID];
+        $result = [];
+        foreach ($keys as $id => $options) {
+            $result[$id] = self::checkedAnswer($answers[$id], $options);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Checks the choice and probabilities for a single question.
+     *
+     * @param list<string> $keys
+     * @return array<string, float>
+     */
+    private static function checkedAnswer(mixed $answer, array $keys): array
+    {
         if (!is_array($answer)) {
             throw self::invalid('The answer is not an object.');
         }
@@ -256,10 +320,10 @@ final class JevDecisionsDriver
     /**
      * Builds the request body around the caller's state JSON, so the state is sent exactly as it was encoded.
      *
-     * @param array<string, string> $criteria
+     * @param array<string, array{type: string, instructions: string, criteria: object}> $questions
      * @throws DriverRequestException When the request is too large or cannot be encoded.
      */
-    private function requestBody(string $stateJson, string $instructions, array $criteria): string
+    private function requestBody(string $stateJson, array $questions): string
     {
         $state = json_decode($stateJson, false);
         if (!$state instanceof \stdClass && !is_array($state)) {
@@ -267,7 +331,7 @@ final class JevDecisionsDriver
         }
         try {
             $questions = json_encode(
-                [self::QUESTION_ID => ['type' => 'choice', 'instructions' => $instructions, 'criteria' => (object) $criteria]],
+                (object) $questions,
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
             );
         } catch (JsonException) {
@@ -286,7 +350,7 @@ final class JevDecisionsDriver
      *
      * The connection is always released. Error messages name the status, never the body.
      */
-    private function send(HttpRequest $request, float $limitSeconds, ?Closure $cancelWhen): string
+    private function send(HttpRequest $request, float $limitSeconds, ?Closure $cancelWhen, ?Closure $afterSend): string
     {
         $startedAt = hrtime(true);
         try {
@@ -295,6 +359,10 @@ final class JevDecisionsDriver
             throw new DriverRequestException("Could not reach {$this->settings->describe()}.", null, $exception);
         }
         try {
+            // The upload has started. Run independent local work once, inside the original timeout.
+            if ($afterSend !== null && !$connection->isFinished()) {
+                $afterSend();
+            }
             $body = '';
             while (true) {
                 if ($cancelWhen !== null && $cancelWhen() === true) {

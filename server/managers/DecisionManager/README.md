@@ -4,10 +4,10 @@
 one service, `TypedChoice`: pick one of a closed list of options, give every
 option a probability, and always answer in time.
 
-No feature calls it yet. Later features (who speaks next, which memory fits,
-which actions to offer) use it instead of each writing its own LLM call.
-Until one does, `decisions.enabled` (on by default) has no effect: it is a
-library for those callers, not a feature a setup can see.
+Set `llm.decisions_connector_id` once to supply Jev for action resolution,
+voice targeting, scene classification, lore routing and eligible quests.
+Each role runs only when its own conditions are met. Global Decisions
+defaults on and can be disabled without removing saved assignments.
 
 ## Classes
 
@@ -96,7 +96,7 @@ There is no hidden default connector.
 
 ## The Jev lane
 
-`TypedChoice::forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true)`
+`TypedChoice::forJevConnector(int $connectorId, bool $honorDecisionsSwitch = true, ?Closure $afterSend = null)`
 asks the same `ChoiceQuestion` through the configured decision connector
 (`JevDecisionsDriver`) instead of chat JSON. The caller names a Jev connector.
 The default still reads `decisions.enabled`. A caller that has already decided
@@ -137,7 +137,7 @@ already advertised finished-playback reports continues in the usual
 
 `SceneClassifier` gives NPC dialogue a short scene tone cue, ported from
 HerikaServer's scene classifier (`processor/postrequest.php` at `47eaae9`).
-It is off by default. It runs only when both `decisions.enabled` and
+It defaults on. It runs only when both `decisions.enabled` and
 `scene.classifier.enabled` are on. The connector is
 `scene.classifier.connector_id` when that row names a Jev decision connector,
 otherwise `llm.decisions_connector_id` when that row does. A saved chat ID is
@@ -196,17 +196,29 @@ there is no schema, wire field or worker for it.
 
 ## Push-to-talk listener selection
 
-The optional global `speech.target_connector_id` chooses a dedicated JEV
-connector for ambiguous ordinary voice input. It is unset by default.
+Voice targeting inherits `llm.decisions_connector_id` by default. Set
+`speech.target_connector_id` to a separate Jev connector or zero for local targeting.
 `llm.decisions_connector_id` continues to select the action-resolution model.
 `speech.target_enabled` is not a setting. A stored row of that exact key is
 ignored, and a fresh preset write that names it is refused.
 
-When the connector is set, an otherwise eligible request always asks it.
-`decisions.enabled` does not turn this path off: the endpoint calls
-`forJevConnector()` with the switch ignored. The time limit and the
-confidence floor still apply, and a fallback, abstention or failure still
-returns no id. With no connector, the endpoint returns `id:null` without a
+The server checks for an exact opening address first. If none matches,
+it checks a single spoken name after a greeting or before punctuation or
+the end of the line, as in "Hey Lidia, wait!" for Lydia. This fallback compares 5–32
+letter Latin names (ASCII only) with the same initial, matching pronunciation
+key and close spelling. A pause can also delimit a split name, including a
+repeated sound at the join. A final “gs” can match “z” with the same
+consonants and pronunciation key and at most one vowel change.
+A similar rival or duplicate exact name stops selection without a model call.
+The optional model can also flag competing matches. In either case the server
+returns {"type":"speech.ambiguous","id":null}. Updated clients ask the player
+to look at the intended listener and repeat. Older clients keep local fallback.
+The transcript and typed dialogue stay unchanged.
+
+Only unresolved lines use Jev. The global Decisions switch gates the call.
+A tie or a result below the confidence floor asks the player to clarify.
+A confident choice of nobody, a timeout or a failed call returns no ID and
+leaves local routing available. Without a connector there is no
 provider call. Explicit targets such as the crosshair are chosen in the game
 and never reach this endpoint.
 
@@ -217,6 +229,14 @@ The response is `{"type":"speech.target","id":null}` on abstention or failure,
 or contains one offered ID. The game rechecks it before submitting dialogue.
 The provider deadline is capped at 1.5 seconds. Plugins can deny access
 through the existing request hook but receive neither the body nor query.
+
+On an ordinary voice turn the dialogue model and action resolver use the
+original transcript and the existing scene context. They ask for clarification
+or choose no action when the meaning is uncertain. Voice skips MiniMe's
+action filter and embedding request. The dialogue model sees the actions
+allowed by the game and server, even during small talk. Existing confirmation
+and outcome checks still apply. Memory recall uses text search for voice.
+Typed turns keep the configured MiniMe behavior.
 
 ## The answer format
 
@@ -299,7 +319,7 @@ All global; see [`ConfigManager`](../ConfigManager/README.md#typed-choices).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `decisions.enabled` | boolean | `true` | Off means every choice is the caller's fallback, except ambiguous push-to-talk. |
+| `decisions.enabled` | boolean | `true` | Off means every choice is the caller's fallback, including voice targeting. |
 | `decisions.confidence_floor` | number 0 to 1 | `0.5` | Top probability below this uses the fallback. |
 
 The default whole-call limit is 1500 ms. A caller can supply the question's
@@ -307,13 +327,13 @@ limit, including the time remaining in a larger operation. Cancellation still
 abandons the call. `decisions.timeout_ms` is retired. Tune the confidence floor
 from the request log.
 
-Scene classification has two more global settings. The switch is off and
+Scene classification has two more global settings. The switch defaults on and
 the connector is unset by default; see [Scene classification](#scene-classification)
 and [`ConfigManager`](../ConfigManager/README.md#scene-classification).
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `scene.classifier.enabled` | boolean | `false` | With Decisions on, lets the scene connector give a cue. |
+| `scene.classifier.enabled` | boolean | `true` | With Decisions on, lets the scene connector give a cue. |
 | `scene.classifier.connector_id` | LLM connector ID | unset | Jev override while both gates are on. Empty uses the Decisions connector. |
 
 ## Logging
@@ -333,11 +353,9 @@ uses the Jev lane.
 
 One short call per choice, at most 12 options (32 for a question that opts
 in, as Quest Engine does) and 4096 response bytes, no retries.
-`decisions.enabled` switches the Decisions model off, except ambiguous
-push-to-talk, which asks its own Jev connector whenever one is set. Scene
-classification also stays off unless its own switch is on. Quest Engine
-progression does not read `decisions.enabled`; its own switches and connector
-decide.
+Turning off `decisions.enabled` stops Jev calls for dialogue actions,
+voice targeting, scene classification, lore and quests. Each feature keeps
+its own settings. Turning Decisions on does not activate disabled quests.
 
 ## Tests
 

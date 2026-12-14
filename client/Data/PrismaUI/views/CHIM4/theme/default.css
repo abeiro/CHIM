@@ -1,3 +1,9 @@
+/* Only the active directional selection gets this ring. */
+html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focused] {
+    outline: 3px solid #ffda89 !important;
+    outline-offset: -3px;
+}
+
 /*
  * CHIM 4 default theme: the Skyrim look shared by the CHIM views. Each page links its own stylesheet
  * first, then this file, then theme/override.css, which ships empty so a theme pack can replace it.

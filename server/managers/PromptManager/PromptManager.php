@@ -325,7 +325,13 @@ final class PromptManager
         if ($groundingWording !== '') {
             $system[] = self::section('context_guidance', $groundingWording);
         }
-        $messages = [['role' => 'system', 'content' => implode("\n\n", array_filter($system, static fn (string $part): bool => $part !== ''))]];
+        // From <world> on every section changes each turn, so it goes after the history in a second system message.
+        // The history then stays in the prefix a provider can reuse from its prompt cache.
+        $join = static fn (array $parts): string => implode("\n\n", array_filter($parts, static fn (string $part): bool => $part !== ''));
+        $liveFrom = array_search('world', array_keys($system), true);
+        $liveFrom = $liveFrom === false ? count($system) : $liveFrom;
+        $messages = [['role' => 'system', 'content' => $join(array_slice($system, 0, $liveFrom, true))]];
+        $live = $join(array_slice($system, $liveFrom, null, true));
 
         $sceneHistory = $historyMode === 'compact' ? ($sections['sceneHistory'] ?? []) : [];
         $stamps = [];
@@ -346,7 +352,7 @@ final class PromptManager
                 ($sceneHistory === [] ? 'Before the events below, ' : 'Before the recent conversation, ')
                 . PlayerName::forDisplay() . " was at {$locationBefore}."]);
         }
-        // Standard history keeps every turn as written, so its times go at the end of the system message instead.
+        // Standard history keeps every turn as written, so its times go at the end of the live sections instead.
         if ($historyTimestamps && $historyMode !== 'compact') {
             $index = self::historyTimestampIndex(
                 self::historyGroups($stamps, $roughHistoryTimestamps ? $context->request->gamets : null),
@@ -354,10 +360,18 @@ final class PromptManager
                 $roughHistoryTimestamps
             );
             if ($index !== '') {
-                $messages[0]['content'] .= "\n\n" . self::formatSection('history_timestamps', $index, $compactPromptInfo);
+                $live = $join([$live, self::formatSection('history_timestamps', $index, $compactPromptInfo)]);
             }
         }
-        $messages = [...$messages, ...$history];
+        // Without history there is nothing to keep in the prefix, so the system message stays whole.
+        if ($history === []) {
+            $messages[0]['content'] = $join([$messages[0]['content'], $live]);
+        } else {
+            $messages = [...$messages, ...$history];
+            if ($live !== '') {
+                $messages[] = ['role' => 'system', 'content' => $live];
+            }
+        }
 
         $turn = match (true) {
             $pluginComment !== null => $pluginComment['instruction']
@@ -395,6 +409,9 @@ final class PromptManager
         $sleepAction = is_array($rechat) ? ($rechat['sleep_action'] ?? null) : null;
         $toastAction = is_array($rechat) ? ($rechat['toast_action'] ?? null) : null;
         $hint = self::rechatActionHint(is_string($sleepAction) ? $sleepAction : null, is_string($toastAction) ? $toastAction : null);
+        if ($rechat['song_action'] ?? false) {
+            $hint = 'A short intent for one offered action now, including singing a song, or an empty string for speech alone.';
+        }
         if ($hint !== null) {
             // The shipped Rechat format has no action field. This continuation adds only the negotiated actions.
             $format = str_replace('"message":', '"action":' . json_encode($hint, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ',"message":', $format);
@@ -602,6 +619,9 @@ final class PromptManager
             is_string($rechat['sleep_action'] ?? null) ? $rechat['sleep_action'] : null,
             is_string($rechat['toast_action'] ?? null) ? $rechat['toast_action'] : null
         );
+        if ($rechat['song_action'] ?? false) {
+            $instead = 'You may introduce a song and sing it now when the company would welcome one. Choose at most one listed action.';
+        }
         if ($instead !== null) {
             $updated = str_replace(
                 ['Speak only, without actions or instructions.', 'Speak only, without actions.'],
@@ -850,8 +870,8 @@ final class PromptManager
      *
      * The history rows are counted from 1 in the order they are written, one
      * per history message, the NPC's own assistant JSON answers included and
-     * left as written; the game readings and the note on the earlier location
-     * before them are not counted. Each block lists its rows as ranges, such
+     * left as written; the note on the earlier location before them is not
+     * counted. Each block lists its rows as ranges, such
      * as "1-2, 4: 17th of Last Seed, 4E 201, 11:59 PM", or "1-2, 4: About an
      * hour ago" for rough groups; undated rows are not listed. Blocks are kept
      * in history order, so a time that goes back starts a later line with an
@@ -890,7 +910,7 @@ final class PromptManager
                 . ': ' . self::escape($block['label']);
         }
         $count = count($groups);
-        $before = $afterLocationNote ? 'any game readings and the note on where the player was before' : 'any game readings';
+        $before = $afterLocationNote ? 'the opening instructions and the note on where the player was before' : 'the opening instructions';
         $head = $rough
             ? "Rough in-game ages of the {$count} history messages, numbered from 1 at the first message after {$before}. "
                 . 'Each age is about how long before the line being answered they happened. Unlisted messages have no time given.'
@@ -1742,6 +1762,18 @@ final class PromptManager
             $lines[] = '- Sex and race: ' . self::escape($identity);
         }
         if (!$selection->excludes('player_identity.equipment')) {
+            // Physical holds are live observations. Past actions cannot establish what is still in hand.
+            if (isset($look['grabbed'])) {
+                $held = [];
+                foreach ($look['grabbed'] as $hand => $item) {
+                    if (!$selection->hidesItem($item)) {
+                        $held[] = self::escape($item) . ($hand === 'flat' ? '' : " ($hand hand)");
+                    }
+                }
+                if ($held !== [] || $look['grabbed'] === []) {
+                    $lines[] = '- Physically holding (separate from equipped gear): ' . ($held === [] ? 'nothing' : implode(', ', $held));
+                }
+            }
             $gear = SceneObservation::wornAndHeld(array_filter(
                 is_array($look['equipped'] ?? null) ? $look['equipped'] : [],
                 static fn (mixed $item): bool => is_array($item) && !$selection->hidesItem((string) ($item['name'] ?? ''))

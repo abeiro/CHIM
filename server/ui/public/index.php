@@ -203,6 +203,7 @@ $configurationPages = [
     'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-Speech Setup Options.']],
     'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connector', 'description' => 'Speech-to-Text Setup Options.']],
     'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connector', 'description' => 'Image-to-Text Setup Options.']],
+    'musiccfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'music-connector', 'title' => 'Music Connector', 'description' => 'Save a music service and select one in Global Settings → Connectors.']],
     'npcbio' => ['template' => 'biographies.twig'],
     'oghma' => ['template' => 'knowledge.twig'],
     'items' => ['template' => 'descriptions.twig'],
@@ -211,7 +212,6 @@ $configurationPages = [
     'prompts' => ['template' => 'prompts-manager.twig', 'loader' => 'promptCatalog'],
     'locations' => ['template' => 'locations.twig'],
     'factions' => ['template' => 'factions.twig'],
-    'triggers' => ['template' => 'triggers.twig'],
 ];
 $sectionPages = [
     'home' => ['template' => 'home.twig'],
@@ -309,7 +309,7 @@ $dataLoaders = [
         return ['vars' => ['npc_diary' => $npcDiary], 'no_store' => true];
     },
     // Animations (World & Behavior): one bounded read of the global gesture catalog, only for this page. The page is
-    // read-only; it groups the variants by cue key in alphabetical order and keeps donor order inside each cue.
+    // grouped by cue key in alphabetical order with stock records first inside each cue.
     // A failed read is "unavailable", which the page shows apart from a catalog that has no rows.
     'gestureCatalog' => static function (): array {
         $gestureCatalog = ['state' => 'unavailable', 'cues' => [], 'totals' => [], 'capped' => false];
@@ -354,11 +354,29 @@ $dataLoaders = [
                 $totals['playable'] += $row['playable'] ? 1 : 0;
                 $totals['chosen'] += $row['chosen'] ? 1 : 0;
             }
+            $packs = [];
+            foreach (\Chim\Core\Entities\System\GesturePack::clips() as $clip) {
+                $cue = $clip['category'];
+                $packs[$clip['mod']] = true;
+                $cues[$cue] ??= ['key' => $cue, 'offered' => false, 'variants' => []];
+                $cues[$cue]['category'] = \Chim\Managers\DialogueManager\ResolvedGesture::categoryLabel($cue);
+                $cues[$cue]['offered'] = $cues[$cue]['offered'] || $clip['enabled'];
+                $cues[$cue]['variants'][] = $clip + [
+                    'identity' => 'custom:' . $clip['id'], 'can_enable' => true, 'chosen' => false,
+                    'playable' => $clip['enabled'], 'plugin' => null, 'form_id' => null, 'editor_id' => null,
+                    'status' => 'pending', 'match' => 'clip', 'event' => $clip['id'],
+                ];
+                $totals['variants']++;
+                $totals['enabled'] += (int) $clip['enabled'];
+                $totals['playable'] += (int) $clip['enabled'];
+            }
             ksort($cues, SORT_STRING);
             $totals['cues'] = count($cues);
             $totals['offered'] = count(array_filter($cues, static fn (array $cue): bool => $cue['offered']));
             $gestureCatalog = [
-                'state' => $variants === [] ? 'empty' : 'ok',
+                'state' => $cues === [] ? 'empty' : 'ok',
+                'presets' => \Chim\Core\Entities\System\GesturePack::presets(),
+                'packs' => array_keys($packs),
                 'cues' => array_values($cues),
                 'totals' => $totals,
                 // all() stops at MAX_VARIANTS, so a full read may be missing rows; the page says so.
@@ -544,6 +562,7 @@ $render = static function (
         'knowledge_gameplay_page' => ($query['view'] ?? null) === 'gameplay',
         'player_page' => $onConfiguration && $tab === 'player',
         'player_name' => '',
+        'music_models' => ($connectorPage['entity'] ?? null) === 'music-connector' ? \Chim\Core\Entities\System\MusicConnector::MODELS : [],
         'connector_entity' => $connectorPage['entity'] ?? null,
         'connector_title' => $connectorPage['title'] ?? null,
         'connector_description' => $connectorPage['description'] ?? null,
@@ -574,8 +593,11 @@ $renderStudio = static function (
     ServerRequestInterface $request,
     ResponseInterface $response
 ) use ($twig, $ttsApiPath, $apiBasePath, $uiBasePath, $navigation, $navMenuOf): ResponseInterface {
-    $template = $request->getUri()->getPath() === $uiBasePath . '/tts-studio/pronunciations'
-        ? 'pronunciations.twig' : 'tts-studio.twig';
+    $template = match ($request->getUri()->getPath()) {
+        $uiBasePath . '/tts-studio/pronunciations' => 'pronunciations.twig',
+        $uiBasePath . '/tts-studio/fillers' => 'tts-fillers.twig',
+        default => 'tts-studio.twig',
+    };
     // The Voice Management tab opened by /tts-studio?tab=...; tts-studio-providers.js switches tabs in place after that.
     $studioTab = (string) ($request->getQueryParams()['tab'] ?? 'samples');
     // Every nav.studio tab but those with a page of their own (Pronunciations) is a ?tab= of /tts-studio (ui/nav.php).
@@ -721,6 +743,7 @@ $app->get('/entity/{entity}', $render);
 $app->get('/entity/{entity}/new', $render);
 $app->get('/tts-studio', $renderStudio);
 $app->get('/tts-studio/pronunciations', $renderStudio);
+$app->get('/tts-studio/fillers', $renderStudio);
 $app->any('/plugin/{id:[a-z][a-z0-9-]*}/web[/{path:.*}]', $renderPluginWeb);
 $app->post('/global-keys', [DashboardGlobalKeys::class, 'respond']);
 $app->get('/assets/key-icons/{provider:[a-z-]+}.png', static function (

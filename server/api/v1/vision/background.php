@@ -143,8 +143,9 @@ try {
             'subject_name' => $subject['name'], 'location_name' => $isNpc ? null : $subject['name'],
             'gamets' => $frame->gamets, 'description' => $described,
         ]);
-        if ($kept !== null && $isNpc) {
-            SoulgazeImageDAO::setPortrait((int) $subject['id'], $kept);
+        if ($kept !== null && $isNpc && SoulgazeImageDAO::setPortrait((int) $subject['id'], $kept)) {
+            // Only the image actually linked to this NPC may back the client's local preview.
+            $answer['portrait_image_id'] = $kept;
         }
     }
     sendJsonResponse(200, $answer);

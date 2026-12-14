@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>CHIM loading</title>
+    <style>
+        body { margin: 18px; background: transparent; color: #f3ede0; font: 16px sans-serif; pointer-events: none; }
+        main { padding: 12px 16px; border-left: 2px solid #c7ac77; background: rgba(14, 16, 20, .88); }
+        strong { color: #dfc695; font-size: 13px; letter-spacing: 3px; }
+        p { margin: 5px 0 0; }
+    </style>
+</head>
+<body>
+    <main hidden>
+        <strong>CHIM</strong>
+        <p id="phase"></p>
+    </main>
+    <script>
+        window.chimLoading = function (text) {
+            document.getElementById('phase').textContent = text;
+            document.querySelector('main').hidden = !text;
+        };
+    </script>
+</body>
+</html>

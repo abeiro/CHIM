@@ -302,7 +302,7 @@ final class SceneObservation
     }
 
     /**
-     * Keeps what the game read about the player: race, sex, equipped items and two flags.
+     * Keeps what the game read about the player: race, sex, equipment, physical holds and two flags.
      *
      * @return array<string, mixed>
      */
@@ -322,6 +322,19 @@ final class SceneObservation
         $equipped = self::equipped($raw['equipped'] ?? null);
         if ($equipped !== []) {
             $player['equipped'] = $equipped;
+        }
+        // An empty reading supersedes old grabs. Missing data means the client could not observe hands.
+        if (is_array($raw['grabbed'] ?? null)) {
+            $hands = $raw['grabbed'];
+            if ($hands === []) {
+                $player['grabbed'] = [];
+            }
+            foreach (isset($hands['flat']) ? ['flat'] : ['right', 'left'] as $hand) {
+                $name = self::name($hands[$hand] ?? null, self::MAX_NAME_CHARS);
+                if ($name !== '') {
+                    $player['grabbed'][$hand] = $name;
+                }
+            }
         }
         foreach (['weapon_drawn', 'sneaking'] as $flag) {
             if (($raw[$flag] ?? null) === true) {

@@ -80,6 +80,50 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertTrue($completion->calls[0]['json']);
     }
 
+    /** One shared generation gives an observer less stake unless the conversation affects a close contact. */
+    public function testSharedImportanceUsesInvolvementAndAffinity(): void {
+        $db = $this->database->connection;
+        $db->executeStatement(
+            'INSERT INTO core_relationship_config (playthrough_id, source_character_id, target_character_id, '
+            . 'baseline_affinity, revision, created_at, updated_at) VALUES (?, ?, ?, 60, 1, NOW(), NOW())',
+            [WorkerDatabase::PLAYTHROUGH, $this->faendal, $this->lydia]
+        );
+        $completion = FakeTextCompletion::always('{"memories":[{"summary":"A promise","importance":0.8,"conversations":[1]}]}');
+        (new MemoryContextWorker($completion))->run(new WorkerLimits(1));
+        $this->assertCount(1, $completion->calls);
+        $scores = $db->fetchAllKeyValue('SELECT owner_character_id, importance FROM core_memory');
+        $this->assertEqualsWithDelta(0.8, (float) $scores[$this->lydia], 0.001);
+        $this->assertEqualsWithDelta(0.72, (float) $scores[$this->faendal], 0.001);
+    }
+
+    /** Only a witnessed player follow-up strengthens the matching owner's earlier memory until rewind. */
+    public function testPlayerFollowUpRewindsWithItsWindow(): void {
+        // Close a third window. Its follow-up refers past an unrelated second window.
+        $this->database->addLine(4000000, $this->lydia, 'Next morning', [$this->faendal]);
+        ContextEvent::record(
+            WorkerDatabase::PLAYTHROUGH, 'dialogue', 3000150, 0, 'spoken',
+            [['player' => true, 'role' => 'speaker'], ['character_id' => $this->lydia, 'role' => 'listener'],
+                ['character_id' => $this->faendal, 'role' => 'present']],
+            null, [], ['text' => 'You kept your oath to protect me.'], [], null, null, new DateTimeImmutable()
+        );
+        $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1 ? self::ANSWER :
+            ($call === 2 ? '{"memories":[{"summary":"Bought bread"}]}' :
+            '{"memories":[{"summary":"Oath kept","revisits":"swore to protect","evidence":"You kept your oath to protect me."},'
+            . '{"summary":"Old argument","revisits":"argued about the road","evidence":"Line 0 at 3000000"}]}'));
+        (new MemoryContextWorker($completion))->run(new WorkerLimits(10));
+        $this->assertCount(3, $completion->calls);
+        $this->assertStringContainsString('direct stakes', $completion->promptText(0));
+        $this->assertSame(2, $this->database->count('core_memory', 'reinforces_id IS NOT NULL'));
+        $this->assertSame(2, (int) $this->database->connection->fetchOne(
+            'SELECT count(*) FROM core_memory f JOIN core_memory m ON m.id = f.reinforces_id '
+            . "WHERE f.owner_character_id = m.owner_character_id AND f.text = 'Oath kept'"
+        ));
+        $this->database->save(1500000);
+        $this->database->load(1500000);
+        $this->assertSame(0, $this->database->count('core_memory', 'reinforces_id IS NOT NULL'));
+        $this->assertSame(4, $this->database->count('core_memory'));
+    }
+
     /**
      * A recalled memory inside a window is not summarized again, so recalls never turn into new memories.
      */
@@ -112,6 +156,8 @@ final class MemoryContextWorkerTest extends TestCase
         $belethor = $this->database->addNpc('Belethor');
         $this->database->addLine(1000500, $belethor, 'Everything is for sale, my friend.', [$this->lydia]);
         $this->database->addLine(1000510, $belethor, 'Come back any time.', [$this->lydia]);
+        $db = $this->database->connection;
+        $db->executeStatement('UPDATE core_context_event SET location_id = CASE WHEN gamets < 1000500 THEN 11 ELSE 12 END');
         $completion = new FakeTextCompletion(static fn (int $call): string => $call === 1
             ? '{"memories":[{"summary":"Lydia talked with Faendal.","tags":[],"conversations":[1]},'
                 . '{"summary":"Belethor tried to sell everything.","tags":[],"conversations":["2"]},'
@@ -136,6 +182,10 @@ final class MemoryContextWorkerTest extends TestCase
         $this->assertSame([$this->lydia, $belethor], $lydias['Belethor tried to sell everything.']);
         // An episode about no conversation is listed under the whole group.
         $this->assertSame([$this->lydia], $lydias['They walked on.']);
+        $places = $db->fetchAllKeyValue('SELECT text, location_id FROM core_memory WHERE owner_character_id = ?', [$this->lydia]);
+        $this->assertSame(11, (int) $places['Lydia talked with Faendal.']);
+        $this->assertSame(12, (int) $places['Belethor tried to sell everything.']);
+        $this->assertNull($places['They walked on.']);
     }
 
     /**
@@ -448,6 +498,20 @@ final class MemoryContextWorkerTest extends TestCase
             2,
             3
         );
+        $ratings = '"significance":{"personal":10,"consequences":10,"emotion":10,"relationship":9,"novelty":8}';
+        $this->assertSame(0.97, $fields($ratings)['importance']);
+        $apples = '{"memories":[{"summary":"We bought apples.","revisits":"saved my life","evidence":"I want three apples."}]}';
+        $this->assertArrayNotHasKey('revisits', MemoryContextWorker::parseEpisodes($apples, ['I want three apples.'])[0]);
+        $line = 'The market has cheaper apples today.';
+        $followUp = static function (string $prior) use ($line): array {
+            $answer = json_encode(['memories' => [['summary' => 'Prices fell', 'revisits' => $prior, 'evidence' => $line]]]);
+
+            return MemoryContextWorker::parseEpisodes($answer, [$line])[0];
+        };
+        $this->assertArrayNotHasKey('revisits', $followUp('We promised to meet at the market.'));
+        $this->assertArrayHasKey('revisits', $followUp('The market had expensive apples.'));
+        $this->assertSame(0.5, $fields('"significance":{"personal":10}')['importance']);
+        $this->assertSame(0.2, $fields(str_replace(':8', ':11', $ratings) . ',"importance":0.2')['importance']);
         // Valid fields are kept, whatever their letter case.
         $this->assertSame(
             ['emotion' => 'angry', 'importance' => 0.9, 'type' => 'conflict'],

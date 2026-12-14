@@ -476,6 +476,7 @@ window.ChimSettings = (() => {
         'speech.filler_filter':['global-connectors','Speech input'],
         'tts.npc_connector_id':['global-connectors','NPC voice & pronunciation'],
         'tts.pronunciation.rules':['global-connectors','Voice'],
+        'tts.filler_voices':['global-connectors','Voice'],
         'tts.pronunciation.defaults':['global-connectors','Voice'],
         // Read only while Active chat mode is Rotate; a scoped switch, so profiles get it too. Shown beside the chat modes.
         'dialogue.connector.rotate':['global-connectors','Chat models'],
@@ -647,6 +648,8 @@ window.ChimSettings = (() => {
         'bgl.standard.period_hours':['world','Background Life'],
         'bgl.auto_enroll.enabled':['world','Background Life'],
         'bgl.auto_enroll.min_events':['world','Background Life'],
+        'bgl.auto_drive.enabled':['world','Background Life'],
+        'bgl.auto_drive.min_events':['world','Background Life'],
         'bgl.track.max_age_hours':['world','Background Life'],
         'bgl.track.drive_max_age_hours':['world','Background Life'],
         'bgl.llm_enabled':['world','Background Life'],
@@ -674,6 +677,15 @@ window.ChimSettings = (() => {
         'quest.vanilla.scope':['world','CHIM Quests'],
         'quest.vanilla.confirm':['world','CHIM Quests'],
         'quest.vanilla.max_runs_per_hour':['world','CHIM Quests'],
+        'bard.singing_voice':['world','Game dialogue voice'],
+        'bard.performer':['world','Game dialogue voice'],
+        'bard.restrict':['world','Game dialogue voice'],
+        'bard.autonomous':['world','Game dialogue voice'],
+        'bard.memories':['world','Game dialogue voice'],
+        'bard.cache':['world','Game dialogue voice'],
+        'bard.cooldown':['world','Game dialogue voice'],
+        'bard.daily_limit':['world','Game dialogue voice'],
+        'music.connector_id':['global-connectors','Music'],
         'npc.silent_voice':['world','Game dialogue voice'],
         'npc.silent_voice_scope':['world','Game dialogue voice'],
         'npc.silent_voice_cold_wait_ms':['world','Game dialogue voice'],
@@ -758,7 +770,8 @@ window.ChimSettings = (() => {
     // Game event comments: the events a nearby NPC may comment on, edited the same way as the biography fields.
     const eventCommentChoices = [['mighty_kill','Dragon or far stronger foe felled'],['shout_learned','Shout learned'],['dragon_soul','Dragon soul'],
         ['level_up','Level up'],['bleedout','Bleedout'],['woke_up','Waking up'],['fast_travel_arrival','Fast travel or carriage arrival'],
-        ['location_entered','Entering a named place'],['lockpick','Lockpicking']];
+        ['location_entered','Entering a named place'],['lockpick','Lockpicking'],
+        ['grab_item','Grab an object']];
     // Per-event chance and cooldown: a compact table of number pairs, blank meaning the event's built-in value. The row's
     // hidden value control carries only the changed numbers as a JSON object in catalog order, as the server stores it.
     const isRuleTable = (entry) => entry.type === 'event_comment_rules';
@@ -930,7 +943,7 @@ window.ChimSettings = (() => {
     ];
     const relocated = Object.fromEntries(Object.entries(promptWording).map(([key,prompt]) => [key,['Prompts Manager','tab=prompts&prompt=' + prompt]]));
     // Connector settings whose saved value 0 means "none" keep 0 as an explicit Off choice instead of an empty one.
-    const zeroOff = new Set(['stt.connector_id','memory.middle_term.llm_connector_id','bgl.llm_connector_id','quest.engine.connector_id']);
+    const zeroOff = new Set(['stt.connector_id','music.connector_id','memory.middle_term.llm_connector_id','bgl.llm_connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
     // LLM connector settings drawn from the LLM connector list; the NPC voice uses the TTS list the server sends for the player voice.
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
@@ -965,10 +978,10 @@ window.ChimSettings = (() => {
         'llm.director_connector_id':'Choose a model',
         'llm.player_respeech_connector_id':'Not selected',
         'llm.player_auto_chat_connector_id':'Not selected',
-        'speech.target_connector_id':'Not selected: local targeting only',
+        'speech.target_connector_id':'Use Decisions connector',
         'llm.action_fallback_connector_id':'Not selected: no chat fallback',
         'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
-        'oghma.routing_connector_id':'Not selected: built-in matching only',
+        'oghma.routing_connector_id':'Use Decisions connector',
         'scene.classifier.connector_id':'Use Decisions connector',
         'quest.engine.connector_id':'Use Decisions connector',
         'relationship.evaluation.connector_id':'Not selected',
@@ -1013,6 +1026,7 @@ window.ChimSettings = (() => {
         'dialogue.rechat.strict_reply':'🎯','oghma.enabled':'📚','oghma.max_articles':'🔢',
         'oghma.force_race':'🧬','oghma.force_location':'📍','oghma.updates.enabled':'🌍','oghma.updates.shadow':'👁️',
         'biography.autofill.enabled':'✨','biography.autofill.min_lines':'🎯','bgl.standard.period_hours':'🌍',
+        'bgl.auto_drive.enabled':'⚠️','bgl.auto_drive.min_events':'🔢',
         'bgl.auto_enroll.enabled':'🌍','bgl.auto_enroll.min_events':'🔢','context.skyrim_start_date':'📅','quest.ai_progression.enabled':'🗺️',
         'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.enabled':'💬','quest.npc_comments.chance':'🎲','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
         'relationship.evaluation.connector_id':'🔗','relationships.update_chance':'🎲','relationships.never_clear_data':'🕰️','timeline.rollback_prompt_days':'⏪','timeline.kept_branches':'🗂️','context.hide_ambient_combat':'🕊️',
@@ -1209,6 +1223,7 @@ window.ChimSettings = (() => {
         'player.respeech_stage_directions': 'Stage directions in generated speech',
         'stt.connector_id': 'STT connector',
         'tts.pronunciation.rules': 'Pronunciation rules',
+        'tts.filler_voices': 'Enable Filler Voices',
         'tts.pronunciation.defaults': 'Skyrim pronunciations',
         'tts.npc_connector_id': 'Global NPC voice connector',
         'speech.target_connector_id': 'STT Targeting connector (JEV)',
@@ -1268,8 +1283,10 @@ window.ChimSettings = (() => {
         'biography.autofill.enabled': 'Write first biographies automatically',
         'biography.autofill.min_lines': 'Spoken lines before a first biography',
         'bgl.standard.period_hours': 'Hours between runs (standard NPCs)',
-        'bgl.auto_enroll.enabled': 'Add NPCs to Background Life automatically',
-        'bgl.auto_enroll.min_events': 'Shared events before an NPC is added',
+        'bgl.auto_enroll.enabled': 'Auto Observe',
+        'bgl.auto_enroll.min_events': 'Shared events for Auto Observe',
+        'bgl.auto_drive.enabled': 'Auto Drive (experimental)',
+        'bgl.auto_drive.min_events': 'Shared events for Auto Drive',
         'bgl.budget.calls_per_hour': 'Background Life calls per hour',
         'bgl.courier.fee': 'Courier fee per letter (gold)',
         'bgl.courier.delay_hours': 'Letter travel time (game hours)',
@@ -1296,6 +1313,15 @@ window.ChimSettings = (() => {
         'quest.vanilla.confirm': 'Ask before running a game line',
         'quest.vanilla.max_runs_per_hour': 'Game lines run per hour',
         'npc.silent_voice': 'Voice silent game lines',
+        'bard.singing_voice': 'ElevenLabs singing voice',
+        'bard.performer': 'Bard capability',
+        'bard.restrict': 'Restrict songs to bards',
+        'bard.autonomous': 'Autonomous bard songs',
+        'bard.memories': 'Use memories in songs',
+        'bard.cache': 'Reuse bard songs',
+        'bard.cooldown': 'Bard cooldown (seconds)',
+        'bard.daily_limit': 'Daily song generation limit',
+        'music.connector_id': 'Music connector',
         'npc.silent_voice_scope': 'Silent lines to voice',
         'npc.silent_voice_cold_wait_ms': 'Wait for an unready silent line (ms)',
         'npc.silent_voice_hold_next_choice': 'Hold my next choice until the NPC finishes',
@@ -1439,7 +1465,7 @@ window.ChimSettings = (() => {
         // The reviewed section of a setting; an unlisted key falls back to the section of its first key segment.
         const settingTab = (entry) => {
             if (placement[entry.key]) return placement[entry.key][0];
-            if (['llm','stt','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
+            if (['llm','stt','music','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
             if (entry.group === 'player') return 'player';
             if (['bgl','quest'].includes(entry.group) || entry.key.startsWith('vision.background.')) return 'world';
             if (['memory','biography','minime'].includes(entry.group)) return 'ai-memory';
@@ -1452,7 +1478,7 @@ window.ChimSettings = (() => {
         const rowId = (global, key) => (global ? 'setting-global-' : 'setting-profile-') + key.replace(/[^a-z0-9]+/gi,'-');
         // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, Background Life, Quest Engine).
         // Quest Engine keeps 0 as an explicit Off; once the server declares no default, its empty choice inherits the Decisions connector.
-        const offAndInherit = (entry) => entry.key === 'quest.engine.connector_id' && (entry.default === null || entry.default === undefined);
+        const offAndInherit = (entry) => jevKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
         const inheritsByEmpty = (entry, choices, global) => Boolean(global && choices && (!zeroOff.has(entry.key) || offAndInherit(entry)));
         const choiceLabel = (choices, value) => {
             const item = choices?.find((choice) => Number(choice.id) === Number(value));
@@ -2379,6 +2405,11 @@ window.ChimSettings = (() => {
                 draft = bind(form, async () => {
                     const present = mode.value === 'override';
                     let value = control.type === 'checkbox' ? control.checked : control.value;
+                    // Confirm at save so an imported draft cannot bypass the warning.
+                    if (global && entry.key === 'bgl.auto_drive.enabled' && present && value === true &&
+                        !window.confirm('Enable Auto Drive?\n\nCHIM can move NPCs and interrupt AI packages, quests and other mods. NPCs may leave expected locations. Make a separate save before enabling this experimental feature.')) {
+                        throw Object.assign(new Error('Auto Drive was not enabled.'), {status:400});
+                    }
                     // A refused typed entry and an unchosen slider are refused like a blank number; a saved off-track value is sent
                     // back as saved, never clamped.
                     if (present && slider && sliderField.getAttribute('aria-invalid') === 'true') {

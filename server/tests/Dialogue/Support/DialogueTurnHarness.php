@@ -282,7 +282,7 @@ final class DialogueTurnHarness
             'model' => 'typesafe/jev-1.13', 'enforce_json' => 0, 'prefill_json' => 0, 'api_badge_id' => 1,
         ]);
         $connection->insert('core_tts_connector', [
-            'id' => self::TTS_CONNECTOR, 'label' => 'Test voice', 'driver' => 'piper-tts', 'url' => $this->baseUrl . '/tts',
+            'id' => self::TTS_CONNECTOR, 'label' => 'Test voice', 'driver' => 'pockettts', 'url' => $this->baseUrl . '/tts',
         ]);
         $connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'tts_connector_id' => self::TTS_CONNECTOR]);
         $connection->update('core_chat_mode', ['connector_id' => self::LLM_CONNECTOR], ['mode_key' => 'standard']);

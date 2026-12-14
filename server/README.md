@@ -6,6 +6,8 @@ CHIM Evolution is a PHP backend for a Skyrim AI mod. It connects the game DLL
 to game data, AI providers, and supporting services through HTTP and WebSocket
 notifications.
 
+See [Bard songs](managers/Bard/README.md) to configure a music service and request a sung verse in game.
+
 Design principles:
 
 - Keep the code simple, modular, and easy to test.

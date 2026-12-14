@@ -60,6 +60,9 @@
             disarmQuestStop(false);
         }
         opening = data.opening;
+        // A wake-up may show the surface before the next tool has been selected.
+        document.body.style.visibility = data.closed ? 'hidden' : 'visible';
+        if (data.closed) { return; }
         // The menu's Custom Location shows only that card; Utilities shows every other tool.
         var placeOnly = data.place === true;
         document.body.classList.toggle('utilities-place', placeOnly);

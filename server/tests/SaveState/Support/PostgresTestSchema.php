@@ -123,6 +123,8 @@ final class PostgresTestSchema
         'Version20261202233000' => ['core_oghma_subject'],
         // The Oghma reader tags of NPCs with an article.
         'Version20261203100000' => ['core_oghma_reader_tags'],
+        // Store memory edits and their undo records in the same audit table as the server.
+        'Version20261204090000' => [],
         // Adds the unfulfilled intent column and the action-outcome indexes (mapped by AbstractActionOfferCapture).
         'Version20261204120000' => [],
         // Adds the action offer policy column beside the metadata overrides.
@@ -174,6 +176,15 @@ final class PostgresTestSchema
         'Version20261224090000' => ['core_scene_note'],
         // Chat modes with their checks and guard trigger, seeded Standard and Powerful.
         'Version20261231090000' => ['core_chat_mode'],
+        'Version20261231100000' => [],
+        'Version20261231110000' => ['core_tts_filler'],
+        'Version20261231120000' => [],
+        'Version20261231140000' => ['core_music_connector'],
+        'Version20261231150000' => ['core_bard_song'],
+        'Version20261231160000' => ['core_bard_song'],
+        'Version20261231170000' => [],
+        'Version20261231180000' => [],
+        'Version20261231190000' => ['core_gesture_clip'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

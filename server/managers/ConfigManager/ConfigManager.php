@@ -25,7 +25,9 @@ namespace Chim\Managers\ConfigManager;
 
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
 use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\BglEnrollment;
 use Chim\Core\Entities\System\ConfigSetting;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcDynamicBiography;
@@ -49,7 +51,7 @@ final class ConfigManager
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
     public const DIRECTOR_ENABLED = 'director.enabled';
-    // Automatic director (managers/TriggerManager/DirectorMoments.php): quiet moments may start short NPC scenes and rule speech.
+    // Automatic director (managers/DialogueManager/DirectorMoments.php): quiet moments may start short NPC scenes.
     public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
     public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
     public const DIRECTOR_AUTO_MIN_GAP_SECONDS = 'director.auto.min_gap_seconds';
@@ -120,6 +122,7 @@ final class ConfigManager
     public const NPC_SILENT_VOICE_SCOPE = 'npc.silent_voice_scope';
     public const NPC_SILENT_VOICE_COLD_WAIT_MS = 'npc.silent_voice_cold_wait_ms';
     public const NPC_SILENT_VOICE_HOLD_NEXT_CHOICE = 'npc.silent_voice_hold_next_choice';
+    public const MUSIC_CONNECTOR_ID = 'music.connector_id';
     /*
      * ElevenLabs request values for the player's own lines, used only while the player connector is ElevenLabs.
      * Each is saved on its own; an unset value (null) is not sent, so the connector's setting, else the provider
@@ -210,7 +213,7 @@ final class ConfigManager
     // Per-event chance and cooldown overrides, keyed by event; an event left out uses EventCommentCatalog's defaults.
     // Every selectable event, the default of dialogue.event_comments.types.
     public const EVENT_COMMENT_DEFAULT_TYPES = ['mighty_kill', 'shout_learned', 'dragon_soul', 'level_up', 'bleedout', 'woke_up',
-        'fast_travel_arrival', 'location_entered', 'lockpick'];
+        'fast_travel_arrival', 'location_entered', 'lockpick', 'grab_item'];
     public const EVENT_COMMENTS_RULES = 'dialogue.event_comments.rules';
     // The longest cooldown one game event comment may have: a day.
     public const MAX_EVENT_COMMENT_COOLDOWN = 86400;
@@ -513,6 +516,7 @@ final class ConfigManager
     ];
     // Transcript checks for every speech input (push-to-talk and open mic).
     public const SPEECH_ECHO_GUARD = 'speech.echo_guard';
+    public const TTS_FILLER_VOICES = 'tts.filler_voices';
     public const SPEECH_FILLER_FILTER = 'speech.filler_filter';
     public const TTS_PRONUNCIATION_RULES = 'tts.pronunciation.rules';
     public const TTS_PRONUNCIATION_DEFAULTS = 'tts.pronunciation.defaults';
@@ -624,6 +628,8 @@ final class ConfigManager
     // Automatic roster admission after enough shared observations (donor BGL_AUTO_ENROLL_*).
     public const BGL_AUTO_ENROLL_ENABLED = 'bgl.auto_enroll.enabled';
     public const BGL_AUTO_ENROLL_MIN_EVENTS = 'bgl.auto_enroll.min_events';
+    public const BGL_AUTO_DRIVE_ENABLED = 'bgl.auto_drive.enabled';
+    public const BGL_AUTO_DRIVE_MIN_EVENTS = 'bgl.auto_drive.min_events';
     public const BGL_SCHEDULE = 'bgl.schedule';
     public const BGL_CONTROL = 'bgl.control';
     public const BGL_RELATION = 'bgl.relation';
@@ -856,21 +862,20 @@ final class ConfigManager
             'description' => 'On, two-step action resolution always asks the chat fallback connector and never the Jev Decisions connector. Needs a chat fallback connector; without one the Jev choice is used as usual.',
         ],
         self::SPEECH_TARGET_CONNECTOR_ID => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for ambiguous push-to-talk. Leave empty to use local targeting. A saved chat connector is left as stored and is not asked. The Decisions switch does not turn this off.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for ambiguous push-to-talk. Empty uses Decisions. Off (0) uses local targeting. A saved chat connector is left as stored and is not asked.',
         ],
         self::DECISIONS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names. Ambiguous push-to-talk still asks its own connector.',
+            'description' => 'Lets the Decisions model make typed choices. Off, every choice is the fallback its caller names.',
         ],
         // The whole-call limit is TypedChoice::TIMEOUT_MS. A stored decisions.timeout_ms row is ignored.
         self::DECISIONS_CONFIDENCE_FLOOR => [
             'type' => 'float', 'range' => [0.0, 1.0], 'default' => 0.5, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Lowest probability the most likely option of a typed choice needs; below it, the fallback is used.',
         ],
-        // Off and unset by default. A cue needs both this switch and Decisions, and never another connector.
         self::SCENE_CLASSIFIER_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'With Decisions on, lets the scene connector below give NPC dialogue a short scene tone cue. Off, or with Decisions off, no cue is added.',
         ],
         self::SCENE_CLASSIFIER_CONNECTOR_ID => [
@@ -887,11 +892,11 @@ final class ConfigManager
         ],
         self::DIRECTOR_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets quiet moments start short scenes between nearby NPCs, and lets trigger rules speak through them. Needs Director Mode and a Director model; the model judgement also needs a Decisions model.',
+            'description' => 'Lets quiet moments start short scenes between nearby NPCs. Requires a Director model and a Decisions model.',
         ],
         self::DIRECTOR_AUTO_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 25, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chance in percent that a quiet moment with no waiting rule asks the Decisions model whether to start a scene. 0 leaves only rules.',
+            'description' => 'Chance in percent that a quiet moment asks the Decisions model whether to start a scene. 0 disables automatic scenes.',
         ],
         self::DIRECTOR_AUTO_MIN_GAP_SECONDS => [
             'type' => 'int', 'range' => [60, 3600], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
@@ -1006,6 +1011,42 @@ final class ConfigManager
         self::NPC_SILENT_VOICE => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Speaks game dialogue lines that have no voice file, mostly from mods, with the NPC's own CHIM voice. Lines that have a voice file are never voiced again.",
+        ],
+        'bard.singing_voice' => [
+            'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_NPC],
+            'description' => 'Blank keeps the original singer. Enter auto for the saved ElevenLabs dialogue voice or an authorised ElevenLabs voice ID. Sends the song to ElevenLabs for separation and singing conversion, including local songs. Requires ElevenLabs conversion on the music connector. Extra charges apply.',
+        ],
+        'bard.performer' => [
+            'type' => 'choice', 'choices' => ['auto', 'allow', 'deny'], 'choice_labels' => ['Use game role', 'Allow', 'Never'], 'default' => 'auto', 'scopes' => [self::SCOPE_PROFILE, self::SCOPE_NPC],
+            'description' => 'Override bard eligibility for this NPC or profile. Select a music connector in Global Settings first.',
+        ],
+        'bard.restrict' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Use the bard class or bard factions unless an NPC or profile overrides the role.',
+        ],
+        'bard.autonomous' => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Allow bards to choose a song during NPC conversations without a player request. May use paid credits.',
+        ],
+        'bard.memories' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let the verse use public details from the spoken introduction, including memories the bard chose to share.',
+        ],
+        'bard.cache' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Replay the same request for this performer and music provider without another generation.',
+        ],
+        'bard.cooldown' => [
+            'type' => 'int', 'range' => [0, 86400], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Minimum time between new songs by the same performer in this playthrough.',
+        ],
+        'bard.daily_limit' => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum new song attempts across the server per UTC day. Zero allows cached playback only. Failed attempts count.',
+        ],
+        self::MUSIC_CONNECTOR_ID => [
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'One saved music connector for bard performances. Off disables songs.',
         ],
         self::NPC_SILENT_VOICE_SCOPE => [
             'type' => 'choice', 'choices' => ['menu', 'menu_and_scenes'],
@@ -1125,7 +1166,7 @@ final class ConfigManager
         // Follow, Wait, Sit and Release stay off. The follow-up budget frozen on the root is not read or rewritten.
         self::RECHAT_ALLOW_ACTIONS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
-            'description' => 'Let NPCs using this profile go to sleep or raise a toast in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
+            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
         ],
         self::RELATIONSHIP_UPDATE_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
@@ -1220,8 +1261,8 @@ final class ConfigManager
         ],
         // No stand-in: empty means native matching only, never the dialogue or background model.
         self::OGHMA_ROUTING_CONNECTOR_ID => [
-            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
+            'type' => 'int', 'range' => [0, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev decision connector for an eligible lore question whose built-in match is only a shortlist. Empty uses Decisions. Off (0) uses built-in matching alone. A saved chat connector is left as stored and is not asked.',
         ],
         self::OGHMA_FORCE_LOCATION => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -1587,14 +1628,22 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
             'description' => 'Gives this NPC a background life while the player is away.',
         ],
-        // Off by default. Admission is once per NPC; any stored bgl.enabled value is the user's decision and is never changed.
+        // A stored opt-out wins over the default. Drive is a separate opt-in for automatically enrolled NPCs.
         self::BGL_AUTO_ENROLL_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Adds an NPC to Background Life once it shares enough recorded events with the player in the current playthrough. Only NPCs whose own Background Life setting was never set are added, each at most once; set it off for an NPC to keep it out.",
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Add NPCs to Background Life in Observe after they have spoken to you and shared enough events. Their normal routines continue. Turning this off stops new enrollments.',
         ],
         self::BGL_AUTO_ENROLL_MIN_EVENTS => [
             'type' => 'int', 'range' => [1, 5000], 'default' => 200, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Recorded events an NPC must share with the player in the current playthrough before automatic Background Life enrollment adds it.',
+            'description' => 'Shared events in this playthrough before an NPC can enter Observe.',
+        ],
+        self::BGL_AUTO_DRIVE_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Warning! CHIM can move automatically enrolled NPCs and interrupt AI packages, quests and other mods. Turning this off returns these NPCs to Observe. Individual control settings take priority.',
+        ],
+        self::BGL_AUTO_DRIVE_MIN_EVENTS => [
+            'type' => 'int', 'range' => [1, 5000], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Shared events before an automatically observed NPC can enter Drive. Both thresholds must be met.',
         ],
         self::BGL_SCHEDULE => [
             'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
@@ -1828,10 +1877,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Middle-term summaries kept per NPC.',
         ],
-        // Both biography features are on by default and use the large background model, else the Characters & World model.
+        // Dynamic updates require global opt-in. Biography autofill runs independently.
         // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
         self::BIOGRAPHY_DYNAMIC_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
         ],
         // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
@@ -1967,6 +2016,10 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Drop the filler text some speech models invent for short, near-silent recordings, such as "Thank you."',
         ],
+        self::TTS_FILLER_VOICES => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'NPCs may hesitate briefly while a reply is pending. Manage lines in TTS Studio under Filler Voices. Enabled clips are generated in the background for each voice. Paid voice providers may charge for them.',
+        ],
         self::TTS_PRONUNCIATION_RULES => [
             'type' => 'pronunciation', 'default' => [], 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Words the TTS voice says as another spelling, such as Jarl as Yarl; subtitles keep the written word.',
@@ -2090,7 +2143,7 @@ final class ConfigManager
     /**
      * The overrides of the NPCs already looked up by this instance: their own, their profile's and the profile ID.
      *
-     * @var array<int, array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int}>
+     * @var array<int, array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int}>
      */
     private array $owners = [];
 
@@ -2678,6 +2731,34 @@ final class ConfigManager
     }
 
     /**
+     * Only an automatically enrolled NPC without a personal control setting follows the two thresholds.
+     * A fresh read at dispatch catches a player disabling Drive during generation or before a retry.
+     */
+    public function automaticBglControl(int $characterId): ?string {
+        $metadata = $this->jsonObject(Database::getEntityManager()->getConnection()->fetchOne(
+            'SELECT metadata FROM core_npc WHERE character_id = :id', ['id' => $characterId]
+        ));
+        return $this->automaticControl($metadata[BglEnrollment::MARKER] ?? null, self::overridesOf($metadata));
+    }
+
+    /**
+     * Only a recorded qualification in this playthrough can give an NPC automatic movement.
+     * The thresholds can change while the marker remains in the save.
+     */
+    private function automaticControl(mixed $marker, array $settings): ?string {
+        if (!is_array($marker) || array_key_exists(self::BGL_CONTROL, $settings)) {
+            return null;
+        }
+        if (($settings[self::BGL_ENABLED] ?? null) !== true || !is_int($marker['drive_events'] ?? null)
+            || !is_string($marker['playthrough_id'] ?? null) || $marker['playthrough_id'] !== Playthrough::findActiveId()) {
+            return 'observe';
+        }
+        $rules = $this->getMany(self::BGL_AUTO_DRIVE_ENABLED, self::BGL_AUTO_ENROLL_MIN_EVENTS, self::BGL_AUTO_DRIVE_MIN_EVENTS);
+        $minimum = max($rules[self::BGL_AUTO_ENROLL_MIN_EVENTS], $rules[self::BGL_AUTO_DRIVE_MIN_EVENTS]);
+        return $rules[self::BGL_AUTO_DRIVE_ENABLED] === true && $marker['drive_events'] >= $minimum ? 'drive' : 'observe';
+    }
+
+    /**
      * Returns the value that applies to one NPC: its own, else its profile's, else the global one.
      */
     public function getForCharacter(string $key, int $characterId): mixed
@@ -2792,6 +2873,10 @@ final class ConfigManager
                     }
                 }
             }
+            if ($key === self::BGL_CONTROL) {
+                $marker = $this->jsonObject($row['npc_metadata'])[BglEnrollment::MARKER] ?? null;
+                $value = $this->automaticControl($marker, $levels[self::SCOPE_NPC]) ?? $value;
+            }
             $resolved[$key] = $value ?? self::SETTINGS[$key]['default'];
         }
 
@@ -2861,6 +2946,9 @@ final class ConfigManager
         if ($characterId !== null && $scopes !== self::GLOBAL_ONLY) {
             $owner = $this->ownerOf($characterId);
             $profileId = $owner['profile_id'];
+            if ($key === self::BGL_CONTROL && ($control = $this->automaticControl($owner['enrollment'], $owner['npc'])) !== null) {
+                return ['key' => $key, 'value' => $control, 'source' => 'automatic', 'profile_id' => $profileId];
+            }
             if (self::isNamedProfileConsent($key)) {
                 return $this->namedProfileConsent($key, $characterId, $owner);
             }
@@ -3029,6 +3117,7 @@ final class ConfigManager
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
+            self::MUSIC_CONNECTOR_ID => 'music',
             self::PLAYER_TTS_CONNECTOR_ID => 'tts',
             self::NPC_TTS_CONNECTOR_ID => 'tts',
             self::VISION_CONNECTOR_ID => 'itt',
@@ -3088,6 +3177,20 @@ final class ConfigManager
     public static function isDecisionConnectorKey(string $key): bool
     {
         return in_array($key, self::DECISION_CONNECTOR_KEYS, true);
+    }
+
+    /** Resolve an inherited Jev assignment without replacing an explicit Off or invalid override. */
+    public function decisionConnectorId(string $key): ?int
+    {
+        if (!self::isDecisionConnectorKey($key)) {
+            throw new InvalidArgumentException('Expected a decision connector setting.');
+        }
+        $values = $this->getMany(self::DECISIONS_ENABLED, self::LLM_DECISIONS, $key);
+        if ($values[self::DECISIONS_ENABLED] !== true) {
+            return null;
+        }
+
+        return self::usableDecisionConnectorId($values[$key] ?? $values[self::LLM_DECISIONS]);
     }
 
     /**
@@ -3727,7 +3830,7 @@ final class ConfigManager
      * level holds only the profile-only values the migration kept in
      * COMPAT_PROFILE_FIELD.
      *
-     * @return array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int|null}
+     * @return array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null}
      */
     private function ownerOf(int $characterId): array
     {
@@ -3741,6 +3844,7 @@ final class ConfigManager
                 : [self::overridesOf(Profile::findById($profileId)?->getMetadata()), $profileId];
             $this->owners[$characterId] = [
                 'npc' => self::overridesOf($npc?->getMetadata()),
+                'enrollment' => $npc?->getMetadata()[BglEnrollment::MARKER] ?? null,
                 'profile' => $profile,
                 'profile_id' => $profileId,
             ];
@@ -3800,7 +3904,7 @@ final class ConfigManager
     /**
      * Returns explain()'s result for named-profile consent: the NPC's assigned named profile's exact value, else the default.
      *
-     * @param array{npc: array<string, mixed>, profile: array<string, mixed>, profile_id: int|null} $owner
+     * @param array{npc: array<string, mixed>, enrollment: mixed, profile: array<string, mixed>, profile_id: int|null} $owner
      * @return array{key: string, value: mixed, source: string, profile_id: int|null}
      */
     private function namedProfileConsent(string $key, int $characterId, array $owner): array
@@ -4006,6 +4110,8 @@ final class ConfigManager
             throw new InvalidArgumentException("Configuration '{$key}' must be an object keyed by game event.");
         }
         $rules = [];
+        // Older settings may contain the retired release reaction. Keep the other overrides.
+        unset($value['release_item']);
         foreach ($value as $event => $rule) {
             if (!EventCommentCatalog::has($event)) {
                 throw new InvalidArgumentException("Configuration '{$key}': '{$event}' is not a game event that can get a comment. Use "
@@ -4155,6 +4261,9 @@ final class ConfigManager
                     : 'Choose a Jev decision connector.');
             }
         }
+        if ($key === 'bard.singing_voice' && (!is_string($value) || !preg_match('/^[a-zA-Z0-9_-]{0,128}$/D', $value))) {
+            throw new InvalidArgumentException('Enter auto, an ElevenLabs voice ID or leave the singing voice blank.');
+        }
         if ($type === 'multiline_text') {
             if (!is_string($value)) {
                 throw new InvalidArgumentException("Configuration '{$key}' must be plain text.");
@@ -4298,6 +4407,7 @@ final class ConfigManager
             if (!is_array($value) || !array_is_list($value)) {
                 throw new InvalidArgumentException("Configuration '{$key}' must be a list of game events.");
             }
+            $value = array_filter($value, static fn (mixed $event): bool => $event !== 'release_item');
             $value = array_values(array_unique(array_map(EventCommentCatalog::canonical(...), $value), SORT_REGULAR));
             foreach ($value as $item) {
                 if (!is_string($item) || !array_key_exists($item, self::EVENT_COMMENT_TYPES)) {

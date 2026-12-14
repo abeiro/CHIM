@@ -71,7 +71,12 @@
         chosen = id;
         offset = at;
         lastBook = 'book';
+        var hadAuthorFocus = authorList.contains(document.activeElement);
         renderAuthors();
+        if (hadAuthorFocus) {
+            var current = authorList.querySelector('.is-selected');
+            if (current) { current.focus(); }
+        }
         list.classList.add('is-stale');
         list.setAttribute('aria-busy', 'true');
         if (list.childElementCount === 0) { showOnly('loading'); }
@@ -104,8 +109,10 @@
                 portrait.alt = '';
                 portrait.className = 'list-portrait';
                 portrait.loading = 'lazy';
-                portrait.addEventListener('error', function () { this.remove(); });
-                portrait.src = author.portrait;
+                portrait.addEventListener('error', function () {
+                    if (!this.onerror) { this.remove(); }
+                });
+                window.chimPortrait(portrait, author.livePortrait, author.portrait);
                 button.appendChild(portrait);
             }
             button.appendChild(name);
@@ -153,6 +160,10 @@
         older.hidden = !page.more;
         showOnly(page.entries.length === 0 ? 'empty' : '');
         book.scrollTop = 0;
+        if (author && page.entries.length) {
+            window.chimAnnounce('book', opening + ':' + request, bookTitle.textContent + ', entries ' +
+                (page.offset + 1) + ' to ' + (page.offset + page.entries.length));
+        }
     }
 
     function validAuthors(data) {
@@ -251,6 +262,16 @@
     older.addEventListener('click', function () { readBook(chosen, offset + PAGE_SIZE); });
     // Escape gives input back to gameplay through the native owner.
     document.addEventListener('keydown', function (event) {
+        if (authorList.contains(event.target) && ['ArrowDown', 'ArrowUp', 'Home', 'End'].indexOf(event.key) !== -1) {
+            var buttons = authorList.querySelectorAll('button');
+            var index = Array.prototype.indexOf.call(buttons, event.target);
+            if (index < 0) { return; }
+            event.preventDefault();
+            var next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 :
+                index + (event.key === 'ArrowDown' ? 1 : -1);
+            buttons[Math.max(0, Math.min(next, buttons.length - 1))].focus();
+            return;
+        }
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
             closeDiaries();

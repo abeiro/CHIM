@@ -138,6 +138,8 @@ namespace chim {
         // The Settings window's CHIM MCM tab reads and writes the MCM's settings through the same natives,
         // so both menus share the allowlists, the checks and when a change applies.
         friend class ConfigManagerView;
+        // The title screen uses the same validated connection settings as the in-game editor.
+        friend class MasterMenuView;
 
         // Accepts one callback from the most recent capture, only while its load is ready.
         static void reportSkyrimStats(RE::StaticFunctionTag*, std::string argRequestId, std::vector<std::int32_t> argValues);

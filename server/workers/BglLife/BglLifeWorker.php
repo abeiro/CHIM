@@ -7,8 +7,8 @@
  * period bgl.standard.period_hours for standard NPCs and one game day for
  * daily ones. A slot runs once; an invalid answer does not use it up and the
  * NPC waits like any failed unit. The slot follows the playthrough's newest
- * game time, so a paused game is never due. An NPC whose newest position is
- * loaded is near the player and is left alone, unless the UI asked for a run
+ * game time, so a paused game is never due. Only a live game read can confirm
+ * an NPC is away. A nearby or unresolved NPC waits, unless the UI asked for a run
  * now (a manual_run task) or a letter (a letter task). Both ignore the period
  * and the player's presence and do not use up the scheduled slot, but a scheduled run waits one game hour after the NPC's
  * newest run of any kind. Every run follows capture, call, publish: the inputs are read
@@ -225,7 +225,8 @@ final class BglLifeWorker implements WorkerInterface
             return WorkerReport::idle(self::NAME, 'the Background Life budget of LLM calls per hour is used up');
         }
         // A paused game would answer none of the reads a run needs: every due NPC, Run now included, waits for it.
-        if ($due !== [] && ($wait = ($this->gameState ?? new BglGameState())->waitReason()) !== null) {
+        $gameState = $this->gameState ?? new BglGameState();
+        if ($due !== [] && ($wait = $gameState->waitReason()) !== null) {
             return WorkerReport::idle(self::NAME, "{$wait}; Background Life waits");
         }
 
@@ -241,7 +242,7 @@ final class BglLifeWorker implements WorkerInterface
                 break;
             }
             // A round takes seconds per NPC: a game paused meanwhile leaves the rest due for when it answers again.
-            if ($attempted > 0 && ($wait = ($this->gameState ?? new BglGameState())->waitReason()) !== null) {
+            if ($attempted > 0 && ($wait = $gameState->waitReason()) !== null) {
                 Logger::log(Logger::INFO, 'BglLifeWorker', "{$wait}; the rest of the round waits");
                 break;
             }
@@ -270,6 +271,12 @@ final class BglLifeWorker implements WorkerInterface
                 if ($capture['playthrough_id'] !== $playthroughId) {
                     $report->unitsSkipped++;
                     break;
+                }
+                // Check after the other game reads. A nearby NPC leaves the slot and the run limit for the next NPC.
+                if ($unit['trigger'] === 'schedule' && !$gameState->isAway($unit['actors'])) {
+                    $report->unitsSkipped++;
+                    $attempted--;
+                    continue;
                 }
                 // A pause set meanwhile stops before the next model request and leaves this NPC and the rest queued.
                 if ($this->paused()) {
@@ -841,8 +848,10 @@ final class BglLifeWorker implements WorkerInterface
             $taskId = $tasks[$characterId] ?? null;
             $letterTaskId = $letters[$characterId] ?? null;
             if ($taskId === null && $letterTaskId === null) {
-                // The player is near: what the NPC does now is seen, not imagined.
-                if (self::isLoaded($latest[$characterId]['loaded'] ?? false)) {
+                // A recent sighting can defer a run. Older sightings need another check even when tracking is daily.
+                $position = $latest[$characterId] ?? null;
+                if (self::isLoaded($position['loaded'] ?? false)
+                    && $moment['gamets'] - $position['gamets'] < BglPositionResolver::GAMETS_PER_HOUR) {
                     continue;
                 }
                 $last = $lastRuns[$characterId] ?? null;

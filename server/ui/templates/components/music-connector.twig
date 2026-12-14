@@ -1,0 +1,44 @@
+<form data-music-editor data-models="{{ music_models|json_encode|e('html_attr') }}" hidden>
+    <div class="btn-row">
+        <button class="btn-save" type="submit">Save</button>
+        <button class="btn-danger" type="button" data-delete>Delete</button>
+    </div>
+    <div class="editor-grid">
+        <div class="field-block"><label for="music-name">Connector name</label><input id="music-name" name="label" type="text" required maxlength="100"></div>
+        <div class="field-block"><label for="music-service">Service</label>
+            <select id="music-service" name="driver">
+                <option value="eleven">ElevenLabs Music</option><option value="suno">Suno via SunoAPI.org</option>
+                <option value="minimax">MiniMax Music via fal</option><option value="ace">ACE-Step</option>
+            </select>
+        </div>
+        <div class="field-block"><label for="music-model">Model</label><select id="music-model" name="model"></select></div>
+        <div class="field-block"><label for="music-duration">Duration in seconds</label>
+            <input id="music-duration" type="number" name="duration" min="10" max="120" value="30" required>
+            <div class="field-help" data-duration></div>
+        </div>
+        <div class="field-block wide" data-origin><label for="music-url">ACE-Step server origin</label>
+            <input id="music-url" type="url" name="url" required value="http://127.0.0.1:8001">
+            <div class="field-help">Use HTTPS or local HTTP. Leave out the API path.</div>
+        </div>
+        <div class="field-block wide"><label for="music-style">Musical style</label>
+            <input id="music-style" name="style" type="text" required maxlength="200" value="Solo medieval tavern bard singing clearly, acoustic lute, gentle hand drum, folk ballad, no modern instruments">
+        </div>
+        <div class="field-block"><label for="music-conversion">Voice conversion</label>
+            <select id="music-conversion" name="conversion"><option value="off">Off</option><option value="eleven">ElevenLabs</option></select>
+            <div class="field-help" data-conversion>For NPCs with a singing voice assigned, sends the song to ElevenLabs for separation and conversion. Extra charges apply.</div>
+        </div>
+        <div class="field-block"><label>Global API key</label><div class="orm-note" data-key></div>
+            <div class="field-help">Manage keys in DwemerDistro Launcher → Global API Keys.</div>
+        </div>
+    </div>
+</form>
+<p data-music-status class="connector-save-status" role="status"></p>
+<section data-audition hidden>
+    <h3>Test saved connector</h3>
+    <div class="field-block" data-preview-voice><label for="music-voice">ElevenLabs test voice ID</label>
+        <input type="text" id="music-voice" maxlength="128" autocomplete="off">
+    </div>
+    <p class="field-help">Generates a sample verse without changing the active connector. Each test counts toward the daily limit and may use credits.</p>
+    <div class="btn-row"><button class="btn-primary" type="button" data-test>Generate sample</button></div>
+    <audio controls hidden></audio>
+</section>

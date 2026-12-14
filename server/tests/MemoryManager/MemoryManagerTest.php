@@ -14,6 +14,7 @@ use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\MemoryManager\DialogueIntent;
+use Chim\Managers\MemoryManager\MemoryEditor;
 use Chim\Managers\MemoryManager\MemoryManager;
 use Chim\Managers\MemoryManager\MemoryRecallQuery;
 use Chim\Tests\Workers\Support\FakeMiniMe;
@@ -68,6 +69,52 @@ final class MemoryManagerTest extends TestCase
     protected function tearDown(): void
     {
         $this->database?->drop();
+    }
+
+    /** Editing a middle episode removes both links. Undo must not reconnect a changed original. */
+    public function testEditReinforcementChain(): void {
+        $play = WorkerDatabase::PLAYTHROUGH;
+        $middle = $this->database->addMemory(3000, 'Dragon battle', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $this->dragon]);
+        $last = $this->database->addMemory(4000, 'Dragon trophies', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $middle]);
+        $link = fn (int $id) => $this->database->connection->fetchOne('SELECT reinforces_id FROM core_memory WHERE id = ?', [$id]);
+        $edit = MemoryEditor::edit($play, $middle, 0, ['text' => 'Bought bread'], 'web', null);
+        $this->assertSame('accepted', $edit['outcome']);
+        $this->assertNull($link($middle));
+        $this->assertNull($link($last));
+        $this->assertSame('accepted', MemoryEditor::undo($play, (int) $edit['audit_id'], 'web', null)['outcome']);
+        $this->assertSame($this->dragon, (int) $link($middle));
+        $this->assertSame($middle, (int) $link($last));
+        $edit = MemoryEditor::edit($play, $middle, 2, ['text' => 'Bought bread'], 'web', null);
+        MemoryEditor::edit($play, $this->dragon, 0, ['text' => 'Walked home'], 'web', null);
+        $this->assertSame('conflict', MemoryEditor::undo($play, (int) $edit['audit_id'], 'web', null)['outcome']);
+        $this->assertNull($link($middle));
+        $this->assertNull($link($last));
+    }
+
+    /** A later episode refreshes recall only while active and visible at the time of the query. */
+    public function testReinforcementRespectsTimeAndForget(): void {
+        $manager = new MemoryManager(null, false);
+        $followUp = $this->database->addMemory(self::NOW, 'The player thanked Lydia.', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $this->dragon]);
+        $score = function (int $until) use ($manager): array {
+            return $manager->scoreCandidates(
+                WorkerDatabase::PLAYTHROUGH, $this->lydia, $until, 'dragon watchtower', null, scene: $this->scene('dragon watchtower')
+            )[0];
+        };
+        $before = $score(self::NOW - 1);
+        $after = $score(self::NOW);
+        $this->assertSame(0.0, $before['bonuses']['reinforcement']);
+        $this->assertSame(0.5, $after['bonuses']['reinforcement']);
+        $second = $this->database->addMemory(self::NOW, 'The promise was kept.', [$this->lydia], $this->lydia,
+            fields: ['reinforces_id' => $this->dragon]);
+        $this->assertSame(0.75, $score(self::NOW)['bonuses']['reinforcement']);
+        $this->database->connection->update('core_memory', ['status' => 'forgotten'], ['id' => $second]);
+        $this->assertGreaterThan($before['rank'], $after['rank']);
+        $this->assertLessThan($before['threshold'], $after['threshold']);
+        $this->database->connection->update('core_memory', ['status' => 'forgotten'], ['id' => $followUp]);
+        $this->assertSame($before, $score(self::NOW));
     }
 
     /**
@@ -196,10 +243,49 @@ final class MemoryManagerTest extends TestCase
 
         $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', $intent)));
 
+        // One year later a clear 0.35 match needs personal significance to survive the age cutoff.
+        $embedding[0] = 0.5;
+        $embedding[383] = sqrt(0.75);
+        $old = $this->query('Hm?', new DialogueIntent(null, null, $embedding), self::NOW);
+        $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $old));
+        $this->database->connection->update('core_memory', ['importance' => 0.90], ['id' => $this->dragon]);
+        $this->assertSame([['text' => self::DRAGON, 'gamets' => 1000]], $memories->memoriesFor($this->lydia, 5000, $old));
+
         // A second memory just as close leaves no clear lead.
         $twin = $this->database->addMemory(1100, self::DRAGON, [$this->lydia]);
         Memory::saveEmbedding($twin, 384, FakeMiniMe::vector(self::DRAGON), 'minime-384');
         $this->assertSame([], $memories->memoriesFor($this->lydia, 5000, $this->query('Hm?', $intent)));
+    }
+
+    /** A recent passing candidate cannot exclude a better defining experience before ranking. */
+    public function testOldDefiningMatchBeatsRecentRoutineMatch(): void {
+        $this->embedAll();
+        $db = $this->database->connection;
+        $db->update('core_memory', ['importance' => 0.90], ['id' => $this->dragon]);
+        $db->update('core_memory', ['importance' => 0.2, 'gamets' => self::NOW], ['id' => $this->sweetroll]);
+        $vector = array_fill(0, 384, 0.0);
+        $vector[0] = 0.52 / 0.7;
+        $vector[1] = 0.46 / 0.7;
+        $vector[383] = sqrt(1 - $vector[0] ** 2 - $vector[1] ** 2);
+        $matches = (new MemoryManager(null, false))->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 'Hm?', $vector, scene: $this->query('Hm?', null, self::NOW)
+        );
+        $this->assertSame([$this->dragon, $this->sweetroll], array_column($matches, 'id'));
+        $this->assertSame([true, true], array_column($matches, 'passes'));
+        $this->assertSame(0.0, $matches[0]['age_penalty']);
+        $this->assertSame(MemoryManager::HYBRID_THRESHOLD, $matches[0]['threshold']);
+        $post = (new MemoryManager(null, false))->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 'Hm?', $vector, MemoryManager::POST_HYBRID_THRESHOLD
+        );
+        $this->assertSame(MemoryManager::POST_HYBRID_THRESHOLD, $post[0]['threshold']);
+        // Two weak, equally relevant defining events should not both surface just because they matter.
+        $db->update('core_memory', ['importance' => 0.9, 'gamets' => 1000], ['id' => $this->sweetroll]);
+        $vector[0] = $vector[1] = sqrt(0.5);
+        $vector[383] = 0.0;
+        $tied = (new MemoryManager(null, false))->scoreCandidates(
+            WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, 'Hm?', $vector
+        );
+        $this->assertSame([false, false], array_column($tied, 'passes'));
     }
 
     /**
@@ -209,6 +295,23 @@ final class MemoryManagerTest extends TestCase
     {
         $this->assertSame('farm:*', MemoryManager::textQuery('Do you remember my farm? Nodie Softstep', ['Nodie Softstep', 'Varek']));
         $this->assertSame('dragon:* | watchtower:* | axe', MemoryManager::textQuery('The dragon at the watchtower, recuerdas? Axe!'));
+    }
+
+    /** English inflections match, while other languages retain their literal prefixes. */
+    public function testRecallLanguage(): void {
+        $id = $this->database->addMemory(1000, 'The monks tested a voice.', [$this->lydia], $this->lydia);
+        $manager = new MemoryManager(null, false);
+        $matches = function (string $line) use ($manager): array {
+            return array_column($manager->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line, null), 'id');
+        };
+        $this->assertContains($id, $matches('testing'));
+        $this->assertNotContains($id, $matches('¿Quién testing?'));
+        $config = new ConfigManager();
+        $config->set(ConfigManager::DIALOGUE_REPLY_LANGUAGE, 'es');
+        $this->assertNotContains($id, $matches('testing'));
+        $this->assertContains($id, $matches('tested'));
+        $config->set(ConfigManager::DIALOGUE_REPLY_LANGUAGE, 'en');
+        $this->assertContains($id, $matches('testing'));
     }
 
     /**
@@ -399,7 +502,7 @@ final class MemoryManagerTest extends TestCase
         );
         $byId = array_column($scored, null, 'id');
 
-        $this->assertSame(['recency' => 1.0, 'people' => 0.5, 'place' => 1.0, 'emotion' => 1.0, 'importance' => 1.0], $byId[$weak]['bonuses']);
+        $this->assertSame(['recency' => 1.0, 'people' => 0.5, 'place' => 1.0, 'emotion' => 1.0, 'importance' => 1.0, 'reinforcement' => 0.0], $byId[$weak]['bonuses']);
         $this->assertSame(0.5, $byId[$strong]['bonuses']['place']);
         $this->assertSame(0.0, $byId[$strong]['bonuses']['people']);
         $this->assertSame(0.0, $byId[$strong]['bonuses']['emotion']);
@@ -447,8 +550,8 @@ final class MemoryManagerTest extends TestCase
         // 7 days passes the 1, 2, 3 and 5 tiers; 500 days every tier.
         $this->assertEqualsWithDelta(4 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(7 * self::DAY, 0.5), 0.0000001);
         $this->assertEqualsWithDelta(10 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(500 * self::DAY, 0.5), 0.0000001);
-        // 30 days at importance 1 count as 20 (6 tiers); 7 days at importance 0 count as 14 (6 tiers).
-        $this->assertEqualsWithDelta(6 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(30 * self::DAY, 1.0), 0.0000001);
+        $this->assertSame(0.0, MemoryManager::agePenalty(365 * self::DAY, 0.90));
+        $this->assertGreaterThan(0.0, MemoryManager::agePenalty(365 * self::DAY, 0.899));
         $this->assertEqualsWithDelta(6 * MemoryManager::AGE_TIER_STEP, MemoryManager::agePenalty(7 * self::DAY, 0.0), 0.0000001);
 
         $old = $this->database->addMemory(self::NOW - 60 * self::DAY, self::STRONG, [$this->lydia], null, '', ['importance' => 0.5]);
@@ -458,6 +561,46 @@ final class MemoryManagerTest extends TestCase
         ), null, 'id')[$old];
 
         $this->assertEqualsWithDelta(MemoryManager::FTS_THRESHOLD + 9 * MemoryManager::AGE_TIER_STEP, $scored['threshold'], 0.0000001);
+    }
+
+    /** A person's name after a preposition cannot stand in for a missing location. */
+    public function testCharacterTagIsNotAPlace(): void {
+        $manager = new MemoryManager(null, false);
+        $id = $this->database->addMemory(1000, 'Angry at Faendal in Riverwood.', [$this->lydia], $this->lydia,
+            fields: ['emotion' => 'angry']);
+        $this->database->connection->update('core_memory', ['tags' => 'Faendal, Riverwood'], ['id' => $id]);
+        $bonus = function (string $line) use ($manager, $id): float {
+            $rows = $manager->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line, null);
+            $row = array_column($rows, null, 'id')[$id];
+
+            return $row['score'] - $row['text_rank'];
+        };
+        $this->assertEqualsWithDelta(0.10, $bonus('Were you furious at Faendal?'), 0.0001);
+        $this->assertEqualsWithDelta(0.25, $bonus('Were you furious in Riverwood?'), 0.0001);
+    }
+
+    /** Player cues can rescue an old match even in a different place and mood. */
+    public function testExplicitRecallCues(): void {
+        $this->addLocations();
+        $id = $this->database->addMemory(1000, 'A goblet disappeared.', [$this->lydia], $this->lydia, fields: [
+            'location_id' => self::SAME_HOLD, 'emotion' => 'angry',
+        ]);
+        $manager = new MemoryManager(null, false);
+        $match = function (string $line, float $threshold = MemoryManager::HYBRID_THRESHOLD) use ($manager, $id): array {
+            $rows = $manager->scoreCandidates(WorkerDatabase::PLAYTHROUGH, $this->lydia, self::NOW, $line,
+                null, $threshold, scene: $this->scene($line, 'happy'));
+
+            return array_column($rows, null, 'id')[$id];
+        };
+        $this->assertFalse($match('The goblet?')['passes']);
+        $this->assertSame(0.6, $match('Furious about the goblet?')['score']);
+        $this->assertSame(0.6, $match('The goblet in Riverwood?')['score']);
+        $this->assertSame(0.5, $match('The goblet in Riverwoodshire?')['score']);
+        $this->assertSame(0.5, $match('Not angry about the goblet?')['score']);
+        $line = 'Why were you furious about the goblet in Riverwood?';
+        $this->assertTrue($match($line)['passes']);
+        $this->assertSame(0.75, $match($line)['score']);
+        $this->assertFalse($match($line, MemoryManager::POST_HYBRID_THRESHOLD)['passes']);
     }
 
     /**
@@ -560,7 +703,8 @@ final class MemoryManagerTest extends TestCase
             'people' => 0.10,
             'place' => 0.05,
             'emotion' => 0.05,
-            'importance' => 0.10,
+            'importance' => 0.20,
+            'reinforcement' => 0.10,
         ]);
     }
 

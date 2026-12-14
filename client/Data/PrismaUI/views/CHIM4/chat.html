@@ -29,7 +29,7 @@
                 <button id="focus-chatbox-context-toggle" class="focus-chatbox-context-toggle" type="button" aria-expanded="true" aria-controls="focus-chatbox-context-body" title="Minimize recent context">&minus;</button>
             </div>
             <div id="focus-chatbox-context-body" class="focus-chatbox-context-body">
-                <div id="chat-log" class="focus-chatbox-story-log" role="log" aria-live="polite" aria-label="Conversation"></div>
+                <div id="chat-log" data-chim-announce class="focus-chatbox-story-log" role="log" aria-live="polite" aria-label="Conversation"></div>
                 <div id="focus-chatbox-story-empty" class="focus-chatbox-story-empty">No recent context.</div>
                 <button id="focus-chatbox-story-new" class="focus-chatbox-story-new" type="button" hidden>New context</button>
             </div>
@@ -384,7 +384,7 @@
                         <button id="chat-send" class="focus-btn focus-btn-primary" type="button">Send</button>
                     </div>
                     <div class="focus-chatbox-mood-picker focus-chatbox-status-row">
-                        <p id="chat-status" class="chat-status" role="status" aria-live="polite"></p>
+                        <p id="chat-status" data-chim-announce class="chat-status" role="status" aria-live="polite"></p>
                         <!-- Shown after a Hypnosis of this NPC changed their profile: puts back the profile from before. -->
                         <button id="chat-hypnosis-undo" class="focus-btn chat-hypnosis-undo" type="button" hidden>Undo Hypnosis</button>
                     </div>
@@ -512,6 +512,8 @@
 
         </div>
     </div>
+    <script src="portraits.js"></script>
+    <script src="accessibility.js"></script>
     <script src="chat.js"></script>
     <script src="chat-profile.js"></script>
 </body>

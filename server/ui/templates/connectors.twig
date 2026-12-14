@@ -8,10 +8,11 @@
 {# All four connector menus share LLM's compact .chim-page-head row; connector-workbench.css owns its spacing. #}
 {% set page = {class: 'connectors-page connectors-' ~ connector_tab, title: connector_title, note: connector_description,
     head_class: 'cw-page-head', shell: true} %}
-{% set connector_icons = {'llm': '🧠', 'ttscfg': '🔊', 'sttcfg': '🎤', 'ittcfg': '🖼️'} %}
+{% set connector_icons = {'llm': '🧠', 'ttscfg': '🔊', 'sttcfg': '🎤', 'ittcfg': '🖼️', 'musiccfg': '🎵'} %}
 {% block title %}{{ connector_title }} · CHIM{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/connectors.css">
+{% if connector_entity == 'music-connector' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/music-icons.css">{% endif %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/connector-workbench.css">
 {% if connector_entity == 'stt-connector' %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/stt-connectors.css">
@@ -22,7 +23,7 @@
      data-ui-base="{{ ui_base_path|e }}" data-entity="{{ connector_entity|e }}" data-tab="{{ connector_tab|e }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
-{% set single = connector_entity in ['stt-connector', 'itt-connector'] %}
+{% set single = connector_entity in ['stt-connector', 'itt-connector', 'music-connector'] %}
 {% set transfer = connector_entity in ['llm-connector', 'tts-connector'] %}
 
         <div class="{{ connector_entity == 'llm-connector' ? 'llm-layout' : 'layout' }} connector-layout">
@@ -43,8 +44,14 @@
                 <div class="connector-list-foot" data-list-foot></div>
             </div>
             <div class="{{ connector_entity == 'llm-connector' ? 'llm-right' : 'right-col' }} connector-editor-panel" id="connector-content">
-                {{ ui.loading('Loading connector…') }}
+                {% if connector_entity == 'music-connector' %}
+                    {% include 'components/music-connector.twig' %}
+                {% else %}
+                    {{ ui.loading('Loading connector…') }}
+                {% endif %}
             </div>
         </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path|e }}/assets/connector-csv.js"></script>{% if connector_entity == 'llm-connector' %}<script src="{{ ui_base_path|e }}/assets/llm-model-catalog.js"></script><script src="{{ ui_base_path|e }}/assets/connector-health.js"></script><script src="{{ ui_base_path|e }}/assets/llm-connector-test.js"></script>{% endif %}{% if connector_entity == 'stt-connector' %}<script src="{{ ui_base_path|e }}/assets/connector-presets.js"></script>{% endif %}<script src="{{ ui_base_path|e }}/assets/connectors.js"></script><script src="{{ ui_base_path|e }}/assets/connector-workbench.js"></script>{% endblock %}
+{% block scripts %}{% if connector_entity == 'music-connector' %}
+<script src="{{ ui_base_path|e }}/assets/music-connectors.js"></script>
+{% else %}<script src="{{ ui_base_path|e }}/assets/connector-csv.js"></script>{% if connector_entity == 'llm-connector' %}<script src="{{ ui_base_path|e }}/assets/llm-model-catalog.js"></script><script src="{{ ui_base_path|e }}/assets/connector-health.js"></script><script src="{{ ui_base_path|e }}/assets/llm-connector-test.js"></script>{% endif %}{% if connector_entity == 'stt-connector' %}<script src="{{ ui_base_path|e }}/assets/connector-presets.js"></script>{% endif %}<script src="{{ ui_base_path|e }}/assets/connectors.js"></script><script src="{{ ui_base_path|e }}/assets/connector-workbench.js"></script>{% endif %}{% endblock %}

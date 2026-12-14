@@ -77,7 +77,7 @@ namespace chim {
         createPanel(status, STATUS_PATH, [](PrismaView) { onPageLoaded(status); });
         // Shown by poll() once a game is loaded and the page answered its version.
         enabled = Config::get().menuShowInfoHud;
-        spdlog::info("info_hud_startup enabled={}", enabled);
+        spdlog::info("info_hud_startup enabled={}", enabled.load());
     }
 
     void StatusHudView::createPanel(Panel& argPanel, const char* argPath, void (*argOnPageLoaded)(std::uint64_t argView)) {
@@ -186,9 +186,8 @@ namespace chim {
         nextRead = {};
     }
 
-    void StatusHudView::poll(RE::PlayerCharacter&) {
-        // The player update is the only clock: no timer, thread or event listener is added. The
-        // argument is the caller's proof that this is the player update on the game thread.
+    void StatusHudView::poll() {
+        // Rate-limit game reads identically for player updates and the input fallback.
         if (!enabled) {
             return;
         }

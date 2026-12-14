@@ -322,6 +322,8 @@ class OpenAiJsonDriver implements LLMDriverInterface
             'presence_penalty' => $this->settings->presencePenalty,
             'frequency_penalty' => $this->settings->frequencyPenalty,
             'response_format' => $this->buildResponseFormat($request),
+            // A streamed reply reports its token usage, prompt-cache reads included, only when asked.
+            'stream_options' => $request->stream ? ['include_usage' => true] : null,
         ];
 
         $body = array_filter($body, static fn (mixed $value): bool => $value !== null);

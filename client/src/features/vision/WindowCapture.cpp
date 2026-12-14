@@ -41,7 +41,7 @@ namespace chim {
         }
 
         // Downscale and encode BGRA into a bounded in-memory JPEG. No file is created.
-        std::string encodeJpeg(const D3D11_MAPPED_SUBRESOURCE& argPixels, UINT argWidth, UINT argHeight) {
+        std::string encodeJpeg(const D3D11_MAPPED_SUBRESOURCE& argPixels, UINT argWidth, UINT argHeight, PortraitPixels* argPortrait) {
             constexpr UINT MAX_SIDE = 1280;
             constexpr std::size_t MAX_BYTES = 512 * 1024;
             if (!argPixels.pData || argPixels.RowPitch < argWidth * 4 ||
@@ -53,9 +53,34 @@ namespace chim {
             winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
                 IID_PPV_ARGS(factory.put())));
             winrt::com_ptr<IWICBitmap> bitmap;
-            winrt::check_hresult(factory->CreateBitmapFromMemory(argWidth, argHeight, GUID_WICPixelFormat32bppBGRA,
+            // A game frame may leave alpha zero. Scale its portrait as opaque colour, as the JPEG will be.
+            const auto& format = argPortrait ? GUID_WICPixelFormat32bppBGR : GUID_WICPixelFormat32bppBGRA;
+            winrt::check_hresult(factory->CreateBitmapFromMemory(argWidth, argHeight, format,
                 argPixels.RowPitch, argPixels.RowPitch * argHeight, static_cast<BYTE*>(argPixels.pData), bitmap.put()));
             winrt::com_ptr<IWICBitmapSource> source = bitmap.as<IWICBitmapSource>();
+            // This optional preview must never prevent the original JPEG capture or upload.
+            if (argPortrait) {
+                try {
+                    const auto width = std::min(argWidth, argHeight * 3 / 4);
+                    const auto height = std::min(argHeight, argWidth * 4 / 3);
+                    const WICRect area{int((argWidth - width) / 2), int((argHeight - height) / 2), int(width), int(height)};
+                    winrt::com_ptr<IWICBitmapClipper> clip;
+                    winrt::check_hresult(factory->CreateBitmapClipper(clip.put()));
+                    winrt::check_hresult(clip->Initialize(source.get(), &area));
+                    winrt::com_ptr<IWICBitmapScaler> portraitScaler;
+                    winrt::check_hresult(factory->CreateBitmapScaler(portraitScaler.put()));
+                    winrt::check_hresult(portraitScaler->Initialize(clip.get(), PortraitPixels::WIDTH, PortraitPixels::HEIGHT, WICBitmapInterpolationModeFant));
+                    constexpr UINT pitch = PortraitPixels::WIDTH * 4;
+                    std::string bytes(pitch * PortraitPixels::HEIGHT, '\0');
+                    winrt::check_hresult(portraitScaler->CopyPixels(nullptr, pitch, static_cast<UINT>(bytes.size()), reinterpret_cast<BYTE*>(bytes.data())));
+                    for (std::size_t i = 3; i < bytes.size(); i += 4) {
+                        bytes[i] = static_cast<char>(255);
+                    }
+                    argPortrait->bytes = std::move(bytes);
+                } catch (...) {
+                    spdlog::warn("portrait_preview_unavailable");
+                }
+            }
             const auto longest = std::max(argWidth, argHeight);
             if (longest > MAX_SIDE) {
                 argWidth = std::max(1u, argWidth * MAX_SIDE / longest);
@@ -107,7 +132,7 @@ namespace chim {
         }
 
         // Own a separate device and frame pool for one capture. No game context, monitor, or hook is used.
-        std::string captureWindow(HWND argWindow, std::uint64_t argEpoch, std::stop_token argStop) {
+        std::string captureWindow(HWND argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait) {
             if (argStop.stop_requested() || !GraphicsCaptureSession::IsSupported() || !isGameWindow(argWindow) || !LoadEpoch::isReady(argEpoch)) {
                 throw std::runtime_error("window_capture_unavailable");
             }
@@ -209,18 +234,42 @@ namespace chim {
             if (argStop.stop_requested() || !isGameWindow(argWindow) || !LoadEpoch::isReady(argEpoch)) {
                 throw std::runtime_error("capture_stale");
             }
-            return encodeJpeg(pixels, static_cast<UINT>(size.Width), static_cast<UINT>(size.Height));
+            return encodeJpeg(pixels, static_cast<UINT>(size.Width), static_cast<UINT>(size.Height), argPortrait);
         }
     }
 
-    std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop) {
+    // Create an immutable image without touching the game's immediate context.
+    std::shared_ptr<ID3D11ShaderResourceView> makePortraitTexture(void* argDevice, const PortraitPixels& argPixels) {
+        auto* device = static_cast<ID3D11Device*>(argDevice);
+        constexpr UINT pitch = PortraitPixels::WIDTH * 4;
+        if (!device || argPixels.bytes.size() != pitch * PortraitPixels::HEIGHT) {
+            return {};
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width = PortraitPixels::WIDTH;
+        desc.Height = PortraitPixels::HEIGHT;
+        desc.MipLevels = desc.ArraySize = desc.SampleDesc.Count = 1;
+        desc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.Usage = D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const D3D11_SUBRESOURCE_DATA data{argPixels.bytes.data(), pitch, 0};
+        winrt::com_ptr<ID3D11Texture2D> texture;
+        winrt::com_ptr<ID3D11ShaderResourceView> resource;
+        if (FAILED(device->CreateTexture2D(&desc, &data, texture.put())) ||
+            FAILED(device->CreateShaderResourceView(texture.get(), nullptr, resource.put()))) {
+            return {};
+        }
+        return {resource.detach(), [](ID3D11ShaderResourceView* argView) { argView->Release(); }};
+    }
+
+    std::optional<std::string> captureSkyrimWindow(std::uintptr_t argWindow, std::uint64_t argEpoch, std::stop_token argStop, PortraitPixels* argPortrait) {
         try {
             winrt::init_apartment(winrt::apartment_type::multi_threaded);
             struct Apartment {
                 ~Apartment() { winrt::uninit_apartment(); }
             } apartment;
             try {
-                return captureWindow(reinterpret_cast<HWND>(argWindow), argEpoch, argStop);
+                return captureWindow(reinterpret_cast<HWND>(argWindow), argEpoch, argStop, argPortrait);
             } catch (const winrt::hresult_error& error) {
                 spdlog::warn("soulgaze_capture_unavailable hresult={:#x}", static_cast<std::uint32_t>(error.code().value));
             }

@@ -4,6 +4,28 @@ The player can choose up to three nearby NPCs in the chat to talk to as a group.
 lines then go to one of them, and only they take the follow-up turns of [Bounded Rechat](bounded-rechat.md).
 Everyone nearby still hears and remembers the lines as before. Nothing is saved and no setting is added.
 
+## Giving several companions orders
+
+You can type or say "Both of you, wait here" or "Lydia, follow me. Aela, sit down."
+One NPC can answer for the group. Rechat is optional. You do not need Director Mode.
+
+- With a group selected, only those members are candidates. Otherwise CHIM uses nearby active
+  followers in hearing range, including teammates. Selecting a group lets you include other NPCs.
+- Use names to address a subset or exclude someone. For "both of you" there must be exactly two.
+  A group larger than five, an incomplete roster or ambiguous names can prompt a clarification.
+  Select a smaller group and repeat the instruction.
+- Supported orders are Follow, Wait, Release, Sit, Sleep and following another member.
+  Each companion can take one order per turn. Release ends a CHIM order and keeps recruitment intact.
+- The server uses the configured action decision model to recognize group requests and check the
+  proposed actions. Without a usable decision lane the usual dialogue flow remains in place.
+  A model can misunderstand a request. The spoken reply alone does not prove an action happened.
+- The decision model receives the eligible companions' profiles, relationships with you and
+  memories together in one request. It decides separately for each companion, so one can agree
+  while another refuses or asks for clarification. An unanswered order is skipped.
+- Only accepted orders reach the game for individual checks. A companion who declined can explain
+  if they speak next. A new line or load cancels pending orders. Already applied orders keep their
+  usual lifetime.
+
 ## Choosing the group
 
 Open the chat. The Targets rail lists, under **Group conversation**, up to eight NPCs who can join now:

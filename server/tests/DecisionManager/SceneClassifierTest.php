@@ -60,13 +60,13 @@ final class SceneClassifierTest extends TestCase
     }
 
     /**
-     * The scene switch and connector are global, off and unset by default, and the connector is a connector reference.
+     * The scene switch and connector are global, on and inherited by default, and the connector is a connector reference.
      */
-    public function testSettingsAreGlobalOffAndUnsetByDefault(): void
+    public function testSceneDefaultsOnWithoutAnAssignedConnector(): void
     {
         $config = new ConfigManager();
         $definitions = array_column($config->definitions(), null, 'key');
-        $this->assertFalse($config->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
+        $this->assertTrue($config->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
         $this->assertNull($config->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
         $this->assertSame('llm', ConfigManager::connectorSettings()[ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID]);
         foreach ([ConfigManager::SCENE_CLASSIFIER_ENABLED, ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID] as $key) {
@@ -98,7 +98,8 @@ final class SceneClassifierTest extends TestCase
         $this->entityManager->flush();
         $this->entityManager->clear();
 
-        // Decisions on (the default) with the scene switch off: the stored legacy values are not a lane.
+        // A saved Off must win over the new default and retired settings.
+        $config->set(ConfigManager::SCENE_CLASSIFIER_ENABLED, false);
         $this->assertNull(SceneClassifier::laneFor(new ConfigManager()));
         $config->set(ConfigManager::SCENE_CLASSIFIER_ENABLED, true);
         // On but no connector chosen: still nothing.
@@ -108,6 +109,15 @@ final class SceneClassifierTest extends TestCase
         // Empty override uses the Decisions connector. A saved chat ID is not that override and is not rewritten.
         $config->set(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID, null, null, false);
         $config->set(ConfigManager::LLM_DECISIONS, 7);
+        foreach ([ConfigManager::SPEECH_TARGET_CONNECTOR_ID, ConfigManager::OGHMA_ROUTING_CONNECTOR_ID] as $key) {
+            $this->assertSame(7, $config->decisionConnectorId($key));
+            $config->set($key, 8);
+            $this->assertSame(8, $config->decisionConnectorId($key));
+            $config->set($key, 0);
+            $this->assertNull($config->decisionConnectorId($key));
+            $config->set($key, null, null, false);
+            $this->assertSame(7, $config->decisionConnectorId($key));
+        }
         $this->assertSame(['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => 7], SceneClassifier::laneFor($config));
         $this->entityManager->getConnection()->update('core_llm_connector', [
             'model' => 'google/gemma-4-26b-a4b-it',
@@ -122,6 +132,8 @@ final class SceneClassifierTest extends TestCase
 
         // Decisions off: the saved chat ID is kept and not used.
         $kept->set(ConfigManager::DECISIONS_ENABLED, false);
+        $this->assertNull($kept->decisionConnectorId(ConfigManager::SPEECH_TARGET_CONNECTOR_ID));
+        $this->assertNull($kept->decisionConnectorId(ConfigManager::OGHMA_ROUTING_CONNECTOR_ID));
         $this->assertNull(SceneClassifier::laneFor($kept));
         $this->assertSame(8, $kept->get(ConfigManager::SCENE_CLASSIFIER_CONNECTOR_ID));
         $this->assertTrue($kept->get(ConfigManager::SCENE_CLASSIFIER_ENABLED));
@@ -139,7 +151,10 @@ final class SceneClassifierTest extends TestCase
         ], ['id' => 8]);
         $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
         $config->set(ConfigManager::LLM_DECISIONS, 7);
+        $this->assertSame(7, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::DECISIONS_ENABLED, false);
         $this->assertSame(0, QuestProgression::settingsFrom($config)['connector_id']);
+        $config->set(ConfigManager::DECISIONS_ENABLED, true);
         $this->entityManager->persist(new AbstractConfigSetting(
             ConfigManager::DIALOGUE_GLOBAL_ONLY, true, new DateTimeImmutable('2026-11-25 00:00:01')
         ));

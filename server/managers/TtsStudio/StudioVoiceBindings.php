@@ -67,10 +67,10 @@ final class StudioVoiceBindings
      * alone. Returns true when a binding was added. Failures throw StudioAdmin's
      * codes, such as "unknown_sample", "not_configured" (no workspace) or "studio_busy".
      *
+     * @param bool $lookupOnly An alternate voice may reuse an account binding but must never buy a clone.
      * @throws DomainException
      */
-    public static function prepare(TtsConnector $connector, string $voiceId): bool
-    {
+    public static function prepare(TtsConnector $connector, string $voiceId, bool $lookupOnly = false): bool {
         if (trim($voiceId) === '' || !in_array(strtolower(trim((string) $connector->getDriver())), ['cartesia', 'inworld'], true)) {
             return false;
         }
@@ -82,7 +82,7 @@ final class StudioVoiceBindings
             // The caller's own request reports the unusable connector.
             return false;
         }
-        (new StudioAdmin())->voice($connector, $voiceId, 'sync', null);
+        (new StudioAdmin())->prepareAccountVoice($connector, $voiceId, $lookupOnly);
 
         return true;
     }

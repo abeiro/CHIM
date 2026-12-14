@@ -643,14 +643,28 @@
     var groupCell = '';
 
     // Shows the game's target in the Current Target tile and the read-only Targets row.
-    function showTargetName(name) {
+    function showTargetName(name, livePortrait) {
+        if (!chat.hidden && draftTarget === 'npc') {
+            window.chimAnnounce('target', opening + ':' + name, name ? 'Talking to ' + name : 'No target');
+        }
         target.textContent = name || 'No target';
         target.classList.toggle('no-target', !name);
         // The title bar's presence dot is dimmed while nobody would answer.
         target.parentElement.classList.toggle('is-empty', !name);
         target.title = name;
+        var previous = document.getElementById('chat-live-portrait');
+        if (previous) { previous.remove(); }
         targetRail.textContent = name || 'No target';
         targetRail.title = name;
+        if (name && livePortrait) {
+            var portrait = document.createElement('img');
+            portrait.id = 'chat-live-portrait';
+            portrait.alt = '';
+            portrait.hidden = true;
+            portrait.onload = function () { this.hidden = false; };
+            document.getElementById('chat-target-rail-row').prepend(portrait);
+            window.chimPortrait(portrait, livePortrait, '');
+        }
         nobodyListening = !name && draftTarget === 'npc';
         targetLabel = name;
         updateTalkControls();
@@ -2558,6 +2572,7 @@
 
     // Track narrator text separately so a new opening preserves an unrelated page notice.
     function showStatus(text, fromNarrator = false) {
+        if (!chat.hidden) { window.chimAnnounce('status', opening + ':' + text, text, true); }
         status.textContent = text;
         statusFromNarrator = fromNarrator;
     }
@@ -2643,6 +2658,10 @@
             row.appendChild(createLineDeleteButton(row));
         }
         log.appendChild(row);
+        if (line.kind === 'npc' && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
+            var spoken = (typeof line.speaker === 'string' && line.speaker ? line.speaker + ': ' : '') + line.text;
+            window.chimAnnounce('dialogue', line.context + ':' + spoken, spoken);
+        }
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
         }
@@ -2754,7 +2773,7 @@
         disarmDeleteEvents();
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
-        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '');
+        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '', currentTarget === 'npc' ? data.livePortrait : '');
         // Smart Wait lasts until it is used or the window closes; the plugin says whether this opening offers it.
         smartWait = false;
         smartWaitOffer = data.smartWait && typeof data.smartWait === 'object'
@@ -2883,7 +2902,7 @@
             return;
         }
         if (draftTarget === 'npc' && typeof data.target === 'string') {
-            showTargetName(data.target);
+            showTargetName(data.target, data.livePortrait);
         }
         var targets = Array.isArray(data.targets) && data.targets.length <= 10 ? data.targets.filter(function (target) {
             return target && typeof target.rid === 'string' && RID_PATTERN.test(target.rid) && typeof target.name === 'string'

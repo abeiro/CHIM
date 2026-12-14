@@ -1,3 +1,46 @@
+/* Connection panel shares the menu colours and remains scrollable at high scale. */
+#startup[hidden], #master-modal[hidden] { display: none !important; }
+#startup {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(720px, 92vw);
+    max-height: 92vh;
+    overflow: auto;
+    background: var(--chim-surface-strong, #101216);
+    color: #f3ede0;
+    border: 1px solid #887a61;
+    box-shadow: 0 12px 60px #0009;
+    font-size: 16px;
+}
+#startup header, #startup .address-row { display: flex; align-items: center; gap: 12px; }
+#startup header { padding: 14px 28px; border-bottom: 1px solid #ffffff32; }
+#startup header img { width: 36px; height: 36px; }
+#startup h1 { font-size: 24px; letter-spacing: 3px; }
+#startup .connection-strip { padding: 14px; background: #ffffff08; border-left: 2px solid #a28d69; }
+#startup-health[data-state="compatible"], #startup-socket[data-state="connected"] { color: #a7d3a0; }
+#startup-health[data-state="offline"], #startup-health[data-state="mismatch"], #startup-socket[data-state="offline"] { color: #f0ab96; }
+#startup-build { margin-left: auto; color: #c4bba7; font-size: 14px; }
+#startup-body { padding: 22px 28px; }
+#startup h2 { font-size: 21px; margin-bottom: 10px; }
+#startup p { color: #c9c7be; font-size: 15px; line-height: 1.45; }
+#startup .connection-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 12px; align-items: center; }
+#startup .connection-strip span, #startup label { display: block; font-size: 14px; color: #d6bf91; margin-bottom: 5px; }
+#startup strong { overflow-wrap: anywhere; }
+#startup-guide { margin: 14px 0 20px; padding-bottom: 18px; border-bottom: 1px solid #ffffff32; }
+#startup label, #startup-notice { margin-top: 15px; }
+#startup input, #startup button { font: inherit; color: inherit; border: 1px solid #777; padding: 9px 12px; border-radius: 3px; }
+#startup input { flex: 1; min-width: 0; background: #08090c; }
+#startup button { background: #282b30; min-width: 124px; cursor: pointer; }
+#startup #startup-close { min-width: 34px; padding: 2px; font-size: 23px; }
+#startup button:disabled { opacity: .55; }
+#startup button:hover, #startup :focus { outline: 2px solid #ffda89; }
+@media (max-width: 620px) {
+    #startup .connection-strip { grid-template-columns: 1fr 1fr; }
+    #startup-body, #startup header { padding: 14px; }
+}
+
 /* Keep the primary choices and display switches in keyboard order. */
 #master-modal { width: min(clamp(640px, var(--chim-menu-width, 850px), 1120px), 94vw); }
 .prisma-panels-layout {

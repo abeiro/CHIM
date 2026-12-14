@@ -219,6 +219,8 @@ namespace chim {
 
         // A started capture stream: the client (kept to stop it) and its capture service.
         struct OpenedCapture {
+            ComPtr<IMMDeviceEnumerator> enumerator;
+            std::string endpoint;
             ComPtr<IAudioClient>        client;
             ComPtr<IAudioCaptureClient> capture;
             WAVEFORMATEX                format{};
@@ -253,6 +255,8 @@ namespace chim {
             }
             logDevice(device.Get(), argDeviceId.empty() ? ROLE_DEFAULT : ROLE_CONFIGURED);
             OpenedCapture opened;
+            opened.enumerator = devices;
+            opened.endpoint = deviceId(device.Get());
             result = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(opened.client.GetAddressOf()));
             if (FAILED(result)) {
                 return fail("activate", result);
@@ -386,7 +390,7 @@ namespace chim {
     }
 
     std::string Microphone::stream(const std::string& argDeviceId, const std::function<void(const std::int16_t*, std::size_t)>& argSink,
-        const std::function<bool()>& argKeepGoing) {
+        const std::function<bool()>& argKeepGoing, bool argFollowDefault) {
         // Opens the device once and hands every captured packet to argSink as it arrives, until argKeepGoing
         // says stop or the device fails. A packet Windows marks silent is passed as zeros, so the sink always
         // sees continuous time. Nothing is kept here: the sink decides what to store.
@@ -404,7 +408,17 @@ namespace chim {
         spdlog::info("microphone_stream_started");
         std::vector<std::int16_t> silence;
         HRESULT                   result = S_OK;
+        // A headset can become the default while the old endpoint is still connected.
+        auto nextCheck = std::chrono::steady_clock::now() + std::chrono::seconds(2);
         while (argKeepGoing()) {
+            if (argFollowDefault && argDeviceId.empty() && std::chrono::steady_clock::now() >= nextCheck) {
+                nextCheck += std::chrono::seconds(2);
+                ComPtr<IMMDevice> current;
+                if (FAILED(opened->enumerator->GetDefaultAudioEndpoint(eCapture, eConsole, &current)) ||
+                    deviceId(current.Get()) != opened->endpoint) {
+                    break;
+                }
+            }
             std::this_thread::sleep_for(POLL_INTERVAL);
             UINT32 packetFrames = 0;
             while (SUCCEEDED(result = opened->capture->GetNextPacketSize(&packetFrames)) && packetFrames > 0) {

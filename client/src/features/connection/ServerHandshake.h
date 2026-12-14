@@ -88,6 +88,7 @@ namespace chim {
         struct Result {
             State       state = State::Offline;
             std::string version = UNKNOWN_VERSION;
+            std::string productVersion;  // Optional release number, separate from the build stamp.
             int         protocol = 0;
             int         minClientProtocol = 0;
             bool        actorPowerObservation = false;
@@ -175,6 +176,7 @@ namespace chim {
             bool        makeFollower = false;
             bool        returnBackHome = false;
             bool        seatOutcomes = false;
+            bool        groupOrders = false;
             bool        sleepOrders = false;
             bool        training = false;
             bool        useSoulGaze = false;
@@ -544,6 +546,8 @@ namespace chim {
         std::optional<std::uint64_t> returnBackHomeGeneration() const;
         // Current compatible connection supporting receipt-capable Sit in single-step dialogue.
         std::optional<std::uint64_t> seatOutcomesGeneration() const;
+        // Multiple orders require both the roster protocol and terminal action reports.
+        std::optional<std::uint64_t> groupOrdersGeneration() const;
         // A live connection whose server supports receipt-backed sleep orders.
         std::optional<std::uint64_t> sleepOrdersGeneration() const;
 

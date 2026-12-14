@@ -15,6 +15,9 @@ the complete action (see [Two-step actions](#two-step-actions)).
 - Confirmed trading (`offer_sale`) follows the same rule: `ContextManager` appends
   `ConfirmedTrading::actions()` only when the game offered a sale for the line. The game asks
   the player to confirm and moves the item and gold. It is described at the end.
+- [Perform song](../Bard/README.md) (`perform_song`) uses the resolved bard and the native role offer.
+  The server queues the performance as a spatial audio segment after the spoken introduction.
+  A separate dialogue action message is unnecessary. Automatic performances are opt-in.
 - Narrator actions (`narrator_spawn_item`, `narrator_give_gold`, `narrator_teleport`) are never on a
   dialogue turn. They belong to private narrator replies; see [Narrator actions](#narrator-actions).
 
@@ -58,6 +61,32 @@ to end CHIM's order. The game (CHIM 4) owns the whole order; the server only let
 pick one verb for that exact line.
 
 ### Request
+
+### Multiple companions on one player line
+
+The health flag GROUP_ORDERS enables an optional group_orders roster with dialogue actions and
+receipts. The client captures two to five actors, their registrations and supported orders on the game
+thread. An explicit group replaces the active follower list. A speaker can answer without taking an order.
+The API keeps the original roster away from request filters and drops it if the direct line changes.
+
+For an action-capable player turn with a roster, one decision request classifies the line and
+checks the explicit action and target for each companion against the player's words. The server
+offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
+group plan asks for clarification. There is no second model check of the proposed orders.
+Group replies wait for the whole answer. One willingness request covers all eligible companions.
+The decision model sees their profiles, player relationships and recalled memories together, keyed
+by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
+and missing decisions do not authorize actions. The speaker receives outcomes without private reasons.
+The configured chat fallback can retry a failed Jev request once for the whole group within the
+same five-second budget. Private recall and decision payloads stay out of the logs.
+Ordinary replies keep the single-action resolver.
+
+The first reply segment carries the marked action messages with separate IDs. Publication claims each
+hold under the dialogue lock. The client accepts the batch once after playback admission and checks
+each member again on a player update. Recent terminal receipts feed that character's existing action
+outcomes context. Rechat cannot repeat the group instruction.
+
+### Single companion
 
 A typed or spoken `dialogue.request` from the player carries `"companion_orders": 1` only
 while that NPC could take an order now. `api/index.php` reads the flag from the original body,

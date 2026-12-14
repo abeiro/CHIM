@@ -28,6 +28,7 @@ namespace chim {
         std::string action;
         // invalidate() value when this report was created. A later load or disconnect does not match.
         std::uint64_t dropGeneration = 0;
+        bool directReply = false;
     };
 
     // Posts action receipts and drops the ones a load or disconnect overtook. No queue of its own:

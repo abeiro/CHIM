@@ -6,9 +6,7 @@
  * PocketTTS has two protocols. audio.cpp speaks a local sample by reference and
  * has no upload or delete. The older API uses the same speaker routes as XTTS.
  * Cloud providers keep a voice-id cache; unsync forgets that cache, and delete
- * removes a clone only when this server created it. Preset providers speak
- * only their own installed or catalogue voices: they cannot list, upload or
- * clone, so Studio can only test a voice name through their voice map.
+ * removes a clone only when this server created it.
  */
 declare(strict_types=1);
 
@@ -28,15 +26,13 @@ final class StudioCatalog
      * @var array<string, array{driver: string, label: string, family: string}>
      */
     public const PROVIDERS = [
-        'higgs' => ['driver' => 'higgs', 'label' => 'Higgs TTS 3', 'family' => 'local'],
-        'xtts' => ['driver' => 'xtts-fastapi', 'label' => 'XTTS', 'family' => 'local'],
-        'chatterbox' => ['driver' => 'chatterbox', 'label' => 'Chatterbox', 'family' => 'local'],
         'pockettts' => ['driver' => 'pockettts', 'label' => 'PocketTTS', 'family' => 'local'],
+        'chatterbox' => ['driver' => 'chatterbox', 'label' => 'Chatterbox', 'family' => 'local'],
+        'xtts' => ['driver' => 'xtts-fastapi', 'label' => 'XTTS', 'family' => 'local'],
+        'higgs' => ['driver' => 'higgs', 'label' => 'Higgs TTS 3', 'family' => 'local'],
         'omnivoice' => ['driver' => 'omnivoice', 'label' => 'OmniVoice', 'family' => 'local'],
         'cartesia' => ['driver' => 'cartesia', 'label' => 'Cartesia', 'family' => 'cloud'],
         'inworld' => ['driver' => 'inworld', 'label' => 'Inworld', 'family' => 'cloud'],
-        'piper' => ['driver' => 'piper-tts', 'label' => 'Piper', 'family' => 'preset'],
-        'kokoro' => ['driver' => 'kokoro', 'label' => 'Kokoro', 'family' => 'preset'],
     ];
 
     /**
@@ -133,9 +129,6 @@ final class StudioCatalog
                     'libraries' => false,
                     'test' => true,
                 ],
-            ],
-            'piper', 'kokoro' => [
-                'preset' => array_replace(array_fill_keys(array_keys($local), false), ['list_speakers' => true, 'test' => true]),
             ],
             default => [],
         };

@@ -22,6 +22,8 @@ use Chim\Managers\ActionsManager\AddBountyAction;
 use Chim\Managers\ActionsManager\CheckInventoryAction;
 use Chim\Managers\ActionsManager\PayBountyAction;
 use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\GroupOrders;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\EndConversationAction;
@@ -56,6 +58,80 @@ final class ActionReceiptTest extends TestCase
     private const OWNER = 'FF000D62';
 
     private DateTimeImmutable $now;
+
+    /** Weak evidence for a group must not turn a normal question into a request for names. */
+    public function testUncertainGroupRouting(): void {
+        foreach ([
+            [0.4, 0.3, null],
+            [0.35, 0.35, null],
+            [0.3, 0.4, []],
+        ] as [$normal, $group, $expected]) {
+            $weights = ['scope' => ['normal' => $normal, 'all' => $group, 'pair' => 0.1, 'named' => 0.1, 'clarify' => 0.1]];
+            self::assertSame($expected, GroupOrders::select([], $weights, 0.5));
+        }
+    }
+
+    /** A normal player turn may publish two distinct orders. A refusal must not settle the other NPC's receipt. */
+    public function testGroupOrderReceipts(): void {
+        $roster = [
+            'n1' => ['name' => 'Lydia', 'id' => 42, 'rid' => self::OWNER, 'actions' => ['take_seat', 'follow_actor']],
+            'n2' => ['name' => 'Aela', 'id' => 43, 'rid' => 'FF000D63', 'actions' => ['end_order', 'follow_actor']],
+        ];
+        $input = [
+            'playthrough_id' => self::PLAYTHROUGH, 'chain_id' => self::CHAIN, 'session_id' => self::SESSION,
+            'gamets' => 10, 'gametm' => 20, 'dialogue' => ['text' => 'Lydia, sit. Aela, go back to what you were doing.'],
+        ];
+        $plan = static fn (string $scope, string $first, string $second): array => [
+            'scope' => [$scope => 100, 'normal' => 0],
+            'n2' => [$second => 100, 'unclear' => 0],
+            'n1' => [$first => 100, 'unclear' => 0],
+        ];
+        $weights = $plan('named', 'take_seat', 'end_order');
+        $orders = GroupOrders::select($roster, $weights, 0.5);
+        self::assertSame(['take_seat', 'end_order'], array_column($orders, 'action'));
+        self::assertSame(self::OWNER, GroupOrders::select($roster, $plan('except', 'skip', 'follow_n1'), 0.5)[0]['target']);
+        self::assertSame([], GroupOrders::select([], $weights, 0.5));
+        // A complete outage keeps ordinary dialogue. Partial votes must never start a single order.
+        self::assertNull(GroupOrders::select($roster, [], 0.5));
+        foreach ([
+            array_diff_key($weights, ['scope' => true]),
+            ['scope' => ['normal' => 0, 'all' => 0]] + $weights,
+            $plan('named', 'skip', 'end_order'),
+            $plan('except', 'take_seat', 'end_order'),
+            $plan('clarify', 'take_seat', 'end_order'),
+            $plan('pair', 'skip', 'end_order'),
+            $plan('all', 'take_seat', 'skip'),
+            $plan('named', 'end_order', 'end_order'),
+            $plan('named', 'follow_n2', 'follow_n1'),
+            $plan('named', 'follow_n1', 'end_order'),
+            $plan('named', 'follow_n3', 'end_order'),
+            $plan('named', 'follow_actor', 'end_order'),
+            array_diff_key($weights, ['n2' => true]),
+            ['n2' => ['end_order' => 50, 'skip' => 50]] + $weights,
+            ['n2' => ['end_order' => 40, 'skip' => 35, 'unclear' => 25]] + $weights,
+        ] as $invalid) {
+            self::assertSame([], GroupOrders::select($roster, $invalid, 0.5));
+        }
+
+        $handler = new MessageHandler(new FakeMessageNotifier(), 60, 1024, fn (): DateTimeImmutable => $this->now);
+        $request = $handler->createRequest('player', $input, $this->now);
+        // A Rechat opening carries the orders once. Directions, later segments and follow-ups carry none.
+        self::assertSame([], GroupOrders::forSegment($orders, 0, false, false));
+        self::assertSame([], GroupOrders::forSegment($orders, 1, true, false));
+        self::assertSame([], GroupOrders::forSegment($orders, 0, true, true));
+        $opening = GroupOrders::forSegment($orders, 0, true, false);
+        $batch = GroupOrders::publish($opening, $input + ['rechat_mode' => 'group'], $request, $handler, self::PLAYTHROUGH);
+        self::assertCount(2, $batch);
+        self::assertNotSame($batch[0]['message_id'], $batch[1]['message_id']);
+        foreach ($batch as $index => $row) {
+            $order = $orders[$index];
+            $body = $this->body($row['message_id'], $request->requestId, $order['action'], $index ? 'refused' : 'applied');
+            $body['owner_rid'] = $order['rid'];
+            $body['character_id'] = $order['id'];
+            self::assertSame('recorded', ActionReceipt::record($body, $this->now)['body']['status']);
+            self::assertSame('duplicate', ActionReceipt::record($body, $this->now)['body']['status']);
+        }
+    }
 
     /** Make Follower has no wire arguments and requires a literal boolean marker. */
     public function testMakeFollowerReceiptCoversOnlyItsExactMarker(): void

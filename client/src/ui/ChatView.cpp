@@ -2,6 +2,7 @@
 // in the previous CHIM plugin; it is only included here.
 
 #include "ui/ChatView.h"
+#include "ui/ConfirmationView.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -413,6 +414,7 @@ namespace chim {
         }
         api(prisma)->Hide(view);
         UiHost::onFocusLost(view, []() { close(); });
+        UiHost::bindVrShortcut(view, UiHost::VrShortcut::Chat, &ChatView::toggle);
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             const auto originEpoch = LoadEpoch::ready();
             const auto generation = latestDomGeneration.load();
@@ -645,18 +647,18 @@ namespace chim {
         clear.dispatch();
     }
 
-    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind) {
+    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory) {
         // The log keeps lines even while the window is hidden, so they are there when it opens. Each
         // line carries the local epoch it is shown in, so the page can drop one of a game already ended.
         callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
-                                        {"context", std::to_string(LoadEpoch::current())}}
+                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::showRecentLines(const LoadSession& argSession) {
         // The same public history read the deletion check makes; its items come newest first. Only the answer for
         // the game still being played is shown, at most RECENT_LINES of it.
-        constexpr std::size_t RECENT_LINES = 30;
+        static constexpr std::size_t RECENT_LINES = 30;
         const auto body = nlohmann::json{{"type", "history.read"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
         ApiClient::get().post("/api/v1/context/history", body, [argSession](const ApiResponse& argResponse) {
             const auto response = argResponse;
@@ -676,7 +678,7 @@ namespace chim {
                     }
                     const bool player = item.value("kind", std::string()) == "player";
                     addLine(Text::limit(item["speaker"].get<std::string>(), 128), Text::limit(item["text"].get<std::string>(), MAX_LINE_LENGTH),
-                        player ? "player" : "npc");
+                        player ? "player" : "npc", true);
                 }
             });
         }, argSession.localEpoch);
@@ -788,6 +790,24 @@ namespace chim {
         }
         open();
         return true;
+    }
+
+    void ChatView::vrCommand(std::uint64_t argEpoch, bool argNarrator) {
+        // The native question must belong to this load and receive an explicit positive answer.
+        if (argNarrator) {
+            if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
+                const bool leave = NarratorDialogue::isTarget(*session);
+                switchTarget(*session, leave ? TalkTarget::NPC : TalkTarget::NARRATOR, {});
+                RE::DebugNotification(leave ? "CHIM: NPC conversation." : "CHIM: Private narrator conversation.");
+            }
+        } else if (!ConfirmationView::openAction(argEpoch, argEpoch, "Stop all CHIM orders and replies?",
+                       [](std::uint64_t token, std::uint64_t epoch, bool accepted) {
+                           if (accepted) {
+                               onOrderCommand("halt", token, epoch);
+                           }
+                       })) {
+            RE::DebugNotification("CHIM: Cannot confirm Halt AI Actions right now.");
+        }
     }
 
     void ChatView::cancelPlayerWork(std::uint64_t argEpoch) {
@@ -1166,7 +1186,9 @@ namespace chim {
         }
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         const auto readySession = LoadEpoch::sessionOf(currentEpoch);
-        nlohmann::json target{{"name", describeTarget ? describeTarget() : std::string()}, {"token", token}, {"page", domPageId},
+        std::uint32_t targetHandle = 0;
+        const auto label = describeTarget ? describeTarget(targetHandle) : std::string();
+        nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
                              {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
@@ -1993,7 +2015,9 @@ namespace chim {
         data["page"] = domPageId;
         data["opening"] = std::to_string(openingSequence);
         data["token"] = std::to_string(argEpoch);
-        data["target"] = describeTarget ? describeTarget() : std::string();
+        std::uint32_t targetHandle = 0;
+        data["target"] = describeTarget ? describeTarget(targetHandle) : std::string();
+        data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
         // The NPCs the Scene drawer offers to talk to.
         data["targets"] = DialogueRequests::targetChoices();
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));

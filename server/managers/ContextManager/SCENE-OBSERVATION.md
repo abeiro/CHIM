@@ -26,6 +26,7 @@ part is dropped on its own and never refuses the line.
 | `speakers[].equipped` | lines without a player utterance | Up to 8 `{name, slot}`; slot is `head`, `body`, `hands`, `feet`, `shield`, `circlet`, `amulet`, `ring`, `right_hand` or `left_hand`. |
 | `speakers[].condition` | lines without a player utterance | `health`, `stamina`, `magicka` as `{current, max}`. |
 | `player` | every request | `race` (the current race's name), `sex`, `equipped` as above, `weapon_drawn`, `sneaking`. |
+| `player.grabbed` | when observable | Current world object names by flat grab or right and left hand. Empty means released. Equipment visibility and item exclusions apply. |
 | `location` | lines without a player utterance | As `dialogue.request`'s `location`. |
 | `actors` | lines without a player utterance | `present` (16 kept), `companions` (8) and `nearby` (12), rows as on a direct line. |
 

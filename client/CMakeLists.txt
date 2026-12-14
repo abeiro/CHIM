@@ -321,8 +321,17 @@ add_commonlibsse_plugin(
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
 # plugin precompiled header being present in every translation unit.
+# Use only the interface declaration. The game owns the runtime and its lifetime.
+set(vrHeader "${CMAKE_CURRENT_BINARY_DIR}/vr/openvr.h")
+file(DOWNLOAD "https://raw.githubusercontent.com/ValveSoftware/openvr/v1.0.12/headers/openvr.h"
+    "${vrHeader}" EXPECTED_HASH SHA256=b2e21b2cdbe4df61478176dd137f02e086b9ad25027dc1a2999b808a939bb471 TLS_VERIFY ON)
+target_include_directories(chim SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/vr")
+target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp src/skyrim/VrWrist.cpp)
+target_link_libraries(chim PRIVATE gdiplus)
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
+set_source_files_properties(src/features/connection/ServerHandshake.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CHIM_PRODUCT_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(chim PRIVATE src)
 target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobject windowsapp windowscodecs ole32 crypt32 bcrypt)
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
@@ -485,9 +494,9 @@ foreach(papyrusSource IN LISTS papyrusSources)
 endforeach()
 if(EXISTS "${CHIM_PAPYRUS_COMPILER}" AND papyrusSources)
 	# The repository's own sources come first, so scripts can import each other.
-	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS}")
+	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${PROJECT_SOURCE_DIR}/papyrus/Imports;${CHIM_PAPYRUS_IMPORT_DIRS}")
 	# Editing the check or any SKI_ConfigBase.psc it reads runs the check and the compiler again.
-	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
+	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/papyrus/Imports/VRIK.psc" "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
 	foreach(papyrusImportFolder IN LISTS papyrusImports)
 		if(EXISTS "${papyrusImportFolder}/SKI_ConfigBase.psc")
 			list(APPEND papyrusImportChecks "${papyrusImportFolder}/SKI_ConfigBase.psc")

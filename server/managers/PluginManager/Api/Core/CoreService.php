@@ -20,18 +20,15 @@ use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
-use Chim\Lib\Logger;
 use Chim\Managers\ContextManager\ContextEventInput;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\Diary\WaitDiaries;
 use Chim\Managers\PrivateThoughts\PrivateThoughts;
 use Chim\Managers\ReferenceResolver\RuntimeId;
-use Chim\Managers\TriggerManager\TriggerEngine;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
-use Throwable;
 
 final class CoreService
 {
@@ -182,8 +179,7 @@ final class CoreService
      * Records plugin.<id>.<name> of this plugin from PHP, with the checks of the game's SendContextEvent, and returns its event id.
      *
      * $actors and $roles are parallel lists: each actor's character id, or self::PLAYER for the player (API 1.12), and
-     * its role (a declared role or "present"). The event takes the playthrough's newest game time. Trigger rules that
-     * watch the type run afterwards.
+     * its role (a declared role or "present"). The event takes the playthrough's newest game time.
      *
      * @param list<int|string> $actors
      * @param list<string> $roles
@@ -218,12 +214,6 @@ final class CoreService
             'payload' => $payload,
         ]);
         $event = ContextManager::createDefault()->record($input);
-        try {
-            (new TriggerEngine())->afterEvent($event);
-        } catch (Throwable $exception) {
-            // As for a game event, a broken rule never undoes the event.
-            Logger::log(Logger::ERROR, 'Plugin:' . $this->pluginId, 'Trigger rules after recordEvent failed (' . $exception::class . ').');
-        }
 
         return (int) $event->getId();
     }

@@ -7,6 +7,7 @@
 #include <spdlog/spdlog.h>
 
 #include <atomic>
+#include <chrono>
 
 namespace chim {
     namespace {
@@ -18,20 +19,22 @@ namespace chim {
             void* (*getApiFunction)(unsigned int argRevision) = nullptr;
         };
 
-        // Revision 1 of the HIGGS API, declared up to the one call used here. The first nine slots have
+        // Revision 1 of the hand API, declared up to the last call used here. The first nine slots have
         // kept this order since the API was published (HIGGS, February 2021); later slots are not declared
-        // because they are never called. Slots 1 to 7 are only placeholders that keep the order.
+        // because they are never called. Unused slots preserve the published order.
         struct HiggsApi {
             virtual unsigned int buildNumber() = 0;              // 0 GetBuildNumber
             virtual void unusedPulledCallback(void*) = 0;        // 1 AddPulledCallback
-            virtual void unusedGrabbedCallback(void*) = 0;       // 2 AddGrabbedCallback
-            virtual void unusedDroppedCallback(void*) = 0;       // 3 AddDroppedCallback
+            virtual void addGrabbedCallback(void (*)(bool, RE::TESObjectREFR*)) = 0;       // 2 AddGrabbedCallback
+            virtual void addDroppedCallback(void (*)(bool, RE::TESObjectREFR*)) = 0;       // 3 AddDroppedCallback
             virtual void unusedStashedCallback(void*) = 0;       // 4 AddStashedCallback
             virtual void unusedConsumedCallback(void*) = 0;      // 5 AddConsumedCallback
             virtual void unusedCollisionCallback(void*) = 0;     // 6 AddCollisionCallback
             virtual void unusedGrabObject(void*, bool) = 0;      // 7 GrabObject
             virtual RE::TESObjectREFR* grabbedObject(bool argLeft) = 0;  // 8 GetGrabbedObject
         };
+
+        std::atomic_bool dirty{true};
 
         // Set once at kPostPostLoad on VR, before any game thread asks.
         std::atomic<HiggsApi*> higgs{nullptr};
@@ -75,6 +78,10 @@ namespace chim {
         }
     }
 
+    bool PlayerGrab::connected() {
+        return higgs.load() != nullptr;
+    }
+
     void PlayerGrab::connect() {
         // Only VR has hands. HIGGS registers its listener while plugins load, so it can answer after PostLoad.
         if (!REL::Module::IsVR() || higgs.load()) {
@@ -97,6 +104,10 @@ namespace chim {
             return;
         }
         higgs = api;
+        // Callbacks can precede the hand update. Never retain or dereference the borrowed pointer.
+        const auto notify = [](bool, RE::TESObjectREFR*) { PlayerGrab::changed(); };
+        api->addGrabbedCallback(notify);
+        api->addDroppedCallback(notify);
         spdlog::info("vr_hands_connected source=higgs build={}", api->buildNumber());
     }
 
@@ -129,29 +140,79 @@ namespace chim {
         if (!REL::Module::IsVR()) {
             return Held{grabKeyRef(), Hand::FLAT};
         }
-        auto* api = higgs.load();
-        if (!api) {
+        const auto hands = heldRefs();
+        if (hands[0] && hands[1] && hands[0].get() != hands[1].get()) {
             return {};
         }
-        if (auto ref = heldIn(*api, false)) {
-            return {ref, Hand::RIGHT};
+        if (hands[0]) {
+            return {hands[0], Hand::RIGHT};
         }
-        if (auto ref = heldIn(*api, true)) {
-            return {ref, Hand::LEFT};
-        }
-        return {};
+        return hands[1] ? Held{hands[1], Hand::LEFT} : Held{};
     }
 
-    std::array<RE::NiPointer<RE::TESObjectREFR>, 2> PlayerGrab::heldRefs() {
-        // Read once per caller, so a scan compares every reference against the same hands.
+    using HandRefs = std::array<RE::NiPointer<RE::TESObjectREFR>, 2>;
+
+    // Read once per caller. A missing hand interface must not be reported as an observed release.
+    static std::optional<HandRefs> readHands() {
         if (!REL::Module::IsVR()) {
-            return {held().ref, {}};
+            return HandRefs{PlayerGrab::grabKeyRef(), {}};
         }
         auto* api = higgs.load();
         if (!api) {
-            return {};
+            return std::nullopt;
         }
-        return {heldIn(*api, false), heldIn(*api, true)};
+        return HandRefs{heldIn(*api, false), heldIn(*api, true)};
+    }
+
+    HandRefs PlayerGrab::heldRefs() {
+        // Existing reference comparisons need only the objects known to be held.
+        return readHands().value_or(HandRefs{});
+    }
+
+    void PlayerGrab::changed() {
+        // Native callbacks only wake the game-thread reader.
+        dirty.store(true);
+    }
+
+    bool PlayerGrab::refreshDue() {
+        // Reconcile missed notifications without scanning every frame. Let a VR hand switch settle first.
+        using Clock = std::chrono::steady_clock;
+        static Clock::time_point next{};
+        static Clock::time_point reconcile{};
+        const auto now = Clock::now();
+        if (dirty.exchange(false)) {
+            next = now + std::chrono::milliseconds(REL::Module::IsVR() ? 75 : 0);
+        }
+        if (now < next && now < reconcile) {
+            return false;
+        }
+        reconcile = now + std::chrono::milliseconds(250);
+        next = reconcile;
+        return true;
+    }
+
+    std::optional<std::vector<PlayerGrab::Item>> PlayerGrab::items() {
+        // Read both hands together on the game thread. A two-handed grip is one world object.
+        std::vector<Item> result;
+        const auto reading = readHands();
+        if (!reading) {
+            return std::nullopt;
+        }
+        const auto& refs = *reading;
+        for (std::size_t i = 0; i < refs.size(); ++i) {
+            const auto& ref = refs[i];
+            if (!ref || ref->IsDeleted() || !ref->Is3DLoaded() || ref->As<RE::Actor>() || !ref->GetFormID() ||
+                !ref->GetBaseObject() || (i && ref.get() == refs[0].get())) {
+                continue;
+            }
+            auto name = Text::limit(Text::from(ref->GetDisplayFullName()), 80);
+            if (name.empty()) {
+                name = Text::limit(Text::from(ref->GetBaseObject()->GetName()), 80);
+            }
+            const auto hand = REL::Module::IsVR() ? (i ? Hand::LEFT : Hand::RIGHT) : Hand::FLAT;
+            result.push_back({ref->GetFormID(), ref->GetBaseObject()->GetFormID(), name.empty() ? "an object" : name, handName(hand)});
+        }
+        return result;
     }
 
     bool PlayerGrab::holds(const RE::TESObjectREFR* argRef) {
@@ -217,7 +278,7 @@ namespace chim {
     }
 
     const char* PlayerGrab::handName(Hand argHand) {
-        // Log text only.
+        // Stable hand label for actions and scene readings.
         switch (argHand) {
             case Hand::LEFT:
                 return "left";

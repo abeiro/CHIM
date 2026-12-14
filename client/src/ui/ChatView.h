@@ -106,7 +106,7 @@ namespace chim {
         // (not that the server answered); false when nothing was sent and the player was told why.
         using SubmitHandler = std::function<bool(const std::string&, std::uint64_t, bool)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
-        using TargetHandler = std::function<std::string()>;
+        using TargetHandler = std::function<std::string(std::uint32_t&)>;
         // Called when the player presses Cancel reply.
         using CancelHandler = std::function<void()>;
         // Called each time the window opened, such as to check the server connection.
@@ -122,6 +122,11 @@ namespace chim {
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.
         static bool openFromMenu();
+
+        // VR gestures use the same toggle, target selection and confirmed order commands as chat.
+        static void toggle();
+        static void toggleContextFromKey();
+        static void vrCommand(std::uint64_t argEpoch, bool argNarrator);
 
         // Game thread: what Cancel reply does, for the game of argEpoch: ends a private narrator turn and
         // runs the cancel handler given to init(). Refused, with nothing done, for any other game.
@@ -149,7 +154,8 @@ namespace chim {
 
         // Appends a line to the window's log. argKind is "player", "npc", "system" or "assistant" (an answer of the
         // in-game assistant, shown only, never part of the public history).
-        static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind);
+        // History is displayed without announcing it as new dialogue.
+        static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory = false);
         // Game thread, once a load is ready: reads the save's latest public lines from the server and shows them in
         // the Recent Context, oldest first, so the conversation picks up where it was saved.
         static void showRecentLines(const LoadSession& argSession);
@@ -187,18 +193,11 @@ namespace chim {
         static void onNarratorWebSettled(const std::string& argOperation);
 
     private:
-        // Shows and focuses the window, or hides it when it is open.
-        static void toggle();
         static void open();
         // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
         // focusing it. open() runs it before taking focus; a target switch runs it to stay open on the new target.
         static void prepareOpening();
         static void close();
-
-        // [Chat] ContextKey (game thread): shows or hides the passive viewer, as the CHIM menu switch does.
-        // Ignored while any PrismaUI view has the keyboard (the key may be typed in a text box there),
-        // while a game menu blocks play, and while the page is missing or not yet checked.
-        static void toggleContextFromKey();
 
         // Who the chat talks to. The narrator and the assistant each keep their own lane; at most one of them is
         // addressed, and neither while the NPCs are.

@@ -11,6 +11,7 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Tts\Drivers;
 
+use Chim\Drivers\Tts\DeliveryCues;
 use Chim\Drivers\Tts\Exception\TTSConfigurationException;
 use Chim\Drivers\Tts\Exception\TTSRequestException;
 use Chim\Drivers\Tts\Http\TTSHttpRequest;
@@ -38,26 +39,8 @@ final class InworldDriver extends AbstractHttpTtsDriver
     private const OPERATION_TOTAL_TIMEOUT = 120.0;
     private const OPERATION_MAX_RESPONSE_BYTES = 4194304;
 
-    // Emotions Inworld documents as delivery tags.
-    private const EMOTIONS = ['happy', 'sad', 'calm', 'angry', 'surprised', 'fearful', 'disgusted'];
-    // Emotions the dialogue model often uses, mapped to the closest documented one.
-    private const EMOTION_MAP = [
-        'aroused' => 'happy',
-        'arousal' => 'happy',
-        'joy' => 'happy',
-        'joyful' => 'happy',
-        'anxious' => 'fearful',
-        'nervous' => 'fearful',
-        'worried' => 'fearful',
-        'scared' => 'fearful',
-        'resentful' => 'angry',
-        'offended' => 'angry',
-        'grieving' => 'sad',
-        'disappointed' => 'sad',
-    ];
     // Moods that Inworld performs as a delivery style rather than an emotion.
     private const DELIVERY_MOODS = ['whispering', 'laughing'];
-    private const NON_VERBAL_TAGS = ['breathe', 'clear_throat', 'cough', 'laugh', 'sigh', 'yawn'];
     // Short language codes and the regional codes Inworld expects.
     private const LANGUAGES = [
         'en' => 'en-US',
@@ -101,7 +84,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
             'voice_samples' => false,
             'inworld' => [
                 'model_id' => $this->getModelId(),
-                'emotions' => $understandsTags ? self::EMOTIONS : [],
+                'emotions' => $understandsTags ? DeliveryCues::EMOTIONS : [],
                 'delivery_moods' => $understandsTags ? self::DELIVERY_MOODS : [],
             ],
         ];
@@ -131,7 +114,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
             }
         }
 
-        return $tags === [] ? self::NON_VERBAL_TAGS : array_values(array_unique(array_filter($tags)));
+        return $tags === [] ? DeliveryCues::NON_VERBAL_TAGS : array_values(array_unique(array_filter($tags)));
     }
 
     /**
@@ -348,7 +331,7 @@ final class InworldDriver extends AbstractHttpTtsDriver
         $temperature = $this->getFloatOption('temperature', 1.0);
 
         $body = array_replace($request->options, [
-            'text' => $this->addDeliveryTag($request),
+            'text' => $this->spokenLine($request),
             'voiceId' => $voiceId,
             'modelId' => $this->getModelId(),
             'language' => $this->mapLanguage($request->language ?? $this->getStringOption('language', 'en-US')),
@@ -515,32 +498,39 @@ final class InworldDriver extends AbstractHttpTtsDriver
     }
 
     /**
-     * Puts a delivery tag in front of the text when the mood or emotion asks for one.
-     *
-     * Text that already starts with a tag is left alone. A whispering or laughing
-     * mood becomes that delivery style; otherwise a moderate or strong emotion
-     * becomes a documented emotion tag. Unknown emotions are left out rather than
-     * sent as tags the model would read aloud.
+     * Recognise short delivery cues even after the dialogue wrapper made brackets literal.
+     * Only known directions become model instructions. Leave ordinary parenthetical speech intact.
      */
-    private function addDeliveryTag(TTSRequest $request): string
-    {
-        if (!$this->modelUnderstandsTags() || str_starts_with($request->text, '[')) {
-            return $request->text;
+    private function spokenLine(TTSRequest $request): string {
+        $text = DeliveryCues::extract($request->text, $delivery);
+        if ($text === '') {
+            throw new TTSRequestException('No spoken words remain after delivery directions.');
         }
-
+        if (!$this->modelUnderstandsTags()) {
+            return $text;
+        }
+        if ($delivery !== '') {
+            return "[{$delivery}] {$text}";
+        }
+        // Preserve an approved sound prefix when there is no explicit written delivery.
+        if (str_starts_with($text, '[')) {
+            return $text;
+        }
         $mood = strtolower(trim($request->mood));
+        if (in_array($mood, ['whisper', 'whispers', 'whipser'], true)) {
+            $mood = 'whispering';
+        }
         if (in_array($mood, self::DELIVERY_MOODS, true)) {
-            return "[{$mood}] {$request->text}";
+            return "[{$mood}] {$text}";
         }
 
         if (!in_array($request->getEmotionIntensity(), ['moderate', 'strong'], true)) {
-            return $request->text;
+            return $text;
         }
 
-        $emotion = $request->getEmotionName();
-        $emotion = in_array($emotion, self::EMOTIONS, true) ? $emotion : (self::EMOTION_MAP[$emotion] ?? '');
+        $emotion = DeliveryCues::emotion($request->getEmotionName()) ?? '';
 
-        return $emotion === '' ? $request->text : "[{$emotion}] {$request->text}";
+        return $emotion === '' ? $text : "[{$emotion}] {$text}";
     }
 
     /**

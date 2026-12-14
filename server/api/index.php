@@ -225,6 +225,14 @@ if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/acto
 }
 
 // The connector test owns its validation and runs before plugin request/response filters.
+if ($route === 'music/songs') {
+    require __DIR__ . '/v1/music/songs.php';
+    return;
+}
+if ($route === 'music/connector-test') {
+    require __DIR__ . '/v1/music/connector-test.php';
+    return;
+}
 if ($route === 'tts/connector-test') {
     require __DIR__ . '/v1/tts/connector-test.php';
     return;
@@ -325,16 +333,6 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
         : array_map('rawurldecode', explode('/', substr($route, strlen('edit/factions/'))));
     require __DIR__ . '/v1/editing/factions.php';
     handleFactionEdit($method, $factionKey);
-    return;
-}
-
-// Trigger rules are answered here too: the leaf runs its own access checks and no plugin replaces a rule.
-if ($route === 'edit/trigger-rules' || str_starts_with($route, 'edit/trigger-rules/')) {
-    $triggerRuleKey = $route === 'edit/trigger-rules'
-        ? []
-        : array_map('rawurldecode', explode('/', substr($route, strlen('edit/trigger-rules/'))));
-    require __DIR__ . '/v1/editing/trigger-rules.php';
-    handleTriggerRuleEdit($method, $triggerRuleKey);
     return;
 }
 
@@ -675,6 +673,7 @@ $targetEquipment = null;
 $nearbyPublicBinding = null;
 $actorVoiceBinding = $actorVoiceState = null;
 $factionBinding = $nearbyItemBinding = null;
+$groupOffer = null;
 $companionOrderBinding = null;
 $seatOrdersOffered = false;
 $seatOutcomesOffered = false;
@@ -726,6 +725,7 @@ $castSpellExecutorFlag = null;
 $questBinding = null;
 // True once an Auto Chat line was written for this request (PlayerGhostwrite); request.php then skips respeech.
 $autoChatWritten = false;
+$bardRole = null;
 $diaryWitness = null;
 $privateRechat = false;
 $privateCompanionComment = false;
@@ -758,6 +758,11 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $decoded = json_decode($body, false, 32, JSON_THROW_ON_ERROR);
         if (!$decoded instanceof stdClass) {
             throw new InvalidArgumentException('The request body must be a JSON object.');
+        }
+        // Keep the live role private and bind it to the original dialogue action offer below.
+        if (($decoded->type ?? null) === 'dialogue.request' && !isset($decoded->plugin_turn)) {
+            $bardRole = is_string($decoded->bard_performer ?? null) ? $decoded->bard_performer : null;
+            unset($decoded->bard_performer);
         }
         // The listener's point-of-view scan is stored for that NPC (NpcPerception) and taken out of the body before
         // anything below, a plugin or the request log sees it. A scan that does not fit is only dropped.
@@ -913,6 +918,13 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 }
             }
             unset($decoded->return_back_home);
+        }
+        // Capture the roster before any request hook. A rewritten player line loses its offer.
+        if (isset($decoded->group_orders)) {
+            if ($hasActions && $hasActionReceipts && is_array($original['group_orders'] ?? null)) {
+                $groupOffer = $original['group_orders'];
+            }
+            unset($decoded->group_orders);
         }
         // Only the game's original direct line may offer companion orders; plugins never see the flag.
         if ($hasOrders) {

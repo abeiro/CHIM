@@ -241,7 +241,7 @@ the exact events each could see or hear, by the same rule as the individual
 bank (`MemoryContextWorker::visibility()`: spoken lines by presence, actions,
 locations and other switched types by presence or party, time skips for
 everyone). Each group that heard something said is sent once, with only its
-own events and the previous window's memories that every member remembers,
+own events and recent memories every member remembers,
 to the memory summary connector, with a `--- Conversation N: ... ---` line
 before each conversation of the group's history: a spoken line starts one
 after 30 game minutes of silence, or when none of its speaking or listening
@@ -275,6 +275,35 @@ normally, and the run reports what it did with the rest still pending. A failed
 read in the loop is reported as a failure of `memory.summary.enabled` and stops
 the run without a retry delay on the window. Waiting units and their retry
 times are kept; nothing is cleaned up.
+
+Both memory workers ask for five 0–10 ratings in the existing summary request.
+The server weights personal stakes 30%, consequences 30%, emotional intensity
+15%, relationship impact 20% and novelty 5%. It stores the result as a
+single 0–1 importance value. Incomplete or invalid ratings fall back to the
+older numeric importance field or 0.5. Existing memories keep their values.
+
+New episodes use the known location of their cited conversations. If no
+location is available there, the worker considers only events visible to
+that group. Quest summaries use their own events and individual memories
+use their visible batch. Conflicting locations leave the location unset.
+
+For a numbered conversation, a bystander receives 75% of the participants'
+score plus up to 25 percentage points based on the strongest absolute affinity
+toward a speaker or listener. Individual summaries use the NPC's biography
+and bounded relationship labels and affinities for visible characters.
+
+The shared worker considers up to 96 recent active rows, keeping at most
+16,000 characters of whole summaries known to the group. An individual bank
+uses up to eight prior summaries within 4,000 characters. A follow-up can
+link to an earlier summary already in that request.
+The model must supply a unique excerpt from the NPC's own previous memory
+and an exact new player line or action visible to the NPC, both at least 12
+characters. The server requires two distinct shared topic words of at
+least five characters after filtering common terms and participant names.
+A commitment mentioned in both quotes can count once alongside a shared
+topic, so a short oath can still be recognized. This check
+can miss paraphrases and cannot prove the model's interpretation. NPC speech and recall events cannot
+supply the player evidence. No extra completion or embedding is requested.
 
 Each episode also carries an `emotion` (one of `Memory::EMOTIONS`, or empty),
 an `importance` from 0 to 1 and a `type` (one of `Memory::TYPES`), which memory
@@ -391,7 +420,7 @@ publication commits.
   does not count), the NPC's name, profile, settings, stored summaries and
   cursor, every input memory's ID, time and text, and the global enabled,
   minimum and keep settings; `memory-context` every event of the window (all
-  stored fields), the names used and the previous window; `memory-embedding`
+  stored fields), the names, affinities and earlier episodes used; `memory-embedding`
   the memory row's playthrough and text, so a
   deleted memory is never recreated and an edited one gets no stale vector
   (that memory counts as skipped, not done, and the run stops);
@@ -432,8 +461,8 @@ never a field.
 the default (`NpcDynamicBiography::resolveFields()`). A stored retired
 `skills` entry is dropped when read.
 
-**When.** An NPC takes part when `biography.dynamic.enabled` is on (on by
-default), it has a dynamic profile, its `lock_profile` is 0 and it is active
+**When.** `biography.dynamic.enabled` is off by default. Once enabled,
+an NPC takes part if it has a dynamic profile, its `lock_profile` is 0 and it is active
 with an actor link. It has a dynamic profile when its own `dynamic_profile` is
 1; when it is NULL ("Inherit") it follows `biography.dynamic.npc_default`: its
 profile level, then the NPC defaults profile, then Global, else off; 0 is an
@@ -484,7 +513,17 @@ quoted phrases; when it finds any, one more call
 without them. The second answer is used when it is usable and tells fewer
 changes, else the first one stays, so this check never fails an update.
 
-**Calls.** One model call per selected field (`templates/field-<field>.txt`,
+**Automatic updates.** With Decisions enabled and a usable decision connector, one request
+asks which selected fields have evidence of a lasting change. A field goes to its writer
+at an update probability of 50% or higher. Skipped fields keep their values. Recent
+developments always runs, even when every field is skipped. The same history, event
+and summary markers advance only when the whole update is saved. Manual requests
+bypass screening. The decision request omits repeated timestamps while preserving event
+order and text. Field writers still receive the full timestamps. Disabled or unavailable
+Decisions, a request over 16 KiB, a five-second timeout
+or an invalid answer leave all eligible fields selected.
+
+**Calls.** One model call per remaining field (`templates/field-<field>.txt`,
 `request_id` `npc:<id>:<field>`), answering the whole new text or `UNCHANGED`.
 Lengths are asked for in words; the stored limits are 1000 characters, `core`
 300, `speechstyle` 2000 and `personality` 2500. A longer answer is cut at its

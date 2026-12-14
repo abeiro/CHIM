@@ -6,8 +6,8 @@
  * The stock row in core_gesture_variant is never written: the choice is a
  * row of core_gesture_variant_choice, kept while it differs from the stock
  * default and removed when the author switches back to that default. The
- * write locks the catalog so the validity check and the choice agree. Custom
- * rows live in the reserved donor band and are excluded here.
+ * write locks the catalog so the validity check and the choice agree. Direct
+ * clips keep their own switches outside the stock record namespace.
  */
 declare(strict_types=1);
 
@@ -48,6 +48,18 @@ final class GestureVariantAdminDAO
     public static function setEnabled(string $key, bool $enabled): array
     {
         return self::transaction(static function (Connection $connection) use ($key, $enabled): array {
+            if (str_starts_with($key, 'custom:')) {
+                $count = $connection->executeStatement(
+                    'UPDATE core_gesture_clip SET enabled = ? WHERE id = ?',
+                    [$enabled, substr($key, 7)],
+                    [ParameterType::BOOLEAN, ParameterType::STRING]
+                );
+                if (!$count) {
+                    throw EditError::notFound('Unknown custom animation.');
+                }
+
+                return ['key' => $key, 'enabled' => $enabled, 'chosen' => false];
+            }
             $row = $connection->fetchAssociative(
                 'SELECT cue_key, donor_identity, donor_event, record_match, record_editor_id, plugin, local_form_id, '
                 . 'qualification_status, enabled FROM core_gesture_variant WHERE donor_identity = ? AND NOT is_custom '
@@ -74,6 +86,49 @@ final class GestureVariantAdminDAO
             }
 
             return ['key' => $key, 'enabled' => $enabled, 'chosen' => $chosen];
+        });
+    }
+
+    /** Return the bounded custom catalog in stable export order. */
+    public static function clips(): array
+    {
+        return self::$entityManager->getConnection()->fetchAllAssociative(
+            'SELECT id, name, category, mod, animation, gender, enabled FROM core_gesture_clip ORDER BY mod, id LIMIT 129'
+        );
+    }
+
+    /** Serialize imports with switches. Reimporting a mapping keeps the user's current switch. */
+    public static function importClips(array $rows): void
+    {
+        self::transaction(static function (Connection $connection) use ($rows): void {
+            foreach ($rows as $row) {
+                $count = $connection->executeStatement(
+                    'INSERT INTO core_gesture_clip (id, name, category, mod, animation, gender, enabled) '
+                    . 'VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = excluded.name, '
+                    . 'category = excluded.category, animation = excluded.animation, gender = excluded.gender '
+                    . 'WHERE core_gesture_clip.mod = excluded.mod',
+                    array_values($row)
+                );
+                if (!$count) {
+                    throw EditError::conflict('An animation ID already belongs to another mod.');
+                }
+            }
+            // Check the final combined catalog inside the transaction so an oversized pack rolls back whole.
+            $counts = $connection->fetchAllKeyValue(
+                'SELECT cue, count(*) FROM (SELECT cue_key AS cue FROM core_gesture_variant WHERE donor_row BETWEEN 1 AND 36 '
+                . 'UNION ALL SELECT category FROM core_gesture_clip) catalog GROUP BY cue'
+            );
+            if (count(self::clips()) > 128 || count($counts) > GestureVariant::MAX_CUES || max($counts) > GestureVariant::MAX_VARIANTS_PER_CUE) {
+                throw EditError::conflict('Limit of 128 custom clips, 64 categories or 16 variants per category exceeded.');
+            }
+        });
+    }
+
+    /** Remove only the selected custom pack, preserving all stock choices. */
+    public static function removePack(string $mod): void
+    {
+        self::transaction(static function (Connection $connection) use ($mod): void {
+            $connection->executeStatement('DELETE FROM core_gesture_clip WHERE mod = ?', [$mod]);
         });
     }
 

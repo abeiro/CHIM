@@ -76,7 +76,7 @@
     const profileTitle = (item) => cleanLabel(item?.label) || 'Unnamed profile';
     const keyTitle = (item) => cleanLabel(item?.label) || 'Unnamed shared key';
     // Edit-API entities whose generic list and form hide the record ID and raw connector or key references.
-    const namedRecordEntities = ['llm-connector', 'tts-connector', 'stt-connector', 'itt-connector', 'profile'];
+    const namedRecordEntities = ['llm-connector', 'tts-connector', 'stt-connector', 'itt-connector', 'music-connector', 'profile'];
     const hiddenReferenceField = (entity, field) => namedRecordEntities.includes(entity?.name)
         && (field.name === 'id' || field.name === 'api_badge_id' || (entity.name === 'profile' && /_connector_id$|^llm_[a-z]+_id$|^llm_fallback_id$/.test(field.name)));
     const escapeHtml = (value) => String(value ?? '')
@@ -4432,7 +4432,7 @@
             }
             if (choices) {
                 const known = choices.some((option) => option.id === value);
-                return `<select name="value">${entry.key === 'stt.connector_id' ? `<option value="0"${value === 0 ? ' selected' : ''}>Off</option>` : ''}
+                return `<select name="value">${['stt.connector_id','music.connector_id'].includes(entry.key) ? `<option value="0"${value === 0 ? ' selected' : ''}>Off</option>` : ''}
                     ${!known && value !== 0 ? `<option value="${escapeHtml(value)}" selected>Missing connector</option>` : ''}
                     ${choices.map((option) => `<option value="${option.id}"${option.id === value ? ' selected' : ''}>${escapeHtml(connectorTitle(option))}</option>`).join('')}</select>`;
             }
@@ -5986,7 +5986,7 @@ ${escapeHtml(value)}</textarea>`;
                 return;
             }
             const tab = new URLSearchParams(window.location.search).get('tab');
-            const destination = { globals: 'config', profiles: 'profile', player: 'playthrough', llm: 'llm-connector', ttscfg: 'tts-connector', sttcfg: 'stt-connector', ittcfg: 'itt-connector', keys: 'api-badge', oghma: 'oghma-custom', serverplugins: 'game-file' }[tab] || 'npc';
+            const destination = { globals: 'config', profiles: 'profile', player: 'playthrough', llm: 'llm-connector', ttscfg: 'tts-connector', sttcfg: 'stt-connector', ittcfg: 'itt-connector', musiccfg: 'music-connector', keys: 'api-badge', oghma: 'oghma-custom', serverplugins: 'game-file' }[tab] || 'npc';
             // A server-side entity URL is also a supported entry into the existing editor.
             const directEntity = window.location.pathname.slice(uiBase.length).match(/^\/entity\/([^/]+)(\/new)?$/);
             parts.splice(0, parts.length, 'entity', directEntity ? decodeURIComponent(directEntity[1]) : destination);

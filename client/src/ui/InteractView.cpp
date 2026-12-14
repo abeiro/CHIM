@@ -538,7 +538,7 @@ namespace chim {
         } else if (LoadEpoch::ready() == 0 || !LoadEpoch::isReady(LoadEpoch::ready())) {
             refusal = "no_game";
         // On VR IsGamepadEnabled() reads a device pointer that is not a device there and crashes.
-        } else if (!input || (!REL::Module::IsVR() && input->IsGamepadEnabled())) {
+        } else if (!input || (!REL::Module::IsVR() && input->IsGamepadEnabled() && !UiHost::supportsGamepad(view))) {
             refusal = "gamepad";
         } else if (!ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking() || api(prisma)->HasAnyActiveFocus()) {
             refusal = "screen_in_use";

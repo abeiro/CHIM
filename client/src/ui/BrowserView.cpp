@@ -96,6 +96,12 @@ namespace chim {
         });
     }
 
+    // Match the gallery link, never a character name or a path provided by the server.
+    std::string BrowserView::livePortrait(const nlohmann::json& argItem) {
+        const auto image = argItem.find("portrait_image_id");
+        return image != argItem.end() && image->is_string() ? UiHost::portraitFor(image->get_ref<const std::string&>()) : std::string{};
+    }
+
     // The picture the server's own NPC cards show for an NPC (ui/assets/app.js): its Soulgaze gallery portrait, else
     // the bundled art of its race, else the default picture. "" while the server address is not a plain http one.
     std::string BrowserView::portraitUrl(const nlohmann::json& argItem, std::string_view argRace) {
@@ -246,6 +252,12 @@ namespace chim {
     }
 
     void BrowserView::open(Page argPage) {
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            [argPage]() { openReady(argPage); });
+    }
+
+    void BrowserView::openReady(Page argPage) {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {

@@ -101,6 +101,12 @@ namespace chim {
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
+        UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
+            openReady);
+    }
+
+    void DiariesView::openReady() {
+        // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
@@ -159,7 +165,8 @@ namespace chim {
                             return;
                         }
                         diarists.insert(id);
-                        list.push_back({{"id", id}, {"name", Text::limit(name, 128)}, {"portrait", BrowserView::portraitUrl(item)},
+                        list.push_back({{"id", id}, {"name", Text::limit(name, 128)}, {"livePortrait", BrowserView::livePortrait(item)},
+                            {"portrait", BrowserView::portraitUrl(item)},
                             {"entries", entries}, {"latest", Text::limit(latest, 80)}});
                     }
                     sendState("ready", "diarists", list.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));

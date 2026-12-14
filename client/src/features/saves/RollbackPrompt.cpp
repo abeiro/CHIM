@@ -11,14 +11,15 @@
 
 #include <cmath>
 #include <format>
+#include <string_view>
 
 namespace chim {
     namespace {
         // Message box buttons, in the view's order: Later first, so the box's default answers
         // nothing. Any other index answers nothing too.
-        constexpr auto BUTTON_LATER = "Later";
+        constexpr auto BUTTON_LATER = "Decide Later";
         constexpr auto BUTTON_DELETE = "Delete";
-        constexpr auto BUTTON_KEEP = "Keep";
+        constexpr auto BUTTON_KEEP = "Keep History";
         constexpr std::int32_t INDEX_DELETE = 1;
         constexpr std::int32_t INDEX_KEEP = 2;
 
@@ -35,17 +36,17 @@ namespace chim {
             return value < 0 ? std::nullopt : std::optional(value);
         }
 
-        // "less than a day", "1 day", "3 days", "2.5 days".
+        // Show the game time rewound, including partial days.
         std::string daysText(double argDays) {
             if (argDays < 0.95) {
-                return "less than a day";
+                return "less than an in-game day";
             }
             const double rounded = std::round(argDays * 10.0) / 10.0;
             if (rounded == std::floor(rounded)) {
                 const auto whole = static_cast<long long>(rounded);
-                return whole == 1 ? std::string("1 day") : std::format("{} days", whole);
+                return whole == 1 ? std::string("1 in-game day") : std::format("{} in-game days", whole);
             }
-            return std::format("{:.1f} days", rounded);
+            return std::format("{:.1f} in-game days", rounded);
         }
 
         // "1 event", "41 events".
@@ -123,11 +124,13 @@ namespace chim {
             if (pending) {
                 // A question still on screen is closed without an answer; its branch stays pending.
                 if (stage == Stage::IN_VIEW) {
-                    ConfirmationView::close(token, ConfirmationView::Kind::ROLLBACK);
+                    ConfirmationView::close(token, question);
                 }
                 spdlog::info("rollback_prompt_dropped branch_id={} reason=replaced", Log::shown(pending->branchId));
             }
+            newHistoryEpoch = 0;
             pending = std::move(offer);
+            question = ConfirmationView::Kind::ROLLBACK;
             stage = Stage::WAITING;
             token = 0;
             openings = 0;
@@ -138,7 +141,8 @@ namespace chim {
 
     std::string RollbackPrompt::message(const Offer& argOffer) {
         // Plain text: the view shows it as text and the message box as its body.
-        return std::format("You went back {}. {} and {} happened after this save. Keep them as another timeline, or delete them?",
+        return std::format("You went back {}.\n\nCHIM archived the history after this save.\n{} · {}\n\n"
+            "Keep this history or permanently delete it?\nNPCs will follow your loaded save either way.",
             daysText(argOffer.days), countText(argOffer.events, "event", "events"), countText(argOffer.memories, "memory", "memories"));
     }
 
@@ -164,10 +168,30 @@ namespace chim {
             !ConfirmationView::isInterruptingMenuOpen() && PushToTalk::gameInForeground() && !ChatView::isVisible() && !ConfirmationView::isVisible();
     }
 
+    void RollbackPrompt::offerNewHistory(std::uint64_t argEpoch) {
+        // Share the post-load quiet period. An actual rollback always takes priority.
+        if (LoadEpoch::isReady(argEpoch) && (!pending || pending->session.localEpoch != argEpoch)) {
+            newHistoryEpoch = argEpoch;
+            clearSince.reset();
+        }
+    }
+
     void RollbackPrompt::poll() {
         // Order: drop what no longer belongs to the game, leave an open question alone, take back an
         // interrupted one, then wait for SETTLE_TIME of clear world before asking.
         if (!pending) {
+            if (!newHistoryEpoch) {
+                return;
+            }
+            if (!LoadEpoch::isReady(newHistoryEpoch)) {
+                newHistoryEpoch = 0;
+            } else if (worldSettled(false)) {
+                newHistoryEpoch = 0;
+                if (!ConfirmationView::openNewPlaythrough("CHIM started a new history for this save.\n\n"
+                        "Your other playthroughs are unchanged.")) {
+                    RE::DebugNotification("CHIM started a new history for this save.", nullptr, false);
+                }
+            }
             return;
         }
         // A load or new game since the offer: the question belonged to the old game. A box still on
@@ -183,7 +207,7 @@ namespace chim {
         if (now - offeredAt >= GIVE_UP_AFTER) {
             const char* shownIn = "nothing";
             if (stage == Stage::IN_VIEW) {
-                ConfirmationView::close(token, ConfirmationView::Kind::ROLLBACK);
+                ConfirmationView::close(token, question);
                 shownIn = "view";
             } else if (stage == Stage::IN_BOX) {
                 shownIn = "message_box";
@@ -199,14 +223,15 @@ namespace chim {
             // A fight, death or bleedout that starts under the open dialog takes it away at once; the
             // question waits for the next clear world without counting an answer.
             if (playerBusy()) {
-                ConfirmationView::close(token, ConfirmationView::Kind::ROLLBACK);
+                ConfirmationView::close(token, question);
                 // Not an interruption by the player: it does not use up one of the MAX_OPENINGS.
                 --openings;
                 spdlog::info("rollback_prompt_withdrawn branch_id={} reason=player_busy", Log::shown(pending->branchId));
-            } else if (ConfirmationView::isAnswerable(token, ConfirmationView::Kind::ROLLBACK)) {
+            } else if (ConfirmationView::isAnswerable(token, question)) {
                 return;
             }
-            // A game menu, pause, reloaded page or the player's state took the dialog away without an answer.
+            // An interrupted confirmation must never reopen directly on the destructive step.
+            question = ConfirmationView::Kind::ROLLBACK;
             stage = Stage::WAITING;
             clearSince.reset();
             if (openings >= MAX_OPENINGS) {
@@ -215,28 +240,38 @@ namespace chim {
                 return;
             }
         }
-        if (!worldClear()) {
-            clearSince.reset();
-            return;
-        }
-        if (!clearSince) {
-            clearSince = now;
-            return;
-        }
-        if (now - *clearSince >= SETTLE_TIME) {
+        if (worldSettled(question == ConfirmationView::Kind::ROLLBACK_DELETE)) {
             ask();
         }
     }
 
+    bool RollbackPrompt::worldSettled(bool argImmediate) {
+        // Only the second delete question can skip the delay after a clear frame.
+        if (!worldClear()) {
+            clearSince.reset();
+            return false;
+        }
+        const auto now = std::chrono::steady_clock::now();
+        if (!clearSince) {
+            clearSince = now;
+            return false;
+        }
+        return argImmediate || now - *clearSince >= SETTLE_TIME;
+    }
+
     void RollbackPrompt::ask() {
         // ConfirmationView first; when it refuses (gamepad, missing page, focus taken) the game's own
-        // message box asks the same question with Keep, Delete and Later.
+        // message box asks the same question, with the safe choice first.
         // Every opening gets a new token, so an answer of an earlier opening finds nothing.
         token = ++nextToken;
-        ++openings;
+        const bool confirming = question == ConfirmationView::Kind::ROLLBACK_DELETE;
+        if (!confirming) {
+            ++openings;
+        }
         const auto epoch = pending->session.localEpoch;
-        const auto text = message(*pending);
-        if (ConfirmationView::openRollback(token, epoch, text, &RollbackPrompt::onViewAnswer)) {
+        const auto text = confirming ?
+            "This cannot be undone.\n\nOnly the archived CHIM history will be deleted.\nYour game save will not be affected." : message(*pending);
+        if (ConfirmationView::openRollback(question, token, epoch, text, &RollbackPrompt::onViewAnswer)) {
             stage = Stage::IN_VIEW;
             spdlog::info("rollback_prompt_shown branch_id={} via=view opening={}", Log::shown(pending->branchId), openings);
             return;
@@ -256,9 +291,11 @@ namespace chim {
             return;
         }
         box->bodyText = RE::BSString(text.c_str());
-        box->buttonText.push_back(RE::BSString(BUTTON_LATER));
-        box->buttonText.push_back(RE::BSString(BUTTON_DELETE));
-        box->buttonText.push_back(RE::BSString(BUTTON_KEEP));
+        box->buttonText.push_back(RE::BSString(confirming ? "Cancel" : BUTTON_LATER));
+        box->buttonText.push_back(RE::BSString(confirming ? BUTTON_DELETE : "Delete History"));
+        if (!confirming) {
+            box->buttonText.push_back(RE::BSString(BUTTON_KEEP));
+        }
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new RollbackBoxCallback(token, epoch, &RollbackPrompt::onBoxAnswer));
         box->QueueMessage();
         stage = Stage::IN_BOX;
@@ -277,9 +314,9 @@ namespace chim {
     }
 
     void RollbackPrompt::onBoxAnswer(std::uint64_t argToken, std::uint64_t argEpoch, std::int32_t argButton) {
-        // Later, or an index the box did not offer, answers nothing.
+        // Decide Later, Cancel and any index the box did not offer answer nothing.
         const char* decision = nullptr;
-        if (argButton == INDEX_KEEP) {
+        if (argButton == INDEX_KEEP && question == ConfirmationView::Kind::ROLLBACK) {
             decision = "keep";
         } else if (argButton == INDEX_DELETE) {
             decision = "delete";
@@ -292,6 +329,13 @@ namespace chim {
         if (!pending || stage == Stage::WAITING || argToken != token || argEpoch != pending->session.localEpoch ||
             !LoadEpoch::matches(pending->session)) {
             spdlog::info("rollback_prompt_answer_ignored token={} reason=stale", argToken);
+            return;
+        }
+        // Wait for the first dialog to release focus. The follow-up gets its own token and safe default.
+        if (argDecision && std::string_view(argDecision) == "delete" && question == ConfirmationView::Kind::ROLLBACK) {
+            stage = Stage::WAITING;
+            question = ConfirmationView::Kind::ROLLBACK_DELETE;
+            clearSince.reset();
             return;
         }
         const auto answered = std::move(*pending);

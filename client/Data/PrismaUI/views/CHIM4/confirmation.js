@@ -4,7 +4,7 @@
    opening and stores, fetches and schedules nothing. */
 (function () {
     'use strict';
-    window.chim4ConfirmationVersion = 9;
+    window.chim4ConfirmationVersion = 12;
 
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
@@ -58,13 +58,21 @@
             effectful: {submit: true, resist: true}
         },
         rollback: {
-            title: 'Another timeline',
+            title: 'Dragon Break Warning',
             closeLabel: 'Decide later',
-            cancelText: 'Later',
+            cancelText: 'Decide Later',
             dismiss: 'dismiss',
             shown: [deleteButton, keepButton],
             controls: [cancelButton, deleteButton, keepButton, closeButton],
             effectful: {keep: true, 'delete': true}
+        },
+        rollbackDelete: {
+            title: 'Delete History?',
+            closeLabel: 'Cancel',
+            dismiss: 'dismiss',
+            shown: [deleteButton],
+            controls: [cancelButton, deleteButton, closeButton],
+            effectful: {confirmDelete: true}
         },
         action: {
             title: 'Confirm action',
@@ -81,6 +89,26 @@
             shown: [allowButton],
             controls: [cancelButton, allowButton, closeButton],
             effectful: {allow: true}
+        },
+        newPlaythrough: {
+            title: 'New Playthrough Detected',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
+        version: {
+            title: 'CHIM Version Warning',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
+        incompatible: {
+            title: 'CHIM Version Warning',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
+        },
+        pluginIssues: {
+            title: 'CHIM Plugin Warning',
+            closeLabel: 'Dismiss', cancelText: 'OK', dismiss: 'dismiss',
+            shown: [], controls: [cancelButton, closeButton], effectful: {}
         },
         plugin: {
             title: 'Allow?',
@@ -116,6 +144,9 @@
         closeButton.setAttribute('aria-label', kind.closeLabel);
         closeButton.title = kind.closeLabel + ' (Esc)';
         cancelButton.textContent = kind.cancelText || 'Cancel';
+        if (kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
+            deleteButton.textContent = kind === KINDS.rollback ? 'Delete History' : 'Delete';
+        }
         ANSWER_BUTTONS.forEach(function (button) { button.hidden = kind.shown.indexOf(button) < 0; });
     }
 
@@ -132,7 +163,7 @@
     }
 
     // Native state entry point: {"opening", "status": "open" | "closed", "kind": "purchase" |
-    // "payment" | "arrest" | "rollback" | "action" | "narrator" | "plugin", "message"}. Only a newer opening can show the dialog, and only the current one can
+    // "payment" | "arrest" | "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "newPlaythrough", "message"}. Only a newer opening can show the dialog, and only the current one can
     // close it. A state without a known kind shows nothing.
     window.chim4ConfirmationSetState = function (json) {
         var state;
@@ -149,11 +180,26 @@
             || state.message.length > MAX_MESSAGE_LENGTH) { return; }
         opening = state.opening;
         applyKind(KINDS[state.kind], state.kind);
-        message.textContent = state.message;
+        // Keep the action or count prominent and all supplied names as plain text.
+        if (state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues' ||
+            kind === KINDS.newPlaythrough || kind === KINDS.rollback || kind === KINDS.rollbackDelete) {
+            var lead = document.createElement('strong');
+            lead.textContent = state.message.split('\n', 1)[0];
+            message.textContent = '';
+            message.appendChild(lead);
+            message.appendChild(document.createTextNode(state.message.slice(lead.textContent.length)));
+        } else {
+            message.textContent = state.message;
+        }
         root.hidden = false;
         active = true;
         openedAt = Date.now();
         cancelButton.focus();
+        // The safe button receives focus. Read the question too, once per accepted opening.
+        var reader = window.magelight && window.magelight.a11y;
+        if (reader && typeof reader.announce === 'function') {
+            reader.announce(state.message, {assertive: true});
+        }
     };
 
     // Cancel and the close control send the harmless answer of the open kind.
@@ -164,7 +210,7 @@
     submitButton.addEventListener('click', function () { answer('submit'); });
     resistButton.addEventListener('click', function () { answer('resist'); });
     keepButton.addEventListener('click', function () { answer('keep'); });
-    deleteButton.addEventListener('click', function () { answer('delete'); });
+    deleteButton.addEventListener('click', function () { answer(kind === KINDS.rollbackDelete ? 'confirmDelete' : 'delete'); });
     confirmButton.addEventListener('click', function () { answer('confirm'); });
     allowButton.addEventListener('click', function () { answer('allow'); });
 
