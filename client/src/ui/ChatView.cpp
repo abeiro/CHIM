@@ -800,7 +800,7 @@ namespace chim {
             if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
                 const bool leave = NarratorDialogue::isTarget(*session);
                 switchTarget(*session, leave ? TalkTarget::NPC : TalkTarget::NARRATOR, {});
-                RE::DebugNotification(leave ? "CHIM: NPC conversation." : "CHIM: Private narrator conversation.");
+                RE::SendHUDMessage::ShowHUDMessage(leave ? "CHIM: NPC conversation." : "CHIM: Private narrator conversation.");
             }
         } else if (!ConfirmationView::openAction(argEpoch, argEpoch, "Stop all CHIM orders and replies?",
                        [](std::uint64_t token, std::uint64_t epoch, bool accepted) {
@@ -808,7 +808,7 @@ namespace chim {
                                onOrderCommand("halt", token, epoch);
                            }
                        })) {
-            RE::DebugNotification("CHIM: Cannot confirm Halt AI Actions right now.");
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Cannot confirm Halt AI Actions right now.");
         }
     }
 
@@ -872,7 +872,7 @@ namespace chim {
         // The order applies on the next player update, so the chat gives the game back at once.
         close();
         const auto notice = "CHIM: " + name + (wait ? " will wait here." : " will follow you.");
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
     }
 
     void ChatView::onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch, const std::string& argPage, std::uint64_t argNote) {
@@ -934,7 +934,7 @@ namespace chim {
         reportOutcome(argPage, argRequest, "accepted");
         PushToTalk::get().cancel("smart_wait");
         close();
-        RE::DebugNotification("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
     }
 
     void ChatView::onRechatCommand(const std::string& argMode) {
@@ -1123,15 +1123,15 @@ namespace chim {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.
         if (!prisma || !view) {
-            RE::DebugNotification("CHIM chat needs Magelight UI or PrismaUI.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat needs Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         if (!domReady || !pageChecked || !isCurrentPage(domGeneration)) {
-            RE::DebugNotification("CHIM chat is still loading.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat is still loading.", nullptr, false);
             return;
         }
         if (!pageCompatible) {
-            RE::DebugNotification("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
         auto* ui = RE::UI::GetSingleton();

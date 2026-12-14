@@ -25,6 +25,7 @@ namespace chim {
         // Return straight RGBA pixels for the compositor. Never retain a device context.
         std::vector<unsigned char> draw() const {
             using namespace Gdiplus;
+            using Color = Gdiplus::Color;
             Bitmap bitmap(WIDTH, HEIGHT, PixelFormat32bppARGB);
             {
                 Graphics canvas(&bitmap);

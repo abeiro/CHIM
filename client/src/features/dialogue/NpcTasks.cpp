@@ -235,7 +235,7 @@ namespace chim {
         }
         spdlog::info("npc_task_applied message_id={} action={} chain_id={}", argPending.messageId, argPending.receipt.action, argPending.chainId);
         if (!argPending.notice.empty()) {
-            RE::DebugNotification(argPending.notice.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(argPending.notice.c_str(), nullptr, false);
         }
         ActionReceipts::get().report(argPending.receipt, ActionReceipts::Outcome::APPLIED, "task_confirmed");
     }

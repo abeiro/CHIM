@@ -597,7 +597,7 @@ namespace chim {
                 if (argImage.size() != 36 || argPixels.bytes.empty()) {
                     return;
                 }
-                auto* renderer = RE::BSGraphics::Renderer::GetRendererData();
+                auto* renderer = RE::BSGraphics::Renderer::GetRendererDataSingleton();
                 auto resource = makePortraitTexture(renderer ? renderer->forwarder : nullptr, argPixels);
                 if (!resource) {
                     return;
@@ -717,7 +717,7 @@ namespace chim {
             // One interactive handoff at a time. Show starts a lazy load or wakes a sleeping page.
             void prepare(PrismaView argView, bool (*argReady)(), std::function<void()> argOpen) {
                 if (rendererDead) {
-                    RE::DebugNotification("CHIM windows are unavailable until restart.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM windows are unavailable until restart.", nullptr, false);
                     return;
                 }
                 if (pending.view) {
@@ -752,7 +752,7 @@ namespace chim {
                     Hide(argView);
                     pending = {};
                     openingActive = false;
-                    RE::DebugNotification("CHIM could not load the window.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM could not load the window.", nullptr, false);
                 }
             }
 
@@ -775,7 +775,7 @@ namespace chim {
                 if (!cancelled && !expired) {
                     opening.open();
                 } else if (!cancelled) {
-                    RE::DebugNotification("CHIM window did not finish loading.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM window did not finish loading.", nullptr, false);
                 }
             }
 
@@ -920,7 +920,7 @@ namespace chim {
                         self->Hide(self->pending.view);
                         self->pending = {};
                         self->openingActive = false;
-                        RE::DebugNotification("CHIM could not load the window.", nullptr, false);
+                        RE::SendHUDMessage::ShowHUDMessage("CHIM could not load the window.", nullptr, false);
                     }
                     if (failed) {
                         // Retry once per failed document. Never replay the player's command.

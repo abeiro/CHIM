@@ -143,22 +143,22 @@ namespace chim {
         const char* what = isPortrait ? "portrait" : "place";
         const auto* renderer = isPortrait ? actorRenderer() : nullptr;
         if (REL::Module::IsVR() && isPortrait && !renderer) {
-            RE::DebugNotification("CHIM: install Phantasm for VR portraits.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: install Phantasm for VR portraits.", nullptr, false);
             return;
         }
         const bool mirror = REL::Module::IsVR() && !isPortrait;
         if (mirror && !Soulgaze::mirrorAvailable()) {
-            RE::DebugNotification("CHIM: location capture needs a single-eye VR mirror.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: location capture needs a single-eye VR mirror.", nullptr, false);
             return;
         }
         if (Soulgaze::inputBlocked()) {
             spdlog::info("manual_capture_refused subject={} reason=blocked", what);
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
         if (busy.load() || Soulgaze::get().isBusy()) {
             spdlog::info("manual_capture_refused subject={} reason=busy", what);
-            RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is already running.", nullptr, false);
             return;
         }
         const auto readyEpoch = LoadEpoch::ready();
@@ -167,7 +167,7 @@ namespace chim {
         const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!session || !player || !window || !window->hWnd || !tasks) {
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
 
@@ -202,13 +202,13 @@ namespace chim {
             const auto pinned = argNpc ? argNpc->listenerHandle.get() : RE::NiPointer<RE::Actor>();
             if (!argNpc || !pinned || argNpc->session != *session || RE::TESForm::LookupByID<RE::Actor>(argNpc->listenerId) != pinned.get()) {
                 spdlog::info("manual_capture_refused subject=portrait reason=target_changed");
-                RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
                 return;
             }
             name = argNpc->listenerName;
             if (!npcInView) {
                 spdlog::info("manual_capture_refused subject=portrait reason=not_in_view listener={:08X}", argNpc->listenerId);
-                RE::DebugNotification(("CHIM: look at " + Text::limit(name, 64) + " to update their portrait.").c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(("CHIM: look at " + Text::limit(name, 64) + " to update their portrait.").c_str(), nullptr, false);
                 return;
             }
             subjectId = argNpc->listenerId;
@@ -216,7 +216,7 @@ namespace chim {
             const auto* location = player->GetCurrentLocation();
             if (!location) {
                 spdlog::info("manual_capture_refused subject=place reason=no_location");
-                RE::DebugNotification("CHIM: this place has no location to describe.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: this place has no location to describe.", nullptr, false);
                 return;
             }
             subjectId = location->GetFormID();
@@ -226,7 +226,7 @@ namespace chim {
             visibleRids = {ReferenceResolver::toRid(subjectId)};
         }
         if (busy.exchange(true)) {
-            RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is already running.", nullptr, false);
             return;
         }
         // The key-press capture keeps the window: an autonomous Soulgaze in flight is stopped first.
@@ -303,7 +303,7 @@ namespace chim {
         } catch (const std::system_error&) {
             busy.store(false);
             spdlog::warn("manual_capture_failed reason=thread_start");
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
         }
     }
 
@@ -332,6 +332,6 @@ namespace chim {
         } else {
             message = "CHIM: Soulgaze could not store the capture.";
         }
-        RE::DebugNotification(message.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
     }
 }

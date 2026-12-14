@@ -103,12 +103,12 @@ namespace chim {
         // narrowed by the ratio of the two fields of view, and reapply() keeps it narrowed while the capture runs.
         const auto* camera = RE::PlayerCamera::GetSingleton();
         fovChanged = false;
-        if (argFov > 0.0f && camera && camera->worldFOV > argFov && camera->worldFOV < 180.0f) {
+        if (argFov > 0.0f && camera && camera->GetRuntimeData2().worldFOV > argFov && camera->GetRuntimeData2().worldFOV < 180.0f) {
             constexpr float DEGREES_TO_HALF_RADIANS = 3.14159265f / 360.0f;
-            zoomRatio = std::tan(argFov * DEGREES_TO_HALF_RADIANS) / std::tan(camera->worldFOV * DEGREES_TO_HALF_RADIANS);
+            zoomRatio = std::tan(argFov * DEGREES_TO_HALF_RADIANS) / std::tan(camera->GetRuntimeData2().worldFOV * DEGREES_TO_HALF_RADIANS);
             fovChanged = true;
             narrow();
-            spdlog::info("soulgaze_fov_narrowed from={:.1f} to={:.1f} ratio={:.3f}", camera->worldFOV, argFov, zoomRatio);
+            spdlog::info("soulgaze_fov_narrowed from={:.1f} to={:.1f} ratio={:.3f}", camera->GetRuntimeData2().worldFOV, argFov, zoomRatio);
         }
     }
 

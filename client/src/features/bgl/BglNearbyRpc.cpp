@@ -211,9 +211,9 @@ namespace chim {
                         continue;
                     }
                     const float distance = origin.GetDistance(other->GetPosition());
-                    const bool  near = interior ? otherCell == cell
+                    const bool  isNear = interior ? otherCell == cell
                                                 : !otherCell->IsInteriorCell() && other->GetWorldspace() == worldspace && distance <= radius;
-                    if (near) {
+                    if (isNear) {
                         neighbours.push_back({distance, describe(*other, distance)});
                     }
                 }

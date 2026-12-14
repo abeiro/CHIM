@@ -30,7 +30,7 @@ namespace chim {
         // Posted when the exact caster, spell and target effect were seen.
         static constexpr auto REASON_EFFECT = "effect_witnessed";
         // Spell.Cast ran, or was only dispatched, and the exact witness did not. This is not an expiry.
-        static constexpr auto REASON_UNKNOWN = "dispatch_confirmed";
+        static constexpr auto UNKNOWN_REASON = "dispatch_confirmed";
         // Spell.Cast did not run.
         static constexpr auto REASON_FAILED = "dispatch_not_run";
         // The published spell is not one this actor can cast now.
@@ -92,7 +92,7 @@ namespace chim {
         // The outcome and reason ActionReceipts can post. reason is one of the existing reason words.
         struct Decision {
             ActionReceipts::Outcome outcome = ActionReceipts::Outcome::UNKNOWN;
-            const char* reason = REASON_UNKNOWN;
+            const char* reason = UNKNOWN_REASON;
         };
 
         // The selection object, or nothing when a field is missing, mistyped, extra, or not a form.

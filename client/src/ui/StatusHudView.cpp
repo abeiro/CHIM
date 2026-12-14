@@ -146,7 +146,7 @@ namespace chim {
             return;
         }
         if (!show()) {
-            RE::DebugNotification((std::string(status.title) + " is unavailable.").c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage((std::string(status.title) + " is unavailable.").c_str(), nullptr, false);
             return;
         }
         enabled = true;

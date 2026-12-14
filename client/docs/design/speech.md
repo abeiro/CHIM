@@ -116,7 +116,7 @@ attenuation) and `_bfa_dialogue`.
 2. Vanilla voice muting is done by `VanillaVoiceMute` (2026-11-12): while an NPC speaks an AI line its
    base gets `CHIM_SilentVoiceType` (CHIM.esp, local FormID 0x801, no audio, no "allow default
    dialogue"), so the engine finds no vanilla line for it, and a vanilla line already playing or
-   beginning is stopped with `PauseCurrentDialogue`. The NPC spoken to (the line's listener) is muted
+   beginning is stopped with `StopCurrentDialogue`. The NPC spoken to (the line's listener) is muted
    too. When the line ends, speaker and listener keep the silent voice for `[Audio]
    VanillaVoiceRestoreSeconds` (default 4; 0 = at once), so they do not bark between Rechat turns; a
    new line for either in that time keeps it silent. When the time passes the voice comes back. Bases
