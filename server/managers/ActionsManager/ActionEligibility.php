@@ -4,8 +4,9 @@
  * Who may be offered a built-in action, and how long its in-game hold lasts.
  *
  * The policy is a sparse object stored beside the action's metadata overrides, in
- * core_action_metadata.policy, under owner core and the action's protocol ID. A missing row or an
- * empty object keeps every default: any NPC the game offers it for, and the hard-coded hold.
+ * core_action_custom.policy, under owner core and the action's protocol ID. A missing row or an
+ * empty object keeps every default: the built-in's shipped rules and hold in core_action (any NPC the
+ * game offers it for, and the code's hold, until a release ships others).
  *
  * Fields, each optional:
  * - allow_npcs, deny_npcs: NPC names, matched whole and without case. A non-empty allow list
@@ -202,9 +203,24 @@ final class ActionEligibility
     }
 
     /**
-     * Returns the default hold of an action in in-game seconds, or null when it has none.
+     * Returns the default hold of an action in in-game seconds, or null when it has none: the shipped value in
+     * core_action, or the code's before that table is read.
      */
     public static function defaultCooldown(string $id): ?int
+    {
+        $base = ActionBase::defaults($id);
+        if ($base !== null && self::cooldownOwner($id) !== null) {
+            return is_int($base['cooldown_seconds']) ? $base['cooldown_seconds'] : self::shippedCooldown($id);
+        }
+
+        return self::shippedCooldown($id);
+    }
+
+    /**
+     * Returns the hold an action's code ships, in in-game seconds, or null when it has none. ActionBase::sync()
+     * stores it in core_action.
+     */
+    public static function shippedCooldown(string $id): ?int
     {
         // The F39 definition is the shared catalog value; the constants below are the owners' enforced defaults.
         $declared = ActionDefinitions::forAction($id)?->cooldownFor($id)['seconds'] ?? null;
@@ -491,6 +507,13 @@ final class ActionEligibility
                 $policies[$imported['id']] = self::validate($imported['id'], $imported['rules'])['valid'];
             }
         }
+        // A built-in the user never gave a policy keeps the rules it ships with.
+        foreach (self::actionIds() as $id) {
+            $shipped = ($saved[$id] ?? false) === false ? self::defaultPolicy($id) : [];
+            if ($shipped !== []) {
+                $policies[$id] = self::validate($id, $shipped)['valid'];
+            }
+        }
 
         return ['policies' => $policies, 'revisions' => $revisions, 'readable' => true];
     }
@@ -526,7 +549,8 @@ final class ActionEligibility
                 continue;
             }
             $row = $rows[$id] ?? null;
-            $builtins[$index]['policy'] = self::project($id, $row['revision'] ?? 0, $row === null ? [] : $row['policy']);
+            $policy = $row === null || $row['policy'] === [] ? self::defaultPolicy($id) : $row['policy'];
+            $builtins[$index]['policy'] = self::project($id, $row['revision'] ?? 0, $policy);
             if (!$readable) {
                 $builtins[$index]['policy_unreadable'] = true;
             }
@@ -536,7 +560,19 @@ final class ActionEligibility
     }
 
     /**
-     * Returns the hold of one action in in-game seconds: the saved value, else $default.
+     * Returns the offer rules a built-in ships with, from core_action: an empty object keeps every default.
+     *
+     * @return array<string, mixed>
+     */
+    public static function defaultPolicy(string $id): array
+    {
+        $policy = ActionBase::defaults($id)['policy'] ?? [];
+
+        return is_array($policy) ? $policy : [];
+    }
+
+    /**
+     * Returns the hold of one action in in-game seconds: the saved value, else the shipped one, else $default.
      *
      * Each hold check and each claim reads it, so the offer and the publication use the same window.
      */
@@ -553,7 +589,7 @@ final class ActionEligibility
         }
         $value = is_array($row) ? ($row['cooldown_seconds'] ?? null) : null;
 
-        return is_int($value) && $value >= 0 && $value <= self::MAX_COOLDOWN ? $value : $default;
+        return is_int($value) && $value >= 0 && $value <= self::MAX_COOLDOWN ? $value : (self::defaultCooldown($id) ?? $default);
     }
 
     /**

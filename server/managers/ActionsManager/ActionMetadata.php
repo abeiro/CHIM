@@ -162,6 +162,29 @@ final class ActionMetadata
 
             return $imported !== null && $imported['owner'] === $owner ? self::importedDefinition($imported) : null;
         }
+        $definition = self::shippedDefinition($id);
+        $base = $definition === null ? null : ActionBase::defaults($id);
+        if ($base === null) {
+            return $definition;
+        }
+        // core_action is the source of truth for the shipped values; a value the field no longer accepts keeps the code's.
+        foreach ($definition['fields'] as $name => $field) {
+            if (array_key_exists($name, $base) && self::accepts($field, $base[$name])) {
+                $definition['fields'][$name]['default'] = $base[$name];
+            }
+        }
+
+        return $definition;
+    }
+
+    /**
+     * Returns one built-in's declaration with the defaults its code ships, or null when it is not a built-in.
+     * ActionBase::sync() stores these defaults in core_action; definition() reads them back from there.
+     *
+     * @return array{owner: string, id: string, protocol_name: string, scopes: list<string>, fields: array<string, array<string, mixed>>}|null
+     */
+    public static function shippedDefinition(string $id): ?array
+    {
         $fields = match ($id) {
             ConfirmedTrading::ACTION => self::saleFields(),
             CompanionOrders::ACTION => self::waitFields(),
@@ -576,6 +599,7 @@ final class ActionMetadata
         self::$registered = [];
         self::$rows = null;
         self::$unreadable = false;
+        ActionBase::forget();
     }
 
     /**

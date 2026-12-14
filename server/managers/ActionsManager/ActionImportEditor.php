@@ -10,6 +10,7 @@
  * - GET    /{owner}/export       {"file_name", "csv"}
  * - DELETE /{owner}              deletes the source's actions and their edits
  * - DELETE /{owner}/{id}         deletes one action and its edits
+ * - DELETE /core[/{id}]          refused with 409 vanilla_protected: a built-in can be reset, never deleted
  *
  * Game route: POST /api/v1/actions/import {"files": [{"name", "csv"}]}, the loose Data/CHIM/*_actions.csv files the
  * game found when a session started. Each file is applied on its own; a file with problems is skipped and reported.
@@ -62,6 +63,9 @@ final class ActionImportEditor
             return ['kind' => 'preview', 'methods' => ['POST']];
         }
         $owner = $segments[0];
+        if ($owner === ActionMetadata::OWNER && count($segments) <= 2) {
+            return ['kind' => 'vanilla', 'methods' => ['DELETE'], 'owner' => $owner];
+        }
         if (preg_match('/\Aimport_[a-z0-9]{1,24}\z/', $owner) !== 1 || count($segments) > 2) {
             return null;
         }
@@ -108,6 +112,12 @@ final class ActionImportEditor
                 . ' added=' . count($result['added']) . ' updated=' . count($result['updated']) . ' removed=' . count($result['removed']));
 
             return ['status' => 200, 'body' => $result];
+        }
+        if ($path['kind'] === 'vanilla' || ($path['kind'] === 'action' && ActionBase::isVanilla((string) $path['id']))) {
+            return ['status' => 409, 'body' => [
+                'error' => 'vanilla_protected',
+                'message' => 'Built-in actions cannot be deleted. Use Reset to default to undo your edits.',
+            ]];
         }
         $owner = (string) $path['owner'];
         if ($path['kind'] === 'export') {

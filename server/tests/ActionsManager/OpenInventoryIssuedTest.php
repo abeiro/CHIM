@@ -120,7 +120,7 @@ final class OpenInventoryIssuedTest extends TestCase
 
         $this->assertTrue(OpenInventoryAction::claimIssued(self::PLAYTHROUGH, $this->npc, self::FIRST_GIFT));
         $this->connection->executeStatement(
-            "INSERT INTO core_action_metadata (owner, action_id, revision, overrides, policy) VALUES ('core', 'open_inventory', 1, '{}', CAST(:policy AS jsonb))",
+            "INSERT INTO core_action_custom (owner, action_id, revision, overrides, policy) VALUES ('core', 'open_inventory', 1, '{}', CAST(:policy AS jsonb))",
             ['policy' => '{"cooldown_seconds": 0}']
         );
         $this->assertTrue(OpenInventoryAction::available(self::PLAYTHROUGH, $this->npc, self::SECOND_GIFT));

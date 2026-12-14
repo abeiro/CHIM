@@ -125,8 +125,9 @@ final class ActionPolicyEditor
             $actions = [];
             foreach ([...ActionEligibility::actionIds(), ...array_column(ImportedActions::all(), 'id')] as $id) {
                 $row = $stored[$id] ?? null;
-                // An imported action shows its mod's rules until the user saves a policy of its own.
-                $policy = $row === null || $row['policy'] === [] ? (ImportedActions::find($id)['rules'] ?? []) : $row['policy'];
+                // An action shows its mod's or its shipped rules until the user saves a policy of its own.
+                $policy = $row === null || $row['policy'] === []
+                    ? (ImportedActions::find($id)['rules'] ?? ActionEligibility::defaultPolicy($id)) : $row['policy'];
                 $actions[] = ActionEligibility::project($id, $row['revision'] ?? 0, $policy);
             }
 

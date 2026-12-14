@@ -3,10 +3,10 @@
 /**
  * Actions modders add without PHP: offered on a dialogue turn and run in game by their own Papyrus script.
  *
- * An imported action comes from a CSV file (core_action_import, owner import_<source>) or from the
- * "content.actions" file of an enabled CHIM 4 plugin (owner = the plugin id). The mod's values are the
- * defaults; the user's edits live in core_action_metadata under the same owner and wire name, and its offer
- * rules in that row's policy. When the NPC chooses one, the server sends plugin.action to the game, which
+ * An imported action comes from a CSV file (its definition in core_action_custom, owner import_<source>) or from
+ * the "content.actions" file of an enabled CHIM 4 plugin (owner = the plugin id). The mod's values are the
+ * defaults; the user's edits live in core_action_custom under the same owner and wire name (for a CSV action, in
+ * the same row as its definition), and its offer rules in that row's policy. When the NPC chooses one, the server sends plugin.action to the game, which
  * asks the player first when the action's confirmation is "ask", then calls <script>.OnChimAction. The
  * script answers with CHIM_API.CompleteRequest, and the result reaches the NPC's next prompt through
  * NpcActionOutcomes. The target and item the model chose travel in args_json; akTarget stays None.

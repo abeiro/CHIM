@@ -338,9 +338,9 @@ A field change in a batch adds `"owner": "core"` and `"id": "offer_sale"` to the
 
 ## Offer policies and cooldowns
 
-Every built-in action can carry a sparse offer policy in `core_action_metadata.policy`
-(migration `Version20261205100000`), beside its metadata overrides and under the same row
-revision. `ActionEligibility` owns the fields and their checks:
+Every built-in action can carry a sparse offer policy in `core_action_custom.policy`
+(see Storage below), beside its metadata overrides and under the same row
+revision. A built-in with no saved policy uses the rules it ships with in `core_action.policy` (none today). `ActionEligibility` owns the fields and their checks:
 
 - `allow_npcs` / `deny_npcs`: NPC names, matched whole and without case. A deny entry wins.
 - `allow_factions` / `deny_factions`: tags matched against the NPC's stored Oghma knowledge tags.
@@ -370,7 +370,30 @@ capture by default to say why each action was or was not offered.
 ## Customizing actions, context rules and imported actions
 
 Every action can be edited in Configuration > Actions. The values are installation configuration, stored sparse in
-`core_action_metadata` (text and switches in `overrides`, rules in `policy`), never in saves.
+`core_action_custom` (text and switches in `overrides`, rules in `policy`), never in saves.
+
+**Storage.** `Version20270104090000` keeps actions in two tables, read together through one view:
+- `core_action`: one row per built-in with its shipped defaults (enabled, label, summary, description, return message,
+  category, confirmation, cooldown, default rules in `policy`, typed caps such as `max_price` or `cost_gold` in
+  `settings`) and a `defaults_hash`. It is the source of truth for shipped defaults: `ActionMetadata::definition()` takes
+  each built-in's default from here (`ActionBase::defaults()`, read once per process) and falls back to the code only
+  before the table is read. Only `ActionBase::sync()` writes it, from `ActionMetadata::shippedDefinition()`, and only rows
+  whose hash changed: in the migration's `postUp()`, in `ServerStatus::runPendingMigrations()` and when the worker
+  supervisor starts, never on a request. User edits never write it. Executors and resolvers stay in code.
+- `core_action_custom`: every user and mod row, keyed `(owner, action_id)`, with `revision` for optimistic concurrency.
+  A built-in edit is a sparse row under owner `core` (absent field = shipped default). A plugin opt-in or plugin
+  `content.actions` edit is a sparse row under the plugin id. A CSV action's row also holds the mod's `definition`,
+  `import_version` and `origin`, kept apart from the user's `overrides` and `policy`, so a re-import replaces only the
+  definition. An unedited imported row has revision 0.
+- `core_action_combined`: `core_action` full-joined with `core_action_custom`. Every read (offers, metadata and
+  eligibility, return messages, the catalog, Offer Preview, Director and group orders, export, the import checks) goes
+  through it; writes go to `core_action_custom` only.
+- **Built-ins cannot be deleted.** Reset to default clears a built-in's overrides and policy, back to `core_action`.
+  `DELETE /api/v1/edit/action-import/core[/{id}]`, or an import path naming a built-in id, answers 409
+  `vanilla_protected`. The catalog shows Delete only for imported CSV actions and sources.
+- The migration copies every `core_action_metadata` row (revision, overrides, policy) and every `core_action_import` row
+  into `core_action_custom`, a user edit of an imported action joining that action's row, then drops both old tables,
+  all in one transaction. It runs on a fresh install, on an install from before imports, and on one with imports.
 
 **Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
 `description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
@@ -414,15 +437,16 @@ every imported action, takes `cooldown_seconds` in real seconds:
 - an imported action counts from its last `core_plugin_request` push in this playthrough that `succeeded` or `failed`, so a
   question the player cancelled starts no cooldown.
 
-**Imported actions.** `core_action_import` (`Version20270103090000`) holds the mod's own definitions, one row per
-`(owner, action_id)` with a unique `action_id`:
+**Imported actions.** `core_action_custom.definition` holds the mod's own definitions, one row per
+`(owner, action_id)` with a unique `action_id` among imported rows:
 - **Owners.** A CSV source is owner `import_<source>` and wire names `<source>_<id>`. A source is 1 to 24 letters or
   digits starting with a letter; a file name with any other character is refused. A plugin's `content.actions` are read
   from the plugin registry instead (owner = plugin id), so they follow the plugin's state.
 - **Files.** `ActionImport` checks a file whole: CHIM 4 columns, documented for modders in
   `client/docs/plugins/actions-csv.md`. It previews with a digest and applies all or nothing. An action is replaced only
   when `import_version` rose, and actions the file no longer lists are deleted with their edits.
-- **Edits.** User edits stay in `core_action_metadata` under the same owner, so they survive a re-import. An imported
+- **Edits.** User edits stay in the same `core_action_custom` row, apart from the definition, so they survive a
+  re-import. Reset returns to the mod's definition. An imported
   action keeps its mod's rules, and its `available_to` column as a rule, until the user saves a non-empty policy. An empty
   policy cannot be told apart from a row that holds only text edits, so saving one goes back to the mod's rules.
 - **Offering.** `ImportedActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
@@ -436,7 +460,7 @@ every imported action, takes `cooldown_seconds` in real seconds:
 Routes:
 - `/api/v1/edit/action-import` (`ActionImportEditor`, X-Chim-Request `action-import`): GET lists sources;
   `POST /preview {source, csv}`; `POST / {source, csv, digest}`; `GET /{owner}/export`; `DELETE /{owner}` and
-  `DELETE /{owner}/{id}`.
+  `DELETE /{owner}/{id}` (409 `vanilla_protected` for a built-in).
 - The game sends `Data/CHIM/*_actions.csv` once per session to `POST /api/v1/actions/import {"files": [{"name", "csv"}]}`.
   Each file is applied on its own, and a refused or failed file is reported. A second file of the same source in one batch
   is refused. The route is unauthenticated like `plugins/sync`, because the game calls it.

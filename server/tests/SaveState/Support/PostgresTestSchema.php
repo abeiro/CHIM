@@ -197,6 +197,8 @@ final class PostgresTestSchema
         'Version20261231210000' => [],
         // Imported action definitions from CSV files, written with raw SQL; their checks have no mapping.
         'Version20270103090000' => ['core_action_import'],
+        // Moves both action tables into core_action (shipped defaults) and core_action_custom, with a combined view.
+        'Version20270104090000' => ['core_action', 'core_action_custom'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
@@ -395,6 +397,7 @@ final class PostgresTestSchema
                 foreach ($migration->getSql() as $query) {
                     $connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
                 }
+                $migration->postUp(new Schema());
             };
             if ($migration->isTransactional()) {
                 $connection->transactional($run);
