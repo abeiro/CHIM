@@ -107,7 +107,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             return;
         }
         $changed ? sendJsonResponse(200, ['update_id' => (int) $match[1], 'status' => $match[2] === 'suppress' ? 'suppressed' : 'active'])
-            : sendJsonResponse(404, ['error' => 'No such append in the active playthrough.']);
+            : sendJsonResponse(404, ['error' => 'No such append in the active playthrough, or it waits for the rumor judge and can only be suppressed.']);
         return;
     }
 

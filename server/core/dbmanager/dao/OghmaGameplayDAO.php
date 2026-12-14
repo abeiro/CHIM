@@ -853,7 +853,7 @@ final class OghmaGameplayDAO
      * time plus the severity's lifetime) and the verdict. A row the judge keeps becomes active; a pending row the judge
      * drops becomes suppressed, an active one stays with its witnesses. A row decided, suppressed or removed meanwhile
      * is left alone. A renewal a repeat wrote before the verdict is cut to the judged lifetime from its own game
-     * time, so a repeat never outlives the judge's severity. The caller runs both statements in one transaction.
+     * time, so a repeat never outlives the judge's severity; an author's Extend is kept. The caller runs both statements in one transaction.
      *
      * @param array<string, mixed> $verdict
      */
@@ -873,7 +873,8 @@ final class OghmaGameplayDAO
         if ($judged !== []) {
             self::connection()->executeStatement(
                 'UPDATE core_oghma_update SET expires_gamets = LEAST(expires_gamets, gamets + :lifetime) '
-                . "WHERE playthrough_id = :playthrough AND gameplay_kind = 'renew' AND parent_update_id IN (:ids)",
+                . "WHERE playthrough_id = :playthrough AND gameplay_kind = 'renew' AND parent_update_id IN (:ids) "
+                . "AND (provenance ->> 'by') IS DISTINCT FROM 'author'",
                 ['playthrough' => $playthroughId, 'lifetime' => $lifetimeDays * self::GAME_DAY, 'ids' => array_map('intval', $judged)],
                 ['ids' => ArrayParameterType::INTEGER]
             );
