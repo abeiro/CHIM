@@ -18,7 +18,7 @@
  * names the conversations each episode covers, and an episode then lists the
  * NPCs of those conversations. Each member of the group gets its own copy of
  * every episode, so an NPC that arrived late never remembers what was said
- * before it came. At most MAX_GROUPS groups are summarized per window, the
+ * before it came. Up to MAX_GROUPS groups are summarized per batch, the
  * ones that saw the most first. Live windows that would exceed this budget are
  * processed in chronological slices, leaving the rest for a later unit.
  *
@@ -88,8 +88,9 @@ final class MemoryContextWorker implements WorkerInterface
     private const MAX_EPISODES = 12;
     // Room for up to 12 detailed episodes, and for a reasoning model's thinking, whatever the connector's own limit.
     private const MAX_ANSWER_TOKENS = 4000;
-    // Most LLM calls one window makes: one per group of NPCs who saw the same events.
+    // One call per distinct witnessed history. At most three batches for inseparable live conversations.
     private const MAX_GROUPS = 6;
+    private const MAX_LIVE_GROUPS = self::MAX_GROUPS * 3;
     private const MAX_TAGS = 24;
     // Keep earlier reference summaries whole within the existing character budget.
     private const MAX_PREVIOUS_CHARACTERS = 16000;
@@ -480,6 +481,9 @@ final class MemoryContextWorker implements WorkerInterface
                 if (in_array($event->getEventType(), self::CONVERSATION_TYPES, true)) {
                     $current = ContextManager::liveConversation($event) ?? 'legacy';
                     $threads[$current][] = $event;
+                } elseif (in_array($event->getEventType(), [ContextEventType::AmbientDialogue->value, ContextEventType::BglConversation->value], true)) {
+                    // Background Life keeps its own integer payload ID. Neither source belongs to live dialogue.
+                    $threads['legacy'][] = $event;
                 } else {
                     $threads[$chains[$event->getChainId() ?? ''] ?? $current ?? 'legacy'][] = $event;
                 }
@@ -493,17 +497,40 @@ final class MemoryContextWorker implements WorkerInterface
                 $groups[$key]['members'][] = $characterId;
             }
         }
-        // Keep the capture fingerprint over the entire source window, but publish only a bounded
-        // prefix. The cursor then leaves every unprocessed event eligible for the next worker unit.
-        if (count($groups) > self::MAX_GROUPS && count($window) > 1
-            && array_filter($scene, ContextManager::liveConversation(...)) !== []) {
-            return $this->prepare(array_slice($window, 0, intdiv(count($window), 2)), $names, $previousRows);
+        // The capture fingerprint still covers the full window. A shorter prefix advances the stored
+        // cursor only to its last event. Never cut between lines of a live conversation to fit one batch.
+        $limit = self::MAX_GROUPS;
+        if (count($groups) > $limit && array_filter($scene, ContextManager::liveConversation(...)) !== []) {
+            $lastPosition = [];
+            foreach ($window as $index => $event) {
+                if (($id = ContextManager::liveConversation($event)) !== null) {
+                    $lastPosition[$id] = $index;
+                }
+            }
+            $end = -1;
+            $cut = null;
+            $middle = intdiv(count($window), 2);
+            foreach ($window as $index => $event) {
+                $end = max($end, $lastPosition[ContextManager::liveConversation($event) ?? ''] ?? -1);
+                if ($end <= $index && $index + 1 < count($window)
+                    && ($cut === null || abs($middle - $index - 1) < abs($middle - $cut))) {
+                    $cut = $index + 1;
+                }
+            }
+            if ($cut !== null) {
+                return $this->prepare(array_slice($window, 0, $cut), $names, $previousRows);
+            }
+            $limit = self::MAX_LIVE_GROUPS;
+            if (count($groups) > $limit) {
+                // A hard capacity boundary, like the token ceiling. Leave the suffix pending, never skip witnesses.
+                Logger::log(Logger::WARN, 'MemoryContextWorker', 'Live memory group cap reached, splitting ' . count($groups) . ' witnessed histories.');
+                return $this->prepare(array_slice($window, 0, $middle), $names, $previousRows);
+            }
         }
 
-        // Retain the legacy witness preference when no explicit live ID was present.
         $groups = array_values($groups);
         usort($groups, static fn (array $a, array $b): int => [count($b['events']), count($b['members'])] <=> [count($a['events']), count($a['members'])]);
-        $groups = array_slice($groups, 0, self::MAX_GROUPS);
+        $groups = array_slice($groups, 0, $limit);
 
         return [
             'groups' => array_map(function (array $group) use ($previousRows): array {
@@ -686,7 +713,11 @@ final class MemoryContextWorker implements WorkerInterface
         $work = $capture['input'];
         $playthroughId = (string) $capture['playthrough_id'];
         $episodes = [];
+        // Extra witness batches share one capture and one atomic publication. A load invalidates all of them.
         foreach ($work['groups'] as $index => $group) {
+            if ($index > 0 && $index % self::MAX_GROUPS === 0 && !self::enabled()) {
+                return null;
+            }
             $answer = $completion->complete($group['messages'], true, [
                 'purpose' => 'worker.' . self::NAME,
                 'request_id' => $work['unit_key'] . ($index === 0 ? '' : "#{$index}"),
