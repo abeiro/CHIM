@@ -11830,6 +11830,9 @@ function buildDialoguePayload(
         'chain_id' => $input['chain_id'],
         'session_id' => $input['session_id'],
         ...conversationEcho($input),
+        ...((isset($input['multichat']) && ($input['type'] ?? null) === 'dialogue.request'
+            && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true))
+            ? ['check_player_turn' => true] : []),
         'gamets' => $input['gamets'],
         'gametm' => $input['gametm'],
         'result' => [

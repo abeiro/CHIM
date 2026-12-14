@@ -502,7 +502,7 @@ namespace chim {
         // server's answer goes to its answer instead of the chat.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0,
-            std::optional<RE::ObjectRefHandle> argHeldAtStart = std::nullopt, std::int64_t argActionMessageId = 0,
+            std::optional<RE::ObjectRefHandle> argHeldAtStart = std::nullopt, bool argOpenMic = false, std::int64_t argActionMessageId = 0,
             std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
             std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,

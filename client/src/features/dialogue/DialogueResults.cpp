@@ -798,21 +798,33 @@ namespace chim {
             }
         }
 
-        // Called only while holding rechatMutex. Ends the exchange and wakes waiters. It does not touch
-        // engine objects or Rechat sleep offers. Callers that invalidate the chain drop those first.
-        // A server response can still arrive after local cancellation or abandonment.
-        void rememberEndedExchange() {
-        if (exchange && !exchange->chain.empty()) {
-            if (endedSession != exchange->session.sessionId) {
-                endedSession = exchange->session.sessionId;
-                endedRechatChains.clear();
-            }
-            if (endedRechatChains.size() < MAX_ENDED_RECHAT_CHAINS) {
-                endedRechatChains.insert(exchange->chain);
-            }
-        }
+        // Both ordinary and inline replies recheck the exact root on the game thread after queueing.
+        std::function<bool()> playerTurnCheck(const std::string& argChain) {
+            return [chain = argChain]() {
+                const auto& current = ConversationRegistry::player;
+                if (chain.empty() || current.rootChain != chain) {
+                    return false;
+                }
+                return !current.rootJoined || DialogueRequests::isGroupMember(
+                    ReferenceResolver::toRid(current.addressed), current.rootJoined);
+            };
         }
 
+        // A server response can still arrive after local cancellation or abandonment.
+        void rememberEndedExchange() {
+            if (exchange && !exchange->chain.empty()) {
+                if (endedSession != exchange->session.sessionId) {
+                    endedSession = exchange->session.sessionId;
+                    endedRechatChains.clear();
+                }
+                if (endedRechatChains.size() < MAX_ENDED_RECHAT_CHAINS) {
+                    endedRechatChains.insert(exchange->chain);
+                }
+            }
+        }
+
+        // Called only while holding rechatMutex. Ends the exchange and wakes waiters. It does not touch
+        // engine objects or Rechat sleep offers. Callers that invalidate the chain drop those first.
         void clearRechat() {
             if (exchange && exchange->line) {
                 exchange->line->phase = RechatLine::Phase::Failed;
@@ -2278,6 +2290,11 @@ namespace chim {
                     return;
                 }
                 auto group = buildPresentationGroup(parsed.parts, canonical);
+                if (payload->value("check_player_turn", false)) {
+                    for (auto& part : group.parts) {
+                        part.beforePresentation = playerTurnCheck(chainId);
+                    }
+                }
                 group.microphoneEpoch = argMicrophoneEpoch;
                 group.originEpoch = argOriginEpoch;
                 if (rechat.match == RechatMatch::Matched && rechat.line) {
@@ -2534,14 +2551,8 @@ namespace chim {
             }
             return;
         }
-        // A direct answer also needs a live joining when Rechat is disabled. The callback runs
-        // on the game thread after download and queueing, just before the first presentation.
-        if (!isPlayerLine && ConversationRegistry::enabled() && !line->chainId.empty()) {
-            line->beforePresentation = [chain = line->chainId, speaker = line->speakerId]() {
-                const auto& current = ConversationRegistry::player;
-                return current.rootChain != chain || current.rootJoined == 0 || current.addressed != speaker ||
-                    DialogueRequests::isGroupMember(ReferenceResolver::toRid(speaker), current.rootJoined);
-            };
+        if (!isPlayerLine && payload->value("check_player_turn", false)) {
+            line->beforePresentation = playerTurnCheck(line->chainId);
         }
         std::size_t turnChannel = 0;
         const auto rechat = result.find("rechat");

@@ -1197,7 +1197,7 @@ namespace chim {
         // The turn is a typed line to this NPC, so earlier automatic lines, barks and Rechat give way to it as to one.
         CombatBark::get().invalidate("plugin_turn");
         DialogueResults::resetRechat(true);
-        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, 0, {}, true,
+        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, false, 0, {}, true,
                 std::nullopt, std::nullopt, false, false, &argTurn)) {
             return skip("not_queued");
         }

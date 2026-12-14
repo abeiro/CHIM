@@ -556,6 +556,7 @@ namespace chim {
         if (player.reservedUntil != Clock::time_point{} && player.reservedUntil <= now) {
             if (releaseIdleExchange(player.id)) {
                 player.reservedUntil = {};
+                player.rootChain.clear();
                 player.addressed = 0;
                 player.voiceFocus = {};
                 player.focusId = 0;
@@ -763,6 +764,9 @@ namespace chim {
         }
         if (ConversationRegistry::enabled()) {
             if (const auto id = conversationFor(argSession, *player); !id.empty()) {
+                playerConversation.rootChain = chainId;
+                playerConversation.rootJoined = 0;
+                playerConversation.reservedUntil = Clock::now() + std::chrono::seconds(90);
                 body["conversation_id"] = id;
                 body["multichat"] = true;
                 body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
@@ -1174,7 +1178,7 @@ namespace chim {
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
-        if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart) &&
+        if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart, argOpenMic) &&
             Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined) {
             // Only an accepted line establishes focus. The conversation owns load, connection and cell expiry.
             if (auto* conversation = liveConversation(argTarget.session, *player)) {
@@ -1464,7 +1468,7 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, std::nullopt, argActionMessageId, argActionChain,
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, std::nullopt, false, argActionMessageId, argActionChain,
             argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration, argFreshGuardOffer, argKeepSpeechOrder);
     }
 
@@ -1530,7 +1534,7 @@ namespace chim {
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::optional<RE::ObjectRefHandle> argHeldAtStart,
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::optional<RE::ObjectRefHandle> argHeldAtStart, bool argOpenMic,
         std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
         std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
         bool argKeepSpeechOrder, const PluginTurnLine* argPluginTurn) {
@@ -1740,7 +1744,7 @@ namespace chim {
                     body["multichat"] = true;
                     body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
                     // A solo listener the player actually selected can anchor a later approach. Proximity alone cannot.
-                    if (playerConversation.group.empty() && !argPluginTurn && directPlayerLine &&
+                    if (playerConversation.group.empty() && !argOpenMic && !argPluginTurn && directPlayerLine &&
                         (std::string_view(argReason) == "chosen" || std::string_view(argReason) == "crosshair") &&
                         !playerConversation.excluded.contains(listenerRef)) {
                         if (auto anchor = groupCandidate(argListener, argSession)) {
