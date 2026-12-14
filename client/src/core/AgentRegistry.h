@@ -36,6 +36,7 @@ namespace chim {
 
         std::string   rid;
         std::string   baseRid;
+        std::string   creationKey;
         std::string   plugin;
         std::string   name;
         std::string   race;

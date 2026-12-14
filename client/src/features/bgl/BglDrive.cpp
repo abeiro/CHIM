@@ -263,6 +263,12 @@ namespace chim {
         }
     }
 
+    RE::TESObjectREFR* BglDrive::creationMarker(const nlohmann::json& location) {
+        // Only accept named locations here, never arbitrary placed references.
+        std::string error;
+        return targetOf({{"location", location}}, error);
+    }
+
     BglDrive& BglDrive::get() {
         // One instance for the process, created on first use.
         static BglDrive instance;

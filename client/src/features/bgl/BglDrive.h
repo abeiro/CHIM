@@ -80,6 +80,10 @@ namespace chim {
         // (bgl.drive, bgl.release, bgl.arrive, bgl.transfer) calls it before it changes anything.
         static std::optional<LoadSession> requireLoad(const nlohmann::json& argParams, RpcOutcome& argFailure);
 
+        // Creation uses the same destination validation and travel slots as Background Life.
+        static RE::TESObjectREFR* creationMarker(const nlohmann::json& location);
+        static RpcOutcome drive(const nlohmann::json& argParams);
+
     private:
         // One slot's records, found and checked by install().
         struct Slot {
@@ -108,7 +112,6 @@ namespace chim {
         // load. Sleep and eat are refused with mode_unavailable when CHIM.esp lacks their packages. Every
         // outcome is sent only on the same connection and load. A call with an assignment returns
         // dialogue_owned and leaves a slot that still has a dialogue request unchanged.
-        static RpcOutcome drive(const nlohmann::json& argParams);
 
         // Applies the normal drive. A dialogue owner is recorded when supplied. A ready assignment is stored
         // only after the slot accepts that actor, mode and target, and only when that slot has no dialogue

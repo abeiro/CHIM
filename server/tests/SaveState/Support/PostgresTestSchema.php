@@ -185,6 +185,9 @@ final class PostgresTestSchema
         'Version20261231170000' => [],
         'Version20261231180000' => [],
         'Version20261231190000' => ['core_gesture_clip'],
+        'Version20261231190050' => ['core_character_creation'],
+        'Version20261231190100' => ['core_creator_item_scan'],
+        'Version20261231190200' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

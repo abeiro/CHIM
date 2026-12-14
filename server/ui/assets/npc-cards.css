@@ -1229,36 +1229,6 @@
 @media (forced-colors: active) {
     .npc-info-spell-total { border:1px solid CanvasText !important; }
 }
-/* Import NPC from JSON: the catalog import dialog reuses the relationship dialog look; these rules cover its own parts. */
-.npc-import-dialog h4 { margin:14px 0 6px; color:#e9efff; font-size:1rem; overflow-wrap:anywhere; }
-.npc-import-dialog h4:focus-visible, .npc-import-dialog h3:focus-visible, .npc-import-dialog .npc-rel-dialog-error:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-.npc-import-dialog input[type="file"] { padding:6px; cursor:pointer; }
-.npc-import-dialog input:disabled { opacity:.6; cursor:not-allowed; }
-.npc-import-dialog .npc-import-help { margin:4px 0 0; overflow-wrap:anywhere; }
-/* Bulk tools (npc-bulk.js): the operation choice, Switch profile's two profiles, then the reviewed NPCs and the typed word. */
-.npc-bulk-dialog fieldset.npc-bulk-operations { display:flex; flex-direction:column; gap:6px; margin:10px 0; padding:8px 12px; border:1px solid #3a3a3a; border-radius:8px; }
-.npc-bulk-dialog fieldset.npc-bulk-operations legend { padding:0 4px; color:#f27c11; font-size:.85rem; font-weight:700; }
-.npc-bulk-dialog fieldset.npc-bulk-operations label { display:flex; align-items:center; justify-content:flex-start; gap:8px; margin:0; font-weight:400; text-align:left; }
-.npc-bulk-dialog fieldset.npc-bulk-operations input[type="radio"] { flex:0 0 auto; width:auto; min-width:0; margin:0; accent-color:#f27c11; }
-.npc-bulk-dialog .npc-bulk-switch[hidden] { display:none; }
-.npc-bulk-dialog .npc-bulk-switch select { width:100%; }
-.npc-bulk-dialog .npc-bulk-names { max-height:14rem; overflow:auto; margin:6px 0 10px; padding:6px 10px 6px 26px; border:1px solid #3a3a3a; border-radius:6px; background:#232323; font-size:13px; }
-.npc-bulk-dialog .npc-bulk-more { color:#b9b9b9; font-style:italic; list-style:none; margin-left:-14px; }
-.npc-bulk-dialog #npc-bulk-word { width:100%; }
-/* Delete is the one destructive apply: red, as the editor's other risky actions are. */
-.npc-bulk-dialog .npc-rel-dialog-actions .npc-bulk-danger { border-color:#8c3b32 !important; background:#6a2a23 !important; color:#fff !important; }
-.npc-bulk-dialog .npc-rel-dialog-actions .npc-bulk-danger:disabled { opacity:.55; }
-.npc-import-subhead { margin:8px 0 4px; color:#ccc; font-size:.85rem; }
-.npc-import-fields, .npc-import-warnings ul { margin:0; padding-left:1.2em; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-import-warnings, .npc-import-unknown-note { margin:10px 0 0; padding:8px 10px; border:1px solid #a16207; border-radius:4px; background:#2a2210; color:#fde68a; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-import-warnings .npc-import-subhead { margin-top:0; color:#fde68a; font-weight:600; }
-.npc-import-result p { margin:0 0 8px; overflow-wrap:anywhere; }
-.npc-import-result a { color:#f27c11; text-decoration:underline; }
-.npc-import-result a:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-@media (max-width: 480px) {
-    .npc-import-dialog { width:calc(100% - 16px); max-width:none; padding:14px; }
-    .npc-import-dialog .npc-rel-dialog-actions > button { flex:1 1 auto; }
-}
 /* Preview voice: a collapsed row under Voice ID and Voice Filter in General (app.js mounts voice-preview.js on first open).
    The summary names it, so the panel's own heading stays only for assistive technology. */
 .npc-voice-preview > summary { width:fit-content; cursor:pointer; font-weight:700; color:#e9efff; }

@@ -1,6 +1,8 @@
 // NPC registration. See NpcRegistration.h.
 
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/CharacterCreator.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -389,13 +391,22 @@ namespace chim {
         Agent agent;
         agent.rid = ReferenceResolver::toRid(formId);
         agent.actorHandle = argActor->GetHandle().native_handle();
+        if (runtime) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            const auto first = data ? PluginForms::formId(*data, 0x900, "CHIM.esp") : 0;
+            // The co-save owns custom placements even before the menu has scanned the installed packs.
+            agent.creationKey = CharacterCreator::keyOf(formId);
+            if (agent.creationKey.empty() && first && base->GetFormID() >= first && base->GetFormID() < first + 39 * 3) {
+                return std::nullopt;
+            }
+        }
         agent.baseRid = ReferenceResolver::toRid(base->GetFormID());
         agent.plugin = plugin;
         agent.name = Text::limit(name, MAX_NAME_LENGTH);
         if (const auto* race = argActor->GetRace()) {
             agent.race = Text::limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);
         }
-        if (runtime) {
+        if (runtime && agent.creationKey.empty()) {
             // A spawned actor's base is often an FF copy built from a leveled list; its face NPC chain
             // ends at the plugin record it was made from. Sent for information only.
             const auto* root = base->GetRootFaceNPC();
@@ -599,6 +610,9 @@ namespace chim {
             {"playthrough_id", SaveState::playthroughId()}};
         if (!argAgent.plugin.empty()) {
             npc["plugin"] = argAgent.plugin;
+        }
+        if (!argAgent.creationKey.empty()) {
+            npc["creation_key"] = argAgent.creationKey;
         }
         if (!argAgent.templateRid.empty() && !argAgent.templatePlugin.empty()) {
             npc[TEMPLATE_RID_FIELD] = argAgent.templateRid;

@@ -301,14 +301,20 @@ is included when available. Clearing a checkbox omits it. **Inherit** removes
 the NPC's list, while saving with every box checked keeps an explicit empty
 list. The ordinary **Save** applies the choice to this NPC's dialogue and Rechat.
 
-On Configuration → NPCs, **Import NPC from JSON** previews one JSON export and creates
-a new, unbound catalog record after confirmation. Use **Import Bio** in the
-editor to copy biography fields into an existing NPC. A catalog import does
-not match by name or give the new record a Skyrim actor. Administrators who
-already know an unused, verified plugin and local reference can use the
-[NPC actor edit API](../api/v1/editing/README.md#rules) to create a link to the
-new character ID. Check the actor reference first and preserve any existing
-link.
+Open **Create Character** in the in-game CHIM master menu with Magelight UI
+or PrismaUI. Start a character or paste a version 1.0 export under **Import
+character JSON**. Save the character before choosing **Spawn character**.
+In **Basic**, describe a character or leave the prompt blank for a random
+draft. Review the result before choosing **Save character** or **Save & Spawn**.
+Switch to **Advanced** for manual editing, saved profiles, JSON import, voice,
+goals, inventory and placement. Optional AI tools let you regenerate individual
+sections and lock fields. Both modes share one draft, prompt and set of locks.
+
+Generation sends the idea, current location, relevant fixed details and a
+shortlist of catalog choices to the configured biography model. It falls back
+to the large background model, then Characters & World. Manual creation works
+without a model. **Save & Spawn** saves first. If placement fails, retry from
+the saved profile. The web editor still supports **Import Bio** for existing NPCs.
 
 The profile sidebar searches and pages 50 records by ID. Previous/Next preserve the open
 editor and all drafts; record links and `profile_offset` retain the list page
@@ -771,19 +777,20 @@ Below it, the journal shows their thoughts, diary entries and letters, newest
 first; a click on a name filters it. Data comes from `GET /api/v1/bgl/journal`.
 See `managers/BglManager/README.md`.
 
-### Descriptions
+### Items
 
-Configuration → Descriptions browses supplied descriptions and custom overrides
+Configuration → Items browses supplied items and custom overrides
 by plugin/local base FormID. Search, A–Z, custom-only filtering and paging keep
 the current selection. Add/Edit reads the current saved revision before changing
-custom text; supplied text remains read-only. Blank custom text uses supplied
-text, and null values are explicit controls.
+names, descriptions and tags. Supplied records stay read-only. Blank custom
+descriptions use the stock text. Character creation can use a plugin and ID alone.
 
-Import UTF-8 donor CSV (`plugin,baseid,name,description`) or native JSON, review
+Import UTF-8 CSV (`plugin,baseid,name,description,tags`) or native JSON, review
 every affected row and replacements, then confirm one atomic apply. Export
 Custom CSV or JSON downloads the complete custom set; JSON preserves nulls.
 Reset requires a complete JSON backup download request and explicit confirmation.
-The example download uses the donor columns. Transfers are capped at 2,000 rows
+Legacy four-column exports and creator files with `form_id` work too.
+Omitted columns preserve existing values. Transfers are capped at 2,000 rows
 and 4 MiB without partial results. See [evidence and limits](evidence/descriptions.md).
 
 ### Animations

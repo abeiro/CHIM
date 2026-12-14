@@ -1,5 +1,7 @@
 # CHIM 4 (SKSE plugin)
 
+See [character asset packs](docs/character-assets/README.md) for the working Trail Trader outfit, the face template and instructions for importing inventory through Items.
+
 Ask a [bard](../server/managers/Bard/README.md) for a song in normal typed or voice dialogue.
 
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. The project is being
