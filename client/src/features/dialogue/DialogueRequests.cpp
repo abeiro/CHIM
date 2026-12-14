@@ -1639,6 +1639,8 @@ namespace chim {
         }
         if (npcTasksGeneration && NpcTasks::get().offer(*argListener, argSession, chainId, *npcTasksGeneration)) {
             body[NpcTasks::CAPABILITY] = 1;
+            body["npc_schedules"] = 1;
+            body["skyrim_routines"] = ActorPosition::routines(*argListener);
         }
         if (takeHeldItemGeneration) {
             nlohmann::json held;
@@ -2259,6 +2261,8 @@ namespace chim {
                 if (npcTasksGeneration && (ServerHandshake::get().npcTasksGeneration() != npcTasksGeneration ||
                     ServerHandshake::get().actionReceiptsGeneration() != npcTasksGeneration)) {
                     if (argBody.erase(NpcTasks::CAPABILITY) > 0) {
+                        argBody.erase("npc_schedules");
+                        argBody.erase("skyrim_routines");
                         NpcTasks::get().withdrawOffer(chainId);
                         spdlog::info("npc_tasks_dropped reason=server_capability_changed");
                     }

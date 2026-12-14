@@ -1828,9 +1828,23 @@ namespace chim {
                     return;
                 }
                 schedules.push_back({{"id", member(item, "schedule_id")}, {"name", name}, {"kind", kind}, {"destination", destination},
-                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}, {"status", textOf(item, "runtime_status")}});
+                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}, {"conflict", textOf(item, "conflict")}, {"status", textOf(item, "runtime_status")}});
             }
-            sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most}});
+            // Keep read-only game observations separate from the editable CHIM count and IDs.
+            auto native = Json::array();
+            const auto& rows = member(body, "skyrim");
+            if (rows.is_array() && rows.size() <= 48) {
+                for (const auto& row : rows) {
+                    const auto minute = wholeNumber(member(row, "minute"));
+                    const auto label = textOf(row, "label");
+                    const auto detail = textOf(row, "detail");
+                    if (minute && *minute >= 0 && *minute <= 1440 && !label.empty() && label.size() <= 256 && detail.size() <= 512) {
+                        native.push_back({{"arrive", *minute}, {"label", label}, {"detail", detail}});
+                    }
+                }
+            }
+            sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most},
+                {"skyrim", std::move(native)}, {"availability", textOf(body, "availability")}});
         });
     }
 

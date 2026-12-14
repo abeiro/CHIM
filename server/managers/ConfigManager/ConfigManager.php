@@ -659,6 +659,10 @@ final class ConfigManager
     public const BGL_HOME = 'bgl.home';
     public const BGL_DIALOGUE_RETURN_HOME = 'bgl.dialogue_return_home';
     // Dialogue travel_to: the NPC may lead the player to a place the game attested, through a Background Life drive.
+    public const SCHEDULE_DIALOGUE = 'schedules.dialogue';
+    public const SCHEDULE_BACKGROUND = 'schedules.background';
+    public const SCHEDULE_AUTHOR = 'schedules.author';
+    public const SCHEDULE_NOTIFY = 'schedules.notify';
     public const BGL_DIALOGUE_TRAVEL_TO = 'bgl.dialogue_travel_to';
     // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
     public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
@@ -1726,6 +1730,22 @@ final class ConfigManager
         self::BGL_DIALOGUE_RETURN_HOME => [
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
             'description' => 'Lets this NPC decide to return home during dialogue while Background Life can move them.',
+        ],
+        self::SCHEDULE_DIALOGUE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this NPC to agree to one-time or repeating plans during direct conversations.',
+        ],
+        self::SCHEDULE_BACKGROUND => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Let this driven NPC review shared CHIM commitments during Background Life reflection.',
+        ],
+        self::SCHEDULE_AUTHOR => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this NPC to change player-authored CHIM routines in conversation or Background Life.',
+        ],
+        self::SCHEDULE_NOTIFY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Show schedule proposals when the NPC agrees to change a routine.',
         ],
         self::BGL_DIALOGUE_TRAVEL_TO => [
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],

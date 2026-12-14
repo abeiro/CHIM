@@ -1597,7 +1597,7 @@
         var list = byId('schedules-list');
         clear(list);
         var data = schedulesTab.status === 'ready' ? schedulesTab.data : null;
-        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' schedules' : 'Schedules';
+        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' CHIM schedules' : 'Schedules';
         byId('schedules-refresh').disabled = schedulesTab.status === 'loading';
         if (schedulesTab.status === 'loading' || schedulesTab.status === 'idle') {
             list.appendChild(el('p', 'loading-row', 'Loading schedules...'));
@@ -1608,18 +1608,30 @@
                 : 'The schedules could not be read. Press Refresh to try again.'));
             return;
         }
-        if (!data.schedules.length) {
+        if (data.availability) list.appendChild(el('p', 'field-note', data.availability));
+        if (!data.schedules.length && !(data.skyrim || []).length) {
             list.appendChild(el('p', 'field-note', 'This NPC has no schedules in this playthrough.'));
         }
-        data.schedules.forEach(function (schedule) {
+        data.schedules.concat(data.skyrim || []).sort(function (a, b) { return a.arrive - b.arrive; }).forEach(function (schedule) {
             var row = el('article', 'history-event');
             row.setAttribute('role', 'listitem');
+            if (schedule.label) {
+                var nativeHead = el('div', 'history-event-head');
+                nativeHead.appendChild(el('span', 'pill', 'Skyrim'));
+                nativeHead.appendChild(el('strong', '', schedule.label));
+                row.appendChild(nativeHead);
+                row.appendChild(el('p', 'history-event-text', schedule.detail));
+                list.appendChild(row);
+                return;
+            }
             row.id = 'schedule-' + schedule.id;
             var head = el('div', 'history-event-head');
             head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.status || (schedule.enabled ? 'On' : 'Off')));
             head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
             head.appendChild(el('strong', '', schedule.name));
+            head.appendChild(el('span', 'pill', 'CHIM'));
             row.appendChild(head);
+            if (schedule.conflict) row.appendChild(el('p', 'history-event-text', schedule.conflict));
             // Sets out "travel" minutes before arriving, and leaves once the stay is over.
             var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
             var leaves = (schedule.arrive + schedule.duration) % 1440;

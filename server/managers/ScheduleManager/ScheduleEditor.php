@@ -14,10 +14,12 @@ declare(strict_types=1);
 namespace Chim\Managers\ScheduleManager;
 
 use Chim\Core\DbManager\Database;
+use Chim\Core\DbManager\Dao\PlaythroughDAO;
 use Chim\Core\Entities\System\NpcSchedule;
 use Chim\Core\Entities\System\NpcScheduleOccurrence;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\SameOriginRequest;
+use Chim\Managers\WorldManager\WorldManager;
 use InvalidArgumentException;
 use JsonException;
 
@@ -90,7 +92,7 @@ final class ScheduleEditor
     }
 
     /**
-     * Checks a write body: a flat JSON object with exactly the seven fields, plus expected_revision and rebind_key for a change.
+     * Checks a write body: a flat JSON object with the seven fields and optional recurrence, plus expected_revision and rebind_key for a change.
      *
      * destination_location_id and expected_revision are decimal text;
      * rebind_key is null or the key to move the schedule to. The values
@@ -111,6 +113,9 @@ final class ScheduleEditor
             throw new InvalidArgumentException('The request body must be one flat JSON object.');
         }
         $expected = $change ? [...self::FIELDS, ...self::CHANGE_KEYS] : self::FIELDS;
+        if (is_array($values) && array_key_exists('recurrence', $values)) {
+            $expected[] = 'recurrence';
+        }
         sort($expected);
         $keys = is_array($values) ? array_map('strval', array_keys($values)) : [];
         sort($keys);
@@ -120,7 +125,7 @@ final class ScheduleEditor
         if (!is_string($values['destination_location_id']) || !self::isDecimal($values['destination_location_id'], self::MAX_BIGINT)) {
             throw new InvalidArgumentException('The destination_location_id must be a location ID in decimal text.');
         }
-        $fields = array_intersect_key($values, array_flip(self::FIELDS));
+        $fields = array_intersect_key($values, array_flip([...self::FIELDS, 'recurrence']));
         $fields['destination_location_id'] = (int) $values['destination_location_id'];
         if (!$change) {
             return ['fields' => $fields, 'expected_revision' => null, 'rebind_key' => null];
@@ -173,7 +178,12 @@ final class ScheduleEditor
                 [$path['playthrough_id'], $path['character_id']]
             );
             $run = $raw === false ? [] : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
+            $native = SkyrimRoutines::read($path['playthrough_id'], $path['character_id']);
+            $rows = SkyrimRoutines::rows($native);
+            $now = PlaythroughDAO::latestGamets([$path['playthrough_id']])[$path['playthrough_id']] ?? null;
+            $today = $now === null ? null : WorldManager::calendarDay($now);
             foreach ($items as &$item) {
+                $item['conflict'] = SkyrimRoutines::conflict($item, $rows);
                 $id = $item['schedule_id'];
                 $status = match ($latest[$id] ?? null) {
                     'arrived' => 'Completed',
@@ -196,10 +206,20 @@ final class ScheduleEditor
                         default => 'Awaiting confirmation',
                     };
                 }
+                if ($status === 'Upcoming' && $now !== null && str_starts_with($item['recurrence'], 'once:')
+                    && ScheduleClock::occurrenceAt($item, $now, WorldManager::startOffset()) === null) {
+                    $status = 'Expired';
+                }
                 $item['runtime_status'] = $item['enabled'] ? $status : 'Disabled';
+                if ($item['recurrence'] !== 'daily') {
+                    $item['runtime_status'] .= ' · ' . ScheduleRule::describe($item['recurrence']);
+                }
             }
             unset($item);
-            return ['status' => 200, 'body' => $owner + ['items' => array_map(self::scheduleOut(...), $items), 'max' => NpcSchedule::MAX_PER_CHARACTER]];
+            return ['status' => 200, 'body' => $owner + ['items' => array_map(self::scheduleOut(...), $items),
+                'game_date' => $today === null ? null : WorldManager::dateForDay($today),
+                'max' => NpcSchedule::MAX_PER_CHARACTER, 'skyrim' => $rows,
+                'availability' => SkyrimRoutines::availability($items, $rows, !empty($native['truncated']), $today)]];
         }
         $result = match (true) {
             $write === null => NpcSchedule::read($path['playthrough_id'], $path['character_id'], $path['schedule_id']),

@@ -127,7 +127,7 @@ final class NpcScheduleOccurrenceDAO
             $this->sweep($owner, $gamets);
 
             $window = ScheduleClock::occurrenceAt($use['schedule'], $gamets, $startOffset);
-            if ($window['phase'] === ScheduleClock::PHASE_UPCOMING) {
+            if ($window === null || $window['phase'] === ScheduleClock::PHASE_UPCOMING) {
                 return $this->refused('not_due') + ['window' => $window];
             }
             $live = $this->connection->fetchAssociative(

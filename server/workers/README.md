@@ -132,7 +132,7 @@ CHIM_4 `docs/plugins/`.
 
 ## `npc-schedule`
 
-Checks [daily schedules](../managers/ScheduleManager/README.md) for the active playthrough.
+Checks [NPC schedules](../managers/ScheduleManager/README.md) for the active playthrough.
 One unit covers one bounded batch. The supervisor polls active schedules on its pending interval.
 It checks for a new load every ten idle seconds and wakes on editor changes.
 Use the matching client, generated plugin and per-character journal migration.

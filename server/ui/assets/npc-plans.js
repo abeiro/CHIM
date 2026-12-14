@@ -221,9 +221,9 @@
             const reload = el('button', {type: 'button', class: 'secondary', text: 'Refresh', 'aria-label': 'Refresh schedules'});
             const editorHost = el('div');
             node.append(el('div', {class: 'npc-plans-head'}, el('h3', {id: 'npc-schedules-title', text: 'Schedules'}), el('div', {class: 'npc-plans-head-actions'}, reload, editable ? add : null)),
-                el('p', {class: 'muted npc-plans-hint', text: 'A daily time the NPC should visit or stay at a named place, in game time. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it.'}),
+                el('p', {class: 'muted npc-plans-hint', text: 'Choose when the NPC visits or stays at a place. Dates use the Skyrim calendar and refer to arrival, even if travel starts the night before. Refresh to see the last reported activity. Travel requires a reachable marker within the destination. Turn a schedule off to stop it.'}),
                 status, rows, editorHost);
-            let items = [], max = 12, reading = false, draft = null;
+            let gameDate = '', items = [], skyrim = [], availability = "", max = 12, reading = false, draft = null;
             const live = () => current(token) && node.isConnected;
             const validItem = item => item && DECIMAL.test(item.schedule_id) && DECIMAL.test(item.revision) && typeof item.name === 'string'
                 && ['visit', 'stay'].includes(item.kind) && DECIMAL.test(item.destination_location_id)
@@ -236,13 +236,22 @@
                 for (const button of rows.querySelectorAll('button')) button.disabled = reading || Boolean(draft);
             };
             const render = () => {
-                rows.replaceChildren(...items.map(item => {
+                const timetable = items.map(item => ({minute: item.arrive_minute, item}))
+                    .concat(skyrim.map(native => ({minute: native.minute, native}))).sort((a, b) => a.minute - b.minute);
+                rows.replaceChildren(...timetable.map(({item, native}) => {
+                    if (native) {
+                        return el('li', {class: 'npc-plans-row'},
+                            el('div', {class: 'npc-plans-row-head'}, el('strong', {text: native.label}),
+                                el('span', {class: 'npc-plans-chip', text: 'Skyrim'})),
+                            el('p', {class: 'npc-plans-row-detail', text: native.detail}));
+                    }
                     const row = el('li', {class: 'npc-plans-row' + (item.enabled ? '' : ' is-off')});
                     row.append(el('div', {class: 'npc-plans-row-head'},
                         el('strong', {text: item.name}),
                         el('span', {class: 'npc-plans-chip', text: item.kind === 'visit' ? 'Visit' : 'Stay'}),
-                        el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: item.runtime_status || (item.enabled ? 'On' : 'Off')})),
+                        el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: 'CHIM · ' + (item.runtime_status || (item.enabled ? 'On' : 'Off'))})),
                     el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
+                    if (item.conflict) row.append(el('p', {class: 'npc-plans-row-detail', text: item.conflict}));
                     if (editable) {
                         const edit = el('button', {type: 'button', class: 'secondary', text: 'Edit', 'aria-label': `Edit schedule ${item.name}`});
                         const toggle = el('button', {type: 'button', class: 'secondary', text: item.enabled ? 'Turn off' : 'Turn on', 'aria-label': `${item.enabled ? 'Turn off' : 'Turn on'} schedule ${item.name}`});
@@ -252,7 +261,8 @@
                     }
                     return row;
                 }));
-                if (!items.length) rows.append(el('li', {class: 'muted', text: 'No schedules for this NPC in this playthrough.'}));
+                if (availability) rows.prepend(el('li', {class: 'muted', text: availability}));
+                if (!timetable.length) rows.append(el('li', {class: 'muted', text: 'No schedules for this NPC in this playthrough.'}));
                 controls();
             };
             const load = async (note = '') => {
@@ -264,9 +274,11 @@
                 const body = answer.body;
                 if (answer.ok && body.playthrough_id === playthroughId && body.character_id === characterId && Array.isArray(body.items)
                     && body.items.every(validItem) && isInt(body.max, 1, 1000)) {
-                    items = body.items; max = body.max;
+                    items = body.items; max = body.max; gameDate = body.game_date || '';
+                    skyrim = Array.isArray(body.skyrim) ? body.skyrim : [];
+                    availability = body.availability || '';
                     if (draft?.phase === 'unknown' && draft.revision !== null) { draft.phase = 'reviewed'; draft.sync(); }
-                    status.textContent = (note ? note + ' ' : '') + `${items.length} of ${max} schedules.` + (items.length >= max ? ' The limit is reached; turn one off or edit it instead.' : '');
+                    status.textContent = (note ? note + ' ' : '') + `${items.length} of ${max} CHIM schedules.` + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');
                 } else if (answer.status === 404) status.textContent = 'This playthrough or NPC is not known to the schedule editor.';
                 else if (answer.status === 403) status.textContent = 'Schedules can be read and changed only from this computer.';
                 else status.textContent = 'Schedules could not be read. Reload schedules to retry.';
@@ -282,6 +294,7 @@
                 if (reason === 'not_found') return 'Not saved: the schedule, playthrough or NPC no longer exists. Reload schedules.';
                 if (reason === 'stale_revision') return `Not saved: this schedule changed elsewhere${validItem(body.item) ? ` and is now at revision ${body.item.revision}` : ''}. Your draft is kept.`;
                 if (reason === 'limit_reached') return `Not saved: this NPC already has ${max} schedules.`;
+                if (reason === 'expired') return 'That appointment has already ended or travel starts before the game begins. Choose a later time.';
                 if (reason === 'overlap') return `Not saved: the travel or activity time overlaps another enabled schedule${DECIMAL.test(body.conflict_schedule_id || '') ? ` (#${body.conflict_schedule_id})` : ''}. Change the times or turn one off.`;
                 if (reason === 'invalid_destination') return 'Not saved: that location cannot be a destination (it needs a named game location with a marker, or a named place with its own centre). Only turning the schedule off is accepted until you choose another.';
                 if (reason === 'destination_changed') return 'Not saved: the location behind this ID changed since the schedule was written.';
@@ -289,7 +302,7 @@
                 return `Not saved (${typeof reason === 'string' ? reason : 'HTTP ' + answer.status}).`;
             };
             const fieldsOf = item => ({name: item.name, kind: item.kind, destination_location_id: item.destination_location_id,
-                arrive_minute: item.arrive_minute, travel_minutes: item.travel_minutes, duration_minutes: item.duration_minutes, enabled: item.enabled});
+                arrive_minute: item.arrive_minute, travel_minutes: item.travel_minutes, duration_minutes: item.duration_minutes, recurrence: item.recurrence, enabled: item.enabled});
             const quickToggle = async item => {
                 if (!live() || draft || reading) return;
                 reading = true; controls(); status.textContent = `${item.enabled ? 'Turning off' : 'Turning on'} ${item.name}…`;
@@ -320,6 +333,39 @@
                 const cancel = el('button', {type: 'button', class: 'secondary', text: 'Cancel'});
                 const adopt = el('button', {type: 'button', class: 'secondary', hidden: true});
                 const values = item || {name: '', kind: 'visit', destination_location_id: '', arrive_minute: 480, travel_minutes: 30, duration_minutes: 60, enabled: true};
+                const [mode, days, anchor] = (values.recurrence || 'daily').split(':');
+                const repeat = el('select', {name: 'repeat'},
+                    ...Object.entries({daily: 'Every day', once: 'Once', weekly: 'Selected weekdays', every: 'Every N days', monthly: 'Days of the month'})
+                        .map(([value, text]) => el('option', {value, text})));
+                repeat.value = mode;
+                const date = el('input', {name: 'date', placeholder: '0201-08-18', value: (mode === 'once' ? days : anchor) || gameDate});
+                const interval = el('input', {type: 'number', min: '1', max: '999', value: mode === 'every' ? days : '2'});
+                const month = el('input', {placeholder: '1,15,31', value: mode === 'monthly' ? days : ''});
+                const week = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'].map(day =>
+                    el('input', {type: 'checkbox', value: day, checked: mode === 'weekly' && days.split(',').includes(day)}));
+                const options = el('div', {class: 'npc-plans-times'});
+                const showRule = () => {
+                    options.replaceChildren();
+                    if (repeat.value === 'every') options.append(el('label', {}, 'Interval in game days', interval));
+                    if (['once', 'every'].includes(repeat.value)) {
+                        options.append(el('label', {}, (repeat.value === 'once' ? 'Arrival' : 'First arrival') + ' date (YYYY-MM-DD)', date));
+                    }
+                    if (repeat.value === 'weekly') {
+                        for (const box of week) options.append(el('label', {class: 'npc-plans-check'}, box, box.value.toUpperCase()));
+                    }
+                    if (repeat.value === 'monthly') options.append(el('label', {}, 'Dates separated by commas (skip missing dates)', month));
+                };
+                showRule();
+                repeat.addEventListener('change', showRule);
+                const recurrence = () => {
+                    switch (repeat.value) {
+                        case 'once': return 'once:' + date.value.trim();
+                        case 'every': return 'every:' + interval.value + ':' + date.value.trim();
+                        case 'weekly': return 'weekly:' + week.filter(box => box.checked).map(box => box.value).join(',');
+                        case 'monthly': return 'monthly:' + month.value.split(',').map(value => value.trim()).join(',');
+                        default: return 'daily';
+                    }
+                };
                 nameInput.value = values.name; kind.value = values.kind; destination.value = values.destination_location_id;
                 arrive.value = clock(values.arrive_minute); travel.value = String(values.travel_minutes); duration.value = String(values.duration_minutes); enabled.checked = values.enabled;
                 form.append(
@@ -327,9 +373,11 @@
                     el('label', {}, 'Destination location ID', destination), locationPicker(destination, [['game', 'Game locations'], ['named', 'Named places']],
                         'Named places follow the active playthrough. The server accepts a game location with an enabled marker, a curated place, or a player place of this playthrough.', playthroughId),
                     el('div', {class: 'npc-plans-times'}, el('label', {}, 'Arrive at (game time)', arrive), el('label', {}, 'Travel minutes before', travel), el('label', {}, 'Minutes there', duration)),
+                    el('label', {}, 'Repeat', repeat), options,
+                    gameDate ? el('p', {class: 'muted', text: 'Last known game date ' + gameDate}) : el('span'),
                     el('label', {class: 'npc-plans-check'}, enabled, el('span', {text: 'On'})),
                     rebindRow, error, el('div', {class: 'npc-plans-actions'}, save, cancel, adopt));
-                const snapshot = () => JSON.stringify([nameInput.value, kind.value, destination.value, arrive.value, travel.value, duration.value, enabled.checked, rebind.checked]);
+                const snapshot = () => JSON.stringify([nameInput.value, kind.value, destination.value, arrive.value, travel.value, duration.value, enabled.checked, rebind.checked, recurrence()]);
                 const initial = snapshot();
                 draft = {phase: 'editing', revision: item?.revision ?? null, rebindKey: null,
                     dirty: () => draft.phase === 'saving' || draft.phase === 'unknown' || snapshot() !== initial,
@@ -355,7 +403,19 @@
                     if (!isInt(travelValue, 0, 720) || travel.value.trim() === '') return [travel, 'Travel is 0 to 720 minutes.'];
                     if (!isInt(durationValue, 1, 1440) || duration.value.trim() === '') return [duration, 'Time there is at least 1 minute.'];
                     if (travelValue + durationValue > 1440) return [duration, 'Travel and time there together are at most 1440 minutes (one day).'];
-                    return {name: title, kind: kind.value, destination_location_id: destination.value.trim(), arrive_minute: Number(minutes[1]) * 60 + Number(minutes[2]),
+                    if (['once', 'every'].includes(repeat.value)) {
+                        const [year, m, day] = date.value.trim().split('-').map(Number);
+                        if (!/^\d{4}-\d\d-\d\d$/.test(date.value.trim()) || !year || m < 1 || m > 12 || day < 1 ||
+                            day > [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) return [date, 'Enter a Skyrim date as YYYY-MM-DD.'];
+                    }
+                    if (repeat.value === 'every' && !/^[1-9]\d{0,2}$/.test(interval.value)) return [interval, 'Choose 1 to 999 days.'];
+                    if (repeat.value === 'weekly' && !week.some(box => box.checked)) return [week[0], 'Choose at least one weekday.'];
+                    if (repeat.value === 'monthly') {
+                        const list = month.value.split(',').map(value => value.trim());
+                        if (list.some(value => !/^([1-9]|[12]\d|3[01])$/.test(value)) || new Set(list).size !== list.length)
+                            return [month, 'List days from 1 to 31 without duplicates.'];
+                    }
+                    return {name: title, recurrence: recurrence(), kind: kind.value, destination_location_id: destination.value.trim(), arrive_minute: Number(minutes[1]) * 60 + Number(minutes[2]),
                         travel_minutes: travelValue, duration_minutes: durationValue, enabled: enabled.checked};
                 };
                 form.addEventListener('input', () => { if (draft?.phase === 'editing') error.textContent = ''; });
