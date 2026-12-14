@@ -1,0 +1,293 @@
+<?php
+
+/**
+ * Describes the active playthrough's world state for the World State panel of World Oghma: who holds each Civil War hold,
+ * how the war and the main quest stand, and what has happened in the DLC stories, the guilds and the holds, and which
+ * notable people are dead.
+ *
+ * Read only, and built from what World Oghma already records: the playthrough's milestones (core_game_milestone)
+ * matched against the World Oghma rules that apply now. A state is reached when one of its rules' triggers is held
+ * and every stage that rule requires is held too, the same test the rules use to append. Milestones only record what
+ * has happened, so a state not reached is "not yet", never "false". Every state is listed with whether it was reached,
+ * and the summary counts both. A hold with no recorded change is held by the side the rules say
+ * held it when the war began.
+ *
+ * Each state shows its rule's own text (what NPCs learn from it), so the view and the articles never disagree.
+ * A state whose rules were all deleted is left out.
+ */
+declare(strict_types=1);
+
+namespace Chim\Managers\OghmaManager;
+
+use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
+use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
+
+final class OghmaWorldState
+{
+    // The sections and their states, in story order. A state names the rule that marks it, or several rules joined by
+    // "|" when any one of them does (two endings of one quest stage, or the same event on either side).
+    private const SECTIONS = [
+        ['id' => 'civil_war', 'title' => 'Civil War', 'states' => [
+            'cw03.whiterun-sides-with-empire' => 'Whiterun sided with the Empire',
+            'cwpostwhiterun.whiterun-held' => 'Stormcloak assault on Whiterun beaten back',
+            'cw02a.jagged-crown-legion' => 'Jagged Crown taken for the Legion',
+            'cw02b.jagged-crown-stormcloaks' => 'Jagged Crown taken for Ulfric',
+            'mq302.peace-council' => 'Peace council at High Hrothgar',
+            'cwobj.imperial-victory' => 'Imperial victory: Windhelm fell',
+            'cwobj.stormcloak-victory' => 'Stormcloak victory: Solitude fell',
+        ]],
+        ['id' => 'main_quest', 'title' => 'Main Quest', 'states' => [
+            'mq101.helgen-destroyed' => 'Dragons return: Helgen destroyed',
+            'mq103.dragonstone' => 'Dragonstone recovered',
+            'mq104.western-watchtower' => 'First dragon slain at the Western Watchtower',
+            'mq105.greybeards-recognize' => 'Greybeards recognize the Dragonborn',
+            'mq106.dragons-rising' => 'Dragons are being raised from their tombs',
+            'mq201.thalmor-embassy' => 'Thalmor Embassy infiltrated',
+            'mq202.esbern-found' => 'Esbern found in the Ratway',
+            'mq203.sky-haven-temple' => 'Blades reclaim Sky Haven Temple',
+            'mq204.summit' => 'Paarthurnax met on the Throat of the World',
+            'mq206.dragonrend' => 'Dragonrend learned',
+            'mq301.alduin-fled' => 'Alduin struck down and fled',
+            'mq303.skuldafn' => 'Alduin\'s portal at Skuldafn opened',
+            'mq304.sovngarde' => 'Dragonborn entered Sovngarde',
+            'mq305.alduin-defeated' => 'Alduin destroyed',
+            'mqpaarthurnax.blades-demand' => 'Blades demand Paarthurnax\'s death',
+        ]],
+        ['id' => 'dawnguard', 'title' => 'Dawnguard', 'states' => [
+            'dlc1vq01.vigilants-attacked' => 'Vampires destroyed the Hall of the Vigilant',
+            'dlc1hunter.fort-dawnguard' => 'Fort Dawnguard manned again',
+            'dlc1vq01.serana-awakened' => 'Serana awakened in Dimhollow Crypt',
+            'dlc1vq02.serana-home' => 'Accepted Harkon\'s gift (Volkihar)',
+            'dlc1vq02.serana-home-refused' => 'Refused Harkon\'s gift (Dawnguard)',
+            'dlc1vq03h.prophecy|dlc1vq03v.prophecy' => 'Harkon\'s Tyranny of the Sun revealed',
+            'dlc1vq03h.moth-priest-taken|dlc1vq03v.moth-priest-taken' => 'Moth Priest\'s escort ambushed near Dragon Bridge',
+            'dlc1vq07.vyrthur' => 'Vyrthur overthrown; Auriel\'s Bow taken',
+            'dlc1vq08.harkon-destroyed' => 'Harkon destroyed',
+        ]],
+        ['id' => 'dragonborn', 'title' => 'Dragonborn (Solstheim)', 'states' => [
+            'dlc2mq01.solstheim-compelled' => 'Solstheim\'s people compelled in their sleep',
+            'dlc2mq03.skaal-freed' => 'The Skaal freed',
+            'dlc2mq03b.stones-cleansed' => 'All-Maker Stones cleansed',
+            'dlc2mq06.miraak-defeated' => 'Miraak defeated',
+            'dlc2rr01.falx-carius' => 'Ash spawn attacks on Raven Rock ended',
+            'dlc2rr02.vendil-ulen' => 'Plot against Raven Rock\'s councilor ended',
+            'dlc2mh01.thirsk-retaken' => 'Nords retook Thirsk Mead Hall',
+            'dlc2mh02.thirsk-rieklings' => 'Rieklings hold Thirsk Mead Hall',
+        ]],
+        ['id' => 'guilds', 'title' => 'Guilds', 'states' => [
+            'c05.silver-hand-destroyed' => 'Companions destroyed the Silver Hand',
+            'c06.new-harbinger' => 'Companions have a new Harbinger',
+            'mg05.winterhold-anomalies' => 'Magical anomalies struck Winterhold',
+            'mg08.eye-of-magnus' => 'Eye of Magnus crisis over; the College has a new Arch-Mage',
+            'tg06.mercer-exposed' => 'Mercer Frey exposed as a traitor',
+            'tgleadership.new-guild-master' => 'Thieves Guild has a new Guild Master',
+            'tg09.key-returned' => 'Skeleton Key returned to Nocturnal',
+            'db10.sanctuary-burned' => 'Falkreath Sanctuary burned by the Penitus Oculatus',
+            'dbrepair.dawnstar-sanctuary' => 'Dark Brotherhood restored the Dawnstar Sanctuary',
+            'db11.emperor-assassinated' => 'Emperor Titus Mede II assassinated',
+            'dbdestroy.sanctuary-destroyed' => 'Dark Brotherhood wiped out',
+        ]],
+        ['id' => 'holds', 'title' => 'Holds & Cities', 'states' => [
+            'ms01.forsworn-conspiracy' => 'Markarth: Forsworn conspiracy uncovered',
+            'ms02.madanach-escaped' => 'Markarth: Madanach escaped Cidhna Mine',
+            'ms11.wuunferth-blamed' => 'Windhelm: Wuunferth jailed as the Butcher',
+            'ms11.calixto-unmasked' => 'Windhelm: the Butcher unmasked as Calixto',
+            't03.gildergreen-sap|t03.gildergreen-sapling' => 'Whiterun: the Gildergreen restored',
+            'ms08.saadia-protected' => 'Whiterun: Alik\'r hunters defeated',
+            'ms08.saadia-taken' => 'Whiterun: Saadia handed to the Alik\'r',
+            'ms09.thorald-200|ms09.thorald' => 'Whiterun: Thorald Gray-Mane freed from the Thalmor',
+            'tg03.honningbrew' => 'Whiterun: Honningbrew Meadery\'s owner arrested',
+            'tg02.goldenglow-burned' => 'Riften: Goldenglow Estate burned',
+            'ms14.morthal-vampires' => 'Morthal: the vampires behind the fire destroyed',
+            'da16.nightmares-ended' => 'Dawnstar: the nightmares ended',
+            'ms06.potema' => 'Solitude: Potema the Wolf Queen destroyed',
+            'ms05.bards-college' => 'Solitude: Burning of King Olaf allowed again',
+            'ms07.icerunner' => 'Solitude: the Icerunner ran aground',
+            'ms10.blood-horkers' => 'East Empire Company broke the Blood Horkers',
+        ]],
+        ['id' => 'deaths', 'title' => 'Notable Deaths', 'states' => [
+            'db11.emperor-assassinated' => 'Emperor Titus Mede II',
+            'cwobj.imperial-victory' => 'Ulfric Stormcloak',
+            'cwobj.stormcloak-victory' => 'General Tullius',
+            'mqpaarthurnax.slain' => 'Paarthurnax',
+            'c03.skjor-killed' => 'Skjor',
+            'c04.kodlak-killed' => 'Kodlak Whitemane',
+            'mg05.savos-aren-killed' => 'Savos Aren',
+            'tg08b.mercer-dead' => 'Mercer Frey',
+            'db05.vittoria-vici' => 'Vittoria Vici',
+            'db06.gaius-maro' => 'Gaius Maro',
+            'db01.grelod-killed' => 'Grelod the Kind',
+            'ms01.eltrys-killed' => 'Eltrys',
+            'ms02.madanach-killed' => 'Madanach',
+            'dlc1vq07.vyrthur' => 'Arch-Curate Vyrthur',
+            'dlc1vq08.harkon-destroyed' => 'Lord Harkon',
+            'dlc2mq06.storn-dies' => 'Storn Crag-Strider',
+            'death.silus-vesuius' => 'Silus Vesuius',
+            'death.brother-verulus' => 'Brother Verulus',
+            'death.erandur' => 'Erandur',
+        ]],
+    ];
+    // Hold names as players read them; any other hold shows its editor ID without "HoldLocation".
+    private const HOLD_NAMES = ['PaleHoldLocation' => 'The Pale', 'RiftHoldLocation' => 'The Rift', 'ReachHoldLocation' => 'The Reach',
+        'FalkreathHoldLocation' => 'Falkreath'];
+
+    /**
+     * Returns the world state of the active playthrough, every event with whether it happened; with none, nothing has happened and holds keep their starting side.
+     *
+     * @return array{playthrough_active: bool, rules_version: string, summary: array<string, mixed>,
+     *     holds: list<array<string, mixed>>, sections: list<array{id: string, title: string, states: list<array<string, mixed>>}>}
+     */
+    public static function describe(): array
+    {
+        $rules = OghmaUpdateRules::effective(OghmaUpdateRuleDAO::all());
+        $listing = $rules->listing();
+        $world = QuestMilestoneDAO::activeWorldState();
+        $held = $world['held'] ?? [];
+        $sides = array_flip(OghmaUpdateRules::HOLD_OWNERS);
+
+        $holds = [];
+        foreach ($listing as $entry) {
+            $trigger = is_array($entry['raw']['trigger'] ?? null) ? $entry['raw']['trigger'] : [];
+            if (($trigger['kind'] ?? '') !== OghmaUpdateRules::KIND_HOLD_OWNER) {
+                continue;
+            }
+            $form = strtolower((string) $trigger['plugin']) . '|' . $trigger['form_id'];
+            $editorId = (string) ($trigger['editor_id'] ?? $trigger['form_id']);
+            $holds[$form] ??= [
+                'name' => self::HOLD_NAMES[$editorId] ?? (preg_replace('/HoldLocation$/', '', $editorId) ?: $editorId),
+                'editor_id' => $editorId,
+                'initial' => (string) ($trigger['initial'] ?? ''),
+                'texts' => [],
+            ];
+            $holds[$form]['texts'][(string) ($trigger['owner'] ?? '')] = self::text($entry['raw']);
+        }
+        $holdRows = [];
+        $sideCounts = ['imperial' => 0, 'sons' => 0];
+        foreach ($holds as $form => $hold) {
+            $change = $world['hold_owners'][$form] ?? null;
+            $side = $change === null ? $hold['initial'] : ($sides[$change['side']] ?? $hold['initial']);
+            $changed = $change !== null && $side !== $hold['initial'];
+            if (isset($sideCounts[$side])) {
+                $sideCounts[$side]++;
+            }
+            $holdRows[] = [
+                'name' => $hold['name'],
+                'editor_id' => $hold['editor_id'],
+                'side' => $side,
+                'initial' => $hold['initial'],
+                'changed' => $changed,
+                'gamets' => $change['gamets'] ?? null,
+                'text' => $change === null ? null : ($hold['texts'][$side] ?? null),
+            ];
+        }
+
+        $sections = [];
+        $reached = [];
+        $total = [];
+        foreach (self::SECTIONS as $section) {
+            $states = [];
+            foreach ($section['states'] as $ruleIds => $label) {
+                $gamets = null;
+                $text = null;
+                $exists = false;
+                foreach (explode('|', $ruleIds) as $ruleId) {
+                    $raw = $listing[$ruleId]['raw'] ?? null;
+                    if (!is_array($raw) || !is_array($raw['trigger'] ?? null)) {
+                        continue;
+                    }
+                    $exists = true;
+                    $text ??= self::text($raw);
+                    $at = self::reachedAt($raw['trigger'], $held);
+                    // The earliest of the rules that fired dates the state and gives its text.
+                    if ($at !== null && ($gamets === null || $at < $gamets)) {
+                        $gamets = $at;
+                        $text = self::text($raw);
+                    }
+                }
+                if (!$exists) {
+                    continue;
+                }
+                $total[$ruleIds] = true;
+                if ($gamets !== null) {
+                    $reached[$ruleIds] = true;
+                }
+                $states[] = ['rule_id' => $ruleIds, 'label' => $label, 'reached' => $gamets !== null, 'gamets' => $gamets, 'text' => $text];
+            }
+            if ($states !== []) {
+                $sections[] = ['id' => $section['id'], 'title' => $section['title'], 'states' => $states];
+            }
+        }
+
+        $war = 'war';
+        if ($reached['cwobj.imperial-victory'] ?? false) {
+            $war = 'imperial';
+        } elseif ($reached['cwobj.stormcloak-victory'] ?? false) {
+            $war = 'sons';
+        } elseif ($reached['mq302.peace-council'] ?? false) {
+            $war = 'truce';
+        }
+        $latest = null;
+        $mainQuest = array_values(array_filter(self::SECTIONS, static fn (array $section): bool => $section['id'] === 'main_quest'))[0]['states'];
+        foreach ($mainQuest as $ruleIds => $label) {
+            // The furthest step in story order, not the newest by game time; the Blades' demand is a side branch.
+            if (isset($reached[$ruleIds]) && $ruleIds !== 'mqpaarthurnax.blades-demand') {
+                $latest = $label;
+            }
+        }
+
+        return [
+            'playthrough_active' => $world !== null,
+            'rules_version' => $rules->version,
+            'summary' => [
+                'civil_war' => $war,
+                'holds' => $sideCounts,
+                'main_quest' => $latest,
+                'reached' => count($reached),
+                'total' => count($total),
+            ],
+            'holds' => $holdRows,
+            'sections' => $sections,
+        ];
+    }
+
+    /**
+     * Returns the game time a rule's trigger was reached with all its required stages, or null when it is not.
+     *
+     * @param array<string, mixed> $trigger A rule's trigger as written.
+     * @param array<string, int> $held Held milestone keys with their game time.
+     */
+    private static function reachedAt(array $trigger, array $held): ?int
+    {
+        $gamets = $held[OghmaUpdateRules::triggerKey($trigger)] ?? null;
+        if ($gamets === null) {
+            return null;
+        }
+        foreach (is_array($trigger['requires'] ?? null) ? $trigger['requires'] : [] as $required) {
+            $requiredAt = is_array($required) ? ($held[OghmaUpdateRules::triggerKey(['kind' => OghmaUpdateRules::KIND_QUEST_STAGE] + $required)] ?? null) : null;
+            if ($requiredAt === null) {
+                return null;
+            }
+            $gamets = max($gamets, $requiredAt);
+        }
+
+        return $gamets;
+    }
+
+    /**
+     * Returns a rule's first appended text, basic level first: what NPCs learn when it fires.
+     *
+     * @param array<string, mixed> $rule A rule as written.
+     */
+    private static function text(array $rule): ?string
+    {
+        foreach (is_array($rule['appends'] ?? null) ? $rule['appends'] : [] as $append) {
+            foreach (['basic_text', 'advanced_text'] as $field) {
+                if (is_string($append[$field] ?? null) && trim($append[$field]) !== '') {
+                    return $append[$field];
+                }
+            }
+        }
+
+        return null;
+    }
+}

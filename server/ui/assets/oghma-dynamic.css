@@ -1,4 +1,4 @@
-/* Dynamic Oghma (Control Panel): scoped to this tab. Reuses control.css card, toolbar, table panel and pills. */
+/* Playthrough Oghma (Control Panel): scoped to this tab. Reuses control.css card, toolbar, table panel and pills. */
 @media (min-width: 901px) {
     .control-page[data-control-tab="oghmadynamic"] .table-container { max-height:max(320px, calc(100dvh - 420px)); }
 }

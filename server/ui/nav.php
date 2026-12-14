@@ -69,7 +69,7 @@ $navigation = [
             ['key' => 'srvlogs', 'icon' => '🌲', 'label' => 'Server Logs', 'href' => '/?section=control&tab=srvlogs'],
             ['key' => 'requests', 'icon' => '🔍', 'label' => 'Request Logs', 'href' => '/?section=control&tab=requests'],
             ['key' => 'oghmaaudit', 'icon' => '📖', 'label' => 'Oghma Audit', 'href' => '/?section=control&tab=oghmaaudit'],
-            ['key' => 'oghmadynamic', 'icon' => '🌍', 'label' => 'Dynamic Oghma', 'href' => '/?section=control&tab=oghmadynamic'],
+            ['key' => 'oghmadynamic', 'icon' => '🌍', 'label' => 'Playthrough Oghma', 'href' => '/?section=control&tab=oghmadynamic'],
             ['key' => 'rellogs', 'icon' => '🔗', 'label' => 'Relationship Logs', 'href' => '/?section=control&tab=rellogs'],
         ]],
         ['key' => 'monitoring', 'label' => 'Monitoring', 'items' => [

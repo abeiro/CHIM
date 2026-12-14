@@ -7,8 +7,10 @@
  *        source quest (rule, manual, model) or gameplay, kind knows, fact, spread or learned (knows and fact; each fact
  *        lists its rumor steps)
  *   GET  /api/v1/edit/oghma-updates/milestones?limit&offset                     milestones, newest first
- *   GET  /api/v1/edit/oghma-updates/gameplay                                    Gameplay Dynamic Oghma status: switches, counts,
+ *   GET  /api/v1/edit/oghma-updates/gameplay                                    Dynamic Oghma status: switches, counts,
  *        worker run and the oghma.gameplay.* settings (OghmaGameplayStatus)
+ *   GET  /api/v1/edit/oghma-updates/world-state                                 the active playthrough's world state: Civil War holds,
+ *        main quest, DLC, guilds and notable deaths (OghmaWorldState)
  *   POST /api/v1/edit/oghma-updates/<id>/suppress | /<id>/restore               hide or show one append again
  *   POST /api/v1/edit/oghma-updates/manual                                      add one fact by hand to the active playthrough
  *   GET  /api/v1/edit/oghma-updates/rules?q&filter[source]&filter[state]&limit&offset   the rules; source stock, custom (uploaded) or manual (form)
@@ -37,6 +39,7 @@ use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\OghmaManager\DynamicOghmaAdmin;
 use Chim\Managers\OghmaManager\OghmaGameplayStatus;
+use Chim\Managers\OghmaManager\OghmaWorldState;
 
 if ((get_included_files()[0] ?? null) === __FILE__) {
     http_response_code(404);
@@ -60,7 +63,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
         return;
     }
 
-    if ($operation === 'gameplay') {
+    if ($operation === 'gameplay' || $operation === 'world-state') {
         if ($method !== 'GET') {
             header('Allow: GET');
             sendJsonResponse(405, ['error' => 'Method not allowed.']);
@@ -70,12 +73,13 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             sendJsonResponse(400, ['error' => 'This status takes no options.']);
             return;
         }
+        $world = $operation === 'world-state';
         try {
             Database::boot();
-            sendJsonResponse(200, OghmaGameplayStatus::describe());
+            sendJsonResponse(200, $world ? OghmaWorldState::describe() : OghmaGameplayStatus::describe());
         } catch (Throwable $exception) {
-            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Reading Gameplay Dynamic Oghma status failed (' . $exception::class . ')');
-            sendJsonResponse(503, ['error' => 'Gameplay Dynamic Oghma is temporarily unavailable.']);
+            \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Reading ' . ($world ? 'the world state' : 'Dynamic Oghma status') . ' failed (' . $exception::class . ')');
+            sendJsonResponse(503, ['error' => ($world ? 'World State' : 'Dynamic Oghma') . ' is temporarily unavailable.']);
         }
         return;
     }
@@ -87,7 +91,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             return;
         }
         if (!SameOriginRequest::check($_SERVER, 'oghma-updates') || $_GET !== []) {
-            sendJsonResponse(400, ['error' => 'Send this change from the Dynamic Oghma page.']);
+            sendJsonResponse(400, ['error' => 'Send this change from the Oghma page.']);
             return;
         }
         try {
@@ -95,7 +99,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
             $changed = OghmaUpdateDAO::setStatus((int) $match[1], $match[2] === 'suppress' ? OghmaUpdateDAO::STATUS_SUPPRESSED : OghmaUpdateDAO::STATUS_ACTIVE);
         } catch (Throwable $exception) {
             \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Changing a Dynamic Oghma update failed (' . $exception::class . ')');
-            sendJsonResponse(503, ['error' => 'Dynamic Oghma is temporarily unavailable.']);
+            sendJsonResponse(503, ['error' => 'Oghma updates are temporarily unavailable.']);
             return;
         }
         $changed ? sendJsonResponse(200, ['update_id' => (int) $match[1], 'status' => $match[2] === 'suppress' ? 'suppressed' : 'active'])
@@ -142,7 +146,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
         sendJsonResponse(200, $page);
     } catch (Throwable $exception) {
         \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaUpdatesApi', 'Listing Dynamic Oghma updates failed (' . $exception::class . ')');
-        sendJsonResponse(503, ['error' => 'Dynamic Oghma is temporarily unavailable.']);
+        sendJsonResponse(503, ['error' => 'Oghma updates are temporarily unavailable.']);
     }
 }
 
@@ -154,7 +158,7 @@ function handleOghmaUpdateAuthoring(string $method, string $operation): void
     $ruleId = '[a-z0-9][a-z0-9_.-]{0,95}';
     $write = $method !== 'GET';
     if ($write && (!SameOriginRequest::check($_SERVER, 'oghma-updates') || $_GET !== [])) {
-        sendJsonResponse(400, ['error' => 'Send this change from the Dynamic Oghma page.']);
+        sendJsonResponse(400, ['error' => 'Send this change from the Oghma page.']);
         return;
     }
     try {
@@ -215,6 +219,6 @@ function handleOghmaUpdateAuthoring(string $method, string $operation): void
         sendJsonResponse(409, ['error' => 'Too many authored rules.']);
     } catch (Throwable $error) {
         \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaManager', 'dynamic_oghma_authoring_failed (' . $error::class . ')');
-        sendJsonResponse(503, ['error' => 'Dynamic Oghma is temporarily unavailable.']);
+        sendJsonResponse(503, ['error' => 'Oghma updates are temporarily unavailable.']);
     }
 }
