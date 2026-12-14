@@ -19,14 +19,14 @@
     top: 0;
     z-index: 4;
     display: grid;
-    gap: 8px;
-    margin-bottom: 10px;
-    padding: 10px 12px;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
     border: 1px solid var(--chim-border, #404040);
     border-radius: var(--chim-radius-md, 10px);
     background: rgba(28, 28, 28, 0.97);
 }
-.action-catalog-page .ac-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.action-catalog-page .ac-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .action-catalog-page .ac-search { flex: 0 1 260px; min-width: 180px; }
 .action-catalog-page .ac-search input {
     width: 100%;
@@ -46,8 +46,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    min-height: 28px;
-    padding: 0 10px;
+    min-height: 24px;
+    padding: 0 9px;
     border-radius: 999px;
     border: 1px solid #3a3a3a;
     background: #232323;
@@ -70,9 +70,9 @@
 .action-catalog-page .ac-notice-error { border-color: rgba(220, 110, 110, 0.45); background: rgba(96, 32, 32, 0.25); color: #ffd0d0; }
 
 /* ---- Grouped list ----------------------------------------------------------------------------------- */
-.action-catalog-page .ac-list { display: grid; gap: 10px; }
+.action-catalog-page .ac-list { display: grid; gap: 6px; }
 .action-catalog-page .ac-group { border: 1px solid var(--chim-border-soft, #343434); border-radius: var(--chim-radius-md, 10px); background: #1d1d1d; overflow: hidden; }
-.action-catalog-page .ac-group-head { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--chim-border-soft, #343434); background: #242424; }
+.action-catalog-page .ac-group-head { display: flex; align-items: center; gap: 8px; padding: 3px 10px; border-bottom: 1px solid var(--chim-border-soft, #343434); background: #242424; }
 .action-catalog-page .ac-group-head h2 { margin: 0; font-family: inherit; font-size: 0.82em; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--chim-gold, #ddb574); }
 .action-catalog-page .ac-group-count { color: var(--chim-text-muted, #aaa69e); font-size: 0.8em; }
 .action-catalog-page .ac-group-switch { margin-left: auto; }
@@ -84,11 +84,11 @@
 
 .action-catalog-page .ac-row {
     display: grid;
-    grid-template-columns: 46px minmax(0, 1fr) auto;
+    grid-template-columns: 46px minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: 10px;
-    min-height: 42px;
-    padding: 4px 12px;
+    gap: 8px;
+    min-height: 32px;
+    padding: 1px 10px;
     border-top: 1px solid #2a2a2a;
     cursor: pointer;
 }
@@ -338,7 +338,8 @@
     .action-catalog-page .ac-toolbar-buttons { margin-left: 0; }
     .action-catalog-page .ac-category-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
     .action-catalog-page .ac-category-chips label { flex: 0 0 auto; }
-    .action-catalog-page .ac-row { grid-template-columns: 46px minmax(0, 1fr); padding: 6px 10px; }
+    .action-catalog-page .ac-row { grid-template-columns: 46px minmax(0, 1fr) auto; padding: 4px 10px; }
+    .action-catalog-page .ac-row-edit { grid-column: 3; grid-row: 1; }
     .action-catalog-page .ac-row-main { flex-direction: column; align-items: stretch; gap: 2px; }
     .action-catalog-page .action-name-text { max-width: none; }
     .action-catalog-page .ac-badges { grid-column: 2; justify-content: flex-start; }
@@ -378,7 +379,7 @@
     font-size: inherit !important;
     font-weight: inherit;
 }
-.action-catalog-page .ac-row-main { padding: 6px 0 !important; color: inherit !important; }
+.action-catalog-page .ac-row-main { padding: 3px 0 !important; color: inherit !important; }
 .action-catalog-page .ac-row-main:hover:not(:disabled) { filter: none; }
 .action-catalog-page .ac-tabs [role="tab"] { transition: none; padding: 9px 14px !important; border-bottom: 2px solid transparent !important; color: var(--chim-text-muted, #aaa69e) !important; font-weight: 600; }
 .action-catalog-page .ac-tabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--chim-accent, #f27c11) !important; color: var(--chim-text, #f5f1e8) !important; }

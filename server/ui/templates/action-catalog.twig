@@ -93,6 +93,7 @@
             <span class="ac-badges">
                 <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}
             </span>
+            <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ action.label|e('html_attr') }}">Edit</button>
         </div>
         {% endfor %}
         {% for item in declarations %}
@@ -106,6 +107,7 @@
             <span class="ac-badges">
                 <span class="ac-badge ac-badge-source">{{ item.plugin_name }}</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if item.registration != 'manifest_allows' %}<span class="ac-badge ac-badge-bad">{{ item.registration_label }}</span>{% endif %}{% if item.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}
             </span>
+            <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.label|e('html_attr') }}">Edit</button>
         </div>
         {% endfor %}
         {% for item in imported %}
@@ -119,6 +121,7 @@
             <span class="ac-badges">
                 <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span><span class="ac-badge ac-badge-source">{{ item.source_label }}</span>
             </span>
+            <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.effective_label|e('html_attr') }}">Edit</button>
         </div>
         {% endfor %}
     </div>
