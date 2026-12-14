@@ -5869,8 +5869,10 @@ function processDialogue(
                 ];
             }
             if ($index === 0 && $rechat !== null && isset($input['multichat'], $payload['result']['rechat'])
-                && $timing !== 'wait' && mb_strlen($partText) <= 140 && $presentation === null && $audio !== null
-                && !$moreFollow && $count === 1 && empty($replyData['action'])) {
+                && $timing !== 'wait' && $presentation === null && $songAudio === null && $audio !== null && mb_strlen($spokenLine) <= 140
+                // Punctuation can split a brief reaction into several audio segments. Only the first
+                // can start early and the length limit applies to the entire non-streamed reply.
+                && is_string($replyData['message'] ?? null) && mb_strlen($replyData['message']) <= 140 && empty($replyData['action'])) {
                 $payload['result']['rechat']['timing'] = $timing;
             }
             // Decide before either publisher can claim a cooldown or create an action message.
