@@ -1059,10 +1059,10 @@ namespace chim {
     }
 
     // A bystander can hear a dynamic exchange without becoming its next speaker.
-    bool DirectorSceneRequest::reservedForScene(const std::string& argRid) {
+    bool DirectorSceneRequest::reservedForScene(const std::string& argRid, const std::string& argExceptChain) {
         std::lock_guard lock(mutex);
         return std::ranges::any_of(scenes, [&](const auto& entry) {
-            return !entry.second.conversationId.empty() && std::ranges::any_of(entry.second.roster, [&](const auto& member) {
+            return entry.first != argExceptChain && !entry.second.conversationId.empty() && std::ranges::any_of(entry.second.roster, [&](const auto& member) {
                 return member.actor.rid == argRid;
             });
         });

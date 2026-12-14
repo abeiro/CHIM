@@ -1279,7 +1279,7 @@ namespace chim {
                     // Sample live delivery on the game thread. Private narration and player playback keep their own gain.
                     if (ConversationRegistry::enabled() && line.speakerId != SpeechLine::PLAYER_ID && line.speakerId != SpeechLine::NARRATOR_ID) {
                         // The final voice can differ from the addressee after an order or a plugin retarget.
-                        if (!line.playbackCurrent && DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(line.speakerId))) {
+                        if (DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(line.speakerId), line.chainId)) {
                             return;
                         }
                         auto* actor = RE::TESForm::LookupByID<RE::Actor>(line.speakerId);

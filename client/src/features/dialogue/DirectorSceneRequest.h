@@ -51,7 +51,8 @@ namespace chim {
             bool argAmbient = false);
         // Snapshot actors claimed by pending or playing plans. False means no additional scene can start.
         static bool availableForPair(std::vector<RE::FormID>& argReserved);
-        static bool reservedForScene(const std::string& argRid);
+        // Only the exact chain that reserved this actor can present its voice.
+        static bool reservedForScene(const std::string& argRid, const std::string& argExceptChain = {});
         // On a direct address, retire only the script that owns this exact actor. Return its original conversation ID.
         static std::string joinCast(const MomentActor& argMember, const LoadSession& argSession, std::vector<MomentActor>& argCast);
 
