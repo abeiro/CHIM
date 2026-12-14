@@ -156,7 +156,11 @@ namespace chim {
     }
 
     void ActionEvents::onCombat(RE::Actor* argActor, RE::Actor* argTarget, bool argStarted) {
-        // The game reports combat state for every fighter, often several times; repeats are dropped.
+        // The game reports combat state for every fighter, often several times; repeats are dropped. A dragon
+        // attacking a town is World Oghma's, whether or not anyone is tracked, so it is checked first.
+        if (argStarted) {
+            QuestMilestones::get().onCombatStart(argActor);
+        }
         if (!argActor || (!isTracked(argActor) && !isTracked(argTarget))) {
             return;
         }

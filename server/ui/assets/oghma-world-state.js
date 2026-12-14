@@ -1,9 +1,10 @@
 /** World State panel at the top of World Oghma (Oghma Infinium → World Oghma tab): where the active playthrough
     stands, read from the milestones World Oghma's rules match.
     - one header line: how the Civil War stands, the furthest main quest step and holds per side;
-    - a strip of the nine Civil War holds, coloured by the side that holds them;
+    - a strip of the nine Civil War holds, coloured by the side that holds them, each with its sitting Jarl once the
+      game has reported one;
     - a collapsed World Events list of what has happened, one card per story, each event with its day and the text
-      NPCs learn from it.
+      NPCs learn from it, and a Dragon Attacks card for the towns dragons have attacked.
     Read only. Every value enters the page as a text node or an attribute value, never as markup. */
 ChimUi.page('oghma-world-state', ctx => {
     'use strict';
@@ -45,6 +46,7 @@ ChimUi.page('oghma-world-state', ctx => {
     };
 
     // Hold strip: one chip per Civil War hold; a hold that changed hands is tinted and shows the day; the tooltip is what NPCs learned.
+    // The Jarl line appears once the game has reported the hold's Jarl.
     const renderHolds = () => {
         const holds = Array.isArray(data.holds) ? data.holds : [];
         holdsBox.replaceChildren(...holds.map(hold => {
@@ -54,13 +56,16 @@ ChimUi.page('oghma-world-state', ctx => {
             return h('li', {class: `oghma-ws-hold ${side ? 'is-' + side : ''}${hold.changed ? ' is-changed' : ''}`,
                 title: plain(hold.text) || `${str(hold.name)}: ${SIDES[side] || 'unknown'} since the war began`},
             h('span', {class: 'oghma-ws-hold-name', text: str(hold.name)}),
-            h('span', {class: 'oghma-ws-hold-side', text: when || SIDES[side] || 'Unknown'}));
+            h('span', {class: 'oghma-ws-hold-side', text: when || SIDES[side] || 'Unknown'}),
+            hold.jarl ? h('span', {class: 'oghma-ws-hold-jarl', text: hold.jarl.name ? `Jarl ${str(hold.jarl.name)}` : 'No Jarl'}) : null);
         }));
     };
 
-    // Events: one card per story that has any, one line per event with its day and the text NPCs learn from it.
+    // Events: one card per story that has any, one line per event with its day and the text NPCs learn from it, then
+    // the dragon attacks on towns, newest first.
     const renderSections = () => {
         const sections = Array.isArray(data.sections) ? data.sections : [];
+        const attacks = Array.isArray(data.attacks) ? data.attacks : [];
         const cards = sections.map(section => {
             const states = Array.isArray(section.states) ? section.states : [];
             return h('section', {class: 'oghma-ws-card', 'aria-label': str(section.title)},
@@ -71,6 +76,14 @@ ChimUi.page('oghma-world-state', ctx => {
                     h('span', {class: 'oghma-ws-when', text: day(state.gamets)}),
                     state.text ? h('p', {class: 'oghma-ws-text'}, playerText(state.text)) : null))));
         });
+        if (attacks.length) {
+            cards.push(h('section', {class: 'oghma-ws-card', 'aria-label': 'Dragon Attacks'},
+                h('h3', {}, h('span', {text: 'Dragon Attacks'}), h('span', {class: 'oghma-ws-count', text: String(attacks.length)})),
+                h('ul', {}, attacks.map(attack => h('li', {class: 'oghma-ws-event'},
+                    h('span', {class: 'oghma-ws-dot is-attack', 'aria-hidden': 'true'}),
+                    h('span', {class: 'oghma-ws-label', text: `Dragon attack on ${str(attack.name)}`}),
+                    h('span', {class: 'oghma-ws-when', text: day(attack.gamets)}))))));
+        }
         sectionsBox.replaceChildren(cards.length ? h('div', {class: 'oghma-ws-cards'}, cards)
             : h('p', {class: 'oghma-ws-empty', text: 'Nothing tracked has happened in this playthrough yet.'}));
     };
@@ -87,7 +100,7 @@ ChimUi.page('oghma-world-state', ctx => {
             data = response.data;
             renderStatus();
             renderHolds();
-            const reached = Number(data.summary?.reached) || 0;
+            const reached = (Number(data.summary?.reached) || 0) + (Array.isArray(data.attacks) ? data.attacks.length : 0);
             eventsSummary.textContent = `World events · ${reached.toLocaleString()} happened`;
             eventsBox.hidden = false;
             renderSections();

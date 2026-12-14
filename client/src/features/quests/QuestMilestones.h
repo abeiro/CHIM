@@ -9,7 +9,9 @@
 // ApiClient queue, so the game thread never waits for the network. Civil War holds are read from the
 // game's CWOwner keyword data on each watched hold location: in the load snapshot, and HOLD_CHECK_DELAY
 // after a stage of a hold probe quest (sieges, the finale, the peace council), when the war's scripts
-// have set the new owner. A changed owner is reported once; a past owner is never removed.
+// have set the new owner. A changed owner is reported once; a past owner is never removed. Each listed hold's
+// sitting Jarl (the candidate in the Jarl faction, as vanilla quests test it) is read at the same moments and
+// reported when it differs. A dragon entering combat in a town is reported once per town and game day.
 
 #pragma once
 
@@ -51,6 +53,10 @@ namespace chim {
         // Game thread (death event): a watched actor base that died is queued, tracked or not.
         void onActorDeath(RE::Actor* argVictim);
 
+        // Game thread (combat event): a dragon that starts fighting in a town is queued as an attack on it, once per
+        // town and game day, while the watch asks for attacks.
+        void onCombatStart(RE::Actor* argActor);
+
     private:
         using Item = QuestMilestoneWatch::Item;
 
@@ -89,6 +95,10 @@ namespace chim {
         // Game thread: reads the side holding each watched hold and returns the changes to report;
         // argSnapshot as in QuestMilestoneWatch::acceptHolds.
         std::vector<Item> readHoldChanges(const LoadSession& argSession, bool argSnapshot);
+
+        // Game thread: reads each listed hold's sitting Jarl and returns the changes to report; argSnapshot as in
+        // QuestMilestoneWatch::acceptJarls.
+        std::vector<Item> readJarlChanges(const LoadSession& argSession, bool argSnapshot);
 
         // Any thread: one hold check HOLD_CHECK_DELAY from now, unless one is already waiting.
         void scheduleHoldCheck(const LoadSession& argSession);

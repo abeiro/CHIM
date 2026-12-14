@@ -16,7 +16,11 @@
  *         "actors": [{"plugin", "form_id"}],
  *         "holds": [{"plugin", "form_id", "editor_id", "initial": "imperial"|"sons", "owners": ["imperial"|"sons", ...]}],
  *         "hold_probes": [{"plugin", "form_id", "editor_id"}],
- *         "known": {"quest_stages": [...], "actor_deaths": [...], "hold_owners": [{"plugin", "form_id", "owner"}]}}
+ *         "known": {"quest_stages": [...], "actor_deaths": [...], "hold_owners": [{"plugin", "form_id", "owner"}],
+ *                   "hold_jarls": [{"plugin", "form_id", "jarl": {"plugin", "form_id"}|null}]},
+ *         "jarls": {"faction": {"plugin", "form_id", "editor_id"}, "holds": [{"plugin", "form_id", "editor_id", "candidates": [{"plugin", "form_id"}]}]},
+ *         "attacks": true}
+ *        (jarls, attacks and known.hold_jarls only while World Oghma is on)
  *   304  (no body)                                    the entity tag still matches
  *   400  {"error": "bad_request"}                     a missing, malformed or extra query value
  *   405  {"error": "method_not_allowed"}              not a GET

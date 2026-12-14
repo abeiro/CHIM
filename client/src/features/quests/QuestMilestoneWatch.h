@@ -1,7 +1,9 @@
 // The plain-data half of quest milestone reporting: the server's watch list (GET /api/v1/quests/watch),
 // the filter and per-load dedupe the TESQuestStageEvent sink runs through, the live batch timing, the
 // load snapshot difference and the POST /api/v1/quests/progress bodies. It also holds the watched Civil War
-// holds: which side holds each one is compared with what the server knows, and a change is reported once. It holds no game pointers and
+// holds: which side holds each one is compared with what the server knows, and a change is reported once. Each listed
+// hold's sitting Jarl is compared the same way, and a dragon attack on a town is reported once per town and game day.
+// It holds no game pointers and
 // takes no lock, so it can be checked outside the game; QuestMilestones owns the one instance, guards
 // it with its mutex and does every game read.
 
@@ -39,6 +41,8 @@ namespace chim {
         // A hold's side as the game's CWOwner keyword data holds it, and as the milestone's stage carries it.
         static constexpr std::uint16_t HOLD_IMPERIAL = 1;
         static constexpr std::uint16_t HOLD_SONS = 2;
+        // Placed actors that can be one hold's Jarl (vanilla has two or three).
+        static constexpr std::size_t MAX_JARL_CANDIDATES = 8;
         static constexpr std::size_t MAX_KNOWN = 4096;
         static constexpr std::size_t MAX_ALIASES = 16;
         static constexpr std::size_t MAX_NAME_BYTES = 128;
@@ -88,6 +92,32 @@ namespace chim {
             std::uint16_t owner = 0;
         };
 
+        // A hold whose sitting Jarl the game reports: the placed actors that can be its Jarl, in the server's order.
+        struct WatchedJarlHold {
+            FormKey              hold;
+            std::string          editorId;
+            std::vector<FormKey> candidates;
+        };
+
+        // The Jarl the server already holds for a hold; empty when none sits.
+        struct KnownJarl {
+            FormKey                hold;
+            std::optional<FormKey> jarl;
+        };
+
+        // The candidates of one watched Jarl hold as loaded references (0 where not loaded), for the faction reads;
+        // index is the hold's position in the watch.
+        struct JarlProbe {
+            std::size_t                index = 0;
+            std::vector<std::uint32_t> candidates;
+        };
+
+        // The Jarl read for a watched hold: the sitting candidate's position, or none when no candidate sits.
+        struct JarlReading {
+            std::size_t                index = 0;
+            std::optional<std::size_t> candidate;
+        };
+
         // One checked 200 answer of the watch read.
         struct Watch {
             std::string               version;
@@ -99,6 +129,12 @@ namespace chim {
             std::vector<WatchedHold>  holds;
             std::vector<FormKey>      holdProbes;
             std::vector<KnownHold>    knownHolds;
+            // The faction a sitting Jarl is in, the holds whose Jarl is watched, and the server's newest Jarl of each.
+            std::optional<FormKey>       jarlFaction;
+            std::vector<WatchedJarlHold> jarlHolds;
+            std::vector<KnownJarl>       knownJarls;
+            // Dragon attacks on towns are reported.
+            bool                         attacks = false;
         };
 
         // A reference or location an alias held, with the name the player sees.
@@ -108,10 +144,12 @@ namespace chim {
             std::string name;
         };
 
-        enum class Kind { QuestStage, ActorDeath, HoldOwner };
+        enum class Kind { QuestStage, ActorDeath, HoldOwner, HoldJarl, TownAttack };
 
         // One reported milestone. runtimeId is the loaded quest, actor base or hold location, for the game
-        // reads made just before sending; logEntry and fills are those reads. A hold's stage is its side.
+        // reads made just before sending; logEntry and fills are those reads. A hold's stage is its side. A
+        // Jarl item names its hold and the sitting Jarl (none when empty); an attack item its town, the town's
+        // name and the game day.
         struct Item {
             Kind                     kind = Kind::QuestStage;
             FormKey                  form;
@@ -121,6 +159,9 @@ namespace chim {
             std::vector<std::string> aliasNames;
             std::optional<int>       logEntry;
             std::vector<AliasFill>   aliases;
+            std::optional<FormKey>   jarl;
+            std::string              name;
+            std::int64_t             day = 0;
 
             // Identity of the milestone, for the known and sent sets.
             std::string key() const;
@@ -154,7 +195,7 @@ namespace chim {
         enum class Reply { Accepted, Drop, RereadAndResend, RetryLater, Failed };
 
         // What a watched form must be in the game.
-        enum class FormKind { Quest, Actor, Location };
+        enum class FormKind { Quest, Actor, Location, Faction, Reference };
 
         // The loaded form behind a watched key, or 0 when its plugin is not loaded or the form is of
         // the wrong type. The game side may also correct the key's plugin spelling and the quest's
@@ -223,6 +264,24 @@ namespace chim {
         // this load's changes again).
         std::vector<Item> acceptHolds(const std::vector<HoldReading>& argReadings, bool argSnapshot);
 
+        // The loaded faction a sitting Jarl is in, or 0 when none is watched or it is not loaded.
+        std::uint32_t jarlFactionId() const;
+
+        // One probe per watched Jarl hold, in watch order, with its candidates' loaded references.
+        std::vector<JarlProbe> jarlProbes() const;
+
+        // The Jarl changes among argReadings: a sitting Jarl (or none) that differs from the hold's current one (this
+        // load's last report, else the server's newest). A hold the server has no Jarl for yet is always reported, so
+        // the first load fills every hold. argSnapshot compares with the server's Jarl only, as in acceptHolds.
+        std::vector<Item> acceptJarls(const std::vector<JarlReading>& argReadings, bool argSnapshot);
+
+        // True when the watch asks for dragon attacks on towns.
+        bool attacksEnabled() const;
+
+        // An attack item for argTown on game day argDay, or nothing when attacks are off or this town was already
+        // reported for that day in this load.
+        std::optional<Item> acceptAttack(const FormKey& argTown, std::string argName, std::int64_t argDay);
+
         // Queues a live item and says whether to wait, start the 2 s timer or send a full batch now.
         Flush enqueue(Item argItem);
 
@@ -243,6 +302,9 @@ namespace chim {
         std::vector<Item> stillWanted(const std::vector<Item>& argItems) const;
 
     private:
+        // Reads the optional jarls, attacks and known.hold_jarls fields into argWatch; false when any is malformed.
+        static bool parseWorld(const nlohmann::json& argBody, const nlohmann::json& argKnown, Watch& argWatch);
+
         // Packs a loaded quest ID and a stage into one hash key.
         static std::uint64_t stageKey(std::uint32_t argQuestId, std::uint16_t argStage);
 
@@ -251,6 +313,9 @@ namespace chim {
 
         // The item of a watched hold held by argOwner.
         Item holdItem(std::size_t argHoldIndex, std::uint16_t argOwner) const;
+
+        // The item of a watched Jarl hold with argCandidate sitting, or none.
+        Item jarlItem(std::size_t argHoldIndex, std::optional<std::size_t> argCandidate) const;
 
         Watch watch;
         // The loaded form of each watched quest and actor, by list index; 0 when not loaded.
@@ -272,6 +337,12 @@ namespace chim {
         // this load's last report. A side the hold already has is not news.
         std::unordered_map<std::string, std::uint16_t> knownHoldOwners;
         std::unordered_map<std::string, std::uint16_t> sentHoldOwners;
+        // The loaded Jarl faction, each Jarl hold's loaded candidates by watch position, and each hold's Jarl by
+        // FormKey::key() ("none" when none sits) after the server's newest record and after this load's last report.
+        std::uint32_t                                jarlFactionRuntimeId = 0;
+        std::vector<std::vector<std::uint32_t>>      jarlRuntimeIds;
+        std::unordered_map<std::string, std::string> knownJarls;
+        std::unordered_map<std::string, std::string> sentJarls;
         std::deque<Item>                queue;
         bool                            timerArmed = false;
     };

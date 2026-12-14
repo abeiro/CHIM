@@ -86,6 +86,13 @@ namespace chim {
         if (kind == Kind::HoldOwner) {
             return std::format("h:{}:{}", form.key(), stage);
         }
+        // A hold's Jarl is one milestone per Jarl (or none), an attack one per town and game day.
+        if (kind == Kind::HoldJarl) {
+            return std::format("j:{}:{}", form.key(), jarl ? jarl->key() : std::string("none"));
+        }
+        if (kind == Kind::TownAttack) {
+            return std::format("t:{}:{}", form.key(), day);
+        }
         return std::format("q:{}:{}", form.key(), stage);
     }
 
@@ -189,6 +196,9 @@ namespace chim {
             }
             watch.knownHolds.push_back({std::move(*form), side});
         }
+        if (!parseWorld(argBody, known, watch)) {
+            return std::nullopt;
+        }
         std::size_t stageCount = 0;
         for (const auto& entry : *quests) {
             auto       form = parseForm(entry);
@@ -245,10 +255,77 @@ namespace chim {
         return watch;
     }
 
+    bool QuestMilestoneWatch::parseWorld(const nlohmann::json& argBody, const nlohmann::json& argKnown, Watch& argWatch) {
+        // jarls, attacks and known.hold_jarls are optional (an older server sends none); when present every entry is
+        // checked, and one bad entry refuses the whole watch.
+        const auto attacks = argBody.find("attacks");
+        if (attacks != argBody.end() && !attacks->is_null()) {
+            if (!attacks->is_boolean()) {
+                return false;
+            }
+            argWatch.attacks = attacks->get<bool>();
+        }
+        const auto knownJarls = list(argKnown, "hold_jarls");
+        const auto jarls = argBody.find("jarls");
+        if (!knownJarls || knownJarls->size() > MAX_KNOWN) {
+            return false;
+        }
+        if (jarls == argBody.end() || jarls->is_null()) {
+            return true;
+        }
+        const auto holds = jarls->is_object() ? list(*jarls, "holds") : std::nullopt;
+        auto       faction = jarls->is_object() && jarls->contains("faction") ? parseForm((*jarls)["faction"]) : std::nullopt;
+        if (!holds || !faction || holds->size() > MAX_WATCHED_HOLDS) {
+            return false;
+        }
+        argWatch.jarlFaction = std::move(*faction);
+        for (const auto& entry : *holds) {
+            auto       form = parseForm(entry);
+            const auto candidates = entry.is_object() ? list(entry, "candidates") : std::nullopt;
+            WatchedJarlHold hold{form ? std::move(*form) : FormKey{}, text(entry, "editor_id"), {}};
+            if (!form || !candidates || candidates->empty() || candidates->size() > MAX_JARL_CANDIDATES || hold.editorId.empty()) {
+                return false;
+            }
+            for (const auto& candidate : *candidates) {
+                auto key = parseForm(candidate);
+                if (!key) {
+                    return false;
+                }
+                hold.candidates.push_back(std::move(*key));
+            }
+            argWatch.jarlHolds.push_back(std::move(hold));
+        }
+        for (const auto& entry : *knownJarls) {
+            auto       form = parseForm(entry);
+            const auto jarl = entry.is_object() ? entry.find("jarl") : entry.end();
+            if (!form || jarl == entry.end()) {
+                return false;
+            }
+            std::optional<FormKey> sitting;
+            if (!jarl->is_null()) {
+                sitting = parseForm(*jarl);
+                if (!sitting) {
+                    return false;
+                }
+            }
+            argWatch.knownJarls.push_back({std::move(*form), std::move(sitting)});
+        }
+        return true;
+    }
+
     nlohmann::json QuestMilestoneWatch::itemJson(const Item& argItem, bool argRemove) {
         // A remove names the milestone only; an add also carries the journal entry and alias fills.
         if (argItem.kind == Kind::ActorDeath) {
             return {{"kind", "actor_death"}, {"actor", formJson(argItem.form)}};
+        }
+        if (argItem.kind == Kind::HoldJarl) {
+            return {{"kind", "hold_jarl"}, {"hold", formJson(argItem.form, &argItem.editorId)},
+                {"jarl", argItem.jarl ? formJson(*argItem.jarl) : nlohmann::json(nullptr)}};
+        }
+        if (argItem.kind == Kind::TownAttack) {
+            auto town = formJson(argItem.form);
+            town["name"] = argItem.name;
+            return {{"kind", "town_attack"}, {"town", std::move(town)}, {"attacker", "dragon"}};
         }
         if (argItem.kind == Kind::HoldOwner) {
             return {{"kind", "hold_owner"}, {"hold", formJson(argItem.form, &argItem.editorId)}, {"owner", ownerName(argItem.stage)}};
@@ -357,6 +434,17 @@ namespace chim {
         knownItems.clear();
         known.clear();
         knownHoldOwners.clear();
+        knownJarls.clear();
+        jarlFactionRuntimeId = watch.jarlFaction && argResolve ? argResolve(*watch.jarlFaction, nullptr, FormKind::Faction) : 0;
+        jarlRuntimeIds.assign(watch.jarlHolds.size(), {});
+        for (std::size_t index = 0; index < watch.jarlHolds.size(); ++index) {
+            for (auto& candidate : watch.jarlHolds[index].candidates) {
+                jarlRuntimeIds[index].push_back(argResolve ? argResolve(candidate, nullptr, FormKind::Reference) : 0);
+            }
+        }
+        for (const auto& jarl : watch.knownJarls) {
+            knownJarls[jarl.hold.key()] = jarl.jarl ? jarl.jarl->key() : std::string("none");
+        }
         for (std::size_t index = 0; index < watch.quests.size(); ++index) {
             auto&      quest = watch.quests[index];
             const auto runtimeId = argResolve ? argResolve(quest.form, &quest.editorId, FormKind::Quest) : 0;
@@ -427,6 +515,10 @@ namespace chim {
         knownHoldOwners.clear();
         sent.clear();
         sentHoldOwners.clear();
+        jarlFactionRuntimeId = 0;
+        jarlRuntimeIds.clear();
+        knownJarls.clear();
+        sentJarls.clear();
         queue.clear();
         timerArmed = false;
     }
@@ -554,6 +646,85 @@ namespace chim {
         return taken;
     }
 
+    QuestMilestoneWatch::Item QuestMilestoneWatch::jarlItem(std::size_t argHoldIndex, std::optional<std::size_t> argCandidate) const {
+        // The hold location and its editor ID, with the sitting candidate's placed reference, or none.
+        const auto& hold = watch.jarlHolds[argHoldIndex];
+        Item        item{Kind::HoldJarl, hold.hold, hold.editorId};
+        if (argCandidate && *argCandidate < hold.candidates.size()) {
+            item.jarl = hold.candidates[*argCandidate];
+        }
+        return item;
+    }
+
+    std::uint32_t QuestMilestoneWatch::jarlFactionId() const {
+        // 0 before a watch that lists Jarls, or when the faction's plugin is not loaded.
+        return watch.enabled ? jarlFactionRuntimeId : 0;
+    }
+
+    std::vector<QuestMilestoneWatch::JarlProbe> QuestMilestoneWatch::jarlProbes() const {
+        // One probe per watched Jarl hold, so a reading's index is its position here.
+        std::vector<JarlProbe> probes;
+        if (!watch.enabled) {
+            return probes;
+        }
+        for (std::size_t index = 0; index < watch.jarlHolds.size(); ++index) {
+            probes.push_back({index, index < jarlRuntimeIds.size() ? jarlRuntimeIds[index] : std::vector<std::uint32_t>{}});
+        }
+        return probes;
+    }
+
+    std::vector<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptJarls(const std::vector<JarlReading>& argReadings, bool argSnapshot) {
+        // 1. The current Jarl is this load's last report (live checks), else the server's newest record.
+        // 2. A reading equal to the current Jarl is not news; a hold with no record at all is always reported.
+        // 3. An accepted Jarl becomes this load's report for the hold, so a later swap is reported again.
+        std::vector<Item> items;
+        if (!watch.enabled) {
+            return items;
+        }
+        for (const auto& reading : argReadings) {
+            if (reading.index >= watch.jarlHolds.size()) {
+                continue;
+            }
+            auto       item = jarlItem(reading.index, reading.candidate);
+            const auto holdKey = item.form.key();
+            const auto jarlKey = item.jarl ? item.jarl->key() : std::string("none");
+            const auto sentJarl = sentJarls.find(holdKey);
+            const auto knownJarl = knownJarls.find(holdKey);
+            std::optional<std::string> current;
+            if (!argSnapshot && sentJarl != sentJarls.end()) {
+                current = sentJarl->second;
+            } else if (knownJarl != knownJarls.end()) {
+                current = knownJarl->second;
+            }
+            if (current && *current == jarlKey) {
+                continue;
+            }
+            sentJarls[holdKey] = jarlKey;
+            sent.insert(item.key());
+            items.push_back(std::move(item));
+        }
+        return items;
+    }
+
+    bool QuestMilestoneWatch::attacksEnabled() const {
+        // Off before the first read, and for a server that does not ask for attacks.
+        return watch.enabled && watch.attacks;
+    }
+
+    std::optional<QuestMilestoneWatch::Item> QuestMilestoneWatch::acceptAttack(const FormKey& argTown, std::string argName, std::int64_t argDay) {
+        // One report per town and game day in a load; the server also keeps one per town and day.
+        if (!attacksEnabled() || argName.empty()) {
+            return std::nullopt;
+        }
+        Item item{Kind::TownAttack, argTown};
+        item.name = std::move(argName);
+        item.day = argDay;
+        if (!sent.insert(item.key()).second) {
+            return std::nullopt;
+        }
+        return item;
+    }
+
     QuestMilestoneWatch::Flush QuestMilestoneWatch::enqueue(Item argItem) {
         // A full batch goes at once; the first item of an empty queue starts the one timer.
         if (queue.size() >= MAX_QUEUED_ITEMS) {
@@ -634,8 +805,8 @@ namespace chim {
         for (const auto& item : argItems) {
             const auto key = item.key();
             sent.insert(key);
-            // A hold side is history and never a remove, so it is only remembered as known.
-            if (known.insert(key).second && item.kind != Kind::HoldOwner) {
+            // A hold side, a Jarl and an attack are history and never a remove, so they are only remembered as known.
+            if (known.insert(key).second && (item.kind == Kind::QuestStage || item.kind == Kind::ActorDeath)) {
                 knownItems.push_back(item);
             }
         }
@@ -649,7 +820,12 @@ namespace chim {
         }
         for (const auto& item : argItems) {
             const auto key = item.key();
-            if (watchedKeys.contains(key) && !known.contains(key)) {
+            // A Jarl is wanted while its hold is still listed, an attack while attacks are on.
+            const bool listedJarl = item.kind == Kind::HoldJarl && std::ranges::any_of(watch.jarlHolds, [&item](const WatchedJarlHold& argHold) {
+                return argHold.hold.key() == item.form.key();
+            });
+            const bool wanted = listedJarl || (item.kind == Kind::TownAttack && watch.attacks) || watchedKeys.contains(key);
+            if (wanted && !known.contains(key)) {
                 items.push_back(item);
             }
         }

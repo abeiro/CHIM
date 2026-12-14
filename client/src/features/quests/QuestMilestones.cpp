@@ -33,6 +33,12 @@ namespace chim {
         constexpr auto HOLD_CHECK_DELAY = std::chrono::seconds(10);
         // The keyword whose data on a hold location is its owner (CWScript: 1 Imperials, 2 Sons).
         constexpr auto CW_OWNER_KEYWORD = "CWOwner";
+        // An attacker that counts as a dragon, and the location keywords of a town; a hold location ends the search.
+        constexpr auto DRAGON_KEYWORD = "ActorTypeDragon";
+        constexpr std::array<const char*, 3> TOWN_KEYWORDS{"LocTypeCity", "LocTypeTown", "LocTypeSettlement"};
+        constexpr auto HOLD_KEYWORD = "LocTypeHold";
+        // Bound on the walk up a location's parents; vanilla nests four or five deep.
+        constexpr int MAX_LOCATION_DEPTH = 8;
         // Bound on the player's quest log walk; a long playthrough holds a few thousand entries.
         constexpr std::size_t MAX_LOG_NODES = 16384;
         // Live items kept for their one resend after watch_stale.
@@ -48,11 +54,14 @@ namespace chim {
             return FormKey{std::string(file->GetFilename()), argForm->GetLocalFormID()};
         }
 
-        // Asks the game's own condition function about the player, as a quest condition would, so no
-        // engine structure has to be read directly.
+        // Asks the game's own condition function about argSubject (the player when null), as a quest condition
+        // would, so no engine structure has to be read directly.
         bool conditionHolds(RE::FUNCTION_DATA::FunctionID argFunction, void* argFirst, void* argSecond, RE::CONDITION_ITEM_DATA::OpCode argOp,
-            float argValue) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
+            float argValue, RE::TESObjectREFR* argSubject = nullptr) {
+            RE::TESObjectREFR* player = argSubject;
+            if (!player) {
+                player = RE::PlayerCharacter::GetSingleton();
+            }
             if (!player) {
                 return false;
             }
@@ -88,6 +97,28 @@ namespace chim {
                 }
             }
             return 0;
+        }
+
+        // GetInFaction on the actor, the test vanilla quests use to find a hold's sitting Jarl.
+        bool inFaction(RE::Actor* argActor, RE::TESFaction* argFaction) {
+            return conditionHolds(RE::FUNCTION_DATA::FunctionID::kGetInFaction, argFaction, nullptr, RE::CONDITION_ITEM_DATA::OpCode::kEqualTo, 1.0f,
+                argActor);
+        }
+
+        // The town argLocation lies in: itself or its nearest parent with a town keyword, stopping at the hold.
+        RE::BGSLocation* townOf(RE::BGSLocation* argLocation) {
+            auto* location = argLocation;
+            for (int depth = 0; location && depth < MAX_LOCATION_DEPTH; ++depth, location = location->parentLoc) {
+                for (const auto* keyword : TOWN_KEYWORDS) {
+                    if (location->HasKeywordString(keyword)) {
+                        return location;
+                    }
+                }
+                if (location->HasKeywordString(HOLD_KEYWORD)) {
+                    return nullptr;
+                }
+            }
+            return nullptr;
         }
 
         // One hash key per quest and stage.
@@ -205,6 +236,12 @@ namespace chim {
             if (argKind == QuestMilestoneWatch::FormKind::Location && !form->Is(RE::FormType::Location)) {
                 return 0;
             }
+            if (argKind == QuestMilestoneWatch::FormKind::Faction && !form->Is(RE::FormType::Faction)) {
+                return 0;
+            }
+            if (argKind == QuestMilestoneWatch::FormKind::Reference && !form->Is(RE::FormType::ActorCharacter)) {
+                return 0;
+            }
             if (argKind == QuestMilestoneWatch::FormKind::Quest) {
                 const auto* quest = form->As<RE::TESQuest>();
                 if (!quest) {
@@ -309,6 +346,47 @@ namespace chim {
                 return;
             }
             spdlog::info("quest_milestone_death actor={}:{}", item->form.plugin, item->form.formId());
+            flush = state.enqueue(std::move(*item));
+            current = *session;
+        }
+        afterQueue(current, flush);
+    }
+
+    void QuestMilestones::onCombatStart(RE::Actor* argActor) {
+        // Cheap checks first: most combat is not a dragon. The town is the dragon's location's, else the player's,
+        // so a dragon circling over a town still counts while the player is in it.
+        if (!argActor || !argActor->HasKeywordString(DRAGON_KEYWORD)) {
+            return;
+        }
+        {
+            std::lock_guard lock(mutex);
+            if (!session || !LoadEpoch::isReady(session->localEpoch) || !state.attacksEnabled()) {
+                return;
+            }
+        }
+        auto* town = townOf(argActor->GetCurrentLocation());
+        if (!town) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            town = player ? townOf(player->GetCurrentLocation()) : nullptr;
+        }
+        const auto key = town ? formKeyOf(town) : std::nullopt;
+        if (!key) {
+            return;
+        }
+        const auto name = Text::limit(Text::from(town->GetName()), QuestMilestoneWatch::MAX_NAME_BYTES);
+        const auto day = static_cast<std::int64_t>(static_cast<double>(SaveState::currentGamets()) / SaveState::GAMETS_PER_DAY);
+        QuestMilestoneWatch::Flush flush = QuestMilestoneWatch::Flush::Wait;
+        LoadSession                current;
+        {
+            std::lock_guard lock(mutex);
+            if (!session || !LoadEpoch::isReady(session->localEpoch)) {
+                return;
+            }
+            auto item = state.acceptAttack(*key, name, day);
+            if (!item) {
+                return;
+            }
+            spdlog::info("quest_milestone_attack town={} day={}", name, day);
             flush = state.enqueue(std::move(*item));
             current = *session;
         }
@@ -521,6 +599,10 @@ namespace chim {
         auto       holdChanges = readHoldChanges(argSession, true);
         const auto holdAdds = holdChanges.size();
         diff.add.insert(diff.add.end(), std::make_move_iterator(holdChanges.begin()), std::make_move_iterator(holdChanges.end()));
+        // Each listed hold's sitting Jarl, the same way: only a Jarl that differs from the server's newest is added.
+        auto       jarlChanges = readJarlChanges(argSession, true);
+        const auto jarlAdds = jarlChanges.size();
+        diff.add.insert(diff.add.end(), std::make_move_iterator(jarlChanges.begin()), std::make_move_iterator(jarlChanges.end()));
         // A known stage of a quest the watch no longer lists has no editor ID yet; the loaded quest
         // gives it. One that is not loaded either cannot be named and is left out.
         std::size_t unnamed = 0;
@@ -539,8 +621,8 @@ namespace chim {
             mayReread = snapshotMayReread;
         }
         const auto elapsedUs = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
-        spdlog::info("quest_milestone_snapshot checked={} done={} add={} holds={} remove={} unnamed={} us={}", candidates.size(), done.size(),
-            diff.add.size(), holdAdds, diff.remove.size(), unnamed, elapsedUs);
+        spdlog::info("quest_milestone_snapshot checked={} done={} add={} holds={} jarls={} remove={} unnamed={} us={}", candidates.size(), done.size(),
+            diff.add.size(), holdAdds, jarlAdds, diff.remove.size(), unnamed, elapsedUs);
         if (diff.add.empty() && diff.remove.empty()) {
             return;
         }
@@ -582,6 +664,45 @@ namespace chim {
         return state.acceptHolds(readings, argSnapshot);
     }
 
+    std::vector<QuestMilestones::Item> QuestMilestones::readJarlChanges(const LoadSession& argSession, bool argSnapshot) {
+        // At most MAX_WATCHED_HOLDS x MAX_JARL_CANDIDATES actor checks. A hold none of whose candidates is loaded is
+        // not read (a mod removed them), so it is never reported as having no Jarl.
+        std::vector<QuestMilestoneWatch::JarlProbe> probes;
+        std::uint32_t                               factionId = 0;
+        {
+            std::lock_guard lock(mutex);
+            if (!session || *session != argSession) {
+                return {};
+            }
+            probes = state.jarlProbes();
+            factionId = state.jarlFactionId();
+        }
+        auto* faction = factionId != 0 ? RE::TESForm::LookupByID<RE::TESFaction>(factionId) : nullptr;
+        if (probes.empty() || !faction) {
+            return {};
+        }
+        std::vector<QuestMilestoneWatch::JarlReading> readings;
+        for (const auto& probe : probes) {
+            bool                       loaded = false;
+            std::optional<std::size_t> sitting;
+            for (std::size_t index = 0; index < probe.candidates.size() && !sitting; ++index) {
+                auto* actor = probe.candidates[index] != 0 ? RE::TESForm::LookupByID<RE::Actor>(probe.candidates[index]) : nullptr;
+                loaded = loaded || actor != nullptr;
+                if (actor && !actor->IsDead() && inFaction(actor, faction)) {
+                    sitting = index;
+                }
+            }
+            if (loaded) {
+                readings.push_back({probe.index, sitting});
+            }
+        }
+        std::lock_guard lock(mutex);
+        if (!session || *session != argSession) {
+            return {};
+        }
+        return state.acceptJarls(readings, argSnapshot);
+    }
+
     void QuestMilestones::scheduleHoldCheck(const LoadSession& argSession) {
         // Called under the mutex. One waiting check covers every probe stage of its load set before it runs.
         if (holdCheckPending && *holdCheckPending == argSession) {
@@ -608,13 +729,20 @@ namespace chim {
         if (!LoadEpoch::matches(argSession)) {
             return;
         }
+        // The war's scripts swap a hold's Jarl in the same stages that change its side, so both are read here.
         auto changes = readHoldChanges(argSession, false);
+        auto jarls = readJarlChanges(argSession, false);
+        changes.insert(changes.end(), std::make_move_iterator(jarls.begin()), std::make_move_iterator(jarls.end()));
         if (changes.empty()) {
             spdlog::debug("quest_milestone_hold_check changes=0");
             return;
         }
         for (const auto& item : changes) {
-            spdlog::info("quest_milestone_hold hold={} owner={}", item.editorId, QuestMilestoneWatch::ownerName(item.stage));
+            if (item.kind == QuestMilestoneWatch::Kind::HoldJarl) {
+                spdlog::info("quest_milestone_jarl hold={} jarl={}", item.editorId, item.jarl ? item.jarl->formId() : std::string("none"));
+            } else {
+                spdlog::info("quest_milestone_hold hold={} owner={}", item.editorId, QuestMilestoneWatch::ownerName(item.stage));
+            }
         }
         sendLive(argSession, std::move(changes), true);
     }

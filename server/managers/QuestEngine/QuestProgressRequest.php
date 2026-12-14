@@ -6,7 +6,9 @@
  *   {"type": "live"|"snapshot", "version": 1, "playthrough_id", "session_id", "gamets", "gametm", "watch_version",
  *    "add":    [0..512 x {"kind": "quest_stage", "quest": {"plugin", "form_id", "editor_id"}, "stage", "log_entry", "aliases": {}}
  *                       | {"kind": "actor_death", "actor": {"plugin", "form_id"}}
- *                       | {"kind": "hold_owner", "hold": {"plugin", "form_id", "editor_id"}, "owner": "imperial"|"sons"}],
+ *                       | {"kind": "hold_owner", "hold": {"plugin", "form_id", "editor_id"}, "owner": "imperial"|"sons"}
+ *                       | {"kind": "hold_jarl", "hold": {"plugin", "form_id", "editor_id"}, "jarl": {"plugin", "form_id"}|null}
+ *                       | {"kind": "town_attack", "town": {"plugin", "form_id", "name"}, "attacker": "dragon"}],
  *    "remove": [quest_stage items without log_entry and aliases | actor_death items]}
  *
  * A form is named by the plugin that first defines it and its local form ID,
@@ -19,6 +21,10 @@
  * (the game's CWOwner keyword data 1 or 2); it is kept with the side's number
  * as its stage. A hold's past owners are history, so hold_owner is never
  * removed and a remove item of that kind refuses the report.
+ * A hold_jarl item says which actor sits as a hold's Jarl now (null: none
+ * does), and a town_attack item that a dragon attacked a town (its location
+ * and the name the game shows). Both are history too, so neither may be
+ * removed; neither has a stage. The Jarl or the town is kept in aliases.
  */
 declare(strict_types=1);
 
@@ -37,6 +43,10 @@ final class QuestProgressRequest
     public const MAX_LIVE_ITEMS = 16;
     public const MAX_SNAPSHOT_ITEMS = 512;
     public const MAX_ALIASES = 8;
+    // The world kinds: a hold's sitting Jarl and an attack on a town, with the attackers the game reports.
+    public const KIND_HOLD_JARL = 'hold_jarl';
+    public const KIND_TOWN_ATTACK = 'town_attack';
+    public const ATTACKERS = ['dragon'];
     private const MAX_GAME_TIME = 9007199254740991;
     private const MAX_JSON_DEPTH = 8;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -168,6 +178,13 @@ final class QuestProgressRequest
             return ['kind' => $kind, ...$form, 'editor_id' => $hold['editor_id'], 'stage' => OghmaUpdateRules::HOLD_OWNERS[$owner],
                 'log_entry' => null, 'aliases' => []];
         }
+        if ($kind === self::KIND_HOLD_JARL || $kind === self::KIND_TOWN_ATTACK) {
+            if (!$adding) {
+                throw self::invalid();
+            }
+
+            return $kind === self::KIND_HOLD_JARL ? self::jarlItem($item) : self::attackItem($item);
+        }
         if ($kind !== 'quest_stage') {
             throw self::invalid();
         }
@@ -191,6 +208,55 @@ final class QuestProgressRequest
             'kind' => $kind, ...$form, 'editor_id' => $quest['editor_id'], 'stage' => $stage, 'log_entry' => $logEntry,
             'aliases' => self::aliases($item['aliases'] ?? []),
         ];
+    }
+
+    /**
+     * Checks a hold_jarl item: the hold location and the sitting Jarl's placed reference, or null when none sits.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private static function jarlItem(array $item): array
+    {
+        self::requireKeys($item, ['kind', 'hold', 'jarl']);
+        $hold = $item['hold'];
+        if (!self::isObject($hold)) {
+            throw self::invalid();
+        }
+        self::requireKeys($hold, ['plugin', 'form_id', 'editor_id']);
+        if (!is_string($hold['editor_id']) || preg_match(self::EDITOR_ID_PATTERN, $hold['editor_id']) !== 1) {
+            throw self::invalid();
+        }
+        $jarl = $item['jarl'] === null ? null : self::form($item['jarl']);
+
+        return ['kind' => self::KIND_HOLD_JARL, ...self::form(['plugin' => $hold['plugin'], 'form_id' => $hold['form_id']]),
+            'editor_id' => $hold['editor_id'], 'stage' => null, 'log_entry' => null, 'aliases' => ['jarl' => $jarl]];
+    }
+
+    /**
+     * Checks a town_attack item: the town location with the name the game shows, and a known attacker.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private static function attackItem(array $item): array
+    {
+        self::requireKeys($item, ['kind', 'town', 'attacker']);
+        $town = $item['town'];
+        if (!self::isObject($town) || !in_array($item['attacker'], self::ATTACKERS, true)) {
+            throw self::invalid();
+        }
+        self::requireKeys($town, ['plugin', 'form_id', 'name']);
+        $name = $town['name'];
+        if (!is_string($name) || $name === '' || !mb_check_encoding($name, 'UTF-8') || mb_strlen($name, 'UTF-8') > 128
+            || preg_match('/[\x00-\x1F\x7F]/', $name) === 1
+        ) {
+            throw self::invalid();
+        }
+        $form = self::form(['plugin' => $town['plugin'], 'form_id' => $town['form_id']]);
+
+        return ['kind' => self::KIND_TOWN_ATTACK, ...$form, 'editor_id' => null, 'stage' => null, 'log_entry' => null,
+            'aliases' => ['town' => [...$form, 'name' => $name, 'attacker' => $item['attacker']]]];
     }
 
     /**

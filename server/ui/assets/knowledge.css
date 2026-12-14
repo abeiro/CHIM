@@ -397,6 +397,7 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-changed.is-sons { background: var(--ws-sons-bg); }
 .oghma-dynamic-rules-page .oghma-ws-hold-name { overflow: hidden; color: #eee; font-size: .86em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold-side { overflow: hidden; color: #9a9a9a; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold-jarl { overflow: hidden; color: #cfcfcf; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-imperial .oghma-ws-hold-side { color: var(--ws-imperial); }
 .oghma-dynamic-rules-page .oghma-ws-hold.is-sons .oghma-ws-hold-side { color: var(--ws-sons); }
 .oghma-dynamic-rules-page .oghma-ws-events { margin: 10px 0 0; }
@@ -409,6 +410,7 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-card ul { margin: 0; padding: 0; list-style: none; }
 .oghma-dynamic-rules-page .oghma-ws-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; padding: 2px 0; font-size: .85em; }
 .oghma-dynamic-rules-page .oghma-ws-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: #8fcf8f; transform: translateY(-1px); }
+.oghma-dynamic-rules-page .oghma-ws-dot.is-attack { background: rgb(242, 124, 17); }
 .oghma-dynamic-rules-page .oghma-ws-label { flex: 1 1 0; min-width: 0; color: #e6e6e6; }
 .oghma-dynamic-rules-page .oghma-ws-when { color: #8f8f8f; font-size: .9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .oghma-dynamic-rules-page .oghma-ws-text { flex: 1 1 100%; margin: 1px 0 3px 14px; color: #9e9e9e; font-size: .92em; line-height: 1.4; }
