@@ -1271,6 +1271,7 @@
                         ['shared_roleplay_guidance','Prompt head','The shared Prompt head from settings.'],
                         ['world','World','Location, place, interior, hold, weather, date and time.'],
                         ['knowledge','Knowledge','The lore selected for the prompt.'],
+                        ['first_meeting','First meeting','The note that the NPC and the player have only just met.'],
                         ['nearby_actors','Nearby actors','The people near the NPC.'],
                         ['nearby_creatures','Nearby creatures','Creatures, enemies and bodies near the player.'],
                         ['nearby_items','Crosshair object','The object under the crosshair.'],

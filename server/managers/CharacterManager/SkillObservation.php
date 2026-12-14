@@ -125,9 +125,6 @@ final class SkillObservation {
                 default => '- The other read skills',
             } . ": Novice ({$range})";
         }
-        return 'Live game readings of your own level and skills. Each skill lists literal base and/or current '
-            . 'values with their proficiency bands. Missing readings are unknown. Do not infer why the values differ, '
-            . 'what you own or can cast, whether you can train someone, crafting effectiveness, or a guaranteed outcome.'
-            . "\nLevel: {$observation['level']}\nSkills:" . ($lines === [] ? ' none read' : "\n" . implode("\n", $lines));
+        return "## Level and skills\n- Level: {$observation['level']}\n" . ($lines === [] ? '- Skills: none read' : implode("\n", $lines));
     }
 }
