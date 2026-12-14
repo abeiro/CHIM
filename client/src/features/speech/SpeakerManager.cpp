@@ -1919,7 +1919,8 @@ namespace chim {
         AudioPlacement placement;
         placement.centered = false;
         placement.x = x * std::cos(argSnapshot.heading) - y * std::sin(argSnapshot.heading);
-        placement.y = x * std::sin(argSnapshot.heading) + y * std::cos(argSnapshot.heading);
+        // Heading rotation puts actors ahead on positive Y. The audio listener faces negative Y.
+        placement.y = -(x * std::sin(argSnapshot.heading) + y * std::cos(argSnapshot.heading));
         placement.z = argSnapshot.speakerZ - argSnapshot.listenerZ;
         return placement;
     }
