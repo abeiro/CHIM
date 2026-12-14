@@ -7,7 +7,7 @@
  * sleep or wait past midnight), the newest finished day that had events is
  * scanned; after a skip of several days only that day is. The worker reads the day as a
  * compact Markdown log (player and NPC lines, notable actions, Background
- * Life fights, and the live rumors of that day and the week before; at most MAX_LOG_CHARS, the most
+ * Life fights, and the live rumors of that day and the week before; at most rumors.scanner.max_log_chars, the most
  * important kept) with the timeline control values, asks the background model
  * (llm.background.large_connector_id) once with no transaction open, and
  * writes inside PlaythroughDAO::withCurrentWorkerCapture(): a marker for the
@@ -45,8 +45,6 @@ use Throwable;
 final class RumorScannerWorker implements WorkerInterface
 {
     public const NAME = 'rumor-scanner';
-    private const MAX_LOG_CHARS = 6000;
-    private const MAX_RUMORS_PER_DAY = 3;
     private const MAX_EVENTS = 400;
     private const MAX_FIGHTS = 20;
     private const MAX_DAY_RUMORS = 20;
@@ -91,7 +89,7 @@ final class RumorScannerWorker implements WorkerInterface
     {
         $settings = OghmaGameplaySettings::load();
         $playthroughId = PlaythroughDAO::findActiveId();
-        if (!$settings->enabled || !$settings->rumors || $playthroughId === null || $this->completion() === null) {
+        if (!$settings->enabled || !$settings->rumors || !$settings->scanner || $playthroughId === null || $this->completion() === null) {
             return 0;
         }
 
@@ -105,7 +103,7 @@ final class RumorScannerWorker implements WorkerInterface
     public function run(WorkerLimits $limits): WorkerReport
     {
         $settings = OghmaGameplaySettings::load();
-        if (!$settings->enabled || !$settings->rumors) {
+        if (!$settings->enabled || !$settings->rumors || !$settings->scanner) {
             return WorkerReport::idle(self::NAME, 'disabled');
         }
         $completion = $this->completion();
@@ -131,13 +129,13 @@ final class RumorScannerWorker implements WorkerInterface
         if ($captured['playthrough_id'] !== $activeId || $day === null) {
             return $report->finish($this->pendingUnits());
         }
-        $log = $this->log($day);
+        $log = $this->log($day, $settings->scanLogChars);
         $proposals = [];
         if ($log !== null) {
             try {
-                $answer = $completion->complete([['role' => 'user', 'content' => $this->prompt($day, $log)]], true,
+                $answer = $completion->complete([['role' => 'user', 'content' => $this->prompt($day, $log, $settings->scanRumorsPerDay)]], true,
                     ['purpose' => 'worker.' . self::NAME, 'request_id' => "day:{$day['day']}"]);
-                $proposals = self::proposals($answer, array_column($day['rumors'], 'update_id'));
+                $proposals = self::proposals($answer, array_column($day['rumors'], 'update_id'), $settings->scanRumorsPerDay);
             } catch (Throwable $exception) {
                 // The day stays unscanned and is asked again on the next run.
                 Logger::log(Logger::WARN, 'RumorScannerWorker', 'Scanning game day ' . $day['day'] . ' failed (' . $exception::class . ').');
@@ -199,12 +197,12 @@ final class RumorScannerWorker implements WorkerInterface
     }
 
     /**
-     * Returns the day as Markdown lines, the most important kept within MAX_LOG_CHARS and then put back in time
+     * Returns the day as Markdown lines, the most important kept within $maxChars and then put back in time
      * order; null for a quiet day (no line of the player, no notable action, no fight).
      *
      * @param array{events: list<array<string, mixed>>, fights: list<array<string, mixed>>} $day
      */
-    private function log(array $day): ?string
+    private function log(array $day, int $maxChars): ?string
     {
         $items = [];
         $notable = false;
@@ -254,7 +252,7 @@ final class RumorScannerWorker implements WorkerInterface
         foreach ($items as $index => [$priority, $gamets, $line]) {
             // One line per item: a line's own breaks or headings never reach the prompt's structure.
             $line = '- ' . self::clock($gamets) . ' ' . mb_substr(self::oneLine($line), 0, self::MAX_LINE, 'UTF-8');
-            if ($size + mb_strlen($line, 'UTF-8') + 1 > self::MAX_LOG_CHARS) {
+            if ($size + mb_strlen($line, 'UTF-8') + 1 > $maxChars) {
                 break;
             }
             $size += mb_strlen($line, 'UTF-8') + 1;
@@ -270,7 +268,7 @@ final class RumorScannerWorker implements WorkerInterface
      *
      * @param array{day: int, rumors: list<array{update_id: int, text: string}>} $day
      */
-    private function prompt(array $day, string $log): string
+    private function prompt(array $day, string $log, int $max): string
     {
         $template = @file_get_contents($this->templateDirectory . '/scan.md');
         if ($template === false) {
@@ -284,25 +282,25 @@ final class RumorScannerWorker implements WorkerInterface
             '{{date}}' => 'game day ' . $day['day'],
             '{{log}}' => $log,
             '{{rumors}}' => $rumors === [] ? '(none)' : implode("\n", $rumors),
-            '{{max}}' => (string) self::MAX_RUMORS_PER_DAY,
+            '{{max}}' => (string) $max,
         ]);
     }
 
     /**
-     * Checks the model's answer: at most MAX_RUMORS_PER_DAY proposals, each with a short text and a severity, or a
+     * Checks the model's answer: at most $max proposals, each with a short text and a severity, or a
      * same_as naming one of the live rumors it was shown. Anything else in a proposal is dropped; a broken answer throws.
      *
      * @param list<int> $known The IDs of the live rumors the model was shown; a proposal may repeat one.
      * @return list<array{text: string, place: ?string, people: list<string>, severity: string, same_as: ?int}>
      * @throws JsonException When the answer is not JSON.
      */
-    private static function proposals(string $answer, array $known): array
+    private static function proposals(string $answer, array $known, int $max): array
     {
         $decoded = json_decode(trim((string) preg_replace('/\A```(?:json)?\s*|\s*```\z/i', '', trim($answer))), true, 8, JSON_THROW_ON_ERROR);
         $list = is_array($decoded) && is_array($decoded['rumors'] ?? null) ? $decoded['rumors'] : [];
         $proposals = [];
         $player = PlayerName::forDisplay();
-        foreach (array_slice(array_values(array_filter($list, 'is_array')), 0, self::MAX_RUMORS_PER_DAY) as $item) {
+        foreach (array_slice(array_values(array_filter($list, 'is_array')), 0, $max) as $item) {
             $sameAs = is_int($item['same_as'] ?? null) && in_array($item['same_as'], $known, true) ? $item['same_as'] : null;
             $text = is_string($item['text'] ?? null) ? trim(str_replace($player, OghmaGameplayRules::PLAYER, $item['text'])) : '';
             if ($sameAs === null && ($text === '' || mb_strlen($text, 'UTF-8') > self::MAX_TEXT)) {

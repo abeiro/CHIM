@@ -41,7 +41,7 @@
  * - Background Life: a finished fight or a delivered letter between NPCs with
  *   an article counts as meeting, and writes a fight or letter fact.
  *
- * - happenings: a group of deaths at one place within GROUP_WINDOW_HOURS (any
+ * - happenings: a group of deaths at one place within rumors.group.window_hours (any
  *   killer, generic victims too), a dragon or a much stronger foe killed, a
  *   dragon soul absorbed, the player shouting in a city or town, a werewolf or
  *   vampire lord transformation, raising the dead (each with witnesses), and a
@@ -84,8 +84,6 @@ final class GameplayOghmaBatch
     private const KIND_TALK = 'talk';
     private const KIND_PARTY = 'party';
     // A group rumor: this many deaths at one place within this many game hours.
-    private const GROUP_MIN_DEATHS = 3;
-    private const GROUP_WINDOW_HOURS = 24;
     private const GROUP_MAX_DEATHS = 200;
     // Race names of the transformations people talk about; the way back is not news.
     private const TRANSFORM_RACES = '/werewolf|werebear|vampire lord/i';
@@ -242,7 +240,7 @@ final class GameplayOghmaBatch
     }
 
     /**
-     * Writes the group rumor once GROUP_MIN_DEATHS deaths happened at one place within GROUP_WINDOW_HOURS, whoever
+     * Writes the group rumor once rumors.group.min_deaths deaths happened at one place within rumors.group.window_hours, whoever
      * died; a later death there renews it while it lives. Nobody there to see it: the rumor waits for the judge.
      *
      * @param array<string, mixed> $event
@@ -253,14 +251,14 @@ final class GameplayOghmaBatch
         if ($event['location_id'] === null || $place['topic'] === null) {
             return;
         }
-        $from = max(0, $event['gamets'] - intdiv(self::GROUP_WINDOW_HOURS * WorldManager::GAMETS_PER_DAY, 24));
+        $from = max(0, $event['gamets'] - intdiv($this->settings->groupWindowHours * WorldManager::GAMETS_PER_DAY, 24));
         $deaths = OghmaGameplayDAO::deathsAt($this->playthroughId, $event['location_id'], $from, $event['id'], self::GROUP_MAX_DEATHS);
-        if (count($deaths) < self::GROUP_MIN_DEATHS) {
+        if (count($deaths) < $this->settings->groupMinDeaths) {
             return;
         }
         $audience = $this->audienceOf($event, ['actor', 'present', 'witness', 'listener'], 0, true);
         $count = count($deaths);
-        $rumor = $this->rumor('group_deaths', $this->severity->points('death') + ($count - 1) * RumorSeverity::SCORE_EXTRA_DEATH
+        $rumor = $this->rumor('group_deaths', $this->severity->points('death') + ($count - 1) * $this->severity->points('extra_death')
             + $this->severity->witnessPoints(count($audience)) + $this->settlementPoints($event['location_id']), 'group:' . $event['location_id']);
         // A group rumor the judge or an author suppressed in this window is not written again by the next death.
         if ($this->renewed($rumor, $audience, $event) || OghmaGameplayDAO::hasRumorSince($this->playthroughId, $rumor['renew_key'], $from)) {
@@ -340,7 +338,7 @@ final class GameplayOghmaBatch
             'transform' => "transform:{$who}",
             default => null,
         };
-        $rumor = $this->rumor($trigger, RumorSeverity::HAPPENING_SCORES[$trigger] + $this->severity->witnessPoints(count($audience)) + $settlement, $renewKey);
+        $rumor = $this->rumor($trigger, $this->severity->points($trigger) + $this->severity->witnessPoints(count($audience)) + $settlement, $renewKey);
         if ($this->renewed($rumor, $audience, $event)) {
             return;
         }
@@ -401,7 +399,7 @@ final class GameplayOghmaBatch
             'place' => $holdName,
             'event_key' => 'm:' . $milestone['milestone_id'],
             'spread' => OghmaGameplayRules::spreadPlan($holdTag, [], true),
-        ] + $this->rumor($trigger, RumorSeverity::HAPPENING_SCORES[$trigger]));
+        ] + $this->rumor($trigger, $this->severity->points($trigger)));
     }
 
     /**

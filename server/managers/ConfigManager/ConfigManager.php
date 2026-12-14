@@ -297,6 +297,20 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_RUMORS_POINTS_BIG_BOUNTY = 'oghma.gameplay.rumors.points.big_bounty';
     public const OGHMA_GAMEPLAY_RUMORS_BOUNTY = 'oghma.gameplay.rumors.bounty';
     public const OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY = 'oghma.gameplay.rumors.big_bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_GROUP_WINDOW_HOURS = 'oghma.gameplay.rumors.group.window_hours';
+    public const OGHMA_GAMEPLAY_RUMORS_GROUP_MIN_DEATHS = 'oghma.gameplay.rumors.group.min_deaths';
+    public const OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED = 'oghma.gameplay.rumors.scanner.enabled';
+    public const OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_LOG_CHARS = 'oghma.gameplay.rumors.scanner.max_log_chars';
+    public const OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_PER_DAY = 'oghma.gameplay.rumors.scanner.max_per_day';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_EXTRA_DEATH = 'oghma.gameplay.rumors.points.extra_death';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_KILL = 'oghma.gameplay.rumors.points.dragon_kill';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_STRONGER_KILL = 'oghma.gameplay.rumors.points.stronger_kill';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_SOUL = 'oghma.gameplay.rumors.points.dragon_soul';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_SHOUT = 'oghma.gameplay.rumors.points.shout';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_TRANSFORM = 'oghma.gameplay.rumors.points.transform';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_REANIMATE = 'oghma.gameplay.rumors.points.reanimate';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_JARL_CHANGE = 'oghma.gameplay.rumors.points.jarl_change';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_HOLD_SIDE = 'oghma.gameplay.rumors.points.hold_side';
     // Rumor settings whose values must rise in this order; set() refuses a value that breaks it.
     private const OGHMA_GAMEPLAY_RUMORS_ASCENDING = [
         [self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE, self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR, self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY],
@@ -1538,6 +1552,62 @@ final class ConfigManager
         self::OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY => [
             'type' => 'int', 'range' => [1, 100000], 'default' => 1000, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Advanced. Bounty gold that makes a crime much bigger news. Must stay above Bounty.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_GROUP_WINDOW_HOURS => [
+            'type' => 'int', 'range' => [1, 168], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game hours in which deaths at one place count as one group rumor.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_GROUP_MIN_DEATHS => [
+            'type' => 'int', 'range' => [2, 50], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Deaths at one place within the group window that make a group rumor.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "On by default: once each game day ends, the background model reads that day and proposes rumors people would spread, for the rumor judge. Off, no day is read.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_LOG_CHARS => [
+            'type' => 'int', 'range' => [1000, 20000], 'default' => 6000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most characters of the day's log the daily scanner sends; the most important lines are kept.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_PER_DAY => [
+            'type' => 'int', 'range' => [1, 10], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most rumors the daily scanner proposes for one game day.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_EXTRA_DEATH => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for each death of a group past the first.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_KILL => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a dragon slain.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_STRONGER_KILL => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a far stronger foe killed.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_SOUL => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a dragon's soul absorbed.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_SHOUT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a shout by you in a city or town.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_TRANSFORM => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a werewolf, werebear or vampire lord transformation.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_REANIMATE => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for raising someone from the dead.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_JARL_CHANGE => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 7, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a new Jarl.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_HOLD_SIDE => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 9, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a hold changing sides.",
         ],
         self::OGHMA_GAMEPLAY_NPC_LEARNS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,

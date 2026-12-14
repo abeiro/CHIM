@@ -78,13 +78,16 @@ final class RumorSeverity
         'crowd' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_CROWD,
         'bounty' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_BOUNTY,
         'big_bounty' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_BIG_BOUNTY,
-    ];
-    // Each death of a group past the first.
-    public const SCORE_EXTRA_DEATH = 1;
-    // The base of each happening a trigger writes on a place's (or hold's) article.
-    public const HAPPENING_SCORES = [
-        'dragon_kill' => 6, 'stronger_kill' => 3, 'dragon_soul' => 5, 'shout' => 2, 'transform' => 4, 'reanimate' => 2,
-        'jarl_change' => 7, 'hold_side' => 9,
+        // Each death of a group past the first, then the base of each happening a trigger writes on a place's article.
+        'extra_death' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_EXTRA_DEATH,
+        'dragon_kill' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_KILL,
+        'stronger_kill' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_STRONGER_KILL,
+        'dragon_soul' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_SOUL,
+        'shout' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_SHOUT,
+        'transform' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_TRANSFORM,
+        'reanimate' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_REANIMATE,
+        'jarl_change' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_JARL_CHANGE,
+        'hold_side' => ConfigManager::OGHMA_GAMEPLAY_RUMORS_POINTS_HOLD_SIDE,
     ];
 
     /**
