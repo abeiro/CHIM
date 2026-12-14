@@ -348,11 +348,12 @@ Rechat and book comments keep their own prompt paths. The segments of one
 NPC reply count as one event, and the three newest location changes are
 always kept outside the limit (they still count toward the token budget).
 
-**History mode** (`context.history_mode`, every scope) is `standard`
-(default) or `compact`. Standard writes one message per history line, with
-the answering NPC's own replies as assistant messages holding the JSON answer
-it gave. Compact writes the whole history as one `<conversation_history>`
-user message. See [PromptManager](../PromptManager/README.md#history).
+**History mode** (`context.history_mode`, every scope) is `compact`
+(default) or `standard`. Compact writes the whole history as one user message,
+`## Conversation history` with one `- ` line per event and the NPC's own lines
+as plain text. Standard writes one message per history line, with the
+answering NPC's own replies as assistant messages holding the JSON answer it
+gave. See [PromptManager](../PromptManager/README.md#history).
 
 **Short-term memory in compact chat** (`memory.compact_scene_history`,
 boolean, every scope, default `true`) adds recent scene summaries before the
@@ -478,8 +479,9 @@ Settings page shows both under Context & Knowledge, "History and event
 context".
 
 **Excluded prompt sections** (`context.prompt_excluded_sections`, type
-`prompt_section_list`, every scope, default `["nearby_actors.equipment_descriptions"]`,
-so nearby NPCs' equipped items keep their names without descriptions) is a JSON list of prompt
+`prompt_section_list`, every scope, default `["nearby_actors.equipment_descriptions", "first_meeting"]`,
+so nearby NPCs' equipped items keep their names without descriptions and the
+first-meeting note is left out) is a JSON list of prompt
 sections and `<character>` fields that NPC dialogue prompts leave out, read
 for the answering NPC like the history exclusions (`[]` clears an inherited
 list; an absent key inherits). Only the keys of

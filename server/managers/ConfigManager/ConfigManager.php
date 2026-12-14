@@ -376,6 +376,7 @@ final class ConfigManager
         'relationships' => "the author's relationships of the NPC to the people present",
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
+        'first_meeting' => 'the note that the NPC and the player have only just met',
         'player_identity' => "the player's race, sex and visible gear, read from the game",
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
@@ -1434,7 +1435,7 @@ final class ConfigManager
             'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
         ],
         self::CONTEXT_HISTORY_MODE => [
-            'type' => 'history_mode', 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'history_mode', 'default' => 'compact', 'scopes' => self::EVERY_SCOPE,
             'description' => "How the history is written in the prompt. Standard: one message per line, the NPC's own replies as its earlier JSON answers. Compact: the whole history as one narrative block.",
         ],
         // Read for the answering NPC, like context.history_mode. Off leaves the prompt exactly as without the setting.
@@ -1465,9 +1466,9 @@ final class ConfigManager
         ],
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
-            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions'], 'scopes' => self::EVERY_SCOPE,
+            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions', 'first_meeting'], 'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'By default only the descriptions of nearby NPCs\' equipped items are omitted; their names stay. '
+                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay) and the first-meeting note are omitted. '
                 . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.

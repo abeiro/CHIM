@@ -51,8 +51,10 @@ lines are written:
   when stored), `action` (always empty) and `message`. Game-authored lines of
   the NPC (`menu_dialogue`, `ambient_dialogue`) stay user messages as the game
   wrote them.
-- `compact`: the whole history is one user message, one line per event as
-  above, inside `<conversation_history>`; no assistant messages.
+- `compact` (the default): the whole history is one user message, one `- `
+  line per event as above, under `## Conversation history` (inside
+  `<conversation_history>` without Markdown); no assistant messages. Its time
+  headers are one level deeper (`### <date>`, `#### <time>`).
 
 In Compact Chat, **Short-Term Memory in Compact Chat**
 (`memory.compact_scene_history`, on by default) adds up to
