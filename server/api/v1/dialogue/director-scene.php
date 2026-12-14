@@ -517,16 +517,20 @@ try {
             $cancelWhen
         );
         // A failed performance can drop a beat. Never publish a shortened or non-alternating idle exchange.
-        if ($plan === null || $cancelledDuringCall || !$canDispatch()
+        if ($plan === null || $cancelledDuringCall || !$current()
             || ($ambient !== null && count($plan['lines']) !== count($reply->data['lines']))) {
             return;
         }
-        $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request, $input, $current): ?array {
-            if (isset($input['conversation_id']) && !$current()) {
+        $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request, $input, $canDispatch): ?array {
+            if (isset($input['conversation_id']) && !$canDispatch()) {
                 return null;
             }
             return DirectorSceneSpeech::forNpc($line, $request->requestId);
         });
+        // Missing audio permits text fallback. A disconnected idle scene must instead retire before publication.
+        if ($ambient !== null && !$canDispatch()) {
+            return;
+        }
         $queue = DirectorSceneScript::withoutStoredFields($plan);
         if (isset($input['conversation_id'])) {
             $queue['conversation_id'] = $input['conversation_id'];
