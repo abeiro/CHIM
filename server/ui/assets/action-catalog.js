@@ -19,8 +19,8 @@
  * case-sensitive action ID: an accepted provider's projection gets the same editor; a saved row reported under
  * `unowned` and a missing provider get a read-only notice.
  *
- * Upload CSV opens Imported files: POST /edit/action-import/preview, then the reviewed import, and export or delete
- * of a source. Test an NPC opens the offer preview (GET /edit/npc and /edit/action-offer-preview/...). Interact
+ * A plugin content action (content.actions) carries a projection like a built-in, with the plugin's own settings
+ * on Behaviour. Test an NPC opens the offer preview (GET /edit/npc and /edit/action-offer-preview/...). Interact
  * recipes edit the stock recipes through /edit/interact-compositions. Nothing is read until the user asks.
  * Every server or user value is placed with textContent or a form value, never as markup.
  */
@@ -91,8 +91,6 @@
     };
     const CATEGORY_ORDER = ['movement', 'companion', 'combat', 'trade', 'items', 'social', 'services', 'crime', 'books_music', 'narrator', 'custom', 'plugin'];
     const groupLabel = (category) => (category === 'plugin' ? 'Plugin actions' : OPTION_LABELS[category] || category);
-    // An imported action's owner: import_<source> for a CSV file. A plugin's content.actions use the plugin id.
-    const IMPORT_OWNER_PATTERN = /^import_[a-z0-9]{1,24}$/;
     const CORE = 'core';
     const ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
     // A plugin owner is its manifest id and its action ID is the wire name, kept case-sensitive
@@ -104,8 +102,8 @@
     const VALUE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
     const TEXT_FIELDS = FIELDS.slice(0, 4);
     const isCore = (saved) => saved.owner === CORE;
-    // An imported action is edited with the same fields as a built-in; its projection says so.
-    const isImported = (saved) => saved.imported === true;
+    // A plugin content action is edited with the same fields as a built-in; its projection says so.
+    const isContent = (saved) => saved.content === true;
     const pluginKeyOk = (owner, id) => typeof owner === 'string' && owner.length <= PLUGIN_OWNER_MAX && PLUGIN_OWNER_PATTERN.test(owner)
         && typeof id === 'string' && PLUGIN_ID_PATTERN.test(id);
     const CONTROL = /\p{C}/u;
@@ -125,7 +123,9 @@
     const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
     const isInt = (value) => Number.isInteger(value) && value >= 0;
     const typed = (type, value) => (type === 'boolean' ? typeof value === 'boolean'
-        : type === 'integer' ? Number.isInteger(value) : typeof value === 'string');
+        : type === 'integer' ? Number.isInteger(value) : type === 'number' ? Number.isFinite(value) : typeof value === 'string');
+    // Integer and number fields are edited as text in a number input and sent as numbers.
+    const numeric = (spec) => spec.type === 'integer' || spec.type === 'number';
 
     /** Whether one field of a projection has every value this page needs; a missing or odd field stays read-only. */
     function usableField(spec, field) {
@@ -134,19 +134,18 @@
         if (spec.type === 'string' && Array.isArray(field.options)) return field.options.every((option) => typeof option === 'string');
         if (spec.type === 'string') return isInt(field.min_length) && isInt(field.max_length) && field.min_length <= field.max_length;
         if (spec.type === 'integer') return Number.isInteger(field.minimum) && Number.isInteger(field.maximum) && field.minimum <= field.maximum;
+        if (spec.type === 'number') return Number.isFinite(field.minimum) && Number.isFinite(field.maximum) && field.minimum <= field.maximum;
         return true;
     }
 
     /** Whether a projection names a declared action this page may address. */
     function validProjection(action) {
         if (!isObject(action) || !isInt(action.revision) || !isObject(action.fields) || !Array.isArray(action.problems)) return false;
-        return action.owner === CORE || IMPORT_OWNER_PATTERN.test(action.owner)
-            ? typeof action.id === 'string' && ID_PATTERN.test(action.id)
-            : pluginKeyOk(action.owner, action.id);
+        return action.owner === CORE ? typeof action.id === 'string' && ID_PATTERN.test(action.id) : pluginKeyOk(action.owner, action.id);
     }
 
     const humanize = (name) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
-    const TYPE_WORDS = { boolean: 'on or off', integer: 'whole number', string: 'text' };
+    const TYPE_WORDS = { boolean: 'on or off', integer: 'whole number', number: 'number', string: 'text' };
     /**
      * The specs of a plugin projection: the four text fields, then each typed value it declares, in the
      * server's order and with the server's type. No core unit, cap or relabel applies to these.
@@ -167,11 +166,22 @@
         return specs;
     }
 
+    /** The settings a plugin content action declares, after its standard fields, with the plugin's label and note. */
+    function settingSpecs(saved) {
+        return Object.entries(saved.fields).filter(([name, field]) => VALUE_NAME_PATTERN.test(name) && isObject(field) && field.setting === true
+            && Object.hasOwn(TYPE_WORDS, field.type)).map(([name, field]) => ({
+            name, type: field.type, setting: true, optional: field.optional === true,
+            label: typeof field.label === 'string' && field.label !== '' ? field.label : humanize(name),
+            note: typeof field.note === 'string' && field.note !== '' ? field.note : undefined,
+        }));
+    }
+
     // A sale projection carries sale_blocked_by_invalid_override; only a core sale declares the price cap.
     const isSale = (saved) => isCore(saved) && (typeof saved.sale_blocked_by_invalid_override === 'boolean' || Object.hasOwn(saved.fields, 'max_price'));
     // The fields this action declares. A sale always declares its price cap, so a sale without one shows it read-only;
     // any other field the projection does not name is not shown at all.
-    const specsOf = (saved) => (!isCore(saved) && !isImported(saved) ? pluginSpecs(saved) : FIELDS.filter((spec) => Object.hasOwn(saved.fields, spec.name) || (spec.name === 'max_price' && isSale(saved))))
+    const specsOf = (saved) => (isContent(saved) ? [...FIELDS.filter((spec) => Object.hasOwn(saved.fields, spec.name)), ...settingSpecs(saved)]
+        : !isCore(saved) ? pluginSpecs(saved) : FIELDS.filter((spec) => Object.hasOwn(saved.fields, spec.name) || (spec.name === 'max_price' && isSale(saved))))
         .map((spec) => saved.owner === 'core' && saved.id === 'hire_carriage' && spec.name === 'cost_gold'
             ? { ...spec, label: 'Carriage fare' }
             : saved.owner === 'core' && saved.id === 'hire_ferry' && spec.name === 'cost_gold'
@@ -189,7 +199,7 @@
     // take_gold_from_player on its maximum, rent_room on its fee and hire_carriage and hire_ferry on their fee and driver roster,
     // when the projection declares them.
     // A plugin action stops on enabled and on each typed value it declares, as its server guards do.
-    const gateFields = (saved) => (isImported(saved) ? ['enabled'] : !isCore(saved) ? ['enabled', ...pluginSpecs(saved).filter((spec) => spec.value).map((spec) => spec.name)]
+    const gateFields = (saved) => (isContent(saved) ? ['enabled'] : !isCore(saved) ? ['enabled', ...pluginSpecs(saved).filter((spec) => spec.value).map((spec) => spec.name)]
         : isSale(saved) ? ['enabled', 'max_price']
             : ['enabled', ...['max_amount', 'cost_gold', 'allowed_npc_names'].filter((name) => Object.hasOwn(saved.fields, name))]);
     const gateProblem = (saved, problem) => isObject(problem) && typeof problem.reason === 'string'
@@ -330,7 +340,7 @@
             const text = summaryField.effective.trim() !== '' ? summaryField.effective : description.effective;
             if (rowText.textContent !== text) rowText.textContent = text;
         }
-        if (dialog.open && openKey === key) paintEffectiveText(advancedHost, description, !isCore(saved) && !isImported(saved));
+        if (dialog.open && openKey === key) paintEffectiveText(advancedHost, description, !isCore(saved) && !isContent(saved));
         const label = fieldNamed(saved, 'label');
         const name = row.querySelector('.action-name-text');
         if (label && label.effective.trim() !== '') {
@@ -402,7 +412,9 @@
             case 'on': return row.dataset.enabled !== '0';
             case 'off': return row.dataset.enabled === '0';
             case 'changed': return row.dataset.metaChanged === '1' || row.dataset.policyChanged === '1';
-            case 'builtin': case 'imported': case 'plugin': return row.dataset.source === state.status;
+            case 'builtin': return row.dataset.source === 'builtin';
+            // Plugin covers both a plugin's PHP declarations and its content.actions.
+            case 'plugin': return row.dataset.source === 'plugin' || row.dataset.source === 'content';
             default: return true;
         }
     };
@@ -592,13 +604,13 @@
             const field = fieldOf(saved, spec);
             if (!field) return;
             const value = field.supplied !== null ? field.supplied : field.default;
-            draft[spec.name] = { mode: field.supplied !== null ? 'override' : 'default', value: spec.type === 'integer' ? String(value) : normalized(spec, value), clear: false };
+            draft[spec.name] = { mode: field.supplied !== null ? 'override' : 'default', value: numeric(spec) ? String(value) : normalized(spec, value), clear: false };
         });
         return draft;
     }
 
     // Whether a draft value is the default; an override equal to the default stores nothing new.
-    const sameAsDefault = (spec, field, entry) => (spec.type === 'integer' ? entry.value.trim() === String(field.default)
+    const sameAsDefault = (spec, field, entry) => (numeric(spec) ? entry.value.trim() === String(field.default)
         : spec.type === 'boolean' ? entry.value === field.default : normalized(spec, entry.value) === normalized(spec, field.default));
 
     function fieldDirty(saved, spec, entry) {
@@ -606,7 +618,7 @@
         if (!field || !entry) return false;
         if (entry.mode === 'default') return field.supplied !== null || entry.clear;
         if (field.supplied === null) return !sameAsDefault(spec, field, entry);
-        return spec.type === 'integer' ? entry.value.trim() !== String(field.supplied) : entry.value !== normalized(spec, field.supplied);
+        return numeric(spec) ? entry.value.trim() !== String(field.supplied) : entry.value !== normalized(spec, field.supplied);
     }
     const dirtyFields = (ed) => specsOf(ed.saved).filter((spec) => fieldDirty(ed.saved, spec, ed.draft[spec.name]));
     const isDirty = (ed) => ed.saved !== null && dirtyFields(ed).length > 0;
@@ -620,6 +632,12 @@
             const number = /^-?\d+$/.test(text) ? Number(text) : NaN;
             return Number.isSafeInteger(number) && number >= field.minimum && number <= field.maximum
                 ? '' : 'Enter a whole number from ' + field.minimum + ' to ' + field.maximum + '.';
+        }
+        if (spec.type === 'number') {
+            const text = entry.value.trim();
+            const number = /^-?\d+(\.\d+)?$/.test(text) ? Number(text) : NaN;
+            return Number.isFinite(number) && number >= field.minimum && number <= field.maximum
+                ? '' : 'Enter a number from ' + field.minimum + ' to ' + field.maximum + '.';
         }
         if (spec.type === 'string' && Array.isArray(field.options)) {
             return field.options.includes(entry.value) ? '' : 'Choose one of the listed values.';
@@ -725,7 +743,7 @@
         specs.filter((spec) => !TEXT_ORDER.includes(spec.name)).forEach((spec) => ui.behaviour.append(renderField(ed, spec)));
         if (!ui.text.childElementCount) ui.text.append(make('p', { class: 'ac-section-text' }, 'This action has no text to edit.'));
 
-        if (isCore(ed.saved) || isImported(ed.saved)) {
+        if (isCore(ed.saved) || isContent(ed.saved)) {
             const scopes = scopesOf(ed.saved);
             if (scopes) {
                 const facts = make('dl', { class: 'ac-facts' });
@@ -771,8 +789,8 @@
                 ? make('select', { id: base + '-value', 'data-ac-value': spec.name })
                 : spec.rows
                     ? make('textarea', { id: base + '-value', rows: spec.rows, 'data-ac-value': spec.name, spellcheck: spec.multiline ? 'false' : 'true', 'data-ac-multiline': spec.multiline || null })
-                    : make('input', spec.type === 'integer'
-                        ? { type: 'number', inputmode: 'numeric', min: field.minimum, max: field.maximum, step: 1, id: base + '-value', 'data-ac-value': spec.name }
+                    : make('input', numeric(spec)
+                        ? { type: 'number', inputmode: spec.type === 'integer' ? 'numeric' : 'decimal', min: field.minimum, max: field.maximum, step: spec.type === 'integer' ? 1 : 'any', id: base + '-value', 'data-ac-value': spec.name }
                         : { type: 'text', id: base + '-value', autocomplete: 'off', 'data-ac-value': spec.name });
             if (Array.isArray(field.options)) {
                 field.options.forEach((option) => input.append(make('option', { value: option }, OPTION_LABELS[option] || humanize(option))));
@@ -808,7 +826,7 @@
         const locked = ed.busy || ed.unknown || resetting;
         const overriding = entry.mode === 'override';
         parts.input.disabled = locked;
-        const shown = overriding ? entry.value : (spec.type === 'integer' ? String(field.default) : normalized(spec, field.default));
+        const shown = overriding ? entry.value : (numeric(spec) ? String(field.default) : normalized(spec, field.default));
         if (spec.type === 'boolean') parts.input.checked = shown;
         else if (parts.input.value !== shown) parts.input.value = shown;
         parts.pill.hidden = field.supplied === null;
@@ -818,7 +836,7 @@
         const defaultWords = 'Default: ' + display(spec, normalized(spec, field.default)) + (spec.unit ? ' ' + spec.unit : '');
         if (spec.type === 'string' && !Array.isArray(field.options)) {
             parts.hint.textContent = Array.from(shown).length + ' / ' + field.max_length;
-        } else if (spec.type === 'integer') {
+        } else if (numeric(spec)) {
             parts.hint.textContent = field.minimum + ' to ' + field.maximum + (spec.unit ? ' ' + spec.unit : '') + ' · ' + defaultWords;
         } else {
             parts.hint.textContent = defaultWords;
@@ -899,7 +917,7 @@
             if (entry.mode === 'default') { reset.push(spec.name); return; }
             const problem = fieldError(spec, field, entry);
             if (problem) { errors[spec.name] = problem; return; }
-            set[spec.name] = spec.type === 'integer' ? Number(entry.value.trim()) : normalized(spec, entry.value);
+            set[spec.name] = numeric(spec) ? Number(entry.value.trim()) : normalized(spec, entry.value);
         });
         ed.errors = errors;
         const invalid = specsOf(ed.saved).find((spec) => errors[spec.name]);
@@ -1156,7 +1174,7 @@
     }
     const policyStored = (entry) => isObject(entry.saved.policy) && Object.keys(entry.saved.policy).length > 0;
 
-    const validPolicy = (value) => isObject(value) && (value.owner === CORE || IMPORT_OWNER_PATTERN.test(value.owner) || PLUGIN_OWNER_PATTERN.test(value.owner))
+    const validPolicy = (value) => isObject(value) && (value.owner === CORE || PLUGIN_OWNER_PATTERN.test(value.owner))
         && typeof value.id === 'string' && ID_PATTERN.test(value.id)
         && isInt(value.revision) && Array.isArray(value.fields) && Array.isArray(value.problems);
 
@@ -1261,7 +1279,7 @@
             Object.entries(RULE_STATES).forEach(([name, words]) => rules.append(choose('state_' + name, words,
                 { any: 'Any', require: 'Only when ' + words.toLowerCase(), forbid: 'Hide when ' + words.toLowerCase() })));
             rules.append(choose('location_type', 'Indoors or outdoors', { any: 'Anywhere', interior: 'Only indoors', exterior: 'Only outdoors' }));
-            // Imported actions are never offered on Rechat turns, so they have no Rechat rule.
+            // Plugin content actions are never offered on Rechat turns, so they have no Rechat rule.
             if (saved.fields.includes('rechat')) rules.append(choose('rechat', 'Rechat turns', { allow: 'Normal and Rechat', hide: 'Hide in Rechat', only: 'Only in Rechat' }));
             const hours = make('div', { class: 'ac-meta-value' });
             const hour = (name, text) => {
@@ -1572,7 +1590,7 @@
         else if (source.dataset.acRemoteOwner !== undefined) mountRemote(key, source.dataset.acRemoteOwner, source.dataset.acRemoteId);
         else panels.text.append(make('p', { class: 'ac-section-text' }, 'This action\'s text is fixed. Its full text is under Advanced.'));
         if (!behaviourMetaHost.childElementCount && !policyCooldownHost.childElementCount) behaviourMetaHost.append(make('p', { class: 'ac-section-text' }, 'Nothing to change here for this action.'));
-        if (current && current.saved) paintEffectiveText(advancedHost, fieldNamed(current.saved, 'description'), !isCore(current.saved) && !isImported(current.saved));
+        if (current && current.saved) paintEffectiveText(advancedHost, fieldNamed(current.saved, 'description'), !isCore(current.saved) && !isContent(current.saved));
         dialogBody.scrollTop = 0;
         paint();
         dialogTitle.focus();
@@ -1635,7 +1653,7 @@
             || Array.from(policies.values()).some((entry) => entry.busy || policyDirty(entry))) { event.preventDefault(); event.returnValue = ''; }
     });
 
-    // ---- Other dialogs: Imported files and Test an NPC --------------------------------------------------
+    // ---- Other dialogs: Test an NPC --------------------------------------------------
 
     const dialogOpeners = new Map();
     root.addEventListener('click', (event) => {
@@ -1655,7 +1673,7 @@
         const row = event.target.closest('[data-ac-row]');
         if (row && !event.target.closest('.ac-switch')) openDetails(row.dataset.key, row.querySelector('[data-ac-open]'));
     });
-    root.querySelectorAll('dialog[id="ac-files-dialog"], dialog[id="ac-test-dialog"]').forEach((other) => {
+    root.querySelectorAll('dialog[id="ac-test-dialog"]').forEach((other) => {
         other.addEventListener('click', (event) => { if (event.target === other) other.close(); });
         other.addEventListener('close', () => {
             const back = dialogOpeners.get(other);
@@ -1663,158 +1681,6 @@
             if (back && back.isConnected) back.focus();
         });
     });
-
-    // ---- Imported files: preview a CSV file, import the reviewed preview, export or delete a source ---------
-
-    (() => {
-        const card = root.querySelector('[data-ac-import]');
-        if (!card) return;
-        const IMPORT_MARKER = 'action-import';
-        const base = root.dataset.editBase + '/action-import';
-        const sourceInput = card.querySelector('#ac-import-source');
-        const fileInput = card.querySelector('#ac-import-file');
-        const previewButton = card.querySelector('[data-ac-import-preview]');
-        const applyButton = card.querySelector('[data-ac-import-apply]');
-        const status = card.querySelector('[data-ac-import-status]');
-        const output = card.querySelector('[data-ac-import-output]');
-        let reviewed = null;
-        const sayImport = (text, isError = false) => { status.textContent = text; status.classList.toggle('is-error', isError); };
-        const STATUS_WORDS = { new: 'New', update: 'Updated (higher import_version)', kept: 'Kept (same or lower import_version)' };
-
-        fileInput.addEventListener('change', () => {
-            reviewed = null;
-            applyButton.disabled = true;
-            output.replaceChildren();
-            const chosen = fileInput.files?.[0];
-            const match = chosen ? /^(.*?)(_actions)?\.csv$/i.exec(chosen.name) : null;
-            if (match && sourceInput.value.trim() === '') sourceInput.value = match[1].toLowerCase().slice(0, 24);
-        });
-        sourceInput.addEventListener('input', () => { reviewed = null; applyButton.disabled = true; });
-
-        previewButton.addEventListener('click', async () => {
-            const chosen = fileInput.files?.[0];
-            const source = sourceInput.value.trim();
-            reviewed = null;
-            applyButton.disabled = true;
-            output.replaceChildren();
-            if (!chosen || !/^[a-z][a-z0-9]{0,23}$/.test(source)) { sayImport('Choose a CSV file and a source name of 1 to 24 lowercase letters or digits, starting with a letter.', true); return; }
-            if (chosen.size > 262144) { sayImport('The file is larger than 256 KiB.', true); return; }
-            sayImport('Checking…');
-            try {
-                const csv = await chosen.text();
-                const preview = await api(base + '/preview', 'POST', { source, csv }, IMPORT_MARKER);
-                const problems = Array.isArray(preview.problems) ? preview.problems.filter((text) => typeof text === 'string') : [];
-                const actions = Array.isArray(preview.actions) ? preview.actions.filter(isObject) : [];
-                const removed = Array.isArray(preview.removed) ? preview.removed.filter((text) => typeof text === 'string') : [];
-                if (problems.length) {
-                    const items = make('ul', { class: 'ac-points' });
-                    problems.forEach((text) => items.append(make('li', {}, text)));
-                    output.append(items);
-                    sayImport('Not imported: fix ' + plural(problems.length, 'problem', 'problems') + ' in the file and preview it again.', true);
-                    return;
-                }
-                const table = make('table', { class: 'ac-preview-table' });
-                const head = make('tr');
-                ['Action', 'Label', 'Script', 'Version', 'What happens'].forEach((text) => head.append(make('th', { scope: 'col' }, text)));
-                const thead = make('thead');
-                thead.append(head);
-                const tbody = make('tbody');
-                actions.forEach((action) => {
-                    const tr = make('tr');
-                    const code = make('td', { 'data-label': 'Action' });
-                    code.append(make('code', {}, String(action.id)));
-                    tr.append(code, make('td', { 'data-label': 'Label' }, String(action.label ?? '')), make('td', { 'data-label': 'Script' }, String(action.script ?? '')),
-                        make('td', { 'data-label': 'Version' }, String(action.import_version ?? '')), make('td', { 'data-label': 'What happens' }, STATUS_WORDS[action.status] || String(action.status)));
-                    tbody.append(tr);
-                });
-                table.append(thead, tbody);
-                const wrap = make('div', { class: 'ac-preview-table-wrap' });
-                wrap.append(table);
-                output.append(wrap);
-                if (removed.length) output.append(make('p', { class: 'ac-section-text' }, 'Removed with their edits, because the file no longer lists them: ' + removed.join(', ') + '.'));
-                reviewed = { source, csv, digest: preview.digest };
-                applyButton.disabled = typeof preview.digest !== 'string';
-                sayImport('Check the list, then press Import. Your edits to actions already imported are kept.');
-            } catch (error) {
-                sayImport('Not checked: ' + describe(error), true);
-            }
-        });
-
-        applyButton.addEventListener('click', async () => {
-            if (!reviewed) return;
-            applyButton.disabled = true;
-            sayImport('Importing…');
-            try {
-                const result = await api(base, 'POST', reviewed, IMPORT_MARKER);
-                const count = (name) => (Array.isArray(result[name]) ? result[name].length : 0);
-                sayImport('Imported: ' + count('added') + ' new, ' + count('updated') + ' updated, ' + count('kept') + ' kept, ' + count('removed') + ' removed. Reloading…');
-                window.location.reload();
-            } catch (error) {
-                sayImport('Not imported: ' + describe(error), true);
-                applyButton.disabled = false;
-            }
-        });
-
-        /** Downloads one imported source as CSV, with the user's edits. */
-        async function exportSource(owner, report) {
-            try {
-                const answer = await api(base + '/' + encodeURIComponent(owner) + '/export');
-                const blob = new Blob([String(answer.csv ?? '')], { type: 'text/csv' });
-                const link = make('a', { href: URL.createObjectURL(blob), download: String(answer.file_name || owner + '.csv') });
-                document.body.append(link);
-                link.click();
-                link.remove();
-                URL.revokeObjectURL(link.href);
-                report('Exported ' + owner.slice(7) + '.', false);
-            } catch (error) {
-                report('Not exported: ' + describe(error), true);
-            }
-        }
-
-        card.addEventListener('click', async (event) => {
-            const exporter = event.target.closest('[data-ac-import-export]');
-            const remover = event.target.closest('[data-ac-import-delete]');
-            if (!exporter && !remover) return;
-            const owner = (exporter || remover).dataset.owner;
-            if (!IMPORT_OWNER_PATTERN.test(owner)) return;
-            if (exporter) { exportSource(owner, sayImport); return; }
-            if (!window.confirm('Delete every action of ' + owner.slice(7) + ' and your edits to them? The game imports a file in its folder again on the next load.')) return;
-            try {
-                await api(base + '/' + encodeURIComponent(owner), 'DELETE', {}, IMPORT_MARKER);
-                sayImport('Deleted. Reloading…');
-                window.location.reload();
-            } catch (error) {
-                sayImport('Not deleted: ' + describe(error), true);
-            }
-        });
-
-        // Export CSV in the toolbar: one imported file downloads at once; with several, Imported files lists them.
-        root.querySelector('[data-ac-export-any]')?.addEventListener('click', (event) => {
-            const owners = (event.currentTarget.dataset.owners || '').split(' ').filter((owner) => IMPORT_OWNER_PATTERN.test(owner));
-            if (owners.length === 1) { exportSource(owners[0], (text) => say(text)); return; }
-            if (owners.length > 1) {
-                const files = root.querySelector('#ac-files-dialog');
-                dialogOpeners.set(files, event.currentTarget);
-                files.showModal();
-                card.querySelector('.ac-import-sources [data-ac-import-export]')?.focus();
-            }
-        });
-
-        // Delete one imported action from its Advanced details.
-        dialogBody.addEventListener('click', async (event) => {
-            const remover = event.target.closest('[data-ac-import-delete-action]');
-            if (!remover || !IMPORT_OWNER_PATTERN.test(remover.dataset.owner) || !ID_PATTERN.test(remover.dataset.id)) return;
-            if (!window.confirm('Delete ' + remover.dataset.id + ' and your edits to it?')) return;
-            const note = remover.parentElement.querySelector('[data-ac-import-delete-status]');
-            try {
-                await api(base + '/' + encodeURIComponent(remover.dataset.owner) + '/' + encodeURIComponent(remover.dataset.id), 'DELETE', {}, IMPORT_MARKER);
-                if (note) note.textContent = 'Deleted. Reloading…';
-                window.location.reload();
-            } catch (error) {
-                if (note) note.textContent = 'Not deleted: ' + describe(error);
-            }
-        });
-    })();
 
     // ---- Offer Preview ----------------------------------------------------------------------------------
 

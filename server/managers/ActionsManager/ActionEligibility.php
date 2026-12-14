@@ -20,9 +20,9 @@
  * - role_names: extra names that pass the role check, such as modded guards.
  * - cooldown_seconds: for actions with an in-game hold, in in-game seconds from 0 (no hold) to
  *   MAX_COOLDOWN; the hold ledgers stay as they are, only the window changes. Every other built-in
- *   that reports a receipt, and every imported action, takes it too, in real seconds since that
- *   NPC's last applied receipt (built-in) or last run in game (imported).
- * - Context rules, for every built-in and imported action: available_to (npc, follower),
+ *   that reports a receipt, and every plugin content action, takes it too, in real seconds since that
+ *   NPC's last applied receipt (built-in) or last run in game (plugin content).
+ * - Context rules, for every built-in and plugin content action: available_to (npc, follower),
  *   require_state and forbid_state (in_combat, weapon_drawn, sitting, sleeping, sneaking of the
  *   answering NPC), location_type (interior or exterior), allow_locations and deny_locations (text
  *   found in the location name, without case), hours_from and hours_to (an in-game hour window,
@@ -84,17 +84,17 @@ final class ActionEligibility
     /** Who a context rule may offer an action to. */
     public const AUDIENCES = ['npc', 'follower'];
 
-    /** The context rule fields every built-in and imported action accepts. */
+    /** The context rule fields every built-in and plugin content action accepts. */
     public const CONTEXT_FIELDS = [
         'available_to', 'require_state', 'forbid_state', 'location_type', 'allow_locations', 'deny_locations',
         'hours_from', 'hours_to', 'rechat',
     ];
 
     /**
-     * The policy fields of an imported action: the name lists, the context rules and a generic cooldown. An imported
+     * The policy fields of a plugin content action: the name lists, the context rules and a generic cooldown. A content
      * action is offered on ordinary lines only, never on Rechat turns, so it has no rechat rule.
      */
-    public const IMPORTED_FIELDS = [
+    public const CONTENT_FIELDS = [
         'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', 'available_to', 'require_state', 'forbid_state',
         'location_type', 'allow_locations', 'deny_locations', 'hours_from', 'hours_to', 'cooldown_seconds',
     ];
@@ -162,8 +162,8 @@ final class ActionEligibility
     }
 
     /**
-     * Returns the owner a policy of this action is stored under: core for a built-in, the import owner for an
-     * imported action, or null when no policy can be saved for it.
+     * Returns the owner a policy of this action is stored under: core for a built-in, the plugin id for a plugin
+     * content action, or null when no policy can be saved for it.
      */
     public static function ownerOf(string $id): ?string
     {
@@ -171,7 +171,7 @@ final class ActionEligibility
             return ActionMetadata::OWNER;
         }
 
-        return ImportedActions::find($id)['owner'] ?? null;
+        return ContentActions::find($id)['owner'] ?? null;
     }
 
     /** The holds whose window a saved cooldown_seconds changes: the owner class reads it on every check and claim. */
@@ -261,7 +261,7 @@ final class ActionEligibility
             return null;
         }
         if ($owner !== ActionMetadata::OWNER) {
-            return self::IMPORTED_FIELDS;
+            return self::CONTENT_FIELDS;
         }
         $fields = [...self::LIST_FIELDS, ...self::CONTEXT_FIELDS];
         $role = self::role($id);
@@ -283,7 +283,7 @@ final class ActionEligibility
      * and a cooldown equal to the default are left out.
      *
      * $whole is false when validate() checks one stored field alone, so a pair is not refused for its other half.
-     * $fields replaces the action's own field list; the import passes IMPORTED_FIELDS for an action not stored yet.
+     * $fields replaces the action's own field list; ContentActionFile passes CONTENT_FIELDS for an action not stored yet.
      *
      * @param list<string>|null $fields
      * @return array<string, mixed>
@@ -472,8 +472,8 @@ final class ActionEligibility
     /**
      * Reads every stored policy, keyed by action ID, keeping only the values still accepted.
      *
-     * Built-ins are stored under owner core and imported actions under their import owner. An imported
-     * action whose user never saved a policy keeps the rules its mod shipped.
+     * Built-ins are stored under owner core and plugin content actions under their plugin id. A content
+     * action whose user never saved a policy keeps the rules its plugin shipped.
      *
      * @return array{policies: array<string, array<string, mixed>>, revisions: array<string, int>, readable: bool}
      */
@@ -502,9 +502,9 @@ final class ActionEligibility
                 $policies[$row['id']] = $valid;
             }
         }
-        foreach (ImportedActions::all() as $imported) {
-            if (($saved[$imported['id']] ?? false) === false && $imported['rules'] !== []) {
-                $policies[$imported['id']] = self::validate($imported['id'], $imported['rules'])['valid'];
+        foreach (ContentActions::all() as $content) {
+            if (($saved[$content['id']] ?? false) === false && $content['rules'] !== []) {
+                $policies[$content['id']] = self::validate($content['id'], $content['rules'])['valid'];
             }
         }
         // A built-in the user never gave a policy keeps the rules it ships with.
@@ -900,7 +900,7 @@ final class ActionEligibility
     /**
      * True while the generic cooldown of an action without a hold of its own still runs for this NPC.
      *
-     * A built-in counts real seconds since the NPC's last applied receipt of it, an imported action since it
+     * A built-in counts real seconds since the NPC's last applied receipt of it, a plugin content action since it
      * last succeeded or failed in game, both in $playthroughId when given. A question the player cancelled
      * therefore starts no cooldown. Actions with their own hold are checked by their owner class instead.
      *

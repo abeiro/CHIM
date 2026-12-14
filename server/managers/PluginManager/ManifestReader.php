@@ -15,7 +15,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
-use Chim\Managers\ActionsManager\ActionImport;
+use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\ContextManager\EventTypeDefinition;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\Hooks;
@@ -147,11 +147,13 @@ final class ManifestReader
         $php = $this->optionalString($data, 'php', 200, $problems);
         $this->checkRange($php, 'php', $problems);
 
-        $entry = $this->requiredString($data, 'entry', 255, $problems);
-        if ($entry !== '' && preg_match(self::CLASS_PATTERN, $entry) !== 1) {
+        // A plugin that ships only content (no PHP) has no entry class and needs no autoload.
+        $entry = $this->optionalString($data, 'entry', 255, $problems) ?? '';
+        if (array_key_exists('entry', $data) && preg_match(self::CLASS_PATTERN, $entry) !== 1) {
             $problems[] = '"entry" must be a fully qualified class name with a namespace.';
         }
-        $autoload = $this->autoload($data['autoload'] ?? null, $directory, $entry, $problems);
+        $autoload = $entry === '' && !array_key_exists('autoload', $data) ? []
+            : $this->autoload($data['autoload'] ?? null, $directory, $entry, $problems);
 
         $hooks = $this->stringList($data, 'hooks', $problems);
         foreach ($hooks as $hook) {
@@ -177,6 +179,9 @@ final class ManifestReader
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
         $content = $this->content($data['content'] ?? [], $directory, $id, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
+        if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
+            $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';
+        }
         $migrationProblems = PluginMigrator::problemsIn($directory);
         array_push($problems, ...$migrationProblems);
         // What the plugin offers, taken from the keys of its objects, so chim knows it without loading any code.
@@ -283,9 +288,9 @@ final class ManifestReader
                 continue;
             }
             if ($kind === 'actions') {
-                // Data-only actions run by the plugin's own Papyrus script, in the CSV columns' JSON form.
+                // Data-only actions run by the plugin's own Papyrus script (ContentActionFile).
                 $before = count($problems);
-                ActionImport::readPluginFile($file, $where, $id, $problems);
+                ContentActionFile::read($file, $where, $id, $problems);
                 if (count($problems) === $before) {
                     $checked['actions'] = $path;
                 }

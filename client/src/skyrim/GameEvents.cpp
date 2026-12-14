@@ -75,7 +75,6 @@
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
-#include "features/actions/ActionFiles.h"
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
 #include "features/orders/FollowActor.h"
@@ -1002,8 +1001,6 @@ namespace chim {
                     NpcRegistration::scanLoadedActors();
                     // Queued after save/loaded, so the server has restored its NPCs when it answers.
                     BglRoster::synchronize();
-                    // Modders' loose action CSV files, read off the game thread and sent once per session.
-                    ActionFiles::uploadForSession();
                     // The policy read is queued after the load order and the NPCs. Until it answers,
                     // every named pickup is reported as before.
                     if (session) {

@@ -90,7 +90,7 @@ final class ActionMetadata
      * Returns the definitions this server can edit: the self-managed core actions (offer_sale, wait_here,
      * go_to_sleep, take_gold_from_player, rent_room, hire_carriage, hire_ferry, cast_known_spell, the attack,
      * brawl and surrender switches and the three narrator actions), every other built-in in catalog order,
-     * the imported actions in owner and id order, then each accepted plugin opt-in in owner and wire-name order.
+     * the plugin content actions in plugin load order, then each accepted plugin opt-in in owner and wire-name order.
      *
      * @return list<array<string, mixed>>
      */
@@ -104,8 +104,8 @@ final class ActionMetadata
                 $definitions[] = $definition;
             }
         }
-        foreach (ImportedActions::all() as $imported) {
-            $definitions[] = self::importedDefinition($imported);
+        foreach (ContentActions::all() as $content) {
+            $definitions[] = self::contentDefinition($content);
         }
 
         $extra = [];
@@ -158,9 +158,9 @@ final class ActionMetadata
             if ($contract !== null && $contract->pluginId === $owner && $contract->wireName === $id) {
                 return self::fromRegistered($contract);
             }
-            $imported = ImportedActions::find($id);
+            $content = ContentActions::find($id);
 
-            return $imported !== null && $imported['owner'] === $owner ? self::importedDefinition($imported) : null;
+            return $content !== null && $content['owner'] === $owner ? self::contentDefinition($content) : null;
         }
         $definition = self::shippedDefinition($id);
         $base = $definition === null ? null : ActionBase::defaults($id);
@@ -241,9 +241,18 @@ final class ActionMetadata
                 $entry['min_length'] = $field['min_length'];
                 $entry['max_length'] = $field['max_length'];
             }
-            if ($field['type'] === 'integer') {
+            if ($field['type'] === 'integer' || $field['type'] === 'number') {
                 $entry['minimum'] = $field['minimum'];
                 $entry['maximum'] = $field['maximum'];
+            }
+            // A plugin content action's own setting carries the plugin's label and note for the editor.
+            if (($field['setting'] ?? false) === true) {
+                $entry['setting'] = true;
+                $entry['label'] = $field['label'];
+                $entry['note'] = $field['note'];
+                if (($field['optional'] ?? false) === true) {
+                    $entry['optional'] = true;
+                }
             }
             $fields[$name] = $entry;
         }
@@ -280,9 +289,9 @@ final class ActionMetadata
             }
             $projected['blocked_by_invalid_override'] = $blocked;
         }
-        // An imported action is edited with the same fields as a built-in; the page needs to know which it is.
-        if (($definition['imported'] ?? false) === true) {
-            $projected['imported'] = true;
+        // A plugin content action is edited with the same fields as a built-in; the page needs to know which it is.
+        if (($definition['content'] ?? false) === true) {
+            $projected['content'] = true;
         }
         $guards = $definition['guards'] ?? null;
         if (is_array($guards) && $guards !== []) {
@@ -1114,31 +1123,32 @@ final class ActionMetadata
     }
 
     /**
-     * Builds the editable definition of one imported action from its mod's own values.
+     * Builds the editable definition of one plugin content action from the plugin's own values: the shared text and
+     * behaviour fields, then the plugin's settings.
      *
-     * @param array<string, mixed> $imported One ImportedActions::all() entry.
-     * @return array{owner: string, id: string, protocol_name: string, scopes: list<string>, fields: array<string, array<string, mixed>>, imported: true}
+     * @param array<string, mixed> $content One ContentActions::all() entry.
+     * @return array{owner: string, id: string, protocol_name: string, scopes: list<string>, fields: array<string, array<string, mixed>>, content: true}
      */
-    private static function importedDefinition(array $imported): array
+    private static function contentDefinition(array $content): array
     {
-        $fields = self::textFields($imported['id'], [
-            'summary' => $imported['summary'],
-            'description' => $imported['description'],
-        ], $imported['enabled']);
-        $fields['label']['default'] = $imported['label'];
+        $fields = self::textFields($content['id'], [
+            'summary' => $content['summary'],
+            'description' => $content['description'],
+        ], $content['enabled']);
+        $fields['label']['default'] = $content['label'];
 
         return [
-            'owner' => $imported['owner'],
-            'id' => $imported['id'],
-            'protocol_name' => $imported['id'],
+            'owner' => $content['owner'],
+            'id' => $content['id'],
+            'protocol_name' => $content['id'],
             'scopes' => ['npc'],
-            'imported' => true,
+            'content' => true,
             'fields' => $fields + self::sharedFields(
-                $imported['id'],
-                $imported['return_message'],
-                $imported['category'],
-                $imported['confirmation']
-            ),
+                $content['id'],
+                $content['return_message'],
+                $content['category'],
+                $content['confirmation']
+            ) + $content['settings'],
         ];
     }
 
@@ -1146,7 +1156,7 @@ final class ActionMetadata
      * Returns the effective values of one action's editable fields, from the shared read, or null when it has none.
      *
      * blocked is true when the action must not be offered: disabled, a guarded stored value is invalid, or (for an
-     * imported action) the overrides could not be read. A failed read leaves a built-in at its defaults, as the
+     * plugin content action) the overrides could not be read. A failed read leaves a built-in at its defaults, as the
      * offer policies do.
      *
      * @return array{blocked: bool, values: array<string, mixed>, supplied: array<string, mixed>}|null
@@ -1183,7 +1193,7 @@ final class ActionMetadata
      *
      * A disabled action leaves the list and is named in withheld with the reason "disabled". An edited summary or
      * description replaces the row's text; an untouched one keeps the row as its owner wrote it, including any
-     * list the server added for this line. Self-managed, imported and plugin rows are left as they are.
+     * list the server added for this line. Self-managed and plugin rows are left as they are.
      *
      * @param list<array<string, mixed>> $rows
      * @return array{rows: list<array<string, mixed>>, withheld: list<array{id: string, reason: string}>}
@@ -1335,6 +1345,9 @@ final class ActionMetadata
         if ($field['type'] === 'integer') {
             return is_int($value) && $value >= $field['minimum'] && $value <= $field['maximum'];
         }
+        if ($field['type'] === 'number') {
+            return (is_int($value) || is_float($value)) && $value >= $field['minimum'] && $value <= $field['maximum'];
+        }
         if (($field['format'] ?? null) === 'driver_roster') {
             return HireCarriageAction::roster($value) !== null;
         }
@@ -1365,6 +1378,9 @@ final class ActionMetadata
         if ($field['type'] === 'integer') {
             return $name . ' must be an integer from ' . $field['minimum'] . ' to ' . $field['maximum'] . '.';
         }
+        if ($field['type'] === 'number') {
+            return $name . ' must be a number from ' . $field['minimum'] . ' to ' . $field['maximum'] . '.';
+        }
         if (($field['format'] ?? null) === 'driver_roster') {
             return $name . ' must contain one unique driver name per line, up to ' . $field['max_length'] . ' characters total.';
         }
@@ -1385,7 +1401,7 @@ final class ActionMetadata
         if ($field['type'] === 'boolean') {
             return 'Stored ' . $name . ' is not a boolean.';
         }
-        if ($field['type'] === 'integer') {
+        if ($field['type'] === 'integer' || $field['type'] === 'number') {
             return 'Stored ' . $name . ' is outside the declared bounds.';
         }
 

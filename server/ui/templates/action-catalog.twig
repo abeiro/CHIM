@@ -1,7 +1,7 @@
 {#
   Action Catalog: one compact list of every action CHIM can describe to the model, grouped by category.
-  The router supplies action_catalog = ActionCatalog::read(): built-ins, plugin declarations and imported actions
-  (CSV sources and plugin content.actions). action-catalog.js groups the rows, filters them, paints each row's switch
+  The router supplies action_catalog = ActionCatalog::read(): built-ins, plugin declarations and plugin content
+  actions (content.actions). action-catalog.js groups the rows, filters them, paints each row's switch
   and badges from the projections below, and edits one action at a time in the editor dialog.
 
   Each action has one <template data-ac-detail> holding its read-only Advanced details. Its attributes carry what
@@ -9,8 +9,7 @@
   data-ac-policy (the ActionEligibility projection, written through /edit/action-policy), or, for a plugin
   declaration, data-ac-remote-owner and data-ac-remote-id, whose metadata is read from GET /edit/action-metadata only
   when its editor opens, because this render never starts the plugin host.
-  Upload CSV opens Imported files: preview a CSV file through POST /edit/action-import/preview, import the reviewed
-  preview, and export or delete a source. Test an NPC opens the offer preview: NPCs are listed from GET /edit/npc only
+  Test an NPC opens the offer preview: NPCs are listed from GET /edit/npc only
   when Find is pressed, and GET /edit/action-offer-preview/{character_id}[/{request_id}] is read only when Show
   preview is pressed. Interact recipes read GET /edit/interact-compositions only when Load recipes is pressed and edit
   one stock recipe through PUT /edit/interact-compositions/{id} or POST .../{id}/reset. Nothing is read when the page
@@ -20,11 +19,9 @@
 {% set builtins = action_catalog.builtins %}
 {% set plugins = action_catalog.plugins %}
 {% set declarations = plugins.status == 'ok' ? plugins.declarations : [] %}
-{% set imported = action_catalog.imported|default([]) %}
-{% set total = builtins|length + declarations|length + imported|length %}
+{% set content = action_catalog.content|default([]) %}
+{% set total = builtins|length + declarations|length + content|length %}
 {% set category_labels = {movement: 'Movement', companion: 'Companion', combat: 'Combat', trade: 'Trade', items: 'Items', social: 'Social', services: 'Services', crime: 'Crime', books_music: 'Books & Music', narrator: 'Narrator', custom: 'Custom'} %}
-{% set import_sources = {} %}
-{% for item in imported %}{% if item.origin != 'plugin' %}{% set import_sources = import_sources|merge({(item.owner): (import_sources[item.owner]|default([]))|merge([item])}) %}{% endif %}{% endfor %}
 {% if plugins.status != 'ok' %}{% set plugin_empty = 'Plugin actions could not be read, so none are listed.' %}
 {% elseif plugins.installed == 0 %}{% set plugin_empty = 'No plugins are installed, so no plugin actions are listed.' %}
 {% elseif plugins.unreadable is not empty %}{% set plugin_empty = 'No readable plugin manifest declares actions.' %}
@@ -32,7 +29,7 @@
 {% set page = {class: 'action-catalog-page', title: 'Action Catalog', note: 'Choose which actions NPCs can take, and how each one reads to the model.'} %}
 {% block title %}Action Catalog · CHIM{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/action-catalog.css">{% endblock %}
-{% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-imported-total="{{ imported|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}" data-plugin-empty="{{ plugin_empty|e('html_attr') }}"{% endblock %}
+{% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-content-total="{{ content|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}" data-plugin-empty="{{ plugin_empty|e('html_attr') }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 
@@ -43,14 +40,12 @@
                 <input type="search" id="ac-search-input" placeholder="Search by name, ID or owner" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
             </div>
             <div class="ac-chips" role="radiogroup" aria-label="Show">
-                {% for value, label in {all: 'All', on: 'On', off: 'Off', changed: 'Changed', builtin: 'Built-in', imported: 'Imported', plugin: 'Plugin'} %}
+                {% for value, label in {all: 'All', on: 'On', off: 'Off', changed: 'Changed', builtin: 'Built-in', plugin: 'Plugin'} %}
                 <input type="radio" name="ac-status" id="ac-status-{{ value }}" value="{{ value }}"{{ value == 'all' ? ' checked' : '' }}>
                 <label for="ac-status-{{ value }}">{{ label }}</label>
                 {% endfor %}
             </div>
             <div class="ac-toolbar-buttons">
-                <button type="button" class="action-button secondary" data-ac-dialog-open="ac-files-dialog" aria-haspopup="dialog" title="Add a modder's action CSV file, or manage imported files">Upload CSV</button>
-                <button type="button" class="action-button secondary" data-ac-export-any data-owners="{{ import_sources|keys|join(' ')|e('html_attr') }}"{% if import_sources is empty %} disabled title="No CSV file is imported"{% else %} title="Download an imported CSV file with your edits"{% endif %}>Export CSV</button>
                 <button type="button" class="action-button secondary" data-ac-dialog-open="ac-test-dialog" aria-haspopup="dialog" title="See which actions one NPC was offered, and why">Test an NPC</button>
             </div>
         </div>
@@ -70,7 +65,7 @@
 
     {% if plugins.status != 'ok' %}
     <div class="ac-notice ac-notice-error" role="alert" data-ac-ext-note>
-        <p><strong>Plugin actions could not be read.</strong> {{ plugins.message }} Only built-in and imported actions are listed.</p>
+        <p><strong>Plugin actions could not be read.</strong> {{ plugins.message }} Only built-in actions are listed.</p>
     </div>
     {% endif %}
     {% if plugins.status == 'ok' and plugins.unreadable is not empty %}
@@ -110,16 +105,16 @@
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.label|e('html_attr') }}">Edit</button>
         </div>
         {% endfor %}
-        {% for item in imported %}
-        {% set key = 'i-' ~ item.owner ~ '--' ~ item.id %}
-        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="imported" data-owner="{{ item.owner|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}" data-category="{{ item.metadata.fields.category.effective|default('custom')|e('html_attr') }}" data-search="{{ [item.id, item.effective_label, item.owner, item.script]|join(' ')|lower|e('html_attr') }}" data-search-fixed="{{ [item.id, item.owner, item.script]|join(' ')|lower|e('html_attr') }}">
+        {% for item in content %}
+        {% set key = 'c-' ~ item.owner ~ '--' ~ item.id %}
+        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="content" data-owner="{{ item.owner|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}" data-category="{{ item.metadata.fields.category.effective|default('custom')|e('html_attr') }}" data-search="{{ [item.id, item.effective_label, item.owner, item.script]|join(' ')|lower|e('html_attr') }}" data-search-fixed="{{ [item.id, item.owner, item.script]|join(' ')|lower|e('html_attr') }}">
             <span class="ac-row-switch" data-ac-switch-slot></span>
             <button type="button" class="ac-row-main" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog">
                 <span class="action-name-text">{{ item.effective_label }}</span>
                 <span class="ac-row-summary" data-ac-row-text>{{ item.effective_summary }}</span>
             </button>
             <span class="ac-badges">
-                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span><span class="ac-badge ac-badge-source">{{ item.source_label }}</span>
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span><span class="ac-badge ac-badge-source">{{ item.owner }}</span>
             </span>
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.effective_label|e('html_attr') }}">Edit</button>
         </div>
@@ -197,27 +192,19 @@
         {% if item.claims %}<div class="ac-notice ac-notice-error" role="note"><p><strong>Shared ID</strong></p><ul>{% for note in item.claims %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}
     </template>
     {% endfor %}
-    {% for item in imported %}
-    {% set key = 'i-' ~ item.owner ~ '--' ~ item.id %}
-    <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.effective_label|e('html_attr') }}" data-subtitle="Imported · {{ item.source_label|e('html_attr') }}" data-ac-meta="{{ item.metadata|json_encode|e('html_attr') }}" data-ac-policy="{{ item.policy|json_encode|e('html_attr') }}">
+    {% for item in content %}
+    {% set key = 'c-' ~ item.owner ~ '--' ~ item.id %}
+    <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.effective_label|e('html_attr') }}" data-subtitle="Plugin · {{ item.owner|e('html_attr') }}" data-ac-meta="{{ item.metadata|json_encode|e('html_attr') }}" data-ac-policy="{{ item.policy|json_encode|e('html_attr') }}">
         <dl class="ac-facts">
             <dt>Wire name</dt><dd><code>{{ item.id }}</code> <span class="helper-text">The model and the game use this name; the label is display text.</span></dd>
-            <dt>Source</dt><dd>{{ item.origin == 'plugin' ? 'content.actions of plugin ' ~ item.owner : (item.origin == 'game_file' ? 'CSV file in the game folder' : 'Uploaded CSV file') }} · <code>{{ item.owner }}</code></dd>
+            <dt>Plugin</dt><dd><code>{{ item.owner }}</code> · declared in <code>content.actions</code>. Disable or uninstall the plugin to remove it.</dd>
             <dt>Papyrus script</dt><dd><code>{{ item.script }}</code>.OnChimAction, answered with CHIM_API.CompleteRequest</dd>
             <dt>Arguments</dt><dd>{% if item.params is empty %}None{% else %}{% for name, text in item.params %}<code>{{ name }}</code> {{ text }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</dd>
-            <dt>Import version</dt><dd>{{ item.import_version }}</dd>
         </dl>
         <div data-ac-advanced-meta></div>
         <h4>Text sent to the model</h4>
         <pre class="json-preview ac-instruction" data-ac-effective-instruction>{{ item.metadata.fields.description.effective }}</pre>
-        <p class="helper-text" data-ac-instruction-note>{{ item.metadata.fields.description.supplied is null ? 'The mod\'s text. Edit Description to change it.' : 'Your saved Description. The mod\'s text is its default.' }}</p>
-        {% if item.origin != 'plugin' %}
-        <div class="ac-delete-row">
-            <p class="helper-text">Deletes this action and your edits. A file in the game folder imports it again on the next load.</p>
-            <button type="button" class="action-button secondary ac-danger-button" data-ac-import-delete-action data-owner="{{ item.owner|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}">Delete action</button>
-            <p class="helper-text" data-ac-import-delete-status role="status"></p>
-        </div>
-        {% endif %}
+        <p class="helper-text" data-ac-instruction-note>{{ item.metadata.fields.description.supplied is null ? 'The plugin\'s text. Edit Description to change it.' : 'Your saved Description. The plugin\'s text is its default.' }}</p>
     </template>
     {% endfor %}
 
@@ -258,47 +245,6 @@
     {{ ui.modal('ac-detail-dialog', 'Action', {class: 'ac-editor-dialog', title_id: 'ac-detail-title',
         subtitle: '', subtitle_id: 'ac-detail-subtitle', title_focus: true, close_attrs_html: 'data-ac-close',
         close_label: 'Close editor', content_html: detail_content}) }}
-
-    {# Imported files: upload a CSV file, and manage the sources already imported. #}
-    {% set files_content %}
-        <div class="action-modal-body ac-import" data-ac-import>
-            <p class="helper-text">A modder's actions run through their own Papyrus script. The game imports every <code>Data/CHIM/&lt;source&gt;_actions.csv</code> when a save loads. A newer import_version replaces that source's actions; your edits are kept.</p>
-            <div class="ac-import-form">
-                <div class="ac-meta-value">
-                    <label for="ac-import-file">CSV file</label>
-                    <input type="file" id="ac-import-file" accept=".csv,text/csv">
-                </div>
-                <div class="ac-meta-value">
-                    <label for="ac-import-source">Source name</label>
-                    <input type="text" id="ac-import-source" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="ac-import-source-help">
-                    <p class="helper-text" id="ac-import-source-help">Lowercase letters and digits. Actions are named source_id.</p>
-                </div>
-                <div class="ac-meta-buttons">
-                    <button type="button" class="action-button secondary" data-ac-import-preview>Preview</button>
-                    <button type="button" class="action-button" data-ac-import-apply disabled>Import</button>
-                </div>
-            </div>
-            <p class="ac-meta-status" data-ac-import-status role="status" tabindex="-1">Choose a file and preview it. Nothing is saved until you press Import.</p>
-            <div data-ac-import-output></div>
-            <h4>Imported files</h4>
-            {% if import_sources is empty %}
-            <p class="ac-section-text">No CSV file is imported yet.</p>
-            {% else %}
-            <ul class="ac-import-sources">
-                {% for owner, items in import_sources %}
-                <li>
-                    <span><strong>{{ owner|slice(7) }}</strong> · {{ items|length }} {{ items|length == 1 ? 'action' : 'actions' }} · version {{ max(items|map(i => i.import_version)) }} · {{ items[0].origin == 'game_file' ? 'game folder' : 'uploaded' }}</span>
-                    <span class="ac-meta-buttons">
-                        <button type="button" class="action-button secondary" data-ac-import-export data-owner="{{ owner|e('html_attr') }}">Export</button>
-                        <button type="button" class="action-button secondary ac-danger-button" data-ac-import-delete data-owner="{{ owner|e('html_attr') }}">Delete</button>
-                    </span>
-                </li>
-                {% endfor %}
-            </ul>
-            {% endif %}
-        </div>
-    {% endset %}
-    {{ ui.modal('ac-files-dialog', 'Imported files', {class: 'ac-side-dialog', close_attrs_html: 'data-ac-dialog-close', content_html: files_content}) }}
 
     {# Test an NPC: the offer preview. Filled by action-catalog.js; every server value is placed as text. #}
     {% set test_content %}

@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://raw.githubusercontent.com/RANGROO/CHIM_4/unstable/client/docs/plugins/plugin.schema.json",
   "title": "CHIM 4 plugin manifest (plugin.json)",
-  "description": "The manifest of a CHIM 4 server plugin, plugin API 2. See docs/plugins/layout.md. chim's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace, and that a declared include_<event> setting is a boolean.",
+  "description": "The manifest of a CHIM 4 server plugin, plugin API 2. See docs/plugins/layout.md. chim's ManifestReader is the final judge: it also checks the files the manifest names, that id equals the folder name, that entry is inside an autoload namespace and is present when hooks, actions or workers are, and that a declared include_<event> setting is a boolean.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "name", "version", "api", "entry", "autoload"],
+  "required": ["id", "name", "version", "api"],
+  "dependentRequired": {"entry": ["autoload"], "hooks": ["entry"], "actions": ["entry"], "workers": ["entry"]},
   "properties": {
     "$schema": {"description": "Lets editors find this schema. chim ignores its value."},
     "id": {
@@ -84,7 +85,7 @@
       "$ref": "#/$defs/pluginRanges"
     },
     "entry": {
-      "description": "The fully qualified class that implements PluginInterface, inside an autoload namespace.",
+      "description": "The fully qualified class that implements PluginInterface, inside an autoload namespace. A plugin that ships only content (no PHP) leaves it out.",
       "type": "string",
       "maxLength": 255,
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\\\[A-Za-z_][A-Za-z0-9_]*)+$"

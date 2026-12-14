@@ -295,7 +295,7 @@ Not verified with a live model or in game.
 
 ## Action metadata
 
-Authors can override declared fields of an action without changing its owner, its stable ID or the protocol name the model writes. Every built-in, including `run_console_command` and `take_held_item`, declares enabled, label, summary, description, `return_message` and `category`, plus `confirmation` where Ask first applies; see [Customizing actions](#customizing-actions-context-rules-and-imported-actions). The text below describes the self-managed declarations (`ActionMetadata::SELF_MANAGED`), which also carry their own typed values. They include core `offer_sale`, core `wait_here` and core `go_to_sleep`. Use Edit metadata in the Action Catalog details. Dialogue reads the effective enablement, prompt text, and price cap for single-step and two-step sales. It reads Wait's enablement, summary and description the same way, on a dialogue turn and for Director, and reads that row again before sending the wait verb. It reads Go To Sleep's enablement, summary and description on a negotiated direct line, for the single-step prompt and for both two-step calls, and reads that row again before publishing the sleep receipt. Director lists `go_to_sleep` only when that instruction sends integer `sleep_orders` and `action_receipts`, and reads that row again before publishing its receipt. The display label is catalog text. When the metadata table can be read, each declared action's catalog entry gains a `metadata` object. Its effective label is shown in the catalog and does not change what the model writes. A price cap of zero disables the sale. `wait_here` and `go_to_sleep` have no price cap. Disabling Wait removes only that action; Follow, Release and Sit stay on their existing gates. Disabling Sleep removes only `go_to_sleep`. The game still applies the verb `wait` or `sleep`.
+Authors can override declared fields of an action without changing its owner, its stable ID or the protocol name the model writes. Every built-in, including `run_console_command` and `take_held_item`, declares enabled, label, summary, description, `return_message` and `category`, plus `confirmation` where Ask first applies; see [Customizing actions](#customizing-actions-context-rules-and-plugin-content-actions). The text below describes the self-managed declarations (`ActionMetadata::SELF_MANAGED`), which also carry their own typed values. They include core `offer_sale`, core `wait_here` and core `go_to_sleep`. Use Edit metadata in the Action Catalog details. Dialogue reads the effective enablement, prompt text, and price cap for single-step and two-step sales. It reads Wait's enablement, summary and description the same way, on a dialogue turn and for Director, and reads that row again before sending the wait verb. It reads Go To Sleep's enablement, summary and description on a negotiated direct line, for the single-step prompt and for both two-step calls, and reads that row again before publishing the sleep receipt. Director lists `go_to_sleep` only when that instruction sends integer `sleep_orders` and `action_receipts`, and reads that row again before publishing its receipt. The display label is catalog text. When the metadata table can be read, each declared action's catalog entry gains a `metadata` object. Its effective label is shown in the catalog and does not change what the model writes. A price cap of zero disables the sale. `wait_here` and `go_to_sleep` have no price cap. Disabling Wait removes only that action; Follow, Release and Sit stay on their existing gates. Disabling Sleep removes only `go_to_sleep`. The game still applies the verb `wait` or `sleep`.
 
 Overrides are sparse and installation-wide. They are not save data. A missing row is revision `0`, and every field is at its default. A stored value equal to the default is not kept. `false` and `0` are real values: omit a field, or list it in `reset`, to clear it. `null` is not a value.
 
@@ -367,7 +367,7 @@ fails is logged and the defaults apply. The catalog edits policies through
 `/api/v1/edit/action-policy` (`ActionPolicyEditor`), and Offer Preview uses the NPC's newest
 capture by default to say why each action was or was not offered.
 
-## Customizing actions, context rules and imported actions
+## Customizing actions, context rules and plugin content actions
 
 Every action can be edited in Configuration > Actions. The values are installation configuration, stored sparse in
 `core_action_custom` (text and switches in `overrides`, rules in `policy`), never in saves.
@@ -382,18 +382,16 @@ Every action can be edited in Configuration > Actions. The values are installati
   supervisor starts, never on a request. User edits never write it. Executors and resolvers stay in code.
 - `core_action_custom`: every user and mod row, keyed `(owner, action_id)`, with `revision` for optimistic concurrency.
   A built-in edit is a sparse row under owner `core` (absent field = shipped default). A plugin opt-in or plugin
-  `content.actions` edit is a sparse row under the plugin id. A CSV action's row also holds the mod's `definition`,
-  `import_version` and `origin`, kept apart from the user's `overrides` and `policy`, so a re-import replaces only the
-  definition. An unedited imported row has revision 0.
+  `content.actions` edit, settings included, is a sparse row under the plugin id.
 - `core_action_combined`: `core_action` full-joined with `core_action_custom`. Every read (offers, metadata and
-  eligibility, return messages, the catalog, Offer Preview, Director and group orders, export, the import checks) goes
-  through it; writes go to `core_action_custom` only.
-- **Built-ins cannot be deleted.** Reset to default clears a built-in's overrides and policy, back to `core_action`.
-  `DELETE /api/v1/edit/action-import/core[/{id}]`, or an import path naming a built-in id, answers 409
-  `vanilla_protected`. The catalog shows Delete only for imported CSV actions and sources.
-- The migration copies every `core_action_metadata` row (revision, overrides, policy) and every `core_action_import` row
-  into `core_action_custom`, a user edit of an imported action joining that action's row, then drops both old tables,
-  all in one transaction. It runs on a fresh install, on an install from before imports, and on one with imports.
+  eligibility, return messages, the catalog, Offer Preview, Director and group orders) goes through it; writes go to
+  `core_action_custom` only.
+- **Nothing is deleted from the catalog.** Reset to default clears an action's overrides and policy, back to
+  `core_action` or the plugin's file. A content action leaves when its plugin is disabled or uninstalled.
+- The migration copies every `core_action_metadata` row (revision, overrides, policy) into `core_action_custom`, then
+  drops the old tables, all in one transaction. `Version20270105090000` deletes any row under an `import_<source>` owner
+  (the removed CSV import) and drops the `definition`, `import_version` and `origin` columns; a second run changes
+  nothing.
 
 **Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
 `description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
@@ -422,7 +420,7 @@ writes an applied action with that template instead of "x: happened". The tokens
 **Context rules.** `ActionEligibility::CONTEXT_FIELDS` extend the policy: `available_to` (npc, follower), `require_state` and
 `forbid_state` (`in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking`), `location_type`, `allow_locations` and
 `deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
-past midnight) and `rechat` (`hide` or `only`; built-ins only, because imported actions are not offered on Rechat turns).
+past midnight) and `rechat` (`hide` or `only`; built-ins only, because content actions are not offered on Rechat turns).
 - `ActionEligibility::turnContext()` reads them from the resolved listener's `scene_observation` speaker state, the turn
   location (`interior`, `name`), `actors.companions` and `gamets`.
 - A state the game did not report fails a require rule and passes a forbid rule. An unknown location, location type or
@@ -432,39 +430,34 @@ past midnight) and `rechat` (`hide` or `only`; built-ins only, because imported 
 - The withheld entry keeps the rule's own words (`detail`), and Offer Preview shows them.
 
 **Cooldown for every action.** A built-in with an in-game hold keeps it. Every other built-in that reports a receipt, and
-every imported action, takes `cooldown_seconds` in real seconds:
+every plugin content action, takes `cooldown_seconds` in real seconds:
 - a built-in counts from that NPC's last `applied` receipt in this playthrough;
-- an imported action counts from its last `core_plugin_request` push in this playthrough that `succeeded` or `failed`, so a
-  question the player cancelled starts no cooldown.
+- a content action counts from its last `core_plugin_request` push in this playthrough that `succeeded` or `failed`, so
+  a question the player cancelled starts no cooldown.
 
-**Imported actions.** `core_action_custom.definition` holds the mod's own definitions, one row per
-`(owner, action_id)` with a unique `action_id` among imported rows:
-- **Owners.** A CSV source is owner `import_<source>` and wire names `<source>_<id>`. A source is 1 to 24 letters or
-  digits starting with a letter; a file name with any other character is refused. A plugin's `content.actions` are read
-  from the plugin registry instead (owner = plugin id), so they follow the plugin's state.
-- **Files.** `ActionImport` checks a file whole: CHIM 4 columns, documented for modders in
-  `client/docs/plugins/actions-csv.md`. It previews with a digest and applies all or nothing. An action is replaced only
-  when `import_version` rose, and actions the file no longer lists are deleted with their edits.
-- **Edits.** User edits stay in the same `core_action_custom` row, apart from the definition, so they survive a
-  re-import. Reset returns to the mod's definition. An imported
-  action keeps its mod's rules, and its `available_to` column as a rule, until the user saves a non-empty policy. An empty
-  policy cannot be told apart from a row that holds only text edits, so saving one goes back to the mod's rules.
-- **Offering.** `ImportedActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
+**Plugin content actions.** A plugin ships data-only actions in a JSON file named by `content.actions` in its
+`plugin.json`; a plugin with only content needs no `entry`. `ContentActionFile` checks the file whole when the manifest
+is read, and the registry keeps it (`PluginRegistry::contentActions()`), so the actions follow the plugin's state and
+version. The format is documented for modders in `client/docs/plugins/actions.md`.
+- **Owners.** Owner = plugin id; wire names are `<plugin id with "-" as "_">_<id>`. A name a built-in uses is refused.
+- **Edits.** The user edits text, enabled, Ask, category, cooldown and rules like a built-in; edits stay in
+  `core_action_custom` under the plugin id and survive plugin updates. Reset returns to the plugin's values. A content
+  action keeps its plugin's rules, and its `available_to` as a rule, until the user saves a non-empty policy. An empty
+  policy cannot be told apart from a row that holds only text edits, so saving one goes back to the plugin's rules.
+- **Settings.** An action may declare up to 8 `settings` (`integer`, `number`, `boolean`, `string`, `enum`), each an
+  editable field on Behaviour with the plugin's label and note. `ActionMetadata` checks them like every other field; a
+  stored value the plugin's new version no longer accepts falls back to the default.
+- **Offering.** `ContentActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
   and `item`, before the rules are checked.
-- **Running.** When the NPC chooses one, `ImportedActions::run()` calls `GameBridge::runAction()` with
-  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget None and the
-  arguments in `args_json`. The script answers with `CompleteRequest`.
-- **Results.** `NpcActionOutcomes` reads the finished push rows of imported owners (`PluginGameDAO::recentActionResults`)
-  into the next prompt, with the action's label, result text and return message.
+- **Running.** When the NPC chooses one, `ContentActions::run()` calls `GameBridge::runAction()` with
+  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget None and
+  `args_json` holding `target`, `item` and the effective `settings`; a call over the game's 4 KiB `args_json` limit is not
+  sent. The script answers with `CompleteRequest`.
+- **Results.** `NpcActionOutcomes` reads the finished push rows of content action owners
+  (`PluginGameDAO::recentActionResults`) into the next prompt, with the action's label, result text and return message.
 
-Routes:
-- `/api/v1/edit/action-import` (`ActionImportEditor`, X-Chim-Request `action-import`): GET lists sources;
-  `POST /preview {source, csv}`; `POST / {source, csv, digest}`; `GET /{owner}/export`; `DELETE /{owner}` and
-  `DELETE /{owner}/{id}` (409 `vanilla_protected` for a built-in).
-- The game sends `Data/CHIM/*_actions.csv` once per session to `POST /api/v1/actions/import {"files": [{"name", "csv"}]}`.
-  Each file is applied on its own, and a refused or failed file is reported. A second file of the same source in one batch
-  is refused. The route is unauthenticated like `plugins/sync`, because the game calls it.
-- `/api/v1/edit/action-policy/{owner}/{id}` takes a core or import owner.
+Routes: `/api/v1/edit/action-metadata/{owner}/{id}` and `/api/v1/edit/action-policy/{owner}/{id}` take a core or plugin
+owner.
 
 ## Donor action migration preview
 

@@ -4,8 +4,7 @@
  * Stores sparse action-metadata overrides and offer policies in core_action_custom, one row per owner and action,
  * revision-checked. Reads go through core_action_combined, beside the shipped defaults; writes never touch core_action.
  *
- * No row, or an imported action's row nobody edited yet, means revision 0 and every field at its default. The first
- * write must expect 0.
+ * No row means revision 0 and every field at its default. The first write must expect 0.
  * A later write, a field reset and an action reset must expect the revision they read.
  * Several changes run in one transaction: any stale revision or lost insert rolls the
  * whole batch back. Saves and loads do not copy this table; it is installation configuration.
@@ -473,8 +472,8 @@ final class ActionMetadataDAO
     }
 
     /**
-     * Returns a stored revision as an integer, or null when the driver value is not one. An imported action's row
-     * that nobody edited yet holds 0; the reads above leave such rows out.
+     * Returns a stored revision as an integer, or null when the driver value is not one. A built-in nobody
+     * edited yet reads as 0 through core_action_combined; the reads above leave such rows out.
      */
     private static function revisionOf(mixed $revision): ?int
     {

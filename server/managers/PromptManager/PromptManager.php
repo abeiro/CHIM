@@ -1997,7 +1997,7 @@ final class PromptManager
      *
      * An action that happened and has a return-message template is written with that template instead of the
      * standard wording: {npc}, {player}, {target}, {item}, {amount} and {result} are filled from $names, the
-     * imported action's arguments and its script's result text; a token with no value is left empty.
+     * plugin content action's arguments and its script's result text; a token with no value is left empty.
      *
      * @param array{npc?: string, player?: string} $names
      */
@@ -2039,8 +2039,8 @@ final class PromptManager
                 $lines[] = '  <outcome>You meant to act (' . self::escape($intent) . '), but no game action was carried out.</outcome>';
                 continue;
             }
-            if (($row['kind'] ?? null) === 'imported') {
-                $line = self::importedOutcome($row, $names);
+            if (($row['kind'] ?? null) === 'content') {
+                $line = self::contentOutcome($row, $names);
                 if ($line !== null) {
                     $lines[] = '  <outcome>' . self::escape($line) . '</outcome>';
                 }
@@ -2075,7 +2075,7 @@ final class PromptManager
     }
 
     /**
-     * Returns the outcome line of one imported action's result, or null when the row is not one.
+     * Returns the outcome line of one plugin content action's result, or null when the row is not one.
      *
      * A succeeded action with a return-message template is written with it; otherwise "<label>: happened",
      * "failed", "was cancelled" or "timed out", with the script's result text after a dash.
@@ -2083,7 +2083,7 @@ final class PromptManager
      * @param array<string, mixed> $row
      * @param array{npc?: string, player?: string} $names
      */
-    private static function importedOutcome(array $row, array $names): ?string
+    private static function contentOutcome(array $row, array $names): ?string
     {
         $said = ['succeeded' => 'happened', 'failed' => 'failed', 'skipped' => 'did not happen', 'expired' => 'timed out and did not happen'];
         $outcome = $row['outcome'] ?? null;

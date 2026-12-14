@@ -23,7 +23,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
-use Chim\Managers\ActionsManager\ActionImport;
+use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use RuntimeException;
 
@@ -248,7 +248,7 @@ final class PluginRegistry
         }
         $problems = [];
 
-        return ActionImport::readPluginFile($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
+        return ContentActionFile::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
     }
 
     /**

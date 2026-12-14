@@ -287,10 +287,10 @@ final class ActionOfferCapture
         if ($declaration !== null) {
             return self::ownerToken($declaration->owner);
         }
-        // Imported actions are captured under their import owner or plugin id.
-        $imported = ImportedActions::find($name);
+        // Plugin content actions are captured under their plugin id.
+        $content = ContentActions::find($name);
 
-        return $imported === null ? null : self::ownerToken(str_replace('-', '_', $imported['owner']));
+        return $content === null ? null : self::ownerToken(str_replace('-', '_', $content['owner']));
     }
 
     /**

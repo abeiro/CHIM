@@ -16,7 +16,7 @@ use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\MemoryManager\DialogueIntent;
-use Chim\Migrations\Version20270104090000;
+use Chim\Migrations\Version20270105090000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
@@ -190,16 +190,15 @@ final class ActionMetadataPersistenceTest extends TestCase
     }
 
     /**
-     * Running the migration again leaves the table in place.
+     * Running the newest action migration again leaves the table in place.
      */
     public function testMigrationIsIdempotent(): void
     {
-        $migration = new Version20270104090000($this->connection, new NullLogger());
+        $migration = new Version20270105090000($this->connection, new NullLogger());
         $migration->up(new Schema());
         foreach ($migration->getSql() as $query) {
             $this->connection->executeStatement($query->getStatement());
         }
-        $migration->postUp(new Schema());
         $this->assertSame(1, (int) $this->connection->fetchOne(
             "SELECT count(*) FROM pg_tables WHERE tablename = 'core_action_custom' AND schemaname = current_schema()"
         ));

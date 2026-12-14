@@ -4,9 +4,9 @@
  * Checks and answers /api/v1/edit/action-policy, apart from HTTP.
  *
  * - GET /                    {"actions": [projection, ...]} for every built-in action, in catalog order, then
- *                              every imported action
+ *                              every plugin content action
  * - PUT /{owner}/{action_id} {"expected_revision", "policy"} → {"action", "changed"}; owner is core for a
- *                              built-in, the import owner (import_<source> or a plugin id) for an imported action
+ *                              built-in, the plugin id for a plugin content action
  *
  * A write replaces the whole policy: an empty object clears it. expected_revision is the row
  * revision the page read, which ActionMetadataEditor also checks, so neither editor overwrites
@@ -42,7 +42,7 @@ final class ActionPolicyEditor
     }
 
     /**
-     * Reads the path: [] lists, [owner, id] names one editable built-in or imported action. Anything else is null.
+     * Reads the path: [] lists, [owner, id] names one editable built-in or plugin content action. Anything else is null.
      *
      * @param list<string> $segments
      * @return array{kind: string, id?: string}|null
@@ -123,11 +123,11 @@ final class ActionPolicyEditor
                 }
             }
             $actions = [];
-            foreach ([...ActionEligibility::actionIds(), ...array_column(ImportedActions::all(), 'id')] as $id) {
+            foreach ([...ActionEligibility::actionIds(), ...array_column(ContentActions::all(), 'id')] as $id) {
                 $row = $stored[$id] ?? null;
                 // An action shows its mod's or its shipped rules until the user saves a policy of its own.
                 $policy = $row === null || $row['policy'] === []
-                    ? (ImportedActions::find($id)['rules'] ?? ActionEligibility::defaultPolicy($id)) : $row['policy'];
+                    ? (ContentActions::find($id)['rules'] ?? ActionEligibility::defaultPolicy($id)) : $row['policy'];
                 $actions[] = ActionEligibility::project($id, $row['revision'] ?? 0, $policy);
             }
 

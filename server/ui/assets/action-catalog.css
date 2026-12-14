@@ -1,6 +1,6 @@
 /*
  * Action Catalog, scoped to .action-catalog-page: one toolbar, the grouped action list, the editor dialog with its
- * three tabs, the Imported files and Test an NPC dialogs, and the collapsed Interact recipes panel. The page shell
+ * three tabs, the Test an NPC dialog, and the collapsed Interact recipes panel. The page shell
  * (page-shell.css) owns the gutters and the header bar. Switches use the shared .chim-switch from chim-theme.css.
  */
 
@@ -149,7 +149,6 @@
     box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
 }
 .action-catalog-page dialog.ac-wide-dialog { width: min(1120px, calc(100vw - 32px)); }
-.action-catalog-page dialog.ac-side-dialog { width: min(720px, calc(100vw - 32px)); }
 .action-catalog-page dialog.action-modal-panel[open] { display: flex; }
 .action-catalog-page dialog.action-modal-panel::backdrop { background: rgba(5, 8, 12, 0.72); }
 .action-catalog-page .action-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 14px 6px; border-bottom: 1px solid #333; }
@@ -170,7 +169,7 @@
 }
 .action-catalog-page .action-modal-close:hover { border-color: rgba(242, 124, 17, 0.4); color: var(--chim-accent-bright, #ff9738); }
 .action-catalog-page .action-modal-body { flex: 1 1 auto; min-height: 0; padding: 10px 14px 12px; overflow: auto; }
-.action-catalog-page .ac-import, .action-catalog-page .ac-preview { display: grid; gap: 10px; align-content: start; }
+.action-catalog-page .ac-preview { display: grid; gap: 10px; align-content: start; }
 .action-catalog-page .action-modal-body h4 { margin: 6px 0 0; color: #f3d8a0; font-size: 0.95em; }
 
 /* The editor: tabs, panels, Advanced and one save bar. */
@@ -193,7 +192,6 @@
 .action-catalog-page .ac-field-head .ac-small-button { margin-left: auto !important; }
 .action-catalog-page .ac-editor :is(select, input[type="text"], input[type="number"], textarea),
 .action-catalog-page .ac-meta-form :is(select, input[type="text"], input[type="number"], textarea),
-.action-catalog-page .ac-import-form input[type="text"],
 .action-catalog-page .ac-preview-form :is(input[type="text"], input[type="search"], select) {
     width: 100%;
     max-width: 100%;
@@ -221,7 +219,6 @@
 .action-catalog-page .ac-advanced { margin-top: 8px; border-top: 1px solid #333; padding-top: 8px; }
 .action-catalog-page .ac-advanced > summary { cursor: pointer; color: var(--chim-text-muted, #aaa69e); font-weight: 600; }
 .action-catalog-page .ac-advanced-body { display: grid; gap: 8px; margin-top: 10px; font-size: 0.92em; }
-.action-catalog-page .ac-delete-row { display: grid; gap: 6px; justify-items: start; margin-top: 6px; padding-top: 8px; border-top: 1px solid #333; }
 .action-catalog-page .ac-editor-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px; border-top: 1px solid #333; background: #161616; }
 .action-catalog-page .ac-editor-bar .ac-meta-status { flex: 1 1 200px; padding: 0; border: 0; background: none; }
 .action-catalog-page .ac-close-guard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 18px; border-bottom: 1px solid rgba(220, 110, 110, 0.45); background: rgba(96, 32, 32, 0.3); color: #ffd0d0; }
@@ -271,12 +268,6 @@
 .action-catalog-page .ac-meta-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #333; border-radius: 8px; background: rgba(22, 26, 32, 0.98); }
 .action-catalog-page .ac-meta-count { color: var(--chim-gold, #ddb574); font-size: 0.9em; }
 
-/* ---- Imported files --------------------------------------------------------------------------------- */
-.action-catalog-page .ac-import-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
-.action-catalog-page .ac-import-form > * { min-width: 0; }
-.action-catalog-page .ac-import-form input[type="file"] { width: 100%; max-width: 100%; box-sizing: border-box; }
-.action-catalog-page .ac-import-sources { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.action-catalog-page .ac-import-sources li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #333; border-radius: 8px; background: #151515; }
 
 /* ---- Test an NPC (offer preview) -------------------------------------------------------------------- */
 .action-catalog-page .ac-preview-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; align-items: start; }
@@ -348,12 +339,12 @@
     .action-catalog-page .action-name-text { max-width: none; }
     .action-catalog-page .ac-badges { grid-column: 2; justify-content: flex-start; }
     .action-catalog-page .ac-badges:not(:has(.ac-badge:not([hidden]))) { display: none; }
-    .action-catalog-page dialog.action-modal-panel, .action-catalog-page dialog.ac-wide-dialog, .action-catalog-page dialog.ac-side-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
+    .action-catalog-page dialog.action-modal-panel, .action-catalog-page dialog.ac-wide-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 16px); }
     .action-catalog-page .action-modal-header, .action-catalog-page .action-modal-body, .action-catalog-page .ac-editor-bar, .action-catalog-page .ac-close-guard { padding-left: 12px; padding-right: 12px; }
     .action-catalog-page .ac-tabs { padding: 0 6px; }
     .action-catalog-page .ac-facts { grid-template-columns: 1fr; gap: 2px; }
     .action-catalog-page .ac-facts dd { margin-bottom: 6px; }
-    .action-catalog-page .ac-import-form, .action-catalog-page .ac-preview-form { grid-template-columns: 1fr; }
+    .action-catalog-page .ac-preview-form { grid-template-columns: 1fr; }
     .action-catalog-page .ac-meta-controls, .action-catalog-page .ac-rc-step-grid { grid-template-columns: 1fr; }
     .action-catalog-page .ac-preview-table-wrap { max-height: none; overflow: visible; border: 0; }
     .action-catalog-page .ac-preview-table, .action-catalog-page .ac-preview-table tbody,

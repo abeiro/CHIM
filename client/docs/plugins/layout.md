@@ -127,8 +127,8 @@ General rules:
 | `image` | no | A `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` under `assets/`, at most 1 MiB, shown on Server Plugins. |
 | `api` | yes | A version range of plugin API versions, such as `^2.0`. |
 | `php` | no | A version range of the server's PHP version. |
-| `entry` | yes | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. |
-| `autoload` | yes | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chim\` is reserved. Folders must exist in the plugin. |
+| `entry` | with PHP | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. Required when the plugin has `hooks`, `actions` or `workers`; a plugin that ships only content leaves it out ([actions.md](actions.md)). |
+| `autoload` | with `entry` | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chim\` is reserved. Folders must exist in the plugin. |
 | `hooks` | no | Every hook the entry class uses ([server-api.md](server-api.md#hooks)). |
 | `requires`, `suggests`, `conflicts` | no | [Below](#requires-suggests-and-conflicts). |
 | `settings` | no | [Below](#settings). |
@@ -290,9 +290,9 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
-- **`actions`:** data-only actions run by your own Papyrus script, `{"actions": [{"id", "description",
-  "script", ...}]}`, at most 64, each with the column names of an action CSV file. See
-  [actions-csv.md](actions-csv.md#plugin-data-file).
+- **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
+  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings`. See
+  [actions.md](actions.md).
 - **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
   `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
   of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`

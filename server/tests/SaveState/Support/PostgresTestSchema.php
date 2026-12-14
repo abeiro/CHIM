@@ -199,6 +199,8 @@ final class PostgresTestSchema
         'Version20270103090000' => ['core_action_import'],
         // Moves both action tables into core_action (shipped defaults) and core_action_custom, with a combined view.
         'Version20270104090000' => ['core_action', 'core_action_custom'],
+        // Deletes imported CSV actions and drops their columns from core_action_custom; no new table.
+        'Version20270105090000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

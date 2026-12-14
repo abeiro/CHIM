@@ -50,7 +50,7 @@ function handleActionMetadataEdit(string $method, array $key): void
         sendJsonResponse(403, ['error' => 'forbidden']);
         return;
     }
-    // Imported actions are defined in the database, so it is booted before their path and body are checked.
+    // Action overrides are stored in the database, so it is booted before the path and body are checked.
     try {
         Database::boot();
     } catch (Throwable $exception) {

@@ -73,9 +73,9 @@ final class ActionCatalog
     }
 
     /**
-     * Reads the whole catalog: built-in definitions, plugin declarations, imported actions, and IDs claimed more than once.
+     * Reads the whole catalog: built-in definitions, plugin declarations, plugin content actions, and IDs claimed more than once.
      *
-     * @return array{builtins: list<array<string, mixed>>, plugins: array<string, mixed>, imported: list<array<string, mixed>>, claims: array<string, list<string>>}
+     * @return array{builtins: list<array<string, mixed>>, plugins: array<string, mixed>, content: list<array<string, mixed>>, claims: array<string, list<string>>}
      */
     public function read(): array
     {
@@ -117,17 +117,17 @@ final class ActionCatalog
         // Who may be offered each built-in and its cooldown. The page edits these through /edit/action-policy.
         $builtins = ActionEligibility::annotateBuiltins($builtins);
 
-        return ['builtins' => $builtins, 'plugins' => $plugins, 'imported' => self::imported(), 'claims' => $claims];
+        return ['builtins' => $builtins, 'plugins' => $plugins, 'content' => self::content(), 'claims' => $claims];
     }
 
     /**
-     * Lists the imported actions (CSV files and plugin content.actions) with their editable metadata and offer policy.
+     * Lists the plugin content actions (content.actions) with their editable metadata and offer policy.
      *
-     * A read that fails lists none; the Imported actions card says how to import again.
+     * A failed read of the stored edits lists them at the plugin's defaults.
      *
      * @return list<array<string, mixed>>
      */
-    private static function imported(): array
+    private static function content(): array
     {
         $policies = [];
         try {
@@ -146,7 +146,7 @@ final class ActionCatalog
             $rows = [];
         }
         $actions = [];
-        foreach (ImportedActions::all() as $action) {
+        foreach (ContentActions::all() as $action) {
             $key = $action['owner'] . "\0" . $action['id'];
             $definition = ActionMetadata::definition($action['owner'], $action['id']);
             if ($definition === null) {
@@ -155,8 +155,7 @@ final class ActionCatalog
             $metadata = ActionMetadata::project($definition, $rows[$key]['revision'] ?? 0, $rows[$key]['overrides'] ?? []);
             $policy = $policies[$key] ?? null;
             $actions[] = $action + [
-                'source' => 'imported',
-                'source_label' => $action['origin'] === 'plugin' ? 'Plugin ' . $action['owner'] : substr($action['owner'], strlen(ImportedActions::OWNER_PREFIX)) . ' (CSV)',
+                'source' => 'content',
                 'metadata' => $metadata,
                 'effective_label' => $metadata['fields']['label']['effective'],
                 'effective_summary' => $metadata['fields']['summary']['effective'],

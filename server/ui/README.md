@@ -810,12 +810,12 @@ same-ID claims and per-turn conditions. It reads `core_plugins` rows and
 manifests only; it never runs the plugin host, hooks or providers, and it
 cannot tell whether an action is registered or offered to an NPC on a turn.
 A failed plugin read shows an alert while built-ins stay listed. One toolbar
-holds search, a status filter (All, On, Off, Changed, Built-in, Imported,
-Plugin), category chips with counts, and **Upload CSV**, **Export CSV** and
-**Test an NPC**. `action-catalog.js` groups the rows by category and filters
-them locally; without JavaScript every entry is shown in one list. The page
-edits the metadata and offer rules of every built-in and imported action, and
-imports action CSV files; the donor editor's other write operations remain out of scope (see
+holds search, a status filter (All, On, Off, Changed, Built-in, Plugin),
+category chips with counts, and **Test an NPC**. `action-catalog.js` groups the
+rows by category and filters them locally; without JavaScript every entry is
+shown in one list. The page edits the metadata and offer rules of every built-in
+and plugin content action (a plugin's `content.actions`); the donor editor's
+other write operations remain out of scope (see
 [the authoring boundary](evidence/action-editor-contract.md)).
 
 Each row has an on/off switch that saves at once
@@ -824,16 +824,13 @@ category header's switch turns every shown action of that category on or off in
 one `POST /edit/action-metadata/batch` with fresh revisions. Clicking a row opens
 the editor: **Text** (label, summary, description, result message), **Behaviour**
 (on/off, Ask before doing this where it applies, category, the action's typed
-values such as the price cap, and its cooldown) and **When offered** (name and
+values such as the price cap or a content action's plugin settings, and its
+cooldown) and **When offered** (name and
 faction lists and the context rules). One **Save** writes the metadata and then
 the offer policy at the revision the first write returned, because both share one
 row revision; **Reset to default** resets both. Read-only details (wire name,
 owner, inputs, confirmation family, plugin facts) sit under **Advanced**.
-**Upload CSV** opens *Imported files*: it previews a CSV file
-(`POST /edit/action-import/preview`), imports the reviewed preview with its
-digest, and exports or deletes a CSV source; an imported action's Advanced
-section can delete that one action. **Export CSV** downloads the only imported
-source, or opens *Imported files* when there are several. **Test an NPC** opens
+A content action has no Delete: disable or uninstall its plugin. **Test an NPC** opens
 the offer preview, which names the rule that hid an action on the recorded turn.
 Interact recipes sit in a collapsed panel at the bottom.
 

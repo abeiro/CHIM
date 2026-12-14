@@ -300,10 +300,10 @@ final class ActionOfferPreview
                 'turn_conditions' => self::GATE_UNKNOWN,
             ];
         }
-        // The hand-wired built-ins and the imported actions, gated by the same effective values dialogue reads.
+        // The hand-wired built-ins and the plugin content actions, gated by the same effective values dialogue reads.
         $extra = [CheatConsoleAction::ACTION => CheatConsoleAction::class, TakeHeldItemAction::ACTION => TakeHeldItemAction::class];
-        foreach (ImportedActions::all() as $imported) {
-            $extra[$imported['id']] = $imported['owner'];
+        foreach (ContentActions::all() as $content) {
+            $extra[$content['id']] = $content['owner'];
         }
         foreach ($extra as $id => $owner) {
             $effective = ActionMetadata::effective(ActionEligibility::ownerOf($id) ?? ActionMetadata::OWNER, $id);

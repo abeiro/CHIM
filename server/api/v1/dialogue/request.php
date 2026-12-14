@@ -90,7 +90,7 @@ use Chim\Managers\BookManager\CompanionReading;
 use Chim\Managers\ActionsManager\ActionDefinitions;
 use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\ActionsManager\ActionMetadata;
-use Chim\Managers\ActionsManager\ImportedActions;
+use Chim\Managers\ActionsManager\ContentActions;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\GroupOrders;
@@ -6596,9 +6596,9 @@ function processDialogue(
             && !($offersTakeHeldItem && $replyData['action'] === TakeHeldItemAction::ACTION)) {
             if (replyCancelledCheck($messages, $request, $input, $messageIds)(true)) {
                 $replyData['action'] = '';
-            } elseif (ImportedActions::find($replyData['action']) !== null) {
-                // An imported action runs in game through its own script; its result reaches the next prompt.
-                if ($npcId === null || ImportedActions::run($replyData['action'], $replyData, $npcId) === null) {
+            } elseif (ContentActions::find($replyData['action']) !== null) {
+                // A plugin content action runs in game through its own script; its result reaches the next prompt.
+                if ($npcId === null || ContentActions::run($replyData['action'], $replyData, $npcId) === null) {
                     $replyData['action'] = '';
                 }
             } else {
@@ -9399,13 +9399,13 @@ function buildPromptMessages(
         // Attack, brawl and surrender: the offered and enabled rows only. The attack row already lists its targets.
         array_push($offeredRows, ...$combatActionRows);
     }
-    // Imported actions (CSV files and plugin content.actions) join an ordinary line to a resolved NPC, after the
+    // Plugin content actions (content.actions) join an ordinary line to a resolved NPC, after the
     // built-in gates. A name another row already uses is not offered twice.
     if ($rechatLines === null && !$guardActionsOnly && $ordinaryTurn && $npcId !== null) {
         $offeredNames = array_column($offeredRows, 'name');
-        foreach (ImportedActions::offeredRows() as $importedRow) {
-            if (!in_array($importedRow['name'], $offeredNames, true)) {
-                $offeredRows[] = $importedRow;
+        foreach (ContentActions::offeredRows() as $contentRow) {
+            if (!in_array($contentRow['name'], $offeredNames, true)) {
+                $offeredRows[] = $contentRow;
             }
         }
     }
