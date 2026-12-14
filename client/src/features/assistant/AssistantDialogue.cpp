@@ -104,7 +104,7 @@ namespace chim {
                 return;
             }
             GameTask::add(tasks, [text = std::move(argText)]() {
-                RE::DebugNotification(("CHIM: " + text).c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + text).c_str(), nullptr, false);
                 ChatView::setStatus(text);
             });
         }

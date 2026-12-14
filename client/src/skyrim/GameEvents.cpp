@@ -426,7 +426,7 @@ namespace chim {
             if (actor) {
                 NpcRegistration::activateManually(actor);
             } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
-                RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC to activate it.", nullptr, false);
             }
         }
 
@@ -438,7 +438,7 @@ namespace chim {
             auto* ui = RE::UI::GetSingleton();
             if (!actor || actor->IsPlayerRef()) {
                 if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
-                    RE::DebugNotification("CHIM: look at an NPC to reset it.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC to reset it.", nullptr, false);
                 }
                 return;
             }
@@ -447,7 +447,7 @@ namespace chim {
                 spdlog::info("companion_orders_reset actor={:08X} slots=0 other_released={} orders=unavailable", actor->GetFormID(), bglReleased);
                 const std::string name = actor->GetDisplayFullName();
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
-                RE::DebugNotification(notice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             }
         }
 
@@ -484,7 +484,7 @@ namespace chim {
                     mic.toggleMute();
                 } else if (mic.start(true)) {
                     mic.refreshSettings("vr_gesture");
-                    RE::DebugNotification("CHIM: Open mic requested for this session.");
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: Open mic requested for this session.");
                 }
             } else if (action == "CHIM_ActivateNPC") {
                 activateCrosshairActor();
@@ -492,13 +492,13 @@ namespace chim {
                 InteractPower::get().onKey();
             } else if (action == "CHIM_Soulgaze") {
                 if (!Config::key(Hotkey::Soulgaze)) {
-                    RE::DebugNotification("CHIM: bind Soulgaze in Controls first.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: bind Soulgaze in Controls first.", nullptr, false);
                 } else if (PushToTalk::gameInForeground()) {
                     SoulgazeKey::describe();
                 }
             } else if (action == "CHIM_RepeatLast") {
                 if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
-                    RE::DebugNotification("CHIM: No completed line available or voice busy.");
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: No completed line available or voice busy.");
                 }
             } else if (action == "CHIM_HUD") {
                 StatusHudView::toggleFromMenu();

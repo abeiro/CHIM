@@ -48,7 +48,7 @@ namespace chim {
         static constexpr auto REMOVED_SENT_FILE = "chim_plugins_removed.json";
         static constexpr std::size_t MAX_REMOVED = 256;
         // Status codes of the sync.md state table.
-        static constexpr int STATUS_PENDING = 1;
+        static constexpr int PENDING_STATUS = 1;
         static constexpr int STATUS_INCOMPATIBLE = 4;
         static constexpr int STATUS_FAILED = 5;
 

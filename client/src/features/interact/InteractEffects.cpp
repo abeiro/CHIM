@@ -138,7 +138,7 @@ namespace chim {
             return {};
         }
         // Adds the finite amount to the literal actor value. A percentage is not used.
-        owner->RestoreActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, valueId, static_cast<float>(amount));
+        owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, valueId, static_cast<float>(amount));
         const auto after = readStat(actor, argRequest.step.effect);
         if (!after) {
             // The restore already ran once. A missing second reading is not a reason to restore again.

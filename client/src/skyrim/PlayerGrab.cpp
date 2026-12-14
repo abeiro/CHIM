@@ -54,6 +54,11 @@ namespace chim {
         // Deepest node level searched for a physics body. Item models keep theirs on the root or one or two levels below.
         constexpr int MAX_BODY_DEPTH = 4;
 
+        // Where CrosshairPickData keeps the grab pick on SE/AE.
+        constexpr std::ptrdiff_t FLAT_GRAB_PICK_REF = 0x0C;
+        constexpr std::ptrdiff_t FLAT_COLLISION_POINT = 0x10;
+        constexpr std::ptrdiff_t FLAT_TARGET_COLLIDER = 0x20;
+
         // The first rigid body found on argNode or its children, depth first, or nullptr. Many models, bows among
         // them, carry their collision on a child node rather than on the root. Game thread.
         RE::bhkRigidBody* findRigidBody(RE::NiAVObject* argNode, int argDepth) {
@@ -233,12 +238,14 @@ namespace chim {
         if (!player || !pick || !root) {
             return false;
         }
-        pick->grabPickRef = argRef.GetHandle();
-        pick->collisionPoint = argRef.GetPosition();
+        // CommonLibSSE-NG declares this object with its VR layout, one entry per device, so past target[0] its member
+        // names land on the wrong bytes of SE/AE. These are the flat offsets.
+        REL::RelocateMember<RE::ObjectRefHandle>(pick, FLAT_GRAB_PICK_REF) = argRef.GetHandle();
+        REL::RelocateMember<RE::NiPoint3>(pick, FLAT_COLLISION_POINT) = argRef.GetPosition();
         // The spring attaches to the picked body, so the object's own body is offered too, from the root or a child
         // node. Without one only the reference is set, and the result check below decides.
         if (auto* body = findRigidBody(root, 0)) {
-            pick->targetCollider = body;
+            REL::RelocateMember<RE::bhkRigidBody*>(pick, FLAT_TARGET_COLLIDER) = body;
         }
         player->StartGrabObject();
         return grabKeyRef().get() == &argRef;

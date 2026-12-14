@@ -9,3 +9,7 @@
 #include "SKSE/SKSE.h"
 
 using namespace std::literals;
+
+// The Windows SDK headers that CommonLibSSE-NG includes map GetObject to GetObjectA, which hides
+// the engine methods of that name.
+#undef GetObject

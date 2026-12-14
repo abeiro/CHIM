@@ -1578,7 +1578,7 @@ namespace chim {
         // The press happens in the book menu, where the chat cannot show a status, so each refusal is a short notice.
         const auto refuse = [](const char* argReason, const std::string& argText) {
             spdlog::info("narrator_book_refused reason={}", argReason);
-            RE::DebugNotification(("CHIM: " + argText).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + argText).c_str(), nullptr, false);
             return false;
         };
         const auto admission = ChatView::narratorAdmissionWitness();
@@ -1689,7 +1689,7 @@ namespace chim {
             const auto name = shown && !shown->name.empty() ? shown->name : std::string("The narrator");
             const auto text = name + " could not tell of your Smart Wait.";
             noteStatus(argSession, text);
-            RE::DebugNotification(("CHIM: " + text).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + text).c_str(), nullptr, false);
             return false;
         };
         if (!Uuid::isValid(argWaitRequestId)) {

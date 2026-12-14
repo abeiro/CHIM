@@ -403,7 +403,7 @@ namespace chim {
             spdlog::warn("plugin_sync_failed {}", describe(*response));
             auto status = nlohmann::json::object();
             for (const auto& plugin : plugins) {
-                status[plugin.id] = gameStatus("pending", STATUS_PENDING, plugin.version, nullptr);
+                status[plugin.id] = gameStatus("pending", PENDING_STATUS, plugin.version, nullptr);
             }
             report(argStop, status, true);
             return;
@@ -986,7 +986,7 @@ namespace chim {
                 std::istringstream lines(message);
                 for (std::string line; std::getline(lines, line);) {
                     if (!line.empty()) {
-                        RE::DebugNotification(line.c_str(), nullptr, false);
+                        RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
                     }
                 }
                 if (kind != Kind::PLUGIN_ISSUES) {
@@ -997,7 +997,7 @@ namespace chim {
     }
 
     void PluginSync::showLines(std::vector<std::string> argLines) {
-        // DebugNotification is engine work, so it runs as a game task, and only once a game is on screen.
+        // The HUD notification is engine work, so it runs as a game task, and only once a game is on screen.
         {
             std::lock_guard lock(mutex);
             if (!hudReady) {
@@ -1019,7 +1019,7 @@ namespace chim {
         }
         GameTask::add(tasks, [lines = std::move(argLines)]() {
             for (const auto& line : lines) {
-                RE::DebugNotification(line.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
             }
         });
     }

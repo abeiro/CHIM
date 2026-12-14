@@ -42,11 +42,11 @@ namespace chim {
         public:
             // Remembers which box this is and the load it was shown in.
             RoomBoxCallback(std::uint64_t argToken, std::uint64_t argEpoch) : token(argToken), epoch(argEpoch) {
-                unk0C = 0;
+                pad0C = 0;
             }
 
             // SDK override: argMessage is the index of the pressed button.
-            void Run(Message argMessage) override {
+            void operator()(std::uint8_t argMessage) override {
                 RoomRental::get().queueAnswer(token, epoch, static_cast<std::int32_t>(argMessage));
             }
 
@@ -283,7 +283,7 @@ namespace chim {
             if (epoch != LoadEpoch::current()) {
                 return;
             }
-            RE::DebugNotification(argText.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
             ChatView::addLine({}, argText, "system");
         });
     }
@@ -311,7 +311,7 @@ namespace chim {
         box->buttonText.push_back(RE::BSString(BUTTON_YES));
         box->buttonText.push_back(RE::BSString(BUTTON_CANCEL));
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new RoomBoxCallback(argToken, argEpoch));
-        box->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(box);
         return true;
     }
 

@@ -506,7 +506,7 @@ namespace chim {
                                         return;
                                     }
                                     const auto text = "Continuing " + continuing;
-                                    RE::DebugNotification(text.c_str(), nullptr, false);
+                                    RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
                                     spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
                                 }
                             });

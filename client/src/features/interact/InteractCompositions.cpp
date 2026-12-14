@@ -1534,7 +1534,7 @@ namespace chim {
             if (config && config->npcReaction) {
                 const auto text = std::format("CHIM: {} cannot respond; they are not active in CHIM.",
                     run->targetName.empty() ? std::string("This NPC") : run->targetName);
-                RE::DebugNotification(text.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
             }
         }
         active = false;
@@ -2396,6 +2396,6 @@ namespace chim {
     void InteractCompositions::noticeStep(const InteractRun::Record& argRecord, double argValue, const std::string& argTarget, const std::string& argItem) {
         // One HUD line per recorded step, as old CHIM showed them.
         const auto text = InteractRun::stepNotice(argRecord, argValue, argTarget, argItem);
-        RE::DebugNotification(text.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
     }
 }

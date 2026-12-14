@@ -183,6 +183,6 @@ namespace chim {
     void InventoryGrab::notify(const std::string& argText) {
         // Same prefix as the plugin's other HUD notices.
         const std::string text = "CHIM: " + argText;
-        RE::DebugNotification(text.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
     }
 }

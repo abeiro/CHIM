@@ -1047,20 +1047,20 @@ namespace chim {
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (argBookRid.empty() || !session) {
             tellPlayer(NOT_READY_NOTICE);
-            RE::DebugNotification(NOT_READY_NOTICE, nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(NOT_READY_NOTICE, nullptr, false);
             return false;
         }
         const char* reason = "nearest";
         auto*       listener = chooseListener(reason);
         if (!listener) {
-            RE::DebugNotification("Nobody is close enough to summarize this book.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Nobody is close enough to summarize this book.", nullptr, false);
             return false;
         }
         if (!sendTo(listener, reason, argBookRid, BOOK_SUMMARY_INPUT_MODE, *session)) {
             return false;
         }
         const auto notice = Text::from(listener->GetDisplayFullName()) + " will summarize this book.";
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
         return true;
     }
 
@@ -3004,7 +3004,10 @@ namespace chim {
             const auto mode = static_cast<int>(config.vrTargetMode);
             const bool left = mode == 3 || (mode != 2 && config.vrLeftHanded);
             // Same three device handles as Crosshair, with the headset first when requested.
-            std::array handles{left ? pick->target : pick->targetActor, pick->grabPickRef, left ? pick->targetActor : pick->target};
+            using Device = RE::VRControls::VR_DEVICE;
+            const auto& targets = pick->target;
+            std::array handles{left ? targets[Device::kLeftController] : targets[Device::kRightController], targets[Device::kHeadset],
+                left ? targets[Device::kRightController] : targets[Device::kLeftController]};
             if (mode == 1) {
                 std::swap(handles[0], handles[1]);
             }
@@ -3560,7 +3563,7 @@ namespace chim {
                 continue;
             }
             const auto* armor = RE::TESForm::LookupByID<RE::TESObjectARMO>(snapshot.items[index].formId);
-            const auto  slots = armor && armor->GetPlayable() ? static_cast<std::uint32_t>(armor->GetSlotMask()) : 0U;
+            const auto  slots = armor && armor->GetPlayable() ? armor->GetSlotMask().underlying() : 0U;
             if (slots == 0) {
                 continue;
             }

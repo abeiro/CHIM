@@ -569,12 +569,12 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
-            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM Settings are unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening CHIM Settings.", nullptr, false);
             return;
         }
         session = *current;
@@ -607,12 +607,12 @@ namespace chim {
         if (!prisma || !view || ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) ||
             api(prisma)->HasAnyActiveFocus()) {
             spdlog::info("npc_editor_key_ignored reason=unavailable");
-            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM Settings are unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening CHIM Settings.", nullptr, false);
             return;
         }
         // The NPC the CHIM menu noted when it opened, else the crosshair actor; with nobody there, the NPC the
@@ -628,7 +628,7 @@ namespace chim {
         }
         if (!actor || actor->IsDeleted() || actor->IsPlayerRef()) {
             spdlog::info("npc_editor_key_ignored reason=no_npc");
-            RE::DebugNotification("CHIM: look at an NPC, or speak to one, to edit it.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC, or speak to one, to edit it.", nullptr, false);
             return;
         }
         // Only an NPC the server manages in this load has a record to edit; the record checks are those
@@ -640,7 +640,7 @@ namespace chim {
         if (!isManaged) {
             spdlog::info("npc_editor_key_ignored reason=not_registered actor={:08X} source={}", actor->GetFormID(), source);
             const auto notice = "CHIM: " + Text::from(actor->GetDisplayFullName()) + " is not registered with the CHIM server yet.";
-            RE::DebugNotification(notice.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             return;
         }
         const auto characterId = agent->characterId;

@@ -301,7 +301,7 @@ namespace chim {
             progress.total, automatic, progress.succeeded, argMessage);
         // An automatic export that a load stopped ends without a notification: the player did not start it.
         if (!quietFinish) {
-            RE::DebugNotification(("CHIM factions: " + progress.message).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM factions: " + progress.message).c_str(), nullptr, false);
         }
         automatic = false;
         quietFinish = false;

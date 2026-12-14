@@ -172,7 +172,7 @@ namespace chim {
         }
         argTrip.state = "collected";
         const auto count = argTrip.letterIds.size();
-        RE::DebugNotification(
+        RE::SendHUDMessage::ShowHUDMessage(
             std::format("{} took {} letter{} for {} gold.", argTrip.courierName, count, count == 1 ? "" : "s", argTrip.charged).c_str(), nullptr, false);
         spdlog::info("bgl_letter_courier_collected request={} letters={} fee={} charged={} courier={}", argTrip.requestId, count, argTrip.fee,
             argTrip.charged, argCourier != nullptr);
@@ -222,8 +222,7 @@ namespace chim {
             if (!alias || alias->GetVMTypeID() != RE::BGSRefAlias::VMTYPEID || lower(alias->aliasName.c_str()) != COURIER_ALIAS) {
                 continue;
             }
-            RE::ObjectRefHandle handle;
-            quest->CreateRefHandleByAliasID(handle, alias->aliasID);
+            const RE::ObjectRefHandle handle = quest->GetAliasedRef(alias->aliasID);
             const auto reference = handle.get();
             auto*      actor = reference ? reference->As<RE::Actor>() : nullptr;
             auto*      base = actor ? actor->GetActorBase() : nullptr;

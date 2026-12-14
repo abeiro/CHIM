@@ -29,6 +29,6 @@ namespace chim {
 
         // Returns the name of a package procedure, such as "Sandbox" or "Sleep", or an empty view
         // for a value outside the documented range.
-        static std::string_view procedureName(RE::PACKAGE_PROCEDURE_TYPE argProcedure);
+        static std::string_view procedureName(RE::PACKAGE_TYPE argProcedure);
     };
 }

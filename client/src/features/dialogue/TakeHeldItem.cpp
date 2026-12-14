@@ -277,7 +277,7 @@ namespace chim {
         // One log line per take. The notice is shown only after the item is in the NPC's inventory.
         if (argApplied) {
             spdlog::info("take_held_item_applied message_id={} npc={:08X} item={:08X}", argPending.messageId, argPending.actorId, argPending.itemId);
-            RE::DebugNotification(std::format("{} takes {}.", argPending.npcName, argPending.itemName).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(std::format("{} takes {}.", argPending.npcName, argPending.itemName).c_str(), nullptr, false);
             return;
         }
         spdlog::info("take_held_item_result message_id={} reason={}", argPending.messageId, argReason ? argReason : "");
@@ -444,7 +444,7 @@ namespace chim {
             }
             const auto hands = PlayerGrab::heldRefs();
             VrHaptics::play(VrHaptics::Cue::RELEASE, hands[0].get() == item ? VrHaptics::Hand::RIGHT : VrHaptics::Hand::LEFT);
-            RE::DebugNotification(std::format("Let go of {} for {}.", argPending.itemName, argPending.npcName).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(std::format("Let go of {} for {}.", argPending.itemName, argPending.npcName).c_str(), nullptr, false);
             spdlog::info("take_held_item_waiting_release message_id={} item={:08X}", argPending.messageId, argPending.itemId);
             std::optional<Pending> replaced;
             {

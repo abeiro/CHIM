@@ -323,7 +323,7 @@ namespace chim {
         // wait off the game thread asks the game thread to look again; it touches no game object.
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening Background Life.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening Background Life.", nullptr, false);
             return;
         }
         const auto ticket = pendingOpen.fetch_add(1) + 1;
@@ -342,7 +342,7 @@ namespace chim {
         } catch (const std::system_error&) {
             pendingOpen.fetch_add(1);
             spdlog::warn("bgl_page_open_failed reason=thread_start");
-            RE::DebugNotification("Background Life is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Background Life is unavailable.", nullptr, false);
         }
     }
 
@@ -354,7 +354,7 @@ namespace chim {
         if (std::chrono::steady_clock::now() >= argDeadline) {
             pendingOpen.fetch_add(1);
             spdlog::warn("bgl_page_open_dropped reason=release_not_settled");
-            RE::DebugNotification("Background Life is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Background Life is unavailable.", nullptr, false);
             return;
         }
         if (!LoadEpoch::matches(argSession)) {
@@ -363,7 +363,7 @@ namespace chim {
         }
         if (ViewSupport::isGameMenuBlocking() || isOtherWindowOpen()) {
             pendingOpen.fetch_add(1);
-            RE::DebugNotification("Background Life is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Background Life is unavailable.", nullptr, false);
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -384,12 +384,12 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() || ViewSupport::isGameMenuBlocking() ||
             (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
-            RE::DebugNotification("Background Life is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Background Life is unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening Background Life.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening Background Life.", nullptr, false);
             return;
         }
         session = *current;
