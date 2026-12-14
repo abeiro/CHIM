@@ -501,18 +501,30 @@ final class MemoryContextWorker implements WorkerInterface
         // cursor only to its last event. Never cut between lines of a live conversation to fit one batch.
         $limit = self::MAX_GROUPS;
         if (count($groups) > $limit && array_filter($scene, ContextManager::liveConversation(...)) !== []) {
+            // Each witness group includes its opening context and any chain-linked actions. A
+            // boundary must preserve those ranges as well as every live conversation across witnesses.
+            $positions = [];
             $lastPosition = [];
             foreach ($window as $index => $event) {
+                $positions[$event->getId()] = $index;
                 if (($id = ContextManager::liveConversation($event)) !== null) {
                     $lastPosition[$id] = $index;
                 }
             }
+            $spans = [];
+            foreach ($groups as $group) {
+                $seen = $group['events'];
+                $start = $positions[$seen[0]->getId()];
+                $spans[$start] = max($spans[$start] ?? -1, $positions[end($seen)->getId()]);
+            }
+            $firstGroup = min(array_keys($spans));
             $end = -1;
             $cut = null;
             $middle = intdiv(count($window), 2);
             foreach ($window as $index => $event) {
-                $end = max($end, $lastPosition[ContextManager::liveConversation($event) ?? ''] ?? -1);
-                if ($end <= $index && $index + 1 < count($window)
+                $end = max($end, $spans[$index] ?? -1, $lastPosition[ContextManager::liveConversation($event) ?? ''] ?? -1);
+                if ($end <= $index && $index >= $firstGroup
+                    && count($window) - $index - 1 >= self::WINDOW_MIN_EVENTS
                     && ($cut === null || abs($middle - $index - 1) < abs($middle - $cut))) {
                     $cut = $index + 1;
                 }
