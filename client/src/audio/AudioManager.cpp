@@ -54,6 +54,16 @@ namespace chim {
         return *channels.at(argChannel);
     }
 
+    bool AudioManager::anyPlaying() {
+        // The capture thread reads only the mixer’s published playback IDs.
+        for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
+            if (get(i).playingId() != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool AudioManager::start(float argDistanceScaler, bool argRecoverOutput) {
         if (this != &get()) {
             return get().start(argDistanceScaler, argRecoverOutput);

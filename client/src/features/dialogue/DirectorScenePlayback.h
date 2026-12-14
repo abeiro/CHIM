@@ -114,6 +114,8 @@ namespace chim {
 
         // Starts the worker. False when the thread cannot be created. A second call keeps the first worker.
         bool start();
+        // A scene may reserve this channel only after both workers have started.
+        bool available() const { return running.load(); }
 
         // Any thread. Replaces the preparer later scenes will copy. An empty preparer refuses plans
         // that carry actions. It does not change a scene already admitted.
@@ -176,7 +178,7 @@ namespace chim {
         std::condition_variable          fence;
         std::optional<Run>               pending;
         bool                             playing = false;
-        bool                             running = false;
+        std::atomic_bool                 running{false};
         std::atomic<std::uint64_t>       generation{0};
         std::atomic<std::uint64_t>       inputFence{0};
         std::deque<std::string>          accepted;

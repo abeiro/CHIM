@@ -390,7 +390,8 @@ namespace chim {
 
         // True while this request is still the one captured for the current load and connection.
         bool current(const PendingScene& argPending) {
-            return LoadEpoch::matches(argPending.session) && ServerSocket::get().connectionEpoch() == argPending.connection &&
+            return (!argPending.channel || argPending.admitted || std::chrono::steady_clock::now() < argPending.deadline) &&
+                LoadEpoch::matches(argPending.session) && ServerSocket::get().connectionEpoch() == argPending.connection &&
                 ServerHandshake::get().directorSceneGeneration() == argPending.capability &&
                 DirectorScenePlayback::get().dialogueFence() == argPending.fence;
         }
@@ -798,6 +799,24 @@ namespace chim {
     }
 
     namespace {
+        // A server can accept a request but finish without publishing a plan.
+        void expirePendingScenes() {
+            std::vector<std::string> expired;
+            {
+                std::lock_guard lock(mutex);
+                const auto now = std::chrono::steady_clock::now();
+                for (const auto& [id, scene] : scenes) {
+                    if (scene.channel && !scene.admitted && scene.deadline <= now) {
+                        expired.push_back(id);
+                    }
+                }
+            }
+            // A late plan fails current(). Release captures and notify the server outside the lock.
+            for (const auto& id : expired) {
+                DirectorSceneRequest::abort(id);
+            }
+        }
+
         // Reserve a disjoint cast before posting. Pending generation counts against the limit too.
         bool queueScene(PendingScene scene, nlohmann::json body, const LoadSession& argSession, std::size_t argActors, bool argAutomatic) {
             const auto chainId = scene.chainId;
@@ -807,11 +826,11 @@ namespace chim {
             {
                 std::lock_guard lock(mutex);
                 const auto now = std::chrono::steady_clock::now();
-                std::erase_if(scenes, [now](const auto& entry) {
-                    return !entry.second.admitted && entry.second.deadline <= now;
-                });
                 if (body.contains("multichat")) {
                     std::array<bool, AudioManager::MAX_CHANNELS> occupied{};
+                    for (std::size_t i = 1; i < occupied.size(); ++i) {
+                        occupied[i] = !DirectorScenePlayback::get(i).available();
+                    }
                     for (const auto& [id, other] : scenes) {
                         occupied[other.channel] = true;
                         for (const auto& member : other.roster) {
@@ -884,8 +903,6 @@ namespace chim {
                 RoomRental::get().releaseScenes(chainId);
                 if (argAutomatic) {
                     spdlog::info("director_moment_scene_not_queued chain={}", chainId);
-                } else {
-                    tell(argSession, "The server queue is full. Try Direct again.");
                 }
                 return false;
             }
@@ -998,10 +1015,13 @@ namespace chim {
             tell(argSession, "The Director scene is too large to send.");
             return false;
         }
+        expirePendingScenes();
         const auto chain = scene.chainId;
         if (!queueScene(std::move(scene), std::move(body), argSession, group.size(), false)) {
             RoomRental::get().releaseScenes(chain);
-            tell(argSession, "Scene unavailable. Choose a free group or wait for a conversation to end.");
+            tell(argSession, SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable()
+                ? "Scene unavailable. Choose a free group or try again later."
+                : "The server queue is full. Try Direct again.");
             return false;
         }
         return true;
@@ -1019,6 +1039,7 @@ namespace chim {
             spdlog::info("director_moment_scene_skipped moment={} reason=not_eligible", argMomentId);
             return false;
         }
+        expirePendingScenes();
         {
             std::lock_guard lock(mutex);
             // A scene the player asked for, or another automatic one, is still being planned.

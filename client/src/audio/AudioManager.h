@@ -40,6 +40,8 @@ namespace chim {
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
         static constexpr std::size_t MAX_CHANNELS = 3;
         static AudioManager& get(std::size_t argChannel = 0);
+        // Microphone gating must see all sources on the device.
+        static bool anyPlaying();
 
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
