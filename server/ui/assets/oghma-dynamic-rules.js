@@ -17,8 +17,10 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
     const importButton = $('[data-dyn-import]');
     const importReport = $('[data-dyn-import-report]');
     // Where a rule comes from, the same words on every library page: shipped with the install, uploaded in a file, typed in the form.
-    const SOURCES = {stock: 'Stock', custom: 'Custom', manual: 'Manual'};
-    const SOURCE_HINTS = {stock: 'Shipped with this install', custom: 'Added by uploading a file', manual: 'Written in the rule form'};
+    const SOURCES = {stock: 'Stock', plugin: 'Plugin', custom: 'Custom', manual: 'Manual'};
+    const SOURCE_HINTS = {stock: 'Shipped with this install', plugin: 'Shipped by an enabled CHIM plugin', custom: 'Added by uploading a file', manual: 'Written in the rule form'};
+    // What a custom or manual rule replaces, if anything: the stock rule or the plugin rule of its ID.
+    const replaced = item => (item.overrides_stock ? 'stock' : (item.overrides_plugin ? 'plugin' : null));
     const STATES = {applies: 'Applies', off: 'Off', reached: 'Reached', waiting: 'Not Reached'};
     const STATUS_TEXT = {active: 'Applies', disabled: 'Off', invalid: 'Invalid', conflict: 'Trigger in use'};
     const params = new URLSearchParams(window.location.search);
@@ -439,7 +441,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             try {
                 const reply = await write('/rules', 'POST', {rule});
                 dialog.close();
-                showToast(`Saved ${reply?.rule?.id} (${SOURCES[reply?.source] || reply?.source}${reply?.overrides_stock ? ', replacing the stock rule' : ''}).` + (reply?.reapplied ? ` ${reply.reapplied} new appends applied to stages already reached.` : ''));
+                showToast(`Saved ${reply?.rule?.id} (${SOURCES[reply?.source] || reply?.source}${replaced(reply ?? {}) ? `, replacing the ${replaced(reply)} rule` : ''}).` + (reply?.reapplied ? ` ${reply.reapplied} new appends applied to stages already reached.` : ''));
                 load();
             } catch (error) {
                 status.setAttribute('role', 'alert'); status.textContent = error?.message || 'The rule was not saved.'; save.disabled = false;
@@ -451,11 +453,12 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             catch (error) { status.setAttribute('role', 'alert'); status.textContent = error?.message || 'The change was not saved.'; event.currentTarget.disabled = false; }
         });
         const id = creating ? '' : encodeURIComponent(item.id);
+        const shipped = !creating && (item.source === 'stock' || item.source === 'plugin');
         const footer = [
-            creating ? null : h('p', {class: 'modal-footer-note', text: item.source === 'stock'
-                ? 'Saving keeps your version as a Manual rule in place of the stock one; the stock package never changes.'
+            creating ? null : h('p', {class: 'modal-footer-note', text: shipped
+                ? `Saving keeps your version as a Manual rule in place of the ${item.source} one; the ${item.source === 'stock' ? 'stock package' : 'plugin’s file'} never changes.`
                 : 'Appends already made keep their text; saving changes what this rule appends from now on.'}),
-            !creating && item.source !== 'stock' ? act(item.overrides_stock ? 'Revert to Stock' : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', `${item.id} ${item.overrides_stock ? 'reverted to the stock rule' : 'deleted'}.`) : null,
+            !creating && !shipped ? act(replaced(item) ? `Revert to ${SOURCES[replaced(item)]}` : 'Delete Rule', 'btn-danger', `/rules/${id}`, 'DELETE', `${item.id} ${replaced(item) ? `reverted to the ${replaced(item)} rule` : 'deleted'}.`) : null,
             !creating && item.status === 'active' ? act('Turn Off', 'btn-base', `/rules/${id}/disable`, 'POST', `${item.id} turned off.`) : null,
             !creating && item.status === 'disabled' ? act('Turn On', 'btn-base', `/rules/${id}/enable`, 'POST', `${item.id} turned on.`) : null,
             toggle,
@@ -464,7 +467,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         ];
         const dialog = openDialog(creating ? 'Add New Rule' : 'Edit Rule',
             creating ? 'Choose what happens in the game, then what the world learns. Your rule is kept as Manual; stock rules never change.'
-                : `${item.id} · ${SOURCES[item.source] || item.source}${item.overrides_stock ? ' (replaces the stock rule)' : ''} · ${STATUS_TEXT[item.status] || item.status}`,
+                : `${item.id} · ${SOURCES[item.source] || item.source}${item.plugin ? ` (${item.plugin})` : ''}${replaced(item) ? ` (replaces the ${replaced(item)} rule)` : ''} · ${STATUS_TEXT[item.status] || item.status}`,
             [form.node, editor, status], footer, opener);
         dialog?.querySelector('.dyn-kind-option input:checked')?.focus();
     };
@@ -534,8 +537,8 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             h('td', {}, appends.map(a => h('span', {class: 'oghma-class', text: String(a?.topic ?? '')}))),
             textCell(appends, 'basic'),
             textCell(appends, 'advanced'),
-            h('td', {}, h('span', {class: `library-source library-source--${item.source}`, title: SOURCE_HINTS[item.source] || null, text: SOURCES[item.source] || item.source}),
-                item.overrides_stock ? h('small', {class: 'oghma-muted', text: 'replaces stock'}) : null),
+            h('td', {}, h('span', {class: `library-source library-source--${item.source}`, title: item.plugin ? `${SOURCE_HINTS.plugin}: ${item.plugin}` : (SOURCE_HINTS[item.source] || null), text: SOURCES[item.source] || item.source}),
+                replaced(item) ? h('small', {class: 'oghma-muted', text: `replaces ${replaced(item)}`}) : null),
             h('td', {}, h('span', {class: `oghma-dynamic-state ${item.status === 'active' ? 'is-on' : 'is-off'}`, text: STATUS_TEXT[item.status] || item.status})),
             h('td', {text: item.reached ? `Reached${item.appended ? ` · ${item.appended} appended` : ''}` : 'Not reached'}),
             h('td', {}, edit));
@@ -564,7 +567,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const version = $('[data-dyn-version]');
         if (version) version.textContent = String(reply.version ?? 'unknown');
         const countLine = $('[data-dyn-counts]');
-        if (countLine) countLine.textContent = `${counts.stock ?? 0} stock · ${counts.custom ?? 0} custom · ${counts.manual ?? 0} manual (${counts.overrides ?? 0} replacing stock) · ${counts.off ?? 0} off · ${counts.reached ?? 0} reached in this playthrough`;
+        if (countLine) countLine.textContent = `${counts.stock ?? 0} stock · ${counts.plugin ?? 0} plugin · ${counts.custom ?? 0} custom · ${counts.manual ?? 0} manual (${counts.overrides ?? 0} replacing stock or plugin rules) · ${counts.off ?? 0} off · ${counts.reached ?? 0} reached in this playthrough`;
         const search = h('form', {class: 'search-container', role: 'search'},
             h('input', {type: 'text', name: 'q', value: filters.q, placeholder: 'Search quests, articles or text...', 'aria-label': 'Search rules', maxlength: '200'}),
             h('button', {type: 'submit', class: 'action-button edit', text: 'Search'}));

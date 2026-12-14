@@ -47,7 +47,6 @@ declare(strict_types=1);
 namespace Chim\Managers\QuestEngine;
 
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
-use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
 use Chim\Core\Entities\System\OghmaSubject;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -92,7 +91,7 @@ final class QuestProgress
             },
             static function (): OghmaUpdateRules {
                 $config = new ConfigManager();
-                $rules = OghmaUpdateRules::effective(OghmaUpdateRuleDAO::all());
+                $rules = OghmaUpdateRules::current();
                 // The death watch belongs to Gameplay Dynamic Oghma, which writes the death facts.
                 if ($config->isOn(ConfigManager::OGHMA_GAMEPLAY_ENABLED)) {
                     $rules = $rules->withSubjectDeaths(OghmaSubject::loadedBindings());

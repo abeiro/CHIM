@@ -275,7 +275,7 @@ How to write the page: [server-api.md](server-api.md#pages).
 Data files under `assets/` that chim uses while the plugin is enabled. No PHP needed.
 
 ```json
-"content": {"lore": "assets/lore.json", "bios": "assets/bios.json"}
+"content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json"}
 ```
 
 Each is a `.json` file under `assets/`, at most 2 MiB.
@@ -290,3 +290,24 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
+- **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
+  `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
+  of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`
+  names your mod's records by game file and the six low hex digits of the FormID; the `appends` add a
+  line to existing Oghma articles, so ship those articles in `lore`.
+  - Every `id` starts with your plugin id and a dot, such as `my-mod.quest-done`.
+  - `label` (optional, at most 80 characters) names the event on the World State panel. Without one,
+    the panel uses the `note`, then the `id`.
+  - A rule whose trigger a stock rule already uses does not apply.
+  - The rules show as **Plugin** on the World Oghma page, and your plugin gets its own World State
+    card. The user can turn a rule off or replace it with their own version. Disabling the plugin
+    removes its rules; appends already made stay.
+  - A broken rule refuses the whole manifest, with the reason listed.
+
+```json
+{"rules": [
+  {"id": "my-mod.temple-cleansed", "label": "Temple cleansed",
+   "trigger": {"kind": "quest_stage", "plugin": "MyMod.esp", "form_id": "000D62", "editor_id": "MyModTempleQuest", "stage": 200},
+   "appends": [{"topic": "my_mod_temple", "basic_text": "{{player}} cleansed the temple of its undead."}]}
+]}
+```

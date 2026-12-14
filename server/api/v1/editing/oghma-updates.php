@@ -13,7 +13,7 @@
  *        main quest, DLC, guilds and notable deaths (OghmaWorldState)
  *   POST /api/v1/edit/oghma-updates/<id>/suppress | /<id>/restore               hide or show one append again
  *   POST /api/v1/edit/oghma-updates/manual                                      add one fact by hand to the active playthrough
- *   GET  /api/v1/edit/oghma-updates/rules?q&filter[source]&filter[state]&limit&offset   the rules; source stock, custom (uploaded) or manual (form)
+ *   GET  /api/v1/edit/oghma-updates/rules?q&filter[source]&filter[state]&limit&offset   the rules; source stock, plugin, custom (uploaded) or manual (form)
  *   POST /api/v1/edit/oghma-updates/rules                                       write one rule (new, or overriding a bundled one)
  *   POST /api/v1/edit/oghma-updates/rules/<rule id>/disable | /enable           turn a rule off or on
  *   DELETE /api/v1/edit/oghma-updates/rules/<rule id>                           delete an authored rule or override

@@ -194,12 +194,13 @@
       }
     },
     "content": {
-      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles and NPC biographies.",
+      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies and World Oghma rules.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "lore": {"$ref": "#/$defs/contentFile"},
-        "bios": {"$ref": "#/$defs/contentFile"}
+        "bios": {"$ref": "#/$defs/contentFile"},
+        "world_rules": {"$ref": "#/$defs/contentFile"}
       }
     }
   },
