@@ -119,6 +119,30 @@ try {
         if (($prepared['duplicate'] ?? false) === true) {
             return sceneLineAnswer($completion, true, $prepared['actions']);
         }
+        $line = $stored['lines'][$completion['line_index'] - 1];
+        $hearers = null;
+        if (isset($stored['conversation_id'])) {
+            // The recorder always includes the speaker and listener, even without optional hearers.
+            $cast = array_column($stored['cast'], 'character_id', 'rid');
+            foreach (['speaker', 'listener'] as $role) {
+                $rid = $line[$role . '_rid'];
+                if ($rid === null && $role === 'listener') {
+                    continue; // Addressed to the player.
+                }
+                $id = $line[$role . '_character_id'];
+                if (!isset($cast[$rid]) || $cast[$rid] !== $id || DialogueRechat::resolve($rid, $id) === null) {
+                    return ['http' => 409, 'error' => 'The Director scene participants have changed.'];
+                }
+            }
+            $hearers = [];
+            $allowed = $cast + ($stored['nearby'] ?? []);
+            unset($allowed[$line['speaker_rid']], $allowed[$line['listener_rid']]);
+            foreach (array_unique(array_column($completion['hearers'] ?? [], 'rid')) as $rid) {
+                if (isset($allowed[$rid]) && DialogueRechat::resolve($rid, $allowed[$rid]) !== null) {
+                    $hearers[] = ['rid' => $rid];
+                }
+            }
+        }
         // The repeat check has already returned. Reserve this line before any hold or queue write.
         $owned = MessageRequest::owned(
             $requestId,
@@ -137,20 +161,9 @@ try {
         if (!DirectorScenePlan::writePublished($playthrough, $session, $planId, $reserved)) {
             return ['http' => 409, 'error' => 'The Director scene is not the delivered plan for this load.'];
         }
-        // Use the cast for legacy plans. In a scoped scene only verified nearby actors can overhear.
-        $hearers = null;
-        if (isset($stored['conversation_id'])) {
-            $hearers = [];
-            $allowed = array_column($stored['cast'], 'character_id', 'rid') + ($stored['nearby'] ?? []);
-            foreach (array_unique(array_column($completion['hearers'] ?? [], 'rid')) as $rid) {
-                if (isset($allowed[$rid]) && DialogueRechat::resolve($rid, $allowed[$rid]) !== null) {
-                    $hearers[] = ['rid' => $rid];
-                }
-            }
-        }
         try {
             DialogueEventRecorder::createDefault()->recordSceneLine(
-                $stored, $stored['lines'][$completion['line_index'] - 1], $requestId, $request->getGamets(), $request->getGametm(), $hearers
+                $stored, $line, $requestId, $request->getGamets(), $request->getGametm(), $hearers
             );
         } catch (InvalidArgumentException $exception) {
             if ($hearers !== null) {

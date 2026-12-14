@@ -7489,8 +7489,12 @@ function processDialogue(
                 is_string($replyData['emotion'] ?? null) ? $replyData['emotion'] : ''
             );
         }
-    } catch (GenerationCancelled|MessageStateException $exception) {
-        // A superseded wait follows the same cleanup as an interrupted publication.
+    } catch (GenerationCancelled) {
+        // No provider or reply event has started. Retire only this request's still-active reservations.
+        $messages->cancelInScopes([$request->scope], [$request->requestId]);
+        DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        closeFailedRechat($input, $request->requestId);
+    } catch (MessageStateException $exception) {
         // complete() refuses a message cancelled meanwhile (dialogue.cancel, a newer line, or a load) or expired:
         // the reply is dropped and never reaches the DLL.
         cancelNpcReply($npcEventId, $request->requestId, $messageIds[0] ?? $dialogueId);
