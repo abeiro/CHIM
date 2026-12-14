@@ -9,17 +9,13 @@ namespace chim {
             return {};
         }
         if (!REL::Module::IsVR()) {
-            return argPick->target;
+            return argPick->target[0];
         }
-        // VR replaces the three single handles at +0x04, +0x08 and +0x0C with one target per device in the
-        // order left controller, right controller, headset (CommonLibVR's CrosshairPickData::target[3]). The
-        // flat member names land on those three handles, so they are read here under their VR meaning.
-        const RE::ObjectRefHandle& left = argPick->target;
-        const RE::ObjectRefHandle& right = argPick->targetActor;
-        const RE::ObjectRefHandle& headset = argPick->grabPickRef;
-        for (const auto* handle : {&right, &headset, &left}) {
-            if (handle->get()) {
-                return *handle;
+        // VR keeps one target per device; the right controller wins, then the headset, then the left controller.
+        using Device = RE::VRControls::VR_DEVICE;
+        for (const auto device : {Device::kRightController, Device::kHeadset, Device::kLeftController}) {
+            if (argPick->target[device].get()) {
+                return argPick->target[device];
             }
         }
         return {};

@@ -193,7 +193,7 @@ namespace chim {
         // queued last runs after the deadline and reports that the game did not come back in time.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session) {
-            RE::DebugNotification("Load a game before opening server pages.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening server pages.", nullptr, false);
             return;
         }
         const auto ticket = pendingOpen.fetch_add(1) + 1;
@@ -212,7 +212,7 @@ namespace chim {
         } catch (const std::system_error&) {
             pendingOpen.fetch_add(1);
             spdlog::warn("browser_open_failed reason=thread_start");
-            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Server browser is unavailable.", nullptr, false);
         }
     }
 
@@ -227,7 +227,7 @@ namespace chim {
         if (std::chrono::steady_clock::now() >= argDeadline) {
             pendingOpen.fetch_add(1);
             spdlog::warn("browser_open_dropped reason=release_not_settled");
-            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Server browser is unavailable.", nullptr, false);
             return;
         }
         // The game the menu was opened in must still be played; after a load nothing is said.
@@ -239,7 +239,7 @@ namespace chim {
         if (ViewSupport::isGameMenuBlocking() || isOtherWindowOpen()) {
             pendingOpen.fetch_add(1);
             spdlog::info("browser_open_dropped reason=menu_or_window_open");
-            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Server browser is unavailable.", nullptr, false);
             return;
         }
         // Still paused or focused: the next check looks again.
@@ -261,17 +261,17 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
-            RE::DebugNotification("Server browser is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Server browser is unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening server pages.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening server pages.", nullptr, false);
             return;
         }
         const auto url = serverUrl(argPage);
         if (url.empty()) {
-            RE::DebugNotification("Server browser needs a valid HTTP server address.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Server browser needs a valid HTTP server address.", nullptr, false);
             return;
         }
         ++opening;

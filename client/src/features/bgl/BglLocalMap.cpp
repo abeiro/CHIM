@@ -517,7 +517,7 @@ namespace chim {
                 return "protected";
             }
             const auto* main = RE::Main::GetSingleton();
-            if (main && main->threadID == GetCurrentThreadId()) {
+            if (main && main->GetMainRuntimeData().threadID == GetCurrentThreadId()) {
                 return "main";
             }
             return "";
@@ -656,8 +656,9 @@ namespace chim {
                 stop();
                 return;
             }
-            auto& localMenu = menu->GetRuntimeData().localMapMenu;
-            auto* localCamera = localMenu.localCullingProcess.GetLocalMapCamera();
+            // CommonLibSSE-NG has no VR layout for the map menu's runtime data and returns null there.
+            auto* mapData = menu->GetRuntimeData();
+            auto* localCamera = mapData ? mapData->localMapMenu.localCullingProcess.GetLocalMapCamera() : nullptr;
             auto* camera = localCamera ? localCamera->camera.get() : nullptr;
             if (!camera) {
                 skipOnce("no_camera");
@@ -686,7 +687,7 @@ namespace chim {
             if (!current.changed || argNow - current.lastChange < std::chrono::milliseconds(BglLocalMap::SETTLE_MS)) {
                 return;
             }
-            auto* renderer = RE::BSGraphics::Renderer::GetRendererData();
+            auto* renderer = RE::BSGraphics::Renderer::GetRendererDataSingleton();
             if (!renderer || !renderer->forwarder || !renderer->context) {
                 skipOnce("no_renderer");
                 stop();
@@ -699,7 +700,7 @@ namespace chim {
             }
             // The render target the menu's image is drawn from, when it names one of the local map's.
             using Target = RE::RENDER_TARGETS::RENDER_TARGET;
-            const auto named = localMenu.GetRuntimeData().unk303A0.renderTarget;
+            const auto named = mapData->localMapMenu.GetRuntimeData().unk303A0.renderTarget;
             current.target = named == Target::kLOCAL_MAP || named == Target::kLOCAL_MAP_SWAP ? named : static_cast<std::uint32_t>(Target::kLOCAL_MAP);
             current.source = current.target == named ? "menu" : "default";
             void*         texture = renderer->renderTargets[current.target].texture;
@@ -729,7 +730,7 @@ namespace chim {
 
         // Reading: maps the copy without waiting; once it is there, hands it to the worker.
         void readBack() {
-            auto* renderer = RE::BSGraphics::Renderer::GetRendererData();
+            auto* renderer = RE::BSGraphics::Renderer::GetRendererDataSingleton();
             if (!renderer || !renderer->context) {
                 stop();
                 return;

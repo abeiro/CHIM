@@ -34,7 +34,7 @@ namespace chim {
         }
         const auto settings = RE::INISettingCollection::GetSingleton();
         const auto* mode = settings ? settings->GetSetting("uraVrEyePresentMode:VR") : nullptr;
-        return mode && mode->GetType() == RE::Setting::Type::kUnsignedInteger && mode->GetUInt() <= 1;
+        return mode && mode->GetType() == RE::Setting::Type::kUnsignedInteger && mode->GetUnsignedInteger() <= 1;
     }
 
     std::optional<std::string> Soulgaze::captureMirror(const SKSE::TaskInterface* argTasks, std::uintptr_t argWindow,
@@ -99,7 +99,7 @@ namespace chim {
         UseSoulGaze::get().cancel("superseded");
         const bool vr = REL::Module::IsVR();
         if (vr && !mirrorAvailable()) {
-            RE::DebugNotification("CHIM: Soulgaze needs a single-eye VR mirror.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze needs a single-eye VR mirror.", nullptr, false);
             return;
         }
         const bool isBusy = busy.load() || ManualCapture::get().isBusy();
@@ -107,7 +107,7 @@ namespace chim {
             // The key stays silent here. A menu closed itself for this, so it is told why nothing follows.
             if (argExpected) {
                 spdlog::info("soulgaze_refused reason={}", isBusy ? "busy" : "blocked");
-                RE::DebugNotification(isBusy ? "CHIM: Soulgaze is already running." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(isBusy ? "CHIM: Soulgaze is already running." : "CHIM: Soulgaze is unavailable here.", nullptr, false);
             }
             return;
         }
@@ -120,7 +120,7 @@ namespace chim {
             if (!target || target->session != argExpected->session || target->listenerId != argExpected->listenerId ||
                 !expected || RE::TESForm::LookupByID<RE::Actor>(target->listenerId) != expected.get()) {
                 spdlog::info("soulgaze_refused reason=target_changed listener={:08X}", argExpected->listenerId);
-                RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
                 return;
             }
             // The pin travels with the target, so the delivery can tell that actor from a later one
@@ -132,12 +132,12 @@ namespace chim {
         const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!target || !cell || !window || !window->hWnd || !tasks) {
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
         if (busy.exchange(true)) {
             if (argExpected) {
-                RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is already running.", nullptr, false);
             }
             return;
         }
@@ -185,7 +185,7 @@ namespace chim {
                             return;
                         }
                         if (description.empty() || description.size() > 1024) {
-                            RE::DebugNotification("CHIM: Soulgaze could not describe this scene.", nullptr, false);
+                            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze could not describe this scene.", nullptr, false);
                             return;
                         }
                         deliver(target, description);

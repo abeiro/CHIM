@@ -12,7 +12,7 @@
 
 namespace chim {
     namespace {
-        // Procedure names in PACKAGE_PROCEDURE_TYPE order (0 to 38), as the Creation Kit shows them.
+        // Procedure names in PACKAGE_TYPE order (0 to 38), as the Creation Kit shows them.
         constexpr std::array<std::string_view, 39> PROCEDURE_NAMES = {
             "Find", "Follow", "Escort", "Eat", "Sleep", "Wander", "Travel", "Accompany", "UseItemAt", "Ambush",
             "FleeNotCombat", "CastMagic", "Sandbox", "Patrol", "Guard", "Dialogue", "UseWeapon", "Find2", "Package",
@@ -23,8 +23,8 @@ namespace chim {
 
         // True for the two values a package built from a Creation Kit template reports as its own type:
         // they say how the package is made, not what it does.
-        bool isTemplateType(RE::PACKAGE_PROCEDURE_TYPE argType) {
-            return argType == RE::PACKAGE_PROCEDURE_TYPE::kPackage || argType == RE::PACKAGE_PROCEDURE_TYPE::kPackageTemplate;
+        bool isTemplateType(RE::PACKAGE_TYPE argType) {
+            return argType == RE::PACKAGE_TYPE::kPackage || argType == RE::PACKAGE_TYPE::kPackageTemplate;
         }
 
         // The MSVC RTTI class name of a game object (".?AVBGSProcedureTravel@@"), read from its vtable's
@@ -254,7 +254,7 @@ namespace chim {
         return {{"worldspace_rid", ReferenceResolver::toRid(worldspace->GetFormID())}, {"x", position.x}, {"y", position.y}, {"z", position.z}};
     }
 
-    std::string_view ActorPosition::procedureName(RE::PACKAGE_PROCEDURE_TYPE argProcedure) {
+    std::string_view ActorPosition::procedureName(RE::PACKAGE_TYPE argProcedure) {
         // kNone and the unnamed values above Cannibal have no name.
         const auto index = static_cast<std::int32_t>(argProcedure);
         if (index < 0 || index >= static_cast<std::int32_t>(PROCEDURE_NAMES.size())) {

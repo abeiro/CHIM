@@ -622,7 +622,7 @@ namespace chim {
                 ended.releaseClaim = true;
                 ended.messageId = watch->messageId;
                 ended.selection = watch->selection;
-                ended.reason = LoadEpoch::matches(watch->session) ? CastSpellReceipt::REASON_UNKNOWN : "load";
+                ended.reason = LoadEpoch::matches(watch->session) ? CastSpellReceipt::UNKNOWN_REASON : "load";
                 ended.outcome = ActionReceipts::Outcome::UNKNOWN;
                 ended.receipt = std::move(watch->receipt);
                 watch.reset();
@@ -633,7 +633,7 @@ namespace chim {
                 ended.releaseClaim = true;
                 ended.messageId = watch->messageId;
                 ended.selection = watch->selection;
-                ended.reason = CastSpellReceipt::REASON_UNKNOWN;
+                ended.reason = CastSpellReceipt::UNKNOWN_REASON;
                 ended.outcome = ActionReceipts::Outcome::UNKNOWN;
                 ended.receipt = std::move(watch->receipt);
                 watch.reset();
@@ -701,7 +701,7 @@ namespace chim {
                     ended.reason = CastSpellReceipt::REASON_FAILED;
                     ended.outcome = ActionReceipts::Outcome::FAILED;
                 } else {
-                    ended.reason = CastSpellReceipt::REASON_UNKNOWN;
+                    ended.reason = CastSpellReceipt::UNKNOWN_REASON;
                     ended.outcome = ActionReceipts::Outcome::UNKNOWN;
                 }
                 ended.receipt = std::move(watch->receipt);
@@ -747,7 +747,7 @@ namespace chim {
             ended.messageId = watch->messageId;
             ended.selection = watch->selection;
             if (watch->issued) {
-                ended.reason = CastSpellReceipt::REASON_UNKNOWN;
+                ended.reason = CastSpellReceipt::UNKNOWN_REASON;
                 ended.outcome = ActionReceipts::Outcome::UNKNOWN;
             } else if (bleeding) {
                 ended.reason = CastSpellReceipt::REASON_BLEEDOUT;

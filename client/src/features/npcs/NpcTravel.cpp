@@ -13,7 +13,7 @@ namespace chim {
             const RE::NiPoint3& argPosition, const RE::NiPoint3& argAngle) {
             using MoveTo = void(RE::TESObjectREFR*, const RE::ObjectRefHandle&, RE::TESObjectCELL*, RE::TESWorldSpace*,
                 const RE::NiPoint3&, const RE::NiPoint3&);
-            static REL::Relocation<MoveTo> moveTo{RE::Offset::TESObjectREFR::MoveTo};
+            static REL::Relocation<MoveTo> moveTo{RELOCATION_ID(56227, 56626)};
             moveTo(&argReference, RE::ObjectRefHandle(), argCell, argWorldspace, argPosition, argAngle);
         }
     }

@@ -296,7 +296,7 @@ namespace chim {
         if (argApplied) {
             spdlog::info("pick_up_item_applied message_id={} npc={:08X} item={:08X}", argPending.messageId, argPending.actorId,
                 argPending.item.itemId);
-            RE::DebugNotification(std::format("{} picks up {}.", argPending.npcName, argPending.item.name).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(std::format("{} picks up {}.", argPending.npcName, argPending.item.name).c_str(), nullptr, false);
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::APPLIED, "item_picked_up");
             }

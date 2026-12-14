@@ -84,7 +84,7 @@ namespace chim {
             if (blocked.contains(object->GetFormID())) {
                 return "Quest object";
             }
-            if (auto* armor = object->As<RE::TESObjectARMO>(); armor && !static_cast<std::uint32_t>(armor->GetSlotMask())) {
+            if (auto* armor = object->As<RE::TESObjectARMO>(); armor && !armor->GetSlotMask().underlying()) {
                 return "No equipment slot";
             }
             // A Papyrus handle alone does not establish that a script is attached to the base.
@@ -163,7 +163,7 @@ namespace chim {
                     continue;
                 }
                 auto* armor = object->As<RE::TESObjectARMO>();
-                const auto mask = armor ? static_cast<std::uint32_t>(armor->GetSlotMask()) : 0;
+                const auto mask = armor ? armor->GetSlotMask().underlying() : 0;
                 items[key] = Json::array({Text::limit(Text::from(object->GetName()), 120), itemKind(object->GetFormType()),
                     mask, object->GetWeight(), object->GetGoldValue(), Text::limit(Text::from(object->GetFormEditorID()), 128),
                     "", "Items"});
@@ -376,7 +376,7 @@ namespace chim {
                     const auto id = std::format("{:06X}", local);
                     const auto key = stock ? id : plugin + ":" + id;
                     auto* armor = object->As<RE::TESObjectARMO>();
-                    const auto mask = armor ? static_cast<std::uint32_t>(armor->GetSlotMask()) : 0;
+                    const auto mask = armor ? armor->GetSlotMask().underlying() : 0;
                     if (stock && !vanilla.HasForm(object)) {
                         reject("item outside the vanilla catalog");
                     }
@@ -590,7 +590,7 @@ namespace chim {
                 }
                 if (equip) {
                     auto* armor = object->As<RE::TESObjectARMO>();
-                    const auto mask = armor ? static_cast<std::uint32_t>(armor->GetSlotMask()) : 0;
+                    const auto mask = armor ? armor->GetSlotMask().underlying() : 0;
                     if (!mask || (slots & mask)) {
                         return fail("An equipped item is invalid or overlaps another piece.");
                     }

@@ -314,7 +314,7 @@ namespace chim {
         // server activate it, also on a repeat.
         auto agent = readActor(argActor, true);
         if (!agent) {
-            RE::DebugNotification("CHIM: this actor cannot be activated.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: this actor cannot be activated.", nullptr, false);
             return;
         }
         agent->activation = MANUAL_ACTIVATION;
@@ -324,16 +324,16 @@ namespace chim {
             registry.setManualActivation(agent->rid);
         }
         if (!SaveState::isTimelineReady()) {
-            RE::DebugNotification("CHIM is not connected to a game session yet.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM is not connected to a game session yet.", nullptr, false);
             return;
         }
         // A rename whose request never reached the server is still carried by this one.
         const auto known = registry.find(agent->rid);
         if (!send(*agent, known ? known->previousName : std::string())) {
-            RE::DebugNotification(std::format("CHIM: could not send the activation of {}. Try again.", agent->name).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(std::format("CHIM: could not send the activation of {}. Try again.", agent->name).c_str(), nullptr, false);
             return;
         }
-        RE::DebugNotification(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
     }
 
     bool NpcRegistration::registerObject(const Agent& argAgent) {
@@ -369,7 +369,7 @@ namespace chim {
             }
             const auto message =
                 active ? std::format("CHIM: {} is now AI-driven.", current->name) : std::format("CHIM: {} was not activated ({}).", current->name, reason);
-            RE::DebugNotification(message.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
         });
     }
 

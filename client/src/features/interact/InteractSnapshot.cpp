@@ -356,13 +356,13 @@ namespace chim {
             RE::bhkPickData pick{};
             pick.rayInput.from = RE::hkVector4(origin * scale);
             pick.rayInput.to = RE::hkVector4((origin + forward * (argRange + (std::isfinite(extra) ? extra : 0.0f))) * scale);
-            std::uint32_t filter = static_cast<std::uint32_t>(RE::COL_LAYER::kItemPicker);
+            std::uint32_t filter = static_cast<std::uint32_t>(RE::COL_LAYER::kItemPick);
             if (const auto* controller = player->GetCharController()) {
-                std::uint32_t playerFilter = 0;
+                RE::CFilter playerFilter{};
                 controller->GetCollisionFilterInfo(playerFilter);
-                filter |= playerFilter & HAVOK_SYSTEM_GROUP_MASK;
+                filter |= playerFilter.filter & HAVOK_SYSTEM_GROUP_MASK;
             }
-            pick.rayInput.filterInfo = filter;
+            pick.rayInput.filterInfo.filter = filter;
             if (!world->PickObject(pick) || !pick.rayOutput.HasHit() || !pick.rayOutput.rootCollidable) {
                 return nullptr;
             }

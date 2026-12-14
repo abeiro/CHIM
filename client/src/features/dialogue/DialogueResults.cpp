@@ -107,7 +107,7 @@ namespace chim {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 GameTask::add(tasks, [argEpoch, argSessionId, notice]() {
                     if (LoadEpoch::matches(argEpoch, argSessionId)) {
-                        RE::DebugNotification(notice, nullptr, false);
+                        RE::SendHUDMessage::ShowHUDMessage(notice, nullptr, false);
                     }
                 });
             }

@@ -89,8 +89,7 @@ namespace chim {
         if (!alias) {
             return false;
         }
-        RE::ObjectRefHandle handle;
-        alias->owningQuest->CreateRefHandleByAliasID(handle, alias->aliasID);
+        const RE::ObjectRefHandle handle = alias->owningQuest->GetAliasedRef(alias->aliasID);
         const auto member = handle.get();
         const auto* count = skyrimForm<RE::TESGlobal>(PLAYER_FOLLOWER_COUNT);
         return member.get() == &argActor && argActor.IsPlayerTeammate() && count && count->value == 1.0f &&
@@ -109,8 +108,7 @@ namespace chim {
             return false;
         }
         // An occupied handle that cannot currently resolve is still an occupied slot.
-        RE::ObjectRefHandle handle;
-        quest->CreateRefHandleByAliasID(handle, alias->aliasID);
+        const RE::ObjectRefHandle handle = quest->GetAliasedRef(alias->aliasID);
         return handle.native_handle() == 0 && (!argCheckScript || scriptHandle(quest, FOLLOWER_SCRIPT).has_value());
     }
 }

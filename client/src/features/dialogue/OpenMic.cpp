@@ -225,7 +225,7 @@ namespace chim {
         }
         wakeUp.notify_all();
         if (!offReason.empty()) {
-            RE::DebugNotification(("CHIM: " + offReason).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + offReason).c_str(), nullptr, false);
             return;
         }
         if (nowMuted) {
@@ -234,7 +234,7 @@ namespace chim {
         }
         VrHaptics::play(nowMuted ? VrHaptics::Cue::MUTE : VrHaptics::Cue::UNMUTE);
         spdlog::info("open_mic_muted value={}", nowMuted);
-        RE::DebugNotification(nowMuted ? "CHIM: Open mic muted." :
+        RE::SendHUDMessage::ShowHUDMessage(nowMuted ? "CHIM: Open mic muted." :
             removed ? "CHIM: Open mic paused until headset returns." : "CHIM: Open mic listening.", nullptr, false);
     }
 
@@ -249,7 +249,7 @@ namespace chim {
             lastNoticeAt = now;
         }
         if (const auto* tasks = SKSE::GetTaskInterface()) {
-            GameTask::add(tasks, [text = "CHIM: " + argText]() { RE::DebugNotification(text.c_str(), nullptr, false); });
+            GameTask::add(tasks, [text = "CHIM: " + argText]() { RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false); });
         }
     }
 
@@ -603,7 +603,7 @@ namespace chim {
             offReason = "Open mic is not listening; calibration needs the microphone.";
         }
         if (!offReason.empty()) {
-            RE::DebugNotification(("CHIM: " + offReason).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + offReason).c_str(), nullptr, false);
             return;
         }
         // The listener resets its measurements when it sees the request (1).
@@ -613,7 +613,7 @@ namespace chim {
         }
         PushToTalk::get().cancelOpenMic("calibration");
         spdlog::info("open_mic_calibration_started");
-        RE::DebugNotification("CHIM: Calibrating the microphone. Stay quiet for 3 seconds.", nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage("CHIM: Calibrating the microphone. Stay quiet for 3 seconds.", nullptr, false);
     }
 
     void OpenMic::calibrate(const std::int16_t* argSamples, std::size_t argCount, std::chrono::steady_clock::time_point argNow) {
@@ -780,7 +780,7 @@ namespace chim {
         const auto* main = RE::Main::GetSingleton();
         const auto  epoch = LoadEpoch::ready();
         const auto  session = LoadEpoch::sessionOf(epoch);
-        const bool  pausedNow = epoch == 0 || !player || PushToTalk::inputBlocked() || !PushToTalk::gameInForeground() || (main && !main->gameActive) ||
+        const bool  pausedNow = epoch == 0 || !player || PushToTalk::inputBlocked() || !PushToTalk::gameInForeground() || (main && !main->GetRuntimeData().gameActive) ||
                                (pauseInCombat && player->IsInCombat()) || (session && NarratorDialogue::isTarget(*session)) ||
                                (session && AssistantDialogue::isTarget(*session)) || PushToTalk::get().keyTakeActive();
         paused = pausedNow;

@@ -199,7 +199,7 @@ it will run are `heal`, `restore_stamina` and `restore_magicka`, values 1 throug
 the returned steps itself: at most five, in order, depending only on earlier steps. Those steps
 must also be the same effects and amounts, in the same order, as the list row chosen for the run.
 A different count, order, name or amount is dropped and is not scheduled. Each step is
-one game-thread task. The actor value is read, `RestoreActorValue` adds that literal amount, and
+one game-thread task. The actor value is read, `ModActorValue` on the damage modifier adds that literal amount, and
 the value is read again. The actor is the handle captured at the start. A restore runs only when that
 handle still resolves to the same form in the current load. Each step runs at most once. The server
 expiry is read once at admission. A wall clock up to five minutes behind the server can still admit
@@ -287,7 +287,7 @@ thread's effect wait and are read when it wakes; they are never started twice.
 
 | Family | Executed by | Evidence |
 |---|---|---|
-| heal, restore_* | `RestoreActorValue` | `actor_value` (increase ≤ value + 0.05) |
+| heal, restore_* | `ModActorValue` (damage modifier) | `actor_value` (increase ≤ value + 0.05) |
 | injure | damage modifier, stagger request, alarm | `actor_value` health down |
 | 23 timed families (poison … turn_undead, reanimate) | CHIM.esp SPEL via the player's instant caster with a magnitude override; the ActiveEffect duration is then set to `duration` | `active_effect` {effect, duration}; reanimate `state` commanded |
 | banish | its SPEL (duration 0, not overridden) | `state` deleted or disabled |

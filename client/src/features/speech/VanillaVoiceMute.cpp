@@ -33,7 +33,7 @@ namespace chim {
                 base->voiceType = silent;
             }
         }
-        argActor->PauseCurrentDialogue();
+        argActor->StopCurrentDialogue();
         spdlog::debug("vanilla_voice_muted actor={:08X} base={:08X}", argActor->GetFormID(), base->GetFormID());
     }
 
@@ -238,7 +238,7 @@ namespace chim {
         if (!actor || !actor->Is3DLoaded()) {
             return;
         }
-        actor->PauseCurrentDialogue();
+        actor->StopCurrentDialogue();
         spdlog::debug("vanilla_line_stopped actor={:08X}", argActorId);
     }
 

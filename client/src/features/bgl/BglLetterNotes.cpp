@@ -172,7 +172,7 @@ namespace chim {
     std::string BglLetterNotes::openBookTitle(RE::TESObjectBOOK& argBook) {
         // From the world the reference carries the name; from the inventory, the entry selected when the
         // book was opened does. Any other source falls back to the book's own name.
-        if (auto* reference = RE::BookMenu::GetTargetReference()) {
+        if (const auto reference = RE::BookMenu::GetTargetReference()) {
             return Text::from(reference->GetDisplayFullName());
         }
         auto* ui = RE::UI::GetSingleton();
@@ -206,7 +206,7 @@ namespace chim {
             argBody = *body;
             return Opening::LETTER;
         }
-        auto* reference = RE::BookMenu::GetTargetReference();
+        const auto reference = RE::BookMenu::GetTargetReference();
         pendingReopen = Reopen{reference ? reference->GetFormID() : 0, argBook.GetFormID(), bookText(argTitle, *body)};
         if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
             queue->AddMessage(RE::BookMenu::MENU_NAME, RE::UI_MESSAGE_TYPE::kHide, nullptr);
@@ -242,7 +242,11 @@ namespace chim {
             // The engine keeps a reference to the description while the menu is open, so it outlives this task.
             shownDescription = std::make_unique<RE::BSString>(reopen.description.c_str());
             reopening = true;
-            RE::BookMenu::OpenBookMenu(*shownDescription, nullptr, reference, book, position, rotation, scale, true);
+            // CommonLibSSE-NG 20.1.0 declares BookMenu::OpenBookMenu without defining it, so the engine function is called here.
+            using OpenBookMenu = void(const RE::BSString&, const RE::ExtraDataList*, RE::TESObjectREFR*, RE::TESObjectBOOK*,
+                const RE::NiPoint3&, const RE::NiMatrix3&, float, bool);
+            static REL::Relocation<OpenBookMenu> openBookMenu{RELOCATION_ID(50122, 51053)};
+            openBookMenu(*shownDescription, nullptr, reference, book, position, rotation, scale, true);
         });
     }
 
