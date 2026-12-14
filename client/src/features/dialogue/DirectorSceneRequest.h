@@ -66,6 +66,7 @@ namespace chim {
 
         // True when a second Director instruction should preserve the existing cast.
         static bool hasConcurrentScene();
+        static void yieldSharedQueue();
         // Free the slot after the last completed turn.
         static void finish(const std::string& argChainId);
         // Retire only the failed scene on both peers.

@@ -9,6 +9,7 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/DirectorSceneActions.h"
@@ -393,7 +394,7 @@ namespace chim {
 
         // True while this request is still the one captured for the current load and connection.
         bool current(const PendingScene& argPending) {
-            return (!argPending.channel || argPending.admitted || std::chrono::steady_clock::now() < argPending.deadline) &&
+            return (argPending.conversationId.empty() || argPending.admitted || std::chrono::steady_clock::now() < argPending.deadline) &&
                 LoadEpoch::matches(argPending.session) && ServerSocket::get().connectionEpoch() == argPending.connection &&
                 ServerHandshake::get().directorSceneGeneration() == argPending.capability &&
                 DirectorScenePlayback::get(argPending.channel).dialogueFence() == argPending.fence;
@@ -821,7 +822,7 @@ namespace chim {
                 std::lock_guard lock(mutex);
                 const auto now = std::chrono::steady_clock::now();
                 for (const auto& [id, scene] : scenes) {
-                    if (!scene.admitted && scene.deadline <= now && (scene.channel || SpeakerManager::queueCount() > 1)) {
+                    if (!scene.admitted && scene.deadline <= now && (!scene.conversationId.empty() || SpeakerManager::queueCount() > 1)) {
                         expired.push_back(id);
                     }
                 }
@@ -847,7 +848,8 @@ namespace chim {
             {
                 std::lock_guard lock(mutex);
                 const auto now = std::chrono::steady_clock::now();
-                if (body.contains("multichat")) {
+                // Physical queue zero also owns the first server reservation when voices are serialized.
+                if (body.contains("multichat") && SpeakerManager::queueCount() > 1) {
                     std::array<bool, AudioManager::MAX_CHANNELS> occupied{};
                     for (std::size_t i = 1; i < occupied.size(); ++i) {
                         occupied[i] = i >= SpeakerManager::queueCount() || !DirectorScenePlayback::get(i).available();
@@ -871,12 +873,14 @@ namespace chim {
                     fence = DirectorScenePlayback::get(channel).dialogueFence();
                     scene.fence = fence;
                     body["multichat"] = channel;
-                    body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
                 } else {
                     if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel != 0; })) {
                         return false;
                     }
                     scenes.clear();
+                }
+                if (!scene.conversationId.empty()) {
+                    body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
                 }
                 scene.deadline = now + std::chrono::seconds(100);
                 scenes.emplace(chainId, std::move(scene));
@@ -996,7 +1000,7 @@ namespace chim {
         nlohmann::json body = {{"type", REQUEST_TYPE}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"text", argText},
             {"roster", std::move(roster)}};
-        if (SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable()) {
+        if (ConversationRegistry::enabled()) {
             scene.conversationId = Uuid::random();
             body["conversation_id"] = scene.conversationId;
             body["multichat"] = 1;
@@ -1058,7 +1062,7 @@ namespace chim {
     bool DirectorSceneRequest::reservedForScene(const std::string& argRid) {
         std::lock_guard lock(mutex);
         return std::ranges::any_of(scenes, [&](const auto& entry) {
-            return entry.second.channel && std::ranges::any_of(entry.second.roster, [&](const auto& member) {
+            return !entry.second.conversationId.empty() && std::ranges::any_of(entry.second.roster, [&](const auto& member) {
                 return member.actor.rid == argRid;
             });
         });
@@ -1072,7 +1076,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             for (const auto& [id, scene] : scenes) {
-                if (!scene.channel || scene.conversationId.empty() || scene.session.localEpoch != argSession.localEpoch ||
+                if (scene.conversationId.empty() || scene.session.localEpoch != argSession.localEpoch ||
                     scene.session.sessionId != argSession.sessionId || scene.connection != ServerSocket::get().connectionEpoch()) {
                     continue;
                 }
@@ -1093,7 +1097,7 @@ namespace chim {
                 break;
             }
         }
-        if (channel) {
+        if (!conversation.empty()) {
             // No scene lock during callbacks. Invalidate also fences a still-downloading plan.
             DirectorScenePlayback::get(channel).invalidate("player_joined");
             abort(chain);
@@ -1179,7 +1183,7 @@ namespace chim {
         nlohmann::json body = {{"type", REQUEST_TYPE}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"moment_id", argMomentId},
             {"roster", std::move(roster)}};
-        if (concurrent) {
+        if (ConversationRegistry::enabled()) {
             scene.conversationId = Uuid::random();
             body["multichat"] = 1;
             body["conversation_id"] = scene.conversationId;
@@ -1319,20 +1323,37 @@ namespace chim {
 
     bool DirectorSceneRequest::hasConcurrentScene() {
         // Preserve the legacy reset on servers that never negotiated independent casts.
-        if (SpeakerManager::queueCount() == 1 || !ServerHandshake::get().multichatAvailable()) {
+        if (!ConversationRegistry::enabled()) {
             return false;
         }
         std::lock_guard lock(mutex);
         const auto now = std::chrono::steady_clock::now();
         return std::ranges::any_of(scenes, [now](const auto& entry) {
-            return entry.second.channel != 0 && (entry.second.admitted || entry.second.deadline > now);
+            return !entry.second.conversationId.empty() && (entry.second.admitted || entry.second.deadline > now);
         });
+    }
+
+    // Let direct address claim the UUID first, then yield the sole playback queue to other player input.
+    void DirectorSceneRequest::yieldSharedQueue() {
+        if (SpeakerManager::queueCount() != 1 || !ConversationRegistry::enabled()) {
+            return;
+        }
+        std::string chain;
+        {
+            std::lock_guard lock(mutex);
+            if (scenes.empty() || scenes.begin()->second.conversationId.empty()) {
+                return;
+            }
+            chain = scenes.begin()->first;
+        }
+        DirectorScenePlayback::get().invalidate("player_input");
+        abort(chain);
     }
 
     void DirectorSceneRequest::finish(const std::string& argChainId) {
         // Retain the legacy scene's action bindings until the next turn, as before.
         std::lock_guard lock(mutex);
-        if (const auto* scene = findScene(argChainId); scene && (scene->channel || SpeakerManager::queueCount() > 1)) {
+        if (const auto* scene = findScene(argChainId); scene && (!scene->conversationId.empty() || SpeakerManager::queueCount() > 1)) {
             scenes.erase(argChainId);
         }
     }

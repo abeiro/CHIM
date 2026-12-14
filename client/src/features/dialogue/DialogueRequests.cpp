@@ -737,6 +737,7 @@ namespace chim {
 
     bool DialogueRequests::sendToObject(const ObjectNpcPresence& argObject, const std::string& argText, const char* argReason,
         const char* argInputMode, const LoadSession& argSession, std::uint64_t argVoiceTakeId) {
+        DirectorSceneRequest::yieldSharedQueue();
         // Like a player line to an NPC, but nothing is read from an actor: the object hears the scene around it and
         // is offered no action or observation of its own. Its reply may open Rechat, so the NPCs and object NPCs who
         // heard it can answer. Older player replies give way as usual.
@@ -1538,6 +1539,9 @@ namespace chim {
         std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
         std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
         bool argKeepSpeechOrder, const PluginTurnLine* argPluginTurn) {
+        if (!argKeepSpeechOrder && !argPluginTurn) {
+            DirectorSceneRequest::yieldSharedQueue();
+        }
         if (ConversationRegistry::enabled() && DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(argListener->GetFormID()))) {
             tellPlayer("Address this NPC by name to join their conversation.");
             return false;

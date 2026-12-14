@@ -6,6 +6,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/references/ReferenceResolver.h"
@@ -350,7 +351,7 @@ namespace chim {
             }
         }
         // The game task can outlive a timed-out caller. Publish only a completed snapshot.
-        auto hearers = argHearers && channel ? std::make_shared<std::vector<std::string>>() : nullptr;
+        auto hearers = argHearers ? std::make_shared<std::vector<std::string>>() : nullptr;
         const bool valid = onGameThread([actors = std::move(actors), background = channel != 0, hearers]() {
             for (const auto& actor : actors) {
                 bool present = actor.formId == SpeechLine::PLAYER_ID ? livePlayer(actor) : liveNpc(actor);
@@ -559,7 +560,7 @@ namespace chim {
             }
             auto receipt = std::make_shared<DirectorSceneWitness>();
             const auto outcome = speakLine(argRun, line, chain.owned, receipt);
-            if (!outcome || !delivered(*outcome) || (channel && *outcome != SpeechOutcome::OUTPUT_COMPLETED) ||
+            if (!outcome || !delivered(*outcome) || (ConversationRegistry::enabled() && *outcome != SpeechOutcome::OUTPUT_COMPLETED) ||
                 !still(argRun.generation, argRun.inputFence, session, connection)) {
                 spdlog::info("director_scene_stopped reason={} scene={} line={} outcome={}", outcome ? "speech" : "speech_unfinished", sceneId,
                     line.index, outcome ? outcomeName(*outcome) : "none");
@@ -634,7 +635,7 @@ namespace chim {
             speech.originEpoch = argRun.plan.session.localEpoch;
             speech.microphoneEpoch = microphone;
             speech.playbackCurrent = witness;
-            if (channel) {
+            if (ConversationRegistry::enabled()) {
                 speech.beforePresentation = [this, line = argLine, argWitness]() {
                     DirectorScenePlan current;
                     current.lines.push_back(line);

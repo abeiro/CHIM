@@ -3,6 +3,8 @@
 
 #include "features/speech/SpeakerManager.h"
 #include "features/dialogue/ConversationRegistry.h"
+#include "features/dialogue/DirectorSceneRequest.h"
+#include "features/references/ReferenceResolver.h"
 #include "skyrim/GameTask.h"
 
 #include "features/speech/FacialAnimation.h"
@@ -1276,6 +1278,10 @@ namespace chim {
                     (!line.playbackCurrent || line.playbackCurrent()) && (!line.beforePresentation || line.beforePresentation())) {
                     // Sample live delivery on the game thread. Private narration and player playback keep their own gain.
                     if (ConversationRegistry::enabled() && line.speakerId != SpeechLine::PLAYER_ID && line.speakerId != SpeechLine::NARRATOR_ID) {
+                        // The final voice can differ from the addressee after an order or a plugin retarget.
+                        if (!line.playbackCurrent && DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(line.speakerId))) {
+                            return;
+                        }
                         auto* actor = RE::TESForm::LookupByID<RE::Actor>(line.speakerId);
                         auto* player = RE::PlayerCharacter::GetSingleton();
                         if (actor && actor->IsInCombat()) {
