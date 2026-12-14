@@ -874,7 +874,8 @@ namespace chim {
                     scene.fence = fence;
                     body["multichat"] = channel;
                 } else {
-                    if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel != 0; })) {
+                    if ((!scene.conversationId.empty() && !scenes.empty()) ||
+                        std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel != 0; })) {
                         return false;
                     }
                     scenes.clear();
@@ -1066,6 +1067,28 @@ namespace chim {
                 return member.actor.rid == argRid;
             });
         });
+    }
+
+    // Copy only the admitted cast for this take. No reservation survives the microphone interruption.
+    DirectorSceneRequest::HeldCast DirectorSceneRequest::captureSharedCast(const LoadSession& argSession) {
+        HeldCast cast;
+        if (SpeakerManager::queueCount() != 1 || !ConversationRegistry::enabled()) {
+            return cast;
+        }
+        std::lock_guard lock(mutex);
+        if (scenes.size() == 1) {
+            const auto& scene = scenes.begin()->second;
+            if (scene.admitted && !scene.channel && scene.session.localEpoch == argSession.localEpoch &&
+                scene.session.sessionId == argSession.sessionId && current(scene)) {
+                cast.conversationId = scene.conversationId;
+                cast.connection = scene.connection;
+                for (const auto& member : scene.roster) {
+                    const auto& actor = member.actor;
+                    cast.members.push_back({actor.formId, actor.nativeHandle, actor.rid, actor.characterId});
+                }
+            }
+        }
+        return cast;
     }
 
     std::string DirectorSceneRequest::joinCast(const MomentActor& argMember, const LoadSession& argSession,

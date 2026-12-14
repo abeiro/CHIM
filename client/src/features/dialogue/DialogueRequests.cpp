@@ -426,7 +426,7 @@ namespace chim {
         }
 
         // Called for typed speech and after push-to-talk transcription, never for open-mic background speech.
-        bool joinAddressed(GroupMember argMember, const LoadSession& argSession) {
+        bool joinAddressed(GroupMember argMember, const LoadSession& argSession, const DirectorSceneRequest::HeldCast* argHeld = nullptr) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto actor = argMember.handle.get();
             if (!player || !canAnswer(actor.get()) || !groupMemberCurrent(argMember, argSession) ||
@@ -436,8 +436,18 @@ namespace chim {
             static_cast<void>(currentGroup(argSession, *player));
             auto& current = playerConversation;
             std::vector<DirectorSceneRequest::MomentActor> cast;
-            const auto id = DirectorSceneRequest::joinCast(
+            auto id = DirectorSceneRequest::joinCast(
                 {argMember.formId, argMember.handle.native_handle(), argMember.rid, argMember.characterId}, argSession, cast);
+            // A held cast proves identity only. Revalidate every member before admitting the new chain.
+            if (id.empty() && argHeld && !argHeld->conversationId.empty() &&
+                argHeld->connection == ServerSocket::get().connectionEpoch() && !DirectorSceneRequest::hasConcurrentScene() &&
+                std::ranges::any_of(argHeld->members, [&](const auto& saved) {
+                    return saved.formId == argMember.formId && saved.nativeHandle == argMember.handle.native_handle() &&
+                        saved.characterId == argMember.characterId && saved.rid == argMember.rid;
+                })) {
+                id = argHeld->conversationId;
+                cast = argHeld->members;
+            }
             if (!id.empty()) {
                 // A new player scope must also close an outstanding plain reply from the previous one.
                 if (!current.id.empty() && current.id != id) {
@@ -1101,6 +1111,7 @@ namespace chim {
         }
         target.listenerId = listener->GetFormID();
         if (argPinListener) {
+            target.heldCast = DirectorSceneRequest::captureSharedCast(*session);
             target.listenerHandle = RE::ActorHandle(listener);
             if (!target.listenerHandle) {
                 argProblem = "Nobody is close enough to hear you.";
@@ -1133,7 +1144,7 @@ namespace chim {
             if (auto named = namedListener(argText, argTarget.session)) {
                 const auto actor = named->handle.get();
                 if (!actor || (argTarget.groupJoined && named->formId == argTarget.listenerId &&
-                    !isGroupMember(named->rid, argTarget.groupJoined)) || !joinAddressed(*named, argTarget.session)) {
+                    !isGroupMember(named->rid, argTarget.groupJoined)) || !joinAddressed(*named, argTarget.session, &argTarget.heldCast)) {
                     return false;
                 }
                 return sendTo(actor.get(), "chosen", argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart);

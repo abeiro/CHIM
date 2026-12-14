@@ -352,7 +352,7 @@ namespace chim {
         }
         // The game task can outlive a timed-out caller. Publish only a completed snapshot.
         auto hearers = argHearers ? std::make_shared<std::vector<std::string>>() : nullptr;
-        const bool valid = onGameThread([actors = std::move(actors), background = channel != 0, hearers]() {
+        const bool valid = onGameThread([actors = std::move(actors), background = ConversationRegistry::enabled(), hearers]() {
             for (const auto& actor : actors) {
                 bool present = actor.formId == SpeechLine::PLAYER_ID ? livePlayer(actor) : liveNpc(actor);
                 if (present && background && actor.formId != SpeechLine::PLAYER_ID) {

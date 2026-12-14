@@ -44,6 +44,14 @@ namespace chim {
             std::int64_t  characterId = 0;
         };
 
+        // The microphone hold can stop a shared-queue scene before its addressee is transcribed.
+        struct HeldCast {
+            std::string conversationId;
+            std::uint64_t connection = 0;
+            std::vector<MomentActor> members;
+        };
+        static HeldCast captureSharedCast(const LoadSession& argSession);
+
         // Game thread. Queues the automatic scene the server offered as argMomentId (DirectorMoment) for exactly
         // argRoster, in the offered order: moment_id instead of text, and no action offers. One actor is allowed.
         // Refused, with a log line only, while another scene request is still being planned.

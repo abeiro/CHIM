@@ -8,6 +8,7 @@
 
 #include "core/LoadEpoch.h"
 #include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 
 #include <nlohmann/json.hpp>
 
@@ -44,6 +45,7 @@ namespace chim {
         std::string objectRid;
         // Absent outside VR voice. An empty captured handle means no unambiguous offer.
         std::optional<RE::ObjectRefHandle> heldAtStart;
+        DirectorSceneRequest::HeldCast heldCast;
 
         // Use the same initial listener and group count in the recording notice and on the wrist.
         std::string listenerLabel() const {
