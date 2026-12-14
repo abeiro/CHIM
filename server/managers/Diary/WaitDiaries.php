@@ -18,6 +18,9 @@
  * stands in for either nearby grant. The same character is one author, party
  * first on a wait, and at most four are called. The grant must predate the job.
  * The lines and the one private call per author are those of RequestedDiaries.
+ * Without a grant, the Auto Diary setting (ConfigManager::DIARY_AUTO_ENABLED,
+ * resolved for the author: NPC, profile, NPC Defaults, Global) stands in for
+ * every scope while it is On, for the destination the author has at that moment.
  * See WAIT.md in this directory.
  */
 declare(strict_types=1);
@@ -47,6 +50,8 @@ final class WaitDiaries
     public const MAX_AUTHORS = 4;
 
     private const CONSENT_VERSION = 'wait-diary.standing.v1';
+    // Names the consent_id of an entry the Auto Diary setting allowed (settingConsent()).
+    private const SETTING_CONSENT_VERSION = 'wait-diary.setting.v1';
     private const PLAYER_RID = '00000014';
     // The player's name in the prompt when config.inc.php names none.
     private const UNNAMED_PLAYER = 'the traveller';
@@ -87,7 +92,8 @@ final class WaitDiaries
             }
             $subject = RequestedDiary::readSubject($input['playthrough_id'], $input['session_id'], $input['character_id']);
 
-            return ['subject' => $subject, 'consent' => RequestedDiary::readWaitConsent($input['playthrough_id'], $input['character_id'], scope: $scope)];
+            return ['subject' => $subject, 'consent' => RequestedDiary::readWaitConsent($input['playthrough_id'], $input['character_id'], scope: $scope),
+                'setting' => self::settingConsent($input['playthrough_id'], $subject, $scope) !== null];
         })['input'];
         $digest = self::consentDigest($input['playthrough_id'], $read['subject'], $scope);
         $answer = [
@@ -99,6 +105,8 @@ final class WaitDiaries
             'connector_host' => RequestedDiaries::host($read['subject']['destination']['url']),
             'consent_fingerprint' => $digest,
             'granted' => $read['consent'] !== null && hash_equals($read['consent']['destination_digest'], $digest),
+            // The Auto Diary setting is On for this NPC, so it writes even without a grant for this playthrough.
+            'auto_diary' => $read['setting'],
         ];
         if (array_key_exists('scope', $input)) {
             $answer['scope'] = $scope->value;
@@ -500,12 +508,13 @@ final class WaitDiaries
             return $refusal->getMessage();
         }
         $consent = RequestedDiary::readWaitConsent($wait['playthrough_id'], $characterId, waitEventId: $wait['event_id'], scope: $scope);
+        $digest = self::consentDigest($wait['playthrough_id'], $subject, $scope);
+        if ($consent !== null && !hash_equals($consent['destination_digest'], $digest)) {
+            return ['changed' => true, 'consent' => $consent, 'scope' => $scope];
+        }
+        $consent ??= self::settingConsent($wait['playthrough_id'], $subject, $scope);
         if ($consent === null) {
             return 'no_consent';
-        }
-        $digest = self::consentDigest($wait['playthrough_id'], $subject, $scope);
-        if (!hash_equals($consent['destination_digest'], $digest)) {
-            return ['changed' => true, 'consent' => $consent, 'scope' => $scope];
         }
         // Only lines the NPC had said by the end of the wait, at most readSources' default cap of 30.
         $config = new ConfigManager();
@@ -557,7 +566,7 @@ final class WaitDiaries
                 return ['claimed' => false, 'id' => null, 'reason' => 'stale_load'];
             }
             if ($subject !== $plan['subject'] || !self::recipientStillNamed($wait, $plan)
-                || RequestedDiary::readWaitConsent($wait['playthrough_id'], $characterId, true, $wait['event_id'], $plan['scope']) !== $plan['consent']) {
+                || self::currentConsent($wait, $subject, $plan['scope'], true) !== $plan['consent']) {
                 return ['claimed' => false, 'id' => null, 'reason' => 'consent_changed'];
             }
             $claim = [
@@ -629,7 +638,50 @@ final class WaitDiaries
 
         return $subject === $plan['subject']
             && self::recipientStillNamed($wait, $plan)
-            && RequestedDiary::readWaitConsent($wait['playthrough_id'], $characterId, $lock, $wait['event_id'], $plan['scope']) === $plan['consent'];
+            && self::currentConsent($wait, $subject, $plan['scope'], $lock) === $plan['consent'];
+    }
+
+    /**
+     * Returns the author's grant of this scope for this wait, or else the consent its Auto Diary setting gives now.
+     *
+     * @param array<string, mixed> $wait
+     * @param array{character_id: int, name: string, connector_id: int, destination: array<string, mixed>} $subject
+     * @return array{consent_id: string, connector_id: int, destination_digest: string}|null
+     */
+    private static function currentConsent(array $wait, array $subject, DiaryConsentScope $scope, bool $lock = false): ?array
+    {
+        return RequestedDiary::readWaitConsent($wait['playthrough_id'], $subject['character_id'], $lock, $wait['event_id'], $scope)
+            ?? self::settingConsent($wait['playthrough_id'], $subject, $scope);
+    }
+
+    /**
+     * Returns the consent the Auto Diary setting gives this author now, or null while it resolves to anything but true.
+     *
+     * The setting is read fresh (valuesForCharacterNow(), which holds the NPC row when called inside a transaction).
+     * It names the author's current destination, so it never goes stale like a grant: a later change of name,
+     * profile or connector changes its consent_id, and a call or publication planned under the old one stops.
+     * The consent_id is derived from the digest, so the stored entry says which destination allowed it.
+     *
+     * @param array{character_id: int, name: string, connector_id: int, destination: array<string, mixed>} $subject
+     * @return array{consent_id: string, connector_id: int, destination_digest: string}|null
+     */
+    private static function settingConsent(string $playthroughId, array $subject, DiaryConsentScope $scope): ?array
+    {
+        $key = ConfigManager::DIARY_AUTO_ENABLED;
+        if (((new ConfigManager())->valuesForCharacterNow($subject['character_id'], $key)[$key] ?? null) !== true) {
+            return null;
+        }
+        $digest = self::consentDigest($playthroughId, $subject, $scope);
+        $hex = hash('sha256', self::SETTING_CONSENT_VERSION . ':' . $digest);
+        // A name-based (version 5 layout) UUID, so the same author, destination and scope always get the same ID.
+        $hex[12] = '5';
+        $hex[16] = '89ab'[hexdec($hex[16]) & 3];
+
+        return [
+            'consent_id' => sprintf('%s-%s-%s-%s-%s', substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 12, 4), substr($hex, 16, 4), substr($hex, 20, 12)),
+            'connector_id' => $subject['connector_id'],
+            'destination_digest' => $digest,
+        ];
     }
 
     /**

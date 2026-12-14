@@ -287,6 +287,67 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
+     * A profile's Auto Diary lets its NPCs write without a grant; an NPC set to Off writes only with its own grant.
+     */
+    public function testProfileAutoDiaryStandsInForAGrantUnlessTheNpcTurnsItOff(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $camilla = $this->author('Camilla', '00000022');
+        $faendal = $this->author('Faendal', '00000023');
+        foreach ([$lydia, $camilla, $faendal] as $characterId) {
+            $this->line($characterId, 'We waited together.');
+        }
+        $this->database->connection->executeStatement(
+            "UPDATE core_profiles SET metadata = '{\"settings\": {\"diary.auto.enabled\": true}}'::jsonb"
+        );
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET metadata = '{\"settings\": {\"diary.auto.enabled\": false}}'::jsonb WHERE character_id IN (?, ?)",
+            [$camilla, $faendal]
+        );
+        $preview = $this->preview($lydia, DiaryConsentScope::PartyWait);
+        self::assertFalse($preview['granted']);
+        self::assertTrue($preview['auto_diary']);
+        self::assertFalse($this->preview($camilla, DiaryConsentScope::PartyWait)['auto_diary']);
+        $grant = $this->grant($faendal, DiaryConsentScope::PartyWait);
+        $this->backdateGrants();
+        $eventId = $this->storeSkip('wait', [
+            ['character_id' => $lydia, 'rid' => '00000021'],
+            ['character_id' => $camilla, 'rid' => '00000022'],
+            ['character_id' => $faendal, 'rid' => '00000023'],
+        ], null);
+
+        $result = $this->diaries()->runJob($eventId);
+
+        ksort($result['authors']);
+        self::assertSame([$lydia => 'written', $camilla => 'no_consent', $faendal => 'written'], $result['authors']);
+        self::assertSame(2, $this->requests);
+        self::assertSame($grant, $this->consentUsed($faendal));
+        $settingConsent = $this->consentUsed($lydia);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $settingConsent);
+        self::assertSame(0, $this->database->count('core_wait_diary_consent', 'character_id = ?', [$lydia]));
+    }
+
+    /**
+     * Turning Auto Diary off during the call cancels the entry the setting allowed.
+     */
+    public function testTurningAutoDiaryOffDuringTheCallKeepsNoEntry(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $this->line($lydia, 'We waited together.');
+        $connection = $this->database->connection;
+        $connection->executeStatement("UPDATE core_profiles SET metadata = '{\"settings\": {\"diary.auto.enabled\": true}}'::jsonb");
+        $eventId = $this->storeSkip('wait', [['character_id' => $lydia, 'rid' => '00000021']], null);
+
+        $result = $this->diaries(static function () use ($connection): void {
+            usleep(300000);
+            $connection->executeStatement("UPDATE core_profiles SET metadata = '{}'::jsonb");
+        })->runJob($eventId);
+
+        self::assertSame([$lydia => 'cancelled'], $result['authors']);
+        self::assertSame('failed', $this->diaryRowStatus($lydia));
+    }
+
+    /**
      * Party members fill the four author places before a nearby NPC, even when that NPC has the lower character id.
      */
     public function testPartyFillsTheAuthorCapBeforeNearby(): void

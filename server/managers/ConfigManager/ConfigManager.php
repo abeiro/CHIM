@@ -840,6 +840,11 @@ final class ConfigManager
     // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
+    // Standing Auto Diary for every playthrough: the NPC, then its profile, then NPC Defaults, then Global, Off by default.
+    // On lets the NPC write the automatic diaries a per-playthrough grant would allow (after a wait in the party, and
+    // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
+    // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
+    public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
 
@@ -2353,6 +2358,10 @@ final class ConfigManager
         self::DIARY_COOLDOWN_SECONDS => [
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
+        ],
+        self::DIARY_AUTO_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Auto Diary: after a finished wait (in your party) or a wait or sleep it is near, the NPC writes an automatic diary entry through its profile's Diary Connector, in every playthrough, without allowing it on each NPC page. The NPC's own value comes first, then its profile, then NPC Defaults, then Global. Off by default. An NPC set to Off writes only where you allowed it on its page.",
         ],
         self::DIARY_PROMPT => [
             'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],

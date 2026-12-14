@@ -1097,6 +1097,14 @@ used. See [`SaveState`](../SaveState/README.md#relationship-checkpoint-and-reten
 An explicit NPC Off replaces the profile. It does not follow the bored-line or
 post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/v1/dialogue/PLAN.md#npc-auto-greeting).
 
+## Auto Diary
+
+`diary.auto.enabled` (off by default) is a global, profile and NPC boolean
+(NPC, then profile, then NPC Defaults, then Global). While it resolves to true,
+the automatic diary writer treats the NPC as allowed for every playthrough,
+without a per-playthrough grant; an explicit NPC Off leaves only those grants.
+See [Automatic NPC diaries, "Auto Diary setting"](../Diary/WAIT.md#auto-diary-setting).
+
 ## Post-combat companion comments
 
 `dialogue.companion_comments.enabled` (off by default) and
