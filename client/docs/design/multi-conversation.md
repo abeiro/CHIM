@@ -43,7 +43,10 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
    A four to eight line idle conversation therefore uses five to nine model
    calls before any retries or speech synthesis. Idle pairs get no actions.
    They share one generation slot at the default limit of two, leaving a slot
-   for the player. Leaving earshot or joining another conversation cancels
+   for the player. While a player reply is being prepared or played, idle
+   casts keep their reservations but start no new model calls. A call already
+   in progress may finish. The next beat waits until one second after playback.
+   Leaving earshot or joining another conversation cancels
    the remaining turns. Only confirmed lines enter the witnessed history.
 
    Multichat push-to-talk signals `X-Chim-Multichat: 1` on ordinary NPC speech.

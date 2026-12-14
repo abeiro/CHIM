@@ -86,7 +86,8 @@ final class DirectorScenePlanDAO
                     }
                 }
                 $finished = isset($other['lines']) && count($other['completions'] ?? []) === count($other['lines']);
-                if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? 90 : 900)) {
+                $planningLimit = isset($other['ambient']) ? 600 : 90;
+                if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? $planningLimit : 900)) {
                     $retire[$row['plan_id']] = $other['conversation_id'] ?? null;
                     continue;
                 }

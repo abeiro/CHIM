@@ -2652,6 +2652,9 @@ namespace chim {
                     playback->reported = true;
                     const auto session = exchange->session;
                     auto body = playback->receipt;
+                    if (ConversationRegistry::enabled()) {
+                        body["multichat_playing"] = true;
+                    }
                     body.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
                         {"chain_id", playback->chain}, {"request_id", playback->request}, {"message_id", argMessageId}, {"status", "spoken"}});
                     spdlog::info("rechat_receipt_sent message_id={} ordinal={} hearers={} {}", argMessageId, playback->ordinal,
@@ -2686,6 +2689,16 @@ namespace chim {
                 line->onEnded = [playback, ordinary, argMessageId, relationship](SpeechOutcome outcome) {
                     std::lock_guard lock(rechatMutex);
                     const bool played = outcome == SpeechOutcome::SPOKEN || outcome == SpeechOutcome::OUTPUT_COMPLETED;
+                    // Early receipts start the next Rechat turn. End only the background scheduling hold here.
+                    if (playback->reported && ConversationRegistry::enabled() && LoadEpoch::matches(playback->session)) {
+                        const auto& session = playback->session;
+                        auto end = playback->receipt;
+                        end.erase("rechat_hearers");
+                        end.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
+                            {"chain_id", playback->chain}, {"request_id", playback->request}, {"message_id", argMessageId},
+                            {"status", "spoken"}, {"multichat_ended", true}});
+                        ApiClient::get().post(SPOKEN_PATH, std::move(end), {}, session.localEpoch);
+                    }
                     if (playback->handedOff && !played) {
                         // A late stop of an already reported prefix must never close the successor.
                         return;

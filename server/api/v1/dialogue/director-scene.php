@@ -133,7 +133,8 @@ try {
     $playthrough = $input['playthrough_id'];
     $session = $input['session_id'];
     $chainId = $input['chain_id'];
-    $expires = new DateTimeImmutable('+90 seconds');
+    // Idle plans can wait across several player turns. Keep a bounded disconnect backstop.
+    $expires = new DateTimeImmutable($ambient === null ? '+90 seconds' : '+600 seconds');
     Database::boot();
     $messages = MessageHandler::createDefault();
 

@@ -192,6 +192,13 @@ final class DialogueRechat
             if ($cancelled()) {
                 throw new RuntimeException('Conversation ended while waiting to speak.');
             }
+            // Leave the slot free during playback. Another already admitted call can finish.
+            if (isset($input['ambient'], $input['session_id'])
+                && DialogueRequest::playerTurnBusy($input['playthrough_id'], $input['session_id'])) {
+                usleep(150000);
+                $deadline = hrtime(true) + 60_000_000_000;
+                continue;
+            }
             for ($slot = $first; $slot <= $limit; ++$slot) {
                 if (WorkerUnit::tryLock($worker, $slot)) {
                     return static function () use ($worker, $slot): void {

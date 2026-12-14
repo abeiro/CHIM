@@ -2461,7 +2461,13 @@ Requested scenes, moments and automatic idle pairs share the Director planner
 and sequential NPC performances. Idle pairs have no actions. Their four to
 eight lines cost one planning call plus one call per line. At the default
 two-generation limit both idle pairs share the second slot. Each turn checks
-the reservation again after waiting. The game cancels on loss of hearing
+the reservation again after waiting. Player requests, queued replies and
+playback defer each new idle call until one second after playback. An early
+Rechat receipt sets `multichat_playing`. Its `multichat_ended` report only
+releases that scheduling hold and supplies no new spoken evidence. Stale
+player work ages out after 90 seconds. Idle plans have a ten-minute safety
+timeout to allow for repeated player turns without reserving a generation
+slot while waiting. The game cancels on loss of hearing
 range or takeover. The scene recorder attaches the conversation UUID and
 verified nearby witnesses only to completed lines.
 

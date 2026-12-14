@@ -117,6 +117,12 @@ class DialogueRequest extends AbstractDialogueRequest
         DialogueRequestDAO::pruneRechat($cutoff);
     }
 
+    /** Delay background generation until the player's replies have finished. */
+    public static function playerTurnBusy(string $playthrough, string $session): bool
+    {
+        return DialogueRequestDAO::playerTurnBusy($playthrough, $session);
+    }
+
     /** Returns the active dynamic exchanges on this playthrough. */
     public static function openRechatChains(string $playthrough): array
     {

@@ -897,7 +897,7 @@ namespace chim {
                     }
                     scenes.clear();
                 }
-                scene.deadline = now + std::chrono::seconds(100);
+                scene.deadline = now + std::chrono::seconds(scene.ambient ? 610 : 100);
                 scenes.emplace(chainId, std::move(scene));
             }
             const auto onAnswer = [session = argSession, chainId, automatic = argAutomatic](const ApiResponse& argResponse) {

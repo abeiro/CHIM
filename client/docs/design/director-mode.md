@@ -21,6 +21,8 @@ with the previous performances in context. An idle pair has no actions and
 uses five to nine model calls for four to eight lines, including the plan.
 The game checks hearing range during generation and playback. Both pairs
 share the background generation slot so the player can still get a reply.
+The next planning or performance call waits while a player reply is pending
+or playing and for one second after playback. Already voiced lines can play.
 Each script keeps its own turn order and cooldown. Addressing a member retires
 that plan and starts a dynamic chain under the same conversation UUID. Other
 casts continue. Only speech that actually started contributes witnessed context.

@@ -48,6 +48,15 @@ try {
     $completionReport = array_key_exists(DialogueRechatChoice::FIELD, $input);
 
     Database::boot();
+    // A start receipt already settled this line. Its end only releases the ambient scheduling hold.
+    if (array_key_exists('multichat_ended', $input)) {
+        $session = $input['session_id'] ?? null;
+        $applied = $input['multichat_ended'] === true && is_string($session)
+            && Playthrough::companionCommentSessionMatches($receipt['playthrough_id'], $session)
+            && ContextEvent::finishMultichatPlayback($receipt, $session);
+        sendJsonResponse(200, ['type' => DialogueSpokenHandler::RECORDED, 'applied' => $applied]);
+        return;
+    }
     if (!$completionReport && array_key_exists('player_presentation', $input)) {
         $result = PlayerPresentationReceipt::record($input, $receipt);
         sendJsonResponse($result->status, $result->body);

@@ -87,6 +87,9 @@ final class DialogueSpokenHandler
         $metadata = ['playback_gamets' => $report['gamets'], 'playback_gametm' => $report['gametm']];
         if ($report['status'] === PlaybackStatus::Spoken && $playbackSession !== null) {
             $metadata['playback_session_id'] = $playbackSession;
+            if (($input['multichat_playing'] ?? null) === true && $rechatHearers !== null) {
+                $metadata['multichat_playing'] = true;
+            }
         }
         if ($rechatHearers !== null) {
             $metadata['rechat_hearers'] = $rechatHearers;

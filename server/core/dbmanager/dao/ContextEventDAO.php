@@ -218,6 +218,19 @@ final class ContextEventDAO
         ) === 1;
     }
 
+    /** Release only a matching start receipt. Never create speech evidence or reopen a settled message. */
+    public static function finishMultichatPlayback(array $receipt, string $session): bool
+    {
+        return self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = context_metadata - 'multichat_playing', updated_at = NOW()
+             WHERE playthrough_id = ? AND request_id = ? AND chain_id = ? AND event_type = 'dialogue'
+             AND dialogue_status = 'spoken' AND context_metadata->'message_id' = to_jsonb(CAST(? AS bigint))
+             AND context_metadata->>'playback_session_id' = ? AND context_metadata->>'multichat' = 'true'
+             AND context_metadata->>'multichat_playing' = 'true'",
+            [$receipt['playthrough_id'], $receipt['request_id'], $receipt['chain_id'], $receipt['message_id'], $session]
+        ) === 1;
+    }
+
     /** Records the first presentation outcome without changing the original input event. */
     public static function recordPlayerPresentation(
         int $id, string $playthrough, string $request, string $chain, array $presentation
