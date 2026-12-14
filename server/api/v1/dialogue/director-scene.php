@@ -495,7 +495,10 @@ try {
             || ($ambient !== null && count($plan['lines']) !== count($reply->data['lines']))) {
             return;
         }
-        $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request): ?array {
+        $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request, $input, $current): ?array {
+            if (isset($input['conversation_id']) && !$current()) {
+                return null;
+            }
             return DirectorSceneSpeech::forNpc($line, $request->requestId);
         });
         $queue = DirectorSceneScript::withoutStoredFields($plan);

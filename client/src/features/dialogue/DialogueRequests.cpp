@@ -317,15 +317,6 @@ namespace chim {
             return std::min(DialogueRequests::MAX_LISTENER_DISTANCE, Config::get().listenDistance);
         }
 
-        // Treat adjacent exterior cells as one place. Interiors never share members through a door.
-        bool samePlace(RE::Actor& argActor) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            const auto* cell = player ? player->GetParentCell() : nullptr;
-            const auto* other = argActor.GetParentCell();
-            return cell && other && (cell == other || (!cell->IsInteriorCell() && !other->IsInteriorCell() &&
-                player->GetWorldspace() && player->GetWorldspace() == argActor.GetWorldspace()));
-        }
-
         // The larger roster is valid only on a negotiated connection.
         std::size_t memberLimit() {
             return ConversationRegistry::enabled() ? static_cast<std::size_t>(Config::get().audio.multiMembers) : 3;
@@ -335,7 +326,7 @@ namespace chim {
         // groupRange() that the server registered and made active in this session. Game thread only.
         std::optional<GroupMember> groupCandidate(RE::Actor* argActor, const LoadSession& argSession) {
             if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled() || !(distanceToPlayer(argActor) <= groupRange()) ||
-                (ConversationRegistry::enabled() && !samePlace(*argActor))) {
+                (ConversationRegistry::enabled() && !ConversationRegistry::samePlace(*argActor))) {
                 return std::nullopt;
             }
             RE::ActorHandle handle(argActor);
@@ -379,7 +370,7 @@ namespace chim {
             const auto actor = argMember.handle.get();
             if (!actor || actor->GetFormID() != argMember.formId || RE::TESForm::LookupByID<RE::Actor>(argMember.formId) != actor.get() ||
                 actor->IsDeleted() || actor->IsDisabled() || !canListen(actor.get()) || !(distanceToPlayer(actor.get()) <= groupRange()) ||
-                (ConversationRegistry::enabled() && !samePlace(*actor))) {
+                (ConversationRegistry::enabled() && !ConversationRegistry::samePlace(*actor))) {
                 return false;
             }
             const auto agent = AgentRegistry::get().findRequest(argMember.rid, argSession.sessionId, argMember.registration);
@@ -566,6 +557,15 @@ namespace chim {
         }
     }
 
+    // Treat adjacent exterior cells as one place. Interiors never share members through a door.
+    bool ConversationRegistry::samePlace(RE::Actor& argActor) {
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* cell = player ? player->GetParentCell() : nullptr;
+        const auto* other = argActor.GetParentCell();
+        return cell && other && (cell == other || (!cell->IsInteriorCell() && !other->IsInteriorCell() &&
+            player->GetWorldspace() && player->GetWorldspace() == argActor.GetWorldspace()));
+    }
+
     // A queued line can speak only for the joining that received the original turn. Game thread only.
     bool ConversationRegistry::currentPlayerTurn(const std::string& argChain) {
         const auto& current = playerConversation;
@@ -680,7 +680,7 @@ namespace chim {
                 continue;
             }
             const bool moving = actor->IsMoving();
-            if (recruiting && !player.excluded.contains(id) && samePlace(*actor)) {
+            if (recruiting && !player.excluded.contains(id) && ConversationRegistry::samePlace(*actor)) {
                 auto& approach = approaches[id];
                 if (approach.handle != handle.native_handle() || now - approach.seen > std::chrono::milliseconds(450)) {
                     approach = {handle.native_handle()};

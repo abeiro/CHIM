@@ -46,6 +46,8 @@ namespace chim {
 
         static bool enabled();
         static void poll();
+        // Game thread. Check interior cell or shared exterior worldspace before comparing distances.
+        static bool samePlace(RE::Actor& argActor);
         static bool releaseIdleExchange(const std::string& argConversation);
         static bool currentPlayerTurn(const std::string& argChain);
         static bool ownsConversation(const std::string& argSession, const std::string& argId);

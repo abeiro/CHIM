@@ -615,6 +615,7 @@ namespace chim {
                 }
                 DirectorSceneLine line;
                 line.index = nextIndex;
+                line.ambient = argPending.ambient;
                 line.speaker = speaker->actor;
                 const bool playerListener = entry.contains("listener_rid") && entry["listener_rid"].is_null() &&
                     entry.contains("listener_character_id") && entry["listener_character_id"].is_null();
@@ -896,10 +897,6 @@ namespace chim {
                     }
                     scenes.clear();
                 }
-                if (!scene.conversationId.empty()) {
-                    body["connection_epoch"] = scene.connection;
-                    body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
-                }
                 scene.deadline = now + std::chrono::seconds(100);
                 scenes.emplace(chainId, std::move(scene));
             }
@@ -1022,6 +1019,8 @@ namespace chim {
             scene.conversationId = Uuid::random();
             body["conversation_id"] = scene.conversationId;
             body["multichat"] = 1;
+            body["connection_epoch"] = scene.connection;
+            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
         }
         while (true) {
             try {
@@ -1256,6 +1255,8 @@ namespace chim {
             scene.conversationId = Uuid::random();
             body["multichat"] = 1;
             body["conversation_id"] = scene.conversationId;
+            body["connection_epoch"] = scene.connection;
+            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
         }
         if (argAmbient) {
             const auto& audio = Config::get().audio;

@@ -352,14 +352,16 @@ namespace chim {
         }
         // The game task can outlive a timed-out caller. Publish only a completed snapshot.
         auto hearers = argHearers ? std::make_shared<std::vector<std::string>>() : nullptr;
-        const bool valid = onGameThread([actors = std::move(actors), background = ConversationRegistry::enabled(), hearers]() {
+        const bool ambient = !argPlan.lines.empty() && argPlan.lines.front().ambient;
+        const bool valid = onGameThread([actors = std::move(actors), background = ConversationRegistry::enabled(), ambient, hearers]() {
             for (const auto& actor : actors) {
                 bool present = actor.formId == SpeechLine::PLAYER_ID ? livePlayer(actor) : liveNpc(actor);
                 if (present && background && actor.formId != SpeechLine::PLAYER_ID) {
                     const auto* player = RE::PlayerCharacter::GetSingleton();
-                    const auto* npc = RE::TESForm::LookupByID<RE::Actor>(actor.formId);
+                    auto* npc = RE::TESForm::LookupByID<RE::Actor>(actor.formId);
                     const float range = std::min(Config::get().listenDistance, DialogueRequests::MAX_LISTENER_DISTANCE);
-                    present = player && npc && npc->GetPosition().GetDistance(player->GetPosition()) <= range;
+                    present = player && npc && ConversationRegistry::samePlace(*npc) &&
+                        npc->GetPosition().GetDistance(player->GetPosition()) <= range;
                 }
                 if (!present) {
                     spdlog::info("director_scene_refused reason=actor_absent form={:08X}", actor.formId);
@@ -375,7 +377,8 @@ namespace chim {
                 const float range = std::min(Config::get().listenDistance, DialogueRequests::MAX_LISTENER_DISTANCE);
                 if (actors.size() > 1 && actors[1].formId != SpeechLine::PLAYER_ID) {
                     const auto* listener = RE::TESForm::LookupByID<RE::Actor>(actors[1].formId);
-                    if (!listener || !(listener->GetPosition().GetDistance(speaker->GetPosition()) <= range)) {
+                    const float pairRange = ambient ? std::min(range, 425.0f) : range;
+                    if (!listener || !(listener->GetPosition().GetDistance(speaker->GetPosition()) <= pairRange)) {
                         return false;
                     }
                 }
@@ -386,7 +389,8 @@ namespace chim {
                     }
                     const auto actor = handle.get();
                     if (!actor || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled() || actor->IsDeleted() ||
-                        !actor->Is3DLoaded() || !(actor->GetPosition().GetDistance(speaker->GetPosition()) <= range)) {
+                        !actor->Is3DLoaded() || !ConversationRegistry::samePlace(*actor) ||
+                        !(actor->GetPosition().GetDistance(speaker->GetPosition()) <= range)) {
                         continue;
                     }
                     const auto rid = ReferenceResolver::toRid(actor->GetFormID());
