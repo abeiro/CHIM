@@ -5326,8 +5326,8 @@ function processDialogue(
         }
         if ($timing !== 'wait') {
             $guidance = $timing === 'interrupt'
-                ? 'Give the protective instruction immediately, in one short sentence. Do not preface it.'
-                : 'React briefly and spontaneously in a few words as the speaker finishes.';
+                ? 'Interrupt with one urgent protective command of at most ten words. No jokes, questions, preface or explanation.'
+                : 'Start speaking over the last few words. Give only one spontaneous exclamation of at most ten words.';
             array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $guidance]]);
         }
         DialogueStageTiming::mark('scene_classified');
