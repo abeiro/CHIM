@@ -4,6 +4,20 @@ In chim Global Settings, open Task connectors, choose a Director model, and
 enable Director Mode. In CHIM chat, choose Direct to give the current eligible
 companion an order. Send and Enter continue to submit normal dialogue.
 
+## Multichat (experimental)
+
+Turn on Multichat in the audio settings and restart the game. The default is off
+(`Multichat=0` under `[Audio]` in chim.ini). The server must advertise
+`multichat`. Older servers keep the usual single scene.
+
+Select two or more NPCs and use Direct. While they talk, select a separate
+group and use Direct again. Each group takes turns at its own pace. An NPC
+can belong to only one active group, including while a plan is being prepared.
+Wait for a group to finish before starting a third. An ordinary player turn
+still resets both groups. Automatic scenes use the original single scene path.
+
+## Director orders
+
 Director supports Follow, Wait, Release and Sit when CHIM can offer a seat
 order. It also sends `sleep_orders: 1` and `action_receipts: 1` together when
 that same listener can be sent to bed and both capabilities are the same live

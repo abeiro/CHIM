@@ -24,7 +24,7 @@ namespace chim {
         bool  centered = true;
     };
 
-    // Single shared player for one voice line at a time. Callers set the desired state (line,
+    // Independent voice slots share one device and worker. Callers set the desired state (line,
     // paused, volume, placement); the audio thread applies it within AUDIO_TICK.
     class AudioManager {
     public:
@@ -38,7 +38,8 @@ namespace chim {
 
         // Returns the shared player. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
-        static AudioManager& get();
+        static constexpr std::size_t MAX_CHANNELS = 3;
+        static AudioManager& get(std::size_t argChannel = 0);
 
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
@@ -47,7 +48,7 @@ namespace chim {
         // Report actual output initialization separately from worker startup.
         bool outputReady() const { return initialized.load(); }
 
-        // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
+        // Starts argWav from the beginning at argVolume (1 = normal), replacing only this slot.
         // Returns an ID to compare with playingId().
         std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false, bool argOnlyIdle = false);
         // Withdraw only a replay still owning the requested voice.
@@ -90,7 +91,7 @@ namespace chim {
         std::uint64_t appliedId() const { return applied.load(); }
 
     private:
-        // What callers asked for. Written under mutex by any thread, read by the audio thread.
+        // What callers asked for. Written under the primary mutex by any thread, read by the audio thread.
         struct Desired {
             std::shared_ptr<const WavData> wav;
             std::uint64_t                  lineId = 0;

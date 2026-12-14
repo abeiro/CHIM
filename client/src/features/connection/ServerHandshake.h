@@ -141,6 +141,7 @@ namespace chim {
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
             bool        smartWait = false;
             bool        directorScene = false;
+            bool        multichat = false;
             bool        directorSceneSleep = false;
             // server.capabilities.director_moment: the server answers quiet moments for the automatic director.
             bool        directorMoment = false;
@@ -391,6 +392,8 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
+        // True only on the negotiated socket that accepts independent Director casts.
+        bool multichatAvailable() const;
 
         // Identifies the current connection only if it explicitly accepts per-actor Go To Sleep on a Director scene roster.
         std::optional<std::uint64_t> directorSceneSleepGeneration() const;

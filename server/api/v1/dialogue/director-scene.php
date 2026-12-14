@@ -59,7 +59,7 @@ try {
     }
     $wire = get_object_vars($requestObject);
     foreach (array_keys($wire) as $key) {
-        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id'], true)) {
+        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat'], true)) {
             throw new InvalidArgumentException('The Director scene request has a field it cannot carry.');
         }
     }
@@ -92,6 +92,13 @@ try {
             $roster
         ),
     ];
+    // Only explicit casts can claim one of the two background conversation queues.
+    if (array_key_exists('multichat', $wire)) {
+        if ($momentId !== null || !in_array($wire['multichat'], [1, 2], true)) {
+            throw new InvalidArgumentException('Invalid Multichat queue.');
+        }
+        $input['multichat'] = $wire['multichat'];
+    }
     $playthrough = $input['playthrough_id'];
     $session = $input['session_id'];
     $chainId = $input['chain_id'];
@@ -233,11 +240,18 @@ try {
             ),
             'eligible' => $eligible,
         ];
+        if (isset($input['multichat'])) {
+            $pending['multichat'] = $input['multichat'];
+        }
         if (DirectorScenePlan::begin($playthrough, $session, $chainId, $request->requestId, $pending) !== DirectorScenePlan::STORED) {
             return 'The Director scene belongs to an old game or was already received.';
         }
-        DialogueRechat::close();
-        $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
+        // The plan row fences each opted-in chain. A newer sibling is not a superseding player turn.
+        $cancelled = [];
+        if (!isset($input['multichat'])) {
+            DialogueRechat::close();
+            $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
+        }
         NpcGreetingDAO::releaseUnconfirmed();
         DialogueRequest::create(
             $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $chainId,
@@ -270,11 +284,11 @@ try {
         );
     }
 
-    $current = static function () use ($playthrough, $session, $chainId, $expires, $messages, $messageId, $request, $connectorId): bool {
+    $current = static function () use ($playthrough, $session, $chainId, $expires, $messages, $messageId, $request, $connectorId, $input): bool {
         if (new DateTimeImmutable() >= $expires || !Playthrough::companionCommentSessionMatches($playthrough, $session)
             || !DirectorScenePlan::isPending($playthrough, $session, $chainId)
             || QueuedMessage::findById($messageId)?->getStatus() !== MessageStatus::Pending
-            || $messages->isSuperseded($request)) {
+            || (!isset($input['multichat']) && $messages->isSuperseded($request))) {
             return false;
         }
         $config = new ConfigManager();
@@ -401,13 +415,16 @@ try {
         });
         $queue = DirectorSceneScript::withoutStoredFields($plan);
         $publication = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId
+            $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId, $input
         ) {
             if (!$current()) {
                 return null;
             }
             $stored = $plan;
             $stored['eligible'] = $eligible;
+            if (isset($input['multichat'])) {
+                $stored['multichat'] = $input['multichat'];
+            }
             if (!DirectorScenePlan::publish($playthrough, $session, $chainId, $stored)) {
                 return null;
             }

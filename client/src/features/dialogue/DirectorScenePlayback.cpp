@@ -153,10 +153,16 @@ namespace chim {
         }
     }
 
-    DirectorScenePlayback& DirectorScenePlayback::get() {
-        // Heap allocated and never destroyed, so the worker is not joined at process exit.
-        static auto* instance = new DirectorScenePlayback();
-        return *instance;
+    DirectorScenePlayback& DirectorScenePlayback::get(std::size_t argChannel) {
+        // Each controller owns an independent turn sequence and cancellation generation.
+        static const auto controllers = [] {
+            std::array<DirectorScenePlayback*, AudioManager::MAX_CHANNELS> result{};
+            for (std::size_t i = 0; i < result.size(); ++i) {
+                result[i] = new DirectorScenePlayback(i);
+            }
+            return result;
+        }();
+        return *controllers.at(argChannel);
     }
 
     bool DirectorScenePlayback::start() {
@@ -422,6 +428,11 @@ namespace chim {
     void DirectorScenePlayback::invalidate(const char* argReason) {
         // The fence always moves, so an admission still checking actors cannot publish afterwards.
         // Generation moves only while a scene is waiting or playing; idle dialogue does not log.
+        if (channel == 0) {
+            for (std::size_t i = 1; i < SpeakerManager::queueCount(); ++i) {
+                get(i).invalidate(argReason);
+            }
+        }
         inputFence.fetch_add(1);
         bool active = false;
         {
@@ -470,20 +481,20 @@ namespace chim {
     void DirectorScenePlayback::play(Run argRun) {
         // Releases a reading chain this scene adopted, including when a later line fails.
         struct ChainGuard {
+            std::size_t channel;
             std::string chain;
             bool        owned = false;
             bool        completed = false;
             ~ChainGuard() {
                 // A newer turn that already replaced the chain is left alone.
                 if (owned) {
-                    SpeakerManager::get().releaseReadingChain(chain);
+                    SpeakerManager::get(channel).releaseReadingChain(chain);
                 }
                 if (!completed) {
                     DirectorSceneRequest::abort(chain);
                 }
             }
-        } chain;
-        chain.chain = argRun.plan.chainId;
+        } chain{channel, argRun.plan.chainId};
         const auto sceneId = argRun.plan.sceneId;
         const auto session = argRun.plan.session;
         const auto connection = argRun.plan.connectionEpoch;
@@ -534,6 +545,7 @@ namespace chim {
         }
         if (still(argRun.generation, argRun.inputFence, session, connection)) {
             chain.completed = true;
+            DirectorSceneRequest::finish(argRun.plan.chainId);
             spdlog::info("director_scene_finished scene={} lines={}", sceneId, argRun.plan.lines.size());
         } else {
             spdlog::info("director_scene_stopped reason=fence scene={}", sceneId);
@@ -542,10 +554,10 @@ namespace chim {
 
     std::optional<SpeechOutcome> DirectorScenePlayback::speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain) {
         // One part uses say(). More than one part is one grouped reply, so a stop covers every part.
-        const auto microphone = SpeakerManager::get().microphoneEpoch();
-        const auto witness = [generation = argRun.generation, input = argRun.inputFence, session = argRun.plan.session,
+        const auto microphone = SpeakerManager::get(channel).microphoneEpoch();
+        const auto witness = [this, generation = argRun.generation, input = argRun.inputFence, session = argRun.plan.session,
                                  connection = argRun.plan.connectionEpoch]() {
-            return DirectorScenePlayback::get().still(generation, input, session, connection);
+            return still(generation, input, session, connection);
         };
         auto code = std::make_shared<std::atomic<int>>(-1);
         const auto publish = [code, this](SpeechOutcome argOutcome) {
@@ -565,6 +577,8 @@ namespace chim {
                 speech.groupActorId = argLine.listener.formId;
             }
             speech.text = argPart.text;
+            // The native HUD can display only the foreground conversation.
+            speech.hideSubtitle = channel != 0;
             speech.subtitle = argPart.subtitle.empty() ? argPart.text : argPart.subtitle;
             speech.audioPath = argPart.audioPath;
             speech.expression = argPart.expression;
@@ -579,9 +593,9 @@ namespace chim {
         if (argLine.parts.size() == 1) {
             auto speech = makePart(argLine.parts.front());
             speech.onEnded = publish;
-            queued = SpeakerManager::get().say(std::move(speech));
+            queued = SpeakerManager::get(channel).say(std::move(speech));
         } else {
-            if (!SpeakerManager::get().adoptReadingChain(argRun.plan.chainId, witness)) {
+            if (!SpeakerManager::get(channel).adoptReadingChain(argRun.plan.chainId, witness)) {
                 spdlog::info("director_scene_stopped reason=chain scene={} line={}", argRun.plan.sceneId, argLine.index);
                 return std::nullopt;
             }
@@ -605,7 +619,7 @@ namespace chim {
                 spdlog::info("director_scene_group_ended outcome={}", outcomeName(outcome));
                 publish(outcome);
             };
-            queued = SpeakerManager::get().sayGroup(std::move(group));
+            queued = SpeakerManager::get(channel).sayGroup(std::move(group));
         }
         if (code->load() < 0 && !queued) {
             spdlog::info("director_scene_stopped reason=speech_refused scene={} line={}", argRun.plan.sceneId, argLine.index);

@@ -10,6 +10,7 @@
 #include <xaudio2.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -41,15 +42,24 @@ namespace chim {
         };
     }
 
-    AudioManager& AudioManager::get() {
-        // Heap allocated and never deleted, so no destructor joins the thread at process exit.
-        static auto* instance = new AudioManager();
-        return *instance;
+    AudioManager& AudioManager::get(std::size_t argChannel) {
+        // Keep the controls alive until process exit. Channel zero owns the shared device.
+        static const auto channels = [] {
+            std::array<AudioManager*, MAX_CHANNELS> result{};
+            for (auto& channel : result) {
+                channel = new AudioManager();
+            }
+            return result;
+        }();
+        return *channels.at(argChannel);
     }
 
     bool AudioManager::start(float argDistanceScaler, bool argRecoverOutput) {
+        if (this != &get()) {
+            return get().start(argDistanceScaler, argRecoverOutput);
+        }
         // Only stores settings and starts the thread; the device is opened on the thread itself.
-        std::lock_guard lock(mutex);
+        std::lock_guard lock(get().mutex);
         if (started) {
             return true;
         }
@@ -66,7 +76,7 @@ namespace chim {
 
     std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput, bool argOnlyIdle) {
         // A new line ID tells the audio thread to drop the old voice and build a new one.
-        std::lock_guard lock(mutex);
+        std::lock_guard lock(get().mutex);
         if (argOnlyIdle && (!initialized || playing.load() || desired.lineId != applied.load())) {
             return 0;
         }
@@ -77,48 +87,49 @@ namespace chim {
         desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
         desired.placement = {};
         desired.placementChanged = true;
-        wakeUp.notify_one();
+        get().wakeUp.notify_one();
         return desired.lineId;
     }
 
     void AudioManager::stopIfCurrent(std::uint64_t argId) {
-        std::lock_guard lock(mutex);
+        // A replay may only release its own slot and line.
+        std::lock_guard lock(get().mutex);
         if (argId && desired.lineId == argId) {
             desired.wav.reset();
             desired.lineId = nextLineId++;
-            wakeUp.notify_one();
+            get().wakeUp.notify_one();
         }
     }
 
     std::uint64_t AudioManager::stop() {
         // An empty line with a new ID releases the voice.
-        std::lock_guard lock(mutex);
+        std::lock_guard lock(get().mutex);
         desired.wav.reset();
         desired.lineId = nextLineId++;
-        wakeUp.notify_one();
+        get().wakeUp.notify_one();
         return desired.lineId;
     }
 
     void AudioManager::setPaused(bool argPaused) {
         // Applied on the next tick.
-        std::lock_guard lock(mutex);
+        std::lock_guard lock(get().mutex);
         desired.paused = argPaused;
-        wakeUp.notify_one();
+        get().wakeUp.notify_one();
     }
 
     void AudioManager::setVolume(float argVolume) {
         // Applied on the next tick, after the fade-in if one is running.
-        std::lock_guard lock(mutex);
+        std::lock_guard lock(get().mutex);
         desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
     }
 
     void AudioManager::setDuck(float argFactor) {
-        duck = std::clamp(argFactor, 0.0f, 1.0f);
+        get().duck = std::clamp(argFactor, 0.0f, 1.0f);
     }
 
     void AudioManager::setPlacement(const AudioPlacement& argPlacement) {
         // Only the latest placement matters, so it replaces any one not applied yet.
-        std::lock_guard lock(mutex);
+        std::lock_guard lock(get().mutex);
         desired.placement = argPlacement;
         desired.placementChanged = true;
     }
@@ -128,7 +139,6 @@ namespace chim {
         // voice when the line changes, apply pause, volume (with fade-in) and position, and publish
         // the elapsed time. Without a device the loop still runs and reports nothing playing.
         EngineCompletion engineCompletion;
-        VoiceCompletion voiceCompletion;
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
         IXAudio2*               engine = nullptr;
         IXAudio2MasteringVoice* master = nullptr;
@@ -138,7 +148,9 @@ namespace chim {
         std::vector<float> matrix;
         // Keep device teardown and creation on this worker, after releasing any source voice.
         const auto closeOutput = [&]() {
-            initialized = false;
+            for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
+                get(i).initialized = false;
+            }
             if (monitorsErrors) {
                 engine->UnregisterForCallbacks(&engineCompletion);
                 monitorsErrors = false;
@@ -164,7 +176,9 @@ namespace chim {
             master->GetChannelMask(&channelMask);
             X3DAudioInitialize(channelMask, X3DAUDIO_SPEED_OF_SOUND, positioner);
             matrix.resize(masterDetails.InputChannels);
-            initialized = true;
+            for (std::size_t i = 0; i < MAX_CHANNELS; ++i) {
+                get(i).initialized = true;
+            }
             spdlog::info("audio_started output_channels={} channel_mask={:08X}", masterDetails.InputChannels, channelMask);
         };
         openOutput();
@@ -185,59 +199,36 @@ namespace chim {
         emitter.InnerRadiusAngle = X3DAUDIO_PI / 4.0f;
         emitter.CurveDistanceScaler = distanceScaler > 0 ? distanceScaler : 1.0f;
 
-        IXAudio2SourceVoice*           voice = nullptr;
-        std::shared_ptr<const WavData> voiceWav;
-        std::uint64_t                  voiceId = 0;
-        bool                           voicePaused = false;
-        float                          appliedVolume = -1.0f;
-        bool                           outputEligible = false;
-        bool                           outputWasNonzero = false;
-        bool                           previousGain = false;
-        std::uint64_t                  previousSamples = 0;
-        auto                           voiceStarted = std::chrono::steady_clock::now();
-        const auto release = [&]() {
-            if (voice) {
-                voice->Stop(0);
-                voice->DestroyVoice();
-                voice = nullptr;
-            }
-            voiceWav.reset();
-            playing = 0;
+        // Keep buffers and callbacks alive independently until their own voice is destroyed.
+        struct Playback {
+            VoiceCompletion voiceCompletion;
+            IXAudio2SourceVoice*           voice = nullptr;
+            std::shared_ptr<const WavData> voiceWav;
+            std::uint64_t                  voiceId = 0;
+            bool                           voicePaused = false;
+            float                          appliedVolume = -1.0f;
+            bool                           outputEligible = false;
+            bool                           outputWasNonzero = false;
+            bool                           previousGain = false;
+            std::uint64_t                  previousSamples = 0;
+            std::chrono::steady_clock::time_point voiceStarted = std::chrono::steady_clock::now();
         };
-
-        while (true) {
-            if (argRecoverOutput && engineCompletion.failed) {
-                // Keep voiceId consumed. An interrupted line must never replay or earn a delivery receipt.
-                release();
-                closeOutput();
-                spdlog::warn("audio_output_lost");
-            }
-            if (argRecoverOutput && !master && std::chrono::steady_clock::now() >= nextRetry) {
-                openOutput();
-                nextRetry = std::chrono::steady_clock::now() + RETRY_DELAY;
-            }
-            Desired wanted;
-            {
-                // A playing voice ticks every AUDIO_TICK. Only VR checks an idle device for loss.
-                std::unique_lock lock(mutex);
+        std::array<Playback, MAX_CHANNELS> slots{};
+        const auto tick = [&](AudioManager& argSlot, Playback& argPlayback, Desired wanted) {
+            auto& [voiceCompletion, voice, voiceWav, voiceId, voicePaused, appliedVolume, outputEligible,
+                   outputWasNonzero, previousGain, previousSamples, voiceStarted] = argPlayback;
+            const auto release = [&]() {
                 if (voice) {
-                    wakeUp.wait_for(lock, AUDIO_TICK);
-                } else if (argRecoverOutput) {
-                    // Bound idle wakeups even when no endpoint is available.
-                    const auto until = master ? std::chrono::steady_clock::now() + RETRY_DELAY : nextRetry;
-                    wakeUp.wait_until(lock, until, [this, voiceId]() { return desired.lineId != voiceId; });
-                } else {
-                    wakeUp.wait(lock, [this, voiceId]() { return desired.lineId != voiceId; });
+                    voice->Stop(0);
+                    voice->DestroyVoice();
+                    voice = nullptr;
                 }
-                if (argRecoverOutput && engineCompletion.failed) {
-                    continue;
-                }
-                wanted = desired;
-                desired.placementChanged = false;
-            }
+                voiceWav.reset();
+            };
 
             if (wanted.lineId != voiceId) {
                 release();
+                argSlot.playing = 0;
                 voiceId = wanted.lineId;
                 outputEligible = wanted.trackOutput && monitorsErrors && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
                 outputWasNonzero = false;
@@ -264,18 +255,18 @@ namespace chim {
                         appliedVolume = 0.0f;
                         voiceStarted = std::chrono::steady_clock::now();
                         wanted.placementChanged = true;
-                        playing = voiceId;
-                        elapsed = 0.0;
+                        argSlot.playing = voiceId;
+                        argSlot.elapsed = 0.0;
                     } else {
                         spdlog::error("audio_play_failed line={} channels={} rate={}", voiceId, wanted.wav->channels(), wanted.wav->sampleRate());
                         release();
                     }
                 }
                 // Published after the voice was rebuilt or released, so a waiting stop sees its result.
-                applied = voiceId;
+                argSlot.applied = voiceId;
             }
             if (!voice) {
-                continue;
+                return;
             }
 
             if (wanted.paused != voicePaused) {
@@ -330,23 +321,75 @@ namespace chim {
             if (previousGain && !voicePaused && state.SamplesPlayed > previousSamples) {
                 if (!outputWasNonzero && voiceWav->hasSignal(previousSamples, state.SamplesPlayed)) {
                     outputWasNonzero = true;
-                    outputStarted = voiceId;
+                    argSlot.outputStarted = voiceId;
                 }
             }
             previousGain = !voicePaused && appliedVolume > 0.0f && outputEligible;
             previousSamples = state.SamplesPlayed;
             if (state.BuffersQueued == 0) {
-                elapsed = voiceWav->durationSeconds();
-                completed = voiceId;
+                argSlot.elapsed = voiceWav->durationSeconds();
+                argSlot.completed = voiceId;
                 const bool finished = voiceCompletion.ended.load();
                 release();
-                std::lock_guard lock(mutex);
+                std::lock_guard lock(get().mutex);
                 if (finished && outputEligible && outputWasNonzero && !voiceCompletion.failed && !engineCompletion.failed &&
-                    desired.lineId == voiceId && desired.volume > 0.0f) {
-                    outputCompleted = voiceId;
+                    argSlot.desired.lineId == voiceId && argSlot.desired.volume > 0.0f) {
+                    argSlot.outputCompleted = voiceId;
                 }
+                // Observers of silence must already see this line's final output proof.
+                argSlot.playing = 0;
             } else {
-                elapsed = static_cast<double>(state.SamplesPlayed) / voiceWav->sampleRate();
+                argSlot.elapsed = static_cast<double>(state.SamplesPlayed) / voiceWav->sampleRate();
+            }
+        };
+
+        while (true) {
+            if (argRecoverOutput && engineCompletion.failed) {
+                // Consume interrupted IDs and destroy every source before replacing the device.
+                for (std::size_t i = 0; i < slots.size(); ++i) {
+                    auto& slot = slots[i];
+                    if (slot.voice) {
+                        slot.voice->DestroyVoice();
+                        slot.voice = nullptr;
+                    }
+                    slot.voiceWav.reset();
+                    get(i).playing = 0;
+                }
+                closeOutput();
+                spdlog::warn("audio_output_lost");
+            }
+            if (argRecoverOutput && !master && std::chrono::steady_clock::now() >= nextRetry) {
+                openOutput();
+                nextRetry = std::chrono::steady_clock::now() + RETRY_DELAY;
+            }
+            std::array<Desired, MAX_CHANNELS> lines{};
+            {
+                std::unique_lock lock(mutex);
+                const auto changed = [&]() {
+                    for (std::size_t i = 0; i < slots.size(); ++i) {
+                        if (get(i).desired.lineId != slots[i].voiceId) {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (std::any_of(slots.begin(), slots.end(), [](const Playback& slot) { return slot.voice != nullptr; })) {
+                    wakeUp.wait_for(lock, AUDIO_TICK, changed);
+                } else if (argRecoverOutput) {
+                    wakeUp.wait_until(lock, master ? std::chrono::steady_clock::now() + RETRY_DELAY : nextRetry, changed);
+                } else {
+                    wakeUp.wait(lock, changed);
+                }
+                if (argRecoverOutput && engineCompletion.failed) {
+                    continue;
+                }
+                for (std::size_t i = 0; i < slots.size(); ++i) {
+                    lines[i] = get(i).desired;
+                    get(i).desired.placementChanged = false;
+                }
+            }
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                tick(get(i), slots[i], std::move(lines[i]));
             }
         }
     }

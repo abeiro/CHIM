@@ -109,8 +109,8 @@ namespace chim {
         static constexpr std::size_t MAX_ACTION_BYTES = 8192;
         static constexpr std::size_t MAX_REMEMBERED_SCENES = 128;
 
-        // The one playback controller. It lives for the process.
-        static DirectorScenePlayback& get();
+        // A process-lifetime playback controller for each speech queue.
+        static DirectorScenePlayback& get(std::size_t argChannel = 0);
 
         // Starts the worker. False when the thread cannot be created. A second call keeps the first worker.
         bool start();
@@ -141,7 +141,8 @@ namespace chim {
             std::uint64_t                inputFence = 0;
         };
 
-        DirectorScenePlayback() = default;
+        explicit DirectorScenePlayback(std::size_t argChannel) : channel(argChannel) {}
+        const std::size_t channel;
 
         // Worker loop. Plays one admitted plan, then waits for the next.
         void run();

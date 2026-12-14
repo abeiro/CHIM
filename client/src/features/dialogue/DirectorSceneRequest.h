@@ -58,7 +58,11 @@ namespace chim {
         // Any thread. Drops a scene request that has not been admitted and unblocks a line wait.
         static void cancel();
 
-        // Playback worker. Retires the failed scene and its server queue without affecting later input.
+        // True when a second Director instruction should preserve the existing cast.
+        static bool hasConcurrentScene();
+        // Free the slot after the last completed turn.
+        static void finish(const std::string& argChainId);
+        // Retire only the failed scene on both peers.
         static void abort(const std::string& argChainId);
 
         // One actor frozen on the roster for follow_actor or inspect. followConnection is set for follow_actor.

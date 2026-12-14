@@ -479,6 +479,8 @@ namespace chim {
                 config.audio.invertHeading = flag(value);
             } else if (section == "audio" && key == "distancescaler") {
                 number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
+            } else if (section == "audio" && key == "multichat") {
+                config.audio.multichat = flag(value);
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
             } else if (section == "audio" && key == "preclip") {

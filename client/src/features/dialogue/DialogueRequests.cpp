@@ -3,6 +3,7 @@
 // notes; optional fields whose allowed values are not known yet are left out.
 
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/BardPerformance.h"
 #include "features/speech/NamedGesture.h"
 #include "features/dialogue/SceneObservation.h"
@@ -104,6 +105,8 @@
 #include <vector>
 
 namespace chim {
+    ConversationRegistry::Conversation ConversationRegistry::player;
+
     namespace {
         constexpr auto SEAT_OUTCOME_CAPABILITY = "seat_outcomes";
         // One request-time snapshot. The socket thread can redeem it without touching the game.
@@ -144,37 +147,9 @@ namespace chim {
         std::shared_ptr<JournalTurn> journalTurn;
         std::atomic_bool journalUpdateReady{false};
 
-        // One NPC the player chose for the group conversation, kept by its registered handle and registration.
-        struct GroupMember {
-            RE::FormID      formId = 0;
-            RE::ActorHandle handle;
-            std::string     rid;
-            std::int64_t    characterId = 0;
-            std::string     registration;
-            std::string     name;
-            // Which joining this is: a member removed or dropped and chosen again gets a new one, so a chain
-            // that captured the earlier joining never lets it answer again.
-            std::uint64_t   joined = 0;
-        };
-
-        // The ordinary player conversation that typed and spoken lines join, and the group members the player
-        // chose for it in the chat. It lasts while the load session, the server connection and the player's
-        // cell stay the same, and is never saved. It is read and written on the game thread only, so it needs
-        // no lock; groupSelected only tells other threads whether a cell change is worth checking.
-        struct PlayerConversation {
-            std::uint64_t            localEpoch = 0;
-            std::string              sessionId;
-            std::uint64_t            connection = 0;
-            RE::FormID               cell = 0;
-            std::string              id;
-            std::vector<GroupMember> group;
-            RE::ActorHandle          voiceFocus;
-            RE::FormID               focusId = 0;
-        };
-        PlayerConversation playerConversation;
-        std::atomic_bool   groupSelected{false};
-        // The last GroupMember::joined handed out. Game thread only.
-        std::uint64_t groupJoins = 0;
+        using GroupMember = ConversationRegistry::Member;
+        auto& playerConversation = ConversationRegistry::player;
+        auto& groupSelected = ConversationRegistry::groupSelected;
 
         // Shows argText in the chat as a system line, such as why a line was not sent.
         void tellPlayer(const std::string& argText) {
@@ -185,7 +160,7 @@ namespace chim {
         // When any of them changed, a fresh conversation without an ID or members replaces the stored one, and
         // a group that was chosen is visibly ended. nullptr, with nothing stored, without a connection or cell.
         // Game thread only.
-        PlayerConversation* liveConversation(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+        ConversationRegistry::Conversation* liveConversation(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
             const auto* cell = argPlayer.GetParentCell();
             const auto  connection = ServerSocket::get().connectionEpoch();
             const bool  usable = cell && connection != 0 && !argSession.sessionId.empty();
@@ -569,11 +544,14 @@ namespace chim {
             invalidateCompanionComment();
             CombatBark::get().invalidate("director_scene");
             invalidateObservation();
-            DialogueResults::resetRechat(true);
-            ConfirmedTrading::get().cancelPending("director_order");
-            RoomRental::get().cancelPending("director_order");
-            HireCarriage::get().cancel("new_line");
-            MakeFollower::get().cancel("new_line");
+            // A second independent cast must not move the first cast's cancellation fence.
+            if (!DirectorSceneRequest::hasConcurrentScene()) {
+                DialogueResults::resetRechat(true);
+                ConfirmedTrading::get().cancelPending("director_order");
+                RoomRental::get().cancelPending("director_order");
+                HireCarriage::get().cancel("new_line");
+                MakeFollower::get().cancel("new_line");
+            }
             return DirectorSceneRequest::send(argText, *argSession);
         }
         const char* reason = "nearest";
@@ -2753,7 +2731,7 @@ namespace chim {
             return false;
         }
         spdlog::info("dialogue_group_member_added rid={} conversation_id={} members={}", argRid, playerConversation.id, group.size() + 1);
-        candidate->joined = ++groupJoins;
+        candidate->joined = ++ConversationRegistry::groupJoins;
         group.push_back(std::move(*candidate));
         groupSelected = true;
         return true;

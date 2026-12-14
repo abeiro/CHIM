@@ -36,7 +36,7 @@ final class DirectorScenePlanDAO
     }
 
     /**
-     * Inserts a pending plan after retiring every other open plan of this load.
+     * Admits an independent cast under the dialogue lock, or replaces the load’s plans for a legacy request.
      *
      * The same plan id on this load is a conflict and changes nothing. The
      * caller has already checked that the playthrough and session are current.
@@ -58,7 +58,34 @@ final class DirectorScenePlanDAO
         if ($existing !== false) {
             return self::CONFLICT;
         }
-        self::retireOpen($playthroughId, $sessionId);
+        if (!isset($document['multichat'])) {
+            self::retireOpen($playthroughId, $sessionId);
+        } else {
+            // Pending casts own their actors too. Compare both stable identities and runtime references.
+            $rows = $connection->fetchAllAssociative(
+                "SELECT plan_id, document, status, EXTRACT(EPOCH FROM clock_timestamp() - created_at) AS age
+                 FROM core_director_scene_plan
+                 WHERE playthrough_id = ? AND session_id = ? AND status IN ('pending', 'published') FOR UPDATE",
+                [$playthroughId, $sessionId]
+            );
+            $retire = [];
+            foreach ($rows as $row) {
+                $other = json_decode($row['document'], true, 64, JSON_THROW_ON_ERROR);
+                $finished = isset($other['lines']) && count($other['completions'] ?? []) === count($other['lines']);
+                if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? 90 : 900)) {
+                    $retire[] = $row['plan_id'];
+                    continue;
+                }
+                if (!isset($other['multichat']) || $other['multichat'] === $document['multichat']
+                    || array_intersect(array_column($other['cast'], 'rid'), array_column($document['cast'], 'rid'))
+                    || array_intersect(array_column($other['cast'], 'character_id'), array_column($document['cast'], 'character_id'))) {
+                    return self::CONFLICT;
+                }
+            }
+            foreach ($retire as $id) {
+                self::retireOpen($playthroughId, $sessionId, $id);
+            }
+        }
         $connection->executeStatement(
             'INSERT INTO core_director_scene_plan '
             . '(plan_id, playthrough_id, session_id, request_id, schema_version, status, document, created_at) '

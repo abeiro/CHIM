@@ -191,7 +191,9 @@ namespace chim {
         static constexpr auto        MOUTH_BUSY_POLL = std::chrono::milliseconds(250);
 
         // Returns the shared speaker. It lives for the whole process and is never destroyed.
-        static SpeakerManager& get();
+        static SpeakerManager& get(std::size_t argChannel = 0);
+        // The foreground queue is always available. Extra queues are reserved for independent NPC casts.
+        static std::size_t queueCount();
 
         // Starts the worker and the audio prefetch thread. Returns false, and logs why, when the worker cannot be
         // created; without the prefetch thread each line downloads its own audio as it starts.
@@ -333,7 +335,8 @@ namespace chim {
             std::shared_ptr<AudioPrefetch>                   prefetch;
         };
 
-        SpeakerManager() = default;
+        explicit SpeakerManager(std::size_t argChannel) : channel(argChannel) {}
+        const std::size_t channel;
 
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();

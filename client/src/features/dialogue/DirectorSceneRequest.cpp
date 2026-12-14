@@ -25,6 +25,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <future>
@@ -54,6 +55,8 @@ namespace chim {
             std::int64_t                   gamets = 0;
             DirectorSceneActor             player;
             std::vector<CapturedActor>     roster;
+            std::size_t                    channel = 0;
+            std::chrono::steady_clock::time_point deadline{};
             bool                           admitted = false;
             std::int64_t                   planMessageId = 0;
         };
@@ -69,8 +72,17 @@ namespace chim {
         };
 
         std::mutex mutex;
-        std::optional<PendingScene> pending;
-        std::optional<LineWait> waiting;
+        // Guarded by mutex. Slot zero retains legacy replacement semantics.
+        std::unordered_map<std::string, PendingScene> scenes;
+        // Final actions may arrive after playback. Keep their tickets until the slot is reused.
+        std::array<std::string, AudioManager::MAX_CHANNELS> actionOwners;
+        std::array<std::optional<LineWait>, AudioManager::MAX_CHANNELS> waits;
+
+        // Borrow only while holding mutex. A late callback must never match a reused slot.
+        PendingScene* findScene(const std::string& argChain) {
+            const auto it = scenes.find(argChain);
+            return it == scenes.end() ? nullptr : &it->second;
+        }
 
         // A string field, or empty when the field is missing or not a string.
         std::string textOf(const nlohmann::json& argObject, const char* argKey) {
@@ -405,9 +417,13 @@ namespace chim {
             std::shared_ptr<std::promise<std::optional<nlohmann::json>>> promise;
             {
                 std::lock_guard lock(mutex);
-                if (!waiting || waiting->finished || waiting->promise != argExpected) {
+                const auto slot = std::ranges::find_if(waits, [&](const auto& wait) {
+                    return wait && !wait->finished && wait->promise == argExpected;
+                });
+                if (slot == waits.end()) {
                     return;
                 }
+                auto& waiting = *slot;
                 waiting->finished = true;
                 promise = waiting->promise;
                 waiting.reset();
@@ -678,6 +694,7 @@ namespace chim {
             auto future = promise->get_future();
             {
                 std::lock_guard lock(mutex);
+                auto* pending = findScene(argWitness.chainId);
                 if (!pending || !pending->admitted || pending->chainId != argWitness.chainId || pending->planMessageId <= 0 || !current(*pending)) {
                     return false;
                 }
@@ -685,6 +702,7 @@ namespace chim {
                     return false;
                 }
                 scene = *pending;
+                auto& waiting = waits[scene.channel];
                 if (waiting) {
                     return false;
                 }
@@ -735,7 +753,8 @@ namespace chim {
             }
             {
                 std::lock_guard lock(mutex);
-                if (!pending || pending->chainId != scene.chainId || !current(*pending)) {
+                auto* pending = findScene(scene.chainId);
+                if (!pending || !current(*pending)) {
                     return false;
                 }
                 if (!lineEcho(*answered, LineWait{scene.chainId, scene.planMessageId, argLine.index, argLine.speaker.rid, argLine.speaker.characterId, true, {}},
@@ -750,21 +769,23 @@ namespace chim {
 
     void DirectorSceneRequest::install() {
         // The playback worker calls these. The line request finishes before the next line starts.
-        DirectorScenePlayback::get().setLineCompletion([](const DirectorSceneWitness& argWitness, DirectorSceneLine& argLine) {
-            return completeLine(argWitness, argLine);
-        });
-        DirectorScenePlayback::get().setActionDispatch([](const DirectorSceneWitness& argWitness, const DirectorSceneLine& argLine,
-                                                            const DirectorSceneAction& argAction, const std::function<void(bool)>& argSettled) {
-            bool prepared = false;
-            try {
-                prepared = DirectorSceneActions::prepare(argWitness, argLine, argAction);
-            } catch (const std::exception& argError) {
-                spdlog::error("director_scene_action_failed error={}", argError.what());
-            }
-            if (argSettled) {
-                argSettled(prepared);
-            }
-        });
+        for (std::size_t i = 0; i < SpeakerManager::queueCount(); ++i) {
+            DirectorScenePlayback::get(i).setLineCompletion([](const DirectorSceneWitness& argWitness, DirectorSceneLine& argLine) {
+                return completeLine(argWitness, argLine);
+            });
+            DirectorScenePlayback::get(i).setActionDispatch([](const DirectorSceneWitness& argWitness, const DirectorSceneLine& argLine,
+                                                                const DirectorSceneAction& argAction, const std::function<void(bool)>& argSettled) {
+                bool prepared = false;
+                try {
+                    prepared = DirectorSceneActions::prepare(argWitness, argLine, argAction);
+                } catch (const std::exception& argError) {
+                    spdlog::error("director_scene_action_failed error={}", argError.what());
+                }
+                if (argSettled) {
+                    argSettled(prepared);
+                }
+            });
+        }
     }
 
     bool DirectorSceneRequest::eligible(const LoadSession& argSession) {
@@ -777,7 +798,7 @@ namespace chim {
     }
 
     namespace {
-        // Holds argScene as the one pending scene and posts argBody. An automatic scene reports refusals to the log, not the chat.
+        // Reserve a disjoint cast before posting. Pending generation counts against the limit too.
         bool queueScene(PendingScene scene, nlohmann::json body, const LoadSession& argSession, std::size_t argActors, bool argAutomatic) {
             const auto chainId = scene.chainId;
             const auto capabilityGeneration = scene.capability;
@@ -785,7 +806,36 @@ namespace chim {
             const auto connection = scene.connection;
             {
                 std::lock_guard lock(mutex);
-                pending = std::move(scene);
+                const auto now = std::chrono::steady_clock::now();
+                std::erase_if(scenes, [now](const auto& entry) {
+                    return !entry.second.admitted && entry.second.deadline <= now;
+                });
+                if (body.contains("multichat")) {
+                    std::array<bool, AudioManager::MAX_CHANNELS> occupied{};
+                    for (const auto& [id, other] : scenes) {
+                        occupied[other.channel] = true;
+                        for (const auto& member : other.roster) {
+                            if (std::ranges::any_of(scene.roster, [&](const auto& actor) {
+                                    return member.actor.formId == actor.actor.formId || member.actor.characterId == actor.actor.characterId;
+                                })) {
+                                return false;
+                            }
+                        }
+                    }
+                    const auto free = std::find(occupied.begin() + 1, occupied.end(), false);
+                    if (free == occupied.end() || occupied[0]) {
+                        return false;
+                    }
+                    scene.channel = static_cast<std::size_t>(free - occupied.begin());
+                    body["multichat"] = scene.channel;
+                } else {
+                    if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel != 0; })) {
+                        return false;
+                    }
+                    scenes.clear();
+                }
+                scene.deadline = now + std::chrono::seconds(100);
+                scenes.emplace(chainId, std::move(scene));
             }
             const auto onAnswer = [session = argSession, chainId, automatic = argAutomatic](const ApiResponse& argResponse) {
                 if (argResponse.withdrawn) {
@@ -795,14 +845,14 @@ namespace chim {
                 std::string problem = "The Director scene could not be sent.";
                 {
                     std::lock_guard lock(mutex);
-                    if (!pending || pending->chainId != chainId) {
+                    if (!scenes.contains(chainId)) {
                         return;
                     }
                     if (argResponse.status == 202) {
                         spdlog::info("director_scene_queued chain={}", chainId);
                         return;
                     }
-                    pending.reset();
+                    scenes.erase(chainId);
                     rejected = true;
                     if (argResponse.status == 404) {
                         problem = "Update the server to use a Director scene.";
@@ -829,9 +879,7 @@ namespace chim {
             if (!ApiClient::get().post(DirectorSceneRequest::REQUEST_PATH, std::move(body), onAnswer, argSession.localEpoch, canSend)) {
                 {
                     std::lock_guard lock(mutex);
-                    if (pending && pending->chainId == chainId) {
-                        pending.reset();
-                    }
+                    scenes.erase(chainId);
                 }
                 RoomRental::get().releaseScenes(chainId);
                 if (argAutomatic) {
@@ -906,6 +954,9 @@ namespace chim {
         nlohmann::json body = {{"type", REQUEST_TYPE}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"text", argText},
             {"roster", std::move(roster)}};
+        if (SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable()) {
+            body["multichat"] = 1;
+        }
         while (true) {
             try {
                 if (body.dump().size() <= 8192) {
@@ -947,7 +998,13 @@ namespace chim {
             tell(argSession, "The Director scene is too large to send.");
             return false;
         }
-        return queueScene(std::move(scene), std::move(body), argSession, group.size(), false);
+        const auto chain = scene.chainId;
+        if (!queueScene(std::move(scene), std::move(body), argSession, group.size(), false)) {
+            RoomRental::get().releaseScenes(chain);
+            tell(argSession, "Scene unavailable. Choose a free group or wait for a conversation to end.");
+            return false;
+        }
+        return true;
     }
 
     bool DirectorSceneRequest::sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession) {
@@ -965,7 +1022,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             // A scene the player asked for, or another automatic one, is still being planned.
-            if (pending && !pending->admitted) {
+            if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel || !entry.second.admitted; })) {
                 spdlog::info("director_moment_scene_skipped moment={} reason=scene_pending", argMomentId);
                 return false;
             }
@@ -1011,6 +1068,7 @@ namespace chim {
         PendingScene scene;
         {
             std::lock_guard lock(mutex);
+            auto* pending = findScene(textOf(argPayload, "plan_id"));
             if (!pending || pending->admitted || argMessageId <= 0 || !LoadEpoch::isReady(argOriginEpoch) || pending->session.localEpoch != argOriginEpoch ||
                 !current(*pending) || textOf(argPayload, "plan_id") != pending->chainId) {
                 spdlog::info("director_scene_dropped message_id={} reason=not_current", argMessageId);
@@ -1020,42 +1078,28 @@ namespace chim {
         }
         auto plan = planFrom(scene, argMessageId, argPayload);
         if (!plan) {
-            bool dropped = false;
-            {
-                std::lock_guard lock(mutex);
-                if (pending && pending->chainId == scene.chainId && !pending->admitted) {
-                    pending.reset();
-                    dropped = true;
-                }
-            }
-            if (dropped) {
-                RoomRental::get().releaseScenes(scene.chainId);
-            }
+            abort(scene.chainId);
             tell(scene.session, "The Director scene was refused.");
             return;
         }
+        std::string previousOwner;
         {
             std::lock_guard lock(mutex);
-            if (!pending || pending->chainId != scene.chainId || !current(*pending)) {
+            auto* pending = findScene(scene.chainId);
+            if (!pending || pending->admitted || !current(*pending)) {
                 return;
             }
             pending->admitted = true;
             pending->planMessageId = argMessageId;
+            previousOwner.swap(actionOwners[scene.channel]);
+            actionOwners[scene.channel] = scene.chainId;
+        }
+        if (!previousOwner.empty()) {
+            DirectorSceneActions::disarm(previousOwner);
         }
         DirectorSceneActions::arm(*plan, argMessageId, scene.connection);
-        if (!current(scene) || !DirectorScenePlayback::get().admit(std::move(*plan), scene.fence)) {
-            DirectorSceneActions::disarm();
-            bool dropped = false;
-            {
-                std::lock_guard lock(mutex);
-                if (pending && pending->chainId == scene.chainId) {
-                    pending.reset();
-                    dropped = true;
-                }
-            }
-            if (dropped) {
-                RoomRental::get().releaseScenes(scene.chainId);
-            }
+        if (!current(scene) || !DirectorScenePlayback::get(scene.channel).admit(std::move(*plan), scene.fence)) {
+            abort(scene.chainId);
             spdlog::info("director_scene_dropped message_id={} reason=not_admitted", argMessageId);
             return;
         }
@@ -1064,7 +1108,12 @@ namespace chim {
     void DirectorSceneRequest::onLine(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload) {
         // A line delivered on the queue answers the one request the playback worker is waiting on.
         std::lock_guard lock(mutex);
-        if (!pending || !pending->admitted || !waiting || waiting->finished || !LoadEpoch::isReady(argOriginEpoch) ||
+        auto* pending = findScene(textOf(argPayload, "chain_id"));
+        if (!pending) {
+            return;
+        }
+        auto& waiting = waits[pending->channel];
+        if (!pending->admitted || !waiting || waiting->finished || !LoadEpoch::isReady(argOriginEpoch) ||
             pending->session.localEpoch != argOriginEpoch || argMessageId <= 0) {
             return;
         }
@@ -1088,7 +1137,8 @@ namespace chim {
         const std::string& argAction, const std::string& argTargetRid, const std::string& argTargetName) {
         // The playback handoff reads the roster captured for this scene. A replaced scene has none.
         std::lock_guard lock(mutex);
-        if (!pending || pending->chainId != argChainId || argTargetRid.empty()) {
+        auto* pending = findScene(argChainId);
+        if (!pending || argTargetRid.empty()) {
             return std::nullopt;
         }
         for (const auto& actor : pending->roster) {
@@ -1110,9 +1160,9 @@ namespace chim {
         std::optional<PendingScene> scene;
         {
             std::lock_guard lock(mutex);
-            if (pending && pending->chainId == argChainId) {
-                scene = std::move(pending);
-                pending.reset();
+            if (auto* pending = findScene(argChainId)) {
+                scene = std::move(*pending);
+                scenes.erase(argChainId);
             }
         }
         DirectorSceneActions::disarm(argChainId);
@@ -1129,26 +1179,41 @@ namespace chim {
         ApiClient::get().post("/api/v1/dialogue/cancel", std::move(body), {}, scene->session.localEpoch, stillConnected);
     }
 
+    bool DirectorSceneRequest::hasConcurrentScene() {
+        // Preserve the legacy reset on servers that never negotiated independent casts.
+        if (SpeakerManager::queueCount() == 1 || !ServerHandshake::get().multichatAvailable()) {
+            return false;
+        }
+        std::lock_guard lock(mutex);
+        const auto now = std::chrono::steady_clock::now();
+        return std::ranges::any_of(scenes, [now](const auto& entry) {
+            return entry.second.channel != 0 && (entry.second.admitted || entry.second.deadline > now);
+        });
+    }
+
+    void DirectorSceneRequest::finish(const std::string& argChainId) {
+        // Retain the legacy scene's action bindings until the next turn, as before.
+        std::lock_guard lock(mutex);
+        if (const auto* scene = findScene(argChainId); scene && scene->channel) {
+            scenes.erase(argChainId);
+        }
+    }
+
     void DirectorSceneRequest::cancel() {
-        // The playback fence has already moved, or is about to. A late plan must not be admitted.
-        std::shared_ptr<std::promise<std::optional<nlohmann::json>>> promise;
+        // Release every worker waiting for its own line on a session-wide reset.
+        decltype(waits) cancelled;
         {
             std::lock_guard lock(mutex);
-            pending.reset();
-            if (waiting && !waiting->finished) {
-                waiting->finished = true;
-                promise = waiting->promise;
-            }
-            waiting.reset();
+            scenes.clear();
+            actionOwners = {};
+            waits.swap(cancelled);
         }
         DirectorSceneActions::disarm();
         RoomRental::get().releaseScenes();
-        if (!promise) {
-            return;
-        }
-        try {
-            promise->set_value(std::nullopt);
-        } catch (const std::future_error&) {
+        for (auto& wait : cancelled) {
+            if (wait && wait->promise && !wait->finished) {
+                wait->promise->set_value(std::nullopt);
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 // (api/v1/dialogue/request.php), as summarised in the project notes on the dialogue flow.
 
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/BardPerformance.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorScenePlayback.h"
@@ -553,60 +554,66 @@ namespace chim {
             bool offering = true;
         };
 
-        struct RechatExchange {
-            LoadSession session;
-            std::string chain;
-            std::map<std::string, RechatActor> audience;
-            std::string responder;
-            std::string priorSpeaker;
-            unsigned ordinal = 0;
-            // Follow-ups allowed after the first reply; 0 means no limit.
-            unsigned maxTurns = 2;
-            std::int64_t gamets = 0;
-            std::int64_t gametm = 0;
-            // Where the root line was spoken: the interior cell, or the worldspace outside (see onPlayerCellChanged).
-            RE::FormID place = 0;
-            std::shared_ptr<RechatLine> line;
-            std::shared_ptr<RechatLine> pendingParent;
-            std::string pendingResponder;
-            // The group members captured with the root line, by rid with the number of their joining (see
-            // DialogueRequests::isGroupMember); empty outside a group conversation. Only they may answer, while
-            // the audience above still says who can hear. One removed or dropped since never answers again.
-            std::map<std::string, std::uint64_t> roster;
-            // Set when no further turn may be asked for (the player sneaks); the playing line still finishes.
-            bool stopped = false;
-            // Lines of the current turn, from index 0 in order, whose output was proven (see attestRechatOutput),
-            // the request they all belong to, and the hearers who heard every one of them (at most the audience).
-            std::uint64_t provenSegments = 0;
-            std::string turnRequest;
-            std::vector<std::string> turnHearers;
-            // The turn's proven last line and its message, waiting for pollRechat to check the whole reply on the
-            // game thread and report it (see reportRechatCompletion).
-            std::shared_ptr<RechatLine> completedLine;
-            std::int64_t completedMessage = 0;
-            // A conventional turn's output once every line of it ended (true only when each line, from index 0 to
-            // the known last, was proven played in order; see noteTurnOutput). Reset with provenSegments.
-            std::optional<bool> turnProof;
-            // The ordinal already decided for a random narrator line, so a repeated poll or answer never rolls
-            // again; since when no line of the turn played while its proof was awaited; since when an offer has
-            // waited for a poll on the game thread; and the offered or parked follow-up.
-            std::optional<unsigned> narratorOffered;
-            std::optional<RechatClock::time_point> narratorSettleSince;
-            std::optional<RechatClock::time_point> narratorWaitSince;
-            std::optional<NarratorHold> narratorHold;
-            // Shared generation of both narration capabilities on the root, empty unless they matched.
-            // A follow-up sends both flags only while both still return this generation.
-            std::optional<std::uint64_t> narrationV2Generation;
+    }
 
-            // True for the follow-up after which no further turn is asked for.
-            bool isLastTurn(unsigned argOrdinal) const {
-                return stopped || (maxTurns != 0 && argOrdinal >= maxTurns);
-            }
-        };
+    struct ConversationRegistry::Exchange {
+        LoadSession session;
+        std::string chain;
+        std::map<std::string, RechatActor> audience;
+        std::string responder;
+        std::string priorSpeaker;
+        unsigned ordinal = 0;
+        // Follow-ups allowed after the first reply; 0 means no limit.
+        unsigned maxTurns = 2;
+        std::int64_t gamets = 0;
+        std::int64_t gametm = 0;
+        // Where the root line was spoken: the interior cell, or the worldspace outside (see onPlayerCellChanged).
+        RE::FormID place = 0;
+        std::shared_ptr<RechatLine> line;
+        std::shared_ptr<RechatLine> pendingParent;
+        std::string pendingResponder;
+        // The group members captured with the root line, by rid with the number of their joining (see
+        // DialogueRequests::isGroupMember); empty outside a group conversation. Only they may answer, while
+        // the audience above still says who can hear. One removed or dropped since never answers again.
+        std::map<std::string, std::uint64_t> roster;
+        // Set when no further turn may be asked for (the player sneaks); the playing line still finishes.
+        bool stopped = false;
+        // Lines of the current turn, from index 0 in order, whose output was proven (see attestRechatOutput),
+        // the request they all belong to, and the hearers who heard every one of them (at most the audience).
+        std::uint64_t provenSegments = 0;
+        std::string turnRequest;
+        std::vector<std::string> turnHearers;
+        // The turn's proven last line and its message, waiting for pollRechat to check the whole reply on the
+        // game thread and report it (see reportRechatCompletion).
+        std::shared_ptr<RechatLine> completedLine;
+        std::int64_t completedMessage = 0;
+        // A conventional turn's output once every line of it ended (true only when each line, from index 0 to
+        // the known last, was proven played in order; see noteTurnOutput). Reset with provenSegments.
+        std::optional<bool> turnProof;
+        // The ordinal already decided for a random narrator line, so a repeated poll or answer never rolls
+        // again; since when no line of the turn played while its proof was awaited; since when an offer has
+        // waited for a poll on the game thread; and the offered or parked follow-up.
+        std::optional<unsigned> narratorOffered;
+        std::optional<RechatClock::time_point> narratorSettleSince;
+        std::optional<RechatClock::time_point> narratorWaitSince;
+        std::optional<NarratorHold> narratorHold;
+        // Shared generation of both narration capabilities on the root, empty unless they matched.
+        // A follow-up sends both flags only while both still return this generation.
+        std::optional<std::uint64_t> narrationV2Generation;
 
+        // True for the follow-up after which no further turn is asked for.
+        bool isLastTurn(unsigned argOrdinal) const {
+            return stopped || (maxTurns != 0 && argOrdinal >= maxTurns);
+        }
+    };
+
+    std::optional<ConversationRegistry::Exchange> ConversationRegistry::playerExchange;
+
+    namespace {
+        using RechatExchange = ConversationRegistry::Exchange;
         std::mutex rechatMutex;
         std::condition_variable rechatReady;
-        std::optional<RechatExchange> exchange;
+        auto& exchange = ConversationRegistry::playerExchange;
         // True while the exchange holds an object NPC, so the frequent unload and container events skip rechatMutex
         // otherwise. Written under rechatMutex; read without it by onObjectChanged.
         std::atomic_bool rechatHasObject{false};

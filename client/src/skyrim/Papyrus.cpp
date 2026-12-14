@@ -365,6 +365,7 @@ namespace {
 
     constexpr ReadableSetting<bool> FLAG_SETTINGS[] = {
         {"Audio.Spatial", [](const chim::Config& argConfig) { return argConfig.audio.spatial; }},
+        {"Audio.Multichat", [](const chim::Config& argConfig) { return argConfig.audio.multichat; }},
         {"Audio.PauseWithMenus", [](const chim::Config& argConfig) { return argConfig.audio.pauseWithMenus; }},
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
         {"Dialogue.RechatOffWhileSneaking", [](const chim::Config& argConfig) { return argConfig.rechatOffWhileSneaking; }},

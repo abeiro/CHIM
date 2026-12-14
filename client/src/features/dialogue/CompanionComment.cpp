@@ -11,6 +11,7 @@
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/dialogue/SceneObservation.h"
@@ -1136,6 +1137,10 @@ namespace chim {
     }
 
     const char* DialogueRequests::unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat) {
+        // A full plugin turn resets dialogue, including during gaps between scene lines.
+        if (DirectorSceneRequest::hasConcurrentScene()) {
+            return "director_scene";
+        }
         // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ActorCondition::onMainThread() || !player) {

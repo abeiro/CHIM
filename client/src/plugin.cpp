@@ -108,6 +108,11 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     if (!chim::DirectorScenePlayback::get().start()) {
         spdlog::error("director_scene_disabled reason=not_started");
     }
+    for (std::size_t i = 1; i < chim::SpeakerManager::queueCount(); ++i) {
+        if (!chim::SpeakerManager::get(i).start() || !chim::DirectorScenePlayback::get(i).start()) {
+            spdlog::error("multichat_queue_unavailable channel={}", i);
+        }
+    }
     chim::DirectorSceneRequest::install();
     if (!chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected,
             chim::GameEvents::onServerDisconnected)) {
