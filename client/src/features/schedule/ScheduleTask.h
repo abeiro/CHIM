@@ -1,12 +1,12 @@
-// The NPC schedule task slot on the game side: one quest of CHIM.esp, separate from the companion
+// The NPC schedule task slot on the game side: ten quests of CHIM.esp, separate from the companion
 // order slots and the Background Life slots. Alias 0 holds one placed NPC and carries Travel and
 // Stay. Alias 1 holds one persistent marker. The mode global selects which package may run. The
 // slot has one owner at a time, the operation token and load session of the apply that filled it.
 // A timed Stay is complete only after the NPC was seen at the marker on the Stay package before
 // until_gamets and was still there, without a break, when that time arrived. One later look, or a
 // clock jump across the deadline, is not completion. The result is kept on the ended token. The
-// player update ends a Stay whose time has passed without a server call. Server absence while the
-// slot holds Travel is left in place; this slice does not add a lease that would release it. The
+// player update ends a Stay whose time has passed without a server call. Travel expires locally even if the
+// server disconnects. Scheduled Stay switches packages here on the game clock. The
 // records are qualified at data load; until then every task call answers schedule_unavailable and
 // nothing in the quest is started. Everything runs on the game thread. See docs/design/npc-schedule.md.
 
@@ -65,6 +65,9 @@ namespace chim {
         // the slot can be used; otherwise every call answers schedule_unavailable.
         bool install();
 
+        // Game thread: Background Life must yield to an active schedule.
+        bool controls(RE::FormID argActor) const;
+
         // Game thread, kNewGame and kPostLoadGame: the owner and ended tokens of the old session are
         // dropped. When argLoaded, the mode is turned off at once and any fill a save kept is cleared
         // before the slot takes a new owner. After a failed load nothing in the game is touched.
@@ -98,6 +101,9 @@ namespace chim {
             std::int64_t appliedGamets = 0;
             std::int64_t lastCheckedGamets = 0;
             std::optional<std::int64_t> lastStayGamets;
+            bool scheduled = false;
+            std::optional<std::int64_t> stayAt;
+            std::optional<std::int64_t> arrival;
             bool stayInterrupted = false;
             // Completion is latched when uninterrupted observations cross the deadline.
             bool stayComplete = false;
@@ -115,6 +121,9 @@ namespace chim {
             std::string reason;
             std::chrono::steady_clock::time_point endedAt;
             bool stayComplete = false;
+            std::optional<std::int64_t> arrival;
+            RE::FormID actorId;
+            RE::FormID targetId;
         };
 
         // What settle() found: the slot can be used, its quest is still starting, a clear failed, or
@@ -134,7 +143,13 @@ namespace chim {
         static RpcOutcome release(const nlohmann::json& argParams);
 
         // Checks the slot's records and keeps them when they are exactly the generated layout.
-        bool qualify(const RE::TESFile& argFile);
+        bool qualify(const RE::TESFile& argFile, std::size_t argIndex);
+        static constexpr std::size_t SLOT_COUNT = 10;
+        static ScheduleTask* slots();
+        static ScheduleTask& forToken(const std::string& argToken);
+        void resetSlot(bool argLoaded);
+        void updateSlot();
+        bool releaseActor(RE::Actor& argActor, const char* argReason);
 
         // Starts the quest once per world; true while it runs and its aliases can be used.
         bool ensureRunning();

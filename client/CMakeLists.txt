@@ -542,9 +542,10 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
 	# output (docs/design/interact-records.md), plugin/build_object_npc_records.py the Make this an NPC
-	# power and plugin/build_speaker_records.py the narration speaker, then the character presets; only the last result is packaged.
+	# power and plugin/build_speaker_records.py the narration speaker, then the character presets and schedule slots; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
+	set(creatorPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.creator.esp")
 	set(speakerPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.speaker.esp")
 	set(objectNpcPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.objectnpc.esp")
 	add_custom_command(
@@ -553,7 +554,8 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${objectNpcPlugin}" --base "${interactPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${speakerPlugin}" --base "${objectNpcPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${CHIM_SKYRIM_ESM}" "${speakerPlugin}" "${consolidatedPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${CHIM_SKYRIM_ESM}" "${speakerPlugin}" "${creatorPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --schedule-slots "${creatorPlugin}"
 		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
 			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py"
 			"${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${PROJECT_SOURCE_DIR}/../server/resources/creator.json"

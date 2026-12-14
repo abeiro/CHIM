@@ -69,6 +69,9 @@ namespace chim {
         // argReason is logged. True when a slot held it.
         bool releaseFor(RE::Actor& argActor, const char* argReason);
 
+        // Schedules may interrupt autonomous travel, never a player or dialogue assignment.
+        void yieldAutomatic(RE::Actor& argActor);
+
         // Game thread, from the reset key: empties argActor's slot, if any, and refuses bgl.drive for it
         // (player_released) until the server answers with bgl.release, so a drive the server decided
         // before the reset cannot take the NPC again. bgl.drive.list reports these actors under
