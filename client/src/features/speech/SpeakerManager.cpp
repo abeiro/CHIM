@@ -54,7 +54,6 @@ namespace chim {
         constexpr float EXPRESSION_STRENGTH = 0.9f;
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
         constexpr float SPEAKING_VOICE_TIMER = 10.0f;
-        constexpr float PI = 3.14159265358979323846f;
         // The longest text one private narrator cue page shows, in bytes.
         constexpr std::size_t NARRATOR_PAGE_BYTES = 160;
         // The shortest time one page of a reply with audio stays on screen.
@@ -1895,9 +1894,6 @@ namespace chim {
                 heading = static_cast<float>(yaw);
             }
         }
-        if (Config::get().audio.invertHeading) {
-            heading += PI;
-        }
 
         auto*       ui = RE::UI::GetSingleton();
         // A book summary is heard while the player keeps reading, like a line heard in an item menu.
@@ -1913,13 +1909,17 @@ namespace chim {
     }
 
     AudioPlacement SpeakerManager::placementFor(const Snapshot& argSnapshot) {
-        // The old plugin's rotation, kept as is because its InvertHeading option was tuned against it.
+        // Rotate world offsets into listener space before applying the optional left/right swap.
         const float x = argSnapshot.speakerX - argSnapshot.listenerX;
         const float y = argSnapshot.speakerY - argSnapshot.listenerY;
         AudioPlacement placement;
         placement.centered = false;
         placement.x = x * std::cos(argSnapshot.heading) - y * std::sin(argSnapshot.heading);
-        placement.y = x * std::sin(argSnapshot.heading) + y * std::cos(argSnapshot.heading);
+        if (Config::get().audio.invertHeading) {
+            placement.x = -placement.x;
+        }
+        // Heading rotation puts actors ahead on positive Y. The audio listener faces negative Y.
+        placement.y = -(x * std::sin(argSnapshot.heading) + y * std::cos(argSnapshot.heading));
         placement.z = argSnapshot.speakerZ - argSnapshot.listenerZ;
         return placement;
     }
