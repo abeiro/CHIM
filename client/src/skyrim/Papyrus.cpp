@@ -344,6 +344,8 @@ namespace {
         {"VR.CancelReplyKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::CancelReply)); }},
         {"Npcs.EditKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcEdit)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
+        {"Audio.MultiOverlap", [](const chim::Config& argConfig) { return argConfig.audio.multiOverlap; }},
+        {"Audio.MultiOverlapMs", [](const chim::Config& argConfig) { return argConfig.audio.multiOverlapMs; }},
         {"Audio.MultiConversations", [](const chim::Config& argConfig) { return argConfig.audio.multiConversations; }},
         {"Audio.MultiVoices", [](const chim::Config& argConfig) { return argConfig.audio.multiVoices; }},
         {"Audio.MultiGenerations", [](const chim::Config& argConfig) { return argConfig.audio.multiGenerations; }},

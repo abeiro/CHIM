@@ -91,6 +91,7 @@ use Chim\Managers\ActionsManager\ActionDefinitions;
 use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\GroupAcknowledgements;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
@@ -529,10 +530,11 @@ try {
     // The optional conversation the DLL groups this line in, held apart from plugins; an invalid one is a 400.
     $conversationId = array_key_exists('conversation_id', $input) ? requestUuid($input['conversation_id'], 'conversation_id') : null;
     $multichat = ($input['multichat'] ?? false) === true;
+    $generations = ($input['generations'] ?? null) === 1 ? 1 : 2;
     if ($multichat && $conversationId === null) {
         throw new InvalidArgumentException('Multichat requires a conversation_id.');
     }
-    unset($input['conversation_id'], $input['multichat']);
+    unset($input['conversation_id'], $input['multichat'], $input['generations']);
     // The generic hook cannot supply a private observation or redirect one from the original turn.
     unset($input[EffectObservation::FIELD], $input[GuardBountyObservation::FIELD], $input['listener_spells'], $input[SkillObservation::FIELD]);
     $skillObservation ??= null;
@@ -1068,15 +1070,16 @@ try {
             $input['rechat_roster'] = $rechatRoster;
         }
     }
-    // Only an ordinary typed or spoken player line joins a conversation: a plugin cannot add or change one,
-    // and a Soulgaze scene never belongs to one.
-    unset($input['conversation_id'], $input['multichat']);
+    // Restore only the original player identity for a direct line or its negotiated continuation.
+    // Private observations never belong to the public conversation.
+    unset($input['conversation_id'], $input['multichat'], $input['generations']);
     $ordinaryLine = $observation === null && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true);
     if ($conversationId !== null && $speakerRid === RuntimeId::PLAYER
         && ($ordinaryLine || ($multichat && ContinueSpeaking::isRequest($input)))) {
         $input['conversation_id'] = $conversationId;
         if ($multichat) {
             $input['multichat'] = true;
+            $input['generations'] = $generations;
         }
     }
 
@@ -3521,6 +3524,7 @@ function acceptRechat(array $wire): void
         if (isset($root['conversation_id'])) {
             $input['multichat'] = true;
             $input['conversation_id'] = $root['conversation_id'];
+            $input['generations'] = $root['request_payload']['generations'] ?? 2;
         }
         $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         DialogueRequest::create(
@@ -3965,6 +3969,12 @@ function processDialogue(
             : [];
         if (in_array($input['rechat_mode'] ?? $input['rechat_child_mode'] ?? null, ['conversational', 'group'], true)) {
             $extraFields['rechat_target'] = 'Optional exact name of the nearby NPC invited to speak next. Leave empty to defer to the listener.';
+        }
+        // Timing belongs to the next speaker's own reply. Scripted scenes never ask for it.
+        if ($rechat !== null && isset($input['multichat'])) {
+            $extraFields['turn_timing'] = 'Choose wait for a normal answer. Choose overlap for a short spontaneous agreement, '
+                . 'laugh or objection that can start over the last words. Choose interrupt only for immediate danger '
+                . 'that cannot wait. Start an interruption with the urgent instruction itself. Past or hypothetical danger is not urgent.';
         }
         // The action_item rule of each offered action that takes one; written once all are known.
         $itemRules = [];
@@ -5501,7 +5511,7 @@ function processDialogue(
         $actionFeedback = null;
         $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
-            &$hasNpcAudio, &$actionFeedback,
+            $groupOffer, &$hasNpcAudio, &$actionFeedback,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
@@ -5811,8 +5821,23 @@ function processDialogue(
                     'answers' => $speaker->rid,
                 ];
             }
+            if ($index === 0 && $rechat !== null && isset($input['multichat'], $payload['result']['rechat'])
+                && in_array($replyData['turn_timing'] ?? null, ['overlap', 'interrupt'], true)) {
+                $payload['result']['rechat']['timing'] = $replyData['turn_timing'];
+            }
             // Decide before either publisher can claim a cooldown or create an action message.
             $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
+            if (isset($input['multichat']) && $batch && ($groupOffer['acknowledgements'] ?? null) === true && $npcId && $audio !== null &&
+                $presentation === null && $replyListener->rid === RuntimeId::PLAYER) {
+                try {
+                    $batch = GroupAcknowledgements::prepare(
+                        $batch, $npcId, (string) ($replyData['lang'] ?? ''), $request->requestId, supersededCheck($messages, $request)
+                    );
+                } catch (Throwable $error) {
+                    Logger::log(Logger::DEBUG, 'GroupOrders', 'Acknowledgements unavailable: ' . $error::class);
+                }
+                checkLineStillWanted($input, $lineMessageId);
+            }
             if ($rechat !== null || isset($input['rechat_mode'])) {
                 // As below, a line sent before the reply is finished first reserves the next one.
                 if ($moreFollow) {
@@ -5886,7 +5911,7 @@ function processDialogue(
             && (!$prepareOnly || (!$groupOrdersBlocked && !$inRechat && $voicesAhead && $ttsConnectorId !== null))
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.
-        $canStreamLines = $canStreamLines && $groupProposals === null;
+        $canStreamLines = $canStreamLines && $groupProposals === null && !isset($extraFields['turn_timing']);
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($prepareOnly) {
             // A late language could otherwise require synthesizing the same words twice.
@@ -6187,65 +6212,72 @@ function processDialogue(
 
             return $pendingPlayerSpeech === null ? $wait : min($wait ?? 0.002, 0.002);
         };
-        DialogueStageTiming::mark('llm_sent');
-        if ($backupConnectorId === null) {
-            // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
-            // is dropped quietly, as when its line was cancelled.
-            if ($loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
-                $lineId = $messageIds[0] ?? $dialogueId;
-                throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
-            }
-            $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
-                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $playerSpeechStep
-            );
-        } else {
-            // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
-            $replyCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
-            // Set only as an attempt opens, never while one streams: a prompt holding the diary entry stops once its load
-            // is no longer the active one, so neither attempt sends it.
-            $diaryStale = false;
-            $attemptCancelled = !$loadBoundPrompt ? $replyCancelled : static function (bool $now = false) use (
-                $replyCancelled, &$diaryStale
-            ): bool {
-                return $diaryStale || $replyCancelled($now);
-            };
-            $streamLinesAllowed = $canStreamLines;
-            // A first attempt silent past the deadline is closed unread and the backup answers instead.
-            $firstTextSeconds = (float) $config->get(ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS);
-            $response = LLMFailover::forDialogue($llmConnectorId, $backupConnectorId, $dialogueRecorder, $firstTextSeconds)->run(
-                $pollingPlayerSpeech($llmRequest, $attemptCancelled),
-                static function (int $attempt, Closure $commit) use (
-                    &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText,
-                    &$heldLines, &$rechatRoute, &$markPublished, $streamLinesAllowed, $replyCancelled, $onUpdate, $speechTags,
-                    &$diaryStale, $loadBoundPrompt, $input, $playthroughId, &$streamLineAhead, &$lineAhead
-                ): callable {
-                    // Nothing of this reply was published yet, so each attempt starts from an empty reply.
-                    $streamLineAhead = null;
-                    $lineAhead = null;
-                    $canStreamLines = $streamLinesAllowed;
-                    $receivedFields = [];
-                    $heldText = '';
-                    $chunker = null;
-                    $messageFinished = false;
-                    $sentLines = 0;
-                    $streamedText = '';
-                    $heldLines = [];
-                    $rechatRoute = null;
-                    $speechTags->reset();
-                    $markPublished = $commit;
-                    // Asked now, so the check right before this attempt opens sees a cancellation that just arrived.
-                    if (!$replyCancelled(true) && $loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
-                        $diaryStale = true;
-                    }
+        $release = DialogueRechat::acquireGeneration($input, replyCancelledCheck($messages, $request, $input, $messageIds));
+        try {
+            DialogueStageTiming::mark('llm_sent');
+            if ($backupConnectorId === null) {
+                // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
+                // is dropped quietly, as when its line was cancelled.
+                if ($loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
+                    $lineId = $messageIds[0] ?? $dialogueId;
+                    throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
+                }
+                $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
+                    $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $playerSpeechStep
+                );
+            } else {
+                // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
+                $replyCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
+                // Set only as an attempt opens, never while one streams: a prompt holding the diary entry stops once its load
+                // is no longer the active one, so neither attempt sends it.
+                $diaryStale = false;
+                $attemptCancelled = !$loadBoundPrompt ? $replyCancelled : static function (bool $now = false) use (
+                    $replyCancelled, &$diaryStale
+                ): bool {
+                    return $diaryStale || $replyCancelled($now);
+                };
+                $streamLinesAllowed = $canStreamLines;
+                // A first attempt silent past the deadline is closed unread and the backup answers instead.
+                $firstTextSeconds = (float) $config->get(ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS);
+                $response = LLMFailover::forDialogue($llmConnectorId, $backupConnectorId, $dialogueRecorder, $firstTextSeconds)->run(
+                    $pollingPlayerSpeech($llmRequest, $attemptCancelled),
+                    static function (int $attempt, Closure $commit) use (
+                        &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText,
+                        &$heldLines, &$rechatRoute, &$markPublished, $streamLinesAllowed, $replyCancelled, $onUpdate, $speechTags,
+                        &$diaryStale, $loadBoundPrompt, $input, $playthroughId, &$streamLineAhead, &$lineAhead
+                    ): callable {
+                        // Nothing of this reply was published yet, so each attempt starts from an empty reply.
+                        $streamLineAhead = null;
+                        $lineAhead = null;
+                        $canStreamLines = $streamLinesAllowed;
+                        $receivedFields = [];
+                        $heldText = '';
+                        $chunker = null;
+                        $messageFinished = false;
+                        $sentLines = 0;
+                        $streamedText = '';
+                        $heldLines = [];
+                        $rechatRoute = null;
+                        $speechTags->reset();
+                        $markPublished = $commit;
+                        // Asked now, so the check right before this attempt opens sees a cancellation that just arrived.
+                        if (!$replyCancelled(true) && $loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
+                            $diaryStale = true;
+                        }
 
-                    return $onUpdate;
-                },
-                $playerSpeechStep
-            );
-            if ($response === null && ($diaryStale || $replyCancelled(true))) {
-                // Cancelled before or during an attempt: dropped quietly, as when a line finds its message cancelled.
-                $lineId = $messageIds[0] ?? $dialogueId;
-                throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
+                        return $onUpdate;
+                    },
+                    $playerSpeechStep
+                );
+                if ($response === null && ($diaryStale || $replyCancelled(true))) {
+                    // Cancelled before or during an attempt: dropped quietly, as when a line finds its message cancelled.
+                    $lineId = $messageIds[0] ?? $dialogueId;
+                    throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
+                }
+            }
+        } finally {
+            if ($release !== null) {
+                $release();
             }
         }
         DialogueStageTiming::mark('llm_done');

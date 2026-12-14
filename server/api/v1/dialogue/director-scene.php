@@ -59,7 +59,7 @@ try {
     }
     $wire = get_object_vars($requestObject);
     foreach (array_keys($wire) as $key) {
-        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id', 'ambient'], true)) {
+        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id', 'ambient', 'generations'], true)) {
             throw new InvalidArgumentException('The Director scene request has a field it cannot carry.');
         }
     }
@@ -109,6 +109,7 @@ try {
             throw new InvalidArgumentException('Invalid Multichat queue.');
         }
         $input['multichat'] = $wire['multichat'];
+        $input['generations'] = ($wire['generations'] ?? $ambient['generations'] ?? null) === 1 ? 1 : 2;
         if (array_key_exists('conversation_id', $wire)) {
             $input['conversation_id'] = requestUuid($wire['conversation_id'], 'conversation_id');
         }
@@ -403,18 +404,25 @@ try {
         if (!$current()) {
             return;
         }
-        $reply = $model->fastRequest(new LLMRequest(
-            messages: $sceneMessages,
-            stream: false,
-            jsonMode: true,
-            jsonSchema: $parser->getJsonSchema(),
-            responseParser: $parser,
-            readTimeout: 30.0,
-            totalTimeout: 60.0,
-            maxResponseBytes: 16384,
-            cancelWhen: $cancelWhen,
-            meta: ['purpose' => DirectorSceneScript::MESSAGE_TYPE, 'omit_payload_logs' => true],
-        ));
+        $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
+        try {
+            $reply = $model->fastRequest(new LLMRequest(
+                messages: $sceneMessages,
+                stream: false,
+                jsonMode: true,
+                jsonSchema: $parser->getJsonSchema(),
+                responseParser: $parser,
+                readTimeout: 30.0,
+                totalTimeout: 60.0,
+                maxResponseBytes: 16384,
+                cancelWhen: $cancelWhen,
+                meta: ['purpose' => DirectorSceneScript::MESSAGE_TYPE, 'omit_payload_logs' => true],
+            ));
+        } finally {
+            if ($release !== null) {
+                $release();
+            }
+        }
         if ($cancelledDuringCall || !is_array($reply->data)) {
             return;
         }

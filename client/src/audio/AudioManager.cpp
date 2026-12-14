@@ -295,7 +295,7 @@ namespace chim {
             const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
             const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
             // Open mic retains its original foreground gain. Background priority is applied only once.
-            const float volume = wanted.volume * fade * (&argSlot == this ? duck.load() : background);
+            const float volume = wanted.volume * fade * (&argSlot == this || &argSlot == &get(EXTRA_VOICE) ? duck.load() : background);
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
             if (volume != appliedVolume && (&argSlot != this || std::abs(volume - appliedVolume) > 0.01f)) {
                 const HRESULT volumeResult = voice->SetVolume(volume);
@@ -407,7 +407,9 @@ namespace chim {
             const auto now = std::chrono::steady_clock::now();
             const float step = std::chrono::duration<float>(now - lastMix).count() / 0.08f;
             lastMix = now;
-            const bool priority = microphoneHeld.load() || duck.load() < 1.0f || (slots[0].voice && !slots[0].voicePaused);
+            const bool foreground = (slots[0].voice && !slots[0].voicePaused) ||
+                (slots[EXTRA_VOICE].voice && !slots[EXTRA_VOICE].voicePaused);
+            const bool priority = microphoneHeld.load() || duck.load() < 1.0f || foreground;
             const float target = priority ? backgroundGain : 1.0f;
             background += std::clamp(target - background, -step, step);
             for (std::size_t i = 1; i < slots.size(); ++i) {
@@ -419,7 +421,7 @@ namespace chim {
             if ((voices > 1 || lastVoices > 1 || (voices && !slots[0].voice)) &&
                 (voices != lastVoices || (background == target && lastGain != target))) {
                 spdlog::info("multichat_mix voices={} foreground={} background_gain={:.2f}", voices,
-                    slots[0].voice && !slots[0].voicePaused, background);
+                    foreground, background);
                 lastGain = background;
             }
             lastVoices = voices;

@@ -109,7 +109,7 @@ namespace chim {
 
     // Queue allocation is fixed at startup. The server capability belongs to the current connection.
     bool ConversationRegistry::enabled() {
-        return SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable();
+        return Config::get().audio.multichat && ServerHandshake::get().multichatAvailable();
     }
 
     namespace {
@@ -1531,6 +1531,7 @@ namespace chim {
                 body["conversation_id"] = conversationId;
                 if (ConversationRegistry::enabled()) {
                     body["multichat"] = true;
+                    body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
                     playerConversation.addressed = listenerRef;
                     playerConversation.reservedUntil = Clock::now() + std::chrono::seconds(90);
                 }
@@ -1882,6 +1883,9 @@ namespace chim {
             }
             if (members.size() >= 2 && orders.bindGroup(*argListener, argSession, chainId, std::move(members), *actionReceiptsGeneration, groupTicket)) {
                 body["group_orders"] = {{"members", std::move(rows)}, {"overflow", overflow}};
+                if (!overflow && ConversationRegistry::enabled() && SpeakerManager::extraVoiceAvailable()) {
+                    body["group_orders"]["acknowledgements"] = true;
+                }
             }
         }
         // Attack, brawl and surrender are offered only on the original direct line with action receipts, while this
@@ -2856,6 +2860,7 @@ namespace chim {
         }
         static_cast<void>(currentGroup(argSession, *player));
         playerConversation.voiceFocus = {};
+        playerConversation.focusId = 0;
         auto&      group = playerConversation.group;
         const auto found = std::ranges::find(group, argRid, &GroupMember::rid);
         if (!argSelected) {
@@ -3249,6 +3254,7 @@ namespace chim {
             return false;
         }
         playerConversation.voiceFocus = {};
+        playerConversation.focusId = 0;
         chosenTarget = actor->GetHandle();
         chosenTargetId = actor->GetFormID();
         chosenTargetEpoch = LoadEpoch::current();

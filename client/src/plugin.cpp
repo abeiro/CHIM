@@ -113,6 +113,9 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             spdlog::error("multichat_queue_unavailable channel={}", i);
         }
     }
+    if (chim::SpeakerManager::extraVoiceAvailable() && !chim::SpeakerManager::get(chim::AudioManager::EXTRA_VOICE).start()) {
+        spdlog::error("multichat_extra_voice_unavailable");
+    }
     chim::DirectorSceneRequest::install();
     if (!chim::ServerSocket::get().start(chim::Config::get().socketUrl, chim::GameEvents::onServerMessage, chim::GameEvents::onServerConnected,
             chim::GameEvents::onServerDisconnected)) {

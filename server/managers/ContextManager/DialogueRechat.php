@@ -7,6 +7,9 @@ namespace Chim\Managers\ContextManager;
 
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\WorkerUnit;
+use Closure;
+use RuntimeException;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
@@ -169,6 +172,35 @@ final class DialogueRechat
     public static function scope(array $input): string
     {
         return isset($input['multichat'], $input['conversation_id']) ? 'player:' . $input['conversation_id'] : 'player';
+    }
+
+    /**
+     * Reserve one model call across dynamic and scripted conversations, outside the short dialogue transaction.
+     * The caller releases in finally. Disconnecting also releases the session lock after a worker exits.
+     */
+    public static function acquireGeneration(array $input, Closure $cancelled): ?Closure
+    {
+        if (!isset($input['multichat'], $input['conversation_id'])) {
+            return null;
+        }
+        $worker = 'multichat:' . $input['playthrough_id'];
+        $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
+        $deadline = hrtime(true) + 60_000_000_000;
+        do {
+            if ($cancelled()) {
+                throw new RuntimeException('Conversation ended while waiting to speak.');
+            }
+            for ($slot = 1; $slot <= $limit; ++$slot) {
+                if (WorkerUnit::tryLock($worker, $slot)) {
+                    return static function () use ($worker, $slot): void {
+                        WorkerUnit::unlock($worker, $slot);
+                    };
+                }
+            }
+            usleep(50000);
+        } while (hrtime(true) < $deadline);
+
+        throw new RuntimeException('Timed out waiting for a conversation generation slot.');
     }
 
     /** Matches the exact chain and refuses stale client sessions. */

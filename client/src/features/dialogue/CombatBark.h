@@ -1,18 +1,6 @@
-// Combat barks: while nothing else is being said, an NPC the server manages that is fighting in the
-// player's cell may call out one short line. As in the original plugin, every 30 seconds one such NPC
-// is picked at random; on the next player update the same actor is checked again (alive, still fighting,
-// still in the player's cell, same load and registration) before dialogue.combat_bark is sent. The request
-// carries the same fields as dialogue.companion_comment.
-//
-// A bark result (result.kind "combat_bark") is played only through bind(), which ties the line to the
-// exact request: its chain, load, speaker RID, character and the live actor handle chosen in the look.
-// The line then uses the companion comment's playback witness in SpeakerManager (commentSpeaker,
-// commentCurrent, commentActorsCurrent, commentStarted), so it never interrupts other speech, ordinary
-// speech cuts it, and only this bark's own line is stopped when it is retired. Text-only barks are shown
-// as timed subtitles under the same witness. While a bark is outstanding, each qualified player update
-// rechecks the speaker; the bark is retired, and a bark-only cancel sent to the server, when the NPC
-// stops fighting, dies or leaves the cell, or input, narrator speech, other speech, a disconnect or a new
-// load gets in the way.
+// Combat barks are rechecked on the game thread before sending and throughout playback.
+// Multichat can pair two distinct fighters per cadence. Each owns its chain, handle,
+// validation tickets, expiry, receipt and cancellation. Other speech still takes priority.
 //
 // A server without a dialogue.combat_bark route would handle the request as ordinary dialogue, so nothing
 // is chosen or sent unless the current connection's health answer carries server.capabilities.combat_bark
@@ -28,20 +16,21 @@
 
 #include <nlohmann/json_fwd.hpp>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <optional>
+#include <vector>
 #include <random>
 #include <string>
 
 namespace chim {
     struct SpeechLine;
 
-    // Picks and sends at most one combat bark per cadence, from the qualified player update only, and
-    // owns the playback binding and cancellation of that one bark.
+    // Picks and sends one or two combat barks per cadence, from the qualified player update only, and
+    // owns the playback binding and cancellation of each bark.
     class CombatBark {
     public:
         static constexpr auto REQUEST_TYPE = "dialogue.combat_bark";
@@ -70,7 +59,7 @@ namespace chim {
         // more on the next call before sending, and an outstanding bark's speaker is rechecked.
         void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
-        // API worker: ties a combat_bark result to the one outstanding request and hands it the playback
+        // API worker: ties a combat_bark result to its outstanding request and hands it the playback
         // witness. False, leaving argLine untouched, when the result is not this request's own line or
         // the request is no longer current; the caller then reports the line skipped.
         bool bind(SpeechLine& argLine, const nlohmann::json& argResult);
@@ -79,7 +68,7 @@ namespace chim {
         // Meant for player input and lifecycle edges; a choice waiting for its recheck is dropped too.
         void invalidate(const char* argReason);
 
-        // Any thread, read-only: true only while the one outstanding bark is still current(), whether its
+        // Any thread, read-only: true only while any outstanding bark is still current(), whether its
         // request is pending or its line is playing. The idle poll stays quiet while it is true.
         bool ownsOutput() const;
 
@@ -97,10 +86,13 @@ namespace chim {
             std::uint64_t input = 0;
         };
 
-        // The one request in flight. The plain fields never change after send(). The API and speech
-        // workers only read them and the atomics; only the game thread resolves selection.handle.
+        // One request in flight. Only the game thread updates nextRecheck and resolves the
+        // actor handle. Other workers read immutable request data and the shared atomics.
         struct Request {
             Selection selection;
+            std::size_t slot = 0;
+            std::string partnerChain;
+            std::chrono::steady_clock::time_point nextRecheck{}; // Game thread only.
             std::string chainId;
             std::int64_t gamets = 0;
             std::int64_t gametm = 0;
@@ -115,9 +107,9 @@ namespace chim {
 
         CombatBark() = default;
 
-        // Reads up to MAX_ACTORS_SCANNED high-process actors and picks one managed NPC fighting in the
+        // Reads up to MAX_ACTORS_SCANNED high-process actors and picks distinct managed NPCs fighting in the
         // player's cell at random. Nothing when none qualifies.
-        std::optional<Selection> chooseSpeaker(RE::PlayerCharacter& argPlayer, const LoadSession& argSession);
+        std::vector<Selection> chooseSpeakers(RE::PlayerCharacter& argPlayer, const LoadSession& argSession);
 
         // True while the chosen actor is still the same live, managed NPC, fighting in the cell it was
         // chosen in, the player is still in that cell in the same load, no input came since the choice,
@@ -132,8 +124,8 @@ namespace chim {
         // worker asked, and retires it with a server cancel when it no longer qualifies.
         void watch(const std::shared_ptr<Request>& argRequest, RE::PlayerCharacter& argPlayer, std::chrono::steady_clock::time_point argNow);
 
-        // Queues dialogue.combat_bark for argSelection; the request owns the single in-flight slot.
-        void send(const Selection& argSelection);
+        // Queues dialogue.combat_bark for argSelection; each fighter owns a separate slot.
+        void send(const Selection& argSelection, std::size_t argSlot, const std::string& argChain, const std::string& argPartner);
 
         // Any thread: true while argRequest still owns the slot, in the same load, input generation,
         // server connection and combat bark capability generation, and its line has started or it is
@@ -148,11 +140,10 @@ namespace chim {
         // look, the next recheck of an outstanding bark and a choice waiting for its recheck.
         std::uint64_t epoch = 0;
         std::chrono::steady_clock::time_point nextLook{};
-        std::chrono::steady_clock::time_point nextRecheck{};
-        std::optional<Selection> selection;
+        std::vector<Selection> selections;
         std::mt19937 random{std::random_device{}()};
 
-        std::atomic<std::shared_ptr<Request>> pending;
+        std::array<std::atomic<std::shared_ptr<Request>>, 2> pending{};
         // Raised by invalidate(); a choice or request of an older generation is no longer current.
         std::atomic_uint64_t inputGeneration{0};
     };

@@ -527,6 +527,12 @@ namespace chim {
             bool forceSample = false;
             // Set once the start receipt was sent to the server.
             bool reported = false;
+            // Dynamic turns alone may hand off their last clip. Only the mixer clock decides how much is left.
+            std::shared_ptr<std::atomic<int>> remainingMs;
+            std::shared_ptr<std::atomic_bool> interrupted;
+            bool handedOff = false;
+            bool emergency = false;
+            int earlyMs = 0;
             // Set once a grouped segment's actor check has admitted the line. Its one receipt is terminal.
             bool admitted = false;
             // True only for the known last line of a reply split into several; the exchange ends only after it.
@@ -565,6 +571,7 @@ namespace chim {
         std::string responder;
         std::string priorSpeaker;
         unsigned ordinal = 0;
+        std::size_t turnChannel = 0;
         // Follow-ups allowed after the first reply; 0 means no limit.
         unsigned maxTurns = 2;
         std::int64_t gamets = 0;
@@ -858,6 +865,26 @@ namespace chim {
                 argLine->betweenParts = false;
                 return true;
             }
+            // Only this reply's worker waits. Cancellation and the parent's normal finish retain the lock between checks.
+            std::shared_ptr<RechatLine> previous;
+            if (argLine->emergency || argLine->earlyMs) {
+                const auto deadline = RechatClock::now() + std::chrono::seconds(90);
+                while (exchange && exchange->chain == argLine->chain && exchange->ordinal == argLine->ordinal && exchange->line &&
+                    LoadEpoch::matches(exchange->session) && RechatClock::now() < deadline) {
+                    const auto parent = exchange->line;
+                    if (!parent->reported || !parent->lastSegment || !parent->remainingMs || parent->phase != RechatLine::Phase::Playing ||
+                        parent->ordinal + 1 != argLine->ordinal || parent->speaker != argLine->priorSpeaker || parent->speaker == argLine->speaker) {
+                        break;
+                    }
+                    if (argLine->emergency || parent->remainingMs->load() <= argLine->earlyMs) {
+                        previous = parent;
+                        previous->handedOff = true;
+                        exchange->line.reset();
+                        break;
+                    }
+                    rechatReady.wait_for(lock, std::chrono::milliseconds(10));
+                }
+            }
             if (!exchange || exchange->chain != argLine->chain || exchange->ordinal != argLine->ordinal ||
                 !LoadEpoch::matches(exchange->session) || exchange->line) {
                 spdlog::info("rechat_line_untracked reason=no_exchange ordinal={}", argLine->ordinal);
@@ -874,6 +901,13 @@ namespace chim {
             if (argLine->phase != RechatLine::Phase::Playing) {
                 spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
                 return false;
+            }
+            if (previous) {
+                if (argLine->emergency) {
+                    previous->interrupted->store(true);
+                }
+                spdlog::info("multichat_handoff chain={} ordinal={} interrupt={} remaining_ms={}", argLine->chain,
+                    argLine->ordinal, argLine->emergency, previous->remainingMs->load());
             }
             argLine->admitted = true;
             return true;
@@ -2406,7 +2440,7 @@ namespace chim {
                 return;
             }
             const auto finish = line->onEnded;
-            if (!SpeakerManager::get().say(std::move(*line)) && finish) {
+            if (!SpeakerManager::get(line->extraBark ? AudioManager::EXTRA_VOICE : 0).say(std::move(*line)) && finish) {
                 finish(SpeechOutcome::SKIPPED);
             }
             return;
@@ -2468,6 +2502,7 @@ namespace chim {
             }
             return;
         }
+        std::size_t turnChannel = 0;
         const auto rechat = result.find("rechat");
         if (!isPlayerLine && rechat != result.end() && rechat->is_object()) {
             const auto ordinal = rechat->find("ordinal");
@@ -2508,6 +2543,27 @@ namespace chim {
                     if (position != segment.end() && position->is_number_integer() && *position >= 0) {
                         playback->segmentIndex = position->get<std::uint64_t>();
                     }
+                    if (ConversationRegistry::enabled() && !line->audioPath.empty()) {
+                        playback->remainingMs = std::make_shared<std::atomic<int>>(INT_MAX);
+                        playback->interrupted = std::make_shared<std::atomic_bool>(false);
+                        line->remainingMs = playback->remainingMs;
+                        line->interruptedByReply = playback->interrupted;
+                        if (index && SpeakerManager::extraVoiceAvailable() && playback->segmentIndex == 0 && exchange->line && exchange->line->lastSegment &&
+                            exchange->line->reported && exchange->line->remainingMs && exchange->line->ordinal + 1 == index &&
+                            !exchange->line->completion && !exchange->line->narrationReceipts) {
+                            const auto timing = text(*rechat, "timing");
+                            const auto& audio = Config::get().audio;
+                            playback->emergency = timing == "interrupt";
+                            if (timing == "overlap" && std::hash<std::string>{}(line->requestId) % 100 <
+                                static_cast<unsigned>(audio.multiOverlap)) {
+                                playback->earlyMs = std::clamp(static_cast<int>(audio.multiOverlapMs), 0, 400);
+                            }
+                            if (playback->emergency || playback->earlyMs) {
+                                exchange->turnChannel = exchange->turnChannel ? 0 : AudioManager::EXTRA_VOICE;
+                            }
+                        }
+                    }
+                    turnChannel = exchange->turnChannel;
                     // Every tracked line records its output; the speaker only stores the proof, so playback is unchanged.
                     playback->output = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
                     if (rechat->value("completion", nlohmann::json()) == true) {
@@ -2531,6 +2587,9 @@ namespace chim {
                     line->rechatActorsCurrent = [playback]() {
                         requestRechatSample();
                         std::lock_guard lock(rechatMutex);
+                        if (playback->handedOff) {
+                            return exchange && exchange->chain == playback->chain && LoadEpoch::matches(playback->session);
+                        }
                         return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
                             RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
                     };
@@ -2580,6 +2639,10 @@ namespace chim {
                 line->onEnded = [playback, ordinary, argMessageId, relationship](SpeechOutcome outcome) {
                     std::lock_guard lock(rechatMutex);
                     const bool played = outcome == SpeechOutcome::SPOKEN || outcome == SpeechOutcome::OUTPUT_COMPLETED;
+                    if (playback->handedOff && playback->interrupted->load()) {
+                        // The already-spoken prefix was reported. This intentional stop cannot close the successor.
+                        return;
+                    }
                     if (!playback->reported || !played) {
                         if (exchange && exchange->chain == playback->chain) {
                             // Interrupted or skipped after the line was accepted. The turn's offers are dropped.
@@ -2646,7 +2709,7 @@ namespace chim {
         const auto tradeRequestId = line->requestId;
         const auto tradeSpeakerId = line->speakerId;
         const auto tradeRechatChild = line->rechatChild;
-        const bool accepted = SpeakerManager::get().say(std::move(*line));
+        const bool accepted = SpeakerManager::get(turnChannel).say(std::move(*line));
         CompanionOrders::get().queueGroup(std::move(batch), accepted);
         if (order && accepted) {
             CompanionOrders::get().queue(std::move(*order));

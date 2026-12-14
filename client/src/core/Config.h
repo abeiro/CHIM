@@ -168,6 +168,8 @@ namespace chim {
             bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
             float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
             bool  multichat = false;        // Independent Director conversations, selected on restart.
+            float multiOverlap = 10.0f;
+            float multiOverlapMs = 400.0f;
             float multiConversations = 3.0f;
             float multiVoices = 4.0f;
             float multiGenerations = 2.0f;

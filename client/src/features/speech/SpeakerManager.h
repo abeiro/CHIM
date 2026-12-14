@@ -115,6 +115,7 @@ namespace chim {
         std::int64_t messageId = 0;
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
+        bool        extraBark = false;
         // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
         // before or during a microphone hold is skipped, even when it is fetched after the hold.
         std::optional<std::uint64_t> microphoneEpoch;
@@ -130,6 +131,9 @@ namespace chim {
         std::function<bool()> playbackCurrent;
         // Game thread, after download and mouth waits, just before the actor starts the line.
         std::function<bool()> beforePresentation;
+        // Remaining audible time for a dynamic reply, updated from actual device progress.
+        std::shared_ptr<std::atomic<int>> remainingMs;
+        std::shared_ptr<std::atomic_bool> interruptedByReply;
         // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
         std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
@@ -196,6 +200,9 @@ namespace chim {
         static SpeakerManager& get(std::size_t argChannel = 0);
         // The foreground queue is always available. Extra queues are reserved for independent NPC casts.
         static std::size_t queueCount();
+        // One spare voice can finish the preceding turn while its reply begins.
+        static bool extraVoiceAvailable();
+        static std::size_t voiceSlots();
 
         // Starts the worker and the audio prefetch thread. Returns false, and logs why, when the worker cannot be
         // created; without the prefetch thread each line downloads its own audio as it starts.

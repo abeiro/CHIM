@@ -4,6 +4,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Uuid.h"
+#include "core/Config.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -11,10 +12,13 @@
 #include "features/narrator/NarratorDialogue.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "audio/AudioManager.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 
+#include <algorithm>
 #include <thread>
 #include <vector>
 
@@ -59,10 +63,8 @@ namespace chim {
             // waits a full cadence. A request still queued then fails current() and is dropped unsent; the
             // cancel is only posted while the request's own load still matches.
             epoch = ready;
-            selection.reset();
-            if (const auto request = pending.load()) {
-                retire(request, true);
-            }
+            selections.clear();
+            invalidate("epoch");
             nextLook = now + CADENCE;
             return;
         }
@@ -70,18 +72,28 @@ namespace chim {
             return;
         }
 
-        if (const auto request = pending.load()) {
-            watch(request, argPlayer, now);
+        for (const auto& slot : pending) {
+            if (const auto request = slot.load()) {
+                watch(request, argPlayer, now);
+            }
         }
 
-        if (selection) {
-            const auto chosen = std::move(*selection);
-            selection.reset();
-            if (!stillEligible(chosen, argPlayer) || !idle()) {
-                spdlog::info("combat_bark_skipped reason=recheck rid={}", chosen.rid);
+        if (!selections.empty()) {
+            auto chosen = std::move(selections);
+            selections.clear();
+            if (!idle()) {
                 return;
             }
-            send(chosen);
+            std::erase_if(chosen, [&](const Selection& actor) { return !stillEligible(actor, argPlayer); });
+            if (!chosen.empty()) {
+                // Link only this pair. Either request can reach the server first.
+                const auto first = Uuid::random();
+                const auto second = chosen.size() == 2 ? Uuid::random() : std::string{};
+                send(chosen.front(), 0, first, second);
+                if (!second.empty()) {
+                    send(chosen.back(), 1, second, first);
+                }
+            }
             return;
         }
 
@@ -97,19 +109,19 @@ namespace chim {
         if (!session || !idle()) {
             return;
         }
-        selection = chooseSpeaker(argPlayer, *session);
-        if (selection) {
-            selection->capability = *capability;
+        selections = chooseSpeakers(argPlayer, *session);
+        for (auto& chosen : selections) {
+            chosen.capability = *capability;
         }
     }
 
-    // Bounded by MAX_ACTORS_SCANNED reads and MAX_CANDIDATES kept. The pick is uniform among the kept
-    // candidates, like the original rand() % count.
-    std::optional<CombatBark::Selection> CombatBark::chooseSpeaker(RE::PlayerCharacter& argPlayer, const LoadSession& argSession) {
+    // Bounded by MAX_ACTORS_SCANNED reads and MAX_CANDIDATES kept. Shuffle once so the first
+    // fighter stays uniformly random even when there is no eligible second voice.
+    std::vector<CombatBark::Selection> CombatBark::chooseSpeakers(RE::PlayerCharacter& argPlayer, const LoadSession& argSession) {
         auto* process = RE::ProcessLists::GetSingleton();
         auto* cell = argPlayer.GetParentCell();
         if (!process || !cell) {
-            return std::nullopt;
+            return {};
         }
         const auto input = inputGeneration.load();
         std::vector<Selection> candidates;
@@ -130,13 +142,22 @@ namespace chim {
             }
             candidates.push_back({handle, actor->GetFormID(), cell, rid, agent->characterId, argSession, 0, input});
         }
-        if (candidates.empty()) {
-            return std::nullopt;
+        std::shuffle(candidates.begin(), candidates.end(), random);
+        if (candidates.size() > 1 && ConversationRegistry::enabled() && SpeakerManager::extraVoiceAvailable()) {
+            const auto& first = candidates.front();
+            const auto other = std::find_if(candidates.begin() + 1, candidates.end(), [&](const Selection& actor) {
+                return actor.characterId != first.characterId && actor.formId != first.formId;
+            });
+            if (other != candidates.end()) {
+                std::iter_swap(candidates.begin() + 1, other);
+                candidates.resize(2);
+            } else {
+                candidates.resize(1);
+            }
+        } else if (candidates.size() > 1) {
+            candidates.resize(1);
         }
-        std::uniform_int_distribution<std::size_t> pick(0, candidates.size() - 1);
-        auto chosen = std::move(candidates[pick(random)]);
-        spdlog::info("combat_bark_chosen rid={} character_id={} candidates={}", chosen.rid, chosen.characterId, candidates.size());
-        return chosen;
+        return candidates;
     }
 
     // The original plugin rechecked life, combat and cell on its worker; here the recheck runs on the
@@ -159,7 +180,7 @@ namespace chim {
     // The same "nothing else is talking" checks the companion comment uses, plus a pending companion comment
     // and this feature's own slot. Every check only reads; none cancels or changes other work.
     bool CombatBark::idle() const {
-        return !pending.load() && !DialogueRequests::companionCommentPending() && !PushToTalk::get().busyForCombatBark() &&
+        return !pending[0].load() && !pending[1].load() && !DialogueRequests::companionCommentPending() && !PushToTalk::get().busyForCombatBark() &&
             !SpeakerManager::get().busyForCompanionComment() && !NarratorDialogue::hasPendingReply() &&
             !ServerSocket::get().clientId().empty();
     }
@@ -177,10 +198,10 @@ namespace chim {
         }
         const auto ticket = argRequest->validationRequested.load();
         const bool asked = ticket != argRequest->validationPassed.load();
-        if (!asked && argNow < nextRecheck) {
+        if (!asked && argNow < argRequest->nextRecheck) {
             return;
         }
-        nextRecheck = argNow + RECHECK_INTERVAL;
+        argRequest->nextRecheck = argNow + RECHECK_INTERVAL;
         const char* reason = nullptr;
         if (!stillEligible(argRequest->selection, argPlayer)) {
             reason = "speaker";
@@ -201,19 +222,21 @@ namespace chim {
         }
     }
 
-    // The slot is taken before the post, so no second bark can be queued while this one is outstanding.
+    // Reserve the actor's slot before posting so a fast answer can bind immediately.
     // Any answer but 202, and a request the queue refuses, free it again; a 202 keeps it until its line
     // ends, it is retired, or REQUEST_LIFETIME passes without its line starting.
-    void CombatBark::send(const Selection& argSelection) {
+    void CombatBark::send(const Selection& argSelection, std::size_t argSlot, const std::string& argChain, const std::string& argPartner) {
         const auto request = std::make_shared<Request>();
         request->selection = argSelection;
-        request->chainId = Uuid::random();
+        request->chainId = argChain;
+        request->partnerChain = argPartner;
+        request->slot = argSlot;
         request->gamets = SaveState::currentGamets();
         request->gametm = ContextEvents::currentGametm();
         request->connection = ServerSocket::get().connectionEpoch();
         request->expires = Clock::now() + REQUEST_LIFETIME;
         std::shared_ptr<Request> empty;
-        if (!pending.compare_exchange_strong(empty, request)) {
+        if (!pending[argSlot].compare_exchange_strong(empty, request)) {
             return;
         }
         const auto& session = argSelection.session;
@@ -223,6 +246,14 @@ namespace chim {
             {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
             {"gamets", request->gamets}, {"gametm", request->gametm}, {"speaker_rid", argSelection.rid},
             {"speaker_character_id", argSelection.characterId}};
+        if (ConversationRegistry::enabled()) {
+            body["conversation_id"] = argPartner.empty() ? argChain : std::min(argChain, argPartner);
+            body["multichat"] = true;
+            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+        }
+        if (!argPartner.empty()) {
+            body["partner_chain"] = argPartner;
+        }
         const bool queued = ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body),
             [this, request](const ApiResponse& argResponse) {
                 if (argResponse.status != 202) {
@@ -245,7 +276,10 @@ namespace chim {
     // resolves before every game-thread touch. Text, subtitle and audio path are left as they came, so a
     // text-only bark is still shown as a timed subtitle.
     bool CombatBark::bind(SpeechLine& argLine, const nlohmann::json& argResult) {
-        const auto request = pending.load();
+        auto request = pending[0].load();
+        if (!request || request->chainId != argLine.chainId) {
+            request = pending[1].load();
+        }
         const auto kind = argResult.find("kind");
         const auto character = argResult.find("speaker_character_id");
         if (!request || !current(request) || kind == argResult.end() || !kind->is_string() || *kind != RESULT_KIND ||
@@ -257,6 +291,8 @@ namespace chim {
             return false;
         }
         argLine.readingPassage = false;
+        argLine.extraBark = request->slot != 0;
+        argLine.hideSubtitle = ConversationRegistry::enabled();
         argLine.commentSpeaker = request->selection.handle;
         argLine.commentCurrent = [this, request]() { return current(request); };
         argLine.commentActorsCurrent = [this, request]() {
@@ -291,22 +327,26 @@ namespace chim {
     // request between send() and the slot, without touching game-thread state from here.
     void CombatBark::invalidate(const char* argReason) {
         ++inputGeneration;
-        if (const auto request = pending.load()) {
-            spdlog::info("combat_bark_retired reason={} chain_id={}", argReason, request->chainId);
-            retire(request, true);
+        for (const auto& slot : pending) {
+            if (const auto request = slot.load()) {
+                spdlog::info("combat_bark_retired reason={} chain_id={}", argReason, request->chainId);
+                retire(request, true);
+            }
         }
     }
 
-    // A stale record still in the slot does not count; the game thread retires it on the next update.
+    // A stale slot does not keep the idle poll busy.
     bool CombatBark::ownsOutput() const {
-        const auto request = pending.load();
-        return request && current(request);
+        return std::ranges::any_of(pending, [this](const auto& slot) {
+            const auto request = slot.load();
+            return request && current(request);
+        });
     }
 
     // Read on the API and speech workers; it only compares plain values, atomics and the handshake state
     // under its own lock. A lost or renewed combat_bark answer withdraws the request and stops its line.
     bool CombatBark::current(const std::shared_ptr<Request>& argRequest) const {
-        return pending.load() == argRequest && inputGeneration.load() == argRequest->selection.input &&
+        return pending[argRequest->slot].load() == argRequest && inputGeneration.load() == argRequest->selection.input &&
             LoadEpoch::matches(argRequest->selection.session) && ServerSocket::get().connectionEpoch() == argRequest->connection &&
             ServerHandshake::get().combatBarkGeneration() == argRequest->selection.capability &&
             (argRequest->started.load() || Clock::now() < argRequest->expires);
@@ -317,10 +357,10 @@ namespace chim {
     // stops only a line whose own witness failed, never a live companion comment or ordinary speech.
     void CombatBark::retire(const std::shared_ptr<Request>& argRequest, bool argNotifyServer) {
         auto expected = argRequest;
-        if (!pending.compare_exchange_strong(expected, nullptr)) {
+        if (!pending[argRequest->slot].compare_exchange_strong(expected, nullptr)) {
             return;
         }
-        SpeakerManager::get().stopObsoleteCompanionComment();
+        SpeakerManager::get(argRequest->slot ? AudioManager::EXTRA_VOICE : 0).stopObsoleteCompanionComment();
         const auto& session = argRequest->selection.session;
         if (argNotifyServer && LoadEpoch::matches(session)) {
             ApiClient::get().post(CANCEL_PATH, {{"type", "dialogue.cancel"}, {"combat_bark_only", true},

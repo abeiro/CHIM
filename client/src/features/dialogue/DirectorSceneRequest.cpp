@@ -871,6 +871,7 @@ namespace chim {
                     fence = DirectorScenePlayback::get(channel).dialogueFence();
                     scene.fence = fence;
                     body["multichat"] = channel;
+                    body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
                 } else {
                     if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel != 0; })) {
                         return false;

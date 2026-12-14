@@ -56,6 +56,26 @@ final class CombatBarkDAO
         return is_string($id) ? $id : null;
     }
 
+    /** Only the still-live first bark of this cadence may admit its named partner. */
+    public function partnerCharacter(array $input, DateTimeImmutable $now): ?int {
+        // Both requests name each other. Duplicate chain checks under the dialogue lock limit this to two.
+        $id = $this->db->fetchOne(
+            "SELECT r.speaker_character_id FROM core_dialogue_request r
+             JOIN core_message_queue m ON m.request_id = r.request_id
+             JOIN core_combat_bark b ON b.playthrough_id = ? AND b.admitted_at = r.created_at
+             WHERE r.chain_id = ? AND r.request_type = 'dialogue.combat_bark'
+               AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
+               AND r.request_payload->>'conversation_id' = ? AND r.request_payload->>'partner_chain' = ? AND r.speaker_rid <> ? AND r.speaker_character_id <> ?
+               AND m.request_scope = 'combat_bark' AND m.status IN ('pending', 'completed') AND m.expires_at > ?
+               AND r.created_at BETWEEN ? AND ? LIMIT 1",
+            [$this->playthrough, $input['partner_chain'], $this->playthrough, $input['session_id'],
+                $input['conversation_id'], $input['chain_id'], $input['speaker_rid'], $input['speaker_character_id'], $now, $now->modify('-2 seconds'), $now],
+            [8 => PreciseDateTimeType::NAME, 9 => PreciseDateTimeType::NAME, 10 => PreciseDateTimeType::NAME]
+        );
+
+        return $id === false ? null : (int) $id;
+    }
+
     /**
      * Tells whether a bark of this playthrough and session still has queued, generating or unfetched work.
      *

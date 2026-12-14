@@ -38,7 +38,8 @@ namespace chim {
 
         // Returns the shared player. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
-        static constexpr std::size_t MAX_CHANNELS = 3;
+        static constexpr std::size_t EXTRA_VOICE = 3;
+        static constexpr std::size_t MAX_CHANNELS = EXTRA_VOICE + 1;
         static AudioManager& get(std::size_t argChannel = 0);
         // Microphone gating must see all sources on the device.
         static bool anyPlaying();
