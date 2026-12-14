@@ -8,13 +8,15 @@ companion an order. Send and Enter continue to submit normal dialogue.
 
 Turn on Multichat in the audio settings and restart the game. The default is off
 (`Multichat=0` under `[Audio]` in chim.ini). The server must advertise
-`multichat`. Older servers keep the usual single scene.
+`conversation_scopes_v2`. Older servers keep the usual single scene.
 
 Select two or more NPCs and use Direct. While they talk, select a separate
 group and use Direct again. Each group takes turns at its own pace. An NPC
 can belong to only one active group, including while a plan is being prepared.
-Wait for a group to finish before starting a third. An ordinary player turn
-still resets both groups. Automatic scenes use the original single scene path.
+[Multichat](multi-conversation.md) also starts nearby idle pairs automatically.
+Each script keeps its own turn order and cooldown. Addressing a member retires
+that plan and starts a dynamic chain under the same conversation UUID. Other
+casts continue. Only speech that actually started contributes witnessed context.
 
 ## Director orders
 

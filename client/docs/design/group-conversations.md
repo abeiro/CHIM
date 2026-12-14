@@ -1,6 +1,12 @@
 # Group conversations
 
-The player can choose up to three nearby NPCs in the chat to talk to as a group. Typed and push-to-talk
+With [Multichat](multi-conversation.md) enabled, choose up to six NPCs. A clear
+address or a sustained approach can add a member. Returning actors get a new
+joining number. Proximity alone gives no order authority. Changing exterior cells
+within the same worldspace preserves eligible members. The full hearing range
+controls exits. The following three-person and cell-reset rules describe the default mode.
+
+By default the player can choose up to three nearby NPCs in the chat to talk to as a group. Typed and push-to-talk
 lines then go to one of them, and only they take the follow-up turns of [Bounded Rechat](bounded-rechat.md).
 Everyone nearby still hears and remembers the lines as before. Nothing is saved and no setting is added.
 
@@ -85,8 +91,8 @@ optional `rechat_roster`:
 "rechat_roster": [{"rid": "0001A694", "character_id": 11}, {"rid": "0001A695", "character_id": 12}]
 ```
 
-- It is sent only when a group is chosen and Rechat starts for the line: two or three distinct
-  `{rid, character_id}` pairs, each also in `rechat_audience` with the same ID, including the NPC
+- A group starting Rechat sends two or three distinct `{rid, character_id}` pairs by default,
+  up to six with Multichat. Each must be in `rechat_audience` with the same ID, including the NPC
   answering the line (`routing.listener_rid`). A chosen member that is resting, asleep or otherwise not
   in the audience is left out. With fewer than two members left, the line carries no Rechat fields.
 - `rechat_audience` stays the managed NPCs who can hear, members or not. `actors.present` and the

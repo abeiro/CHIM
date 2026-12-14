@@ -1,0 +1,75 @@
+# Multichat (Experimental)
+
+Enable Multichat under Voice & Audio and restart the game. A server advertising
+`conversation_scopes_v2` is required. Off is the default. Off and older servers
+keep a three-NPC picker, one Rechat exchange and one voice at a time.
+
+## Settings
+
+These controls appear only when enabled. The keys below belong to `[Audio]`.
+
+| Key | Default | Range | Meaning |
+|---|---|---|---|
+| Multichat | 0 | 0–1 | Opt in |
+| MultiConversations | 3 | 1–3 | One player conversation and up to two independent casts |
+| MultiVoices | 4 | 1–4 | Simultaneous voices across casts, replies and moments |
+| MultiGenerations | 2 | 1–2 | Concurrent conversation generations |
+| MultiBackgroundVolume | 40 | 1–60 | Percent gain during player conversation speech or microphone capture |
+| MultiMinLines, MultiMaxLines | 4, 8 | 4–8 | Automatic scene length in lines |
+| MultiPairCooldown | 120 | 1–900 | Seconds before a pair can repeat |
+| MultiMembers | 6 | 1–6 | NPCs in the player group |
+| MultiOrders | 5 | 1–5 | Recipients within the native order slots |
+| MultiOverlap | 10 | 0–100 | Percent eligibility for dynamic overlap |
+| MultiOverlapMs | 400 | 0–400 | Maximum overlap at the end of a dynamic line |
+
+## Delivery sequence and ownership
+
+1. The plugin keeps a session-local conversation registry. It assigns the UUID,
+   tracks members and their joining numbers and discards stale work on load.
+   The picker remains available. No membership or delivery tables are needed.
+2. Each player line starts a chain. The request row stores a nullable conversation
+   UUID. One open root per negotiated conversation and one legacy slot retain the
+   existing seal, one-time claim, budget and heard receipts. New input replaces
+   the addressed exchange. Loading invalidates every exchange from the prior session.
+3. The 150 ms game-thread poll checks a bounded set of nearby actors. Idle,
+   mutually audible pairs within earshot of the player can start [Director
+   scenes](director-mode.md) automatically. A reserved actor cannot speak for a
+   second cast. Different casts can play together. Background speech continues
+   at reduced gain when the player channel speaks or the microphone opens.
+   Native subtitles follow the player channel. Stacked subtitles are deferred.
+
+   Multichat push-to-talk signals `X-Chim-Multichat: 1` on ordinary NPC speech.
+   With echo protection enabled the server compares whole words with recent
+   spoken NPC lines. The plugin also checks audible script lines sampled during
+   this take, before their completion receipts arrive. An echo returns no input.
+   Speech that recognition lost under loud NPC audio cannot be recovered by
+   text matching. The active playback check folds ASCII case only. Open mic keeps
+   its existing filler and echo filters. Private speech never uses NPC context.
+4. [Rechat](bounded-rechat.md) owns dynamic follow-ups. Its normal next reply
+   can start generation while the parent plays. The existing scene decision
+   asks for genre and timing together. Missing or uncertain choices wait.
+   A brief reaction can overlap the final segment. An emergency can interrupt.
+   A request to finish takes precedence except in danger. Scripted turns always
+   wait. Combat barks and group acknowledgements may overlap outside turn order
+   within the voice and actor limits. Combat and sneaking adjust delivery gain.
+   A generated line that never starts produces no spoken memory.
+5. A clear direct address or an approaching actor who stays can add a member.
+   The actor must cross into the smaller of 350 units and 55% of group range
+   while moving and stay for three seconds. Exit uses the full group range.
+   Standing nearby, a passing mention, open-mic speech and nearest-target
+   fallback do not establish an invitation. Objects cannot walk up. Interiors
+   require the same cell. Exteriors allow adjacent cells in the same worldspace.
+   The plugin rechecks membership after transcription and before presentation.
+   New members affect the next chain. After an idle 90-second reservation the
+   plugin retires abandoned exchanges and releases automatic members.
+   Addressing a scripted member retires the remaining plan and starts a dynamic
+   chain under the same UUID. [Orders](group-conversations.md) still require
+   authority and an available native slot. Excess recipients need clarification.
+   [Private guests](narrators.md) need a heard invitation on the exact checkpoint.
+6. Context selection and the memory worker use witnessed lines by UUID. Legacy
+   events keep the earlier grouping rules. Background Life uses its separate
+   integer identifier. The worker keeps linked actions with their witnessed
+   speech, splits at complete conversation boundaries and processes inseparable
+   histories in batches of six before publishing together. Over 18 inseparable
+   histories the worker logs the limit and processes a shorter prefix. That
+   capacity limit and the normal token ceiling can split a long conversation.
