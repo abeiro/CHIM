@@ -77,7 +77,7 @@ final class OghmaWorldState
             'c05.silver-hand-destroyed' => 'Companions destroyed the Silver Hand',
             'c06.new-harbinger' => 'Companions have a new Harbinger',
             'mg05.winterhold-anomalies' => 'Magical anomalies struck Winterhold',
-            'mg08.eye-of-magnus' => 'College crisis over: Eye of Magnus',
+            'mg08.eye-of-magnus' => 'Eye of Magnus crisis over; the College has a new Arch-Mage',
             'tg06.mercer-exposed' => 'Mercer Frey exposed as a traitor',
             'tgleadership.new-guild-master' => 'Thieves Guild has a new Guild Master',
             'tg09.key-returned' => 'Skeleton Key returned to Nocturnal',
