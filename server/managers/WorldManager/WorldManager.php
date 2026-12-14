@@ -155,10 +155,15 @@ final class WorldManager implements WorldManagerInterface
         }
 
         $hour = intdiv($minutesOfDay, 60);
+        // About three in-game hours each (some nine real minutes at the default timescale), following Skyrim's light.
         $period = match (true) {
-            $hour >= 5 && $hour < 12 => 'morning',
-            $hour >= 12 && $hour < 17 => 'afternoon',
-            $hour >= 17 && $hour < 21 => 'evening',
+            $hour < 3 => 'late night',
+            $hour < 5 => 'before dawn',
+            $hour < 8 => 'early morning',
+            $hour < 11 => 'morning',
+            $hour < 14 => 'midday',
+            $hour < 17 => 'afternoon',
+            $hour < 20 => 'evening',
             default => 'night',
         };
 

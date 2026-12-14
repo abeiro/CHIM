@@ -66,10 +66,53 @@ string[] rowZeroTexts
 int rowCount
 
 ; The Send All Factions option of the Status page, or -1 on other pages.
+int leftPulse = -1
+int rightPulse = -1
+int testCaption = -1
+int refreshVr = -1
+int micPicker = -1
+int micRefresh = -1
+int micTest = -1
+int micReconnect = -1
+int micCalibrate = -1
+int micStatus = -1
+int micOpen = -1
+bool calibrateOnClose = false
 int sendFactionsOption = -1
 int exportVoicesOption = -1
 ; Counts page resets, so a running Send All Factions stops updating an option of a page that was rebuilt.
 int pageGeneration
+
+; The base event initializes new games too. Refresh subscriptions once per load.
+event OnGameReload()
+	parent.OnGameReload()
+	if CHIM_Functions.isDependencyLoaded("VR") && CHIM_Functions.isDependencyLoaded("VRIK") && CHIM_Functions.getConfigFlag("VR.Gestures")
+		RegisterGesture("CHIM_VoiceChat", "CHIM Voice Chat")
+		RegisterGesture("CHIM_CancelReply", "CHIM Cancel Reply")
+		RegisterGesture("CHIM_OpenMic", "CHIM Open Mic")
+		RegisterGesture("CHIM_ActivateNPC", "CHIM Activate NPC")
+		RegisterGesture("CHIM_Interact", "CHIM Interact")
+		RegisterGesture("CHIM_Chat", "CHIM Chat")
+		RegisterGesture("CHIM_Menu", "CHIM Menu")
+		RegisterGesture("CHIM_HUD", "CHIM HUD")
+		RegisterGesture("CHIM_Narrator", "CHIM Narrator")
+		RegisterGesture("CHIM_HaltAIActions", "CHIM Halt AI Actions")
+		RegisterGesture("CHIM_RepeatLast", "CHIM Repeat Last")
+		RegisterGesture("CHIM_Soulgaze", "CHIM Describe Scene")
+	endif
+endEvent
+
+; Re-registering an existing action must not duplicate its callback.
+function RegisterGesture(string a_eventName, string label)
+	UnregisterForModEvent(a_eventName)
+	RegisterForModEvent(a_eventName, "OnChimGesture")
+	VRIK.VrikAddGestureAction(a_eventName, label)
+endFunction
+
+; The plugin rechecks eligibility when it dispatches this event.
+event OnChimGesture(string a_eventName, string text, float value, Form sender)
+	CHIM_Functions.vrGesture(a_eventName)
+endEvent
 
 ; A new game: SkyUI runs this once, from OnInit and before it listens for the menu manager, so the
 ; name set here is the one the menu is first registered under.
@@ -124,6 +167,15 @@ event OnPageReset(string a_page)
 	rowFormats = new string[32]
 	rowZeroTexts = new string[32]
 	rowCount = 0
+	leftPulse = -1
+	rightPulse = -1
+	testCaption = -1
+	refreshVr = -1
+	micPicker = -1
+	micRefresh = -1
+	micTest = -1
+	micReconnect = -1
+	micCalibrate = -1
 	sendFactionsOption = -1
 	exportVoicesOption = -1
 	pageGeneration += 1
@@ -141,6 +193,12 @@ event OnPageReset(string a_page)
 		ShowDialogue()
 	elseif a_page == PAGE_WORLD
 		ShowWorld()
+	elseif a_page == "VR Controls"
+		ShowVrControls()
+	elseif a_page == "VR Interface"
+		ShowVrInterface()
+	elseif a_page == "VR Status"
+		ShowVrStatus()
 	elseif a_page == PAGE_STATUS
 		ShowStatus()
 	endif
@@ -191,6 +249,8 @@ event OnOptionDefault(int a_option)
 		if defaultValue >= 0.0
 			SaveNumber(a_option, row, defaultValue)
 		endif
+	elseif kind == ROW_MENU && setting == "VR.TargetMode"
+		SaveTargetMode(a_option, 0)
 	elseif kind == ROW_MENU
 		SaveMenu(a_option, setting, CHIM_Functions.getConfigTextDefault(setting))
 	elseif kind == ROW_ADDRESS
@@ -203,6 +263,36 @@ endEvent
 
 ; Selecting an on/off setting switches it and saves it to chim.ini for the next game start.
 event OnOptionSelect(int a_option)
+	if refreshVr >= 0
+		if a_option == refreshVr
+			ForcePageReset()
+		elseif a_option == testCaption
+			SetTextOptionValue(a_option, CHIM_Functions.vrStatus(12))
+		elseif a_option == leftPulse
+			SetTextOptionValue(a_option, CHIM_Functions.vrStatus(10))
+		elseif a_option == rightPulse
+			SetTextOptionValue(a_option, CHIM_Functions.vrStatus(11))
+		elseif a_option == micTest
+			TestMicrophone()
+		endif
+		return
+	endif
+	if micPicker >= 0
+		if a_option == micRefresh || a_option == micReconnect
+			if a_option == micReconnect
+				CHIM_Functions.microphoneSetup("reconnect")
+			endif
+			RefreshMicrophones()
+			return
+		elseif a_option == micTest
+			TestMicrophone()
+			return
+		elseif a_option == micCalibrate
+			calibrateOnClose = !calibrateOnClose
+			SetTextOptionValue(micCalibrate, StatusText(calibrateOnClose, "On close", "Start"))
+			return
+		endif
+	endif
 	if a_option == exportVoicesOption && exportVoicesOption >= 0
 		if ShowMessage("Send game voice samples to your CHIM server?\n\nThe export continues after you close this menu.", true, "$Yes", "$No")
 			ShowMessage(CHIM_Functions.startVoiceExport(), false)
@@ -251,8 +341,20 @@ endEvent
 
 ; Rechat mode: the modes the server accepts, current one selected.
 event OnOptionMenuOpen(int a_option)
+	if micPicker >= 0 && a_option == micPicker
+		SetMenuDialogOptions(CHIM_Functions.microphoneChoices())
+		SetMenuDialogStartIndex(0)
+		SetMenuDialogDefaultIndex(0)
+		return
+	endif
 	int row = RowOf(a_option, ROW_MENU)
 	if row < 0
+		return
+	endif
+	if rowSettings[row] == "VR.TargetMode"
+		SetMenuDialogOptions(VoiceTargets())
+		SetMenuDialogStartIndex(CHIM_Functions.getConfigNumber("VR.TargetMode") as int)
+		SetMenuDialogDefaultIndex(0)
 		return
 	endif
 	SetMenuDialogOptions(RechatModes())
@@ -261,7 +363,19 @@ event OnOptionMenuOpen(int a_option)
 endEvent
 
 event OnOptionMenuAccept(int a_option, int a_index)
+	if micPicker >= 0 && a_option == micPicker
+		string result = CHIM_Functions.microphoneSetup("select", a_index)
+		if result == "Could not save microphone" || result == "Refresh devices"
+			ShowMessage(result, false)
+		endif
+		RefreshMicrophones()
+		return
+	endif
 	int row = RowOf(a_option, ROW_MENU)
+	if row >= 0 && rowSettings[row] == "VR.TargetMode"
+		SaveTargetMode(a_option, a_index)
+		return
+	endif
 	string[] modes = RechatModes()
 	if row >= 0 && a_index >= 0 && a_index < modes.Length
 		SaveMenu(a_option, rowSettings[row], modes[a_index])
@@ -284,7 +398,14 @@ endFunction
 
 ; Page order: Controls first, Status last.
 function SetPages()
-	Pages = new string[5]
+	if CHIM_Functions.isDependencyLoaded("VR")
+		Pages = new string[8]
+		Pages[5] = "VR Controls"
+		Pages[6] = "VR Interface"
+		Pages[7] = "VR Status"
+	else
+		Pages = new string[5]
+	endif
 	Pages[0] = PAGE_CONTROLS
 	Pages[1] = PAGE_VOICE
 	Pages[2] = PAGE_DIALOGUE
@@ -292,7 +413,73 @@ function SetPages()
 	Pages[4] = PAGE_STATUS
 endFunction
 
-; Keys that open CHIM's windows and tools, and the keys that act on the NPC under the crosshair.
+; VR-only bindings and feedback settings.
+function ShowVrControls()
+	AddHeaderOption("Conversation")
+	AddKey("Cancel Reply", "VR.CancelReplyKey", "Stop recording or cancel the current reply and its pending actions.")
+	AddFlag("Controller Haptics", "VR.Haptics", "Pulse on voice input, mute changes, confirmations and item handovers.")
+	AddNumber("Haptic Strength", "VR.Strength", 0.0, 100.0, 1.0, "{0}", "", "Pulse duration as a percentage. Zero disables feedback.")
+	AddNumber("Haptic Hand", "VR.HapticHand", 0.0, 2.0, 1.0, "{0}", "", "0 automatic, 1 right, 2 left. Handovers use the hand holding the item.")
+	AddFlag("Left Hand Dominant", "VR.LeftHanded", "Use the left hand when the input device is unknown.")
+	AddFlag("Show Conversation Target", "VR.ShowTarget", "Briefly show the initial listener when voice input starts.")
+	string[] targets = VoiceTargets()
+	int targetOption = AddMenuOption("Conversation Target", targets[CHIM_Functions.getConfigNumber("VR.TargetMode") as int])
+	AddRow(targetOption, ROW_MENU, "VR.TargetMode", "Conversation Target")
+	AddHelp(targetOption, "Choose how to address nearby NPCs. Focus keeps the last conversation partner while you look away. Restart after changing.")
+	AddFlag("Head Gestures", "VR.HeadGestures", "After an NPC answers, look at them and nod or shake twice to respond silently. Experimental. Restart after changing.")
+	AddFlag("Wave to Greet", "VR.Wave", "Look at a nearby NPC and wave an empty hand twice. Requires hand tracking through HIGGS. Experimental. Restart after changing.")
+	AddFlag("VRIK Gestures", "VR.Gestures", "Register CHIM actions in VRIK. Restart the game after changing this.")
+endFunction
+
+; Headset presentation preferences.
+function ShowVrInterface()
+	AddHeaderOption("Wrist")
+	AddNumber("Wrist Display", "VR.WristMode", 0.0, 2.0, 1.0, "{0}", "", "0 off, 1 glance, 2 always visible. Requires controller tracking. Restart after changes.")
+	AddNumber("Display Hand", "VR.WristHand", 0.0, 2.0, 1.0, "{0}", "", "0 non-dominant, 1 right, 2 left.")
+	AddHeaderOption("Subtitles")
+	AddFlag("Directional Subtitles", "VR.Directional", "Add speaker details to native NPC dialogue. Restart after changes.")
+	AddFlag("Speaker Names", "VR.CaptionNames", "Disable if another subtitle renderer adds names.")
+	AddFlag("Direction Indicators", "VR.CaptionArrows", "Show left, right or behind at the start of each line.")
+	AddNumber("Maximum Captions", "VR.CaptionLimit", 1.0, 8.0, 1.0, "{0}", "", "Maximum simultaneous CHIM subtitles. Other speakers are preserved.")
+endFunction
+
+; Status labels distinguish installation from runtime capability and player-confirmed feedback.
+function ShowVrStatus()
+	int generation = pageGeneration
+	ScanMicrophones()
+	if generation != pageGeneration
+		return
+	endif
+	AddHeaderOption("Game")
+	AddStatus("Skyrim VR", CHIM_Functions.vrStatus(0), "Runtime version. Reaching this menu does not verify every address.")
+	AddStatus("CHIM", CHIM_Functions.getChimVersion(), "Running client build.")
+	AddStatus("Server", StatusText(CHIM_Functions.isServerConnected(), "Connected", "Offline"), "Check the server address if offline.")
+	AddStatus("VR Address Library", CHIM_Functions.vrStatus(13), "Checks for the VR database file. Individual addresses are not verified.")
+	AddStatus("Player update", CHIM_Functions.vrStatus(1), "Input fallback keeps CHIM running when another plugin owns the update hook.")
+	AddHeaderOption("Integrations")
+	AddStatus("VRIK", CHIM_Functions.vrStatus(2), "Assign CHIM gestures in VRIK to verify delivery.")
+	AddStatus("HIGGS", CHIM_Functions.vrStatus(3), "Hand interaction requires a connection to HIGGS.")
+	AddStatus("Spell Wheel VR", CHIM_Functions.vrStatus(4), "Install the separate CHIM preset and enable menu orbs.")
+	AddStatus("Magelight UI", CHIM_Functions.vrStatus(5), "Checks the active host for VR support.")
+	AddStatus("Controllers", CHIM_Functions.vrStatus(6), "Use the pulse tests to check feedback.")
+	SetCursorPosition(1)
+	AddHeaderOption("Voice")
+	AddStatus("Microphone", CHIM_Functions.microphoneSetup("device"), "Use Voice & Audio to test or change this device.")
+	AddStatus("Open mic", CHIM_Functions.microphoneSetup("status"), "Use Voice & Audio for calibration and recovery.")
+	AddStatus("Recognition", CHIM_Functions.microphoneSetup("recognition"), "Last open mic settings reported by the server.")
+	AddStatus("Playback", CHIM_Functions.vrStatus(7), "Audio output initialization. Listen to a reply to verify sound.")
+	AddHeaderOption("Conversation")
+	AddStatus("Targeting", CHIM_Functions.vrStatus(9), "Current voice targeting mode.")
+	AddStatus("Listener", CHIM_Functions.vrStatus(8), "Initial recipient if you speak now.")
+	AddHeaderOption("Tests")
+	leftPulse = AddTextOption("Left controller", "Pulse")
+	rightPulse = AddTextOption("Right controller", "Pulse")
+	micTest = AddTextOption("Test microphone", "Start")
+	testCaption = AddTextOption("Test subtitles", "Preview")
+	refreshVr = AddTextOption("Refresh status", "Refresh")
+endFunction
+
+; Bind ordinary controls on all runtimes.
 function ShowControls()
 	AddHeaderOption("Chat & Tools")
 	AddKey("CHIM Menu", "Menu.ToggleKey", "Opens and closes the CHIM menu while you play. The titles of the chat and Utilities windows open it too.")
@@ -300,7 +487,7 @@ function ShowControls()
 	AddKey("Context Window", "Chat.ContextKey", "Shows or hides the Recent Context viewer while you play, like the switch in the CHIM menu.")
 	AddKey("Push-to-Talk", "Voice.PushToTalkKey", "Hold while speaking to the NPC under the crosshair or the nearest one.")
 	AddKey("Open Mic", "Voice.OpenMicKey", "Press to mute or unmute open mic; hold to calibrate. Open mic also needs the server's open mic setting. Unbinding it turns open mic off fully only after the game restarts.")
-	AddKey("Soulgaze", "Soulgaze.Key", "Captures the game window for the server to look at. Unbound turns Soulgaze off, chat menu included.")
+	AddKey("Soulgaze", "Soulgaze.Key", "Sends the game window or single-eye VR mirror to the vision server. Unbind to disable, including chat and gestures.")
 	AddFlag("Soulgaze Gestures", "Soulgaze.Gestures", "Tap: store this place's look. Double-tap: the crosshair NPC's look and portrait. Hold: the NPC comments. Off: every press comments.")
 
 	SetCursorPosition(1)
@@ -318,6 +505,25 @@ function ShowVoice()
 	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
 	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
 	AddFlag("Pause in Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
+	if CHIM_Functions.isDependencyLoaded("VR")
+		; Wait only for the device list. No microphone is opened by this request.
+		int micGeneration = pageGeneration
+		ScanMicrophones()
+		if micGeneration != pageGeneration || !UI.IsMenuOpen("Journal Menu")
+			return
+		endif
+		AddHeaderOption("Microphone")
+		micPicker = AddMenuOption("Voice input", CHIM_Functions.microphoneSetup("device"))
+		AddHelp(micPicker, "Choose the push-to-talk microphone. Open mic uses it unless you selected a separate device in CHIM Settings.")
+		micOpen = AddTextOption("Open mic device", CHIM_Functions.microphoneSetup("open"), OPTION_FLAG_DISABLED)
+		micStatus = AddTextOption("Open mic status", CHIM_Functions.microphoneSetup("status"), OPTION_FLAG_DISABLED)
+		micRefresh = AddTextOption("Refresh devices", "Scan")
+		micTest = AddTextOption("Test microphone", "Start")
+		AddHelp(micTest, "Speak for five seconds. Shows the local voice input level without sending audio.")
+		micReconnect = AddTextOption("Reconnect microphone", "Retry")
+		micCalibrate = AddTextOption("Calibrate open mic", StatusText(calibrateOnClose, "On close", "Start"))
+		AddHelp(micCalibrate, "Start calibration when you close the menu. Open mic must be enabled and unmuted.")
+	endif
 
 	SetCursorPosition(1)
 	AddHeaderOption("Voice & Face")
@@ -325,6 +531,55 @@ function ShowVoice()
 	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "Strength of the mouth movement while a line plays. 0 to 5.")
 	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.")
 endFunction
+
+; Let the existing listener finish its scan without blocking the game thread.
+function RefreshMicrophones()
+	int generation = pageGeneration
+	ScanMicrophones()
+	if generation == pageGeneration && UI.IsMenuOpen("Journal Menu")
+		SetMenuOptionValue(micPicker, CHIM_Functions.microphoneSetup("device"))
+		SetTextOptionValue(micOpen, CHIM_Functions.microphoneSetup("open"))
+		SetTextOptionValue(micStatus, CHIM_Functions.microphoneSetup("status"))
+	endif
+endFunction
+
+; Enumeration runs on the listener thread even when open mic is disabled.
+function ScanMicrophones()
+	CHIM_Functions.microphoneSetup("refresh")
+	int tries = 0
+	while tries < 20 && CHIM_Functions.microphoneSetup("scan") == "Scanning"
+		Utility.WaitMenuMode(0.1)
+		tries += 1
+	endWhile
+endFunction
+
+; A bounded meter, with a separate native timeout if the menu disappears.
+function TestMicrophone()
+	int generation = pageGeneration
+	string result = CHIM_Functions.microphoneSetup("test")
+	if result != "Testing"
+		ShowMessage(result, false)
+		return
+	endif
+	int ticks = 0
+	while ticks < 25 && generation == pageGeneration && UI.IsMenuOpen("Journal Menu")
+		SetTextOptionValue(micTest, CHIM_Functions.microphoneSetup("level"))
+		Utility.WaitMenuMode(0.2)
+		ticks += 1
+	endWhile
+	CHIM_Functions.microphoneSetup("stop")
+	if generation == pageGeneration && UI.IsMenuOpen("Journal Menu")
+		SetTextOptionValue(micTest, "Start")
+	endif
+endFunction
+
+; Leave the menu before calibration so the player can see the instructions.
+event OnConfigClose()
+	if calibrateOnClose
+		calibrateOnClose = false
+		CHIM_Functions.microphoneSetup("calibrate")
+	endif
+endEvent
 
 ; Rechat follow-ups between NPCs and the Recent Context viewer.
 function ShowDialogue()
@@ -458,8 +713,8 @@ string function KeyOwner(int a_keyCode, string a_except)
 	if a_keyCode <= 0
 		return ""
 	endif
-	string[] settings = new string[10]
-	string[] labels = new string[10]
+	string[] settings = new string[11]
+	string[] labels = new string[11]
 	settings[0] = "Menu.ToggleKey"
 	labels[0] = "CHIM Menu"
 	settings[1] = "Chat.ToggleKey"
@@ -480,8 +735,10 @@ string function KeyOwner(int a_keyCode, string a_except)
 	labels[8] = "Interact"
 	settings[9] = "Npcs.EditKey"
 	labels[9] = "Edit NPC"
+	settings[10] = "VR.CancelReplyKey"
+	labels[10] = "Cancel Reply"
 	int i = 0
-	while i < 10
+	while i < 11
 		if settings[i] != a_except && (CHIM_Functions.getConfigNumber(settings[i]) as int) == a_keyCode
 			return "CHIM " + labels[i]
 		endif
@@ -579,6 +836,29 @@ function SaveFlag(int a_option, string a_setting, bool a_value)
 		SetToggleOptionValue(a_option, a_value)
 	else
 		ShowMessage(NotSavedText(), false)
+	endif
+endFunction
+
+; Indices match the plugin's VR.TargetMode setting.
+string[] function VoiceTargets()
+	string[] choices = new string[5]
+	choices[0] = "Automatic"
+	choices[1] = "Headset"
+	choices[2] = "Right hand"
+	choices[3] = "Left hand"
+	choices[4] = "Conversation focus"
+	return choices
+endFunction
+
+; Only show a saved target mode.
+function SaveTargetMode(int a_option, int a_index)
+	string[] choices = VoiceTargets()
+	if a_index >= 0 && a_index < choices.Length
+		if CHIM_Functions.setConfigNumber("VR.TargetMode", a_index) == 1
+			SetMenuOptionValue(a_option, choices[a_index])
+		else
+			ShowMessage("Could not save the conversation target.", false)
+		endif
 	endif
 endFunction
 

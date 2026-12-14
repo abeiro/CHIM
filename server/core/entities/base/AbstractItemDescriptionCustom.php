@@ -36,6 +36,15 @@ class AbstractItemDescriptionCustom
     #[ORM\Column(type: 'text', nullable: true)]
     protected ?string $description = null;
 
+    #[ORM\Column(type: 'text', options: ['default' => ''])]
+    protected string $tags = '';
+
+    /** Pipe-separated hints for item search and character generation. */
+    public function getTags(): string
+    {
+        return $this->tags;
+    }
+
     #[ORM\Column(name: 'created_at', type: PreciseDateTimeType::NAME, options: ['default' => new CurrentTimestamp()])]
     protected DateTimeImmutable $createdAt;
 

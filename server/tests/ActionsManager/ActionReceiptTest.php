@@ -89,11 +89,15 @@ final class ActionReceiptTest extends TestCase
         $weights = $plan('named', 'take_seat', 'end_order');
         $orders = GroupOrders::select($roster, $weights, 0.5);
         self::assertSame(['take_seat', 'end_order'], array_column($orders, 'action'));
-        self::assertSame(self::OWNER, GroupOrders::select($roster, $plan('named', 'skip', 'follow_n1'), 0.5)[0]['target']);
+        self::assertSame(self::OWNER, GroupOrders::select($roster, $plan('except', 'skip', 'follow_n1'), 0.5)[0]['target']);
         self::assertSame([], GroupOrders::select([], $weights, 0.5));
-        self::assertNull(GroupOrders::select($roster, array_diff_key($weights, ['scope' => true]), 0.5));
-        self::assertNull(GroupOrders::select($roster, ['scope' => ['normal' => 0, 'all' => 0]] + $weights, 0.5));
+        // A complete outage keeps ordinary dialogue. Partial votes must never start a single order.
+        self::assertNull(GroupOrders::select($roster, [], 0.5));
         foreach ([
+            array_diff_key($weights, ['scope' => true]),
+            ['scope' => ['normal' => 0, 'all' => 0]] + $weights,
+            $plan('named', 'skip', 'end_order'),
+            $plan('except', 'take_seat', 'end_order'),
             $plan('clarify', 'take_seat', 'end_order'),
             $plan('pair', 'skip', 'end_order'),
             $plan('all', 'take_seat', 'skip'),

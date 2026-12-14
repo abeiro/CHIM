@@ -7,8 +7,71 @@
 #include "core/LoadEpoch.h"
 #include "features/references/ReferenceResolver.h"
 
+#include <Windows.h>
+#include <filesystem>
+#include <fstream>
+#include <map>
+
 namespace chim {
     namespace {
+        using Mappings = std::map<std::string, std::string>;
+        constexpr std::string_view PREFIX = "<!--CHIM ";
+
+        // The generated XML carries one local index entry per clip. Read once per game process.
+        const Mappings& installedMappings() {
+            static const Mappings mappings = []() -> Mappings {
+                constexpr auto PATCH = "Data/SKSE/Plugins/AnimationInjector/CHIMGestures/CHIM.xml";
+                std::error_code error;
+                if (REL::Module::IsVR() || !GetModuleHandleA("AnimationInjector.dll") ||
+                    std::filesystem::file_size(PATCH, error) > 131072 || error) {
+                    return {};
+                }
+                std::ifstream file(PATCH);
+                Mappings result;
+                std::string line;
+                while (std::getline(file, line)) {
+                    if (!line.starts_with(PREFIX)) {
+                        continue;
+                    }
+                    if (!line.ends_with("-->") || result.size() >= 128) {
+                        return {};
+                    }
+                    const auto row = nlohmann::json::parse(line.begin() + PREFIX.size(), line.end() - 3, nullptr, false);
+                    if (!row.is_array() || row.size() != 3 || !row[0].is_string() || !row[1].is_string() || !row[2].is_string()) {
+                        return {};
+                    }
+                    const auto& token = row[0].get_ref<const std::string&>();
+                    const auto& clip = row[2].get_ref<const std::string&>();
+                    if (token.size() != 32 || token.find_first_not_of("0123456789abcdef") != std::string::npos ||
+                        !clip.starts_with("Animations\\") || !clip.ends_with(".hkx") || clip.find("..") != std::string::npos ||
+                        clip.find_first_of(":/") != std::string::npos || clip.find('\0') != std::string::npos) {
+                        return {};
+                    }
+                    if (std::filesystem::is_regular_file("Data/Meshes/Actors/Character/" + clip, error)) {
+                        result.emplace(token, row[1].get<std::string>());
+                    }
+                }
+                return file.eof() ? result : Mappings{};
+            }();
+            return mappings;
+        }
+
+        // Unknown actor sex qualifies only for unrestricted clips.
+        std::string_view actorGender(RE::Actor& argActor) {
+            const auto* base = argActor.GetActorBase();
+            if (!base) {
+                return "unknown";
+            }
+            switch (base->GetSex()) {
+                case RE::SEX::kFemale:
+                    return "female";
+                case RE::SEX::kMale:
+                    return "male";
+                default:
+                    return "unknown";
+            }
+        }
+
         // True when the line is the kind of speech a gesture is allowed to accompany.
         bool ordinarySpeech(const SpeechLine& argLine) {
             if (!argLine.gesture || argLine.originEpoch == 0 || argLine.narrator) {
@@ -31,6 +94,20 @@ namespace chim {
                 return false;
             }
             return true;
+        }
+    }
+
+    void NamedGesture::offer(RE::Actor& argActor, nlohmann::json& argBody) {
+        // The server can choose a clip only from this speaker's current set.
+        const auto gender = actorGender(argActor);
+        auto tokens = nlohmann::json::array();
+        for (const auto& [token, restriction] : installedMappings()) {
+            if (restriction == "any" || restriction == gender) {
+                tokens.push_back(token);
+            }
+        }
+        if (!tokens.empty()) {
+            argBody["custom_gestures"] = {{"gender", gender}, {"tokens", std::move(tokens)}};
         }
     }
 
@@ -111,6 +188,17 @@ namespace chim {
         }
         if (!target) {
             return skip("no_target");
+        }
+        if (!argGesture.customToken.empty()) {
+            const auto& mappings = installedMappings();
+            const auto entry = mappings.find(argGesture.customToken);
+            if (entry == mappings.end() || (entry->second != "any" && entry->second != actorGender(*actor)) || argGuard.ended || !argLineCurrent()) {
+                return skip("custom_unavailable");
+            }
+            const bool sent = actor->NotifyAnimationGraph(RE::BSFixedString("CHIM_" + entry->first));
+            spdlog::info("custom_gesture_dispatched utterance_id={} speaker={:08X} cue={} token={} sent={}",
+                argUtteranceId, argSpeakerId, argGesture.cue, entry->first, sent);
+            return;
         }
         auto* idle = findIdle(argGesture);
         if (!idle) {

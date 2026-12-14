@@ -162,6 +162,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
 		src/features/rpc/ActiveQuestsRpc.cpp src/features/rpc/ActiveQuestsRpc.h
+		src/features/npcs/CharacterCreator.cpp src/features/npcs/CharacterCreator.h src/features/npcs/CharacterAssets.h
 		src/features/quests/QuestAssets.cpp src/features/quests/QuestAssets.h
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
@@ -319,6 +320,16 @@ add_commonlibsse_plugin(
 )
 # CommonLibSSE-NG headers and the generated plugin declaration rely on a
 # plugin precompiled header being present in every translation unit.
+# Use only the interface declaration. The game owns the runtime and its lifetime.
+set(vrHeader "${CMAKE_CURRENT_BINARY_DIR}/vr/openvr.h")
+file(DOWNLOAD "https://raw.githubusercontent.com/ValveSoftware/openvr/v1.0.12/headers/openvr.h"
+    "${vrHeader}" EXPECTED_HASH SHA256=b2e21b2cdbe4df61478176dd137f02e086b9ad25027dc1a2999b808a939bb471 TLS_VERIFY ON)
+# Header only. The optional renderer is supplied by the player.
+file(DOWNLOAD "https://raw.githubusercontent.com/Severause/Phantasm/b807b9a8577dec50082cbab1dca55b9a7f99a396/api/Phantasm_API.h"
+    "${CMAKE_CURRENT_BINARY_DIR}/vr/Phantasm_API.h" EXPECTED_HASH SHA256=065bfa871f88035ba2235050662e7f8830729a4f6f720f076ca9f221ddaef16c TLS_VERIFY ON)
+target_include_directories(chim SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/vr")
+target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp src/skyrim/VrWrist.cpp)
+target_link_libraries(chim PRIVATE gdiplus)
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
 set_source_files_properties(src/features/connection/ServerHandshake.cpp PROPERTIES
@@ -484,9 +495,9 @@ foreach(papyrusSource IN LISTS papyrusSources)
 endforeach()
 if(EXISTS "${CHIM_PAPYRUS_COMPILER}" AND papyrusSources)
 	# The repository's own sources come first, so scripts can import each other.
-	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${CHIM_PAPYRUS_IMPORT_DIRS}")
+	set(papyrusImports "${PROJECT_SOURCE_DIR}/papyrus/Source;${PROJECT_SOURCE_DIR}/papyrus/Imports;${CHIM_PAPYRUS_IMPORT_DIRS}")
 	# Editing the check or any SKI_ConfigBase.psc it reads runs the check and the compiler again.
-	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
+	set(papyrusImportChecks "${PROJECT_SOURCE_DIR}/papyrus/Imports/VRIK.psc" "${PROJECT_SOURCE_DIR}/cmake/PapyrusImports.cmake")
 	foreach(papyrusImportFolder IN LISTS papyrusImports)
 		if(EXISTS "${papyrusImportFolder}/SKI_ConfigBase.psc")
 			list(APPEND papyrusImportChecks "${papyrusImportFolder}/SKI_ConfigBase.psc")
@@ -531,9 +542,10 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
 	# output (docs/design/interact-records.md), plugin/build_object_npc_records.py the Make this an NPC
-	# power and plugin/build_speaker_records.py the narration speaker; only the last result is packaged.
+	# power and plugin/build_speaker_records.py the narration speaker, then the character presets and schedule slots; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
+	set(creatorPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.creator.esp")
 	set(speakerPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.speaker.esp")
 	set(objectNpcPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.objectnpc.esp")
 	add_custom_command(
@@ -542,9 +554,11 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${objectNpcPlugin}" --base "${interactPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${speakerPlugin}" --base "${objectNpcPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --schedule-slots "${speakerPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${CHIM_SKYRIM_ESM}" "${speakerPlugin}" "${creatorPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --schedule-slots "${creatorPlugin}"
 		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
 			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py"
+			"${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${PROJECT_SOURCE_DIR}/../server/resources/creator.json"
 			"${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
 		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM

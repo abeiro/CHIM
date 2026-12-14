@@ -4,6 +4,7 @@
 
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/BardPerformance.h"
+#include "features/speech/NamedGesture.h"
 #include "features/dialogue/SceneObservation.h"
 #include "features/quests/VanillaQuestDialogue.h"
 #include "skyrim/GameTask.h"
@@ -15,6 +16,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "skyrim/VrWrist.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
@@ -166,6 +168,8 @@ namespace chim {
             RE::FormID               cell = 0;
             std::string              id;
             std::vector<GroupMember> group;
+            RE::ActorHandle          voiceFocus;
+            RE::FormID               focusId = 0;
         };
         PlayerConversation playerConversation;
         std::atomic_bool   groupSelected{false};
@@ -748,6 +752,9 @@ namespace chim {
             return std::nullopt;
         }
         DialogueTarget target;
+        if (argPinListener && argObjects && Config::get().vr) {
+            target.heldAtStart = TakeHeldItem::captureHeldItem();
+        }
         // A spoken line goes to an object NPC under the crosshair or held, outside the chat, before any actor.
         if (const auto object = argObjects ? ObjectNpcs::addressed(nullptr) : std::nullopt) {
             target.listenerId = object->reference;
@@ -757,7 +764,7 @@ namespace chim {
             target.session = *session;
             return target;
         }
-        auto*          listener = chooseListener(target.reason, argGroup);
+        auto*          listener = chooseListener(target.reason, argGroup, argObjects);
         // Only when no actor can answer does the nearest object NPC within hearing take the spoken line.
         if (!listener && argObjects) {
             if (const auto object = nearestObject(*session)) {
@@ -786,6 +793,9 @@ namespace chim {
         // chooseListener only picks a member while a group is chosen, so its joining is captured here.
         if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player) {
             target.groupJoined = groupJoinOf(listener, *session, *player);
+            if (target.groupJoined && Config::get().vr) {
+                target.otherListeners = playerConversation.group.size() - 1;
+            }
         }
         return target;
     }
@@ -840,7 +850,14 @@ namespace chim {
         }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
-        sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId);
+        if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart) &&
+            Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined) {
+            // Only an accepted line establishes focus. The conversation owns load, connection and cell expiry.
+            if (auto* conversation = liveConversation(argTarget.session, *player)) {
+                conversation->voiceFocus = listener->GetHandle();
+                conversation->focusId = argTarget.listenerId;
+            }
+        }
         return true;
     }
 
@@ -1123,7 +1140,7 @@ namespace chim {
             spdlog::info("dialogue_action_result_dropped message_id={} reason=npc_cannot_answer distance={:.0f}", argActionMessageId, distanceToPlayer(argNpc));
             return false;
         }
-        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, argActionMessageId, argActionChain,
+        return sendTo(argNpc, "action", argObservation, DialogueActions::RESULT_INPUT_MODE, argSession, 0, std::nullopt, argActionMessageId, argActionChain,
             argReadInventory, std::move(argInventoryObservation), argInventoryDetailGeneration, argFreshGuardOffer, argKeepSpeechOrder);
     }
 
@@ -1189,7 +1206,8 @@ namespace chim {
     }
 
     bool DialogueRequests::sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
+        const LoadSession& argSession, std::uint64_t argVoiceTakeId, std::optional<RE::ObjectRefHandle> argHeldAtStart,
+        std::int64_t argActionMessageId, std::string_view argActionChain, bool argReadInventory,
         std::optional<nlohmann::json> argInventoryObservation, std::optional<std::uint64_t> argInventoryDetailGeneration, bool argFreshGuardOffer,
         bool argKeepSpeechOrder, const PluginTurnLine* argPluginTurn) {
         // A comment whose chain has moved on must not cancel another observation, retire a companion
@@ -1644,7 +1662,7 @@ namespace chim {
         }
         if (takeHeldItemGeneration) {
             nlohmann::json held;
-            if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, held)) {
+            if (TakeHeldItem::get().offer(*argListener, argSession, chainId, *takeHeldItemGeneration, argHeldAtStart, held)) {
                 body[TakeHeldItem::CAPABILITY] = 1;
                 body[TakeHeldItem::FIELD] = std::move(held);
             }
@@ -1668,6 +1686,7 @@ namespace chim {
         // The flag is the JSON boolean true. Book, scene and action requests do not send it.
         if (directPlayerLine) {
             body["supports_resolved_gesture"] = true;
+            NamedGesture::offer(*argListener, body);
         }
         if (equipGearGeneration && EquipGear::get().offer(*argListener, argSession, chainId, *equipGearGeneration, body["listener_inventory"])) {
             body[EquipGear::CAPABILITY] = 1;
@@ -1995,7 +2014,8 @@ namespace chim {
         if (allowFiller) {
             body["filler_voices"] = true;
         }
-        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId, turnAnswer,
+        const bool trackVrTurn = Config::get().vr && directPlayerLine && !argPluginTurn && argActionChain.empty();
+        const auto onAnswer = [listenerName, repliesTicket, trackVrTurn, session = argSession, chainId, turnAnswer,
                                   fillerTicket, submitted, socketEpoch, allowFiller](const ApiResponse& argResponse) {
             if (turnAnswer) {
                 turnAnswer(argResponse, chainId);
@@ -2004,6 +2024,9 @@ namespace chim {
             // still being played releases the older-replies ticket; a superseded answer has no effect,
             // and a refusal never resends the line.
             if (argResponse.withdrawn) {
+                if (const auto* tasks = SKSE::GetTaskInterface(); trackVrTurn && tasks) {
+                    GameTask::add(tasks, [chainId]() { VrWrist::cancel(chainId); });
+                }
                 return;
             }
             if (argResponse.status == 202) {
@@ -2024,7 +2047,8 @@ namespace chim {
                 const auto status = argResponse.body.is_object() ? argResponse.body.find("status") : argResponse.body.end();
                 if (status != argResponse.body.end() && status->is_string() && status->get_ref<const std::string&>() == "ignored") {
                     if (const auto* tasks = SKSE::GetTaskInterface()) {
-                        GameTask::add(tasks, [session]() {
+                        GameTask::add(tasks, [session, chainId]() {
+                            VrWrist::cancel(chainId);
                             if (LoadEpoch::matches(session)) {
                                 ChatView::setStatus({});
                             }
@@ -2032,11 +2056,13 @@ namespace chim {
                     }
                     return;
                 }
+                RE::FormID responderId = 0;
                 // The server names the NPC that will answer (after its plugins): it turns to the
                 // player now, before the reply is generated. Older servers send no responder_rid.
                 if (argResponse.body.is_object()) {
                     if (const auto rid = argResponse.body.find("responder_rid"); rid != argResponse.body.end() && rid->is_string()) {
                         if (const auto responder = ReferenceResolver::parseRid(rid->get<std::string>())) {
+                            responderId = *responder;
                             PlayerAttention::request(*responder, session.localEpoch);
                             const auto clips = argResponse.body.find("filler_clips");
                             if (allowFiller && clips != argResponse.body.end() && clips->is_array() && clips->size() <= 6) {
@@ -2053,6 +2079,9 @@ namespace chim {
                             }
                         }
                     }
+                }
+                if (const auto* tasks = SKSE::GetTaskInterface(); trackVrTurn && tasks) {
+                    GameTask::add(tasks, [chainId, responderId]() { VrWrist::accepted(chainId, responderId); });
                 }
                 return;
             }
@@ -2418,6 +2447,11 @@ namespace chim {
             // Only the player's own turns: an observation the NPC comments on was not said to it.
             if (directPlayerLine || continueTurn) {
                 ConversationManners::giveAttention(*argListener, chainId);
+                if (trackVrTurn) {
+                    VrWrist::queued(chainId, *argListener);
+                } else if (Config::get().vr) {
+                    VrWrist::cancel();
+                }
             }
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),
@@ -2694,6 +2728,7 @@ namespace chim {
             return false;
         }
         static_cast<void>(currentGroup(argSession, *player));
+        playerConversation.voiceFocus = {};
         auto&      group = playerConversation.group;
         const auto found = std::ranges::find(group, argRid, &GroupMember::rid);
         if (!argSelected) {
@@ -2950,16 +2985,47 @@ namespace chim {
         return object ? object->name : std::string();
     }
 
-    RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup) {
+    void DialogueRequests::releaseVoiceFocus(RE::FormID argActor) {
+        if (playerConversation.focusId == argActor) {
+            playerConversation.voiceFocus = {};
+            playerConversation.focusId = 0;
+        }
+    }
+
+    RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup, bool argVoice) {
         // The NPC the player is looking at answers; without one, the nearest NPC does. A group conversation
         // applies the same rule to its members only, so a line never goes to an NPC the player left out.
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto session = argGroup ? LoadEpoch::sessionOf(LoadEpoch::ready()) : std::nullopt;
+        // Only voice input searches past scenery. Other interactions retain the ordinary crosshair.
+        const auto& config = Config::get();
+        const bool vrVoice = argVoice && config.vr;
+        const auto aimed = [&](const std::vector<GroupMember>* group) -> RE::TESObjectREFRPtr {
+            const auto* pick = RE::CrosshairPickData::GetSingleton();
+            if (!vrVoice || !pick) {
+                return Crosshair::target(pick);
+            }
+            const auto mode = static_cast<int>(config.vrTargetMode);
+            const bool left = mode == 3 || (mode != 2 && config.vrLeftHanded);
+            // Same three device handles as Crosshair, with the headset first when requested.
+            std::array handles{left ? pick->target : pick->targetActor, pick->grabPickRef, left ? pick->targetActor : pick->target};
+            if (mode == 1) {
+                std::swap(handles[0], handles[1]);
+            }
+            for (const auto& handle : handles) {
+                auto ref = handle.get();
+                auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+                if (canAnswer(actor) && distanceToPlayer(actor) <= hearingRange() &&
+                    (!group || std::ranges::any_of(*group, [actor](const auto& member) { return member.handle.get().get() == actor; }))) {
+                    return ref;
+                }
+            }
+            return {};
+        };
         if (player && session) {
             const auto& group = currentGroup(*session, *player);
             if (!group.empty()) {
-                const auto* pick = RE::CrosshairPickData::GetSingleton();
-                const auto  looked = Crosshair::target(pick);
+                const auto looked = aimed(&group);
                 RE::Actor*  nearest = nullptr;
                 for (const auto& member : group) {
                     const auto actor = member.handle.get();
@@ -2981,12 +3047,23 @@ namespace chim {
             argReason = "chosen";
             return chosen;
         }
-        if (auto* pick = RE::CrosshairPickData::GetSingleton()) {
-            const auto target = Crosshair::target(pick);
-            auto*      actor = target ? target->As<RE::Actor>() : nullptr;
+        if (const auto target = aimed(nullptr)) {
+            auto* actor = target->As<RE::Actor>();
             if (canAnswer(actor) && distanceToPlayer(actor) <= hearingRange()) {
                 argReason = "crosshair";
                 return actor;
+            }
+        }
+        if (vrVoice && config.vrTargetMode == 4 && player && session) {
+            if (auto* conversation = liveConversation(*session, *player)) {
+                const auto actor = conversation->voiceFocus.get();
+                if (actor && actor->GetFormID() == conversation->focusId && canAnswer(actor.get()) &&
+                    distanceToPlayer(actor.get()) <= hearingRange()) {
+                    argReason = "chosen";
+                    return actor.get();
+                }
+                conversation->voiceFocus = {};
+                conversation->focusId = 0;
             }
         }
         argReason = "nearest";
@@ -3035,6 +3112,7 @@ namespace chim {
             argProblem = "That NPC can no longer hear you.";
             return false;
         }
+        playerConversation.voiceFocus = {};
         chosenTarget = actor->GetHandle();
         chosenTargetId = actor->GetFormID();
         chosenTargetEpoch = LoadEpoch::current();

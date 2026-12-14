@@ -419,6 +419,11 @@ namespace chim {
         return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);
     }
 
+    ApiResponse ApiClient::postCharacterDraft(const std::string& argBody, std::stop_token argStop) const {
+        // Leave time for game approval and the server's 90 second connector deadline.
+        return postBinary("/api/v1/edit/npc/creator", argBody, "application/json", argStop, {}, std::chrono::seconds(110), 64 * 1024);
+    }
+
     ApiResponse ApiClient::postInteractPlan(const std::string& argBody, std::stop_token argStop) const {
         // One planner model call on the server; the answer is a short run with at most five steps.
         return postBinary("/api/v1/interact/plan", argBody, "application/json", argStop, {}, std::chrono::seconds(INTERACT_PLAN_TIMEOUT_SECONDS),

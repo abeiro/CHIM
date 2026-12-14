@@ -376,7 +376,7 @@ namespace chim {
 
     bool ScheduleTask::qualify(const RE::TESFile& argFile, std::size_t argIndex) {
         // Slot one predates Interact. The other nine follow the narration speaker.
-        const auto first = argIndex == 0 ? FIRST_ID : static_cast<RE::FormID>(0x8B4 + (argIndex - 1) * 4);
+        const auto first = argIndex == 0 ? FIRST_ID : static_cast<RE::FormID>(0x8C0 + (argIndex - 1) * 4);
         const auto suffix = std::to_string(argIndex + 1);
         auto* data = RE::TESDataHandler::GetSingleton();
         auto* foundMode = PluginForms::lookup<RE::TESGlobal>(*data, first, PLUGIN);

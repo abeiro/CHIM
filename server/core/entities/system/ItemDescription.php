@@ -82,6 +82,25 @@ class ItemDescription extends AbstractItemDescription
         return $descriptions;
     }
 
+    /** Resolve a page or shortlist of validated creator IDs using the same overrides as other item views. */
+    public static function forCreator(array $ids): array
+    {
+        $keys = [];
+        foreach ($ids as $id) {
+            $id = (string) $id;
+            [$plugin, $local] = str_contains($id, ':') ? explode(':', $id, 2) : ['skyrim.esm', $id];
+            $keys[] = [$id, mb_strtolower($plugin), '00' . $local];
+        }
+        $descriptions = [];
+        foreach (ItemDescriptionDAO::findForCreator($keys) as $row) {
+            $description = self::preferredText($row);
+            if ($description !== null) {
+                $descriptions[$row['id']] = $description;
+            }
+        }
+        return $descriptions;
+    }
+
     // Keep the same authored-over-supplied precedence for crosshair and nearby items.
     private static function preferredText(array $found): ?string {
         if ($found['custom'] !== null && preg_match('/\S/u', $found['custom']) === 1) {

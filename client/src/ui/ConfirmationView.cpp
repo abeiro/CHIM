@@ -1,6 +1,7 @@
 // Purchase, payment, arrest, rollback, console and narrator action confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
 // SDK header needs <Windows.h> with the Unicode API, so it is only included here.
 
+#include "skyrim/VrHaptics.h"
 #include "ui/ConfirmationView.h"
 
 #include "core/LoadEpoch.h"
@@ -322,6 +323,7 @@ namespace chim {
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new VrBoxCallback(choice));
         vrPrompt = VrPrompt{kind, argToken, argEpoch, interruptions, argAction, argArrest, std::move(choice)};
         box->QueueMessage();
+        VrHaptics::play(VrHaptics::Cue::QUESTION);
         spdlog::info("confirmation_queued token={} kind={} source=vr_menu", argToken, kindName(kind));
         return true;
     }

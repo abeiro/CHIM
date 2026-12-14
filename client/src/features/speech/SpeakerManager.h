@@ -235,6 +235,10 @@ namespace chim {
         // Includes download and queued work, while excluding the comment itself.
         bool busyForCompanionComment();
 
+        // Replay only the audio of the last completed NPC line, bypassing all speech callbacks.
+        bool repeatLast();
+        void clearReplay();
+
         // Any thread, after a Rechat exchange ended: every queued plain line whose rechatTurnCurrent now returns false
         // is removed and reported skipped. Its prefetched audio is discarded with it. Lines already playing finish.
         void dropEndedRechatLines();
@@ -269,6 +273,9 @@ namespace chim {
         // Any thread. The actor whose line is being prepared or spoken, or 0 when none is.
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
+
+        // Name only the owner of the exact playing voice, never the next prepared line.
+        RE::FormID audibleSpeaker(std::uint64_t argVoice);
 
         // Any thread. True while a line that argActorId speaks or is spoken to waits in the queue, or while
         // argActorId's own line is being prepared or spoken. HeadTracking asks before it releases an NPC.
@@ -421,10 +428,16 @@ namespace chim {
         bool                    speaking = false;
         // Under mutex with speaking. The actor of that window. 0 for the narrator and when the window is empty.
         RE::FormID              speakingActor = 0;
+        std::uint64_t           speakerVoice = 0;
         // Under mutex. Set for the whole of speak(), including the download before sound starts.
         RE::FormID              preparedSpeaker = 0;
         // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.
         std::uint64_t           preparedLine = 0;
+        // One immutable clip under mutex. Never keep the originating actions or callbacks.
+        std::shared_ptr<const WavData> replayClip;
+        std::uint64_t replayEpoch = 0;
+        std::uint64_t replayConnection = 0;
+        std::uint64_t replayId = 0;
         std::uint64_t           lineSerials = 0;
         // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
         std::atomic<std::uint64_t> interruptedLine{0};

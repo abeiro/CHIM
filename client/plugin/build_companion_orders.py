@@ -1060,10 +1060,12 @@ def verify_consolidated(plugin, base, stock):
 def append_schedule_slots(stock, base):
     # Keep the original slot and every later Interact, object and speaker ID stable.
     header, groups = parse(base)
-    (_, count, first), hedr = header_counts(header)
+    (_, count, next_id), hedr = header_counts(header)
     original = {fid: raw for _, _, entries in groups for _, fid, raw, _ in entries}
-    if first != 0x8B4 or any((fid & 0xFFFFFF) >= first for fid in original):
-        raise ValueError("Expected the speaker build ending at 0x8B3")
+    # Use the gap between the creator item list and presets without advancing the header.
+    first = 0x8C0
+    if next_id < 0x900 or any(first <= (fid & 0xFFFFFF) < first + 36 for fid in original):
+        raise ValueError("Expected free schedule IDs in the creator build")
     extra = {b"GLOB": b"", b"QUST": b"", b"PACK": b""}
     slots = []
     for index in range(9):
@@ -1072,7 +1074,7 @@ def append_schedule_slots(stock, base):
         for label, raw in schedule_records(stock, ids).items():
             extra[label] += raw
     result = bytearray(header[2])
-    struct.pack_into("<II", result, hedr + 4, count + 36, first + 36)
+    struct.pack_into("<II", result, hedr + 4, count + 36, next_id)
     for label, group_header, entries in groups:
         addition = extra.pop(label, b"")
         data = b"".join(raw for _, _, raw, _ in entries) + addition
@@ -1093,7 +1095,7 @@ if __name__ == "__main__":
     parser.add_argument("output", type=Path)
     target = parser.add_mutually_exclusive_group(required=True)
     target.add_argument("--base", type=Path, help="the repository's CHIM.esp; writes CHIM.esp with the order records added")
-    target.add_argument("--schedule-slots", type=Path, help="append slots 2 to 10 after the narration speaker")
+    target.add_argument("--schedule-slots", type=Path, help="append slots 2 to 10 after character creation")
     target.add_argument("--legacy", action="store_true", help="writes CHIM_CompanionOrders.esp with the earlier IDs")
     args = parser.parse_args()
     stock = stock_packages(args.skyrim_esm)

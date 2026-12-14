@@ -213,7 +213,7 @@ final class ConfigManager
     // Per-event chance and cooldown overrides, keyed by event; an event left out uses EventCommentCatalog's defaults.
     // Every selectable event, the default of dialogue.event_comments.types.
     public const EVENT_COMMENT_DEFAULT_TYPES = ['mighty_kill', 'shout_learned', 'dragon_soul', 'level_up', 'bleedout', 'woke_up',
-        'fast_travel_arrival', 'location_entered', 'lockpick'];
+        'fast_travel_arrival', 'location_entered', 'lockpick', 'grab_item'];
     public const EVENT_COMMENTS_RULES = 'dialogue.event_comments.rules';
     // The longest cooldown one game event comment may have: a day.
     public const MAX_EVENT_COMMENT_COOLDOWN = 86400;
@@ -303,7 +303,7 @@ final class ConfigManager
     public const CONTEXT_HISTORY_MODE = 'context.history_mode';
     // standard: one message per line, the answering NPC's own lines as assistant JSON; compact: one narrative block.
     public const HISTORY_MODES = ['standard', 'compact'];
-    // Dates the history from its rows' game times: an index in the system message (standard) or dividers (compact).
+    // Dates the history from its rows' game times: Markdown day and time headers inside the history, in either mode.
     public const CONTEXT_EXACT_TIMESTAMPS = 'context.exact_timestamps';
     // The Skyrim date and time at gamets 0; every written game date counts from it, the stored game times never change.
     public const CONTEXT_SKYRIM_START_DATE = 'context.skyrim_start_date';
@@ -376,6 +376,7 @@ final class ConfigManager
         'relationships' => "the author's relationships of the NPC to the people present",
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
+        'first_meeting' => 'the note that the NPC and the player have only just met',
         'player_identity' => "the player's race, sex and visible gear, read from the game",
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
@@ -1124,7 +1125,7 @@ final class ConfigManager
             'description' => 'Asks for a short private thought during eligible NPC dialogue. The thought is unspoken and can appear in that NPC\'s later prompts. Off by default.',
         ],
         self::DIALOGUE_COMPACT_PROMPT_INFO => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Use Markdown headings for the information sections in NPC dialogue prompts.',
         ],
         // Read for the answering NPC; [] at a level clears what it would inherit, an absent value inherits.
@@ -1438,13 +1439,13 @@ final class ConfigManager
             'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
         ],
         self::CONTEXT_HISTORY_MODE => [
-            'type' => 'history_mode', 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'history_mode', 'default' => 'compact', 'scopes' => self::EVERY_SCOPE,
             'description' => "How the history is written in the prompt. Standard: one message per line, the NPC's own replies as its earlier JSON answers. Compact: the whole history as one narrative block.",
         ],
         // Read for the answering NPC, like context.history_mode. Off leaves the prompt exactly as without the setting.
         self::CONTEXT_EXACT_TIMESTAMPS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Adds in-game dates and times to conversation history. Labels start on a new day or after an in-game hour. The oldest labels are dropped when space runs out.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Adds in-game dates and times to conversation history as headers: the date when the day changes, and the time whenever an in-game hour or more has passed.',
         ],
         // WorldManager reads it once per process; an unreadable or invalid stored value dates from the default.
         self::CONTEXT_SKYRIM_START_DATE => [
@@ -1469,9 +1470,10 @@ final class ConfigManager
         ],
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
-            'type' => 'prompt_section_list', 'default' => [], 'scopes' => self::EVERY_SCOPE,
+            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions', 'first_meeting'], 'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'Empty by default, so nothing is omitted. The answer format, action list, long-term recall and history stay available.',
+                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay) and the first-meeting note are omitted. '
+                . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
         self::CONTEXT_PROMPT_EXCLUDED_ITEMS => [
@@ -1561,7 +1563,7 @@ final class ConfigManager
             'description' => 'Tells the answering NPC it is currently a werewolf or vampire lord, from the fresh state the game sends with a direct line or a Rechat follow-up for that NPC.',
         ],
         self::CONTEXT_GROUP_NEARBY_ITEMS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Show repeated loose objects of the same kind with a count and the nearest distance when Nearby loose items is on.',
         ],
         // Only eligible NPC dialogue reads it; actions and confirmed trades keep the full inventory.
@@ -4127,6 +4129,8 @@ final class ConfigManager
             throw new InvalidArgumentException("Configuration '{$key}' must be an object keyed by game event.");
         }
         $rules = [];
+        // Older settings may contain the retired release reaction. Keep the other overrides.
+        unset($value['release_item']);
         foreach ($value as $event => $rule) {
             if (!EventCommentCatalog::has($event)) {
                 throw new InvalidArgumentException("Configuration '{$key}': '{$event}' is not a game event that can get a comment. Use "
@@ -4422,6 +4426,7 @@ final class ConfigManager
             if (!is_array($value) || !array_is_list($value)) {
                 throw new InvalidArgumentException("Configuration '{$key}' must be a list of game events.");
             }
+            $value = array_filter($value, static fn (mixed $event): bool => $event !== 'release_item');
             $value = array_values(array_unique(array_map(EventCommentCatalog::canonical(...), $value), SORT_REGULAR));
             foreach ($value as $item) {
                 if (!is_string($item) || !array_key_exists($item, self::EVENT_COMMENT_TYPES)) {

@@ -17,7 +17,7 @@ any older FormID:
 | 0x87C | `CHIM_ScheduleTravel1` | PACK | Travel template `0x16FAA`, 3 inputs, location alias 1 radius 0, no target selector, owned by this quest, mode 1, not in combat, not in a scene. |
 | 0x87D | `CHIM_ScheduleStay1` | PACK | Sandbox template `0x1C254`, 12 inputs, location alias 1 radius 512, no target selector, owned by this quest, mode 2, not in combat, not in a scene. |
 
-The original slot ends at `0x87D`. Slots 2–10 occupy `0x8B4` through `0x8D7` after the narration speaker. The next object ID is `0x8D8`. Legacy `CHIM_CompanionOrders.esp` does not contain this quest.
+The original slot ends at `0x87D`. Slots 2–10 occupy `0x8C0` through `0x8E3` between the creator item list and character presets. The creator build sets the next object ID. Legacy `CHIM_CompanionOrders.esp` does not contain this quest.
 `chim.dll` still checks owner, template, input count, conditions, alias names and flags. It cannot
 read the location input through the pinned SDK, so a plugin that skips the generator can pass the
 runtime check with a wrong radius. The generator refuses that plugin before it is written.

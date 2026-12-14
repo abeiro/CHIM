@@ -72,7 +72,12 @@ namespace chim {
 
         // kDataLoaded: starts the listener thread when [Voice] OpenMicKey is set. It stays idle until the
         // server reports open mic enabled. Returns false when open mic support stays off.
-        bool start();
+        bool start(bool argGesture = false, bool argSetupOnly = false);
+        // Game-thread MCM commands and a stable list for the lifetime of one device picker.
+        static std::vector<std::string> microphoneChoices(RE::StaticFunctionTag*);
+        static std::string microphoneSetup(RE::StaticFunctionTag*, std::string argCommand, std::int32_t argIndex);
+        // Live push-to-talk selection, copied before opening a stream.
+        std::string recordingDevice() const;
         bool installed() const { return running.load(); }
 
         // Reads the server settings (any thread). Called after a compatible handshake that reports
@@ -157,6 +162,7 @@ namespace chim {
         Settings                settings;
         std::uint64_t           settingsGeneration = 0;
         bool                    muted = false;
+        bool                    headsetOff = false;
         // The utterance in progress (from onset) and the last one finished; 0 when none.
         std::uint64_t           onsetId = 0;
         std::chrono::steady_clock::time_point onsetAt;
@@ -173,6 +179,14 @@ namespace chim {
         std::string             lastNotice;
         std::vector<MicrophoneDevice> deviceList;
         bool                    deviceListWanted = true;
+        std::vector<MicrophoneDevice> picker;
+        std::optional<std::string> selectedDevice;
+        bool scanning = false;
+        bool reconnect = false;
+        bool testing = false;
+        bool testFailed = false;
+        int testPeak = 0;
+        std::chrono::steady_clock::time_point testUntil{};
         std::chrono::steady_clock::time_point lastNoticeAt;
         // The loudness speech mode of the last utterance handed to a take, under mutex.
         std::uint64_t           speechModeId = 0;

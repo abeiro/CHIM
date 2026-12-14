@@ -46,6 +46,11 @@ the hand, the player sees `Let go of <item> for <NPC>.`; the player update check
 take runs as usual once the hand lets go. After 8 seconds still holding it, the take ends as
 `still_held`. A new line, the NPC leaving, combat or a load ends the wait, as they end a take.
 
+Hold one distinct object to offer it. Two hands on the same object count as one.
+With different objects in each hand, both remain visible to dialogue but neither is
+offered for transfer. For voice, the same object must be the only one held at the
+start of the take and when the request is prepared. Switching hands is fine.
+
 ### The aimed-at reference on VR
 
 `CrosshairPickData` on VR keeps one target per device in the place of the flat game's three handles:
@@ -73,8 +78,8 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
 
 ## What stays off on VR, and why
 
-- **Soulgaze, background vision, manual capture, perception reads, Use Soul Gaze.** The capture is the
-  Skyrim window (`Skyrim Special Edition`); there is no proven headset image. Unchanged.
+- **Background vision, perception images and NPC-initiated Use Soul Gaze.** Only explicit
+  player requests can capture the VR mirror.
 - **Background Life local map capture.** It reads the flat renderer's local map target. Unchanged.
 - **Better Facial Animations.** Its API reports VR as unsupported; the built-in lip sync's VR profile is used.
 - **Other features pinned to 1.6.1170:** container item events, quest journal reads, quest milestones and
@@ -83,6 +88,72 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
   byte check against SkyrimVR.exe before it is allowed there. This is the same as on SE 1.5.97.
 - **Prisma UI views (chat, menus, pages).** These need the Prisma UI mod, which is built for the flat game;
   whether it draws in a headset is not known here. Push-to-talk and open mic do not need it.
+## Microphone setup
+
+Open Voice & Audio in the CHIM MCM. Refresh devices after connecting a headset.
+Voice input selects the push-to-talk device and fallback for open mic. A separate open mic
+device in CHIM Settings takes priority. Windows default follows the system recording device.
+An explicitly chosen microphone stays selected while disconnected. Reconnect retries the
+open mic stream and refreshes the list. Push-to-talk opens the chosen device for every take.
+Test microphone shows the local peak for five seconds. No test audio is sent.
+Select Calibrate open mic, then close the menu and follow the notifications.
+
+With a supported proximity sensor, removing the headset suspends open mic and
+discards unfinished speech. Three consecutive worn readings resume normal listening
+unless manually muted or otherwise paused. Missing readings cannot clear an existing
+headset pause. Headsets without sensor support still need manual mute.
+
+NPC speech follows the default audio output. On VR, CHIM retries a failed output
+every two seconds. Interrupted or missed lines do not automatically replay.
+Check removal during speech, manual mute across removal, standby and a change
+of audio output in a headset.
+
+## Voice targeting
+
+In Controls, choose Automatic (dominant hand, headset, other hand), Headset, Right hand,
+Left hand or Conversation focus. Restart after changing these settings. An eligible actor
+on another device can still answer when the preferred device points at scenery.
+Focus falls back to the last accepted voice partner before searching for the nearest NPC.
+A new load, connection or cell ends focus. A selected group limits who can answer.
+During recording and transcription, the wrist shows the same initial listener and
+additional group count as the optional notice. It resumes live targeting afterward. A spoken name
+can still change the recipient. Object conversations and non-voice controls keep their own rules.
+
+## Controller feedback
+
+In Controls, enable haptics and choose pulse strength and hand. Restart after changing these options.
+A short pulse means the microphone captured samples, two light pulses mean submission and three
+mean recording failed. Cancel gives a longer pulse. Mute descends and unmute ascends.
+Two strong pulses signal a question. A handover pulses the holding hand.
+Open mic does not pulse for each utterance. Feedback requires a connected controller and the
+game's OpenVR interface. Missing feedback never blocks the action.
+
+## VR Status
+
+VR Controls contains the headset bindings and preferences. VR Status reads the current runtime,
+update path, integrations, microphone and initial listener. Refresh after changing devices.
+Controller tests request a pulse on the chosen side. Verify the result by touch.
+The microphone test stays local. Recognition shows the last known open mic configuration.
+
+## Optional quick actions
+
+Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
+Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F24.
+Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
+Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
+Remove the separate preset and restart to disable it. VRIK is independent.
+
+## Controller gestures
+
+With the optional CHIM MCM and VRIK installed, assign CHIM actions in the VRIK gesture menu.
+Voice Chat starts a recording and the next gesture submits it. Keep the game focused.
+A bound push-to-talk button still uses hold and release. Open Mic requests listening for this session
+if no button is bound, subject to the server settings. Repeat to mute or unmute.
+Cancel Reply discards a take or stops the reply and associated pending actions. It can also
+be bound separately in Controls. Halt AI Actions asks before stopping established orders.
+Activate NPC, Interact, Chat, Menu, HUD and Narrator use existing CHIM commands.
+Disable Gestures under [VR] and restart to ignore gesture events. No gestures are assigned automatically.
+
 ## Controls and voice setup
 
 Bind push-to-talk in the MCM with a controller button. Open Utilities from the CHIM menu.
@@ -145,3 +216,76 @@ SkyrimVR.exe 1.4.15.0, and the Address Library IDs against the public VR databas
 installs). Not checked: that the hooks fire, that HIGGS answers and reports hands as expected, that idles
 play, that the menu voice reads the VR menu's list, the headset/controller target order, and every
 feature that now runs from the player update on VR.
+
+## VR Interface
+
+Native subtitles remain the default. Directional adds the speaker and headset-relative
+left, right or behind hints at line start. Disable names if the renderer adds them.
+Size, background, placement and timing remain with the native subtitle renderer.
+Test subtitles in VR Status runs locally for four seconds after closing the menu.
+Check two NPCs, ambient dialogue, narration, interruption and save reload together.
+
+## Wrist display
+
+Opt in under VR Interface. Choose glance or always visible, then restart. Automatic uses
+the non-dominant controller. Look down at the raised controller with its top facing you.
+The display reads local voice state, the current target and server connection. Thinking
+indicates a pending narrator turn. The normal HUD remains usable without overlay support.
+Check both controller roles, tracking loss, menus, wheel clearance and reload in a headset.
+
+The wrist shows **Waiting** after the server accepts a normal typed or spoken turn.
+It uses the server's chosen responder when available. The wait ends on a reply,
+cancellation, refusal, loss of the actor or connection, a load or the 45-second timeout.
+**Speaking** shows the NPC linked to the playing audio. Unidentified audio shows **Voice**.
+
+## Experimental gestures
+
+Both switches start off under **VR Controls**. Restart after changing them.
+They work independently of the wrist display. Stay still and face one nearby NPC.
+
+- **Head Gestures** allows one silent response within 20 seconds of the start of an NPC's
+  reply to you. After speech stops, nod twice or shake your head twice and look back at them.
+- **Wave to Greet** needs HIGGS to check that both hands are empty. Raise one controller
+  near eye level, hold briefly, then wave twice while looking at the NPC. Allow 30 seconds
+  between greetings.
+
+CHIM sends a short observation only when a gesture completes. Tracking samples stay local.
+Gestures cannot press confirmation buttons. Menus, combat, recording, speech and a change
+of target interrupt recognition. Headset accuracy and accidental triggers still need testing.
+
+## Manual VR vision
+
+Bind Soulgaze in Controls and keep the game window visible and focused. With Soulgaze
+Gestures on, tap to store the current location, double-tap for a portrait, or hold
+for an NPC comment. With gestures off, a press asks for a comment. The VRIK action
+**CHIM Describe Scene** also asks for a comment. Open Chat from Spell Wheel VR to
+use the existing capture buttons. The preset already uses every key from F13 to F24.
+Unbinding Soulgaze disables these actions.
+
+Scene and location requests send one image of Skyrim VR's own single-eye mirror
+to the configured vision server. Anything drawn in the game window, including HUD
+elements, may be visible. Gallery retention follows server settings. No monitor or
+headset compositor is captured. A missing mirror setting, a mode other than 0 or 1,
+a blank frame or a change of subject prevents the upload. Portraits are separate.
+
+Headset checks still needed include both eye modes, orientation, overlays, dark scenes,
+focus loss, a load during capture and compatibility with alternate VR runtimes.
+
+## Character portraits
+
+Install Phantasm separately for isolated head-and-shoulders portraits. Bind Soulgaze,
+look at a managed NPC and double-tap with Soulgaze Gestures enabled, or use Update
+Targeted NPC Portrait in chat. The existing vision connector describes the still.
+Image storage follows the server gallery setting. Existing authored and locked
+descriptions stay protected. VR does not display a live portrait texture.
+
+Without the renderer, desktop retains window capture and VR declines the portrait.
+A failed render never switches to a screenshot mid-request.
+
+## Repeat Last
+
+Choose CHIM Repeat Last on the wheel or assign the gesture in VRIK. Only a completed NPC
+voice message up to 16 MiB is retained in memory. Busy voice playback takes priority.
+Replay is local audio only. It sends no message and repeats no animation or action.
+Loading a game, starting another or disconnecting clears the clip. Verify with an
+action-bearing line, then interrupt a second line and check the previous clip still plays.

@@ -8,6 +8,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorActivity.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/PlayerGrab.h"
 #include "skyrim/VisibleGear.h"
 
 #include <algorithm>
@@ -157,6 +158,13 @@ namespace chim {
         }
         if (const auto* base = actor->GetActorBase()) {
             look["sex"] = base->GetSex() == RE::SEX::kFemale ? "female" : "male";
+        }
+        // A physical hold is independent of equipment and of permission to transfer the object.
+        if (const auto grabbed = PlayerGrab::items()) {
+            auto& hands = look["grabbed"] = nlohmann::json::object();
+            for (const auto& item : *grabbed) {
+                hands[item.hand] = item.name;
+            }
         }
         if (auto items = equipped(actor); !items.empty()) {
             look["equipped"] = std::move(items);

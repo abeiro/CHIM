@@ -100,9 +100,20 @@ namespace chim {
     }
 
     ResolvedGesture::Decision ResolvedGesture::accept(const nlohmann::json& argGesture) {
-        // The object must be exactly the five named fields. Anything else is refused whole, and the
-        // event string is stored only as the idle's expected name.
+        // Custom replies identify a local mapping. Only a stock reply can name an idle.
         Decision decision;
+        if (argGesture.is_object() && argGesture.size() == 2 && argGesture.contains("custom_token")) {
+            auto& gesture = decision.gesture;
+            if (readString(argGesture, "cue", gesture.cue) || !isName(gesture.cue, MAX_CUE_CHARS) ||
+                readString(argGesture, "custom_token", gesture.customToken) || gesture.customToken.size() != 32 ||
+                gesture.customToken.find_first_not_of("0123456789abcdef") != std::string::npos) {
+                decision.reason = "custom_mapping";
+                return decision;
+            }
+            gesture.variant = gesture.customToken;
+            decision.state = DecisionState::ACCEPTED;
+            return decision;
+        }
         if (!argGesture.is_object() || argGesture.size() != 5) {
             decision.reason = "shape";
             return decision;

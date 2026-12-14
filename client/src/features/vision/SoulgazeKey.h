@@ -16,6 +16,8 @@ namespace chim {
         static constexpr float DOUBLE_TAP_SECONDS = 0.35f;
 
         static SoulgazeKey& get();
+        // Game thread. A bound gesture uses the same scene command as a long press.
+        static void describe();
 
         // Game thread, from the keyboard input sink: one button event of the Soulgaze key.
         // argDown is the first press, argUp the release, argHeldSeconds how long the key is down.
@@ -24,7 +26,6 @@ namespace chim {
     private:
         SoulgazeKey() = default;
 
-        static void describe();
         static void capturePlace();
         static void captureTargetedNpc();
         // Game thread: a tap with no second press in time captures the place.
@@ -36,5 +37,6 @@ namespace chim {
         bool          swallowRelease = false;
         bool          tapPending = false;
         std::uint64_t generation = 0;
+        std::uint64_t inputEpoch = 0;
     };
 }

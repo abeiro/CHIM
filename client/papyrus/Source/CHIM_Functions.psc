@@ -114,6 +114,16 @@ String function getChimVersion() Global Native
 ; True while the server socket is open and the server's welcome message arrived.
 bool function isServerConnected() Global Native
 ; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
+; VR microphone setup uses a local device list and a short peak meter.
+string function microphoneSetup(string a_command, int a_index = 0) global native
+string[] function microphoneChoices() global native
+
+; Read one VR status value or request a controller pulse.
+string function vrStatus(int a_row) global native
+
+; Dispatch one optional controller gesture.
+function vrGesture(string a_eventName) global native
+
 bool function isDependencyLoaded(String dependency) Global Native
 
 ; Start the Utilities voice export and return its current status for the MCM.

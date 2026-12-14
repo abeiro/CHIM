@@ -13,6 +13,7 @@
 #include "features/speech/VanillaVoiceMute.h"
 
 #include "core/Config.h"
+#include "skyrim/VrWrist.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
@@ -257,7 +258,7 @@ namespace chim {
         if (running) {
             return true;
         }
-        if (!AudioManager::get().start(Config::get().audio.distanceScaler)) {
+        if (!AudioManager::get().start(Config::get().audio.distanceScaler, Config::get().vr)) {
             return false;
         }
         try {
@@ -600,6 +601,26 @@ namespace chim {
         }
     }
 
+    bool SpeakerManager::repeatLast() {
+        std::lock_guard lock(mutex);
+        if (!replayClip || !LoadEpoch::isReady(replayEpoch) || replayConnection != ServerSocket::get().connectionEpoch()
+            || !running || microphoneHolder || preparedLine || speaking || !queue.empty()) {
+            return false;
+        }
+        const auto id = AudioManager::get().play(replayClip, Config::get().audio.volume / 100.0f, false, true);
+        if (id) {
+            replayId = id;
+        }
+        return id != 0;
+    }
+
+    void SpeakerManager::clearReplay() {
+        std::lock_guard lock(mutex);
+        replayClip.reset();
+        AudioManager::get().stopIfCurrent(replayId);
+        replayId = 0;
+    }
+
     // Generation is checked by its owner; this covers everything already in speech.
     bool SpeakerManager::busyForCompanionComment() {
         std::lock_guard lock(mutex);
@@ -696,6 +717,11 @@ namespace chim {
         }
         spdlog::info("speech_hold_started take={} skipped_lines={}", argTakeId, skipped.size());
         return true;
+    }
+
+    RE::FormID SpeakerManager::audibleSpeaker(std::uint64_t argVoice) {
+        std::lock_guard lock(mutex);
+        return speaking && argVoice && argVoice == speakerVoice ? speakingActor : 0;
     }
 
     RE::FormID SpeakerManager::activeSpeaker() {
@@ -1000,6 +1026,7 @@ namespace chim {
         // tick, so a line downloaded across a stop never makes a sound.
         PreparedSpeaker prepared(mutex, preparedSpeaker, preparedLine, lineSerials, argLine.speakerId);
         const auto      lineSerial = prepared.serial();
+        const auto connection = ServerSocket::get().connectionEpoch();
         std::uint64_t readingOrigin = 0;
         if (argLine.readingPassage) {
             bool current = false;
@@ -1159,6 +1186,9 @@ namespace chim {
 
         const bool isHeadVoice = argLine.speakerId == SpeechLine::NARRATOR_ID || argLine.speakerId == SpeechLine::PLAYER_ID;
         const bool moveMouth = argLine.speakerId != SpeechLine::NARRATOR_ID;
+        const bool replayable = Config::get().vr && connection && !isHeadVoice && argLine.messageId > 0 &&
+            !argLine.fillerTicket && !argLine.bardSong && !argLine.gameLine && !argLine.readingPassage && wav &&
+            wav->fileBytes().size() <= 16 * 1024 * 1024;
         float      volume = audio.volume / 100.0f * argLine.volumeBoost;
         if (isHeadVoice) {
             volume *= audio.headVoiceVolume / 100.0f;
@@ -1224,7 +1254,9 @@ namespace chim {
                     lastFiller = argLine.text;
                     fillerCooldowns[argLine.speakerId] = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 }
-                lineId = player.play(wav, volume, argLine.bardSong || trackRechat || trackScene || trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                lineId = player.play(wav, volume, replayable || argLine.bardSong || trackRechat || trackScene ||
+                    trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                speakerVoice = lineId;
                 aborted = argLine.bardSong && !lineId;
             }
         }
@@ -1261,7 +1293,7 @@ namespace chim {
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
         const bool fullPlayback = argLine.fillerTicket || argLine.bardSong || argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof ||
-            (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
+            ((trackRelationship || replayable) && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
         // Set once the audio thread has started this line's voice. The check is inside the loop the
@@ -1431,6 +1463,15 @@ namespace chim {
         });
         if (!fullPlayback && lineId && player.playingId() == lineId) {
             player.stop();
+        }
+        if (replayable && !aborted && !textFallback && lineId && player.outputCompletedId() == lineId) {
+            std::lock_guard lock(mutex);
+            if (LoadEpoch::isReady(originEpoch) && connection == ServerSocket::get().connectionEpoch()
+                && stopGeneration.load() == argGeneration && interruptedLine.load() != lineSerial) {
+                replayClip = wav;
+                replayEpoch = originEpoch;
+                replayConnection = connection;
+            }
         }
         spdlog::info("speech_line_ended {} aborted={}", playbackIds(argLine), aborted);
         const bool outputCompleted = (trackRechat || trackScene) && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
@@ -1792,6 +1833,9 @@ namespace chim {
             HeadTracking::lookAt(actor, listener);
             HeadTracking::lookAt(listener, actor);
             // The line's head tracking now owns both actors; a PlayerAttention hold on either is dropped.
+            if (!argLine.fillerTicket && !argLine.gameLine) {
+                VrWrist::answered(argLine.chainId, *actor);
+            }
             PlayerAttention::lineBegan(argLine.speakerId);
             PlayerAttention::lineBegan(argLine.listenerId);
         } else if (argLine.speakerId == SpeechLine::PLAYER_ID && argLine.listenerId != SpeechLine::PLAYER_ID &&

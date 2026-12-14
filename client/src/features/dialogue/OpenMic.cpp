@@ -3,6 +3,8 @@
 // push-to-talk worker waits for the utterance and uploads it. They share only the state under mutex and
 // a few atomics, and the audio never leaves this process except in the take's upload.
 
+#include "skyrim/VrHaptics.h"
+#include "skyrim/VrWrist.h"
 #include "features/dialogue/OpenMic.h"
 
 #include "audio/AudioManager.h"
@@ -20,6 +22,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cctype>
 #include <cstring>
 #include <format>
 #include <memory>
@@ -90,12 +93,18 @@ namespace chim {
         return *instance;
     }
 
-    bool OpenMic::start() {
-        if (Config::key(Hotkey::OpenMic) == 0) {
+    bool OpenMic::start(bool argGesture, bool argSetupOnly) {
+        if (!argGesture && Config::key(Hotkey::OpenMic) == 0) {
             spdlog::info("open_mic_disabled reason=no_key");
             return false;
         }
         if (running) {
+            return true;
+        }
+        if (worker.joinable()) {
+            if (!argSetupOnly) {
+                running = true;
+            }
             return true;
         }
         try {
@@ -104,7 +113,7 @@ namespace chim {
             spdlog::error("open_mic_disabled reason=thread_start_failed code={}", argError.code().value());
             return false;
         }
-        running = true;
+        running = !argSetupOnly;
         spdlog::info("open_mic_ready key={}", Config::key(Hotkey::OpenMic));
         return true;
     }
@@ -165,6 +174,7 @@ namespace chim {
     void OpenMic::onServerLost() {
         {
             std::lock_guard lock(mutex);
+            testing = false;
             if (!settings.serverReady) {
                 return;
             }
@@ -176,7 +186,7 @@ namespace chim {
     }
 
     bool OpenMic::wantedLocked() const {
-        return settings.serverReady && settings.enabled && settings.sttReady && !muted;
+        return settings.serverReady && settings.enabled && settings.sttReady && !muted && !headsetOff;
     }
 
     bool OpenMic::listening() const {
@@ -195,6 +205,7 @@ namespace chim {
 
     void OpenMic::toggleMute() {
         bool        nowMuted = false;
+        bool        removed = false;
         std::string offReason;
         {
             std::lock_guard lock(mutex);
@@ -208,6 +219,7 @@ namespace chim {
             if (offReason.empty()) {
                 muted = !muted;
                 nowMuted = muted;
+                removed = headsetOff;
                 ++settingsGeneration;
             }
         }
@@ -220,8 +232,10 @@ namespace chim {
             // A take already listening for this utterance is dropped with it.
             PushToTalk::get().cancelOpenMic("muted");
         }
+        VrHaptics::play(nowMuted ? VrHaptics::Cue::MUTE : VrHaptics::Cue::UNMUTE);
         spdlog::info("open_mic_muted value={}", nowMuted);
-        RE::DebugNotification(nowMuted ? "CHIM: Open mic muted." : "CHIM: Open mic listening.", nullptr, false);
+        RE::DebugNotification(nowMuted ? "CHIM: Open mic muted." :
+            removed ? "CHIM: Open mic paused until headset returns." : "CHIM: Open mic listening.", nullptr, false);
     }
 
     void OpenMic::notice(const std::string& argText) {
@@ -239,6 +253,103 @@ namespace chim {
         }
     }
 
+    std::string OpenMic::recordingDevice() const {
+        std::lock_guard lock(mutex);
+        return selectedDevice.value_or(Config::get().voice.microphoneDeviceId);
+    }
+
+    std::vector<std::string> OpenMic::microphoneChoices(RE::StaticFunctionTag*) {
+        // A background refresh must never change what a menu index means.
+        auto& mic = get();
+        std::lock_guard lock(mic.mutex);
+        mic.picker = mic.deviceList;
+        std::vector<std::string> labels{"Windows default"};
+        for (const auto& device : mic.picker) {
+            if (labels.size() >= 127) {
+                break;
+            }
+            labels.push_back(device.name.empty() ? "Unnamed microphone" : device.name);
+        }
+        return labels;
+    }
+
+    std::string OpenMic::microphoneSetup(RE::StaticFunctionTag*, std::string argCommand, std::int32_t argIndex) {
+        // Listing devices starts only the worker. It never enables listening or changes mute.
+        auto& mic = get();
+        if (!Config::get().vr || !mic.start(true, true)) {
+            return "Unavailable";
+        }
+        // Papyrus interns strings without preserving their original case.
+        std::ranges::transform(argCommand, argCommand.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (argCommand == "calibrate") {
+            mic.startCalibration();
+            return mic.calibration.load() ? "Calibrating" : "Enable and unmute open mic first";
+        }
+        std::unique_lock lock(mic.mutex);
+        if (argCommand == "select") {
+            if (argIndex < 0 || argIndex > 126 || static_cast<std::size_t>(argIndex) > mic.picker.size()) {
+                return "Refresh devices";
+            }
+            const auto id = argIndex ? mic.picker[argIndex - 1].id : std::string{};
+            lock.unlock();
+            if ((argIndex && id.empty()) || id.find_first_of("\r\n") != std::string::npos ||
+                !Config::writeIniValue("Voice", "MicrophoneDeviceId", id)) {
+                return "Could not save microphone";
+            }
+            lock.lock();
+            mic.selectedDevice = id;
+        }
+        if (argCommand == "scan") {
+            return mic.scanning || mic.deviceListWanted ? "Scanning" : "Ready";
+        }
+        if (argCommand == "test") {
+            if (mic.calibration.load() || mic.testing || !PushToTalk::gameInForeground()) {
+                return "Busy";
+            }
+            mic.testPeak = 0;
+            mic.testFailed = false;
+            mic.testing = true;
+            mic.testUntil = std::chrono::steady_clock::now() + 5s;
+            mic.wakeUp.notify_all();
+            return "Testing";
+        } else if (argCommand == "stop") {
+            mic.testing = false;
+        } else if (argCommand == "level") {
+            const int level = std::exchange(mic.testPeak, 0);
+            return mic.testFailed ? "Unavailable" : std::format("{}%", level * 100 / 32768);
+        }
+        if (argCommand == "refresh" || argCommand == "select" || argCommand == "reconnect") {
+            mic.deviceListWanted = true;
+            mic.reconnect = mic.reconnect || argCommand != "refresh";
+        }
+        if (mic.deviceListWanted || mic.reconnect) {
+            mic.wakeUp.notify_all();
+        }
+        if (argCommand == "recognition") {
+            return !mic.settings.serverReady ? "Not verified" : mic.settings.sttReady ? "Configured" : "Unavailable";
+        }
+        if (argCommand == "status") {
+            if (mic.muted) {
+                return "Muted";
+            }
+            if (mic.headsetOff && mic.settings.enabled && mic.settings.serverReady && mic.settings.sttReady) {
+                return "Headset off";
+            }
+            return mic.wantedLocked() ? (mic.streaming ? "Ready" : "Reconnecting") : "Off";
+        }
+        if (argCommand == "open" && !mic.installed()) {
+            return "Off";
+        }
+        const auto id = argCommand == "open" && !mic.settings.deviceId.empty() ? mic.settings.deviceId :
+            mic.selectedDevice.value_or(Config::get().voice.microphoneDeviceId);
+        for (const auto& device : mic.deviceList) {
+            if (id.empty() ? device.isDefault : device.id == id) {
+                return device.name.empty() ? "Unnamed microphone" : device.name;
+            }
+        }
+        return "Unavailable";
+    }
+
     void OpenMic::run() {
         // While wanted: open the microphone once and stream it until open mic is no longer wanted, the chosen
         // device changes, or the device fails (then wait RETRY_DELAY and try again).
@@ -247,26 +358,57 @@ namespace chim {
             listDevicesIfWanted();
             {
                 std::unique_lock lock(mutex);
-                wakeUp.wait(lock, [this]() { return wantedLocked() || deviceListWanted; });
+                wakeUp.wait(lock, [this]() { return wantedLocked() || deviceListWanted || testing; });
+                reconnect = false;
+                if (testing) {
+                    // This branch has no segmenter, request or upload. Only a peak value survives each poll.
+                    const auto until = testUntil;
+                    device = selectedDevice.value_or(Config::get().voice.microphoneDeviceId);
+                    if (std::chrono::steady_clock::now() >= until) {
+                        testing = false;
+                        continue;
+                    }
+                    lock.unlock();
+                    const auto error = Microphone::stream(device, [this](const std::int16_t* data, std::size_t count) {
+                        int peak = 0;
+                        for (std::size_t i = 0; i < count; ++i) {
+                            peak = std::max(peak, std::abs(static_cast<int>(data[i])));
+                        }
+                        std::lock_guard guard(mutex);
+                        testPeak = std::max(testPeak, peak);
+                    }, [this, until]() {
+                        std::lock_guard guard(mutex);
+                        return testing && testUntil == until && PushToTalk::gameInForeground() && std::chrono::steady_clock::now() < until;
+                    });
+                    lock.lock();
+                    if (testUntil == until) {
+                        testing = false;
+                        testFailed = !error.empty();
+                    }
+                    continue;
+                }
                 if (!wantedLocked()) {
                     continue;
                 }
-                device = settings.deviceId.empty() ? Config::get().voice.microphoneDeviceId : settings.deviceId;
+                device = settings.deviceId.empty() ? selectedDevice.value_or(Config::get().voice.microphoneDeviceId) : settings.deviceId;
                 segmenter.configure(settings.segmenter);
                 appliedGeneration = settingsGeneration;
             }
             segmenter.reset();
             npcAudioUntil = {};
-            streaming = true;
             spdlog::info("open_mic_listening device={}", device.empty() ? "default" : "chosen");
             const auto error = Microphone::stream(
-                device, [this](const std::int16_t* argSamples, std::size_t argCount) { onSamples(argSamples, argCount); },
+                device, [this](const std::int16_t* argSamples, std::size_t argCount) {
+                    streaming = true;
+                    onSamples(argSamples, argCount);
+                },
                 [this, &device]() {
                     listDevicesIfWanted();
                     std::lock_guard lock(mutex);
-                    const auto& wantedDevice = settings.deviceId.empty() ? Config::get().voice.microphoneDeviceId : settings.deviceId;
-                    return wantedLocked() && wantedDevice == device;
-                });
+                    const auto& fallback = selectedDevice ? *selectedDevice : Config::get().voice.microphoneDeviceId;
+                    const auto& wantedDevice = settings.deviceId.empty() ? fallback : settings.deviceId;
+                    return !testing && !reconnect && wantedLocked() && wantedDevice == device;
+                }, Config::get().vr);
             streaming = false;
             if (ducked) {
                 ducked = false;
@@ -288,17 +430,21 @@ namespace chim {
                 spdlog::warn("open_mic_microphone_failed");
                 notice("Open mic: " + error);
                 std::unique_lock lock(mutex);
-                wakeUp.wait_for(lock, RETRY_DELAY, [this]() { return !wantedLocked(); });
+                wakeUp.wait_for(lock, RETRY_DELAY, [this]() { return !wantedLocked() || reconnect || testing || deviceListWanted; });
             }
         }
     }
 
     void OpenMic::onSamples(const std::int16_t* argSamples, std::size_t argCount) {
+        VrWrist::samples({reinterpret_cast<const char*>(argSamples), argCount * sizeof(*argSamples)});
         bool                 bargeInAllowed = false;
         bool                 loudness = false;
         std::optional<float> speechLevel;
         {
             std::lock_guard lock(mutex);
+            if (testing || reconnect || headsetOff) {
+                return;
+            }
             if (appliedGeneration != settingsGeneration) {
                 segmenter.configure(settings.segmenter);
                 appliedGeneration = settingsGeneration;
@@ -334,6 +480,9 @@ namespace chim {
         for (auto event = segmenter.takeEvent(); event != SpeechSegmenter::Event::NONE; event = segmenter.takeEvent()) {
             if (event == SpeechSegmenter::Event::ONSET) {
                 std::lock_guard lock(mutex);
+                if (headsetOff || reconnect) {
+                    return;
+                }
                 onsetId = ++nextUtterance;
                 onsetAt = now;
                 onsetClaimed = false;
@@ -377,6 +526,9 @@ namespace chim {
             }
             {
                 std::lock_guard lock(mutex);
+                if (headsetOff || reconnect) {
+                    return;
+                }
                 spdlog::info("open_mic_utterance utterance={} seconds={:.2f} speech_ms={} speech_dbfs={:.1f} peak={} limit={}", onsetId, finished.seconds,
                     finished.speechMs, finished.speechDbfs, finished.peak, finished.reachedLimit);
                 finishedId = onsetId;
@@ -570,10 +722,12 @@ namespace chim {
                 return;
             }
             deviceListWanted = false;
+            scanning = true;
         }
         auto listed = Microphone::listCaptureDevices();
         spdlog::info("open_mic_devices count={}", listed.size());
         std::lock_guard lock(mutex);
+        scanning = false;
         deviceList = std::move(listed);
     }
 
@@ -587,20 +741,38 @@ namespace chim {
         if (!running || !ActorCondition::onMainThread()) {
             return;
         }
+        const bool removed = Config::get().vr && VrHaptics::headsetRemoved();
+        bool changed = false;
         bool on = false;
         bool isMuted = false;
         bool pauseInCombat = false;
         bool bargeInAllowed = false;
         {
             std::lock_guard lock(mutex);
+            changed = headsetOff != removed;
+            headsetOff = removed;
+            if (changed && removed) {
+                // Force a fresh stream even if the headset returns before the worker next polls.
+                reconnect = true;
+                paused = true;
+                discardedId = onsetId;
+                onsetId = 0;
+                finishedUtterance.reset();
+            }
             on = settings.serverReady && settings.enabled && settings.sttReady;
             isMuted = muted;
             pauseInCombat = settings.pauseInCombat;
             bargeInAllowed = settings.bargeIn;
         }
-        if (!on || isMuted) {
+        if (changed) {
+            wakeUp.notify_all();
+            if (removed) {
+                PushToTalk::get().cancelOpenMic("headset_removed");
+            }
+        }
+        if (!on || isMuted || removed) {
             paused = true;
-            state = static_cast<int>(on ? State::MUTED : State::OFF);
+            state = static_cast<int>(!on ? State::OFF : isMuted ? State::MUTED : State::PAUSED);
             return;
         }
 

@@ -38,9 +38,17 @@ namespace chim {
         // conversation; 0 when no group was chosen then. A spoken line is only sent while that joining
         // still holds, or, with 0, while no group conversation leaves the pinned NPC out.
         std::uint64_t groupJoined = 0;
+        std::size_t otherListeners = 0;
         // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
         // listenerHandle stays empty. Empty for an actor.
         std::string objectRid;
+        // Absent outside VR voice. An empty captured handle means no unambiguous offer.
+        std::optional<RE::ObjectRefHandle> heldAtStart;
+
+        // Use the same initial listener and group count in the recording notice and on the wrist.
+        std::string listenerLabel() const {
+            return otherListeners ? listenerName + " + " + std::to_string(otherListeners) : listenerName;
+        }
     };
 
     struct ObjectNpcPresence;
@@ -78,6 +86,8 @@ namespace chim {
 
     class DialogueRequests {
     public:
+        // Game thread. A completed goodbye must also end the matching VR listener preference.
+        static void releaseVoiceFocus(RE::FormID argActor);
         // Game thread: observe the current encounter on the qualified player update. With argTrackPostCombat
         // false the owned comment is still validated and retired, but no encounter is tracked or commented on.
         static void pollCompanionComment(RE::PlayerCharacter& player, bool argTrackPostCombat = true);
@@ -134,6 +144,9 @@ namespace chim {
         // Game thread: nullptr when nothing holds the floor for an unprompted line now (no capture, comment, speech,
         // narrator reply or, unless argInCombat, fight), else the reason, as requestPluginLine logs it.
         static const char* unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat = false);
+
+        // Offer a grab to its witnesses and retire any unspoken remark when the object is released.
+        static void noteGrabChange(const std::string& argRid, const std::string& argName, bool argGrabbed);
 
         // Game thread: the player just leveled up, learned a shout or a Word of Power, or fell in bleedout; argEvent
         // is an event the server lists in event_comment_types (a Word of Power is noted as shout_learned). The newest event is held for up to 90 seconds until
@@ -489,7 +502,8 @@ namespace chim {
         // Auto Chat choices are left out, the line is shown only with showLine, Rechat follows its rechat, and the
         // server's answer goes to its answer instead of the chat.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
-            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0, std::int64_t argActionMessageId = 0,
+            const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0,
+            std::optional<RE::ObjectRefHandle> argHeldAtStart = std::nullopt, std::int64_t argActionMessageId = 0,
             std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
             std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,
@@ -503,7 +517,7 @@ namespace chim {
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
         // argReason becomes "crosshair" or "nearest" (routing.reason). With argGroup and a group
         // conversation, only its members are chosen: the one under the crosshair, else the nearest.
-        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false);
+        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false, bool argVoice = false);
 
         // Nearest living, loaded NPC of a managed kind within MAX_LISTENER_DISTANCE, or nullptr.
         static RE::Actor* nearestListener();

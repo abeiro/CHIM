@@ -47,7 +47,7 @@ namespace chim {
         return *instance;
     }
 
-    bool AudioManager::start(float argDistanceScaler) {
+    bool AudioManager::start(float argDistanceScaler, bool argRecoverOutput) {
         // Only stores settings and starts the thread; the device is opened on the thread itself.
         std::lock_guard lock(mutex);
         if (started) {
@@ -55,7 +55,7 @@ namespace chim {
         }
         distanceScaler = argDistanceScaler;
         try {
-            worker = std::thread(&AudioManager::run, this);
+            worker = std::thread(&AudioManager::run, this, argRecoverOutput);
         } catch (const std::system_error& argError) {
             spdlog::error("audio_disabled reason=thread_start_failed code={}", argError.code().value());
             return false;
@@ -64,9 +64,12 @@ namespace chim {
         return true;
     }
 
-    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput) {
+    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput, bool argOnlyIdle) {
         // A new line ID tells the audio thread to drop the old voice and build a new one.
         std::lock_guard lock(mutex);
+        if (argOnlyIdle && (!initialized || playing.load() || desired.lineId != applied.load())) {
+            return 0;
+        }
         desired.wav = std::move(argWav);
         desired.lineId = nextLineId++;
         desired.paused = false;
@@ -76,6 +79,15 @@ namespace chim {
         desired.placementChanged = true;
         wakeUp.notify_one();
         return desired.lineId;
+    }
+
+    void AudioManager::stopIfCurrent(std::uint64_t argId) {
+        std::lock_guard lock(mutex);
+        if (argId && desired.lineId == argId) {
+            desired.wav.reset();
+            desired.lineId = nextLineId++;
+            wakeUp.notify_one();
+        }
     }
 
     std::uint64_t AudioManager::stop() {
@@ -111,7 +123,7 @@ namespace chim {
         desired.placementChanged = true;
     }
 
-    void AudioManager::run() {
+    void AudioManager::run(bool argRecoverOutput) {
         // Opens the device, then loops for the whole process (sleeping while nothing plays): copy the desired state, rebuild the
         // voice when the line changes, apply pause, volume (with fade-in) and position, and publish
         // the elapsed time. Without a device the loop still runs and reports nothing playing.
@@ -121,24 +133,46 @@ namespace chim {
         IXAudio2*               engine = nullptr;
         IXAudio2MasteringVoice* master = nullptr;
         bool monitorsErrors = false;
-        if (FAILED(com) || FAILED(XAudio2Create(&engine)) || FAILED(engine->CreateMasteringVoice(&master))) {
-            spdlog::error("audio_disabled reason=xaudio2_init_failed");
-            master = nullptr;
-        } else {
-            monitorsErrors = SUCCEEDED(engine->RegisterForCallbacks(&engineCompletion));
-        }
-
-        X3DAUDIO_HANDLE      positioner{};
+        X3DAUDIO_HANDLE positioner{};
         XAUDIO2_VOICE_DETAILS masterDetails{};
-        std::vector<float>    matrix;
-        if (master) {
+        std::vector<float> matrix;
+        // Keep device teardown and creation on this worker, after releasing any source voice.
+        const auto closeOutput = [&]() {
+            initialized = false;
+            if (monitorsErrors) {
+                engine->UnregisterForCallbacks(&engineCompletion);
+                monitorsErrors = false;
+            }
+            if (master) {
+                master->DestroyVoice();
+                master = nullptr;
+            }
+            if (engine) {
+                engine->Release();
+                engine = nullptr;
+            }
+            engineCompletion.failed = false;
+        };
+        const auto openOutput = [&]() {
+            if (FAILED(com) || FAILED(XAudio2Create(&engine)) || FAILED(engine->CreateMasteringVoice(&master))) {
+                closeOutput();
+                return;
+            }
+            monitorsErrors = SUCCEEDED(engine->RegisterForCallbacks(&engineCompletion));
             DWORD channelMask = 0;
             master->GetVoiceDetails(&masterDetails);
             master->GetChannelMask(&channelMask);
             X3DAudioInitialize(channelMask, X3DAUDIO_SPEED_OF_SOUND, positioner);
             matrix.resize(masterDetails.InputChannels);
+            initialized = true;
             spdlog::info("audio_started output_channels={} channel_mask={:08X}", masterDetails.InputChannels, channelMask);
+        };
+        openOutput();
+        if (!master) {
+            spdlog::error("audio_disabled reason=xaudio2_init_failed");
         }
+        constexpr auto RETRY_DELAY = std::chrono::seconds(2);
+        auto nextRetry = std::chrono::steady_clock::now() + RETRY_DELAY;
 
         // Listener and emitter orientation as in the old plugin, whose heading maths SpeakerManager keeps.
         X3DAUDIO_LISTENER listener{};
@@ -172,15 +206,31 @@ namespace chim {
         };
 
         while (true) {
+            if (argRecoverOutput && engineCompletion.failed) {
+                // Keep voiceId consumed. An interrupted line must never replay or earn a delivery receipt.
+                release();
+                closeOutput();
+                spdlog::warn("audio_output_lost");
+            }
+            if (argRecoverOutput && !master && std::chrono::steady_clock::now() >= nextRetry) {
+                openOutput();
+                nextRetry = std::chrono::steady_clock::now() + RETRY_DELAY;
+            }
             Desired wanted;
             {
-                // While a voice plays the loop ticks every AUDIO_TICK; with nothing playing it sleeps
-                // until play() or stop() asks for another line.
+                // A playing voice ticks every AUDIO_TICK. Only VR checks an idle device for loss.
                 std::unique_lock lock(mutex);
                 if (voice) {
                     wakeUp.wait_for(lock, AUDIO_TICK);
+                } else if (argRecoverOutput) {
+                    // Bound idle wakeups even when no endpoint is available.
+                    const auto until = master ? std::chrono::steady_clock::now() + RETRY_DELAY : nextRetry;
+                    wakeUp.wait_until(lock, until, [this, voiceId]() { return desired.lineId != voiceId; });
                 } else {
                     wakeUp.wait(lock, [this, voiceId]() { return desired.lineId != voiceId; });
+                }
+                if (argRecoverOutput && engineCompletion.failed) {
+                    continue;
                 }
                 wanted = desired;
                 desired.placementChanged = false;

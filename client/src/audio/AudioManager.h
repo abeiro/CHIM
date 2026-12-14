@@ -42,13 +42,16 @@ namespace chim {
 
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
-        // Returns false when the thread cannot start; XAudio2 failures are logged by the thread and
-        // make every play() a silent no-op.
-        bool start(float argDistanceScaler);
+        // VR can reopen a lost default output for subsequent lines.
+        bool start(float argDistanceScaler, bool argRecoverOutput = false);
+        // Report actual output initialization separately from worker startup.
+        bool outputReady() const { return initialized.load(); }
 
         // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
         // Returns an ID to compare with playingId().
-        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false);
+        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false, bool argOnlyIdle = false);
+        // Withdraw only a replay still owning the requested voice.
+        void stopIfCurrent(std::uint64_t argId);
 
         // Stops and releases the current line. Returns the ID of the stop request, to compare with
         // appliedId(): playingId() alone may read 0 before an earlier play() was applied.
@@ -101,13 +104,14 @@ namespace chim {
         AudioManager() = default;
 
         // Audio thread: creates XAudio2, then applies the desired state every AUDIO_TICK forever.
-        void run();
+        void run(bool argRecoverOutput);
 
         std::mutex              mutex;
         std::condition_variable wakeUp;
         Desired                 desired;
         std::uint64_t           nextLineId = 1;
         std::thread             worker;
+        std::atomic_bool initialized{false};
         bool                    started = false;
         float                   distanceScaler = 2.0f;
         std::atomic<std::uint64_t> playing{0};

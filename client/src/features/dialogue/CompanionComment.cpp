@@ -168,7 +168,7 @@ namespace chim {
         int eventRank(std::string_view argEvent) {
             static constexpr std::pair<std::string_view, int> RANKS[] = {{MIGHTY_KILL, 1}, {"shout_learned", 2}, {"dragon_soul", 3},
                 {"level_up", 4}, {"bleedout", 5}, {"woke_up", 7}, {"fast_travel_arrival", 8},
-                {"location_entered", 9}, {"lockpick", 10}, {"overheard_conversation", 11}};
+                {"location_entered", 9}, {"lockpick", 10}, {"grab_item", 11}, {"overheard_conversation", 12}};
             for (const auto& [event, rank] : RANKS) {
                 if (event == argEvent) {
                     return rank;
@@ -549,6 +549,11 @@ namespace chim {
                     }))) {
                     continue;
                 }
+                // A late arrival cannot have seen the grab, even if now standing beside the player.
+                if (const auto seen = held.details.find("witnesses"); seen != held.details.end() &&
+                    std::find(seen->begin(), seen->end(), ReferenceResolver::toRid(actor->GetFormID())) == seen->end()) {
+                    continue;
+                }
                 if (auto candidate = DialogueRequests::idleSpeaker(actor.get(), *session)) {
                     found.emplace_back(std::move(*candidate), follower);
                 }
@@ -576,6 +581,7 @@ namespace chim {
             comment->idle = true;
             comment->event = held.event;
             comment->details = held.details;
+            comment->details.erase("witnesses");
             // The arrival names the place the player stands in now; during the fast travel event it may still be loading.
             if (held.event == "fast_travel_arrival") {
                 const auto* location = argPlayer.GetCurrentLocation();
@@ -614,6 +620,37 @@ namespace chim {
         }
     }
 
+    void DialogueRequests::noteGrabChange(const std::string& argRid, const std::string& argName, bool argGrabbed) {
+        // A release still updates context and cancels an unspoken reaction for this exact reference.
+        if (!argGrabbed) {
+            const auto stale = [&](const auto& entry) {
+                return entry.event == "grab_item" && entry.details.value("reference_rid", "") == argRid;
+            };
+            std::erase_if(heldEvents, stale);
+            if (const auto comment = pending.load(); comment && stale(*comment) && !comment->started.load()) {
+                retire(comment, true);
+            }
+            return;
+        }
+        if (!ServerHandshake::get().eventCommentType("grab_item")) {
+            return;
+        }
+        // Capture sight now; the existing comment selector checks proximity and availability again later.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto seen = nlohmann::json::array();
+        for (const auto& rid : ContextEvents::witnesses()) {
+            const auto id = ReferenceResolver::parseRid(rid);
+            auto* actor = id ? ReferenceResolver::findActor(*id) : nullptr;
+            bool unused = false;
+            if (actor && actor->Is3DLoaded() && !actor->IsDead() && actor->HasLineOfSight(player, unused)) {
+                seen.push_back(rid);
+            }
+        }
+        if (!seen.empty()) {
+            noteEventComment("grab_item", {{"item", argName}, {"reference_rid", argRid}, {"witnesses", std::move(seen)}});
+        }
+    }
+
     void DialogueRequests::noteEventComment(const char* argEvent, nlohmann::json argDetails) {
         const auto epoch = LoadEpoch::ready();
         if (!argEvent || !epoch || !ActorCondition::onMainThread()) {
@@ -621,10 +658,13 @@ namespace chim {
         }
         const std::string event = argEvent;
         const auto now = Clock::now();
+        // A physical gesture is only interesting for a few seconds, even if the player is still busy.
+        const auto lifetime = event == "grab_item" ? std::chrono::seconds(5) :
+            (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD);
         // The same event again replaces the one held, so a word wall's shout and word statistics give one comment.
         std::erase_if(heldEvents, [&event](const HeldEvent& held) { return held.event == event; });
         heldEvents.push_back({event, argDetails.is_object() ? std::move(argDetails) : nlohmann::json::object(), epoch, now,
-            now + (event == MIGHTY_KILL ? MIGHTY_HOLD : EVENT_HOLD), event == "location_entered" ? locationGeneration : 0});
+            now + lifetime, event == "location_entered" ? locationGeneration : 0});
         if (heldEvents.size() > MAX_HELD_EVENTS) {
             // The least important goes first; between equals, the oldest.
             const auto worst = std::max_element(heldEvents.begin(), heldEvents.end(), [](const HeldEvent& a, const HeldEvent& b) {
@@ -1142,7 +1182,8 @@ namespace chim {
         // The turn is a typed line to this NPC, so earlier automatic lines, barks and Rechat give way to it as to one.
         CombatBark::get().invalidate("plugin_turn");
         DialogueResults::resetRechat(true);
-        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, 0, {}, true, std::nullopt, std::nullopt, false, false, &argTurn)) {
+        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, 0, {}, true,
+                std::nullopt, std::nullopt, false, false, &argTurn)) {
             return skip("not_queued");
         }
         spdlog::info("plugin_turn_requested turn_id={} rid={} character_id={} length=full shown={} rechat={}", argTurn.turnId,

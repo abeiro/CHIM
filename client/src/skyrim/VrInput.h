@@ -26,7 +26,15 @@ namespace chim {
             bool down;
             bool up;
             float seconds;
+            const char* wheelAction = nullptr;
         };
+
+        // Detect the optional add-on through the same virtual Data directory as the plugin.
+        static bool wheelInstalled() {
+            static const bool installed = GetModuleHandleW(L"SpellWheelVR.dll") &&
+                GetFileAttributesW(L"Data\\SKSE\\Plugins\\SpellWheelVR_CustomKeypress_CHIM.ini") != INVALID_FILE_ATTRIBUTES;
+            return installed;
+        }
 
         using Handler = void (*)(std::span<const Key>, bool);
 
@@ -66,6 +74,42 @@ namespace chim {
                         }
                         return true;
                     });
+                }
+                // The preset sends virtual keys. Translate each to the scan codes seen by Skyrim.
+                if (wheelInstalled() && foreground()) {
+                    static constexpr const char* ACTIONS[] = {
+                        "CHIM_VoiceChat",
+                        "CHIM_OpenMic",
+                        "CHIM_Interact",
+                        "CHIM_ActivateNPC",
+                        "CHIM_CancelReply",
+                        "CHIM_HUD",
+                        "CHIM_Menu",
+                        "CHIM_Narrator",
+                        "CHIM_Chat",
+                        "CHIM_Context",
+                        "CHIM_HaltAIActions",
+                        "CHIM_RepeatLast",
+                    };
+                    for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
+                        const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                        if (!button || button->GetDevice() != RE::INPUT_DEVICE::kKeyboard || !button->IsDown()) {
+                            continue;
+                        }
+                        const auto code = buttonCode(*button);
+                        const auto key = MapVirtualKeyW(code, MAPVK_VSC_TO_VK_EX);
+                        if (key < VK_F13 || key >= VK_F13 + std::size(ACTIONS) || pending.size() >= MAX_EVENTS) {
+                            continue;
+                        }
+                        // A player's explicit CHIM binding wins. Never dispatch both for one key.
+                        bool bound = false;
+                        for (std::size_t i = 0; i < states.size(); ++i) {
+                            bound |= Config::key(static_cast<Hotkey>(i)) == code;
+                        }
+                        if (!bound) {
+                            pending.push_back({Hotkey::Count, code, true, false, 0, ACTIONS[key - VK_F13]});
+                        }
+                    }
                 }
                 for (std::size_t i = 0; i < states.size(); ++i) {
                     const auto binding = static_cast<Hotkey>(i);

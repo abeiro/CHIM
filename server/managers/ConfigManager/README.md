@@ -262,10 +262,10 @@ characters). Stored `dialogue.lines.first_min_characters`,
 `dialogue.lines.min_cut_characters` rows are ignored and are not settings.
 See [Long replies](../ListenerManager/README.md#long-replies).
 
-**Markdown prompt headings** (`dialogue.compact_prompt_info`, global, off) writes
-Markdown headings for generated outer dialogue information sections. Their
-escaped content is quoted. Nested data, managed templates, and individual
-standard history messages keep their format.
+**Markdown prompt headings** (`dialogue.compact_prompt_info`, global, on) writes
+generated outer dialogue information sections as Markdown: headings, with
+one-line fields as list lines. Managed templates and individual standard
+history messages keep their format. Off writes the XML-style tags.
 
 **Reply emotions** (`dialogue.emotions`, global, profile or NPC) is a JSON
 list of up to 32 unique lowercase words (letters, `-` and `_`, up to 32
@@ -348,11 +348,12 @@ Rechat and book comments keep their own prompt paths. The segments of one
 NPC reply count as one event, and the three newest location changes are
 always kept outside the limit (they still count toward the token budget).
 
-**History mode** (`context.history_mode`, every scope) is `standard`
-(default) or `compact`. Standard writes one message per history line, with
-the answering NPC's own replies as assistant messages holding the JSON answer
-it gave. Compact writes the whole history as one `<conversation_history>`
-user message. See [PromptManager](../PromptManager/README.md#history).
+**History mode** (`context.history_mode`, every scope) is `compact`
+(default) or `standard`. Compact writes the whole history as one user message,
+`## Conversation history` with one `- ` line per event and the NPC's own lines
+as plain text. Standard writes one message per history line, with the
+answering NPC's own replies as assistant messages holding the JSON answer it
+gave. See [PromptManager](../PromptManager/README.md#history).
 
 **Short-term memory in compact chat** (`memory.compact_scene_history`,
 boolean, every scope, default `true`) adds recent scene summaries before the
@@ -365,6 +366,11 @@ integer 0 to 10, every scope, default `2`) is the standard-history
 counterpart: the newest memories between the middle-term summary and the
 first history line, added to the memories section right after the summary.
 0 adds none. See [MemoryManager](../MemoryManager/README.md#the-memories-section).
+
+**Exact timestamps** (`context.exact_timestamps`, boolean, every scope,
+default `true`) adds Markdown date and time headers to the conversation
+history, built only from each row's stored game time so the history stays a
+stable cached prefix. See [PromptManager](../PromptManager/README.md#history).
 
 **Rough timestamps** (`context.rough_timestamps`, boolean, every scope,
 default `false`) labels the history with rough in-game "how long ago" ages,
@@ -473,7 +479,9 @@ Settings page shows both under Context & Knowledge, "History and event
 context".
 
 **Excluded prompt sections** (`context.prompt_excluded_sections`, type
-`prompt_section_list`, every scope, default `[]`) is a JSON list of prompt
+`prompt_section_list`, every scope, default `["nearby_actors.equipment_descriptions", "first_meeting"]`,
+so nearby NPCs' equipped items keep their names without descriptions and the
+first-meeting note is left out) is a JSON list of prompt
 sections and `<character>` fields that NPC dialogue prompts leave out, read
 for the answering NPC like the history exclusions (`[]` clears an inherited
 list; an absent key inherits). Only the keys of
@@ -545,7 +553,7 @@ server that does not list it. The same applies to `shared_roleplay_guidance`, `p
 back to a server that does not list them.
 
 **Player race and visible gear** (`context.include.player_identity`, every
-scope, on by default) adds `<player_identity>`: the player's race, sex,
+scope, on by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
 visibly worn and wielded gear and whether they sneak, as the game read them
 for that line (`scene_observation`, see the ContextManager's
 `SCENE-OBSERVATION.md`). Off leaves the block out for that NPC. The background
@@ -571,7 +579,7 @@ prompt hooks, stored prompts and payload logs. Voice effects use the actor
 state separately.
 
 **Group repeated nearby items** (`context.group_nearby_items`, every scope,
-default off) combines matching loose objects in the answering NPC’s admitted
+default on) combines matching loose objects in the answering NPC’s admitted
 dialogue sample and shows their count and nearest distance.
 
 **Item Blacklist** (`context.prompt_excluded_items`) and **Location

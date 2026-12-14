@@ -62,7 +62,7 @@ final class ItemDescriptionAdmin
     /** Saves or removes one authored override only if the reviewed row is unchanged. */
     public static function change(array $body, bool $remove): array
     {
-        self::fields($body, $remove ? ['plugin', 'baseid', 'expected_revision'] : ['plugin', 'baseid', 'name', 'description', 'expected_revision']);
+        self::fields($body, $remove ? ['plugin', 'baseid', 'expected_revision'] : ['plugin', 'baseid', 'name', 'description', 'tags', 'expected_revision']);
         if (!array_key_exists('expected_revision', $body) || ($body['expected_revision'] !== null
             && (!is_string($body['expected_revision']) || preg_match('/\A[0-9a-f]{64}\z/', $body['expected_revision']) !== 1))) {
             throw new InvalidArgumentException('Supply the reviewed expected_revision, or null for a new override.');
@@ -99,8 +99,8 @@ final class ItemDescriptionAdmin
                 if (!is_array($input)) {
                     throw new InvalidArgumentException('Each description row must be an object.');
                 }
-                self::fields($input, ['plugin', 'baseid', 'name', 'description']);
-                $row = self::row($input);
+                self::fields($input, ['plugin', 'baseid', 'name', 'description', 'tags']);
+                $row = self::row($input, true);
                 $id = $row['plugin'] . '|' . $row['baseid'];
                 if (isset($rows[$id])) {
                     throw new InvalidArgumentException('Duplicate canonical description key in import.');
@@ -121,10 +121,13 @@ final class ItemDescriptionAdmin
     }
 
     /** Keeps null/blank and authored whitespace intact while refusing unsupported or oversized text. */
-    private static function row(array $input): array
+    private static function row(array $input, bool $partial = false): array
     {
         $row = ItemDescription::canonicalKey($input['plugin'] ?? null, $input['baseid'] ?? null);
         foreach (['name' => 255, 'description' => 4000] as $field => $maximum) {
+            if ($partial && !array_key_exists($field, $input)) {
+                continue;
+            }
             if (!array_key_exists($field, $input)) {
                 throw new InvalidArgumentException('Supply both name and description, each text or null.');
             }
@@ -134,6 +137,13 @@ final class ItemDescriptionAdmin
                 throw new InvalidArgumentException("Description {$field} must be UTF-8 text up to {$maximum} characters, or null.");
             }
             $row[$field] = $value;
+        }
+        if (array_key_exists('tags', $input)) {
+            $tags = $input['tags'];
+            if (!is_string($tags) || strlen($tags) > 120 || !mb_check_encoding($tags, 'UTF-8') || preg_match('/[\x00-\x1f\x7f]/', $tags)) {
+                throw new InvalidArgumentException('Item tags must be single-line UTF-8 text up to 120 bytes.');
+            }
+            $row['tags'] = $tags;
         }
         return $row;
     }

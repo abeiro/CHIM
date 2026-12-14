@@ -685,7 +685,8 @@ try {
     $inlineNarrationCheckpoint = $input['inline_narration_checkpoint'] ?? null;
     // Only boolean true opts in. Plugins cannot add the flag; it is restored after they run.
     $supportsResolvedGesture = ($input[ResolvedGesture::REQUEST_FIELD] ?? null) === true;
-    unset($input[ResolvedGesture::REQUEST_FIELD]);
+    $customGestures = $input['custom_gestures'] ?? null;
+    unset($input[ResolvedGesture::REQUEST_FIELD], $input['custom_gestures']);
     unset($input['relationship_context']);
     $relationshipBinding = $relationshipEcho === null ? null : relationshipRequestBinding($input);
     $plugins = PluginHost::shared();
@@ -1000,7 +1001,11 @@ try {
     } else {
         unset($input['inline_narration_checkpoint']);
     }
+    unset($input['custom_gestures']);
     if ($supportsResolvedGesture) {
+        if (is_array($customGestures)) {
+            $input['custom_gestures'] = $customGestures;
+        }
         $input[ResolvedGesture::REQUEST_FIELD] = true;
     } else {
         unset($input[ResolvedGesture::REQUEST_FIELD]);
@@ -3936,11 +3941,12 @@ function processDialogue(
         if (in_array($input['rechat_mode'] ?? $input['rechat_child_mode'] ?? null, ['conversational', 'group'], true)) {
             $extraFields['rechat_target'] = 'Optional exact name of the nearby NPC invited to speak next. Leave empty to defer to the listener.';
         }
+        // The action_item rule of each offered action that takes one; written once all are known.
+        $itemRules = [];
         $canRead = $rechat === null && $observation === null && $speaker->rid === '00000014' && $npcId !== null &&
             ($intent->offersActions() || $bookContext !== null);
         if ($canRead) {
-            $bookItemInstruction = 'When action is read_book, put 0xXXXXXXXX:BookTitle if that exact form is already known; otherwise the title only. Do not invent an id.';
-            $extraFields['action_item'] = $bookItemInstruction . ' Omit it for every other action.';
+            $itemRules[] = 'read_book: 0xXXXXXXXX:BookTitle if that exact form is known, otherwise the title; never invent an id.';
         }
         // Follow, Wait and Release only for the direct line the game offered them on, to that resolved NPC.
         $offersOrders = $companionOrderOrigin !== null && $rechat === null && $observation === null && $bookContext === null
@@ -4135,7 +4141,7 @@ function processDialogue(
         if ($offersEquip && $twoStep) {
             // The first call may still mention the form. Single-step does not ask the dialogue model for it.
             // Two-step shows the first call no base FormIDs, so it names the item. The second call maps that name.
-            $extraFields['action_item'] = ($canRead ? $bookItemInstruction . ' ' : '') . EquipGearAction::TWO_STEP_ACTION_ITEM;
+            $itemRules[] = EquipGearAction::TWO_STEP_ACTION_ITEM;
         }
         // Consume uses that same direct line, and only forms the fenced inventory still marks as food, drink, or potion.
         $consumeForms = ConsumeAction::offeredForms($consumeInventory);
@@ -4143,8 +4149,7 @@ function processDialogue(
             && $listener->rid === ($consumeOrigin['owner_rid'] ?? null)
             && $consumeForms !== [];
         if ($offersConsume && $twoStep) {
-            $priorItem = $extraFields['action_item'] ?? ($canRead ? $bookItemInstruction : '');
-            $extraFields['action_item'] = trim($priorItem . ' ' . ConsumeAction::TWO_STEP_ACTION_ITEM);
+            $itemRules[] = ConsumeAction::TWO_STEP_ACTION_ITEM;
         }
         // Give gold uses that same direct line, and only the frozen recipients and fenced gold.
         $offersGiveGold = $readsActions && $giveGoldOrigin !== null
@@ -4208,11 +4213,11 @@ function processDialogue(
         }
         if ($offersCreateTask) {
             // The commitment text is the one argument the dialogue model writes; the resolver only picks the action.
-            $priorItem = $extraFields['action_item'] ?? '';
-            if ($canRead && $priorItem === $bookItemInstruction . ' Omit it for every other action.') {
-                $priorItem = $bookItemInstruction;
-            }
-            $extraFields['action_item'] = trim($priorItem . ' ' . NpcTaskAction::TWO_STEP_ACTION_ITEM);
+            $itemRules[] = NpcTaskAction::TWO_STEP_ACTION_ITEM;
+        }
+        // One rule per offered action above, then a single closing rule for every other action.
+        if ($itemRules !== []) {
+            $extraFields['action_item'] = implode(' ', $itemRules) . ' Omit it for any other action.';
         }
         if ($scheduleOffer) {
             // An omission instruction scoped to a single item action contradicts the schedule argument.
@@ -4606,7 +4611,7 @@ function processDialogue(
                 $actorVoiceState, $listener->rid, $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $request->requestId
             );
         }
-        // Private readings for this turn only, written before the history once every one is known.
+        // Private readings for this turn only, written after the history once every one is known.
         $observationMessages = [];
         $offeredActions = [];
         // Owner and policy revision admitted with this turn's opted-in rows. Direct and two-step
@@ -5006,6 +5011,8 @@ function processDialogue(
                 && $listener->rid === listenerRid($input) && $listener->rid === $targetEquipment['owner_rid']
                 && $rendered['selection'] instanceof PromptContextSelection
                 && !$rendered['selection']->excludes(DialogueTargetEquipment::SECTION)
+                // An inventory section that already marks these items equipped makes the section a repeat.
+                && !DialogueTargetEquipment::repeatsInventory($targetEquipment, (string) ($prompt[0]['content'] ?? ''), $rendered['selection'])
                 && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 $observationMessages[] = ['role' => 'user', 'content' => DialogueTargetEquipment::render(
                     $targetEquipmentLine,
@@ -5201,7 +5208,7 @@ function processDialogue(
                 $ephemeralFeaturePrompt = true;
             }
         }
-        $prompt = withObservationsBeforeHistory($prompt, $observationMessages);
+        $prompt = withObservationsAfterHistory($prompt, $observationMessages, $rendered['messages']);
         if ($relationship !== null && $listener !== null && $listener->isResolved() && $npcId !== null
             && $bookContext === null && $observation === null && $prompt !== []
         ) {
@@ -8185,15 +8192,19 @@ function closeFailedRechat(array $input, string $requestId): void
 }
 
 /**
- * Inserts the turn's private game readings after the leading system messages, so they sit between the profile and the history.
+ * Inserts the turn's private game readings right after the live sections that follow the history, so the history stays
+ * in the prefix a provider can reuse from its prompt cache.
  *
+ * The live sections are the rendered prompt's last system message after the history. When the prompt hook changed the
+ * number or roles of the messages, or there is no history, the readings go after the leading system messages instead.
  * An empty prompt stays empty, so the LLM request still rejects it as before.
  *
  * @param list<array{role: string, content: string}> $prompt
  * @param list<array{role: string, content: string}> $observations
+ * @param list<array{role: string, content: string}> $rendered The messages as rendered, before the prompt hook.
  * @return list<array{role: string, content: string}>
  */
-function withObservationsBeforeHistory(array $prompt, array $observations): array
+function withObservationsAfterHistory(array $prompt, array $observations, array $rendered): array
 {
     if ($prompt === [] || $observations === []) {
         return $prompt;
@@ -8201,6 +8212,15 @@ function withObservationsBeforeHistory(array $prompt, array $observations): arra
     $position = 0;
     while ($position < count($prompt) && ($prompt[$position]['role'] ?? null) === 'system') {
         $position++;
+    }
+    if (array_column($prompt, 'role') === array_column($rendered, 'role')) {
+        $live = null;
+        for ($index = $position; $index < count($rendered); $index++) {
+            if ($rendered[$index]['role'] === 'system') {
+                $live = $index;
+            }
+        }
+        $position = $live === null ? $position : $live + 1;
     }
     array_splice($prompt, $position, 0, $observations);
 
@@ -8623,6 +8643,7 @@ function nearbyActorSampleKept(array $input, array $sample): bool
  * ones included. The player, the answering NPC and runtime (FF) actors are
  * skipped before resolving; names are never matched and nothing is
  * registered. An unresolved or ambiguous actor is left out, never guessed.
+ * The resolved actors after the speaker are sorted by character_id.
  * This list does not change the scene's actors or which history is chosen.
  *
  * @param array<string, mixed> $input
@@ -8669,8 +8690,13 @@ function relationshipTargetIds(array $input, ReferenceResolution $speaker, ?Refe
             $targets[] = $characterId;
         }
     }
+    $targets = array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
+    // The speaker stays first; the others go by ID, so the game's actor order does not reorder the prompt every turn.
+    $lead = $isPlacedNpc($speaker) && characterId($speaker) !== $sourceId ? 1 : 0;
+    $others = array_slice($targets, $lead);
+    sort($others);
 
-    return array_slice($targets, 0, RelationshipConfig::PROMPT_MAX_TARGETS);
+    return [...array_slice($targets, 0, $lead), ...$others];
 }
 
 /**
@@ -9191,10 +9217,17 @@ function buildPromptMessages(
             $shown = array_values(array_filter($shown, static fn (array $item): bool => is_string($item['description'] ?? null)));
         }
         $partial = count($shown) < count($sections['looseItems']);
+        // Only objects within about five metres keep their description in the dialogue sample.
+        $shown = array_map(static function (array $item): array {
+            if (is_numeric($item['distance'] ?? null) && (float) $item['distance'] > \Chim\Managers\VisionManager\NpcPerception::DESCRIBED_WITHIN_UNITS) {
+                unset($item['description']);
+            }
+            return $item;
+        }, $shown);
         // Only the description text: the shared choice or the loose-object one drops it; which items are admitted is unchanged.
         $includeDescriptions = !$selection->excludes('nearby_items.item_descriptions') && !$selection->excludes('ground_items.item_descriptions');
         $groupDuplicates = $config->isOn(ConfigManager::CONTEXT_GROUP_NEARBY_ITEMS, $npcId);
-        $dialogueNearbyFact = !$partial && $includeDescriptions && !$groupDuplicates ? $nearbyFact : PromptManager::looseItemFact(
+        $dialogueNearbyFact = PromptManager::looseItemFact(
             $shown,
             $partial || $sections['looseItemsPartial'],
             $includeDescriptions,

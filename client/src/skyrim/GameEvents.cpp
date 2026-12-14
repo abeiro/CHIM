@@ -1,6 +1,11 @@
 // Game event routing. See GameEvents.h.
 
+#include "skyrim/VrHaptics.h"
+#include "skyrim/VrWrist.h"
+#include "skyrim/Subtitles.h"
+#include <filesystem>
 #include "skyrim/GameEvents.h"
+#include "audio/AudioManager.h"
 
 #include "net/ServerSocket.h"
 #include "skyrim/GameTask.h"
@@ -9,6 +14,7 @@
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
+#include "core/Text.h"
 #include "features/bgl/BglDrive.h"
 #include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglLocalMap.h"
@@ -65,6 +71,7 @@
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
@@ -124,6 +131,7 @@
 #include "skyrim/VrInput.h"
 
 #include <Windows.h>
+#include <cmath>
 
 namespace chim {
     namespace {
@@ -223,6 +231,9 @@ namespace chim {
             CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
+            VrHaptics::poll();
+            Subtitles::pollPreview();
+            VrWrist::poll();
             ConfirmationView::pollVrPrompt();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
@@ -242,6 +253,7 @@ namespace chim {
             Toast::get().onPlayerUpdate();
             // A VR take waiting for the player's hand to let go is finished or expired here. Returns at once when none waits.
             TakeHeldItem::get().onPlayerUpdate();
+            ActionEvents::pollGrabs();
             // An armed narrator welcome waits here for the closed game world; it returns at once when none is armed.
             NarratorDialogue::pollWelcome();
             // An archived save rollback waits here for the clear game world before asking Keep or Delete.
@@ -452,6 +464,49 @@ namespace chim {
         // new press can invalidate an earlier exchange.
         // The keys are read on every batch, so keys the MCM changes apply at once. The open mic key counts
         // only while open mic is installed.
+        // Both optional integrations reach the same game-thread commands and checks.
+        void dispatchVrAction(std::string_view action, std::uint64_t epoch) {
+            if (action == "CHIM_CancelReply") {
+                ChatView::cancelPlayerWork(epoch);
+            } else if (action == "CHIM_Chat") {
+                ChatView::toggle();
+            } else if (action == "CHIM_Context") {
+                ChatView::toggleContextFromKey();
+            } else if (action == "CHIM_Menu") {
+                MasterMenuView::toggleFromKey();
+            } else if (PushToTalk::inputBlocked()) {
+                return;
+            } else if (action == "CHIM_VoiceChat") {
+                PushToTalk::get().toggleGesture();
+            } else if (action == "CHIM_OpenMic") {
+                auto& mic = OpenMic::get();
+                if (mic.installed()) {
+                    mic.toggleMute();
+                } else if (mic.start(true)) {
+                    mic.refreshSettings("vr_gesture");
+                    RE::DebugNotification("CHIM: Open mic requested for this session.");
+                }
+            } else if (action == "CHIM_ActivateNPC") {
+                activateCrosshairActor();
+            } else if (action == "CHIM_Interact") {
+                InteractPower::get().onKey();
+            } else if (action == "CHIM_Soulgaze") {
+                if (!Config::key(Hotkey::Soulgaze)) {
+                    RE::DebugNotification("CHIM: bind Soulgaze in Controls first.", nullptr, false);
+                } else if (PushToTalk::gameInForeground()) {
+                    SoulgazeKey::describe();
+                }
+            } else if (action == "CHIM_RepeatLast") {
+                if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
+                    RE::DebugNotification("CHIM: No completed line available or voice busy.");
+                }
+            } else if (action == "CHIM_HUD") {
+                StatusHudView::toggleFromMenu();
+            } else if (action == "CHIM_Narrator" || action == "CHIM_HaltAIActions") {
+                ChatView::vrCommand(epoch, action == "CHIM_Narrator");
+            }
+        }
+
         class PushToTalkInputSink final : public RE::BSTEventSink<RE::InputEvent*> {
         public:
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
@@ -508,6 +563,12 @@ namespace chim {
                     } else {
                         const auto& press = argKeys.front();
                         argKeys = argKeys.subspan(1);
+                        if (press.wheelAction) {
+                            if (const auto epoch = LoadEpoch::ready(); epoch && PushToTalk::gameInForeground()) {
+                                dispatchVrAction(press.wheelAction, epoch);
+                            }
+                            continue;
+                        }
                         if (Config::key(press.binding) != press.code) {
                             // A rebind between input and dispatch must not swallow the old take's release.
                             if (press.binding == Hotkey::PushToTalk && press.up && ptt.keyTakeActive()) {
@@ -525,6 +586,7 @@ namespace chim {
                                 SoulgazeKey::get().onButton(down, up, held);
                             } else if (down) {
                                 switch (press.binding) {
+                                    case Hotkey::CancelReply: ChatView::cancelPlayerWork(LoadEpoch::ready()); break;
                                     case Hotkey::NpcActivate: activateCrosshairActor(); break;
                                     case Hotkey::NpcReset: resetCrosshairActor(); break;
                                     case Hotkey::NpcEdit: editNpcFromKey(); break;
@@ -602,6 +664,68 @@ namespace chim {
         };
     }
 
+    std::string GameEvents::vrStatus(RE::StaticFunctionTag*, std::int32_t argRow) {
+        // Snapshot only when the player opens or refreshes the MCM. No server requests.
+        const auto& config = Config::get();
+        if (!config.vr) {
+            return {};
+        }
+        switch (argRow) {
+            case 0: return REL::Module::get().version().string(".");
+            case 1: return !playerUpdateHooked() ? "Unavailable" : originalPlayerUpdate.load() ? "Native hook" : "Input fallback";
+            case 2: return !config.vrGestures ? "Disabled" : GetModuleHandleW(L"VRIK.dll") ? "Plugin loaded" : "Not loaded";
+            case 3: return PlayerGrab::connected() ? "Connected" : "Unavailable";
+            case 4: return VrInput::wheelInstalled() ? "Preset found" : GetModuleHandleW(L"SpellWheelVR.dll") ? "No preset" : "Not loaded";
+            case 5: return UiHost::supportsVr() ? "VR supported" : "Unavailable";
+            case 6: return VrHaptics::controllers();
+            case 7: return AudioManager::get().outputReady() ? "Initialized" : "Unavailable";
+            case 8: {
+                const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+                if (session && NarratorDialogue::isTarget(*session)) {
+                    return "Narrator";
+                }
+                if (session && AssistantDialogue::isTarget(*session)) {
+                    return "Assistant";
+                }
+                std::string problem;
+                const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
+                return target ? target->listenerName : "None";
+            }
+            case 9: return std::array{"Automatic", "Headset", "Right hand", "Left hand", "Focus"}[static_cast<int>(config.vrTargetMode)];
+            case 10:
+            case 11:
+                // The normal update loop can be paused while this menu is open.
+                if (!config.vrHaptics || config.vrStrength <= 0) {
+                    return "Haptics disabled";
+                }
+                VrHaptics::play(VrHaptics::Cue::START, argRow == 10 ? VrHaptics::Hand::LEFT : VrHaptics::Hand::RIGHT);
+                VrHaptics::poll();
+                return "Pulse requested";
+            case 12:
+                Subtitles::requestPreview();
+                return "Close menu";
+            case 13: {
+                std::error_code error;
+                return std::filesystem::is_regular_file("Data/SKSE/Plugins/version-1-4-15-0.csv", error) ? "File found" : "Not verified";
+            }
+            default: return {};
+        }
+    }
+
+    void GameEvents::vrGesture(RE::StaticFunctionTag*, std::string argAction) {
+        // A gesture belongs to the game that received it. Never perform UI work inside the VM callback.
+        const auto epoch = LoadEpoch::ready();
+        if (!epoch || !Config::get().vr || !Config::get().vrGestures || !GetModuleHandleW(L"VRIK.dll")) {
+            return;
+        }
+        GameTask::add(SKSE::GetTaskInterface(), [epoch, action = std::move(argAction)]() {
+            if (!LoadEpoch::isReady(epoch)) {
+                return;
+            }
+            dispatchVrAction(action, epoch);
+        });
+    }
+
     bool GameEvents::start() {
         // SKSE delivers its lifecycle messages to this listener on the game's main thread.
         const auto* messaging = SKSE::GetMessagingInterface();
@@ -651,6 +775,8 @@ namespace chim {
                 GameTask::add(tasks, []() { ConversationManners::releaseAttention("disconnect"); });
             }
             PushToTalk::get().cancel("disconnect");
+            VrHaptics::clear();
+            SpeakerManager::get().clearReplay();
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
@@ -718,6 +844,7 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                CharacterCreator::restoreFaces();
                 GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
@@ -728,7 +855,8 @@ namespace chim {
                 // update too, so select a source even when push-to-talk, orders and trading are all off.
                 {
                     const bool openMic = OpenMic::get().start();
-                    const bool voice = PushToTalk::get().start(openMic);
+                    const bool voice = PushToTalk::get().start(openMic ||
+                        (Config::get().vr && (VrInput::wheelInstalled() || (Config::get().vrGestures && GetModuleHandleW(L"VRIK.dll")))));
                     const bool orders = CompanionOrders::get().install();
                     const bool trading = ConfirmedTrading::get().install();
                     // Background Life drive mode only needs its records and the alias helpers.
@@ -931,6 +1059,10 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("load");
+                VrHaptics::clear();
+                VrWrist::hide();
+                VrWrist::cancel();
+                SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
@@ -984,6 +1116,10 @@ namespace chim {
                 BackgroundVision::get().cancel();
                 UseSoulGaze::get().clear();
                 PushToTalk::get().cancel("new_game");
+                VrHaptics::clear();
+                VrWrist::hide();
+                VrWrist::cancel();
+                SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();
@@ -1302,6 +1438,9 @@ namespace chim {
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 StatusHudView::onGameMenuChanged();
+                if (argEvent.opening && Config::get().vr && (Config::get().vrWristMode > 0 || Config::get().vrHeadGestures || Config::get().vrWave)) {
+                    GameTask::add(SKSE::GetTaskInterface(), []() { VrWrist::hide(); });
+                }
                 if (argEvent.opening) {
                     OpenMic::get().onGameMenuOpened();
                 }
@@ -1500,6 +1639,11 @@ namespace chim {
             ActionEvents::onFurniture(argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr, argEvent.targetFurniture.get(),
                 argEvent.type == RE::TESFurnitureEvent::FurnitureEventType::kEnter);
         });
+        if (!REL::Module::IsVR()) {
+            listen<RE::TESGrabReleaseEvent>([](const RE::TESGrabReleaseEvent&) {
+                PlayerGrab::changed();
+            });
+        }
         listen<RE::TESActivateEvent>([](const RE::TESActivateEvent& argEvent) {
             ActionEvents::onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
             CrimeEvents::get().onActivate(argEvent.actionRef.get(), argEvent.objectActivated.get());
@@ -1546,6 +1690,35 @@ namespace chim {
             }));
         } else {
             spdlog::warn("action_events_disabled reason=no_action_event_source");
+        }
+
+        // GRIP sends the affected NPC on the game thread. Ignore unrelated callbacks before reading a sender.
+        if (Config::get().gripEvents) {
+            if (auto* modEvents = SKSE::GetModCallbackEventSource()) {
+                modEvents->AddEventSink(new CallbackEventSink<SKSE::ModCallbackEvent>([](const SKSE::ModCallbackEvent& argEvent) {
+                    const std::string_view name = argEvent.eventName.empty() ? "" : argEvent.eventName.c_str();
+                    if (!name.starts_with("GRIP_") || name.size() > 32 || name == "GRIP_TouchEnd") {
+                        return;
+                    }
+                    const auto epoch = LoadEpoch::ready();
+                    auto* npc = argEvent.sender ? argEvent.sender->As<RE::Actor>() : nullptr;
+                    const auto* tasks = SKSE::GetTaskInterface();
+                    if (!epoch || !npc || !tasks || !std::isfinite(argEvent.numArg)) {
+                        return;
+                    }
+                    // Bound copied text and recheck both the load and the actor before recording the action.
+                    GameTask::add(tasks, [epoch, name = std::string(name), text = Text::limit(Text::from(argEvent.strArg.c_str()), 64),
+                                          number = argEvent.numArg, npcHandle = npc->GetHandle()]() {
+                        if (LoadEpoch::isReady(epoch)) {
+                            if (const auto actor = npcHandle.get()) {
+                                ActionEvents::onGrip(actor.get(), name, text, number);
+                            }
+                        }
+                    });
+                }));
+            } else {
+                spdlog::warn("grip_events_disabled reason=no_mod_event_source");
+            }
         }
 
         // Items moved between containers; ItemEvents keeps only those of a followed exchange. An item
