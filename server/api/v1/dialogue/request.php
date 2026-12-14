@@ -668,7 +668,7 @@ try {
     $nearbyPublicBinding = $observation === null && $rechatMode === null && ($nearbyPublicBinding ?? null) !== null
         && $nearbyPublicBinding === NearbyPublicProfiles::binding($input) ? $nearbyPublicBinding : null;
     $rechatRoster = $rechatRosterInput === null ? null
-        : DialogueRechat::roster($rechatRosterInput, $rechatAudience, (string) $capturedRechatListener);
+        : DialogueRechat::roster($rechatRosterInput, $rechatAudience, (string) $capturedRechatListener, $multichat);
     // The playthrough and session the line was spoken in. They are never filled in from the ones the server follows now.
     $session = dialogueSession($input);
     // The inventory the game read for the line's NPC, frozen with the player and NPC it was read for.

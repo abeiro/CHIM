@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <set>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,6 +24,7 @@ namespace chim {
             // Which joining this is: a member removed or dropped and chosen again gets a new one, so a chain
             // that captured the earlier joining never lets it answer again.
             std::uint64_t   joined = 0;
+            bool            automatic = false;
         };
 
         // Only the game thread touches actor handles and membership.
@@ -33,6 +35,7 @@ namespace chim {
             RE::FormID               cell = 0;
             std::string              id;
             std::vector<Member>      group;
+            std::set<RE::FormID>     excluded;
             RE::ActorHandle          voiceFocus;
             RE::FormID               focusId = 0;
             RE::FormID               addressed = 0;

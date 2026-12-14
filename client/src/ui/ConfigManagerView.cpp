@@ -70,7 +70,8 @@ namespace chim {
             "Interact.Key", "Npcs.EditKey"};
         constexpr std::array<std::string_view, 8> MCM_FLAGS = {"Audio.Multichat", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
-        constexpr std::array<std::string_view, 19> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+        constexpr std::array<std::string_view, 21> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "Audio.MultiMembers", "Audio.MultiOrders",
             "Audio.MultiOverlap", "Audio.MultiOverlapMs",
             "Audio.MultiConversations", "Audio.MultiVoices", "Audio.MultiGenerations",
             "Audio.MultiBackgroundVolume", "Audio.MultiMinLines", "Audio.MultiMaxLines",

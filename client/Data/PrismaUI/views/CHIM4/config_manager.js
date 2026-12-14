@@ -2464,6 +2464,8 @@
                 {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
                 {kind: 'flag', label: 'Multichat (Experimental)', setting: 'Audio.Multichat', help: 'Nearby NPCs can talk among themselves while you speak to your group. Restart the game to apply.'},
+                {kind: 'number', label: 'Group members', setting: 'Audio.MultiMembers', min: 1, max: 6, step: 1, decimals: 0, unit: '', zero: '', help: 'Maximum NPCs in your conversation.'},
+                {kind: 'number', label: 'Order recipients', setting: 'Audio.MultiOrders', min: 1, max: 5, step: 1, decimals: 0, unit: '', zero: '', help: 'Maximum companions in one order.'},
                 {kind: 'number', label: 'Dynamic overlap', setting: 'Audio.MultiOverlap', min: 0, max: 100, step: 1, decimals: 0, unit: '%', zero: '', help: 'Chance to offer an early start in dynamic dialogue.'},
                 {kind: 'number', label: 'Maximum overlap', setting: 'Audio.MultiOverlapMs', min: 0, max: 400, step: 1, decimals: 0, unit: ' ms', zero: '', help: 'Maximum early start for a dynamic line.'},
                 {kind: 'number', label: 'Conversations', setting: 'Audio.MultiConversations', min: 1, max: 3, step: 1, decimals: 0, unit: '', zero: '', help: 'Includes your own conversation.'},

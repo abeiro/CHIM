@@ -332,7 +332,6 @@ namespace chim {
         // Group conversation: at most this many NPCs the player chose in the chat, and at most this many
         // nearby NPCs offered there to choose from. Each member keeps the number of its joining
         // (isGroupMember), and a list names the server connection and player cell it was made for.
-        static constexpr std::size_t MAX_GROUP_MEMBERS = 3;
         static constexpr std::size_t MAX_GROUP_CHOICES = 8;
 
         // Game thread. The chat's group list for argSession: {"limit", "choices": [{"rid", "name", "selected"}],

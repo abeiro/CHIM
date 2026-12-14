@@ -141,17 +141,17 @@ final class DialogueRechat
     }
 
     /**
-     * Canonicalizes the group conversation the player chose: two or three exact pairs of the audience,
+     * Canonicalizes the group conversation the player chose: two to three pairs, or up to six with Multichat,
      * including the NPC answering the player line. Only these NPCs may follow up; who hears stays the audience.
      *
      * @param array<string, int> $audience The root line's canonical audience.
      * @param string $listenerRid The NPC answering the player line.
      * @return array<string, int>
      */
-    public static function roster(mixed $input, array $audience, string $listenerRid): array
+    public static function roster(mixed $input, array $audience, string $listenerRid, bool $multichat = false): array
     {
         $roster = self::audience($input);
-        if (count($roster) < 2 || count($roster) > self::MAX_ROSTER || !isset($roster[$listenerRid])
+        if (count($roster) < 2 || count($roster) > ($multichat ? 6 : self::MAX_ROSTER) || !isset($roster[$listenerRid])
             || array_intersect_assoc($roster, $audience) !== $roster) {
             throw new InvalidArgumentException('Invalid Rechat roster.');
         }

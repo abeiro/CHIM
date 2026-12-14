@@ -1064,6 +1064,44 @@ namespace chim {
         });
     }
 
+    std::string DirectorSceneRequest::joinCast(const MomentActor& argMember, const LoadSession& argSession,
+        std::vector<MomentActor>& argCast) {
+        std::string chain;
+        std::string conversation;
+        std::size_t channel = 0;
+        {
+            std::lock_guard lock(mutex);
+            for (const auto& [id, scene] : scenes) {
+                if (!scene.channel || scene.conversationId.empty() || scene.session.localEpoch != argSession.localEpoch ||
+                    scene.session.sessionId != argSession.sessionId || scene.connection != ServerSocket::get().connectionEpoch()) {
+                    continue;
+                }
+                if (std::ranges::none_of(scene.roster, [&](const auto& member) {
+                        const auto& actor = member.actor;
+                        return actor.rid == argMember.rid && actor.characterId == argMember.characterId &&
+                            actor.nativeHandle == argMember.nativeHandle && actor.formId == argMember.formId;
+                    })) {
+                    continue;
+                }
+                chain = id;
+                channel = scene.channel;
+                conversation = scene.conversationId;
+                for (const auto& member : scene.roster) {
+                    const auto& actor = member.actor;
+                    argCast.push_back({actor.formId, actor.nativeHandle, actor.rid, actor.characterId});
+                }
+                break;
+            }
+        }
+        if (channel) {
+            // No scene lock during callbacks. Invalidate also fences a still-downloading plan.
+            DirectorScenePlayback::get(channel).invalidate("player_joined");
+            abort(chain);
+            spdlog::info("multichat_takeover conversation_id={} chain_id={} rid={}", conversation, chain, argMember.rid);
+        }
+        return conversation;
+    }
+
     bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved) {
         expirePendingScenes();
         std::lock_guard lock(mutex);
