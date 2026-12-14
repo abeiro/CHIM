@@ -121,6 +121,10 @@ namespace chim {
             std::chrono::steady_clock::time_point deadline;
             // Set for an action's question: hears the answer instead of the CHIM_Confirmed mod event.
             std::function<void(int)>              done;
+            // The question's text, and true once it moved to the game's message box because PrismaUI never gave the
+            // dialog the focus.
+            std::string                           text;
+            bool                                  native = false;
         };
 
         PluginApi() = default;

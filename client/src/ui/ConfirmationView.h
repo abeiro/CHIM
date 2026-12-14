@@ -9,6 +9,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -117,6 +118,10 @@ namespace chim {
         // the caller must then withdraw the purchase. Never true again for that opening.
         static bool isAnswerable(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
 
+        // True when the last dialog isAnswerable() closed was closed only because PrismaUI never gave it the focus
+        // within FOCUS_GRACE, so the caller may ask the same question in the game's message box instead. Game thread.
+        static bool closedWithoutFocus();
+
         // The question of argToken was withdrawn or expired: closes its dialog without an answer.
         static void close(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
 
@@ -163,8 +168,9 @@ namespace chim {
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it.
         static void onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
-        // True while this dialog still owns the screen of the game it was opened in.
-        static bool ownsScreen();
+        // True while this dialog still owns the screen of the game it was opened in. argNeedsFocus false skips only
+        // the PrismaUI focus check, for the grace after opening.
+        static bool ownsScreen(bool argNeedsFocus = true);
 
         // Gives the keyboard back, hides and empties the page, and retires the opening.
         static void retire();
@@ -195,5 +201,10 @@ namespace chim {
         // menuInterruptions when the dialog opened, game thread only. A higher count now means a game
         // menu opened over this dialog.
         static inline std::uint64_t openInterruptions = 0;
+        // PrismaUI can grant the focus a few frames after Focus(): until FOCUS_GRACE after opening, a dialog that only
+        // lacks the focus stays open. Game thread only.
+        static constexpr auto FOCUS_GRACE = std::chrono::milliseconds(2000);
+        static inline std::chrono::steady_clock::time_point openedAt{};
+        static inline bool lastCloseWithoutFocus = false;
     };
 }

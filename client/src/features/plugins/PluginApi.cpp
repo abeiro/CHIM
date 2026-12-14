@@ -29,6 +29,7 @@
 #include <cmath>
 #include <limits>
 #include <regex>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -268,29 +269,54 @@ namespace chim {
     }
 
     void PluginApi::onPlayerUpdate() {
-        // Ends the open question on its timeout (-1), or as cancelled when a menu, a pause or a load took it away.
+        // Ends the open question on its timeout (-1), or as cancelled when a menu, a pause or a load took it away. A
+        // PrismaUI dialog that never got the focus asks again once in the game's message box, Cancel first.
         std::uint64_t dialogToken = 0;
+        std::uint64_t epoch = 0;
         int           answer = 0;
         const char*   reason = nullptr;
+        bool          native = false;
+        std::string   text;
         {
             std::lock_guard lock(mutex);
             if (!question) {
                 return;
             }
             dialogToken = question->dialogToken;
+            epoch = question->epoch;
+            native = question->native;
+            text = question->text;
+            const auto kind = native ? ConfirmationView::Kind::ACTION : ConfirmationView::Kind::PLUGIN;
             if (!LoadEpoch::isReady(question->epoch)) {
                 reason = "load";
             } else if (std::chrono::steady_clock::now() >= question->deadline) {
                 answer = -1;
                 reason = "timeout";
-            } else if (!ConfirmationView::isAnswerable(dialogToken, ConfirmationView::Kind::PLUGIN)) {
+            } else if (!ConfirmationView::isAnswerable(dialogToken, kind)) {
                 reason = "interrupted";
             }
         }
-        if (reason) {
-            ConfirmationView::close(dialogToken, ConfirmationView::Kind::PLUGIN);
-            finishQuestion(dialogToken, answer, reason);
+        if (!reason) {
+            return;
         }
+        if (!native && std::string_view(reason) == "interrupted" && ConfirmationView::closedWithoutFocus()) {
+            std::uint64_t nativeToken = 0;
+            {
+                std::lock_guard lock(mutex);
+                nativeToken = nextDialogToken++;
+            }
+            if (ConfirmationView::openNativeAction(nativeToken, epoch, text, &PluginApi::onQuestionAnswered)) {
+                std::lock_guard lock(mutex);
+                if (question && question->dialogToken == dialogToken) {
+                    question->dialogToken = nativeToken;
+                    question->native = true;
+                    spdlog::info("chim_api_confirm_native_fallback token={} reason=focus_never_granted", question->token);
+                    return;
+                }
+            }
+        }
+        ConfirmationView::close(dialogToken, native ? ConfirmationView::Kind::ACTION : ConfirmationView::Kind::PLUGIN);
+        finishQuestion(dialogToken, answer, reason);
     }
 
     void PluginApi::onGameEnding() {
@@ -327,7 +353,7 @@ namespace chim {
             return false;
         }
         std::lock_guard lock(mutex);
-        question = Question{dialogToken, epoch, argToken, argNpc, std::chrono::steady_clock::now() + argTimeout, std::move(argDone)};
+        question = Question{dialogToken, epoch, argToken, argNpc, std::chrono::steady_clock::now() + argTimeout, std::move(argDone), argText};
         spdlog::info("chim_api_confirm_shown token={} npc={:08X}", argToken, argNpc);
         return true;
     }
