@@ -91,7 +91,20 @@ final class DialogueCancelHandler
         }
 
         $requestIds = self::selectedRequestIds($cancel['request_id'], $cancel['chain_id']);
-        $messageIds = $this->messages->cancelInScopes(self::SCOPES, $requestIds);
+        if (isset($cancel['conversation_id'])) {
+            $eligible = DialogueRequest::cancellableRequests($cancel['playthrough_id'], $cancel['session_id'], $cancel['conversation_id']);
+            $requestIds = $requestIds === null ? $eligible : array_values(array_intersect($requestIds, $eligible));
+        } elseif ($requestIds !== null) {
+            $requestIds = array_values(array_filter($requestIds, static function (string $id): bool {
+                $payload = DialogueRequest::findByRequestId($id)?->getRequestPayload() ?? [];
+
+                return !isset($payload['multichat'], $payload['conversation_id']);
+            }));
+        }
+        $scopes = isset($cancel['conversation_id'])
+            ? ['player:' . $cancel['conversation_id'], 'cast:' . $cancel['conversation_id']]
+            : self::SCOPES;
+        $messageIds = $this->messages->cancelInScopes($scopes, $requestIds);
         $this->markRequestsCancelled($requestIds);
         $repliesCancelled = $this->cancelReplies($messageIds, $cancel);
 
@@ -106,7 +119,7 @@ final class DialogueCancelHandler
     /**
      * Checks the request fields and returns them typed.
      *
-     * @return array{playthrough_id: string, request_id: string|null, chain_id: string|null,
+     * @return array{playthrough_id: string, conversation_id?: string, session_id?: string, request_id: string|null, chain_id: string|null,
      *     gamets: int, gametm: int, reason: string}
      * @throws InvalidArgumentException
      */
@@ -130,7 +143,17 @@ final class DialogueCancelHandler
             );
         }
 
-        return [
+        $scope = [];
+        if (array_key_exists('conversation_id', $input)) {
+            foreach (['conversation_id', 'session_id'] as $field) {
+                if (!is_string($input[$field] ?? null) || !DialogueContextRequest::isConversationId($input[$field])) {
+                    throw new InvalidArgumentException("Scoped cancellation requires a valid {$field}.");
+                }
+                $scope[$field] = $input[$field];
+            }
+        }
+
+        return $scope + [
             'playthrough_id' => $playthroughId,
             'request_id' => self::optionalId($input['request_id'] ?? null, 'request_id'),
             'chain_id' => self::optionalId($input['chain_id'] ?? null, 'chain_id'),
@@ -171,7 +194,7 @@ final class DialogueCancelHandler
     {
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
         if ($requestIds === null) {
-            DialogueRequest::cancelPending($now);
+            DialogueRequest::cancelPending($now, legacyOnly: true);
 
             return;
         }

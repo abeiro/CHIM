@@ -7,6 +7,9 @@ namespace Chim\Managers\ContextManager;
 
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\WorkerUnit;
+use Closure;
+use RuntimeException;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
@@ -138,17 +141,17 @@ final class DialogueRechat
     }
 
     /**
-     * Canonicalizes the group conversation the player chose: two or three exact pairs of the audience,
+     * Canonicalizes the group conversation the player chose: two to three pairs, or up to six with Multichat,
      * including the NPC answering the player line. Only these NPCs may follow up; who hears stays the audience.
      *
      * @param array<string, int> $audience The root line's canonical audience.
      * @param string $listenerRid The NPC answering the player line.
      * @return array<string, int>
      */
-    public static function roster(mixed $input, array $audience, string $listenerRid): array
+    public static function roster(mixed $input, array $audience, string $listenerRid, bool $multichat = false): array
     {
         $roster = self::audience($input);
-        if (count($roster) < 2 || count($roster) > self::MAX_ROSTER || !isset($roster[$listenerRid])
+        if (count($roster) < 2 || count($roster) > ($multichat ? 6 : self::MAX_ROSTER) || !isset($roster[$listenerRid])
             || array_intersect_assoc($roster, $audience) !== $roster) {
             throw new InvalidArgumentException('Invalid Rechat roster.');
         }
@@ -165,10 +168,69 @@ final class DialogueRechat
             ? $actor : null;
     }
 
-    /** Matches the single open exchange and refuses stale client sessions. */
+    /** Select the queue from validated client identity, never from an arbitrary scope on the wire. */
+    public static function scope(array $input, bool $cast = false): string {
+        if (!isset($input['multichat'], $input['conversation_id'])) {
+            return 'player';
+        }
+
+        return ($cast ? 'cast:' : 'player:') . $input['conversation_id'];
+    }
+
+    /**
+     * Reserve one model call across dynamic and scripted conversations, outside the short dialogue transaction.
+     * The caller releases in finally. Disconnecting also releases the session lock after a worker exits.
+     */
+    public static function acquireGeneration(array $input, Closure $cancelled, bool $playerPriority = false): ?Closure {
+        if (!isset($input['multichat'], $input['conversation_id'])) {
+            return null;
+        }
+        $worker = 'multichat:' . $input['playthrough_id'];
+        $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
+        // Only a player conversation can use slot one when there are two. A one-slot configuration serializes all turns.
+        $first = $playerPriority ? 1 : $limit;
+        // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
+        $deadline = hrtime(true) + (isset($input['ambient']) ? 600_000_000_000 : 60_000_000_000);
+        do {
+            if ($cancelled()) {
+                throw new GenerationCancelled('Conversation ended while waiting to speak.');
+            }
+            for ($slot = $first; $slot <= $limit; ++$slot) {
+                if (!WorkerUnit::tryLock($worker, $slot)) {
+                    continue;
+                }
+                $release = static function () use ($worker, $slot): void {
+                    WorkerUnit::unlock($worker, $slot);
+                };
+                // Check after admission, with the prompt ready. Never hold a slot while the player is speaking.
+                try {
+                    if (!isset($input['ambient'], $input['session_id'])
+                        || !DialogueRequest::playerTurnBusy($input['playthrough_id'], $input['session_id'])) {
+                        return $release;
+                    }
+                } catch (\Throwable $error) {
+                    $release();
+                    throw $error;
+                }
+                $release();
+            }
+            usleep(isset($input['ambient']) ? 150000 : 50000);
+        } while (hrtime(true) < $deadline);
+
+        throw new RuntimeException('Timed out waiting for a conversation generation slot.');
+    }
+
+    /** Matches the exact chain and refuses stale client sessions. */
     public static function root(array $input): ?array
     {
-        $root = DialogueRequest::openRechat();
+        $root = DialogueRequest::openRechat($input['chain_id'] ?? null);
+
+        if (isset($root['conversation_id'])) {
+            $latest = DialogueRequest::latestInChain($root['chain_id']);
+            if ($latest === null || time() - $latest->getTimestamp() >= self::FLOOR_HOLD_SECONDS) {
+                return null;
+            }
+        }
 
         return $root !== null
             && $root['chain_id'] === ($input['chain_id'] ?? null)
@@ -177,7 +239,16 @@ final class DialogueRechat
             ? $root : null;
     }
 
-    /** Closes a matching exchange. Unscoped server load/root replacement can close any exchange. */
+    /** Retire the previous turn of this conversation. Load cleanup is handled separately. */
+    public static function replace(?string $conversation): void
+    {
+        $root = DialogueRequest::openRechat(conversation: $conversation);
+        if ($root !== null) {
+            DialogueRequest::setRechatOpen($root['request_id'], false);
+        }
+    }
+
+    /** Closes a matched chain or the unnamed legacy slot. */
     public static function close(?array $input = null): void
     {
         $root = $input === null ? DialogueRequest::openRechat() : self::root($input);
@@ -195,13 +266,15 @@ final class DialogueRechat
      */
     public static function holdsFloor(string $playthroughId, DateTimeImmutable $now): bool
     {
-        $root = DialogueRequest::openRechat();
-        if ($root === null || ($root['request_payload']['playthrough_id'] ?? null) !== $playthroughId) {
-            return false;
+        DialogueRequest::pruneRechat($now->modify('-' . self::FLOOR_HOLD_SECONDS . ' seconds'));
+        foreach (DialogueRequest::openRechatChains($playthroughId) as $chain) {
+            $latest = DialogueRequest::latestInChain($chain);
+            if ($latest !== null && $now->getTimestamp() - $latest->getTimestamp() < self::FLOOR_HOLD_SECONDS) {
+                return true;
+            }
         }
-        $latest = DialogueRequest::latestInChain($root['chain_id']);
 
-        return $latest !== null && $now->getTimestamp() - $latest->getTimestamp() < self::FLOOR_HOLD_SECONDS;
+        return false;
     }
 
     /** Verifies that the report names this exchange's exact delivered NPC segment. */

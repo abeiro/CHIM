@@ -123,13 +123,13 @@ final class DialogueRequestDAO
     /**
      * Marks every pending request cancelled and returns how many changed.
      */
-    public static function cancelPending(DateTimeImmutable $moment): int
+    public static function cancelPending(DateTimeImmutable $moment, bool $legacyOnly = false): int
     {
         return (int) self::getInstance()->entityManager->createQueryBuilder()
             ->update(AbstractDialogueRequest::class, 'r')
             ->set('r.status', ':cancelled')
             ->set('r.cancelledAt', ':moment')
-            ->where('r.status = :pending')
+            ->where($legacyOnly ? 'r.status = :pending AND r.conversationId IS NULL' : 'r.status = :pending')
             ->setParameter('cancelled', 'cancelled')
             ->setParameter('pending', 'pending')
             ->setParameter('moment', $moment, PreciseDateTimeType::NAME)
@@ -157,12 +157,81 @@ final class DialogueRequestDAO
         $queryBuilder->getQuery()->execute();
     }
 
-    /** Finds the currently open exchange without touching completed request history. */
-    public static function openRechat(): ?array
+    /** Called under the dialogue lock. Expired roots cannot claim another turn after losing the floor. */
+    public static function pruneRechat(?DateTimeImmutable $cutoff): void
     {
+        $connection = self::getInstance()->entityManager->getConnection();
+        if ($cutoff === null) {
+            $connection->executeStatement('UPDATE core_dialogue_request SET rechat_open = FALSE WHERE rechat_open');
+            return;
+        }
+        $connection->executeStatement(
+            'UPDATE core_dialogue_request r SET rechat_open = FALSE WHERE r.rechat_open
+             AND r.conversation_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM core_dialogue_request t WHERE t.chain_id = r.chain_id AND t.created_at > ?
+             )',
+            [$cutoff], [PreciseDateTimeType::NAME]
+        );
+    }
+
+    /** Read live player work without taking a generation slot or holding a transaction while it plays. */
+    public static function playerTurnBusy(string $playthrough, string $session): bool
+    {
+        // Only the current load can defer a new idle beat. Bound lost delivery and end reports.
+        return self::getInstance()->entityManager->getConnection()->fetchOne(
+            "SELECT 1 FROM (SELECT request_id, chain_id, conversation_id, request_type, request_payload, created_at, status
+                            FROM core_dialogue_request ORDER BY id DESC LIMIT 256) r
+             WHERE r.conversation_id IS NOT NULL AND r.request_type IN ('dialogue.request', 'dialogue.rechat')
+             AND r.request_payload->>'multichat' = 'true'
+             AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
+             AND ((r.status = 'pending' AND r.created_at > statement_timestamp() - interval '90 seconds') OR EXISTS (
+                 SELECT 1 FROM core_message_queue q
+                 LEFT JOIN core_context_event e ON e.request_id = r.request_id AND e.chain_id = r.chain_id
+                     AND e.event_type = 'dialogue' AND e.context_metadata->'message_id' = to_jsonb(q.id)
+                 WHERE q.request_id = r.request_id AND q.message_type = 'dialogue'
+                 AND q.payload #>> '{result,kind}' = 'npc_reply'
+                 AND ((q.status = 'completed' AND q.completed_at > statement_timestamp() - interval '90 seconds')
+                     OR (q.status = 'delivered' AND (
+                     (e.dialogue_status = 'pending' AND q.delivered_at > statement_timestamp() - interval '90 seconds')
+                     OR (e.dialogue_status = 'spoken' AND (
+                         (e.context_metadata->>'multichat_playing' = 'true' AND e.updated_at > statement_timestamp() - interval '90 seconds')
+                         OR e.updated_at > statement_timestamp() - interval '1 second'
+                     ))
+                 )))
+             )) LIMIT 1",
+            [$playthrough, $session]
+        ) !== false;
+    }
+
+    /** Reads the small partial index, including scoped roots with no queued segments between turns. */
+    public static function openRechatChains(string $playthrough): array
+    {
+        return self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT chain_id FROM core_dialogue_request WHERE rechat_open AND request_payload->>'playthrough_id' = ?",
+            [$playthrough]
+        );
+    }
+
+    /** Select only pending work and undelivered replies of the named load and conversation. */
+    public static function cancellableRequests(string $playthrough, string $session, string $conversation): array
+    {
+        return self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT r.request_id FROM core_dialogue_request r WHERE r.conversation_id = ?
+             AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
+             AND (r.status = 'pending' OR EXISTS (SELECT 1 FROM core_message_queue m
+                 WHERE m.request_id = r.request_id AND m.status IN ('pending', 'completed')))",
+            [$conversation, $playthrough, $session]
+        );
+    }
+
+    /** A receipt names its chain. A new turn replaces only its own conversation. */
+    public static function openRechat(?string $chain = null, ?string $conversation = null): ?array
+    {
+        $where = $chain === null ? 'conversation_id IS NOT DISTINCT FROM CAST(? AS uuid)' : 'chain_id = ?';
         $row = self::getInstance()->entityManager->getConnection()->fetchAssociative(
-            'SELECT request_id, chain_id, request_payload, listener_rid, listener_character_id
-             FROM core_dialogue_request WHERE rechat_open'
+            'SELECT request_id, chain_id, conversation_id, request_payload, listener_rid, listener_character_id
+             FROM core_dialogue_request WHERE rechat_open AND ' . $where,
+            [$chain ?? $conversation]
         );
         if ($row === false) {
             return null;

@@ -34,13 +34,18 @@ use Chim\Lib\RequestBody;
 use Chim\Managers\ActionsManager\ActionOfferCapture;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\DirectorSceneSpeech;
 use Chim\Managers\ActionsManager\RentRoomAction;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\GenerationCancelled;
 use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\GameBridge;
@@ -63,13 +68,24 @@ try {
     }
     $wire = get_object_vars($requestObject);
     foreach (array_keys($wire) as $key) {
-        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id'], true)) {
+        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id', 'ambient', 'generations', 'connection_epoch'], true)) {
             throw new InvalidArgumentException('The Director scene request has a field it cannot carry.');
         }
     }
     // An automatic scene names the moment the server offered; its direction is the stored one, never game text.
     $momentId = array_key_exists('moment_id', $wire) ? requestUuid($wire['moment_id'], 'moment_id') : null;
-    if ($momentId !== null) {
+    $ambient = null;
+    if (array_key_exists('ambient', $wire)) {
+        $ambient = $wire['ambient'] instanceof stdClass ? get_object_vars($wire['ambient']) : [];
+        if ($momentId !== null || array_key_exists('text', $wire) || !isset($wire['multichat'], $wire['conversation_id'])
+            || count($ambient) !== 3 || !is_int($ambient['min'] ?? null) || !is_int($ambient['max'] ?? null)
+            || $ambient['min'] < 4 || $ambient['max'] > DirectorSceneScript::MAX_AMBIENT_LINES || $ambient['min'] > $ambient['max']
+            || !in_array($ambient['generations'] ?? null, [1, 2], true)) {
+            throw new InvalidArgumentException('Invalid idle conversation limits.');
+        }
+        $instruction = 'Two locals exchange a short everyday observation and response. Alternate speakers and finish naturally. '
+            . 'Use one short spoken sentence per turn. No actions, narration, player or scene directions.';
+    } elseif ($momentId !== null) {
         if (array_key_exists('text', $wire)) {
             throw new InvalidArgumentException('An automatic Director scene carries moment_id instead of text.');
         }
@@ -96,10 +112,34 @@ try {
             $roster
         ),
     ];
+    // The same queue reservation applies to explicit casts and claimed moments.
+    if (array_key_exists('multichat', $wire)) {
+        if (!in_array($wire['multichat'], [1, 2], true) || ($momentId !== null && !isset($wire['conversation_id']))) {
+            throw new InvalidArgumentException('Invalid Multichat queue.');
+        }
+        $input['multichat'] = $wire['multichat'];
+        if (array_key_exists('connection_epoch', $wire)) {
+            if (!isset($wire['conversation_id']) || !is_int($wire['connection_epoch']) || $wire['connection_epoch'] < 1) {
+                throw new InvalidArgumentException('Invalid Multichat connection.');
+            }
+            $input['connection_epoch'] = $wire['connection_epoch'];
+        }
+        $input['generations'] = ($wire['generations'] ?? $ambient['generations'] ?? null) === 1 ? 1 : 2;
+        if (array_key_exists('conversation_id', $wire)) {
+            $input['conversation_id'] = requestUuid($wire['conversation_id'], 'conversation_id');
+        }
+    }
+    if ($ambient !== null) {
+        if (count($roster) !== 2 || $offersActions) {
+            throw new InvalidArgumentException('An idle pair must contain two actors with no action offers.');
+        }
+        $input['ambient'] = $ambient;
+    }
     $playthrough = $input['playthrough_id'];
     $session = $input['session_id'];
     $chainId = $input['chain_id'];
-    $expires = new DateTimeImmutable('+90 seconds');
+    // Idle plans can wait across several player turns. Keep a bounded disconnect backstop.
+    $expires = new DateTimeImmutable($ambient === null ? '+90 seconds' : '+600 seconds');
     Database::boot();
     $messages = MessageHandler::createDefault();
 
@@ -142,7 +182,7 @@ try {
             $instruction = $moment['direction'];
         }
 
-        $request = $messages->createRequest('player', $input);
+        $request = $messages->createRequest(DialogueRechat::scope($input, cast: true), $input);
         $resolver = RuntimeReferenceResolver::createDefault();
         $cast = [];
         $catalogs = [];
@@ -180,7 +220,7 @@ try {
                 $sceneSleepPolicy,
                 [CompanionOrders::class, 'readSleepPolicy'],
             );
-            $actions = DirectorSceneCatalog::freeze(
+            $actions = isset($input['ambient']) ? [] : DirectorSceneCatalog::freeze(
                 $playthrough,
                 $characterId,
                 $input['gamets'],
@@ -237,15 +277,30 @@ try {
             ),
             'eligible' => $eligible,
         ];
+        if (isset($input['multichat'])) {
+            $pending['multichat'] = $input['multichat'];
+            if (isset($input['ambient'])) {
+                $pending['ambient'] = $input['ambient'];
+            }
+            if (isset($input['conversation_id'])) {
+                $pending['conversation_id'] = $input['conversation_id'];
+                $pending['connection_epoch'] = $input['connection_epoch'] ?? 0;
+            }
+        }
         if (DirectorScenePlan::begin($playthrough, $session, $chainId, $request->requestId, $pending) !== DirectorScenePlan::STORED) {
             return 'The Director scene belongs to an old game or was already received.';
         }
-        DialogueRechat::close();
-        $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
+        // The plan row fences each opted-in chain. A newer sibling is not a superseding player turn.
+        $cancelled = [];
+        if (!isset($input['multichat'])) {
+            DialogueRechat::close();
+            $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
+        }
         NpcGreetingDAO::releaseUnconfirmed();
         DialogueRequest::create(
             $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $chainId,
-            RuntimeId::PLAYER, null, null, null, $momentId === null ? 'director_scene' : 'director_scene_auto', $input, $request->createdAt
+            RuntimeId::PLAYER, null, null, null, $momentId === null && !isset($input['ambient']) ? 'director_scene' : 'director_scene_auto',
+            $input, $request->createdAt
         );
         $message = $messages->enqueue($request, DirectorSceneScript::MESSAGE_TYPE, $expires);
 
@@ -274,11 +329,11 @@ try {
         );
     }
 
-    $current = static function () use ($playthrough, $session, $chainId, $expires, $messages, $messageId, $request, $connectorId): bool {
+    $current = static function () use ($playthrough, $session, $chainId, $expires, $messages, $messageId, $request, $connectorId, $input): bool {
         if (new DateTimeImmutable() >= $expires || !Playthrough::companionCommentSessionMatches($playthrough, $session)
             || !DirectorScenePlan::isPending($playthrough, $session, $chainId)
             || QueuedMessage::findById($messageId)?->getStatus() !== MessageStatus::Pending
-            || $messages->isSuperseded($request)) {
+            || (!isset($input['multichat']) && $messages->isSuperseded($request))) {
             return false;
         }
         $config = new ConfigManager();
@@ -300,6 +355,41 @@ try {
 
             return $cancelledDuringCall;
         };
+        $canDispatch = $current;
+        $nearby = [];
+        if (isset($input['conversation_id'])) {
+            // Freeze bystanders before planning. Keep the game calls outside the dialogue transaction.
+            $game = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php');
+            $witness = null;
+            try {
+                $witness = (new ScheduleBroker($game))->clock($playthrough, $session, 1000)['witness'];
+                $nearby = DirectorSceneLine::nearbyActors($game, $witness, $cast[0]['rid']);
+            } catch (GameRpcException) {
+                Logger::log(Logger::INFO, 'DirectorSceneApi', "Scene {$chainId} has no verified bystanders.");
+                if ($ambient !== null && $witness === null) {
+                    return;
+                }
+            }
+        }
+        if ($ambient !== null) {
+            // A hard exit sends no cancel. Recheck only at dispatch, never from a transaction or the polling loop.
+            $canDispatch = static function () use ($game, $witness, $current, $chainId, &$cancelledDuringCall): bool {
+                if ($cancelledDuringCall || !$current()) {
+                    return false;
+                }
+                try {
+                    $answer = $game->exchange('game.socket.current', [], 150, $witness);
+                    if (($answer['result']['current'] ?? null) === true) {
+                        return true;
+                    }
+                } catch (GameRpcException) {
+                    // An unavailable broker cannot prove this socket is still connected.
+                }
+                $cancelledDuringCall = true;
+                Logger::log(Logger::INFO, 'DirectorSceneApi', "Idle scene {$chainId} lost its game connection.");
+                return false;
+            };
+        }
         $model = LLMWrapper::forDialogue(is_int($connectorId) ? $connectorId : null, new DatabaseLlmRequestRecorder());
         $speakerIds = array_column($cast, 'token');
         $actionIds = [];
@@ -326,7 +416,7 @@ try {
                 ),
             ];
         }
-        $notes = DirectorSceneNote::current($playthrough, $session);
+        $notes = $ambient === null ? DirectorSceneNote::current($playthrough, $session) : [];
         $parameterRule = $typedSpeakers === []
             ? 'Do not add parameters, targets, commands, or scripts. '
             : 'An argument-free action has no arguments object. follow_actor and inspect require arguments.target, one exact name from that speaker\'s list. Do not add any other argument, command, or script. ';
@@ -336,7 +426,8 @@ try {
         $parser = new DirectorSceneParser(DirectorSceneScript::responseSchema(
             $speakerIds,
             array_values($actionIds),
-            $typedSpeakers
+            $typedSpeakers,
+            $ambient
         ));
         $playerName = PlayerName::forDisplay();
         $playerLine = 'The player is ' . json_encode($playerName === '' ? 'unnamed' : $playerName, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
@@ -359,7 +450,10 @@ try {
                     . 'Example for "Bryn is cold and asks the player to light a fire, Olaf offers to fetch wood": first Bryn to player, '
                     . '"Bryn is shivering, complains about the cold and asks the player to light a fire."; then Olaf to player, '
                     . '"Olaf sees Bryn shivering and offers to go and fetch firewood." '
-                    . 'Use as few lines as the direction needs, at most five, and at most three actions. Do not invent actors or important facts, '
+                    . ($ambient === null
+                        ? 'Use as few lines as the direction needs, at most five, and at most three actions. '
+                        : "Plan {$ambient['min']} to {$ambient['max']} lines. Alternate speakers. Each listener is the other NPC. Return an empty actions array. ")
+                    . 'Do not invent actors or important facts, '
                     . 'and never decide what the player says or does. ' . $playerLine
                     . 'An action uses that speaker\'s own line number in after_line and one action id from that speaker\'s list. '
                     . $parameterRule
@@ -378,62 +472,99 @@ try {
         if (!$current()) {
             return;
         }
-        $reply = $model->fastRequest(new LLMRequest(
-            messages: $sceneMessages,
-            stream: false,
-            jsonMode: true,
-            jsonSchema: $parser->getJsonSchema(),
-            responseParser: $parser,
-            readTimeout: 30.0,
-            totalTimeout: 60.0,
-            maxResponseBytes: 16384,
-            cancelWhen: $cancelWhen,
-            meta: ['purpose' => DirectorSceneScript::MESSAGE_TYPE, 'omit_payload_logs' => true],
-        ));
-        if ($cancelledDuringCall || !is_array($reply->data)) {
-            return;
-        }
-        $plan = DirectorSceneScript::assemble(
-            $chainId,
-            $playthrough,
-            $session,
-            $cast,
-            $catalogs,
-            $reply->data,
-            $evidence,
-            $rentFees,
-        );
-        if ($plan['actions'] !== []) {
-            $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
-            $service = $decision === null ? null : TypedChoice::forJevConnector($decision);
-            if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
-                || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
-                $plan['actions'] = [];
+        $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
+        try {
+            if ($release !== null && !$canDispatch()) {
+                return;
+            }
+            $reply = $model->fastRequest(new LLMRequest(
+                messages: $sceneMessages,
+                stream: false,
+                jsonMode: true,
+                jsonSchema: $parser->getJsonSchema(),
+                responseParser: $parser,
+                readTimeout: 30.0,
+                totalTimeout: 60.0,
+                maxResponseBytes: 16384,
+                cancelWhen: $cancelWhen,
+                meta: ['purpose' => DirectorSceneScript::MESSAGE_TYPE, 'omit_payload_logs' => true],
+            ));
+            if ($cancelledDuringCall || !is_array($reply->data)) {
+                return;
+            }
+            $plan = DirectorSceneScript::assemble(
+                $chainId,
+                $playthrough,
+                $session,
+                $cast,
+                $catalogs,
+                $reply->data,
+                $evidence,
+                $rentFees,
+                $ambient,
+            );
+            if ($plan['actions'] !== []) {
+                $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
+                $service = $decision === null ? null : TypedChoice::forJevConnector($decision);
+                if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
+                    || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
+                    $plan['actions'] = [];
+                }
+            }
+        } finally {
+            if ($release !== null) {
+                $release();
             }
         }
         // The Director only set the scene. Each NPC now plays its part with its own model, profile, memories and history.
         $castNames = array_column($cast, 'name');
         $plan = DirectorScenePerformance::perform(
             $plan,
-            static fn (array $line, array $said): ?array => directorSceneReply($input, $line, $said, $castNames, $request->requestId, $cancelWhen),
+            static fn (array $line, array $said): ?array => directorSceneReply(
+                $input, $line, $said, $castNames, $request->requestId, $cancelWhen, $canDispatch
+            ),
             $playerName,
-            $cancelWhen
+            $cancelWhen,
+            requireAllLines: $ambient !== null
         );
-        if ($plan === null || $cancelledDuringCall || !$current()) {
+        // A failed performance can drop a beat. Never publish a shortened or non-alternating idle exchange.
+        if ($plan === null || $cancelledDuringCall || !$current()
+            || ($ambient !== null && count($plan['lines']) !== count($reply->data['lines']))) {
             return;
         }
-        $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request): ?array {
+        $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request, $input, $canDispatch): ?array {
+            if (isset($input['conversation_id']) && !$canDispatch()) {
+                return null;
+            }
             return DirectorSceneSpeech::forNpc($line, $request->requestId);
         });
+        // Missing audio permits text fallback. A disconnected idle scene must instead retire before publication.
+        if ($ambient !== null && !$canDispatch()) {
+            return;
+        }
         $queue = DirectorSceneScript::withoutStoredFields($plan);
+        if (isset($input['conversation_id'])) {
+            $queue['conversation_id'] = $input['conversation_id'];
+        }
         $publication = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId
+            $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId, $input, $nearby
         ) {
             if (!$current()) {
                 return null;
             }
             $stored = $plan;
             $stored['eligible'] = $eligible;
+            if (isset($input['multichat'])) {
+                $stored['multichat'] = $input['multichat'];
+                if (isset($input['ambient'])) {
+                    $stored['ambient'] = $input['ambient'];
+                }
+                if (isset($input['conversation_id'])) {
+                    $stored['conversation_id'] = $input['conversation_id'];
+                    $stored['nearby'] = $nearby;
+                    $stored['connection_epoch'] = $input['connection_epoch'] ?? 0;
+                }
+            }
             if (!DirectorScenePlan::publish($playthrough, $session, $chainId, $stored)) {
                 return null;
             }
@@ -461,6 +592,9 @@ try {
         DirectorScenePlan::cancelIfPending($chainId);
         DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable());
     }
+} catch (GenerationCancelled) {
+    // The accepted request was withdrawn. Its finally block already released the queue reservation.
+    return;
 } catch (JsonException|InvalidArgumentException $exception) {
     if (!$accepted) {
         sendErrorResponse(400, $exception->getMessage());

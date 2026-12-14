@@ -26,6 +26,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueEventRecorder;
 use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\GenerationCancelled;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\MessageHandler\Message\MessageStateException;
@@ -66,6 +67,11 @@ try {
         'listener_rid' => $rid->value,
         'listener_character_id' => $npcId,
     ];
+    if (($wire['multichat'] ?? false) === true) {
+        $input['conversation_id'] = requestUuid($wire['conversation_id'] ?? null, 'conversation_id');
+        $input['multichat'] = true;
+        $input['generations'] = ($wire['generations'] ?? null) === 1 ? 1 : 2;
+    }
     $seats = ($wire['seat_orders'] ?? null) === 1;
     $sleep = $sleepOffer;
     $playthrough = $input['playthrough_id'];
@@ -89,16 +95,19 @@ try {
         if ($connectorId === null) {
             return 'Choose a JEV Decisions connector in Global Settings.';
         }
-        $request = $messages->createRequest('player', $input);
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         $actor = RuntimeReferenceResolver::createDefault()->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid->value, $request->requestId);
         if (!$actor->isResolved() || characterId($actor) !== $npcId
             || new DateTimeImmutable() >= $expires) {
             return 'This companion is no longer available for Director Mode.';
         }
 
-        DialogueRechat::close();
-        DirectorScenePlan::retireOpen($playthrough, $session);
+        DialogueRechat::replace($input['conversation_id'] ?? null);
+        DirectorScenePlan::retireOpen($playthrough, $session, conversation: $input['conversation_id'] ?? null);
         $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
+        if (isset($input['multichat'], $input['conversation_id'])) {
+            $cancelled = array_merge($cancelled, $messages->cancelInScopes(['cast:' . $input['conversation_id']]));
+        }
         NpcGreetingDAO::releaseUnconfirmed();
         DialogueRequest::create(
             $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $chainId,
@@ -149,6 +158,7 @@ try {
             }
             return $cancelledDuringCall;
         };
+        $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
         // JEV only: the two-step chat fallback connector is never asked for a Director order.
         $resolver = ActionResolver::forJevDecisions();
         // Follow and Wait are withheld separately while each one's own hold is still running. Release and Sit stay.
@@ -227,6 +237,7 @@ try {
                 );
                 $lineEnvelope = $messages->complete($lineMessage->id, [
                     'type' => 'dialogue.result',
+                    ...conversationEcho($input),
                     'session_id' => $input['session_id'],
                     'origin_request_id' => $request->requestId,
                     'chain_id' => $input['chain_id'],
@@ -269,6 +280,9 @@ try {
                 ->completed($request->requestId, $line['speech']['text']);
         }
     } finally {
+        if (isset($release)) {
+            $release();
+        }
         // Completed, delivered and already cancelled messages keep their existing state.
         foreach ([$messageId, $lineMessageId ?? null] as $pendingId) {
             if ($pendingId !== null && QueuedMessage::findById($pendingId)?->getStatus() === MessageStatus::Pending) {
@@ -281,6 +295,9 @@ try {
         }
         DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable());
     }
+} catch (GenerationCancelled) {
+    // The accepted request was withdrawn. Its finally block already released the queue reservation.
+    return;
 } catch (JsonException|InvalidArgumentException $exception) {
     if (!$accepted) {
         sendErrorResponse(400, $exception->getMessage());

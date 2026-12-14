@@ -31,6 +31,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,7 @@ namespace chim {
         bool seat;
         bool sleep;
         bool follow;
+        bool requiresFollower = false;
     };
 
     // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().
@@ -607,5 +609,7 @@ namespace chim {
         // The orders the loaded save's co-save holds, until the first player update takes them back.
         std::vector<SavedOrder> savedOrders;
         Clock::time_point nextCheck;
+        // Per-recipient acknowledgement cooldowns, accessed only during game-thread presentation.
+        std::unordered_map<RE::FormID, Clock::time_point> nextReply;
     };
 }

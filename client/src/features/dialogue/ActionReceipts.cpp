@@ -409,6 +409,10 @@ namespace chim {
             },
             session.localEpoch,
             [generation, session]() { return ActionReceipts::get().dropGeneration.load() == generation && LoadEpoch::matches(session); });
+        // Optional speech never controls whether the outcome is posted.
+        if (queued && argOutcome == Outcome::APPLIED && argReceipt.onGroupApplied) {
+            argReceipt.onGroupApplied();
+        }
         if (!queued) {
             spdlog::warn("action_receipt_dropped message_id={} request_id={} chain_id={} session_id={} reason=not_queued", messageId, requestId, chainId,
                 sessionId);

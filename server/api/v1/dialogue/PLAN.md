@@ -2452,14 +2452,24 @@ exchange still closes it, and does not start a cooldown.
 
 ## 19. Group conversations and continuity
 
-Status (2026-11-22): **conversation continuity and explicit group
-conversations are implemented.** The private narrator is implemented apart
-from this flow, on its own checkpoints (`POST /api/v1/narrator/checkpoint`,
-`managers/Narrator/NarratorCheckpoints.php`); scene commentary by NPCs remains
-planned.
-Bounded Rechat above uses a single chain. This section records the intent
-behind the conversation model removed for issue #37 and how it is built on
-the existing flow instead. No route or table was added.
+Multichat is opt-in. A client that negotiates `conversation_scopes_v2` can
+run independent casts. The plugin owns ephemeral membership and chooses UUIDs.
+The server uses the existing request, delivery and witnessed event records.
+The legacy single exchange remains available without this capability.
+
+Requested scenes, moments and automatic idle pairs share the Director planner
+and sequential NPC performances. Idle pairs have no actions. Their four to
+eight lines cost one planning call plus one call per line. At the default
+two-generation limit both idle pairs share the second slot. Each turn checks
+the reservation again after waiting. Player requests, queued replies and
+playback defer each new idle call until one second after playback. An early
+Rechat receipt sets `multichat_playing`. Its `multichat_ended` report only
+releases that scheduling hold and supplies no new spoken evidence. Stale
+player work ages out after 90 seconds. Idle plans have a ten-minute safety
+timeout to allow for repeated player turns without reserving a generation
+slot while waiting. The game cancels on loss of hearing
+range or takeover. The scene recorder attaches the conversation UUID and
+verified nearby witnesses only to completed lines.
 
 ### Today
 
@@ -2472,36 +2482,35 @@ every player line and ties together that line, its reply and its rechats.
 
 - An ordinary typed or voice `dialogue.request` may carry an optional
   top-level `conversation_id`. A present value must be a UUID (400
-  otherwise); it is trimmed and lowercased, held apart from the
-  `dialogue.request.received` plugin filter, and kept only for a player
-  line with `input_mode` `standard` or `voice`. Soulgaze, companion comments
-  and narrator turns never have one.
-- The server never creates it. It is stored in the existing request payload
-  (`core_dialogue_request.request_payload`), copied into the existing
-  `context_metadata` of the player line and NPC reply events by
-  `DialogueEventRecorder`, and echoed top-level on every `dialogue.result`
-  of the request (player line and NPC reply).
-- `dialogue.rechat` takes the root request's stored value; a value the client
-  sends with the continuation is ignored.
-- `DialogueContextRequest::conversationId` adds a fixed preference of 2 to
-  history candidates of earlier chains with the same ID, after the existing
-  presence, status, time and playthrough filters. Candidate, event and token
-  limits are unchanged; see `managers/ContextManager/README.md`.
-- The DLL keeps the ID in memory on the game thread for one load session,
-  WebSocket connection and player cell. There is no member state, idle
-  timeout or persisted client history.
+  otherwise). The server keeps it apart from the request filter. Negotiated
+  scene, moment, companion and order work can carry the same identity.
+- The server stores it in `core_dialogue_request.conversation_id` and the
+  request payload. A partial unique index limits open roots per conversation.
+  Legacy requests share one slot. Continuations inherit the root identity.
+  The short dialogue lock still protects replacement, sealing and claims.
+- The same UUID follows results and witnessed events. For a negotiated live
+  conversation, context selection prioritizes up to eight matching witnessed
+  replies within the existing limits. Selected context remains chronological.
+  There is no fixed two-point bonus. Both context and memory grouping use
+  conversation identity before falling back to the older grouping rules.
+- Idle NPC pairs use ordered Director plans. A player addressing a participant
+  retires the remaining plan and starts a new chain under its UUID. Other
+  conversations continue. A load retires old-session work. The earlier spoken
+  lines remain available only to witnesses. Private guest invitations stay
+  under narrator checkpoint authority. Background Life IDs stay integers.
+
 - An NPC the request addresses but the server cannot resolve gets only the
   current chain as history (`currentChainOnly`), never the scene history.
 
 ### Explicit group conversations (implemented)
 
-The player chooses up to three nearby, registered and active NPCs in the CHIM 4
-chat. The DLL keeps that roster in memory on the game thread, with the same
-lifetime as `conversation_id` (load session, connection and player cell), and
-drops a member that leaves. A typed or voice line goes to a member, and a root
+The picker allows three nearby NPCs by default and up to six with Multichat.
+Membership is kept on the game thread. Direct address and sustained approaches
+can add members for the next chain. Distance and place checks remove them.
+A new joining cannot reclaim a turn sealed for an earlier joining. A typed or voice line goes to a member, and a root
 request that opts into Rechat may carry:
 
-- `rechat_roster`: a list of two or three distinct `{rid, character_id}`
+- `rechat_roster` contains two to three distinct (up to six negotiated) `{rid, character_id}`
   pairs. Each pair must be in `rechat_audience` with the same ID, and the
   request's `routing.listener_rid` must be one of them; anything else is a
   400. It is ignored without `rechat_mode`.
@@ -2548,19 +2557,18 @@ marker, cancellation, sealing and receipt rules are the existing ones. The
   from the request's rids through `core_npc_actor` exactly as
   `speaker_character_id` and `listener_character_id` are today; the player
   stays `{player: true}`. Who takes part comes from `actors.present`,
-  `routing` and the ListenerManager listener group. No member table is added
-  until the rules for joining and leaving are agreed.
+  `routing` and the ListenerManager listener group. No membership table is required.
 - **Turns.** The DLL keeps choosing the responder. A follow-up by another NPC
   is another request through the same path, with its own MessageHandler
   request context, so it can be cancelled by new player input like any other.
 - **Context (implemented).** `core_context_event` already holds every line
-  with its characters; context selection adds a bounded preference for events
-  of the same `conversation_id`, next to the existing chain score.
+  with its witnesses. Live UUIDs group interleaved exchanges separately in
+  both recent context and witnessed memory.
 - **Narrator (implemented, differently).** The private narrator speaks only to
   the player, through its own immutable checkpoints, definitions and histories
   (`core_narrator_checkpoint`, `core_narrator_definition`,
   `core_narrator_transcript`) and a `narrator` MessageHandler notice per line;
-  it is not an NPC, takes no part in conversations and needs no identity table.
+  private guests use the heard checkpoint invitation and never join an NPC cast.
   Its welcome, random, bored, quest, book, Smart Wait, cancel and retire turns
   are documented in `managers/Narrator/NarratorCheckpoints.php` and
   `api/v1/HEALTH.md`. The selected narrator is chosen per save in CHIM Chat

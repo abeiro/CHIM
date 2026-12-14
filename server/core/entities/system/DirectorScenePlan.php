@@ -67,9 +67,9 @@ class DirectorScenePlan extends AbstractDirectorScenePlan
     /**
      * Supersedes open plans for the playthrough, or for one load when a session is given.
      */
-    public static function retireOpen(string $playthroughId, ?string $sessionId = null, ?string $chainId = null, ?string $requestId = null): void
+    public static function retireOpen(string $playthroughId, ?string $sessionId = null, ?string $chainId = null, ?string $requestId = null, ?string $conversation = null): void
     {
-        DirectorScenePlanDAO::retireOpen($playthroughId, $sessionId, $chainId, $requestId);
+        DirectorScenePlanDAO::retireOpen($playthroughId, $sessionId, $chainId, $requestId, $conversation);
     }
 
     /**

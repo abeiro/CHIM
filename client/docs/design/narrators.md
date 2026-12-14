@@ -1,5 +1,11 @@
 # Private narrators
 
+With [Multichat](multi-conversation.md) enabled, ordinary private replies and
+scene commentary carry a private UUID through invited guest turns. The UUID
+cannot grant access. The session, heard child checkpoint, guest, preference
+revision and single-use invitation must still match. Private transcripts stay
+out of NPC memory. Nearby actors cannot join and guests never acquire order rights.
+
 Open CHIM chat and expand **Private narrator**. Create a definition with a name, personality, background, style, voice, and optional profile ID. A blank profile uses the server's default. Saving a definition creates a revision. Choose **Select narrator** to choose which narrator answers. The name (`settings.name`) is what the HUD cue, the transcript, notices and Recent Context show for that narrator; no speaker label is fixed in the plugin.
 
 The chat page this describes is version 35. The plugin opens only a page of exactly that version.

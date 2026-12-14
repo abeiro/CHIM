@@ -4,6 +4,38 @@ In chim Global Settings, open Task connectors, choose a Director model, and
 enable Director Mode. In CHIM chat, choose Direct to give the current eligible
 companion an order. Send and Enter continue to submit normal dialogue.
 
+## Multichat (experimental)
+
+Turn on Multichat in the audio settings and restart the game. The default is off
+(`Multichat=0` under `[Audio]` in chim.ini). The server must advertise
+`server.capabilities.conversation_scopes_v2` and `director_scene`. Older servers
+keep the usual single scene. A player turn preserves unrelated concurrent scenes.
+
+Select two or more NPCs and use Direct. While they talk, select a separate
+group and use Direct again. Each group takes turns at its own pace. An NPC
+can belong to only one active group, including while a plan is being prepared.
+[Multichat](multi-conversation.md) also starts nearby idle pairs automatically.
+Requested scenes, moments and idle pairs all use the same Director plan.
+The Director supplies instructions. Each NPC generates its line in order,
+with the previous performances in context. An idle pair has no actions and
+uses five to nine model calls for four to eight lines, including the plan.
+The game checks hearing range during generation and playback. Both pairs
+share the background generation slot so the player can still get a reply.
+The next planning or performance call waits while a player reply is pending
+or playing and for one second after playback. Already voiced lines can play.
+Each script keeps its own turn order and cooldown. Addressing a member retires
+that plan and starts a dynamic chain under the same conversation UUID. Other
+casts continue. Only speech that actually started contributes witnessed context.
+
+Before planning a scoped scene the server asks the game for up to 40 people
+within 1,024 units of the first cast member. A playback report can name only
+cast members and these bystanders, and their active registrations must still
+match. If the nearby read fails or the game reconnects during it, only the
+cast is eligible. Someone arriving later can hear audio but gains no memory
+from that plan. A failed idle performance ends the plan immediately.
+
+## Director orders
+
 Director supports Follow, Wait, Release and Sit when CHIM can offer a seat
 order. It also sends `sleep_orders: 1` and `action_receipts: 1` together when
 that same listener can be sent to bed and both capabilities are the same live
@@ -90,7 +122,8 @@ The server answers at once. A skip is logged; `off`, `director_off` and
 five minutes. An offered scene names a subset of the reported NPCs. The next
 quiet poll sends it as a normal Director scene request with `moment_id` instead
 of text and no action offers (`DirectorSceneRequest::sendMoment`); one actor is
-allowed. The offer is dropped if the world is no longer quiet, the load or
-connection changed, 12 seconds passed, or another scene request is still being
-planned. Refusals go to the log, never to the chat. Planning, voices, playback
-and supersession are those of a scene the player asked for.
+allowed. The offer expires after 12 seconds, on a load or connection change,
+or when the world stops being quiet. On a single channel, another pending
+plan also blocks it. With negotiated Multichat, `sendMoment` can reserve a
+free channel alongside a disjoint cast. Refusals go to the log. The same
+planning, voice, playback and cancellation rules apply as for a requested scene.

@@ -93,6 +93,7 @@ use Chim\Managers\ActionsManager\ActionMetadata;
 use Chim\Managers\ActionsManager\ContentActions;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
+use Chim\Managers\ActionsManager\GroupAcknowledgements;
 use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
@@ -162,6 +163,7 @@ use Chim\Managers\ContextManager\PlayerLineDelivery;
 use Chim\Managers\ContextManager\ContinueSpeaking;
 use Chim\Managers\ContextManager\DialogueContext;
 use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\GenerationCancelled;
 use Chim\Managers\ContextManager\DialogueRechatChoice;
 use Chim\Managers\ContextManager\DialogueRechatPolicy;
 use Chim\Managers\DialogueManager\ResolvedGesture;
@@ -528,7 +530,12 @@ try {
         $input[DialogueRechatChoice::FIELD], $input[DialogueRechatChoice::STORED], $input[DialogueRechatPolicy::TURNS_FIELD]);
     // The optional conversation the DLL groups this line in, held apart from plugins; an invalid one is a 400.
     $conversationId = array_key_exists('conversation_id', $input) ? requestUuid($input['conversation_id'], 'conversation_id') : null;
-    unset($input['conversation_id']);
+    $multichat = ($input['multichat'] ?? false) === true;
+    $generations = ($input['generations'] ?? null) === 1 ? 1 : 2;
+    if ($multichat && $conversationId === null) {
+        throw new InvalidArgumentException('Multichat requires a conversation_id.');
+    }
+    unset($input['conversation_id'], $input['multichat'], $input['generations']);
     // The generic hook cannot supply a private observation or redirect one from the original turn.
     unset($input[EffectObservation::FIELD], $input[GuardBountyObservation::FIELD], $input['listener_spells'], $input[SkillObservation::FIELD]);
     $skillObservation ??= null;
@@ -662,7 +669,7 @@ try {
     $nearbyPublicBinding = $observation === null && $rechatMode === null && ($nearbyPublicBinding ?? null) !== null
         && $nearbyPublicBinding === NearbyPublicProfiles::binding($input) ? $nearbyPublicBinding : null;
     $rechatRoster = $rechatRosterInput === null ? null
-        : DialogueRechat::roster($rechatRosterInput, $rechatAudience, (string) $capturedRechatListener);
+        : DialogueRechat::roster($rechatRosterInput, $rechatAudience, (string) $capturedRechatListener, $multichat);
     // The playthrough and session the line was spoken in. They are never filled in from the ones the server follows now.
     $session = dialogueSession($input);
     // The inventory the game read for the line's NPC, frozen with the player and NPC it was read for.
@@ -1060,12 +1067,17 @@ try {
             $input['rechat_roster'] = $rechatRoster;
         }
     }
-    // Only an ordinary typed or spoken player line joins a conversation: a plugin cannot add or change one,
-    // and a Soulgaze scene never belongs to one.
-    unset($input['conversation_id']);
-    if ($conversationId !== null && $speakerRid === RuntimeId::PLAYER && $observation === null
-        && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)) {
+    // Restore only the original player identity for a direct line or its negotiated continuation.
+    // Private observations never belong to the public conversation.
+    unset($input['conversation_id'], $input['multichat'], $input['generations']);
+    $ordinaryLine = $observation === null && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true);
+    if ($conversationId !== null && $speakerRid === RuntimeId::PLAYER
+        && ($ordinaryLine || ($multichat && ContinueSpeaking::isRequest($input)))) {
         $input['conversation_id'] = $conversationId;
+        if ($multichat) {
+            $input['multichat'] = true;
+            $input['generations'] = $generations;
+        }
     }
 
     Database::boot();
@@ -1543,10 +1555,21 @@ function dialogueSession(array $input): array
         }
     }
 
-    return [
+    $session = [
         'playthrough_id' => requestUuid($input['playthrough_id'] ?? null, 'playthrough_id'),
         'session_id' => requestUuid($input['session_id'] ?? null, 'session_id'),
     ];
+    // One-off spoken comments carry their own ID. Private narrator turns use their checkpoint instead.
+    if (($input['multichat'] ?? false) === true && in_array($input['type'] ?? null, [
+        'dialogue.companion_comment', 'dialogue.npc_bored', 'dialogue.event_comment', 'dialogue.quest_comment',
+        'dialogue.plugin_turn_request', 'dialogue.plugin_turn',
+    ], true)) {
+        $session['conversation_id'] = requestUuid($input['conversation_id'] ?? null, 'conversation_id');
+        $session['multichat'] = true;
+        $session['generations'] = ($input['generations'] ?? null) === 1 ? 1 : 2;
+    }
+
+    return $session;
 }
 
 /**
@@ -1626,7 +1649,12 @@ function admitDialogue(
         if ($soulgazeDescription !== null && !is_array(UseSoulGazeAction::boundScene($input, $soulgazeDescription))) {
             return 'action_listener_changed';
         }
-        $request = $messages->createRequest('player', $input);
+        $conversation = isset($input['multichat']) ? $input['conversation_id'] : null;
+        if ($conversation !== null && (!is_string($input['session_id'] ?? null)
+            || !Playthrough::companionCommentSessionMatches($playthroughId, $input['session_id']))) {
+            return 'inactive_load_session';
+        }
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         // An actor that cannot be resolved does not stop the dialogue; it continues without a character ID.
         $resolver = RuntimeReferenceResolver::createDefault();
         $listener = $listenerRid === null
@@ -1636,12 +1664,23 @@ function admitDialogue(
         if ($observationCharacter !== null && ($listener === null || characterId($listener) !== $observationCharacter)) {
             return 'action_listener_changed';
         }
-        DialogueRechat::close();
+        if ($conversation !== null && isset($input['rechat_mode'])) {
+            DialogueRequest::pruneRechat(new DateTimeImmutable('-' . DialogueRechat::FLOOR_HOLD_SECONDS . ' seconds'));
+            if (count(DialogueRequest::openRechatChains($playthroughId)) >= 3
+                && DialogueRequest::openRechat(conversation: $conversation) === null) {
+                return 'conversation_limit';
+            }
+        }
+        DialogueRechat::replace($conversation);
         $bookContext = $speakerRid === '00000014' ? CompanionReading::admit($input, $request, $messages, $listenerRid) : null;
         if (is_string($input['session_id'] ?? null)) {
-            DirectorScenePlan::retireOpen($playthroughId, $input['session_id']);
+            DirectorScenePlan::retireOpen($playthroughId, $input['session_id'], conversation: $conversation);
         }
         $supersededMessageIds = $messages->cancelOlderRequests($request);
+        if ($conversation !== null) {
+            // A takeover also retires undelivered work from the scripted part of this conversation.
+            $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['cast:' . $conversation]));
+        }
         $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['companion_comment']));
         NpcGreetingDAO::releaseUnconfirmed();
 
@@ -2474,7 +2513,10 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
             // For an overheard conversation these hold the lines heard; otherwise where they are and what just happened.
             'recently_witnessed' => eventCommentRecentLines($input['playthrough_id'], $top[0]['character_id']),
         ];
+        $release = null;
         try {
+            $deadline = hrtime(true) + 2_500_000_000;
+            $release = DialogueRechat::acquireGeneration($input, static fn (): bool => hrtime(true) >= $deadline);
             $result = TypedChoice::forJevConnector($connectorId)->choose(new ChoiceQuestion(
                 purpose: 'event_comment.speaker',
                 instruction: $overheard
@@ -2490,9 +2532,13 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
                 meta: ['chain_id' => $input['chain_id']],
                 noneDescription: 'Nobody here would naturally comment on this.',
             ));
+        } catch (GenerationCancelled) {
+            return null;
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'DialogueApi', 'Event comment decision failed (' . $exception::class . ').');
             return null;
+        } finally {
+            $release?->__invoke();
         }
         if ($result->source !== ChoiceResult::SOURCE_MODEL) {
             return null;
@@ -2714,10 +2760,15 @@ function processCompanionComment(
                 $checkedAt = $now;
                 return $cancelled = !$current();
             };
-            $instruction = NpcBoredInstruction::forConnector($directorId)->instruct(
-                $name, $profile, $request->requestId, $cancelWhen, $recent,
-                unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId)
-            );
+            $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
+            try {
+                $instruction = NpcBoredInstruction::forConnector($directorId)->instruct(
+                    $name, $profile, $request->requestId, $cancelWhen, $recent,
+                    unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId)
+                );
+            } finally {
+                $release?->__invoke();
+            }
             if ($instruction === null || $cancelled || !$current()) {
                 return;
             }
@@ -2823,10 +2874,15 @@ function processCompanionComment(
             meta: ['purpose' => $bored ? 'npc_bored' : ($plugin !== null ? 'plugin_turn' : ($eventFact !== null ? 'event_comment' : 'companion_comment')), 'request_id' => $request->requestId],
         );
         // Read one complete line. Partial provider updates are never sent to the game.
-        $response = LLMWrapper::forDialogue($llmId)->run($llmRequest,
-            static function () use ($expires, $cancelWhen): bool {
-                return new DateTimeImmutable('now', new DateTimeZone('UTC')) < $expires && !($cancelWhen !== null && $cancelWhen());
-            });
+        $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
+        try {
+            $response = LLMWrapper::forDialogue($llmId)->run($llmRequest,
+                static function () use ($expires, $cancelWhen): bool {
+                    return new DateTimeImmutable('now', new DateTimeZone('UTC')) < $expires && !($cancelWhen !== null && $cancelWhen());
+                });
+        } finally {
+            $release?->__invoke();
+        }
         // The emotion and listener a plugin forced for this line (API 1.10) replace the model's own.
         $forced = $ownSections ? $pluginForced : $turnHooks->forcedReplyFields();
         $data = is_array($response?->data) ? $forced + $response->data : null;
@@ -2895,6 +2951,7 @@ function processCompanionComment(
                 'session_id' => $input['session_id'],
                 'origin_request_id' => $request->requestId,
                 'chain_id' => $input['chain_id'],
+                ...conversationEcho($input),
                 'result' => [
                     'kind' => 'companion_comment',
                     'speaker_rid' => $input['speaker_rid'],
@@ -2914,6 +2971,8 @@ function processCompanionComment(
                 $turnEnded = GameBridge::completeTurn($turnId, TurnCompletedEvent::SPOKEN);
             }
         }
+    } catch (GenerationCancelled) {
+        return;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment') . " {$request->requestId} failed (" . $exception::class . ').');
     } finally {
@@ -3016,7 +3075,15 @@ function unpromptedLinePrompt(
  * @param Closure(): bool $cancelWhen Returns true once the scene is no longer wanted.
  * @return array<string, mixed>|null
  */
-function directorSceneReply(array $input, array $line, array $said, array $castNames, string $requestId, Closure $cancelWhen): ?array
+function directorSceneReply(
+    array $input,
+    array $line,
+    array $said,
+    array $castNames,
+    string $requestId,
+    Closure $cancelWhen,
+    Closure $current
+): ?array
 {
     try {
         $npcId = $line['speaker_character_id'];
@@ -3041,15 +3108,26 @@ function directorSceneReply(array $input, array $line, array $said, array $castN
             return null;
         }
         $parser = new DialogueResponseParser(speechOnly: true);
-        $response = LLMWrapper::forDialogue($model['connector_id'])->run(new LLMRequest(
-            messages: $messages,
-            jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
-            connectTimeout: 3.0, readTimeout: 12.0, totalTimeout: 12.0, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
-            meta: ['purpose' => 'dialogue.director.scene.line', 'request_id' => $requestId, 'omit_payload_logs' => true],
-        ), static fn (): bool => !$cancelWhen());
+        $provider = LLMWrapper::forDialogue($model['connector_id']);
+        $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
+        try {
+            if ($release !== null && !$current()) {
+                return null;
+            }
+            $response = $provider->run(new LLMRequest(
+                messages: $messages,
+                jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
+                connectTimeout: 3.0, readTimeout: 12.0, totalTimeout: 12.0, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
+                meta: ['purpose' => 'dialogue.director.scene.line', 'request_id' => $requestId, 'omit_payload_logs' => true],
+            ), static fn (): bool => !$cancelWhen());
+        } finally {
+            $release?->__invoke();
+        }
         $forced = array_diff_key($prompt['forced'], ['listener' => true]);
 
         return is_array($response?->data) ? $forced + $response->data : null;
+    } catch (GenerationCancelled) {
+        return null;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DirectorSceneApi', "Scene line {$line['line']} of {$requestId} failed (" . $exception::class . ').');
         return null;
@@ -3190,6 +3268,9 @@ function acceptQuestComment(array $wire): void
 {
     $received = hrtime(true);
     $fields = array_map('strval', array_keys($wire));
+    if (($wire['multichat'] ?? false) === true) {
+        $fields = array_values(array_diff($fields, ['conversation_id', 'generations', 'multichat']));
+    }
     sort($fields);
     if ($fields !== ['candidates', 'chain_id', 'gametm', 'gamets', 'narrator', 'objective', 'playthrough_id', 'session_id', 'state', 'type']
         || !in_array($wire['state'], NarratorQuestComments::STATES, true) || !is_array($wire['objective'])
@@ -3391,18 +3472,23 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         ];
         $turnHooks = new DialogueTurnHooks(TurnKind::QUEST_COMMENT, $input['playthrough_id'], $input['gamets'], $npcId, $name, $input['chain_id']);
         $prompt = $turnHooks->prompt($request->requestId, $prompt);
-        $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
-        if ($seconds < 2.0 || !$current()) {
-            return;
-        }
-        $parser = new DialogueResponseParser(speechOnly: true);
-        $llmRequest = new LLMRequest(
-            messages: $prompt, jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
-            connectTimeout: min(3.0, $seconds), readTimeout: $seconds, totalTimeout: $seconds, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
-            meta: ['purpose' => 'quest_comment', 'request_id' => $request->requestId],
-        );
         // Read one complete line; partial provider updates are never sent to the game.
-        $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
+        $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
+        try {
+            $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
+            if ($seconds < 2.0 || !$current()) {
+                return;
+            }
+            $parser = new DialogueResponseParser(speechOnly: true);
+            $llmRequest = new LLMRequest(
+                messages: $prompt, jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
+                connectTimeout: min(3.0, $seconds), readTimeout: $seconds, totalTimeout: $seconds, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
+                meta: ['purpose' => 'quest_comment', 'request_id' => $request->requestId],
+            );
+            $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
+        } finally {
+            $release?->__invoke();
+        }
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
         $line = UnpromptedLine::read($text);
@@ -3446,6 +3532,7 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
                 'session_id' => $input['session_id'],
                 'origin_request_id' => $request->requestId,
                 'chain_id' => $input['chain_id'],
+                ...conversationEcho($input),
                 'result' => [
                     'kind' => 'companion_comment',
                     'speaker_rid' => $input['speaker_rid'],
@@ -3461,6 +3548,8 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
             $messages->announce($envelope['result']);
             $turnHooks->completed($request->requestId, $text, null, is_array($data) ? $data : []);
         }
+    } catch (GenerationCancelled) {
+        return;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', "Quest comment {$request->requestId} failed (" . $exception::class . ').');
     } finally {
@@ -3490,14 +3579,20 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
     $outcome = 'failed';
     try {
         $facts = NarratorQuestComments::questFacts($input['state'], $input['objective'], ActiveQuestsRead::createDefault()->read());
-        $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
-        if ($facts === null || $seconds < 2.0) {
-            return;
+        $release = DialogueRechat::acquireGeneration($input, static fn (): bool => hrtime(true) >= $deadline
+            || QueuedMessage::findById($id)?->getStatus() !== MessageStatus::Pending);
+        try {
+            $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
+            if ($facts === null || $seconds < 2.0) {
+                return;
+            }
+            $turnHooks = new DialogueTurnHooks(TurnKind::NARRATOR, $input['playthrough_id'], $input['gamets'], null,
+                is_string($prepared['settings']['name'] ?? null) ? $prepared['settings']['name'] : null, $input['chain_id']);
+            $text = NarratorReply::generate($prepared['settings'], $prepared['history'], null, $prepared['background'], false, false, null, null, $facts, $seconds,
+                turnHooks: $turnHooks, requestId: $input['chain_id']);
+        } finally {
+            $release?->__invoke();
         }
-        $turnHooks = new DialogueTurnHooks(TurnKind::NARRATOR, $input['playthrough_id'], $input['gamets'], null,
-            is_string($prepared['settings']['name'] ?? null) ? $prepared['settings']['name'] : null, $input['chain_id']);
-        $text = NarratorReply::generate($prepared['settings'], $prepared['history'], null, $prepared['background'], false, false, null, null, $facts, $seconds,
-            turnHooks: $turnHooks, requestId: $input['chain_id']);
         if (trim($text) === '') {
             return;
         }
@@ -3514,6 +3609,8 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
         $finish($text);
         $turnHooks->completed($input['chain_id'], $text);
         $outcome = 'ready';
+    } catch (GenerationCancelled) {
+        return;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', 'Quest narration ' . $input['chain_id'] . ' failed (' . $exception::class . ').');
     } finally {
@@ -3638,7 +3735,13 @@ function acceptRechat(array $wire): void
         if ($conversationId !== null) {
             $input['conversation_id'] = $conversationId;
         }
-        $request = $messages->createRequest('player', $input);
+        unset($input['multichat']);
+        if (isset($root['conversation_id'])) {
+            $input['multichat'] = true;
+            $input['conversation_id'] = $root['conversation_id'];
+            $input['generations'] = $root['request_payload']['generations'] ?? 2;
+        }
+        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         DialogueRequest::create(
             $request->requestId, $request->createdAt, 'dialogue.rechat', $input['gamets'], $input['gametm'],
             $input['chain_id'], $speaker->rid, $rid->value, $next['speaker_id'], $characterId, null, $input, $request->createdAt
@@ -3973,7 +4076,12 @@ function processDialogue(
 
         return false;
     };
+    $release = null;
     try {
+        // Hold one slot across this turn's decisions and reply. Never wait inside the dialogue admission lock.
+        $release = DialogueRechat::acquireGeneration(
+            $input, replyCancelledCheck($messages, $request, $input, $messageIds), playerPriority: true
+        );
         if ($playerSpeechId !== null) {
             if ($respeech === null || $originalEventId === null || $bookContext !== null
                 || $listener === null || !$listener->isResolved() || characterId($listener) === null
@@ -5371,13 +5479,21 @@ function processDialogue(
         DialogueStageTiming::mark('context_built');
         $publishReadyPlayerSpeech();
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
+        $timing = 'wait';
         if ($sceneLane !== null && $prompt !== []) {
             $sceneCue = sceneToneCue(
-                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll
+                $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
+                $rechat !== null && isset($input['multichat']) ? implode(' ', $rechat['lines']) : null, $timing
             );
             if ($sceneCue !== null) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
+        }
+        if ($timing !== 'wait') {
+            $guidance = $timing === 'interrupt'
+                ? 'Interrupt with one urgent protective command of at most ten words. No jokes, questions, preface or explanation.'
+                : 'Start speaking over the last few words. Give only one spontaneous exclamation of at most ten words.';
+            array_splice($prompt, count($prompt) - 1, 0, [['role' => 'system', 'content' => $guidance]]);
         }
         DialogueStageTiming::mark('scene_classified');
         $publishReadyPlayerSpeech();
@@ -5585,7 +5701,7 @@ function processDialogue(
             return $fields;
         };
         // The next line's voice, started while the line before it is still being voiced, so it is ready sooner.
-        // At most one line is ahead, so a reply never has more than two TTS jobs at once. Not with inline narration, whose
+        // At most one lead line is ahead, separate from optional group acknowledgements. Not with inline narration, whose
         // lines are voiced part by part.
         $lineAhead = null;
         // Read once, as deliverLine() keeps the value it was created with.
@@ -5607,8 +5723,8 @@ function processDialogue(
         $actionFeedback = null;
         $hasNpcAudio = false;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
-            &$hasNpcAudio, &$actionFeedback,
-            $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $speechTags, $speechTagAllowlist,
+            $groupOffer, &$hasNpcAudio, &$actionFeedback,
+            $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
@@ -5698,6 +5814,9 @@ function processDialogue(
                 $replyData['gesture'] = '';
                 $replyData['action'] = '';
             }
+            // Freeze the authorized batch before starting any optional clips.
+            $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
+            $acknowledgements = [];
             if ($songAudio !== null) {
                 $audio = $songAudio;
             } elseif ($presentation === null) {
@@ -5726,6 +5845,16 @@ function processDialogue(
                 }
                 if ($next !== null) {
                     $startLineAhead($next['line'], $next['data']);
+                }
+                if (isset($input['multichat']) && $batch && ($groupOffer['acknowledgements'] ?? null) === true
+                    && $npcId && $lineAudio instanceof PendingNpcAudio && $replyListener->rid === RuntimeId::PLAYER) {
+                    try {
+                        $acknowledgements = GroupAcknowledgements::start(
+                            $batch, $npcId, (string) ($replyData['lang'] ?? ''), $request->requestId, supersededCheck($messages, $request)
+                        );
+                    } catch (Throwable $error) {
+                        Logger::log(Logger::DEBUG, 'GroupOrders', 'Acknowledgements unavailable: ' . $error::class);
+                    }
                 }
                 $audio = audioOrNull(
                     static function () use ($lineAudio): array {
@@ -5917,8 +6046,18 @@ function processDialogue(
                     'answers' => $speaker->rid,
                 ];
             }
-            // Decide before either publisher can claim a cooldown or create an action message.
-            $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
+            if ($index === 0 && $rechat !== null && isset($input['multichat'], $payload['result']['rechat'])
+                && $timing !== 'wait' && $presentation === null && $songAudio === null && $audio !== null && mb_strlen($spokenLine) <= 140
+                // Punctuation can split a brief reaction into several audio segments. Only the first
+                // can start early and the length limit applies to the entire non-streamed reply.
+                && is_string($replyData['message'] ?? null) && mb_strlen($replyData['message']) <= 140 && empty($replyData['action'])) {
+                $payload['result']['rechat']['timing'] = $timing;
+            }
+            if ($acknowledgements && $audio !== null) {
+                $batch = GroupAcknowledgements::collect($batch, $acknowledgements);
+                checkLineStillWanted($input, $lineMessageId);
+            }
+            unset($acknowledgements);
             if ($rechat !== null || isset($input['rechat_mode'])) {
                 // As below, a line sent before the reply is finished first reserves the next one.
                 if ($moreFollow) {
@@ -5992,7 +6131,7 @@ function processDialogue(
             && (!$prepareOnly || (!$groupOrdersBlocked && !$inRechat && $voicesAhead && $ttsConnectorId !== null))
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.
-        $canStreamLines = $canStreamLines && $groupProposals === null;
+        $canStreamLines = $canStreamLines && $groupProposals === null && $timing === 'wait';
         $fieldsBeforeSpeech = ['character', 'listener', 'emotion', 'emotion_intensity'];
         if ($prepareOnly) {
             // A late language could otherwise require synthesizing the same words twice.
@@ -6721,6 +6860,9 @@ function processDialogue(
         // Sit and Sleep take no argument.
         $modelData = CompanionOrders::withoutArguments($modelData);
         // Only an offered action, with the arguments the model chose for it, is kept.
+        // Release the dialogue generation slot before reconciling the action fields locally.
+        $release?->__invoke();
+        $release = null;
         $replyData = TurnActionSet::reconcileReply($offeredActions, $modelData, $modelData);
 
         if (($observation !== null && !$readsGuardActions) || $journalGrounded || ($rechat !== null && !$offersRechatAction)) {
@@ -7362,6 +7504,11 @@ function processDialogue(
                 is_string($replyData['emotion'] ?? null) ? $replyData['emotion'] : ''
             );
         }
+    } catch (GenerationCancelled) {
+        // No provider or reply event has started. Retire only this request's still-active reservations.
+        $messages->cancelInScopes([$request->scope], [$request->requestId]);
+        DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        closeFailedRechat($input, $request->requestId);
     } catch (MessageStateException $exception) {
         // complete() refuses a message cancelled meanwhile (dialogue.cancel, a newer line, or a load) or expired:
         // the reply is dropped and never reaches the DLL.
@@ -7394,6 +7541,7 @@ function processDialogue(
             ? 'Unexpected dialogue failure: ' . PrivateReplyAudit::errorMessage($exception)
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
+        $release?->__invoke();
         // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
         $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);
@@ -8226,7 +8374,7 @@ function checkLineStillWanted(array $input, int $messageId): void
  */
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
-    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null
+    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null, ?string $speech = null, ?string &$timing = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
@@ -8234,9 +8382,13 @@ function sceneToneCue(
         }
         $superseded = supersededCheck($messages, $request);
         $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
-            : static fn (): bool => $whileWaiting() || $superseded());
+            : static fn (): bool => $whileWaiting() || $superseded(), speech: $speech, timing: $choice);
+        if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
+            return null;
+        }
+        $timing = $choice;
 
-        return $cue !== null && sceneTurnStillOwned($input, $playthroughId, $dialogueId) ? $cue : null;
+        return $cue;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Classifying the scene tone', $exception);
         return null;
@@ -11920,6 +12072,9 @@ function buildDialoguePayload(
         'chain_id' => $input['chain_id'],
         'session_id' => $input['session_id'],
         ...conversationEcho($input),
+        ...((isset($input['multichat']) && ($input['type'] ?? null) === 'dialogue.request'
+            && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true))
+            ? ['check_player_turn' => true] : []),
         'gamets' => $input['gamets'],
         'gametm' => $input['gametm'],
         'result' => [

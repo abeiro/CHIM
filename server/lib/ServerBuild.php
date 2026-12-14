@@ -256,6 +256,8 @@ final class ServerBuild
                     'combat_bark' => self::COMBAT_BARK,
                     'director_scene_notes' => self::DIRECTOR_SCENE_NOTES,
                     'director_scene' => self::DIRECTOR_SCENE,
+                    'multichat' => true,
+                    'conversation_scopes_v2' => true,
                     'director_scene_sleep' => self::DIRECTOR_SCENE_SLEEP,
                     'director_moment' => self::DIRECTOR_MOMENT,
                     'nearby_equipped_items' => self::NEARBY_EQUIPPED_ITEMS,

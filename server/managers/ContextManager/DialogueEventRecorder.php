@@ -8,7 +8,7 @@
  * stored pending just before its message is completed, with the message ID in
  * the metadata, so the game's playback confirmation can always find and close it.
  * Both keep the request's conversation_id, when it has a valid one, in the same
- * metadata; context selection uses it only to rank lines already eligible.
+ * metadata. Only opted-in lines participate in explicit memory grouping.
  */
 declare(strict_types=1);
 
@@ -118,9 +118,10 @@ final class DialogueEventRecorder
      *
      * @param array<string, mixed> $plan The stored plan: playthrough_id, chain_id and cast.
      * @param array<string, mixed> $line Its spoken line.
+     * @param list<array{rid: string}>|null $hearers Verified witnesses, or null for legacy cast-wide history.
      * @throws InvalidArgumentException When the line cannot form a dialogue event.
      */
-    public function recordSceneLine(array $plan, array $line, string $requestId, int $gamets, int $gametm): ContextEvent
+    public function recordSceneLine(array $plan, array $line, string $requestId, int $gamets, int $gametm, ?array $hearers = null): ContextEvent
     {
         $delivery = is_array($line[DirectorScenePerformance::DELIVERY] ?? null) ? $line[DirectorScenePerformance::DELIVERY] : [];
         $event = $this->contextManager->record(self::npcReplyInput(
@@ -131,7 +132,7 @@ final class DialogueEventRecorder
                 'chain_id' => $plan['chain_id'],
                 'routing' => ['listener_name' => $line['speaker_name']],
                 'dialogue' => ['speaker_name' => PlayerName::forDisplay()],
-                'actors' => ['present' => [...$plan['cast'], ['rid' => RuntimeId::PLAYER]]],
+                'actors' => ['present' => [...($hearers ?? $plan['cast']), ['rid' => RuntimeId::PLAYER]]],
             ],
             $requestId,
             $line['listener_rid'] ?? RuntimeId::PLAYER,
@@ -143,8 +144,11 @@ final class DialogueEventRecorder
                 'emotion_intensity' => $delivery['emotion_intensity'] ?? null,
                 'lang' => $delivery['lang'] ?? null,
             ]
-        ));
-        $this->contextManager->markDialogueSpoken((int) $event->getId(), SpeechConfirmation::Confirmed);
+        ), isset($plan['conversation_id']) ? self::conversationMetadata($plan) + ['scene_line' => $line['line']] : []);
+        if (!$this->contextManager->markDialogueSpoken((int) $event->getId(), SpeechConfirmation::Confirmed)
+            && isset($plan['conversation_id'])) {
+            throw new \RuntimeException('Could not confirm the delivered scene line.');
+        }
 
         return $event;
     }
@@ -155,13 +159,17 @@ final class DialogueEventRecorder
      * The dialogue endpoint has already validated the field; an invalid value here is left out rather than stored.
      *
      * @param array<string, mixed> $request
-     * @return array<string, string>
+     * @return array{conversation_id?: string, multichat?: true}
      */
     public static function conversationMetadata(array $request): array
     {
         $conversationId = $request['conversation_id'] ?? null;
 
-        return DialogueContextRequest::isConversationId($conversationId) ? [ContextManager::CONVERSATION_ID => $conversationId] : [];
+        if (!DialogueContextRequest::isConversationId($conversationId)) {
+            return [];
+        }
+
+        return [ContextManager::CONVERSATION_ID => $conversationId] + (isset($request['multichat']) ? ['multichat' => true] : []);
     }
 
     /**

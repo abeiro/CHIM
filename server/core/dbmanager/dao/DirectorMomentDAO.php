@@ -145,12 +145,13 @@ final class DirectorMomentDAO
     }
 
     /**
-     * Whether a Director scene of this load is being planned, or was published in the last two minutes and may still play.
+     * A legacy plan holds the only channel. Scoped casts reserve their own actors and channels in DirectorScenePlanDAO.
      */
     public static function hasOpenScenePlan(string $playthroughId, string $sessionId): bool
     {
         return self::connection()->fetchOne(
             'SELECT 1 FROM core_director_scene_plan WHERE playthrough_id = ? AND session_id = ? '
+            . "AND document->>'conversation_id' IS NULL "
             . "AND (status = 'pending' OR (status = 'published' AND created_at > clock_timestamp() - INTERVAL '2 minutes')) LIMIT 1",
             [$playthroughId, $sessionId]
         ) !== false;

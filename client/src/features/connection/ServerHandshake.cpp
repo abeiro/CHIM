@@ -6,6 +6,7 @@
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/plugins/PluginSync.h"
 #include "features/interact/InteractCompositions.h"
@@ -210,6 +211,8 @@ namespace chim {
             result.smartWait = smartWait != capabilities->end() && smartWait->is_boolean() && smartWait->get<bool>();
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
+            const auto multichat = capabilities->find("conversation_scopes_v2");
+            result.multichat = multichat != capabilities->end() && multichat->is_boolean() && multichat->get<bool>();
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
             const auto sceneSleep = capabilities->find("director_scene_sleep");
             result.directorSceneSleep = sceneSleep != capabilities->end() && sceneSleep->is_boolean() &&
@@ -598,6 +601,7 @@ namespace chim {
             offerCompositions = current.state == State::Compatible && (current.interactCompositions || current.interactPlan);
             toldGeneration = generation;
         }
+        DirectorSceneRequest::startMultichat();
         if (offerCompositions) {
             InteractCompositions::get().onHandshake(toldGeneration);
         } else {
@@ -897,6 +901,12 @@ namespace chim {
             return std::nullopt;
         }
         return generation;
+    }
+
+    bool ServerHandshake::multichatAvailable() const {
+        // A missing capability keeps old servers on the single-scene path.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.directorScene && current.multichat;
     }
 
     std::optional<std::uint64_t> ServerHandshake::directorSceneGeneration() const {

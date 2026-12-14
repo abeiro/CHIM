@@ -29,6 +29,8 @@ namespace chim {
         // invalidate() value when this report was created. A later load or disconnect does not match.
         std::uint64_t dropGeneration = 0;
         bool directReply = false;
+        // Only a validated group order can offer a voice after the game applies it.
+        std::function<void()> onGroupApplied;
     };
 
     // Posts action receipts and drops the ones a load or disconnect overtook. No queue of its own:

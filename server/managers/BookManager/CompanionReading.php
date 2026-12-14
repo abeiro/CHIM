@@ -51,6 +51,7 @@ final class CompanionReading
         $state['turn'] = $request->requestId;
         $state['turn_reader'] = $reader;
         $state['turn_chain'] = $input['chain_id'];
+        $state['turn_conversation'] = isset($input['multichat']) ? ($input['conversation_id'] ?? null) : null;
         CompanionReadingDAO::store($playthrough, $state);
 
         if (($state['reading']['reader'] ?? null) !== $reader || !isset($state['reading'])) {
@@ -68,6 +69,7 @@ final class CompanionReading
         Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use ($input, $messages): void {
             $state = CompanionReadingDAO::lock($input['playthrough_id']);
             if ($state === null || ($input['session_id'] ?? null) !== ($state['session'] ?? null) ||
+                ($input['conversation_id'] ?? null) !== ($state['turn_conversation'] ?? null) ||
                 (isset($input['request_id']) && $input['request_id'] !== ($state['turn'] ?? null)) ||
                 (isset($input['chain_id']) && $input['chain_id'] !== ($state['turn_chain'] ?? null))) {
                 return;
