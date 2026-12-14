@@ -1026,8 +1026,9 @@ final class GameplayOghmaBatch
         $index = $this->index();
         $topic = OghmaTopicRouter::resolve($index, $place['name']);
         if ($topic === null && $place['hold'] !== null) {
+            // The game names some holds "Whiterun Hold" or "The Rift"; their articles drop those words.
             $topic = OghmaTopicRouter::resolve($index, $place['hold'])
-                ?? OghmaTopicRouter::resolve($index, (string) preg_replace('/^the\s+/i', '', $place['hold']));
+                ?? OghmaTopicRouter::resolve($index, (string) preg_replace('/^the\s+|\s+hold$/i', '', $place['hold']));
         }
 
         return ['name' => $place['name'], 'hold_tag' => OghmaGameplayRules::holdTag($place['hold']), 'topic' => $topic];
