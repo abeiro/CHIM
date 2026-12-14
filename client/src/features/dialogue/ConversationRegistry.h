@@ -39,6 +39,8 @@ namespace chim {
             RE::ActorHandle          voiceFocus;
             RE::FormID               focusId = 0;
             RE::FormID               addressed = 0;
+            std::string              rootChain;
+            std::uint64_t            rootJoined = 0;
             std::chrono::steady_clock::time_point reservedUntil{};
         };
 
@@ -46,6 +48,7 @@ namespace chim {
         static Conversation player;
         static bool enabled();
         static void poll();
+        static bool releaseIdleExchange(const std::string& argConversation);
         // Cancellation also runs on input workers. They need only the session-bound ID, never actor handles.
         static inline std::mutex identityMutex;
         static inline std::string playerSession;

@@ -553,6 +553,18 @@ namespace chim {
             return;
         }
         static_cast<void>(currentGroup(*session, *listener));
+        if (player.reservedUntil != Clock::time_point{} && player.reservedUntil <= now) {
+            if (releaseIdleExchange(player.id)) {
+                player.reservedUntil = {};
+                player.addressed = 0;
+                player.voiceFocus = {};
+                player.focusId = 0;
+                std::erase_if(player.group, [](const Member& member) { return member.automatic; });
+                groupSelected = !player.group.empty();
+            } else {
+                player.reservedUntil = now + std::chrono::seconds(90);
+            }
+        }
         // Observe a crossing into the smaller entry radius and a continuous stay. Already-near bystanders
         // and a player walking past a stationary NPC cannot establish an approach.
         struct Approach {
@@ -1102,7 +1114,7 @@ namespace chim {
         return target;
     }
 
-    bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId) {
+    bool DialogueRequests::sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId, bool argOpenMic) {
         if (!ActorCondition::onMainThread() || argTakeId == 0 || !PushToTalk::get().isCurrent(argTakeId)) {
             return true;
         }
@@ -1112,7 +1124,7 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=load_changed listener={:08X} epoch={}", argTarget.listenerId, argTarget.session.localEpoch);
             return false;
         }
-        if (argTarget.objectRid.empty()) {
+        if (!argOpenMic && argTarget.objectRid.empty()) {
             if (auto named = namedListener(argText, argTarget.session)) {
                 const auto actor = named->handle.get();
                 if (!actor || (argTarget.groupJoined && named->formId == argTarget.listenerId &&
@@ -1727,11 +1739,27 @@ namespace chim {
                 if (ConversationRegistry::enabled()) {
                     body["multichat"] = true;
                     body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+                    // A solo listener the player actually selected can anchor a later approach. Proximity alone cannot.
+                    if (playerConversation.group.empty() && !argPluginTurn && directPlayerLine &&
+                        (std::string_view(argReason) == "chosen" || std::string_view(argReason) == "crosshair") &&
+                        !playerConversation.excluded.contains(listenerRef)) {
+                        if (auto anchor = groupCandidate(argListener, argSession)) {
+                            anchor->joined = ++ConversationRegistry::groupJoins;
+                            anchor->automatic = true;
+                            playerConversation.group.push_back(std::move(*anchor));
+                            groupSelected = true;
+                        }
+                    }
                     playerConversation.addressed = listenerRef;
                     playerConversation.reservedUntil = Clock::now() + std::chrono::seconds(90);
                 }
                 for (const auto& member : currentGroup(argSession, *player)) {
                     groupRids.emplace(member.rid, member.joined);
+                }
+                if (ConversationRegistry::enabled() && directPlayerLine) {
+                    playerConversation.rootChain = chainId;
+                    const auto target = groupRids.find(ReferenceResolver::toRid(listenerRef));
+                    playerConversation.rootJoined = target == groupRids.end() ? 0 : target->second;
                 }
             }
         }
@@ -2062,7 +2090,12 @@ namespace chim {
                     continue;
                 }
                 const auto limit = ConversationRegistry::enabled() ? static_cast<std::size_t>(Config::get().audio.multiOrders) : OrderQuest::SLOTS;
-                if (members.size() >= std::min<std::size_t>(OrderQuest::SLOTS, limit) || !std::ranges::any_of(present, [&](const auto& row) {
+                // With group orders limited to one, still send two names for scope detection. Overflow
+                // disables the entire actionable roster, so a collective order asks for clarification.
+                if (members.size() >= limit) {
+                    overflow = true;
+                }
+                if (members.size() >= std::clamp<std::size_t>(limit, 2, OrderQuest::SLOTS) || !std::ranges::any_of(present, [&](const auto& row) {
                         return row.contains("rid") && row.at("rid") == member.rid;
                     })) {
                     overflow = true;
@@ -2073,7 +2106,7 @@ namespace chim {
                 const bool sleep = eligible && beds == actionReceiptsGeneration && orders.canOfferSleep(*actor);
                 const bool follow = eligible && followActorGeneration == actionReceiptsGeneration && orders.supportsFollowActor();
                 members.push_back({RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(actor.get())), member.formId,
-                    member.rid, member.characterId, member.registration, member.joined, eligible, seat, sleep, follow});
+                    member.rid, member.characterId, member.registration, member.joined, eligible, seat, sleep, follow, member.automatic});
                 rows.push_back({{"rid", member.rid}, {"character_id", member.characterId}, {"name", member.name},
                     {"orders", eligible}, {"seat", seat}, {"sleep", sleep}, {"follow", follow}});
             }

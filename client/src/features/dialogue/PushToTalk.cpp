@@ -870,7 +870,7 @@ namespace chim {
         }
         const auto& take = completed->take;
         applyLoudness(take);
-        if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
+        if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id, take.openMic != 0)) {
             RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }
     }
@@ -974,7 +974,7 @@ namespace chim {
         if (target) {
             applyLoudness(take);
         }
-        if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id)) {
+        if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id, take.openMic != 0)) {
             RE::DebugNotification("CHIM: Nobody is close enough to hear you.", nullptr, false);
         }
     }

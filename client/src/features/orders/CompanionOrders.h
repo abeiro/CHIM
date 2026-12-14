@@ -49,6 +49,7 @@ namespace chim {
         bool seat;
         bool sleep;
         bool follow;
+        bool requiresFollower = false;
     };
 
     // The order a reply carried, already matched to its offer; see CompanionOrders::takeReplyOrder().

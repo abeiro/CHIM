@@ -123,8 +123,8 @@ namespace chim {
                 auto* live = resolve(member.actor, member.formId);
                 const auto agent = AgentRegistry::get().findRequest(member.rid, argCommand.session.sessionId, member.registration);
                 return live && agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == member.characterId &&
-                    (member.joined ? DialogueRequests::isGroupMember(member.rid, member.joined)
-                                   : PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
+                    (!member.joined || DialogueRequests::isGroupMember(member.rid, member.joined)) &&
+                    ((member.joined && !member.requiresFollower) || PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
             };
             return currentMember(*argCommand.groupMember) && (!argCommand.groupTarget || currentMember(*argCommand.groupTarget));
         }

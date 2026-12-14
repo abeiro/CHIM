@@ -800,6 +800,19 @@ namespace chim {
 
         // Called only while holding rechatMutex. Ends the exchange and wakes waiters. It does not touch
         // engine objects or Rechat sleep offers. Callers that invalidate the chain drop those first.
+        // A server response can still arrive after local cancellation or abandonment.
+        void rememberEndedExchange() {
+        if (exchange && !exchange->chain.empty()) {
+            if (endedSession != exchange->session.sessionId) {
+                endedSession = exchange->session.sessionId;
+                endedRechatChains.clear();
+            }
+            if (endedRechatChains.size() < MAX_ENDED_RECHAT_CHAINS) {
+                endedRechatChains.insert(exchange->chain);
+            }
+        }
+        }
+
         void clearRechat() {
             if (exchange && exchange->line) {
                 exchange->line->phase = RechatLine::Phase::Failed;
@@ -1555,15 +1568,7 @@ namespace chim {
             // Clear every stored offer: a normal end has already dropped the exchange and kept them.
             CompanionOrders::get().clearRechatSleepOffers();
             Toast::get().clearRechatOffers();
-            if (exchange && !exchange->chain.empty()) {
-                if (endedSession != exchange->session.sessionId) {
-                    endedSession = exchange->session.sessionId;
-                    endedRechatChains.clear();
-                }
-                if (endedRechatChains.size() < MAX_ENDED_RECHAT_CHAINS) {
-                    endedRechatChains.insert(exchange->chain);
-                }
-            }
+            rememberEndedExchange();
             clearRechat();
             ++rechatResets;
         }
@@ -1835,6 +1840,22 @@ namespace chim {
             return;
         }
         pollRechat();
+    }
+
+    // Close a stalled root without clearing unrelated scenes or a narrator's live checkpoint.
+    bool ConversationRegistry::releaseIdleExchange(const std::string& argConversation) {
+        std::lock_guard lock(rechatMutex);
+        if (!exchange || exchange->conversationId != argConversation) {
+            return true;
+        }
+        if (exchange->line || exchange->completedLine || exchange->pendingParent || exchange->narratorHold) {
+            return false;
+        }
+        dropRechatActionOffers();
+        closeServerRechat();
+        rememberEndedExchange();
+        clearRechat();
+        return true;
     }
 
     void DialogueResults::pollRechat() {
@@ -2512,6 +2533,15 @@ namespace chim {
                 finish(SpeechOutcome::SKIPPED);
             }
             return;
+        }
+        // A direct answer also needs a live joining when Rechat is disabled. The callback runs
+        // on the game thread after download and queueing, just before the first presentation.
+        if (!isPlayerLine && ConversationRegistry::enabled() && !line->chainId.empty()) {
+            line->beforePresentation = [chain = line->chainId, speaker = line->speakerId]() {
+                const auto& current = ConversationRegistry::player;
+                return current.rootChain != chain || current.rootJoined == 0 || current.addressed != speaker ||
+                    DialogueRequests::isGroupMember(ReferenceResolver::toRid(speaker), current.rootJoined);
+            };
         }
         std::size_t turnChannel = 0;
         const auto rechat = result.find("rechat");

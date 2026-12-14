@@ -366,7 +366,7 @@ namespace chim {
         // sending nothing, when another load began, that NPC can no longer listen, it is no longer the group
         // member of the captured joining, or a group conversation now leaves it out: the line is never
         // given to a different NPC or session.
-        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
+        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId, bool argOpenMic);
 
         struct SpeechCandidate {
             RE::FormID formId;
