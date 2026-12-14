@@ -48,6 +48,11 @@ final class PluginWorldRules
                 $problems[] = "{$at} must be an object.";
                 continue;
             }
+            $unknown = array_diff(array_keys($entry), ['id', 'label', 'note', 'trigger', 'appends']);
+            if ($unknown !== []) {
+                $problems[] = "{$at} has unknown fields: " . implode(', ', $unknown) . '; use id, label, note, trigger and appends.';
+                continue;
+            }
             $label = $entry['label'] ?? null;
             unset($entry['label']);
             if ($label !== null && (!is_string($label) || trim($label) === '' || mb_strlen($label) > self::MAX_LABEL_LENGTH)) {
