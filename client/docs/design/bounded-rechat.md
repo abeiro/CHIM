@@ -1,5 +1,11 @@
 # Bounded Rechat
 
+[Multichat](multi-conversation.md) scopes the exchange to the conversation UUID.
+A new player line replaces that exchange. A load retires the old session. The
+roster and budget stay frozen through each exchange. The ordinary next reply can
+begin generation early. The scene decision can allow a short overlap or an
+emergency interruption. The sequential timing below describes the default mode.
+
 Set RechatMode in the [Dialogue] section of chim.ini to Tight, Conversational, Group or Random. The default is Off. The plugin captures the same audience for every mode and sends the mode as `rechat_mode`; the server orders the follow-ups. Group tries the other hearers before the invited and addressed NPCs, and Random has the server pick Tight, Conversational or Group once for each exchange. A server that knows only Tight and Conversational answers Group and Random with a 400, so the line is not sent; a server's own `dialogue.rechat.mode` still replaces the game's choice.
 
 The Rechat Mode control in CHIM Chat is a dropdown with Off, Tight, Conversational, Group and Random. The choice applies from the player's next line until the game is closed, and the next start uses chim.ini again; the plugin never writes chim.ini. Changing the mode ends the follow-up exchange in progress, as a new line does (`rechat_mode_changed mode= previous= source=chat`). The page shows a mode only after the plugin answers with the one in use.

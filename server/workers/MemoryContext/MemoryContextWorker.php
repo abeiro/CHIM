@@ -18,8 +18,9 @@
  * names the conversations each episode covers, and an episode then lists the
  * NPCs of those conversations. Each member of the group gets its own copy of
  * every episode, so an NPC that arrived late never remembers what was said
- * before it came. At most MAX_GROUPS groups are summarized per window, the
- * ones that saw the most first; NPCs past that get no memory of the window.
+ * before it came. Up to MAX_GROUPS groups are summarized per batch, the
+ * ones that saw the most first. Live windows that would exceed this budget are
+ * processed in chronological slices, leaving the rest for a later unit.
  *
  * Quest progress is never given to the LLM, because only some NPCs may know
  * a quest. Its lines are stored as they are, folded, in one more memory for
@@ -87,8 +88,9 @@ final class MemoryContextWorker implements WorkerInterface
     private const MAX_EPISODES = 12;
     // Room for up to 12 detailed episodes, and for a reasoning model's thinking, whatever the connector's own limit.
     private const MAX_ANSWER_TOKENS = 4000;
-    // Most LLM calls one window makes: one per group of NPCs who saw the same events.
+    // One call per distinct witnessed history. At most three batches for inseparable live conversations.
     private const MAX_GROUPS = 6;
+    private const MAX_LIVE_GROUPS = self::MAX_GROUPS * 3;
     private const MAX_TAGS = 24;
     // Keep earlier reference summaries whole within the existing character budget.
     private const MAX_PREVIOUS_CHARACTERS = 16000;
@@ -321,6 +323,7 @@ final class MemoryContextWorker implements WorkerInterface
             'gamets' => $event->getGamets(),
             'tokens' => $event->estimatedTokens(),
             'talkers' => self::talkers($event),
+            'conversation' => ContextManager::liveConversation($event),
         ], $events);
 
         return array_map(
@@ -353,10 +356,19 @@ final class MemoryContextWorker implements WorkerInterface
             }
             $talkers = self::talkers($event);
             $current = $conversations[$number] ?? null;
-            if ($current === null || $event->getGamets() - $lastSpoken >= self::WINDOW_QUIET_GAMETS
-                || ($talkers !== [] && $current['talkers'] !== [] && array_intersect($talkers, $current['talkers']) === [])) {
+            $live = ContextManager::liveConversation($event) !== null;
+            if ($current === null || (!$live && ($event->getGamets() - $lastSpoken >= self::WINDOW_QUIET_GAMETS
+                || ($talkers !== [] && $current['talkers'] !== [] && array_intersect($talkers, $current['talkers']) === [])))) {
                 $number++;
                 $conversations[$number] = ['start' => $position, 'talkers' => [], 'people' => [], 'locations' => []];
+            }
+            if ($live) {
+                $conversations[$number]['player'] ??= false;
+                foreach ($event->getCharactersPresent() as $entry) {
+                    if (isset($entry['player']) && in_array($entry['role'] ?? '', ['speaker', 'listener'], true)) {
+                        $conversations[$number]['player'] = true;
+                    }
+                }
             }
             if ($event->getLocationId() !== null) {
                 $conversations[$number]['locations'][] = $event->getLocationId();
@@ -448,18 +460,89 @@ final class MemoryContextWorker implements WorkerInterface
         $eventTypes = $this->eventTypes ?? EventTypeRegistry::createDefault();
         foreach ($characterIds as $characterId) {
             $visibility = self::visibility($characterId, $eventTypes);
-            $seen = array_values(array_filter($scene, static fn (ContextEvent $event): bool => self::canSee($event, $characterId, $visibility)));
-            if (!self::hasDialogue($seen)) {
-                continue;
+            // Partition only after visibility. Two bystanders may have heard different parts of the same
+            // conversation. Never give a summarizer lines from two simultaneous live conversations.
+            $threads = [];
+            $seenEvents = array_filter($scene, static fn (ContextEvent $event): bool => self::canSee($event, $characterId, $visibility));
+            $chains = [];
+            $current = null;
+            foreach ($seenEvents as $event) {
+                if (in_array($event->getEventType(), self::CONVERSATION_TYPES, true)) {
+                    $key = ContextManager::liveConversation($event) ?? 'legacy';
+                    $current ??= $key;
+                    if ($event->getChainId() !== null) {
+                        $chains[$event->getChainId()] = $key;
+                    }
+                }
             }
-            $key = implode(',', array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $seen));
-            $groups[$key]['events'] ??= $seen;
-            $groups[$key]['members'][] = $characterId;
+            foreach ($seenEvents as $event) {
+                // Keep witnessed actions with their exchange, or with the nearest preceding speech when
+                // no chain was recorded. A witness's first dialogue also receives the opening context.
+                if (in_array($event->getEventType(), self::CONVERSATION_TYPES, true)) {
+                    $current = ContextManager::liveConversation($event) ?? 'legacy';
+                    $threads[$current][] = $event;
+                } elseif (in_array($event->getEventType(), [ContextEventType::AmbientDialogue->value, ContextEventType::BglConversation->value], true)) {
+                    // Background Life keeps its own integer payload ID. Neither source belongs to live dialogue.
+                    $threads['legacy'][] = $event;
+                } else {
+                    $threads[$chains[$event->getChainId() ?? ''] ?? $current ?? 'legacy'][] = $event;
+                }
+            }
+            foreach ($threads as $seen) {
+                if (!self::hasDialogue($seen)) {
+                    continue;
+                }
+                $key = implode(',', array_map(static fn (ContextEvent $event): int => (int) $event->getId(), $seen));
+                $groups[$key]['events'] ??= $seen;
+                $groups[$key]['members'][] = $characterId;
+            }
         }
-        // The groups that saw the most are summarized first, and only MAX_GROUPS of them.
+        // The capture fingerprint still covers the full window. A shorter prefix advances the stored
+        // cursor only to its last event. Never cut between lines of a live conversation to fit one batch.
+        $limit = self::MAX_GROUPS;
+        if (count($groups) > $limit && array_filter($scene, ContextManager::liveConversation(...)) !== []) {
+            // Each witness group includes its opening context and any chain-linked actions. A
+            // boundary must preserve those ranges as well as every live conversation across witnesses.
+            $positions = [];
+            $lastPosition = [];
+            foreach ($window as $index => $event) {
+                $positions[$event->getId()] = $index;
+                if (($id = ContextManager::liveConversation($event)) !== null) {
+                    $lastPosition[$id] = $index;
+                }
+            }
+            $spans = [];
+            foreach ($groups as $group) {
+                $seen = $group['events'];
+                $start = $positions[$seen[0]->getId()];
+                $spans[$start] = max($spans[$start] ?? -1, $positions[end($seen)->getId()]);
+            }
+            $firstGroup = min(array_keys($spans));
+            $end = -1;
+            $cut = null;
+            $middle = intdiv(count($window), 2);
+            foreach ($window as $index => $event) {
+                $end = max($end, $spans[$index] ?? -1, $lastPosition[ContextManager::liveConversation($event) ?? ''] ?? -1);
+                if ($end <= $index && $index >= $firstGroup
+                    && count($window) - $index - 1 >= self::WINDOW_MIN_EVENTS
+                    && ($cut === null || abs($middle - $index - 1) < abs($middle - $cut))) {
+                    $cut = $index + 1;
+                }
+            }
+            if ($cut !== null) {
+                return $this->prepare(array_slice($window, 0, $cut), $names, $previousRows);
+            }
+            $limit = self::MAX_LIVE_GROUPS;
+            if (count($groups) > $limit) {
+                // A hard capacity boundary, like the token ceiling. Leave the suffix pending, never skip witnesses.
+                Logger::log(Logger::WARN, 'MemoryContextWorker', 'Live memory group cap reached, splitting ' . count($groups) . ' witnessed histories.');
+                return $this->prepare(array_slice($window, 0, $middle), $names, $previousRows);
+            }
+        }
+
         $groups = array_values($groups);
         usort($groups, static fn (array $a, array $b): int => [count($b['events']), count($b['members'])] <=> [count($a['events']), count($a['members'])]);
-        $groups = array_slice($groups, 0, self::MAX_GROUPS);
+        $groups = array_slice($groups, 0, $limit);
 
         return [
             'groups' => array_map(function (array $group) use ($previousRows): array {
@@ -513,8 +596,10 @@ final class MemoryContextWorker implements WorkerInterface
         foreach ($events as $position => $event) {
             if (isset($starts[$position])) {
                 $names = array_map(fn (int $id): string => $this->characterNames[$id] ?? 'someone', $conversations[$starts[$position]]['talkers']);
-                $lines[] = "--- Conversation {$starts[$position]}: " . PlayerName::forDisplay()
-                    . ($names === [] ? '' : ' with ' . implode(', ', $names)) . ' ---';
+                $participants = ($conversations[$starts[$position]]['player'] ?? true)
+                    ? PlayerName::forDisplay() . ($names === [] ? '' : ' with ' . implode(', ', $names))
+                    : implode(', ', $names);
+                $lines[] = "--- Conversation {$starts[$position]}: " . $participants . ' ---';
             }
             $lines[] = $this->describe($event);
         }
@@ -525,6 +610,10 @@ final class MemoryContextWorker implements WorkerInterface
             '{{emotions}}' => implode(', ', Memory::EMOTIONS),
             '{{types}}' => implode(', ', Memory::TYPES),
         ])];
+
+        if (isset($conversations[1]['player'])) {
+            $messages[] = ['role' => 'user', 'content' => 'Summarize this single conversation as one memory for conversation 1.'];
+        }
 
         return $messages;
     }
@@ -636,13 +725,24 @@ final class MemoryContextWorker implements WorkerInterface
         $work = $capture['input'];
         $playthroughId = (string) $capture['playthrough_id'];
         $episodes = [];
+        // Extra witness batches share one capture and one atomic publication. A load invalidates all of them.
         foreach ($work['groups'] as $index => $group) {
+            if ($index > 0 && $index % self::MAX_GROUPS === 0 && !self::enabled()) {
+                return null;
+            }
             $answer = $completion->complete($group['messages'], true, [
                 'purpose' => 'worker.' . self::NAME,
                 'request_id' => $work['unit_key'] . ($index === 0 ? '' : "#{$index}"),
             ]);
             // Each member gets its own copy, which only it remembers. An episode that names its conversations lists their NPCs.
-            foreach (self::parseEpisodes($answer, $group['evidence'], $work['names']) as $episode) {
+            $parsed = self::parseEpisodes($answer, $group['evidence'], $work['names']);
+            if (isset($group['conversations'][1]['player'])) {
+                // A live prompt contains exactly one conversation. Keep all parts of a split summary together.
+                $parsed[0]['text'] = implode(' ', array_column($parsed, 'text'));
+                $parsed[0]['conversations'] = [1];
+                $parsed = [$parsed[0]];
+            }
+            foreach ($parsed as $episode) {
                 $people = [];
                 $talkers = [];
                 $locations = [];

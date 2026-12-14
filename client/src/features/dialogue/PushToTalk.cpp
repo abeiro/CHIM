@@ -13,6 +13,7 @@
 #include "core/Uuid.h"
 #include "features/assistant/AssistantDialogue.h"
 #include "features/dialogue/ConversationManners.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/references/ReferenceResolver.h"
@@ -36,9 +37,56 @@
 
 #include <Windows.h>
 
+#include <algorithm>
 #include <format>
 
 namespace chim {
+    // A deliberate correction may repeat an NPC. Require every word to come from the heard scripts.
+    static bool matchesPlayback(const std::string& argText, const std::vector<std::string>& argLines) {
+        const auto words = [](const std::string& argValue) {
+            std::string result = " ";
+            for (const unsigned char c : Text::folded(argValue)) {
+                if (c >= 128 || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+                    result += static_cast<char>(c);
+                } else if (c != '\'' && result.back() != ' ') {
+                    result += ' ';
+                }
+            }
+            return result.back() == ' ' ? result : result + ' ';
+        };
+        const auto phrase = words(argText);
+        const auto count = std::ranges::count(phrase, ' ') - 1;
+        if (count < 3) {
+            return false;
+        }
+        std::vector<std::string> lines;
+        for (const auto& text : argLines) {
+            auto line = words(text);
+            if (line == phrase || (count >= 5 && line.contains(phrase))) {
+                return true;
+            }
+            lines.push_back(std::move(line));
+        }
+        if (count < 6 || count > 24) {
+            return false;
+        }
+        std::size_t cut = 0;
+        for (int i = 1; i <= count - 3; ++i) {
+            cut = phrase.find(' ', cut + 1);
+            if (i < 3) {
+                continue;
+            }
+            for (const auto& first : lines) {
+                if (first.contains(phrase.substr(0, cut + 1)) && std::ranges::any_of(lines, [&](const auto& other) {
+                        return first != other && other.contains(phrase.substr(cut));
+                    })) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     // Plain Win32 so the worker can check even while the game thread is suspended.
     bool PushToTalk::gameInForeground() {
         const auto window = GetForegroundWindow();
@@ -600,10 +648,15 @@ namespace chim {
         bool           focusLost = false;
         // The headers come from the take's frozen target and nothing later. Both are sent or neither:
         // the server needs both, and without them it transcribes exactly as for an older client.
+        const bool sampleScenes = !openMic && !argTake.narrator && !argTake.assistant && ConversationRegistry::enabled();
+        std::vector<std::string> background;
         ApiClient::Headers uploadHeaders;
         if (Uuid::isValid(argTake.target.session.playthroughId)) {
             uploadHeaders = {{LISTENER_RID_HEADER, ReferenceResolver::toRid(argTake.target.listenerId)},
                              {PLAYTHROUGH_ID_HEADER, argTake.target.session.playthroughId}};
+            if (sampleScenes) {
+                uploadHeaders.emplace_back("X-Chim-Multichat", "1");
+            }
         }
         ApiClient::SpeechStream stream;
         MicrophoneTake recording;
@@ -652,6 +705,9 @@ namespace chim {
                     return Config::get().vr && VrInput::stalled() ? Microphone::Control::DISCARD : Microphone::Control::KEEP_RECORDING;
                 },
                 argTake.maxLength, [&](std::string_view argSamples) {
+                    if (sampleScenes) {
+                        SpeakerManager::sampleBackground(argTake.target.session.localEpoch, background);
+                    }
                     VrWrist::samples(argSamples);
                     if (!started && takeCurrent(argTake)) {
                         started = true;
@@ -806,6 +862,11 @@ namespace chim {
             return std::nullopt;
         }
         const auto text = Text::limit(body["text"].get<std::string>(), ChatView::MAX_LINE_LENGTH);
+        if (!background.empty() && body.contains("check_playback") && body["check_playback"] == true && matchesPlayback(text, background)) {
+            spdlog::info("push_to_talk_discarded take={} reason=scene_echo", argTake.id);
+            tell("No words were recognised.", false);
+            return std::nullopt;
+        }
         // Only the length is logged: the words are the player's.
         spdlog::info("push_to_talk_transcribed take={} bytes={}", argTake.id, text.size());
         if (text.find_first_not_of(" \t\r\n") == std::string::npos) {
@@ -870,7 +931,7 @@ namespace chim {
         }
         const auto& take = completed->take;
         applyLoudness(take);
-        if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
+        if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id, take.openMic != 0)) {
             RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }
     }
@@ -974,7 +1035,7 @@ namespace chim {
         if (target) {
             applyLoudness(take);
         }
-        if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id)) {
+        if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id, take.openMic != 0)) {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: Nobody is close enough to hear you.", nullptr, false);
         }
     }

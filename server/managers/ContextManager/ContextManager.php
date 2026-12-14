@@ -557,8 +557,26 @@ final class ContextManager
             }
         }
 
+        // Keep the most recent replies of the addressed conversation available through a takeover.
+        // Witness eligibility and chain restrictions have already been applied. The same budgets and final
+        // chronological order apply, and other conversations can still be overheard.
+        if ($request->conversationId !== null && $request->npcCharacterId !== null) {
+            $same = [];
+            $other = [];
+            $replies = [];
+            foreach ($candidates as $candidate) {
+                $key = self::replyKey($candidate);
+                if ((count($replies) < 8 || isset($replies[$key])) && self::liveConversation($candidate) === $request->conversationId) {
+                    $same[] = $candidate;
+                    $replies[$key] = true;
+                } else {
+                    $other[] = $candidate;
+                }
+            }
+            $candidates = [...$same, ...$other];
+        }
         // Every event the NPC witnessed is history, newest first, until max_events or the token budget is
-        // reached; then the older ones stop, so the history has no gaps. Candidates arrive newest first.
+        // reached. Within each conversation candidates arrive newest first.
         // The segments of one reply count as one event toward max_events, since the prompt joins them again.
         $counted = [];
         foreach ($candidates as $event) {
@@ -1369,6 +1387,10 @@ final class ContextManager
             'text' => $text,
             'own' => $own,
         ];
+        if (($id = self::liveConversation($event)) !== null) {
+            $line[self::CONVERSATION_ID] = $id;
+            $line['scene_line'] = $event->getContextMetadata()['scene_line'] ?? null;
+        }
         if ($text !== '' && $event->getEventType() === ContextEventType::QuestObjectiveDisplayed->value) {
             $line[QuestProgressText::LINE_KEY] = QuestProgressText::change($payload);
         }
@@ -1381,6 +1403,16 @@ final class ContextManager
         return $line;
     }
 
+    /** Only witnessed live dialogue uses this key. Background Life has a separate numeric payload ID. */
+    public static function liveConversation(ContextEvent $event): ?string
+    {
+        $metadata = $event->getContextMetadata();
+        $id = $metadata[self::CONVERSATION_ID] ?? null;
+
+        return $event->getEventType() === ContextEventType::Dialogue->value && ($metadata['multichat'] ?? null) === true
+            && DialogueContextRequest::isConversationId($id) ? $id : null;
+    }
+
     /**
      * Returns what an event counts as toward max_events: the reply it is a segment of, or the event itself.
      */
@@ -1389,7 +1421,8 @@ final class ContextManager
         if ($event->getEventType() === ContextEventType::Dialogue->value && $event->getRequestId() !== null) {
             foreach ($event->getCharactersPresent() as $entry) {
                 if (($entry['role'] ?? null) === 'speaker') {
-                    return 'reply:' . $event->getRequestId() . ':' . ($entry['character_id'] ?? (isset($entry['player']) ? 'player' : '?'));
+                    return 'reply:' . self::liveConversation($event) . ':' . $event->getRequestId() . ':'
+                        . ($event->getContextMetadata()['scene_line'] ?? '') . ':' . ($entry['character_id'] ?? (isset($entry['player']) ? 'player' : '?'));
                 }
             }
         }
@@ -1418,6 +1451,8 @@ final class ContextManager
                 && $line['event_type'] === ContextEventType::Dialogue->value
                 && $last['event_type'] === ContextEventType::Dialogue->value
                 && $line['request_id'] !== null && $line['request_id'] === $last['request_id']
+                && ($line[self::CONVERSATION_ID] ?? null) === ($last[self::CONVERSATION_ID] ?? null)
+                && ($line['scene_line'] ?? null) === ($last['scene_line'] ?? null)
                 && $line['speaker'] === $last['speaker'] && $line['listener'] === $last['listener']
                 && $line['text'] !== '' && $last['text'] !== ''
             ) {

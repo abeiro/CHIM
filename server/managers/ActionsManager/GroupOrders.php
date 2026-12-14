@@ -266,7 +266,11 @@ final class GroupOrders {
             $message = $messages->enqueue($request, DialogueActions::MESSAGE_TYPE);
             $messages->complete($message->id, $payload, notifyClients: false);
             $delivery = $messages->getCompleted($message->id);
-            $batch[] = ['message_id' => $delivery->id, 'payload' => $delivery->payload];
+            $row = ['message_id' => $delivery->id, 'payload' => $delivery->payload];
+            if (isset($order['acknowledgement'])) {
+                $row['acknowledgement'] = $order['acknowledgement'];
+            }
+            $batch[] = $row;
         }
         return $batch;
     }

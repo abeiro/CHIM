@@ -59,6 +59,7 @@
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PushToTalk.h"
@@ -198,6 +199,8 @@ namespace chim {
             ConversationManners::onPlayerUpdate(*argPlayer);
             // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
             if (LoadEpoch::ready()) {
+                // Idle pairs must advance even when the player sends no input.
+                ConversationRegistry::poll();
                 DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
