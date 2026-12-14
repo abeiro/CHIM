@@ -3737,6 +3737,230 @@
      "advanced_text": "The Relics of the Crusader, stolen by bandits in Skyrim, have been reclaimed."
     }
    ]
+  },
+  {
+   "id": "thane.reach",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A2C86",
+    "editor_id": "Favor250",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "reach",
+     "basic_text": "{{player}} was named Thane of the Reach by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.haafingar",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A2C9B",
+    "editor_id": "Favor252",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "haafingar",
+     "basic_text": "{{player}} was named Thane of Haafingar by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.whiterun",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A2C9E",
+    "editor_id": "Favor253",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "whiterun",
+     "basic_text": "{{player}} was named Thane of Whiterun by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.eastmarch",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A2CA6",
+    "editor_id": "Favor254",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "eastmarch",
+     "basic_text": "{{player}} was named Thane of Eastmarch by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.hjaalmarch",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A34CE",
+    "editor_id": "Favor255",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "hjaalmarch",
+     "basic_text": "{{player}} was named Thane of Hjaalmarch by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.pale",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A34D4",
+    "editor_id": "Favor256",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "the_pale",
+     "basic_text": "{{player}} was named Thane of the Pale by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.winterhold",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A34D7",
+    "editor_id": "Favor257",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "winterhold",
+     "basic_text": "{{player}} was named Thane of Winterhold by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.falkreath",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "0A34DE",
+    "editor_id": "Favor258",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "falkreath_hold",
+     "basic_text": "{{player}} was named Thane of Falkreath by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "thane.rift",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "065BDF",
+    "editor_id": "FreeformRiftenThane",
+    "stage": 200
+   },
+   "appends": [
+    {
+     "topic": "rift",
+     "basic_text": "{{player}} was named Thane of the Rift by its Jarl."
+    }
+   ]
+  },
+  {
+   "id": "marriage.engaged",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "074793",
+    "editor_id": "RelationshipMarriage",
+    "stage": 10
+   },
+   "appends": [
+    {
+     "topic": "temple_of_mara",
+     "basic_text": "{{player}} is engaged to be married; the wedding is to be held at the Temple of Mara in Riften."
+    }
+   ]
+  },
+  {
+   "id": "marriage.married",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "Skyrim.esm",
+    "form_id": "021382",
+    "editor_id": "RelationshipMarriageFIN",
+    "stage": 10
+   },
+   "appends": [
+    {
+     "topic": "temple_of_mara",
+     "basic_text": "{{player}} was married at the Temple of Mara in Riften."
+    }
+   ]
+  },
+  {
+   "id": "byoh.lakeview-land",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "HearthFires.esm",
+    "form_id": "00305E",
+    "editor_id": "BYOHHouseFalkreath",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "lakeview_manor",
+     "basic_text": "{{player}} bought the land by Lake Ilinalta in Falkreath Hold and is building Lakeview Manor there."
+    }
+   ]
+  },
+  {
+   "id": "byoh.windstad-land",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "HearthFires.esm",
+    "form_id": "00BE09",
+    "editor_id": "BYOHHouseHjaalmarch",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "hjaalmarch",
+     "basic_text": "{{player}} bought land on the coast of Hjaalmarch and is building Windstad Manor there."
+    }
+   ]
+  },
+  {
+   "id": "byoh.heljarchen-land",
+   "trigger": {
+    "kind": "quest_stage",
+    "plugin": "HearthFires.esm",
+    "form_id": "010BEE",
+    "editor_id": "BYOHHousePale",
+    "stage": 100
+   },
+   "appends": [
+    {
+     "topic": "the_pale",
+     "basic_text": "{{player}} bought land in the Pale and is building Heljarchen Hall there."
+    }
+   ]
   }
  ]
 }

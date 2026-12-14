@@ -15,7 +15,9 @@
  * Each state shows its rule's own text (what NPCs learn from it), so the view and the articles never disagree.
  * A state whose rules were all deleted is left out.
  *
- * Each hold also shows its sitting Jarl as the game last reported it (OghmaJarls names the candidates).
+ * Each hold also shows its sitting Jarl as the game last reported it (OghmaJarls names the candidates). Notable Deaths
+ * also lists every other NPC with an Oghma article whose death the game reported (the death watch Dynamic Oghma
+ * turns on), named from the article's topic.
  */
 declare(strict_types=1);
 
@@ -23,6 +25,7 @@ namespace Chim\Managers\OghmaManager;
 
 use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
+use Chim\Core\Entities\System\OghmaSubject;
 
 final class OghmaWorldState
 {
@@ -88,6 +91,39 @@ final class OghmaWorldState
             'dbrepair.dawnstar-sanctuary' => 'Dark Brotherhood restored the Dawnstar Sanctuary',
             'db11.emperor-assassinated' => 'Emperor Titus Mede II assassinated',
             'dbdestroy.sanctuary-destroyed' => 'Dark Brotherhood wiped out',
+        ]],
+        ['id' => 'player', 'title' => 'Player', 'states' => [
+            'thane.whiterun' => 'Thane of Whiterun',
+            'thane.haafingar' => 'Thane of Haafingar',
+            'thane.reach' => 'Thane of the Reach',
+            'thane.eastmarch' => 'Thane of Eastmarch',
+            'thane.rift' => 'Thane of the Rift',
+            'thane.falkreath' => 'Thane of Falkreath',
+            'thane.hjaalmarch' => 'Thane of Hjaalmarch',
+            'thane.pale' => 'Thane of the Pale',
+            'thane.winterhold' => 'Thane of Winterhold',
+            'marriage.engaged' => 'Engaged to be married',
+            'marriage.married' => 'Married at the Temple of Mara',
+            'byoh.lakeview-land' => 'Bought land for Lakeview Manor',
+            'byoh.windstad-land' => 'Bought land for Windstad Manor',
+            'byoh.heljarchen-land' => 'Bought land for Heljarchen Hall',
+        ]],
+        ['id' => 'daedric', 'title' => 'Daedric Princes', 'states' => [
+            'da01.azuras-star|da01.black-star' => 'Azura: the Star recovered from Ilinalta\'s Deep',
+            'da02.boethiah-champion' => 'Boethiah: a new champion claimed the Ebony Mail',
+            'da03.clavicus-vile' => 'Clavicus Vile: the Rueful Axe bargain',
+            'da04.oghma-infinium' => 'Hermaeus Mora: the Oghma Infinium released',
+            'da05.sinding-killed|da05.sinding-spared' => 'Hircine: Sinding\'s hunt at Bloated Man\'s Grotto',
+            'da06.largashbur' => 'Malacath: the curse on Largashbur lifted',
+            'da07.mehrunes-razor' => 'Mehrunes Dagon: the Razor reforged',
+            'da08.ebony-blade' => 'Mephala: the Ebony Blade taken from Dragonsreach',
+            'da09.dawnbreaker' => 'Meridia: Malkoran destroyed, Dawnbreaker claimed',
+            'da10.mace-claimed' => 'Molag Bal: the Mace claimed',
+            'da11.namira' => 'Namira: her shrine in Reachcliff Cave reclaimed',
+            'da13.peryite' => 'Peryite: Orchendor killed in Bthardamz',
+            'da14.sanguine' => 'Sanguine: the night to remember and the Rose',
+            'da15.pelagius' => 'Sheogorath: the Wabbajack from Pelagius\'s mind',
+            'da16.skull-taken' => 'Vaermina: the Skull of Corruption taken',
         ]],
         ['id' => 'holds', 'title' => 'Holds & Cities', 'states' => [
             'ms01.forsworn-conspiracy' => 'Markarth: Forsworn conspiracy uncovered',
@@ -226,6 +262,8 @@ final class OghmaWorldState
             }
         }
 
+        $sections = self::withReportedDeaths($sections, $held, $reached, $total);
+
         $war = 'war';
         if ($reached['cwobj.imperial-victory'] ?? false) {
             $war = 'imperial';
@@ -256,6 +294,51 @@ final class OghmaWorldState
             'holds' => $holdRows,
             'sections' => $sections,
         ];
+    }
+
+    /**
+     * Adds to Notable Deaths every NPC with an article whose death milestone the playthrough holds and the card does
+     * not already name, newest first, each named from its article topic (OghmaUpdateRules::subjectName()).
+     *
+     * @param list<array{id: string, title: string, states: list<array<string, mixed>>}> $sections
+     * @param array<string, int> $held Held milestone keys with their game time.
+     * @param array<string, true> $reached Reached state keys, counted in the summary; reported deaths are added.
+     * @param array<string, true> $total Every state key, counted in the summary; reported deaths are added.
+     * @return list<array{id: string, title: string, states: list<array<string, mixed>>}>
+     */
+    private static function withReportedDeaths(array $sections, array $held, array &$reached, array &$total): array
+    {
+        $topics = [];
+        foreach (OghmaSubject::loadedBindings() as $binding) {
+            $formId = substr(strtoupper($binding['formid']), -6);
+            $topics[OghmaUpdateRules::triggerKey(['kind' => OghmaUpdateRules::KIND_ACTOR_DEATH, 'plugin' => $binding['plugin'], 'form_id' => $formId])]
+                = $binding['topic'];
+        }
+        $deaths = [];
+        foreach ($held as $key => $gamets) {
+            if (!str_starts_with($key, OghmaUpdateRules::KIND_ACTOR_DEATH . '|') || !isset($topics[$key])) {
+                continue;
+            }
+            $deaths[] = ['rule_id' => $key, 'label' => OghmaUpdateRules::subjectName($topics[$key]), 'reached' => true, 'gamets' => $gamets, 'text' => null];
+        }
+        usort($deaths, static fn (array $a, array $b): int => $b['gamets'] <=> $a['gamets']);
+        foreach ($sections as &$section) {
+            if ($section['id'] !== 'deaths') {
+                continue;
+            }
+            $named = array_flip(array_map(static fn (array $state): string => mb_strtolower($state['label']), $section['states']));
+            foreach ($deaths as $death) {
+                if (!isset($named[mb_strtolower($death['label'])])) {
+                    $named[mb_strtolower($death['label'])] = true;
+                    $section['states'][] = $death;
+                    $reached[$death['rule_id']] = true;
+                    $total[$death['rule_id']] = true;
+                }
+            }
+        }
+        unset($section);
+
+        return $sections;
     }
 
     /**
