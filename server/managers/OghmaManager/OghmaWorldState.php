@@ -8,7 +8,8 @@
  * Read only, and built from what World Oghma already records: the playthrough's milestones (core_game_milestone)
  * matched against the World Oghma rules that apply now. A state is reached when one of its rules' triggers is held
  * and every stage that rule requires is held too, the same test the rules use to append. Milestones only record what
- * has happened, so only reached states are listed. A hold with no recorded change is held by the side the rules say
+ * has happened, so a state not reached is "not yet", never "false". Every state is listed with whether it was reached,
+ * and the summary counts both. A hold with no recorded change is held by the side the rules say
  * held it when the war began.
  *
  * Each state shows its rule's own text (what NPCs learn from it), so the view and the articles never disagree.
@@ -131,7 +132,7 @@ final class OghmaWorldState
         'FalkreathHoldLocation' => 'Falkreath'];
 
     /**
-     * Returns the world state of the active playthrough, listing only what has happened; with none, no events are listed and holds keep their starting side.
+     * Returns the world state of the active playthrough, every event with whether it happened; with none, nothing has happened and holds keep their starting side.
      *
      * @return array{playthrough_active: bool, rules_version: string, summary: array<string, mixed>,
      *     holds: list<array<string, mixed>>, sections: list<array{id: string, title: string, states: list<array<string, mixed>>}>}
@@ -182,25 +183,35 @@ final class OghmaWorldState
 
         $sections = [];
         $reached = [];
+        $total = [];
         foreach (self::SECTIONS as $section) {
             $states = [];
             foreach ($section['states'] as $ruleIds => $label) {
                 $gamets = null;
                 $text = null;
+                $exists = false;
                 foreach (explode('|', $ruleIds) as $ruleId) {
                     $raw = $listing[$ruleId]['raw'] ?? null;
-                    $at = is_array($raw) && is_array($raw['trigger'] ?? null) ? self::reachedAt($raw['trigger'], $held) : null;
+                    if (!is_array($raw) || !is_array($raw['trigger'] ?? null)) {
+                        continue;
+                    }
+                    $exists = true;
+                    $text ??= self::text($raw);
+                    $at = self::reachedAt($raw['trigger'], $held);
                     // The earliest of the rules that fired dates the state and gives its text.
                     if ($at !== null && ($gamets === null || $at < $gamets)) {
                         $gamets = $at;
                         $text = self::text($raw);
                     }
                 }
-                if ($gamets === null) {
+                if (!$exists) {
                     continue;
                 }
-                $reached[$ruleIds] = true;
-                $states[] = ['rule_id' => $ruleIds, 'label' => $label, 'gamets' => $gamets, 'text' => $text];
+                $total[$ruleIds] = true;
+                if ($gamets !== null) {
+                    $reached[$ruleIds] = true;
+                }
+                $states[] = ['rule_id' => $ruleIds, 'label' => $label, 'reached' => $gamets !== null, 'gamets' => $gamets, 'text' => $text];
             }
             if ($states !== []) {
                 $sections[] = ['id' => $section['id'], 'title' => $section['title'], 'states' => $states];
@@ -232,6 +243,7 @@ final class OghmaWorldState
                 'holds' => $sideCounts,
                 'main_quest' => $latest,
                 'reached' => count($reached),
+                'total' => count($total),
             ],
             'holds' => $holdRows,
             'sections' => $sections,
