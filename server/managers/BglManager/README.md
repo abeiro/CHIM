@@ -922,8 +922,18 @@ the location catalog (`LocTypeCity`, `LocTypeTown`) and the custom locations
 typed City, Town or Home on the Locations page that the playthrough sees and
 that hang from a game location (the trip goes to that game location and keeps
 the custom name); the place it is in, and those holding it, are left out, and
-so is any location hidden from prompts on that page. It also says where the NPC is heading or
-keeping to, and its last 3 moves.
+so is any location hidden from prompts on that page. The inns (`LocTypeInn`)
+of the town the NPC is in are offered too, so eating or resting out in town
+needs no trip, and every place of that town comes first. Each place says where
+it is (`BglDrive::placeDetail()`): "here in Whiterun" for the town the NPC is
+in, else the city or town that holds it and the walk, as travel estimates it
+("Windpeak Inn (Dawnstar, ~8 h away)"); a town is the nearest city or town
+among the places really holding it (a house a mod hangs under a city far
+outside it is in none). The merchants in other places say the same after their
+place. It also says where the NPC is heading or keeping to, and its last 3 moves.
+
+**Home in prompts.** A set `bgl.home` is also named in the NPC's dialogue and other
+prompts, whether or not Background Life is on (see PromptManager).
 
 **Return home.** The NPC's `bgl.home` setting (npc, profile or global; a
 location name such as `Elysium Estate`, matched to the catalog in any case;

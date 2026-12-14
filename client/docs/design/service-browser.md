@@ -89,7 +89,7 @@ CHIM 4 window for each still needs:
 | --- | --- |
 | diaries.html | Owned durable entries and generation; exact author/playthrough identity; bounded people/entries/content reads; save/load visibility and revision rules. Entry audio separately needs content-version cache identity, cost and cancellation. Memory summaries are not diaries. |
 | quest_manager.html | Authored quest representation, validation, generation/activation runner, stable quest/actor/playthrough identity, progress reads, cancellation and recovery. The private dialogue-bound journal observation is not a public quest catalog. |
-| background_life.html | Enrollment/scheduler, actual activity/letters producer, scoped history, actor tracking/map calibration, spawn/delivery acknowledgements and recovery. Rumors also need owned storage, game-clock expiry/rewind policy and guarded editing. |
+| background_life.html | Enrollment/scheduler, actual activity/letters producer, scoped history, actor tracking/map calibration, spawn/delivery acknowledgements and recovery. Rumors are served by Dynamic Oghma (Add Rumor, lifetimes, rewind). |
 | debugger.html | Allowlisted byte-bounded redacted diagnostic reads and explicit timing provenance. The donor packaged page has no shipped caller; its Logs shortcut opens the remote control panel instead. |
 
 Current chim documents these boundaries in `ui/evidence/adventure-diary-contract.md`,

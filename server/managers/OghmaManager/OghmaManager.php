@@ -147,7 +147,8 @@ final class OghmaManager implements OghmaManagerInterface
         $candidates = $own === [] ? $topics : array_values(array_diff($topics, $own));
         // Gameplay facts reach only their audience (OghmaRules::selectArticle()); an NPC that does not learn from play hears none.
         $gameplay = OghmaGameplaySettings::reachesPrompts($config);
-        $combined = OghmaArticle::combinedFor($candidates, OghmaUpdateRules::appendsReachPrompts($config), $gamets, $gameplay);
+        $combined = OghmaArticle::combinedFor($candidates, OghmaUpdateRules::appendsReachPrompts($config), $gamets, $gameplay,
+            !$gameplay || $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE));
         if ($gameplay && !$config->isOn(ConfigManager::OGHMA_GAMEPLAY_NPC_LEARNS, $characterId)) {
             $combined = OghmaRules::withoutGameplayFacts($combined);
         }

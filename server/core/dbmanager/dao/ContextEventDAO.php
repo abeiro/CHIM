@@ -531,6 +531,21 @@ final class ContextEventDAO
     }
 
     /**
+     * Returns the location of the playthrough's newest location event at or before a game time, or null when that
+     * event's location is not resolved or there is none. Ordered by gamets, gametm and id (core_context_event_type_idx).
+     */
+    public static function findLocationIdAt(string $playthroughId, int $gamets, int $gametm): ?int
+    {
+        $locationId = self::getInstance()->entityManager->getConnection()->fetchOne(
+            "SELECT location_id FROM core_context_event WHERE playthrough_id = :playthrough AND event_type = 'location' "
+            . 'AND (gamets < :gamets OR (gamets = :gamets AND gametm <= :gametm)) ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 1',
+            ['playthrough' => $playthroughId, 'gamets' => $gamets, 'gametm' => $gametm]
+        );
+
+        return $locationId === null || $locationId === false ? null : (int) $locationId;
+    }
+
+    /**
      * Returns the game time of the playthrough's newest event, or null when it has none.
      */
     public static function findLatestGamets(string $playthroughId): ?int

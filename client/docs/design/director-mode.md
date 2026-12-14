@@ -15,6 +15,12 @@ Select two or more NPCs and use Direct. While they talk, select a separate
 group and use Direct again. Each group takes turns at its own pace. An NPC
 can belong to only one active group, including while a plan is being prepared.
 [Multichat](multi-conversation.md) also starts nearby idle pairs automatically.
+Requested scenes, moments and idle pairs all use the same Director plan.
+The Director supplies instructions. Each NPC generates its line in order,
+with the previous performances in context. An idle pair has no actions and
+uses five to nine model calls for four to eight lines, including the plan.
+The game checks hearing range during generation and playback. Both pairs
+share the background generation slot so the player can still get a reply.
 Each script keeps its own turn order and cooldown. Addressing a member retires
 that plan and starts a dynamic chain under the same conversation UUID. Other
 casts continue. Only speech that actually started contributes witnessed context.
@@ -66,7 +72,13 @@ own target list. Follow uses the existing nearby follow scan. Inspect uses
 the existing nearby actor scan, measured from that actor. The spoken plan
 does not carry the chosen target. Each line is spoken through the existing speech path. The
 plan's text is the line. An `audio_file` name is used when the plan includes
-one. Addressing the player ends the scripted dialogue.
+one. Any line may address the player; the next line follows it.
+
+An earlier rule, "Addressing the player ends the scripted dialogue", was wrong
+and is gone from the server and the DLL. The user may explicitly want several
+NPCs to talk to them, so ending the scene there was arbitrary. The Director
+decides how long the scene is. Only the player cuts it short, by speaking or
+starting something else.
 
 Only a delivered line is reported to the server as complete. Its response lists
 the eligible action messages in dispatch order. Playback fetches each message by

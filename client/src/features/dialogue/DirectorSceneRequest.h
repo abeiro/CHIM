@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -58,6 +59,8 @@ namespace chim {
         // Refused, with a log line only, while another scene request is still being planned.
         static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession,
             bool argAmbient = false);
+        // Game thread. End idle scenes as soon as either member leaves earshot, even while planning.
+        static void checkAmbient(const std::function<bool(const MomentActor&, const MomentActor&)>& argAudible);
         // Snapshot actors claimed by pending or playing plans. False means no additional scene can start.
         static bool availableForPair(std::vector<RE::FormID>& argReserved);
         // Only the exact chain that reserved this actor can present its voice.

@@ -9,8 +9,6 @@
  * A known-spell report repeats the published spell and target. The stored row stays the shared receipt.
  * A narrator.action (NarratorActions) is marked when it is published. Its receipt names the player as owner_rid
  * (00000014) and character_id null, since a narrator is no NPC; every other action needs a character.
- * A run_console_command report is the player's answer to the game's confirmation: applied (command_run) only after
- * the player chose Run, cancelled when the player declined or moved on, refused when the game would not ask.
  * The report does not replay the action or write context or memory.
  * toast is accepted for that same terminal report when the stored message is already marked.
  * covers() does not treat a direct toast as marked, so a direct or Director line stays unmarked.
@@ -358,13 +356,6 @@ final class ActionReceipt
             $storedCast = CastKnownSpellAction::published($result[CastKnownSpellAction::RESULT_FIELD] ?? null);
             $reportedCast = $receipt['cast_selection'] ?? null;
             if ($storedCast === null || !is_array($reportedCast) || !CastKnownSpellAction::sameSelection($storedCast, $reportedCast)) {
-                return StoredActionReceipt::MISMATCH;
-            }
-        }
-        if ($receipt['action'] === CheatConsoleAction::ACTION) {
-            // The stored command must still be one acceptCommand() lets through, exactly as the game showed it.
-            $command = $result[CheatConsoleAction::RESULT_FIELD] ?? null;
-            if (!is_string($command) || CheatConsoleAction::acceptCommand($command) !== $command) {
                 return StoredActionReceipt::MISMATCH;
             }
         }

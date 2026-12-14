@@ -15,6 +15,8 @@ declare(strict_types=1);
 namespace Chim\Managers\ContextManager;
 
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Lib\PlayerName;
+use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
@@ -106,6 +108,49 @@ final class DialogueEventRecorder
             ),
             $metadata
         );
+    }
+
+    /**
+     * Records one line of a Director scene the game reported as delivered, as spoken, and returns its event.
+     *
+     * The whole cast and the player witness it, so every NPC of the scene remembers it. No message ID is kept: one
+     * queued plan carries every line of the scene.
+     *
+     * @param array<string, mixed> $plan The stored plan: playthrough_id, chain_id and cast.
+     * @param array<string, mixed> $line Its spoken line.
+     * @param list<array{rid: string}>|null $hearers Verified witnesses, or null for legacy cast-wide history.
+     * @throws InvalidArgumentException When the line cannot form a dialogue event.
+     */
+    public function recordSceneLine(array $plan, array $line, string $requestId, int $gamets, int $gametm, ?array $hearers = null): ContextEvent
+    {
+        $delivery = is_array($line[DirectorScenePerformance::DELIVERY] ?? null) ? $line[DirectorScenePerformance::DELIVERY] : [];
+        $event = $this->contextManager->record(self::npcReplyInput(
+            $plan['playthrough_id'],
+            [
+                'gamets' => $gamets,
+                'gametm' => $gametm,
+                'chain_id' => $plan['chain_id'],
+                'routing' => ['listener_name' => $line['speaker_name']],
+                'dialogue' => ['speaker_name' => PlayerName::forDisplay()],
+                'actors' => ['present' => [...($hearers ?? $plan['cast']), ['rid' => RuntimeId::PLAYER]]],
+            ],
+            $requestId,
+            $line['listener_rid'] ?? RuntimeId::PLAYER,
+            $line['speaker_rid'],
+            [
+                'text' => $line['text'],
+                'listener_name' => $line['listener_rid'] === null ? null : $line['listener_name'],
+                'mood' => $delivery['emotion'] ?? null,
+                'emotion_intensity' => $delivery['emotion_intensity'] ?? null,
+                'lang' => $delivery['lang'] ?? null,
+            ]
+        ), isset($plan['conversation_id']) ? self::conversationMetadata($plan) + ['scene_line' => $line['line']] : []);
+        if (!$this->contextManager->markDialogueSpoken((int) $event->getId(), SpeechConfirmation::Confirmed)
+            && isset($plan['conversation_id'])) {
+            throw new \RuntimeException('Could not confirm the delivered scene line.');
+        }
+
+        return $event;
     }
 
     /**

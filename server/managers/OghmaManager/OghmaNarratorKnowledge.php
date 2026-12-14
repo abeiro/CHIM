@@ -69,7 +69,9 @@ final class OghmaNarratorKnowledge
             return [];
         }
 
-        $known = OghmaRules::selectKnown($topics, OghmaArticle::combinedFor($topics, OghmaUpdateRules::appendsReachPrompts($config), null, OghmaGameplaySettings::reachesPrompts($config)), $tags);
+        $gameplay = OghmaGameplaySettings::reachesPrompts($config);
+        $known = OghmaRules::selectKnown($topics, OghmaArticle::combinedFor($topics, OghmaUpdateRules::appendsReachPrompts($config), null, $gameplay,
+            !$gameplay || $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE)), $tags);
         $limit = $setting(ConfigManager::OGHMA_MAX_ARTICLES);
 
         return OghmaRules::boundArticles($known, is_int($limit) ? $limit : OghmaRules::DEFAULT_ARTICLES);

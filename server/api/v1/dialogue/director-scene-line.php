@@ -7,7 +7,8 @@
  * does not come here: dialogue.cancel already retires the open plan. The
  * repeat of a prepared line is answered from the stored message ids before
  * any hold is claimed or any action message is queued. The answer lists those
- * messages and does not wait for the game to carry them out.
+ * messages and does not wait for the game to carry them out. The spoken line
+ * joins the history here, once, because the game sends no other report of it.
  */
 declare(strict_types=1);
 
@@ -24,9 +25,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\RentRoomAction;
-use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueEventRecorder;
-use Chim\Managers\ContextManager\SpeechConfirmation;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
@@ -140,30 +139,27 @@ try {
         if (!DirectorScenePlan::writePublished($playthrough, $session, $planId, $reserved)) {
             return ['http' => 409, 'error' => 'The Director scene is not the delivered plan for this load.'];
         }
+        // Use the cast for legacy plans. In a scoped scene only verified nearby actors can overhear.
+        $hearers = null;
         if (isset($stored['conversation_id'])) {
-            // The game sends completion only after delivery. The locked line reservation above makes retries harmless.
-            $line = $stored['lines'][$completion['line_index'] - 1];
-            $spoken = $request->getRequestPayload();
-            $spoken['routing']['listener_name'] = $line['speaker_name'];
-            // The session and plan are locked above. Never defer an unknown witness to a later registration.
+            $hearers = [];
             $resolver = RuntimeReferenceResolver::createDefault();
-            $spoken['actors']['present'] = [['rid' => '00000014']];
             foreach (array_unique(array_column($completion['hearers'] ?? [], 'rid')) as $rid) {
                 $actor = $resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid, $requestId);
                 if ($actor->isResolved() && (Npc::findActivation($actor->stableId)['active'] ?? false)) {
-                    $spoken['actors']['present'][] = ['rid' => $rid];
+                    $hearers[] = ['rid' => $rid];
                 }
             }
-            $context = ContextManager::createDefault();
-            $event = $context->record(
-                DialogueEventRecorder::npcReplyInput(
-                    $playthrough, $spoken, $requestId, $line['listener_rid'] ?? '00000014', $line['speaker_rid'], $line
-                ),
-                DialogueEventRecorder::conversationMetadata($spoken) + ['scene_line' => $completion['line_index']]
+        }
+        try {
+            DialogueEventRecorder::createDefault()->recordSceneLine(
+                $stored, $stored['lines'][$completion['line_index'] - 1], $requestId, $request->getGamets(), $request->getGametm(), $hearers
             );
-            if (!$context->markDialogueSpoken((int) $event->getId(), SpeechConfirmation::Confirmed)) {
-                throw new RuntimeException('Could not confirm the delivered scene line.');
+        } catch (InvalidArgumentException $exception) {
+            if ($hearers !== null) {
+                throw $exception;
             }
+            Logger::log(Logger::ERROR, 'DirectorSceneLine', 'Line not recorded: ' . $exception->getMessage());
         }
         $published = [];
         foreach ($prepared['actions'] as $action) {

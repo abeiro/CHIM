@@ -101,7 +101,7 @@ the fewest new events for any update but Force update; 0 turns it off), `max_eve
 `biography.dynamic.min_memories` is retired and ignored when stored.
 `biography.dynamic.enabled` is off by default. A saved Global value takes
 precedence on upgrade. Biography autofill stays on by default.
-`biography.dynamic.npc_default` (bool, Global and profile scopes, on by
+`biography.dynamic.npc_default` (bool, Global and profile scopes, off by
 default) gives a dynamic profile to NPCs whose own `core_npc.dynamic_profile`
 is NULL ("Inherit"); an NPC set to 1 or 0 keeps its own choice. It resolves
 profile, NPC defaults, Global, default like other profile settings, and
@@ -243,7 +243,7 @@ stays in the table and is ignored. Every direct player line from a game that
 sends `dialogue_actions: 1` lets the reply name its intent in free text, and a
 short second call resolves it (see
 [Two-step actions](../ActionsManager/README.md#two-step-actions)). An older
-game, and a Cheat Mode console line, keep the single-call path.
+game keeps the single-call path.
 
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is
@@ -507,7 +507,7 @@ and `character.basic_summary`, `character.personality`, `character.appearance`,
 retired skills text stored apart from the background; the background and a
 generated expertise note stay), `character.listener_skills` (only the private
 current-turn level and skills message; the turn stays private),
-`character.occupation`, `character.groups`, `character.goals`, `character.recent_developments`
+`character.occupation`, `character.home`, `character.groups`, `character.goals`, `character.recent_developments`
 (what has changed lately, noted from the NPC's memories), and `character.observed_appearance` (the stored look,
 apart from the written appearance), `character.in_sight` (what the NPC can see from its own eyes, from the game's
 point-of-view scan) and `character.middle_term_memory`
@@ -1103,14 +1103,19 @@ post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/
 `dialogue.companion_comments.chance` (0–100, default 50) can be set through the
 existing editing API at the global, profile, or NPC scope. Post-combat
 comments, game event comments and bored lines share the unprompted-speech
-limits below.
+limits below. A refusal is logged and returned with its reason (`stale`,
+`no_model`, `disabled`, `gap_or_budget`, `busy`, `chance`).
+
+The prompts of comments, bored lines, greetings and barks ask for one brief
+sentence, but the answer is spoken however long it is; only an empty one is
+dropped (`UnpromptedLine`). A plugin's line keeps the limit its plugin set.
 
 ## Unprompted speech limits
 
 | Setting | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
 | `dialogue.unprompted.min_gap_seconds` | int 10–600 | `30` | global | Seconds between two unprompted lines (post-combat and event comments, interjections, bored lines), counted from the admitted attempt. Replaces the fixed 30 seconds. |
-| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. |
+| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. With a low cap, one bored line can use up the place of the comments that follow it. |
 
 Combat barks keep their own `dialogue.combat_barks.cooldown_seconds`, and NPC
 quest comments keep `quest.npc_comments.cooldown_minutes`.

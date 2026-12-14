@@ -57,18 +57,20 @@ class OghmaArticle extends AbstractOghmaArticle
      * label. Dynamic appends never add a topic the catalog and additions lack.
      * $dynamic takes the Quest Dynamic Oghma appends, $gameplay the Gameplay
      * Dynamic Oghma rows (OghmaUpdateDAO::activeFor()); a gameplay fact keeps
-     * its "audience" for OghmaRules::selectArticle().
+     * its "audience" for OghmaRules::selectArticle(). $legendaryLore keeps an
+     * expired legendary rumor as lore (oghma.gameplay.rumors.legendary_lore).
      *
      * @param list<string> $topics
      * @return array<string, array{factory: ?array<string, string>, custom: ?array<string, ?string>, dynamic?: list<array<string, mixed>>}>
      */
-    public static function combinedFor(array $topics, bool $dynamic = false, ?int $nowGamets = null, bool $gameplay = false): array
+    public static function combinedFor(array $topics, bool $dynamic = false, ?int $nowGamets = null, bool $gameplay = false,
+        bool $legendaryLore = true): array
     {
         $combined = OghmaArticleDAO::findCombined($topics);
         if ((!$dynamic && !$gameplay) || $combined === []) {
             return $combined;
         }
-        $appendsByTopic = OghmaUpdateDAO::activeFor(array_keys($combined), $dynamic, $gameplay);
+        $appendsByTopic = OghmaUpdateDAO::activeFor(array_keys($combined), $dynamic, $gameplay, $nowGamets, $legendaryLore);
         if ($appendsByTopic !== [] && $nowGamets === null) {
             $nowGamets = OghmaUpdateDAO::latestEventGamets();
         }

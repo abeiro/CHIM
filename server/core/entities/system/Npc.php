@@ -47,6 +47,7 @@ class Npc extends AbstractNpc
      * Background Life goals are not included; BglLifeWorker reads that column itself.
      * Fields the profile leaves empty take the text an enabled plugin ships for the NPC's base record
      * (plugin API 1.8.1, PluginBioPack); that text is never stored in the profile.
+     * home is the place named in the Background Life setting bgl.home; without one the key is absent.
      *
      * @return array<string, string|null>
      */
@@ -56,6 +57,11 @@ class Npc extends AbstractNpc
         $texts['bio'] = NpcProfileValues::withExpertise($texts['bio'], $this->getLegacySkills());
         $texts['goals'] = NpcProfileValues::goalsText($this->getGoals());
         $texts['custom'] = $this->getCharacterId() === null ? null : NpcDAO::findCustom($this->getCharacterId());
+        $home = $this->getCharacterId() === null ? ''
+            : trim((string) (new ConfigManager())->getForCharacter(ConfigManager::BGL_HOME, $this->getCharacterId()));
+        if ($home !== '') {
+            $texts['home'] = $home;
+        }
 
         return $this->withPluginBio($texts);
     }
@@ -109,7 +115,7 @@ class Npc extends AbstractNpc
      * Tells whether the NPC has a dynamic profile: its own dynamic_profile when 0 or 1, else biography.dynamic.npc_default.
      *
      * The inherited value is read as ConfigManager resolves it for this NPC
-     * (profile, NPC defaults, Global, else on), the same order the worker's SQL uses.
+     * (profile, NPC defaults, Global, else off), the same order the worker's SQL uses.
      */
     public function hasDynamicProfile(): bool
     {

@@ -77,7 +77,7 @@ final class InteractPlanner
     public const RECENT_EVENT_BYTES = 6000;
 
     /** Target profile fields the planner sees, each clipped to PROFILE_FIELD_BYTES. @var list<string> */
-    public const PROFILE_FIELDS = ['short_description', 'bio', 'personality', 'occupation', 'goals', 'speech_style', 'custom'];
+    public const PROFILE_FIELDS = ['short_description', 'bio', 'personality', 'occupation', 'home', 'goals', 'speech_style', 'custom'];
 
     public const PROFILE_FIELD_BYTES = 500;
 

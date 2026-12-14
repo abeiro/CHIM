@@ -38,6 +38,14 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
    at reduced gain when the player channel speaks or the microphone opens.
    Native subtitles follow the player channel. Stacked subtitles are deferred.
 
+   All casts use the same Director. One call plans the instructions, then
+   one model call per line lets the speaker respond to the preceding lines.
+   A four to eight line idle conversation therefore uses five to nine model
+   calls before any retries or speech synthesis. Idle pairs get no actions.
+   They share one generation slot at the default limit of two, leaving a slot
+   for the player. Leaving earshot or joining another conversation cancels
+   the remaining turns. Only confirmed lines enter the witnessed history.
+
    Multichat push-to-talk signals `X-Chim-Multichat: 1` on ordinary NPC speech.
    With echo protection enabled the server compares whole words with recent
    spoken NPC lines. The plugin also checks audible script lines sampled during

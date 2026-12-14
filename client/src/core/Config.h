@@ -146,6 +146,10 @@ namespace chim {
         // voice, profile and per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when
         // none is (76 = Numpad 5, the default; 0 = no key). It must differ from every other CHIM key.
         float npcEditKey = 76.0f;
+        // [Inventory] GrabKey: inside the inventory, drops one of the selected item and puts it in the player's
+        // hands with the vanilla grab, on SE/AE (0 = no key, the default). Read at startup only, and only while the
+        // inventory is open, so it may share a code with a key used outside menus.
+        float inventoryGrabKey = 0.0f;
 
         // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";

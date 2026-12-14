@@ -441,7 +441,7 @@ Whenever the game sends `"dialogue_actions": 1` on the direct player line, the a
 in two calls. This is the only resolution path: the old per-NPC `dialogue.action_resolution`
 setting is retired, and a stored `single` or `two_step` value is kept and ignored. The single-call
 path, where the reply writes the action name and its arguments, remains only for a game that does
-not send that flag and for a Cheat Mode console line, whose command the model writes itself. Like
+not send that flag. Like
 single-call lines, these lines also get the task reminders, the requested diary entry and the
 Background Life drive, all after every plugin hook and never in the resolver's request.
 
@@ -452,6 +452,13 @@ NPC. A companion that joins in puts almost every player line in that mode, and b
 was near although its reply said yes. A Rechat continuation (`dialogue.rechat`, an NPC's
 follow-up turn) is not the player's words and resolves no action this way
 (`DialogueActions::resolverRuns()`).
+
+When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks one
+short question: which order (sit, follow, wait or sleep) the player's line asks for and the reply agrees
+to in words, such as "I'll sit". It uses the same connectors as the two-step resolver, so
+`llm.action_fallback_always` sends it to the chat connector, which gets its own prompt and must quote the
+player's request. A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
+answer sends nothing. The reply's last line waits for it.
 
 1. **The dialogue call** shows one line per action (`summary`, or the first sentence of
    `description`) and asks for `action` as a short free-text intent (`"Follow Varek"`, `"Inspect
@@ -765,15 +772,24 @@ a short or long id, two different forms, a target or an amount drops it. The for
 be one offered row. A repeated base FormID is not offered. An item a plugin adds
 or edits loses its identity at the fence and cannot be equipped.
 
-In two-step mode the first call names the item in `action_item`, usually by its
-inventory name. When that name is exactly one of the listener's item names (ignoring
-case), or a base FormID, the second call's form must be that same item; another form
-publishes nothing. A worn item is not offered, so asking an NPC to put on what it
-already wears ends with no action instead of equipping other clothes. A name the
-inventory does not hold does not limit the choice.
+In two-step mode the first call names the items in `action_item`, usually by their
+inventory names, separated by commas. When one of them can be put on, the second
+call's forms must include one of the named items and may add the rest of the outfit;
+otherwise nothing is published. A worn item is not offered. When every named item is
+already worn, the chosen clothes may go on beside it but may not share a body slot
+with it: asking for the worn dress never swaps in other clothes, while a worn wig
+named by mistake does not stop the NPC from getting dressed. A name the inventory
+does not hold does not limit the choice.
+
+Several pieces go on with one action. The item is then a comma separated list of at
+most 10 offered FormIDs (`EquipGearAction::matchSet()`). This needs the optional
+`wear_slots` the game puts on a clothing or armor row of `listener_inventory`: the
+32-bit mask of body slots that piece covers. A piece that shares a slot with an
+earlier one is left out. A game that sends no `wear_slots` gets the first piece only.
 
 The `dialogue.action` message then has `result.action` `equip_gear` and
-`result.equip_gear` `{base_rid, base_plugin}`. `base_rid` is the canonical eight
+`result.equip_gear` `{base_rid, base_plugin}`, plus `also`, the list of the other
+pieces in that same shape, when there is more than one. `base_rid` is the canonical eight
 uppercase digits. `base_plugin` is the registered wire identity from that same row.
 The message is bound to `owner_rid`, `character_id`, `origin_request_id`, `chain_id`
 and `session_id`. It does not carry a target or `closing_message_id`. A line that still
@@ -1251,9 +1267,7 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `item_absent`, `out_of_reach`, `interrupted`, `actors_unavailable`, `movement_held`,
   `not_observed`, `unobservable`, `binding_mismatch`, `superseded`, `replaced`,
   `helper_unavailable` or `not_game_thread`. The object names make the turn private, as for
-  `move_to`. Unlike `travel_to`, `move_to` and `set_pace`, it is also offered on Cheat Mode's
-  console line, whose reply is a single call: the action named there still goes through the
-  resolver, which picks the object from the same closed choice.
+  `move_to`.
 
 Each is one `ActionDefinitions` entry (opt-in, bound by hand because its candidate list is frozen
 with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `set_pace`,
@@ -1389,7 +1403,8 @@ An older game sends no flag and sees no mark. An older server does not advertise
 
 ## Narrator actions
 
-Typed, bounded replacements for the common Cheat Mode console uses, owned by `NarratorActions`.
+Typed, bounded effects the private narrator may grant, owned by `NarratorActions`. Cheat Mode is never
+offered a console command; console commands are the in-game assistant's (`AssistantManager`).
 They are offered only on a private narrator reply to the player, and all three ship **disabled**
 (catalog metadata `enabled` defaults to `false`; turn each on in Configuration → Actions).
 

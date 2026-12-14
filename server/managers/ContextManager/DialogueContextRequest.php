@@ -110,6 +110,8 @@ final class DialogueContextRequest
      * @param bool $includeAuthoredSkills Whether the NPC's bio keeps the text of the retired skills column. False shows
      *     the stored background alone in this prompt; the NPC row, its notes and the skills text stay unchanged.
      * @param bool $includeLetterCorrespondence Whether this face-to-face dialogue may show and mark letters discussed.
+     * @param bool $withoutIdleActions Whether events that tell nothing, such as who sat down (CommentHistory::isNoise()), are
+     *     passed over when the history is chosen, so older lines that matter take their place in maxEvents.
      * @throws InvalidArgumentException When a time, ID, or limit is out of range.
      */
     public function __construct(
@@ -180,6 +182,7 @@ final class DialogueContextRequest
         public readonly bool $includeLetterCorrespondence = true,
         public readonly ?array $speakerScene = null,
         public readonly ?array $playerLook = null,
+        public readonly bool $withoutIdleActions = false,
     ) {
         if ($gamets < 0 || $gametm < 0) {
             throw new InvalidArgumentException('gamets and gametm must be non-negative.');

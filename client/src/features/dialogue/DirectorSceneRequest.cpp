@@ -691,12 +691,8 @@ namespace chim {
                 action.payload = nlohmann::json::object();
                 line.actions.push_back(std::move(action));
             }
-            const auto handoff = std::ranges::find_if(plan.lines, [](const DirectorSceneLine& argLine) {
-                return argLine.listener.formId == SpeechLine::PLAYER_ID;
-            });
-            if (handoff != plan.lines.end()) {
-                plan.lines.erase(handoff + 1, plan.lines.end());
-            }
+            // The Director decides where the scene ends. A line to the player never cuts the ones after it:
+            // the user may want several NPCs to talk to them.
             return plan;
         }
 
@@ -1148,6 +1144,35 @@ namespace chim {
             spdlog::info("multichat_takeover conversation_id={} chain_id={} rid={}", conversation, chain, argMember.rid);
         }
         return conversation;
+    }
+
+    // Copy only the two identities per idle channel. Look up actors and cancel outside the scene lock.
+    void DirectorSceneRequest::checkAmbient(const std::function<bool(const MomentActor&, const MomentActor&)>& argAudible) {
+        struct Pair {
+            std::string chain;
+            std::size_t channel;
+            MomentActor first;
+            MomentActor second;
+        };
+        std::vector<Pair> pairs;
+        {
+            std::lock_guard lock(mutex);
+            for (const auto& [id, scene] : scenes) {
+                if (scene.ambient && scene.roster.size() == 2) {
+                    const auto& a = scene.roster[0].actor;
+                    const auto& b = scene.roster[1].actor;
+                    pairs.push_back({id, scene.channel, {a.formId, a.nativeHandle, a.rid, a.characterId},
+                        {b.formId, b.nativeHandle, b.rid, b.characterId}});
+                }
+            }
+        }
+        for (const auto& pair : pairs) {
+            if (!argAudible(pair.first, pair.second)) {
+                DirectorScenePlayback::get(pair.channel).invalidate("out_of_earshot");
+                abort(pair.chain);
+                spdlog::info("multichat_pair_retired chain={} reason=out_of_earshot", pair.chain);
+            }
+        }
     }
 
     bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved) {

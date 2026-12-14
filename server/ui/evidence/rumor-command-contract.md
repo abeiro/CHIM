@@ -42,13 +42,12 @@ records, provider or game operation was used.
 
 ## Native owner prerequisite
 
-Current `RumorManager::rumorsFor()` explicitly returns none until storage exists.
-It is not an authored store, a truthful empty current/outdated catalog or an
-expiry policy. The existing Background Life owner-plan decision remains pending;
-see `background-life-contract.md`. It must cover exact playthrough/geography
-identity, clock source and rewind semantics, bounded authored data, revisions,
-deletion/recovery and the real prompt consumer. No placeholder CRUD or automatic
-gossip generation is added by this trace.
+Ported to Dynamic Oghma: Add Rumor (`POST /api/v1/edit/oghma-updates/rumor`)
+keeps the donor's hold/type/content/lifetime fields (seven-day default; 1 to
+365 days, at most 400 characters) for the active playthrough at its current
+game time, and `RumorManager::rumorsFor()` reads it until it expires. Unlike
+the donor, a rumor is never edited: Extend writes a renewal and Suppress hides
+it. See `managers/OghmaManager/README.md`.
 
 Independent review, browser acceptance and real native persistence/consumption
 remain open. Documentation only; no merge or deployment.

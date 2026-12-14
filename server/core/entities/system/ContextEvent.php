@@ -223,6 +223,14 @@ class ContextEvent extends AbstractContextEvent
     }
 
     /**
+     * Returns where the player was at a game time: the resolved location of the newest location event by then, or null.
+     */
+    public static function findLocationIdAt(string $playthroughId, int $gamets, int $gametm): ?int
+    {
+        return ContextEventDAO::findLocationIdAt($playthroughId, $gamets, $gametm);
+    }
+
+    /**
      * Returns the game time of the playthrough's newest event, or null when it has none.
      */
     public static function findLatestGamets(string $playthroughId): ?int

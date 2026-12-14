@@ -1772,7 +1772,7 @@ final class BglLifeWorker implements WorkerInterface
 
         $profile = [];
         $labels = ['short_description' => 'Who', 'bio' => 'Background', 'personality' => 'Personality',
-            'occupation' => 'Occupation', 'goals' => 'Goals', 'custom' => 'Notes'];
+            'occupation' => 'Occupation', 'home' => 'Home', 'goals' => 'Goals', 'custom' => 'Notes'];
         foreach ($labels as $key => $label) {
             $text = $input['profile'][$key] ?? null;
             if (is_string($text) && trim($text) !== '') {
@@ -2145,7 +2145,9 @@ final class BglLifeWorker implements WorkerInterface
     {
         $lines = ["# Where {$name} could go"];
         $lines[] = $input['destinations'] === [] ? "No other place is known now."
-            : "Places {$name} knows the way to:\n" . implode("\n", array_map(static fn (array $place): string => "- {$place['name']}", $input['destinations']));
+            : "Places {$name} knows the way to (where each is, and how long the walk takes from here):\n" . implode("\n", array_map(
+                static fn (array $place): string => "- {$place['name']}" . (($place['detail'] ?? null) === null ? '' : " ({$place['detail']})"),
+                $input['destinations']));
         $state = $input['drive_state'];
         if (($state['action'] ?? null) === BglDrive::TRAVEL) {
             $lines[] = "{$name} is on the way " . (empty($state['args']['return_home']) ? 'to ' : 'home to ') . "{$state['args']['place']}, since "

@@ -166,10 +166,6 @@ final class ServerBuild
     // NPC to go along with it using only the actions offered on that turn. Health reports it as player_compliance.
     public const PLAYER_COMPLIANCE = true;
 
-    // On a Cheat Mode line that also carries the integer flag cheat_console, this server offers run_console_command
-    // and publishes the console command the model wrote (CheatConsoleAction). Health reports it as cheat_console.
-    public const CHEAT_CONSOLE = true;
-
     // This server answers POST npc/hypnosis: the chat's Hypnosis rewrites the addressed NPC's personality, speech style and goals
     // as a new profile revision, and its Undo restores the one before. Health reports it as npc_hypnosis.
     public const NPC_HYPNOSIS = true;
@@ -245,7 +241,7 @@ final class ServerBuild
     /**
      * Returns the fields GET /api/v1/health adds next to "status".
      *
-     * @return array{server: array{version: string, product_version: string, protocol: int, min_client_protocol: int, capabilities: array{actor_power_observation: bool, combat_bark: bool, director_scene_notes: bool, director_scene: bool, director_scene_sleep: bool, director_moment: bool, nearby_equipped_items: bool, npc_perception: bool, scene_observation: bool, nearby_actor_factions: bool, dialogue_target_equipment: bool, inline_narration_parts: bool, inline_narration_part_receipts: bool, narrator_sync_authored: bool, action_receipts: bool, inspect_surroundings: bool, check_inventory: bool, check_inventory_detail: bool, end_conversation: bool, sheathe_weapon: bool, come_closer: bool, equip_gear: bool, toast: bool, forgive_crime: bool, open_inventory: bool, accept_gift: bool, add_bounty: bool, pay_bounty: bool, training: bool, arrest_player: bool, consume: bool, give_gold_to: bool, give_item_to: bool, use_soulgaze: bool, follow_actor: bool, cast_spell: bool, take_gold_from_player: bool, rent_room: bool, hire_carriage: bool, hire_ferry: bool, make_follower: bool, return_back_home: bool, seat_outcomes: bool, group_orders: bool, sleep_orders: bool, interact_compositions: bool, interact_plan: bool, time_skip_nearby: bool, npc_auto_greeting: bool, continue_speaking: bool, continue_scene_note: bool, chat_delivery_extras: bool, auto_chat: bool, player_compliance: bool, cheat_console: bool, npc_hypnosis: bool, smart_wait: bool, narrator_skip_status: bool, narrator_cancel: bool, narrator_retire: bool, narrator_triggers: bool, narrator_books: bool, narrator_prompt_texts: bool, event_comments: bool, event_comment_candidates: bool, event_comment_types: list<string>, plugin_turn_requests: bool, take_held_item: bool, open_mic: bool, plugin_sync: bool, plugin_game: bool, narrator_actions: bool}}}
+     * @return array{server: array{version: string, product_version: string, protocol: int, min_client_protocol: int, capabilities: array{actor_power_observation: bool, combat_bark: bool, director_scene_notes: bool, director_scene: bool, director_scene_sleep: bool, director_moment: bool, nearby_equipped_items: bool, npc_perception: bool, scene_observation: bool, nearby_actor_factions: bool, dialogue_target_equipment: bool, inline_narration_parts: bool, inline_narration_part_receipts: bool, narrator_sync_authored: bool, action_receipts: bool, inspect_surroundings: bool, check_inventory: bool, check_inventory_detail: bool, end_conversation: bool, sheathe_weapon: bool, come_closer: bool, equip_gear: bool, toast: bool, forgive_crime: bool, open_inventory: bool, accept_gift: bool, add_bounty: bool, pay_bounty: bool, training: bool, arrest_player: bool, consume: bool, give_gold_to: bool, give_item_to: bool, use_soulgaze: bool, follow_actor: bool, cast_spell: bool, take_gold_from_player: bool, rent_room: bool, hire_carriage: bool, hire_ferry: bool, make_follower: bool, return_back_home: bool, seat_outcomes: bool, group_orders: bool, sleep_orders: bool, interact_compositions: bool, interact_plan: bool, time_skip_nearby: bool, npc_auto_greeting: bool, continue_speaking: bool, continue_scene_note: bool, chat_delivery_extras: bool, auto_chat: bool, player_compliance: bool, npc_hypnosis: bool, smart_wait: bool, narrator_skip_status: bool, narrator_cancel: bool, narrator_retire: bool, narrator_triggers: bool, narrator_books: bool, narrator_prompt_texts: bool, event_comments: bool, event_comment_candidates: bool, event_comment_types: list<string>, plugin_turn_requests: bool, take_held_item: bool, open_mic: bool, plugin_sync: bool, plugin_game: bool, narrator_actions: bool}}}
      */
     public static function healthFields(): array
     {
@@ -312,7 +308,6 @@ final class ServerBuild
                     'chat_delivery_extras' => self::CHAT_DELIVERY_EXTRAS,
                     'auto_chat' => self::AUTO_CHAT,
                     'player_compliance' => self::PLAYER_COMPLIANCE,
-                    'cheat_console' => self::CHEAT_CONSOLE,
                     'npc_hypnosis' => self::NPC_HYPNOSIS,
                     'smart_wait' => self::SMART_WAIT,
                     // The private narrator's checkpoint route (NarratorCheckpoints): skipped trigger answers, cancel, retire,
