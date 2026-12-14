@@ -9,8 +9,10 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Drivers\Tts\Audio\VoiceFilter;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Drivers\Tts\Storage\AudioCache;
+use Chim\Drivers\Tts\TTSRequest;
+use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Lib\Logger;
-use Chim\Managers\CharacterManager\NpcDialogueAudio;
+use Chim\Managers\CharacterManager\PendingNpcAudio;
 use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Managers\CharacterManager\PronunciationSpeaker;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -27,6 +29,8 @@ final class GroupAcknowledgements {
             'ja' => '了解。', 'it' => 'Ricevuto.', 'pt' => 'Entendido.', 'pl' => 'Rozumiem.',
             'ru' => 'Понятно.', 'zh' => '明白。', 'ko' => '알겠습니다.',
         ];
+        // All optional uploads share a short budget. An unavailable host cannot consume a full timeout per follower.
+        $deadline = hrtime(true) + 100_000_000;
         $jobs = [];
         $muted = ActorOverrides::silenced(array_column($orders, 'id'));
         $config = new ConfigManager();
@@ -35,7 +39,7 @@ final class GroupAcknowledgements {
             if ($id === $lead || in_array($id, $muted, true)) {
                 continue;
             }
-            if ($cancel()) {
+            if (hrtime(true) >= $deadline || $cancel()) {
                 break;
             }
             try {
@@ -51,13 +55,27 @@ final class GroupAcknowledgements {
                 if (!isset($phrases[$lang])) {
                     continue;
                 }
-                $voice = ['voice_id' => $voiceId, 'fallback_voice_id' => null];
+                // Only use an existing voice. Account setup and fallback discovery belong to normal dialogue.
+                $tts = TTSWrapper::fromConnectorId($connector);
+                $voice = $tts->resolveVoiceId($voiceId);
+                if ($voice === '') {
+                    continue;
+                }
                 $filterId = Npc::findVoiceFilter($id);
                 $filter = $filterId === VoiceFilterCatalog::NONE ? null : new VoiceFilter(new AudioCache(AudioCache::getDefaultDirectory()));
-                $jobs[$index] = [NpcDialogueAudio::start(
-                    [], ['lang' => $lang, 'character' => $order['name']], $phrases[$lang], $voice, $connector, $filter, $filterId,
-                    $requestId, PronunciationSpeaker::fromVerifiedSpeaker($order['rid'], $id)
-                ), $phrases[$lang]];
+                $remaining = ($deadline - hrtime(true)) / 1_000_000_000;
+                if ($remaining <= 0) {
+                    break;
+                }
+                $request = new TTSRequest(
+                    text: $phrases[$lang],
+                    cacheKey: hash('sha256', implode('|', [$phrases[$lang], $order['name'], $connector, $voice])) . '.wav',
+                    voiceId: $voice,
+                    language: $lang,
+                    connectTimeout: $remaining,
+                );
+                $job = $tts->open($request, scope: PronunciationSpeaker::fromVerifiedSpeaker($order['rid'], $id));
+                $jobs[$index] = [new PendingNpcAudio($tts, $job, $filter, $filterId, $requestId), $phrases[$lang]];
             } catch (Throwable $error) {
                 Logger::log(Logger::DEBUG, 'GroupOrders', 'Voice unavailable: ' . $error::class);
             }

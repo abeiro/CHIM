@@ -274,7 +274,7 @@ try {
             }
             if (isset($input['conversation_id'])) {
                 $pending['conversation_id'] = $input['conversation_id'];
-            $pending['connection_epoch'] = $input['connection_epoch'] ?? 0;
+                $pending['connection_epoch'] = $input['connection_epoch'] ?? 0;
             }
         }
         if (DirectorScenePlan::begin($playthrough, $session, $chainId, $request->requestId, $pending) !== DirectorScenePlan::STORED) {
@@ -477,7 +477,7 @@ try {
                 }
                 if (isset($input['conversation_id'])) {
                     $stored['conversation_id'] = $input['conversation_id'];
-                $stored['connection_epoch'] = $input['connection_epoch'] ?? 0;
+                    $stored['connection_epoch'] = $input['connection_epoch'] ?? 0;
                 }
             }
             if (!DirectorScenePlan::publish($playthrough, $session, $chainId, $stored)) {

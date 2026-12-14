@@ -1096,6 +1096,7 @@ namespace chim {
         if (replaced.exchange(false)) {
             // A new world: nothing of the old one is kept, and every slot's saved aliases are scrubbed first.
             retained = false;
+            nextReply.clear();
             for (auto& slot : slots) {
                 slot.quest.disableMode();
                 slot.quest.onWorldReplaced();
