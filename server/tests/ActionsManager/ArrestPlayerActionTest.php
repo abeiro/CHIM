@@ -38,7 +38,7 @@ final class ArrestPlayerActionTest extends TestCase
         $this->assertNotContains(ArrestPlayerAction::ACTION, array_column(ActionRegistry::directorRows(true), 'name'));
         $this->assertArrayNotHasKey('arguments', ArrestPlayerAction::actions()[0]);
         $this->assertSame('arrest', ActionRegistry::find(ArrestPlayerAction::ACTION)?->resolution);
-        $this->assertNull(ActionMetadata::definition(ActionMetadata::OWNER, ArrestPlayerAction::ACTION));
+        $this->assertNotNull(ActionMetadata::definition(ActionMetadata::OWNER, ArrestPlayerAction::ACTION));
         $this->assertNull(ArrestPlayerAction::origin(['type' => 'dialogue.request']));
         $this->assertNull(ArrestPlayerAction::origin(['type' => 'dialogue.rechat', 'dialogue' => ['text' => 'Arrest me.']]));
         $this->assertNull(ArrestPlayerAction::origin(['type' => 'dialogue.director', 'dialogue' => ['text' => 'Arrest me.']]));

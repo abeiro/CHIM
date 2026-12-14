@@ -51,7 +51,8 @@ namespace chim {
 
         // Checks the fields every push shares, then runs argHandler. A push for another load is not_in_game.
         RpcOutcome guarded(const nlohmann::json& argParams, PushHandler argHandler) {
-            static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+            // A plugin id, or import_<source> for an action a modder imported from a CSV file (no plugin folder).
+            static const std::regex PLUGIN_ID(R"(^([a-z][a-z0-9]*(-[a-z0-9]+)*|import_[a-z0-9]{1,24})$)");
             const auto text = [&argParams](const char* argName) {
                 const auto value = argParams.value(argName, nlohmann::json());
                 return value.is_string() ? value.get<std::string>() : std::string();

@@ -89,6 +89,8 @@ use Chim\Managers\BookManager\BookSummary;
 use Chim\Managers\BookManager\CompanionReading;
 use Chim\Managers\ActionsManager\ActionDefinitions;
 use Chim\Managers\ActionsManager\ActionEligibility;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ImportedActions;
 use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\GroupOrders;
@@ -5200,7 +5202,12 @@ function processDialogue(
             $outcomes = PromptManager::actionOutcomes(
                 NpcActionOutcomes::read($playthroughId, $input['session_id'] ?? null, $npcId, static fn (): bool =>
                     mayUseJournal($outcomeOrigin, $request->requestId, $npcId, $dialogueId)),
-                $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO)
+                $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO),
+                // The return-message templates name the NPC and the player.
+                [
+                    'npc' => is_string($input['routing']['listener_name'] ?? null) ? $input['routing']['listener_name'] : '',
+                    'player' => is_string($input['dialogue']['speaker_name'] ?? null) ? $input['dialogue']['speaker_name'] : '',
+                ]
             );
             if ($outcomes !== '') {
                 $observationMessages[] = ['role' => 'user', 'content' => $outcomes];
@@ -6589,6 +6596,11 @@ function processDialogue(
             && !($offersTakeHeldItem && $replyData['action'] === TakeHeldItemAction::ACTION)) {
             if (replyCancelledCheck($messages, $request, $input, $messageIds)(true)) {
                 $replyData['action'] = '';
+            } elseif (ImportedActions::find($replyData['action']) !== null) {
+                // An imported action runs in game through its own script; its result reaches the next prompt.
+                if ($npcId === null || ImportedActions::run($replyData['action'], $replyData, $npcId) === null) {
+                    $replyData['action'] = '';
+                }
             } else {
                 // The trusted owner and revision are the ones this request admitted. A later edit does not apply.
                 $chosenName = $replyData['action'] ?? null;
@@ -9387,13 +9399,16 @@ function buildPromptMessages(
         // Attack, brawl and surrender: the offered and enabled rows only. The attack row already lists its targets.
         array_push($offeredRows, ...$combatActionRows);
     }
-    // Saved per-NPC, faction and role restrictions are a second gate on the rows the game's flags already allowed,
-    // applied after every gate has added its row (travel, move and pace included). They only remove rows.
-    // ActionOfferCapture keeps the removed ids and the reasons for the catalog preview. Rechat rows below are not filtered.
-    ActionEligibility::forget();
-    $eligibility = ActionEligibility::filterRows($offeredRows, $npcId);
-    $offeredRows = $eligibility['rows'];
-    $policyWithheld = $eligibility['withheld'];
+    // Imported actions (CSV files and plugin content.actions) join an ordinary line to a resolved NPC, after the
+    // built-in gates. A name another row already uses is not offered twice.
+    if ($rechatLines === null && !$guardActionsOnly && $ordinaryTurn && $npcId !== null) {
+        $offeredNames = array_column($offeredRows, 'name');
+        foreach (ImportedActions::offeredRows() as $importedRow) {
+            if (!in_array($importedRow['name'], $offeredNames, true)) {
+                $offeredRows[] = $importedRow;
+            }
+        }
+    }
     if ($rechatLines !== null) {
         // Rechat actions come from the continuation's own tickets.
         $offeredRows = $rechatSleepAction === null ? [] : CompanionOrders::rechatSleepRows($sleepPolicy);
@@ -9401,10 +9416,29 @@ function buildPromptMessages(
             array_push($offeredRows, ...ToastAction::actions());
         }
         if ($rechatSong) {
-            $songs = ActionEligibility::filterRows(PerformSongAction::actions(), $npcId);
-            array_push($offeredRows, ...$songs['rows']);
+            array_push($offeredRows, ...PerformSongAction::actions());
         }
     }
+    // The user's switch and text for each built-in that does not read its own metadata, then the saved per-NPC,
+    // faction, role and context rules and the generic cooldowns: a second gate on the rows the game's flags already
+    // allowed, applied after every gate has added its row (travel, move and pace included). They only remove rows.
+    // ActionOfferCapture keeps the removed ids and the reasons for the catalog preview.
+    $editedRows = ActionMetadata::applyToRows($offeredRows);
+    $turnContext = ActionEligibility::turnContext(
+        SceneObservation::speaker($input, $listenerRid),
+        is_array($sceneLocation) ? $sceneLocation : [],
+        $listenerRid,
+        array_values(array_filter(array_map(
+            static fn (mixed $companion): mixed => is_array($companion) ? ($companion['rid'] ?? null) : null,
+            is_array($sceneActors['companions'] ?? null) ? $sceneActors['companions'] : []
+        ), 'is_string')),
+        $context->request->gamets,
+        $rechatLines !== null
+    );
+    ActionEligibility::forget();
+    $eligibility = ActionEligibility::filterRows($editedRows['rows'], $npcId, $turnContext);
+    $offeredRows = $eligibility['rows'];
+    $policyWithheld = [...$editedRows['withheld'], ...$eligibility['withheld']];
     if ($guardActionsOnly) {
         // Books are built in whenever actions are offered. This comment lists only the four guard
         // rows the turn already accepted. A plugin or plugin row is not one of those, even when
@@ -11258,6 +11292,7 @@ function publishDialogueAction(
         $payload = ActionReceipt::mark($payload);
         if (($input['type'] ?? null) === 'dialogue.request') {
             $payload['direct_action_feedback'] = 1;
+            $payload = DialogueActions::askFirst($payload);
         }
     }
     $messages->complete($messageId, $payload);
@@ -11529,6 +11564,8 @@ function publishCooldownAction(
             $payload = ActionReceipt::mark($payload);
             if (($input['type'] ?? null) === 'dialogue.request') {
                 $payload['direct_action_feedback'] = 1;
+                // The hold is already claimed, so a cancelled question still waits out the cooldown.
+                $payload = DialogueActions::askFirst($payload);
             }
         }
 

@@ -29,6 +29,11 @@
  * PUT /edit/interact-compositions/{id} and POST .../{id}/reset with expected_revision and
  * X-Chim-Request: interact-compositions, and treats a stale revision, a refused merge and an unknown outcome as
  * the metadata editor does. No custom recipe or free-text plan is offered.
+ * Every built-in also takes a return message, a category and, where it has no confirmation of its own, Ask first;
+ * the policy section adds the context rules (who, NPC state, indoors or outdoors, places, game hours, Rechat).
+ * Imported actions (CSV files and plugin content.actions) carry the same two projections. The Imported actions card
+ * previews a CSV file through POST /edit/action-import/preview, imports the reviewed preview with its digest, and
+ * exports or deletes a source; the Category filter can switch every shown action on or off in one batch.
  * Every server or user value is placed with textContent or a form value, never as markup.
  */
 (() => {
@@ -45,9 +50,10 @@
     const dialogSubtitle = root.querySelector('#ac-detail-subtitle');
     const dialogBody = root.querySelector('#ac-detail-body');
     const guard = root.querySelector('[data-ac-guard]');
-    const totals = { builtin: Number(root.dataset.builtinTotal) || 0, plugin: Number(root.dataset.pluginTotal) || 0 };
+    const totals = { builtin: Number(root.dataset.builtinTotal) || 0, plugin: Number(root.dataset.pluginTotal) || 0, imported: Number(root.dataset.importedTotal) || 0 };
     const pluginsReadable = root.dataset.pluginStatus === 'ok';
-    const state = { query: '', source: 'all' };
+    const state = { query: '', source: 'all', category: 'all' };
+    const categorySelect = root.querySelector('#ac-category');
     let opener = null;
 
     // Mark the shell's Action Catalog tab when the shell offers one.
@@ -60,25 +66,29 @@
     /** Applies the search and source filter and keeps an honest count, as the donor's "N of M shown". */
     function applyFilters() {
         const query = state.query.trim().toLowerCase();
-        const shown = { builtin: 0, plugin: 0 };
+        const shown = { builtin: 0, plugin: 0, imported: 0 };
         rows.forEach((row) => {
             const match = (state.source === 'all' || state.source === row.dataset.source)
+                && (state.category === 'all' || state.category === row.dataset.category)
                 && (query === '' || row.dataset.search.includes(query));
             row.hidden = !match;
             if (match) shown[row.dataset.source] += 1;
         });
-        const builtinOn = state.source !== 'plugin';
-        const pluginOn = state.source !== 'builtin';
-        const total = shown.builtin + shown.plugin;
+        const builtinOn = state.source === 'all' || state.source === 'builtin';
+        const pluginOn = state.source === 'all' || state.source === 'plugin';
+        const importedOn = state.source === 'all' || state.source === 'imported';
+        const total = shown.builtin + shown.plugin + shown.imported;
+        root.querySelectorAll('[data-ac-bulk]').forEach((control) => { control.disabled = state.category === 'all' || total === 0; });
 
         const parts = [];
         if (builtinOn) parts.push(shown.builtin + ' of ' + plural(totals.builtin, 'built-in action', 'built-in actions'));
         if (pluginOn && pluginsReadable) parts.push(shown.plugin + ' of ' + plural(totals.plugin, 'plugin declaration', 'plugin declarations'));
+        if (importedOn) parts.push(shown.imported + ' of ' + plural(totals.imported, 'imported action', 'imported actions'));
         summary.textContent = (parts.length ? parts.join(', ') + ' shown' : 'Nothing shown')
             + (pluginOn && !pluginsReadable ? '; plugin declarations unavailable' : '');
 
         // An empty result explains itself; an empty plugin inventory is not a search miss.
-        const filtered = query !== '' || state.source !== 'all';
+        const filtered = query !== '' || state.source !== 'all' || state.category !== 'all';
         const noMatch = total === 0 && filtered;
         empty.hidden = !noMatch;
         if (noMatch) {
@@ -86,8 +96,8 @@
             if (query === '' && state.source === 'plugin') {
                 text = pluginsReadable ? 'No plugin declares an action.' : 'Plugin declarations could not be read, so none are listed.';
             } else {
-                text = 'No actions match "' + state.query.trim() + '"'
-                    + (state.source === 'all' ? '' : ' in ' + (state.source === 'builtin' ? 'built-in actions' : 'plugin declarations'))
+                text = (query === '' ? 'No actions match the filters' : 'No actions match "' + state.query.trim() + '"')
+                    + (state.source === 'all' ? '' : ' in ' + (state.source === 'builtin' ? 'built-in actions' : state.source === 'imported' ? 'imported actions' : 'plugin declarations'))
                     + '. Search looks at the label, the protocol ID and the owner.'
                     + (pluginOn && !pluginsReadable ? ' Plugin declarations could not be read, so they were not searched.' : '');
             }
@@ -99,7 +109,9 @@
     function resetFilters() {
         state.query = '';
         state.source = 'all';
+        state.category = 'all';
         search.value = '';
+        if (categorySelect) categorySelect.value = 'all';
         root.querySelector('#ac-source-all').checked = true;
         applyFilters();
         search.focus();
@@ -121,7 +133,18 @@
         { name: 'cost_gold', label: 'Room fee', type: 'integer', unit: 'gold', valueLabel: 'Room fee (gold)', note: 'Each rental uses the saved fee.' },
         // hire_carriage's and hire_ferry's driver roster: one exact name per line. The only field whose text keeps line breaks.
         { name: 'allowed_npc_names', label: 'Allowed drivers', type: 'string', rows: 6, multiline: true, valueLabel: 'Driver names', note: 'One exact driver name per line.' },
+        { name: 'return_message', label: 'Return message', type: 'string', rows: 2, optional: true, note: 'Written into the NPC\'s next prompt when the action happened, instead of the standard wording. Tokens: {npc} {player} {target} {item} {amount} {result}. Empty uses the standard wording.' },
+        { name: 'confirmation', label: 'Ask before doing this', type: 'string', valueLabel: 'When the NPC chooses it', note: 'Ask shows Allow and Cancel in game before the action runs. Cancel stops it, and the NPC is told it did not happen.' },
+        { name: 'category', label: 'Category', type: 'string', valueLabel: 'Category' },
     ];
+    // Labels of the option values the server sends for confirmation and category.
+    const OPTION_LABELS = {
+        none: 'Do it without asking', ask: 'Ask Allow or Cancel first',
+        movement: 'Movement', companion: 'Companion', combat: 'Combat', trade: 'Trade', items: 'Items', social: 'Social',
+        services: 'Services', crime: 'Crime', books_music: 'Books & Music', narrator: 'Narrator', custom: 'Custom',
+    };
+    // An imported action's owner: import_<source> for a CSV file. A plugin's content.actions use the plugin id.
+    const IMPORT_OWNER_PATTERN = /^import_[a-z0-9]{1,24}$/;
     const CORE = 'core';
     const ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
     // A plugin owner is its manifest id and its action ID is the wire name, kept case-sensitive
@@ -133,6 +156,8 @@
     const VALUE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
     const TEXT_FIELDS = FIELDS.slice(0, 4);
     const isCore = (saved) => saved.owner === CORE;
+    // An imported action is edited with the same fields as a built-in; its projection says so.
+    const isImported = (saved) => saved.imported === true;
     const pluginKeyOk = (owner, id) => typeof owner === 'string' && owner.length <= PLUGIN_OWNER_MAX && PLUGIN_OWNER_PATTERN.test(owner)
         && typeof id === 'string' && PLUGIN_ID_PATTERN.test(id);
     const CONTROL = /\p{C}/u;
@@ -153,6 +178,7 @@
     function usableField(spec, field) {
         if (!isObject(field) || field.type !== spec.type || !typed(spec.type, field.default) || !typed(spec.type, field.effective)
             || (field.supplied !== null && !typed(spec.type, field.supplied))) return false;
+        if (spec.type === 'string' && Array.isArray(field.options)) return field.options.every((option) => typeof option === 'string');
         if (spec.type === 'string') return isInt(field.min_length) && isInt(field.max_length) && field.min_length <= field.max_length;
         if (spec.type === 'integer') return Number.isInteger(field.minimum) && Number.isInteger(field.maximum) && field.minimum <= field.maximum;
         return true;
@@ -161,7 +187,7 @@
     /** Whether a projection names a declared action this page may address. */
     function validProjection(action) {
         if (!isObject(action) || !isInt(action.revision) || !isObject(action.fields) || !Array.isArray(action.problems)) return false;
-        return action.owner === CORE
+        return action.owner === CORE || IMPORT_OWNER_PATTERN.test(action.owner)
             ? typeof action.id === 'string' && ID_PATTERN.test(action.id)
             : pluginKeyOk(action.owner, action.id);
     }
@@ -193,7 +219,7 @@
     const isSale = (saved) => isCore(saved) && (typeof saved.sale_blocked_by_invalid_override === 'boolean' || Object.hasOwn(saved.fields, 'max_price'));
     // The fields this action declares. A sale always declares its price cap, so a sale without one shows it read-only;
     // any other field the projection does not name is not shown at all.
-    const specsOf = (saved) => (!isCore(saved) ? pluginSpecs(saved) : FIELDS.filter((spec) => Object.hasOwn(saved.fields, spec.name) || (spec.name === 'max_price' && isSale(saved))))
+    const specsOf = (saved) => (!isCore(saved) && !isImported(saved) ? pluginSpecs(saved) : FIELDS.filter((spec) => Object.hasOwn(saved.fields, spec.name) || (spec.name === 'max_price' && isSale(saved))))
         .map((spec) => saved.owner === 'core' && saved.id === 'hire_carriage' && spec.name === 'cost_gold'
             ? { ...spec, label: 'Carriage fare', valueLabel: 'Fare (gold)', note: 'Each ride uses the saved fare.' }
             : saved.owner === 'core' && saved.id === 'hire_ferry' && spec.name === 'cost_gold'
@@ -210,7 +236,7 @@
     // take_gold_from_player on its maximum, rent_room on its fee and hire_carriage and hire_ferry on their fee and driver roster,
     // when the projection declares them.
     // A plugin action stops on enabled and on each typed value it declares, as its server guards do.
-    const gateFields = (saved) => (!isCore(saved) ? ['enabled', ...pluginSpecs(saved).filter((spec) => spec.value).map((spec) => spec.name)]
+    const gateFields = (saved) => (isImported(saved) ? ['enabled'] : !isCore(saved) ? ['enabled', ...pluginSpecs(saved).filter((spec) => spec.value).map((spec) => spec.name)]
         : isSale(saved) ? ['enabled', 'max_price']
             : ['enabled', ...['max_amount', 'cost_gold', 'allowed_npc_names'].filter((name) => Object.hasOwn(saved.fields, name))]);
     const gateProblem = (saved, problem) => isObject(problem) && typeof problem.reason === 'string'
@@ -323,7 +349,11 @@
             return Number.isSafeInteger(number) && number >= field.minimum && number <= field.maximum
                 ? '' : 'Enter a whole number from ' + field.minimum + ' to ' + field.maximum + '.';
         }
+        if (spec.type === 'string' && Array.isArray(field.options)) {
+            return field.options.includes(entry.value) ? '' : 'Choose one of the listed values.';
+        }
         if (spec.type === 'string') {
+            if (spec.optional && entry.value === '') return '';
             if (entry.value.trim() === '') return 'Enter text, or choose Default.';
             const value = normalized(spec, entry.value);
             if (spec.multiline) {
@@ -339,7 +369,9 @@
         return '';
     }
 
-    const display = (spec, value) => (spec.type === 'boolean' ? (value ? 'On' : 'Off') : String(value));
+    const display = (spec, value) => (spec.type === 'boolean' ? (value ? 'On' : 'Off')
+        : typeof value === 'string' && Object.hasOwn(OPTION_LABELS, value) && (spec.name === 'confirmation' || spec.name === 'category') ? OPTION_LABELS[value]
+            : value === '' ? '(empty)' : String(value));
 
     const make = (tag, attributes = {}, text) => {
         const node = document.createElement(tag);
@@ -600,11 +632,16 @@
             valueWrap.append(check);
         } else {
             valueWrap.append(make('label', { for: base + '-value' }, spec.valueLabel || (spec.type === 'integer' ? 'Value' : 'Text')));
-            input = spec.rows
+            input = Array.isArray(field.options)
+                ? make('select', { id: base + '-value', 'data-ac-value': spec.name })
+                : spec.rows
                 ? make('textarea', { id: base + '-value', rows: spec.rows, 'data-ac-value': spec.name, spellcheck: spec.multiline ? 'false' : 'true', 'data-ac-multiline': spec.multiline || null })
                 : make('input', spec.type === 'integer'
                     ? { type: 'number', inputmode: 'numeric', min: field.minimum, max: field.maximum, step: 1, id: base + '-value', 'data-ac-value': spec.name }
                     : { type: 'text', id: base + '-value', autocomplete: 'off', 'data-ac-value': spec.name });
+            if (Array.isArray(field.options)) {
+                field.options.forEach((option) => input.append(make('option', { value: option }, OPTION_LABELS[option] || humanize(option))));
+            }
             input.setAttribute('aria-describedby', hintId + ' ' + errorId);
             valueWrap.append(input);
         }
@@ -1081,11 +1118,37 @@
             }
             if (names.length) out.role_names = names;
         }
+        if (entry.saved.fields.includes('available_to')) {
+            const who = ['npc', 'follower'].filter((name) => entry.draft['who_' + name]);
+            if (who.length === 0) return { error: 'Who: choose NPCs, followers or both.' };
+            if (who.length === 1) out.available_to = who;
+            const required = Object.keys(RULE_STATES).filter((name) => entry.draft['state_' + name] === 'require');
+            const forbidden = Object.keys(RULE_STATES).filter((name) => entry.draft['state_' + name] === 'forbid');
+            if (required.length) out.require_state = required;
+            if (forbidden.length) out.forbid_state = forbidden;
+            if (entry.draft.location_type !== 'any') out.location_type = entry.draft.location_type;
+            for (const spec of RULE_LOCATIONS) {
+                const names = policyLines(entry.draft[spec.name]);
+                if (names.length > POLICY_NAMES_MAX || names.some((name) => name.length > POLICY_NAME_MAX || CONTROL.test(name))) {
+                    return { error: spec.label + ': up to ' + POLICY_NAMES_MAX + ' names of at most ' + POLICY_NAME_MAX + ' characters.' };
+                }
+                if (names.length) out[spec.name] = names;
+            }
+            const from = entry.draft.hours_from.trim();
+            const to = entry.draft.hours_to.trim();
+            if ((from === '') !== (to === '')) return { error: 'Game hours: give both the first and the last hour, or neither.' };
+            if (from !== '') {
+                if (!/^([0-9]|1[0-9]|2[0-3])$/.test(from) || !/^([0-9]|1[0-9]|2[0-3])$/.test(to)) return { error: 'Game hours: whole hours from 0 to 23.' };
+                out.hours_from = Number(from);
+                out.hours_to = Number(to);
+            }
+            if (entry.draft.rechat !== 'allow') out.rechat = entry.draft.rechat;
+        }
         if (entry.saved.cooldown && entry.saved.fields.includes('cooldown_seconds')) {
             const text = entry.draft.cooldown_seconds.trim();
             if (text !== '') {
                 if (!/^(0|[1-9][0-9]{0,5})$/.test(text) || Number(text) > entry.saved.cooldown.maximum) {
-                    return { error: 'Cooldown: a whole number of in-game seconds from 0 to ' + entry.saved.cooldown.maximum + ', or empty for the default.' };
+                    return { error: 'Cooldown: a whole number of ' + (entry.saved.cooldown.unit === 'real' ? 'real' : 'in-game') + ' seconds from 0 to ' + entry.saved.cooldown.maximum + ', or empty for the default.' };
                 }
                 if (Number(text) !== entry.saved.cooldown.default) out.cooldown_seconds = Number(text);
             }
@@ -1096,9 +1159,19 @@
     function policyDraftOf(saved) {
         const stored = isObject(saved.policy) ? saved.policy : {};
         const draft = { role_check: stored.role_check === true, cooldown_seconds: Number.isInteger(stored.cooldown_seconds) ? String(stored.cooldown_seconds) : '' };
-        [...POLICY_LISTS.map((spec) => spec.name), 'role_names'].forEach((name) => {
+        [...POLICY_LISTS.map((spec) => spec.name), 'role_names', ...RULE_LOCATIONS.map((spec) => spec.name)].forEach((name) => {
             draft[name] = Array.isArray(stored[name]) ? stored[name].join('\n') : '';
         });
+        const who = Array.isArray(stored.available_to) ? stored.available_to : ['npc', 'follower'];
+        draft.who_npc = who.includes('npc');
+        draft.who_follower = who.includes('follower');
+        Object.keys(RULE_STATES).forEach((name) => {
+            draft['state_' + name] = (stored.require_state || []).includes(name) ? 'require' : (stored.forbid_state || []).includes(name) ? 'forbid' : 'any';
+        });
+        draft.location_type = stored.location_type === 'interior' || stored.location_type === 'exterior' ? stored.location_type : 'any';
+        draft.hours_from = Number.isInteger(stored.hours_from) ? String(stored.hours_from) : '';
+        draft.hours_to = Number.isInteger(stored.hours_to) ? String(stored.hours_to) : '';
+        draft.rechat = stored.rechat === 'hide' || stored.rechat === 'only' ? stored.rechat : 'allow';
         return draft;
     }
 
@@ -1117,8 +1190,12 @@
         return false;
     }
 
-    const validPolicy = (value) => isObject(value) && value.owner === CORE && typeof value.id === 'string' && ID_PATTERN.test(value.id)
+    const validPolicy = (value) => isObject(value) && (value.owner === CORE || IMPORT_OWNER_PATTERN.test(value.owner) || PLUGIN_OWNER_PATTERN.test(value.owner))
+        && typeof value.id === 'string' && ID_PATTERN.test(value.id)
         && isInt(value.revision) && Array.isArray(value.fields) && Array.isArray(value.problems);
+    // The NPC states a context rule may require or forbid (ActionEligibility::STATES), with their words.
+    const RULE_STATES = { in_combat: 'In combat', weapon_drawn: 'Weapon drawn', sitting: 'Sitting', sleeping: 'Sleeping', sneaking: 'Sneaking' };
+    const RULE_LOCATIONS = [{ name: 'allow_locations', label: 'Only in places named' }, { name: 'deny_locations', label: 'Never in places named' }];
 
     /** Shows the policy editor for the built-in whose Details just opened. */
     function mountPolicy(key) {
@@ -1163,14 +1240,66 @@
             const input = make('input', { type: 'number', id, min: 0, max: saved.cooldown.maximum, step: 1, inputmode: 'numeric', placeholder: String(saved.cooldown.default) });
             input.value = entry.draft.cooldown_seconds;
             input.addEventListener('input', () => { entry.draft.cooldown_seconds = input.value; refresh(); });
-            wrap.append(make('label', { for: id }, 'In-game seconds'), input);
+            const unit = saved.cooldown.unit === 'real' ? 'real' : 'in-game';
+            wrap.append(make('label', { for: id }, unit === 'real' ? 'Real seconds' : 'In-game seconds'), input);
             inputs.cooldown_seconds = input;
-            form.append(field('Cooldown', [wrap], 'How long this NPC waits, in in-game seconds, before it can be offered this action again after it was used. Default '
-                + saved.cooldown.default + ' s. 0 removes the hold. Leave empty for the default.'));
+            form.append(field('Cooldown', [wrap], 'How long this NPC waits, in ' + unit + ' seconds, before it can be offered this action again after it '
+                + (unit === 'real' ? 'last happened' : 'was used') + '. Default ' + saved.cooldown.default + ' s. 0 removes the hold. Leave empty for the default.'));
         }
         if (saved.cooldown && typeof saved.cooldown.shared_with === 'string' && !saved.fields.includes('cooldown_seconds')) {
             form.append(field('Cooldown', [make('p', { class: 'ac-section-text' },
                 'Shares the hold of ' + saved.cooldown.shared_with + ': ' + saved.cooldown.effective + ' in-game seconds now. Edit it in the Details of ' + saved.cooldown.shared_with + '.')]));
+        }
+        if (saved.fields.includes('available_to')) {
+            // When offered: rules that only remove the action from a dialogue or Rechat line.
+            const rules = make('div', { class: 'ac-rule-grid' });
+            const check = (name, text) => {
+                const box = make('input', { type: 'checkbox', id: 'ac-rule-' + name });
+                box.checked = entry.draft[name];
+                box.addEventListener('change', () => { entry.draft[name] = box.checked; refresh(); });
+                inputs[name] = box;
+                const label = make('label', { class: 'ac-meta-check', for: 'ac-rule-' + name });
+                label.append(box, ' ' + text);
+                return label;
+            };
+            const choose = (name, text, options) => {
+                const wrap = make('div', { class: 'ac-meta-value' });
+                const select = make('select', { id: 'ac-rule-' + name });
+                Object.entries(options).forEach(([value, words]) => select.append(make('option', { value }, words)));
+                select.value = entry.draft[name];
+                select.addEventListener('change', () => { entry.draft[name] = select.value; refresh(); });
+                inputs[name] = select;
+                wrap.append(make('label', { for: 'ac-rule-' + name }, text), select);
+                return wrap;
+            };
+            const whoBox = make('div', { class: 'ac-meta-value' });
+            whoBox.append(make('span', { class: 'ac-rule-label' }, 'Offered to'), check('who_npc', 'NPCs outside the party'), check('who_follower', 'Followers'));
+            rules.append(whoBox);
+            Object.entries(RULE_STATES).forEach(([name, words]) => rules.append(choose('state_' + name, words,
+                { any: 'Any', require: 'Only when ' + words.toLowerCase(), forbid: 'Hide when ' + words.toLowerCase() })));
+            rules.append(choose('location_type', 'Indoors or outdoors', { any: 'Anywhere', interior: 'Only indoors', exterior: 'Only outdoors' }));
+            rules.append(choose('rechat', 'Rechat turns', { allow: 'Normal and Rechat', hide: 'Hide in Rechat', only: 'Only in Rechat' }));
+            const hours = make('div', { class: 'ac-meta-value' });
+            const hour = (name, text) => {
+                const input = make('input', { type: 'number', id: 'ac-rule-' + name, min: 0, max: 23, step: 1, inputmode: 'numeric', class: 'ac-rule-hour' });
+                input.value = entry.draft[name];
+                input.addEventListener('input', () => { entry.draft[name] = input.value; refresh(); });
+                inputs[name] = input;
+                return [make('label', { for: 'ac-rule-' + name }, text), input];
+            };
+            hours.append(make('span', { class: 'ac-rule-label' }, 'Game hours'), ...hour('hours_from', 'From'), ...hour('hours_to', 'to'));
+            rules.append(hours);
+            form.append(field('When offered', [rules], 'Rules only remove the action from a dialogue or Rechat line. An NPC state the game did not report counts as not met for "Only when" and is ignored for "Hide when". Game hours may wrap past midnight, such as 20 to 5.'));
+            RULE_LOCATIONS.forEach((spec) => {
+                const id = 'ac-policy-' + spec.name;
+                const wrap = make('div', { class: 'ac-meta-value' });
+                const area = make('textarea', { id, rows: 2, spellcheck: 'false' });
+                area.value = entry.draft[spec.name];
+                area.addEventListener('input', () => { entry.draft[spec.name] = area.value; refresh(); });
+                wrap.append(make('label', { for: id }, 'One per line; part of the location name is enough'), area);
+                inputs[spec.name] = area;
+                form.append(field(spec.label, [wrap]));
+            });
         }
         POLICY_LISTS.filter((spec) => saved.fields.includes(spec.name)).forEach((spec) => {
             const id = 'ac-policy-' + spec.name;
@@ -1238,7 +1367,7 @@
             entry.message = { text: 'Saving…', keep: true };
             refresh();
             try {
-                const answer = await api(root.dataset.editBase + '/action-policy/core/' + encodeURIComponent(saved.id), 'PUT',
+                const answer = await api(root.dataset.editBase + '/action-policy/' + encodeURIComponent(saved.owner) + '/' + encodeURIComponent(saved.id), 'PUT',
                     { expected_revision: entry.saved.revision, policy }, POLICY_MARKER);
                 if (!validPolicy(answer.action)) throw Object.assign(new Error('The server sent an answer this page cannot read.'), { unknown: true });
                 entry.saved = answer.action;
@@ -1386,6 +1515,174 @@
         });
     });
 
+    categorySelect?.addEventListener('change', () => {
+        state.category = categorySelect.value;
+        applyFilters();
+    });
+
+    // ---- Category switch: every shown action of one category on or off, in one batch --------------------
+
+    const bulkStatus = root.querySelector('[data-ac-bulk-status]');
+    root.querySelectorAll('[data-ac-bulk]').forEach((control) => control.addEventListener('click', async () => {
+        const enabled = control.dataset.acBulk === 'on';
+        const targets = visibleRows().filter((row) => row.dataset.owner && row.dataset.id).map((row) => ({ owner: row.dataset.owner, id: row.dataset.id }));
+        if (state.category === 'all' || targets.length === 0) return;
+        const words = (enabled ? 'Turn on ' : 'Turn off ') + plural(targets.length, 'shown action', 'shown actions')
+            + ' in ' + (OPTION_LABELS[state.category] || state.category) + '?';
+        if (!window.confirm(words)) return;
+        root.querySelectorAll('[data-ac-bulk]').forEach((button) => { button.disabled = true; });
+        bulkStatus.textContent = 'Saving…';
+        try {
+            // Fresh revisions, so the batch never overwrites a newer save; one stale row writes nothing.
+            const list = await api(root.dataset.apiBase);
+            const byKey = new Map((Array.isArray(list.actions) ? list.actions : []).filter(validProjection).map((action) => [action.owner + '\n' + action.id, action]));
+            const changes = targets.map((target) => byKey.get(target.owner + '\n' + target.id)).filter((action) => action && Object.hasOwn(action.fields, 'enabled'))
+                .map((action) => ({ owner: action.owner, id: action.id, expected_revision: action.revision, set: { enabled }, reset: [] }));
+            if (changes.length === 0) { bulkStatus.textContent = 'Nothing to change: none of the shown actions has an Enabled switch.'; return; }
+            await api(root.dataset.apiBase + '/batch', 'POST', { changes });
+            bulkStatus.textContent = 'Saved ' + plural(changes.length, 'action', 'actions') + '. Reloading…';
+            window.location.reload();
+        } catch (error) {
+            bulkStatus.textContent = 'Not saved: ' + describe(error) + (error.status === 409 ? ' Another change was saved first. Reload the page and try again.' : '');
+        } finally {
+            applyFilters();
+        }
+    }));
+
+    // ---- Imported actions: preview a CSV file, import the reviewed preview, export or delete a source ---------
+
+    (() => {
+        const card = root.querySelector('[data-ac-import]');
+        if (!card) return;
+        const IMPORT_MARKER = 'action-import';
+        const base = root.dataset.editBase + '/action-import';
+        const sourceInput = card.querySelector('#ac-import-source');
+        const fileInput = card.querySelector('#ac-import-file');
+        const previewButton = card.querySelector('[data-ac-import-preview]');
+        const applyButton = card.querySelector('[data-ac-import-apply]');
+        const status = card.querySelector('[data-ac-import-status]');
+        const output = card.querySelector('[data-ac-import-output]');
+        let reviewed = null;
+        const say = (text, isError = false) => { status.textContent = text; status.classList.toggle('is-error', isError); };
+        const STATUS_WORDS = { new: 'New', update: 'Updated (higher import_version)', kept: 'Kept (same or lower import_version)' };
+
+        fileInput.addEventListener('change', () => {
+            reviewed = null;
+            applyButton.disabled = true;
+            output.replaceChildren();
+            const chosen = fileInput.files?.[0];
+            const match = chosen ? /^(.*?)(_actions)?\.csv$/i.exec(chosen.name) : null;
+            if (match && sourceInput.value.trim() === '') sourceInput.value = match[1].toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
+        });
+        sourceInput.addEventListener('input', () => { reviewed = null; applyButton.disabled = true; });
+
+        previewButton.addEventListener('click', async () => {
+            const chosen = fileInput.files?.[0];
+            const source = sourceInput.value.trim();
+            reviewed = null;
+            applyButton.disabled = true;
+            output.replaceChildren();
+            if (!chosen || !/^[a-z0-9]{1,24}$/.test(source)) { say('Choose a CSV file and a source name of 1 to 24 lowercase letters or digits.', true); return; }
+            if (chosen.size > 262144) { say('The file is larger than 256 KiB.', true); return; }
+            say('Checking…');
+            try {
+                const csv = await chosen.text();
+                const preview = await api(base + '/preview', 'POST', { source, csv }, IMPORT_MARKER);
+                const problems = Array.isArray(preview.problems) ? preview.problems.filter((text) => typeof text === 'string') : [];
+                const actions = Array.isArray(preview.actions) ? preview.actions.filter(isObject) : [];
+                const removed = Array.isArray(preview.removed) ? preview.removed.filter((text) => typeof text === 'string') : [];
+                if (problems.length) {
+                    const list = make('ul', { class: 'ac-points' });
+                    problems.forEach((text) => list.append(make('li', {}, text)));
+                    output.append(list);
+                    say('Not imported: fix ' + plural(problems.length, 'problem', 'problems') + ' in the file and preview it again.', true);
+                    return;
+                }
+                const table = make('table', { class: 'ac-preview-table' });
+                const head = make('tr');
+                ['Action', 'Label', 'Script', 'Version', 'What happens'].forEach((text) => head.append(make('th', { scope: 'col' }, text)));
+                const thead = make('thead');
+                thead.append(head);
+                const tbody = make('tbody');
+                actions.forEach((action) => {
+                    const tr = make('tr');
+                    const code = make('td', { 'data-label': 'Action' });
+                    code.append(make('code', {}, String(action.id)));
+                    tr.append(code, make('td', { 'data-label': 'Label' }, String(action.label ?? '')), make('td', { 'data-label': 'Script' }, String(action.script ?? '')),
+                        make('td', { 'data-label': 'Version' }, String(action.import_version ?? '')), make('td', { 'data-label': 'What happens' }, STATUS_WORDS[action.status] || String(action.status)));
+                    tbody.append(tr);
+                });
+                table.append(thead, tbody);
+                const wrap = make('div', { class: 'ac-preview-table-wrap' });
+                wrap.append(table);
+                output.append(wrap);
+                if (removed.length) output.append(make('p', { class: 'ac-section-text' }, 'Removed with their edits, because the file no longer lists them: ' + removed.join(', ') + '.'));
+                reviewed = { source, csv, digest: preview.digest };
+                applyButton.disabled = typeof preview.digest !== 'string';
+                say('Review the list, then import it. Your edits to actions already imported are kept.');
+            } catch (error) {
+                say('Not checked: ' + describe(error), true);
+            }
+        });
+
+        applyButton.addEventListener('click', async () => {
+            if (!reviewed) return;
+            applyButton.disabled = true;
+            say('Importing…');
+            try {
+                const result = await api(base, 'POST', reviewed, IMPORT_MARKER);
+                const count = (name) => (Array.isArray(result[name]) ? result[name].length : 0);
+                say('Imported: ' + count('added') + ' new, ' + count('updated') + ' updated, ' + count('kept') + ' kept, ' + count('removed') + ' removed. Reloading…');
+                window.location.reload();
+            } catch (error) {
+                say('Not imported: ' + describe(error), true);
+                applyButton.disabled = false;
+            }
+        });
+
+        card.addEventListener('click', async (event) => {
+            const exporter = event.target.closest('[data-ac-import-export]');
+            const remover = event.target.closest('[data-ac-import-delete]');
+            if (!exporter && !remover) return;
+            const owner = (exporter || remover).dataset.owner;
+            if (!IMPORT_OWNER_PATTERN.test(owner)) return;
+            try {
+                if (exporter) {
+                    const answer = await api(base + '/' + encodeURIComponent(owner) + '/export');
+                    const blob = new Blob([String(answer.csv ?? '')], { type: 'text/csv' });
+                    const link = make('a', { href: URL.createObjectURL(blob), download: String(answer.file_name || owner + '.csv') });
+                    document.body.append(link);
+                    link.click();
+                    link.remove();
+                    URL.revokeObjectURL(link.href);
+                    say('Exported ' + owner.slice(7) + '.');
+                    return;
+                }
+                if (!window.confirm('Delete every action of ' + owner.slice(7) + ' and your edits to them? The game imports a loose CSV file again on the next load.')) return;
+                await api(base + '/' + encodeURIComponent(owner), 'DELETE', {}, IMPORT_MARKER);
+                say('Deleted. Reloading…');
+                window.location.reload();
+            } catch (error) {
+                say((exporter ? 'Not exported: ' : 'Not deleted: ') + describe(error), true);
+            }
+        });
+
+        // Delete one imported action from its Details.
+        dialogBody.addEventListener('click', async (event) => {
+            const remover = event.target.closest('[data-ac-import-delete-action]');
+            if (!remover || !IMPORT_OWNER_PATTERN.test(remover.dataset.owner) || !ID_PATTERN.test(remover.dataset.id)) return;
+            if (!window.confirm('Delete ' + remover.dataset.id + ' and your edits to it?')) return;
+            const note = remover.parentElement.querySelector('[data-ac-import-delete-status]');
+            try {
+                await api(base + '/' + encodeURIComponent(remover.dataset.owner) + '/' + encodeURIComponent(remover.dataset.id), 'DELETE', {}, IMPORT_MARKER);
+                if (note) note.textContent = 'Deleted. Reloading…';
+                window.location.reload();
+            } catch (error) {
+                if (note) note.textContent = 'Not deleted: ' + describe(error);
+            }
+        });
+    })();
+
     // Up and Down move between the Details buttons of visible rows.
     root.querySelector('.table-container tbody').addEventListener('keydown', (event) => {
         const control = event.target.closest('[data-ac-open]');
@@ -1459,7 +1756,12 @@
             role_missing: { text: 'Restricted', pill: 'disabled', note: 'Removed: the server role check did not recognise this NPC.' },
             npc_unknown: { text: 'Restricted', pill: 'disabled', note: 'Removed: the NPC was not stored, so saved restrictions could not pass.' },
             metadata_closed: { text: 'Stopped', pill: 'disabled', note: 'Saved metadata stops this action now. It may have been changed since that turn.' },
-            cooldown: { text: 'Cooldown', pill: 'scope', note: 'Inside its in-game hold at that line\'s game time, with the cooldown saved now.' },
+            cooldown: { text: 'Cooldown', pill: 'scope', note: 'Inside its hold at that line\'s time, with the cooldown saved now.' },
+            rule_audience: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved "Offered to" rule.' },
+            rule_state: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved NPC state rule.' },
+            rule_location: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved place rule.' },
+            rule_hours: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved game hours.' },
+            rule_rechat: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved Rechat rule.' },
             not_flagged: { text: 'Not flagged', pill: 'base', note: 'The game did not offer it on that line: its flag, targets or state were absent.' },
         };
         const names = new Map();
@@ -1650,6 +1952,7 @@
                     ? { effective: action.cooldown.effective, default: action.cooldown.default, holding: action.cooldown.holding === true,
                         shared: isText(action.cooldown.shared_with) ? action.cooldown.shared_with : null } : null,
                 offer: Object.hasOwn(OFFER_REASONS, action.offer) ? action.offer : null,
+                offerDetail: isText(action.offer_detail) ? action.offer_detail : '',
             }));
             const turn = value.turn;
             if (requestId === null && (turn === null || turn === undefined)) return { actions, turn: null };
@@ -1882,6 +2185,7 @@
                     const reason = OFFER_REASONS[action.offer ?? (was ? 'offered' : 'not_flagged')];
                     const turnCell = make('td', { 'data-label': 'On that turn' });
                     turnCell.append(make('span', { class: 'status-pill ' + reason.pill }, reason.text), make('p', { class: 'ac-meta-note helper-text' }, reason.note));
+                    if (action.offerDetail) turnCell.append(make('p', { class: 'ac-meta-note helper-text' }, 'Rule: ' + action.offerDetail));
                     if (was && action.gate === 'closed') turnCell.append(make('p', { class: 'ac-meta-note helper-text' }, 'Saved metadata stops it now.'));
                     tr.append(turnCell);
                 }

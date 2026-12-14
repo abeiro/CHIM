@@ -3,11 +3,16 @@
 /**
  * Reads what really happened to an NPC's recent dialogue actions, for its next dialogue prompt.
  *
- * Two kinds of row are read, both from tables that already exist:
+ * Three kinds of row are read:
  * - the game's receipts (core_action_receipt): an action was sent, and the game applied, refused,
  *   cancelled, expired or failed it;
+ * - the results of imported actions (core_plugin_request, kind action): the modder's script reported
+ *   succeeded or failed with CompleteRequest, the player cancelled it, or it expired;
  * - unfulfilled intents (core_action_offer_capture.unfulfilled_intent): the model named an action on
  *   the player's direct line, the resolver ran, and no game action was sent.
+ *
+ * A receipt or a result carries the action's return-message template (ActionMetadata), when the user or
+ * the mod set one, and the label of an imported action.
  *
  * Only this NPC's rows of the request's own load session and of the last WINDOW_SECONDS are read,
  * at most MAX_RECEIPTS receipts and MAX_UNFULFILLED intents, oldest first. Receipts whose outcome is
@@ -20,9 +25,12 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ContextManager;
 
+use Chim\Core\DbManager\Dao\PluginGameDAO;
 use Chim\Core\Entities\System\ActionOfferCapture;
 use Chim\Core\Entities\System\ActionReceipt;
 use Chim\Core\Entities\System\Playthrough;
+use Chim\Managers\ActionsManager\ActionMetadata;
+use Chim\Managers\ActionsManager\ImportedActions;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeZone;
@@ -57,31 +65,46 @@ final class NpcActionOutcomes
         $since = ($now ?? new DateTimeImmutable('now', new DateTimeZone('UTC')))
             ->sub(new DateInterval('PT' . self::WINDOW_SECONDS . 'S'));
         $session = strtolower($sessionId);
+        $imported = ImportedActions::all();
         try {
             $outcome = Playthrough::withActivePlaythrough($playthroughId, static fn (): array =>
                 Playthrough::companionCommentSessionMatches($playthroughId, $sessionId) && $stillCurrent() === true
                     ? [
                         ActionReceipt::recentFor($playthroughId, $session, $characterId, $since, self::MAX_RECEIPTS + 4),
                         ActionOfferCapture::recentUnfulfilled($playthroughId, $session, $characterId, $since, self::MAX_UNFULFILLED),
+                        PluginGameDAO::recentActionResults($playthroughId, $session, $characterId, $since,
+                            array_values(array_unique(array_column($imported, 'owner'))), array_column($imported, 'id'), self::MAX_RECEIPTS),
                     ]
-                    : [[], []]);
+                    : [[], [], []]);
         } catch (Throwable $exception) {
             \Chim\Lib\SoftFailure::log('NpcActionOutcomes', 'Reading recent action outcomes', $exception);
             return [];
         }
-        [$receipts, $unfulfilled] = is_array($outcome['result'] ?? null) ? $outcome['result'] : [[], []];
+        [$receipts, $unfulfilled, $results] = is_array($outcome['result'] ?? null) ? $outcome['result'] : [[], [], []];
+        foreach ($receipts as $index => $receipt) {
+            $receipts[$index]['template'] = ActionMetadata::returnMessage(ActionMetadata::OWNER, $receipt['action']);
+        }
+        foreach ($results as $index => $result) {
+            $action = ImportedActions::find($result['action']);
+            $values = ActionMetadata::effective($result['owner'], $result['action'])['values'] ?? [];
+            $results[$index]['label'] = is_string($values['label'] ?? null) ? $values['label'] : ($action['label'] ?? $result['action']);
+            $results[$index]['template'] = is_string($values['return_message'] ?? null) ? $values['return_message'] : '';
+        }
 
-        return self::merged($receipts, $unfulfilled);
+        return self::merged($receipts, $unfulfilled, $results);
     }
 
     /**
      * Keeps the usable rows within the limits and orders them oldest first.
      *
-     * @param list<array{action: string, outcome: string, reason: ?string, created_at: DateTimeImmutable}> $receipts Newest first.
+     * Imported results count against MAX_RECEIPTS together with the receipts.
+     *
+     * @param list<array{action: string, outcome: string, reason: ?string, created_at: DateTimeImmutable, template?: string}> $receipts Newest first.
      * @param list<array{intent: string, created_at: DateTimeImmutable}> $unfulfilled Newest first.
+     * @param list<array{action: string, status: string, detail: ?string, target: string, item: string, label?: string, template?: string, created_at: DateTimeImmutable}> $results Newest first.
      * @return list<array<string, string|null>>
      */
-    public static function merged(array $receipts, array $unfulfilled): array
+    public static function merged(array $receipts, array $unfulfilled, array $results = []): array
     {
         $rows = [];
         foreach ($receipts as $receipt) {
@@ -92,7 +115,15 @@ final class NpcActionOutcomes
                 continue;
             }
             $rows[] = ['kind' => 'receipt', 'action' => $receipt['action'], 'outcome' => $receipt['outcome'],
-                'reason' => $receipt['reason'], 'at' => $receipt['created_at']];
+                'reason' => $receipt['reason'], 'template' => $receipt['template'] ?? '', 'at' => $receipt['created_at']];
+        }
+        foreach ($results as $result) {
+            if (count($rows) >= self::MAX_RECEIPTS) {
+                break;
+            }
+            $rows[] = ['kind' => 'imported', 'action' => $result['action'], 'label' => $result['label'] ?? $result['action'],
+                'outcome' => $result['status'], 'detail' => $result['detail'], 'target' => $result['target'], 'item' => $result['item'],
+                'template' => $result['template'] ?? '', 'at' => $result['created_at']];
         }
         foreach (array_slice($unfulfilled, 0, self::MAX_UNFULFILLED) as $intent) {
             $rows[] = ['kind' => 'unfulfilled', 'intent' => $intent['intent'], 'at' => $intent['created_at']];

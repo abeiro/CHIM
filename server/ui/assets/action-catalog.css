@@ -494,3 +494,21 @@
     /* The hub nav leaves a phone little height, so the in-page save bar scrolls with the form instead of covering it. */
     .action-catalog-page .ac-rc-editor .ac-meta-bar { position: static; }
 }
+
+/* Context rules in the policy editor, the Imported Actions card and the category switch. */
+.action-catalog-page .ac-rule-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 14px; }
+.action-catalog-page .ac-rule-label { color: #c9d3e5; font-size: 0.85em; }
+.action-catalog-page .ac-meta-form input.ac-rule-hour { width: 5.5em; }
+.action-catalog-page .ac-import-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.action-catalog-page .ac-import-form > * { min-width: 0; }
+.action-catalog-page .ac-import-form input[type="text"], .action-catalog-page .ac-import-form input[type="file"] { width: 100%; max-width: 100%; box-sizing: border-box; }
+.action-catalog-page .ac-import-form .helper-text { margin: 0; }
+.action-catalog-page .ac-import-sources { display: grid; gap: 8px; margin: 12px 0 0; padding: 0; list-style: none; }
+.action-catalog-page .ac-import-sources li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid #3a3a3a; border-radius: 8px; background: #1a1a1a; }
+.action-catalog-page .ac-category-row { align-items: center; gap: 8px; }
+.action-catalog-page .ac-category-row select { min-width: 12em; }
+.action-catalog-page .ac-category-row .action-button { width: auto; margin: 0; }
+@media (max-width: 720px) {
+    .action-catalog-page .ac-import-form { grid-template-columns: 1fr; }
+    .action-catalog-page .ac-category-row select { flex: 1 1 100%; }
+}

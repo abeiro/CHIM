@@ -36,6 +36,7 @@
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/vision/UseSoulGaze.h"
+#include "features/plugins/PluginApi.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/dialogue/CombatActions.h"
 #include "features/orders/FollowActor.h"
@@ -53,7 +54,9 @@
 #include "ui/ChatView.h"
 
 #include <algorithm>
+#include <format>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -185,6 +188,48 @@ namespace chim {
         return instance;
     }
 
+    void DialogueActions::askFirst(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload,
+        const std::optional<ActionReceipt>& argReceipt, const LoadSession& argSession) {
+        // Only a receipted action may ask: a cancel must be reported, or the server would wait for an outcome.
+        const auto confirm = argPayload["result"]["confirm"];
+        const auto label = text(confirm, "label");
+        const auto owner = ReferenceResolver::parseRid(text(argPayload["result"], "owner_rid"));
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!argReceipt || !confirm.is_object() || label.empty() || !owner || !tasks) {
+            spdlog::warn("dialogue_action_confirm_refused message_id={} reason=malformed", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "confirm_unavailable");
+            }
+            return;
+        }
+        auto allowed = argPayload;
+        allowed["result"].erase("confirm");
+        GameTask::add(tasks, [argMessageId, argOriginEpoch, allowed = std::move(allowed), receipt = *argReceipt, session = argSession, label,
+                                 npcId = *owner]() {
+            if (!LoadEpoch::matches(session)) {
+                ActionReceipts::get().discard(receipt);
+                return;
+            }
+            auto* npc = ReferenceResolver::findActor(npcId);
+            const auto name = npc ? Text::from(npc->GetDisplayFullName()) : std::string();
+            const auto question = std::format("Allow {} to do this: {}?", name.empty() ? std::string("this NPC") : name, label);
+            // The answer arrives on the game thread. Allow hands the message back to the API worker side without confirm.
+            const bool shown = npc && PluginApi::get().askAction(npcId, question, CONFIRM_TIMEOUT, [argMessageId, argOriginEpoch, allowed, receipt](int argAnswer) {
+                if (argAnswer == 1) {
+                    spdlog::info("dialogue_action_confirmed message_id={}", argMessageId);
+                    std::thread([argMessageId, argOriginEpoch, allowed]() { DialogueActions::get().onMessage(argMessageId, argOriginEpoch, allowed); }).detach();
+                    return;
+                }
+                spdlog::info("dialogue_action_confirm_cancelled message_id={} answer={}", argMessageId, argAnswer);
+                ActionReceipts::get().report(receipt, ActionReceipts::Outcome::CANCELLED, argAnswer == 0 ? "player_cancel" : "expired");
+            });
+            if (!shown) {
+                spdlog::info("dialogue_action_confirm_refused message_id={} reason=view_unavailable", argMessageId);
+                ActionReceipts::get().report(receipt, ActionReceipts::Outcome::CANCELLED, "confirm_unavailable");
+            }
+        });
+    }
+
     void DialogueActions::onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload) {
         // The message must belong to the session it was fetched for; every action is then checked by its owner.
         const auto sessionId = text(argPayload, "session_id");
@@ -232,6 +277,11 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
+        // The user set this action to Ask first: nothing runs until the player allows it.
+        if (result.contains("confirm")) {
+            askFirst(argMessageId, argOriginEpoch, argPayload, receipt, *session);
+            return;
+        }
         // A Rechat parent is reserved for go_to_sleep. Any other action keeps its ordinary handling,
         // and the direct companion offer stays available for the player line that opened the chain.
         if (action == "go_to_sleep" && result.contains("rechat_parent_request_id")) {

@@ -195,6 +195,8 @@ final class PostgresTestSchema
         'Version20261231200500' => [],
         // Widens the milestone kind check to house_owned and hold_bounty and keys them; no new table.
         'Version20261231210000' => [],
+        // Imported action definitions from CSV files, written with raw SQL; their checks have no mapping.
+        'Version20270103090000' => ['core_action_import'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

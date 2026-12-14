@@ -103,6 +103,54 @@ final class PluginGameDAO
     }
 
     /**
+     * Returns one NPC's finished action pushes of one load session since a moment, newest first, at most $limit.
+     *
+     * Only the owners and actions named are read, so a plugin's own PHP actions stay out. The target and item
+     * are read back from the args_json the game received.
+     *
+     * @param list<string> $owners
+     * @param list<string> $actions
+     * @return list<array{owner: string, action: string, status: string, detail: ?string, target: string, item: string, created_at: DateTimeImmutable}>
+     */
+    public static function recentActionResults(
+        string $playthroughId,
+        string $sessionId,
+        int $characterId,
+        DateTimeImmutable $since,
+        array $owners,
+        array $actions,
+        int $limit,
+    ): array {
+        if ($owners === [] || $actions === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            "SELECT plugin_id, action, status, detail, params->'wire'->>'args_json' AS args, created_at FROM core_plugin_request "
+            . "WHERE kind = 'action' AND playthrough_id = :playthrough AND session_id = :session AND character_id = :character "
+            . "AND created_at >= :since AND status IN ('succeeded', 'failed', 'skipped', 'expired') "
+            . 'AND plugin_id IN (:owners) AND action IN (:actions) ORDER BY created_at DESC LIMIT ' . max(1, min(16, $limit)),
+            ['playthrough' => $playthroughId, 'session' => $sessionId, 'character' => $characterId, 'since' => self::time($since),
+                'owners' => $owners, 'actions' => $actions],
+            ['owners' => ArrayParameterType::STRING, 'actions' => ArrayParameterType::STRING]
+        );
+        $found = [];
+        foreach ($rows as $row) {
+            $args = json_decode((string) ($row['args'] ?? ''), true);
+            $found[] = [
+                'owner' => (string) $row['plugin_id'],
+                'action' => (string) $row['action'],
+                'status' => (string) $row['status'],
+                'detail' => $row['detail'] === null ? null : (string) $row['detail'],
+                'target' => is_array($args) && is_string($args['target'] ?? null) ? $args['target'] : '',
+                'item' => is_array($args) && is_string($args['item'] ?? null) ? $args['item'] : '',
+                'created_at' => (new DateTimeImmutable((string) $row['created_at']))->setTimezone(new DateTimeZone('UTC')),
+            ];
+        }
+
+        return $found;
+    }
+
+    /**
      * Returns when a plugin last ran one action for one NPC, or for any NPC when $characterId is null, or null.
      *
      * A push that never reached the game does not count.

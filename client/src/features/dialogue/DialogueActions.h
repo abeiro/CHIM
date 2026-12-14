@@ -42,6 +42,8 @@
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.
 // Equip Gear also reports only from a fresh equipped observation.
+// An action the user set to Ask first carries result.confirm: the player is asked Allow or Cancel (the plugin action
+// confirmation view) before the action is handed to its owner, and Cancel reports the receipt cancelled.
 // Consume reports only after one DrinkPotion and a drop of exactly one from that stack.
 
 #pragma once
@@ -187,6 +189,14 @@ namespace chim {
         // set only when this message asked for an outcome report.
         void startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt, bool argScene = false);
+
+        // How long the player has to answer an Ask-first question before it counts as expired.
+        static constexpr auto CONFIRM_TIMEOUT = std::chrono::seconds(30);
+
+        // API worker: the action asked to be confirmed (result.confirm). Asks Allow or Cancel on the game thread; Allow
+        // runs the same message again without confirm, Cancel or no answer reports the receipt cancelled and runs nothing.
+        void askFirst(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload,
+            const std::optional<ActionReceipt>& argReceipt, const LoadSession& argSession);
 
         // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
         // A second take returns nothing.

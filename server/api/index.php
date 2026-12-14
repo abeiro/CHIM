@@ -218,6 +218,11 @@ if ($route === 'plugins/sync' || $route === 'plugins/sync/problem' || str_starts
     require __DIR__ . '/v1/plugins-sync.php';
     return;
 }
+// The loose action CSV files the game found this session run before any plugin filter, so none can change them.
+if ($route === 'actions/import') {
+    require __DIR__ . '/v1/actions-import.php';
+    return;
+}
 // The game's reports of plugin actions, overrides and actor state (API 1.6), comment results and the routes an
 // plugin's own plugin calls through CHIM (API 1.12) run before any plugin filter too, so none can fake one.
 if (in_array($route, ['plugins/action-result', 'plugins/override', 'plugins/actor-state', 'plugins/turn-result', 'plugins/route'], true)) {
@@ -597,6 +602,16 @@ if ($route === 'edit/action-metadata' || str_starts_with($route, 'edit/action-me
         ? []
         : array_map('rawurldecode', explode('/', substr($route, strlen('edit/action-metadata/'))));
     handleActionMetadataEdit($method, $actionMetadataKey);
+    return;
+}
+
+// Imported action CSV files (preview, import, export, delete) are answered here too. The leaf runs its own checks.
+if ($route === 'edit/action-import' || str_starts_with($route, 'edit/action-import/')) {
+    require __DIR__ . '/v1/editing/action-import.php';
+    $actionImportKey = $route === 'edit/action-import'
+        ? []
+        : array_map('rawurldecode', explode('/', substr($route, strlen('edit/action-import/'))));
+    handleActionImportEdit($method, $actionImportKey);
     return;
 }
 

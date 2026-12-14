@@ -3,8 +3,10 @@
 /**
  * Checks and answers /api/v1/edit/action-policy, apart from HTTP.
  *
- * - GET /                 {"actions": [projection, ...]} for every built-in action, in catalog order
- * - PUT /core/{action_id} {"expected_revision", "policy"} → {"action", "changed"}
+ * - GET /                    {"actions": [projection, ...]} for every built-in action, in catalog order, then
+ *                              every imported action
+ * - PUT /{owner}/{action_id} {"expected_revision", "policy"} → {"action", "changed"}; owner is core for a
+ *                              built-in, the import owner (import_<source> or a plugin id) for an imported action
  *
  * A write replaces the whole policy: an empty object clears it. expected_revision is the row
  * revision the page read, which ActionMetadataEditor also checks, so neither editor overwrites
@@ -40,7 +42,7 @@ final class ActionPolicyEditor
     }
 
     /**
-     * Reads the path: [] lists, [core, id] names one editable built-in. Anything else is null.
+     * Reads the path: [] lists, [owner, id] names one editable built-in or imported action. Anything else is null.
      *
      * @param list<string> $segments
      * @return array{kind: string, id?: string}|null
@@ -50,12 +52,12 @@ final class ActionPolicyEditor
         if ($segments === [] || $segments === ['']) {
             return ['kind' => 'list'];
         }
-        if (count($segments) !== 2 || $segments[0] !== ActionMetadata::OWNER
-            || !ActionMetadata::acceptsActionId($segments[1]) || ActionEligibility::fields($segments[1]) === null) {
+        if (count($segments) !== 2 || !ActionMetadata::acceptsActionId($segments[1])
+            || ActionEligibility::ownerOf($segments[1]) !== $segments[0]) {
             return null;
         }
 
-        return ['kind' => 'action', 'id' => $segments[1]];
+        return ['kind' => 'action', 'owner' => $segments[0], 'id' => $segments[1]];
     }
 
     /**
@@ -116,20 +118,22 @@ final class ActionPolicyEditor
         if ($change === null) {
             $stored = [];
             foreach (ActionMetadataDAO::readPolicies() as $row) {
-                if ($row['owner'] === ActionMetadata::OWNER) {
+                if ($row['owner'] === ActionEligibility::ownerOf($row['id'])) {
                     $stored[$row['id']] = $row;
                 }
             }
             $actions = [];
-            foreach (ActionEligibility::actionIds() as $id) {
+            foreach ([...ActionEligibility::actionIds(), ...array_column(ImportedActions::all(), 'id')] as $id) {
                 $row = $stored[$id] ?? null;
-                $actions[] = ActionEligibility::project($id, $row['revision'] ?? 0, $row === null ? [] : $row['policy']);
+                // An imported action shows its mod's rules until the user saves a policy of its own.
+                $policy = $row === null || $row['policy'] === [] ? (ImportedActions::find($id)['rules'] ?? []) : $row['policy'];
+                $actions[] = ActionEligibility::project($id, $row['revision'] ?? 0, $policy);
             }
 
             return ['status' => 200, 'body' => ['actions' => $actions]];
         }
         $id = (string) $path['id'];
-        $result = ActionMetadataDAO::applyPolicy(ActionMetadata::OWNER, $id, $change['expected_revision'], $change['policy']);
+        $result = ActionMetadataDAO::applyPolicy((string) $path['owner'], $id, $change['expected_revision'], $change['policy']);
         $action = ActionEligibility::project($id, $result['revision'], $result['policy']);
         if ($result['outcome'] !== ActionMetadataDAO::ACCEPTED) {
             return ['status' => 409, 'body' => ['error' => 'stale_revision', 'revision' => $result['revision'], 'action' => $action]];

@@ -18,18 +18,26 @@
   through PUT /edit/interact-compositions/{id} or POST .../{id}/reset, with expected_revision and
   X-Chim-Request: interact-compositions. Custom recipes are not offered. Free-text plans come from the
   game's Interact menu (InteractPlanner) and are not edited here.
+  Imported actions (action_catalog.imported: CSV sources and plugin content.actions) are listed as rows too, with
+  the same metadata and policy editors as built-ins. The Imported actions card previews a CSV file through
+  POST /edit/action-import/preview, imports the reviewed preview, and exports or deletes a CSV source.
+  The Category filter narrows the table, and its switch turns every shown action on or off in one batch.
   Built from layouts/page.twig.
 #}
 {% extends 'layouts/page.twig' %}
 {% set builtins = action_catalog.builtins %}
 {% set plugins = action_catalog.plugins %}
 {% set declarations = plugins.status == 'ok' ? plugins.declarations : [] %}
-{% set total = builtins|length + declarations|length %}
-{% set note %}The actions CHIM can describe to the model, and who owns each one. Read-only, except declared metadata, who is offered each action and its cooldown, and the stock Interact recipes.{% endset %}
+{% set imported = action_catalog.imported|default([]) %}
+{% set total = builtins|length + declarations|length + imported|length %}
+{% set category_labels = {movement: 'Movement', companion: 'Companion', combat: 'Combat', trade: 'Trade', items: 'Items', social: 'Social', services: 'Services', crime: 'Crime', books_music: 'Books & Music', narrator: 'Narrator', custom: 'Custom'} %}
+{% set import_sources = {} %}
+{% for item in imported %}{% if item.origin != 'plugin' %}{% set import_sources = import_sources|merge({(item.owner): (import_sources[item.owner]|default([]))|merge([item])}) %}{% endif %}{% endfor %}
+{% set note %}The actions CHIM can describe to the model, and who owns each one. Edit any action's text, switch, confirmation, category, rules and cooldown, import modders' action CSV files, and edit the stock Interact recipes.{% endset %}
 {% set page = {class: 'action-catalog-page', title: 'Action Catalog', note: note} %}
 {% block title %}Action Catalog · CHIM{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/action-catalog.css">{% endblock %}
-{% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}"{% endblock %}
+{% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-imported-total="{{ imported|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 
@@ -46,6 +54,10 @@
                     <div class="summary-card-value"><span class="stat-pill scope">{{ builtins|length }}</span></div>
                 </div>
                 <div class="summary-card">
+                    <div class="summary-card-label">Imported</div>
+                    <div class="summary-card-value"><span class="stat-pill custom">{{ imported|length }}</span></div>
+                </div>
+                <div class="summary-card">
                     <div class="summary-card-label">Plugin declarations</div>
                     <div class="summary-card-value">
                         {% if plugins.status == 'ok' %}<span class="stat-pill enabled">{{ declarations|length }}</span>
@@ -60,12 +72,12 @@
             <p class="ac-how">
                 Search or filter the list, then press <strong>Details</strong> to read an action's instruction, inputs,
                 eligibility and technical details. The list shows definitions only; <strong>Offer Preview</strong> above shows
-                what one NPC was offered on its latest recorded turn, and why each other action was not. Every built-in action's Details
-                can restrict it to named NPCs, faction tags or a server-checked role, and edit its cooldown. An action that declares editable metadata shows an <strong>Edit metadata</strong>
-                section there. Saved enablement and prompt text apply where the action is already offered; its scopes stay fixed.
-                A sale also has a price cap, and a cap of 0 disables sales. The label is display text only.
-                A plugin action's Details read its accepted provider's metadata when they open, and show
-                Edit metadata only if that provider declares it.
+                what one NPC was offered on its latest recorded turn, and why each other action was not. Every built-in and imported action's Details
+                edit its text, switch, category, return message and, where it applies, Ask before doing this; and who is offered it
+                (named NPCs, faction tags, a server-checked role, NPC state, indoors or outdoors, places, game hours, Rechat) and its
+                cooldown. Rules only remove an action from a line; its scopes stay fixed. The label is display text only.
+                A sale also has a price cap, and a cap of 0 disables sales. A plugin action's Details read its accepted provider's
+                metadata when they open, and show Edit metadata only if that provider declares it.
             </p>
         {% endblock %}
         {% endembed %}
@@ -143,6 +155,48 @@
     {% endblock %}
     {% endembed %}
 
+    {% embed 'components/card.twig' with {card: {class: 'ac-import', attrs_html: ' data-ac-import', id: 'ac-import-title', title: 'Imported Actions', header: true}} %}
+    {% block body %}
+        <p class="ac-how">
+            Modders' actions that run through their own Papyrus script, from a CSV file (format: <code>docs/plugins/actions-csv.md</code>).
+            The game imports every <code>Data/CHIM/&lt;source&gt;_actions.csv</code> when a save loads; you can also upload one here.
+            A file replaces its source's actions only where import_version rose, and removes actions it no longer lists. Your edits are kept.
+        </p>
+        <div class="ac-import-form">
+            <div class="ac-meta-value">
+                <label for="ac-import-file">CSV file</label>
+                <input type="file" id="ac-import-file" accept=".csv,text/csv">
+            </div>
+            <div class="ac-meta-value">
+                <label for="ac-import-source">Source name</label>
+                <input type="text" id="ac-import-source" maxlength="24" autocomplete="off" spellcheck="false" aria-describedby="ac-import-source-help">
+                <p class="helper-text" id="ac-import-source-help">Lowercase letters and digits. Action names become source_id.</p>
+            </div>
+            <div class="ac-meta-buttons">
+                <button type="button" class="action-button secondary" data-ac-import-preview>Preview</button>
+                <button type="button" class="action-button" data-ac-import-apply disabled>Import</button>
+            </div>
+        </div>
+        <p class="ac-meta-status" data-ac-import-status role="status" tabindex="-1">Choose a file and preview it. Nothing is saved until you press Import.</p>
+        <div data-ac-import-output></div>
+        {% if import_sources is empty %}
+        <p class="ac-section-text">No CSV source is imported.</p>
+        {% else %}
+        <ul class="ac-import-sources">
+            {% for owner, items in import_sources %}
+            <li>
+                <span><strong>{{ owner|slice(7) }}</strong> · {{ items|length }} {{ items|length == 1 ? 'action' : 'actions' }} · {{ items[0].origin == 'game_file' ? 'from the game folder' : 'uploaded' }}</span>
+                <span class="ac-meta-buttons">
+                    <button type="button" class="action-button secondary" data-ac-import-export data-owner="{{ owner|e('html_attr') }}">Export</button>
+                    <button type="button" class="action-button secondary ac-danger-button" data-ac-import-delete data-owner="{{ owner|e('html_attr') }}">Delete</button>
+                </span>
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+    {% endblock %}
+    {% endembed %}
+
     <div class="full-width-section">
         <div class="action-container">
             <section class="filter-toolbar" id="entries" aria-label="Find actions">
@@ -167,6 +221,20 @@
                                 <label for="ac-source-builtin">Built-in</label>
                                 <input type="radio" name="ac-source" id="ac-source-plugin" value="plugin">
                                 <label for="ac-source-plugin">Plugin</label>
+                                <input type="radio" name="ac-source" id="ac-source-imported" value="imported">
+                                <label for="ac-source-imported">Imported</label>
+                            </div>
+                        </div>
+                        <div class="filter-group">
+                            <label class="filter-group-label" for="ac-category">Category</label>
+                            <div class="filter-chip-row ac-category-row">
+                                <select id="ac-category">
+                                    <option value="all">All categories</option>
+                                    {% for value, label in category_labels %}<option value="{{ value|e('html_attr') }}">{{ label }}</option>{% endfor %}
+                                </select>
+                                <button type="button" class="action-button secondary" data-ac-bulk="on" disabled>Turn all shown on</button>
+                                <button type="button" class="action-button secondary" data-ac-bulk="off" disabled>Turn all shown off</button>
+                                <span class="helper-text" data-ac-bulk-status role="status"></span>
                             </div>
                         </div>
                     </div>
@@ -225,7 +293,8 @@
                     {% endif %}
                     {% for action in builtins %}
                     {% set key = 'b-' ~ action.id %}
-                    <tr class="action-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="builtin" data-search="{{ [action.id, action.label, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% if action.metadata is defined %} data-search-fixed="{{ [action.id, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% endif %}>
+                    {% set category = action.metadata.fields.category.effective|default('social') %}
+                    <tr class="action-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="builtin" data-owner="core" data-id="{{ action.id|e('html_attr') }}" data-category="{{ category|e('html_attr') }}" data-search="{{ [action.id, action.label, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% if action.metadata is defined %} data-search-fixed="{{ [action.id, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% endif %}>
                         <td data-label="Name">
                             <div class="action-name-title">
                                 <span class="action-name-text">{{ action.label }}</span>
@@ -239,6 +308,7 @@
                         <td data-label="Source">
                             <div class="advanced-status-list">
                                 <span class="status-pill base">{{ action.family_label }}</span>
+                                <span class="status-pill scope">{{ category_labels[category]|default(category) }}</span>
                                 {% if action.claims %}<span class="status-pill scope">Shared ID</span>{% endif %}
                                 {% if action.policy is defined %}<span class="status-pill scope" data-ac-policy-pill{{ action.policy.restricted is same as(true) ? '' : ' hidden' }}>Restricted</span><span class="status-pill custom" data-ac-cooldown-pill{{ action.policy.custom_cooldown is same as(true) ? '' : ' hidden' }}>Cooldown edited</span>{% endif %}
                                 {% if action.metadata is defined %}<span class="status-pill custom" data-ac-override-pill{{ action.metadata.has_overrides|default(false) is same as(true) ? '' : ' hidden' }}>Overridden</span>
@@ -277,6 +347,36 @@
                         <td data-label="Actions">
                             <div class="action-row-buttons">
                                 <button type="button" class="action-button secondary advanced-options-button" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Details: {{ item.label|e('html_attr') }}">Details</button>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% for item in imported %}
+                    {% set key = 'i-' ~ item.owner ~ '--' ~ item.id %}
+                    {% set category = item.metadata.fields.category.effective|default('custom') %}
+                    <tr class="action-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="imported" data-owner="{{ item.owner|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}" data-category="{{ category|e('html_attr') }}" data-search="{{ [item.id, item.effective_label, item.owner, item.script]|join(' ')|lower|e('html_attr') }}" data-search-fixed="{{ [item.id, item.owner, item.script]|join(' ')|lower|e('html_attr') }}">
+                        <td data-label="Name">
+                            <div class="action-name-title">
+                                <span class="action-name-text">{{ item.effective_label }}</span>
+                                <span class="action-row-status state-plugin">Imported</span>
+                            </div>
+                            <code class="action-code-hint">{{ item.id }}</code>
+                        </td>
+                        <td data-label="Description">
+                            <p class="action-description-text" data-ac-row-text>{{ item.effective_summary }}</p>
+                        </td>
+                        <td data-label="Source">
+                            <div class="advanced-status-list">
+                                <span class="status-pill base">{{ item.source_label }}</span>
+                                <span class="status-pill scope">{{ category_labels[category]|default(category) }}</span>
+                                <span class="status-pill scope" data-ac-policy-pill{{ item.policy.restricted is same as(true) ? '' : ' hidden' }}>Restricted</span><span class="status-pill custom" data-ac-cooldown-pill{{ item.policy.custom_cooldown is same as(true) ? '' : ' hidden' }}>Cooldown edited</span>
+                                <span class="status-pill custom" data-ac-override-pill{{ item.metadata.has_overrides|default(false) is same as(true) ? '' : ' hidden' }}>Overridden</span><span class="status-pill disabled" data-ac-blocked-pill{{ item.metadata.fields.enabled.effective is same as(false) ? '' : ' hidden' }}>Not offered</span>
+                            </div>
+                            <code class="action-owner-hint">{{ item.owner }}</code>
+                        </td>
+                        <td data-label="Actions">
+                            <div class="action-row-buttons">
+                                <button type="button" class="action-button secondary advanced-options-button" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Details: {{ item.effective_label|e('html_attr') }}">Details</button>
                             </div>
                         </td>
                     </tr>
@@ -448,6 +548,49 @@
     </template>
     {% endfor %}
 
+    {% for item in imported %}
+    {% set key = 'i-' ~ item.owner ~ '--' ~ item.id %}
+    <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.effective_label|e('html_attr') }}" data-subtitle="Imported · {{ item.source_label|e('html_attr') }} · {{ item.id|e('html_attr') }}">
+        <div class="advanced-options-content">
+            <section class="advanced-section">
+                <h4>Source and script</h4>
+                <dl class="ac-facts">
+                    <dt>Protocol ID</dt><dd><code>{{ item.id }}</code> <span class="helper-text">The label is display text only; the model and the game use the protocol ID.</span></dd>
+                    <dt>Source</dt><dd>{{ item.origin == 'plugin' ? 'content.actions of plugin ' ~ item.owner : (item.origin == 'game_file' ? 'CSV file in the game folder' : 'Uploaded CSV file') }} · <code>{{ item.owner }}</code></dd>
+                    <dt>Papyrus script</dt><dd><code>{{ item.script }}</code>.OnChimAction, answered with CHIM_API.CompleteRequest</dd>
+                    <dt>Arguments</dt><dd>{% if item.params is empty %}None{% else %}{% for name, text in item.params %}<code>{{ name }}</code> {{ text }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</dd>
+                    <dt>Import version</dt><dd>{{ item.import_version }}</dd>
+                </dl>
+            </section>
+            <section class="advanced-section ac-meta" data-ac-meta="{{ item.metadata|json_encode|e('html_attr') }}" aria-labelledby="ac-meta-title">
+                <h4 id="ac-meta-title">Edit metadata</h4>
+                <p class="helper-text">Your edits are kept when the mod's file is imported again with a higher import_version. Reset returns to the mod's values.</p>
+                <div data-ac-meta-host><p class="ac-section-text">The editor could not start. The values above are read-only.</p></div>
+            </section>
+            <section class="advanced-section ac-policy" data-ac-policy="{{ item.policy|json_encode|e('html_attr') }}" aria-labelledby="ac-policy-title">
+                <h4 id="ac-policy-title">Who is offered this, and cooldown</h4>
+                <p class="helper-text">Rules only remove the action from a line. Until you save rules here, the mod's own rules apply.</p>
+                <div data-ac-policy-host><p class="ac-section-text">The editor could not start. Nothing is restricted from this page.</p></div>
+            </section>
+            <section class="advanced-section">
+                <h4>Instruction sent to the model</h4>
+                <pre class="json-preview ac-instruction" data-ac-effective-instruction>{{ item.metadata.fields.description.effective }}</pre>
+                <div class="helper-text" data-ac-instruction-note>{{ item.metadata.fields.description.supplied is null ? 'The mod\'s text. Edit metadata above can override it.' : 'Saved override from Edit metadata above. The mod\'s text is its default.' }}</div>
+            </section>
+            {% if item.origin != 'plugin' %}
+            <section class="advanced-section danger-zone">
+                <div>
+                    <h4>Delete</h4>
+                    <p class="ac-section-text">Deletes this action and your edits to it. A loose file in the game folder imports it again on the next load.</p>
+                    <button type="button" class="action-button secondary ac-danger-button" data-ac-import-delete-action data-owner="{{ item.owner|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}">Delete action</button>
+                    <p class="helper-text" data-ac-import-delete-status role="status"></p>
+                </div>
+            </section>
+            {% endif %}
+        </div>
+    </template>
+    {% endfor %}
+
     {% set detail_content %}
         <div class="ac-close-guard" data-ac-guard role="group" aria-labelledby="ac-guard-text" hidden>
             <p id="ac-guard-text">This action has unsaved metadata changes.</p>
@@ -461,6 +604,6 @@
     {{ ui.modal('ac-detail-dialog', 'Action details', {class: 'advanced-options-panel', title_id: 'ac-detail-title',
         subtitle: '', subtitle_id: 'ac-detail-subtitle', title_focus: true, close_attrs_html: 'data-ac-close',
         close_label: 'Close action details', content_html: detail_content}) }}
-    <p class="ac-footnote">Only declared action metadata, built-in offer restrictions and cooldowns, and stock Interact recipe overrides can be saved here. Protocol IDs, scopes, recipe IDs and targets, settings and plugins are not changed.</p>
+    <p class="ac-footnote">Action metadata, offer rules and cooldowns, imported action files and stock Interact recipe overrides can be saved here. Protocol IDs, scopes, recipe IDs and targets, settings and plugins are not changed.</p>
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path|e }}/assets/action-catalog.js"></script>{% endblock %}

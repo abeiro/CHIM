@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Managers\ActionsManager\ActionImport;
 use Chim\Managers\ContextManager\EventTypeDefinition;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\Hooks;
@@ -47,7 +48,7 @@ final class ManifestReader
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
     // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0.
-    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules'];
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -278,6 +279,15 @@ final class ManifestReader
                 PluginBioPack::read($file, $where, $problems);
                 if (count($problems) === $before) {
                     $checked['bios'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'actions') {
+                // Data-only actions run by the plugin's own Papyrus script, in the CSV columns' JSON form.
+                $before = count($problems);
+                ActionImport::readPluginFile($file, $where, $id, $problems);
+                if (count($problems) === $before) {
+                    $checked['actions'] = $path;
                 }
                 continue;
             }

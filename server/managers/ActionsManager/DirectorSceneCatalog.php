@@ -126,8 +126,10 @@ final class DirectorSceneCatalog
                 $unique[$name] = $name;
             }
         }
+        // An action the user switched off is not offered in a scene either.
+        $enabled = ActionMetadata::applyToRows(array_map(static fn (string $name): array => ['name' => $name], array_values($unique)))['rows'];
 
-        return array_values($unique);
+        return array_column($enabled, 'name');
     }
 
     /**

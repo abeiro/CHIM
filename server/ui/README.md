@@ -811,9 +811,21 @@ manifests only; it never runs the plugin host, hooks or providers, and it
 cannot tell whether an action is registered or offered to an NPC on a turn.
 A failed plugin read shows an alert while built-ins stay listed. Search,
 source filter and list/detail selection run locally in `action-catalog.js`;
-without JavaScript every entry is shown. Beyond declared action metadata,
-nothing on the page edits actions; the donor editor's other write operations
-remain out of scope (see [the authoring boundary](evidence/action-editor-contract.md)).
+without JavaScript every entry is shown. The page edits the metadata and offer
+rules of every built-in and imported action, and imports action CSV files; the
+donor editor's other write operations remain out of scope (see
+[the authoring boundary](evidence/action-editor-contract.md)).
+
+Every built-in and imported action's Details carry **Edit metadata** (enabled,
+label, summary, description, return message, category and, where it applies,
+Ask before doing this) and **Who is offered this** (name and faction lists, the
+context rules under *When offered* and the cooldown). The **Imported Actions**
+card previews a CSV file (`POST /edit/action-import/preview`), imports the
+reviewed preview with its digest, and exports or deletes a CSV source; an
+imported action's Details can delete that one action. The **Category** filter
+narrows the table, and *Turn all shown on/off* saves the enabled switch of every
+shown action in one `POST /edit/action-metadata/batch` with fresh revisions.
+Offer Preview names the rule that hid an action on the recorded turn.
 
 A built-in action whose render carries a metadata projection shows **Edit
 metadata** in Details. A plugin declaration carries none, because the page

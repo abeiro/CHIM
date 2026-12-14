@@ -295,7 +295,7 @@ Not verified with a live model or in game.
 
 ## Action metadata
 
-Authors can override a few declared fields of an action without changing its owner, its stable ID or the protocol name the model writes. The declarations include core `offer_sale`, core `wait_here` and core `go_to_sleep`. Use Edit metadata in the Action Catalog details. Dialogue reads the effective enablement, prompt text, and price cap for single-step and two-step sales. It reads Wait's enablement, summary and description the same way, on a dialogue turn and for Director, and reads that row again before sending the wait verb. It reads Go To Sleep's enablement, summary and description on a negotiated direct line, for the single-step prompt and for both two-step calls, and reads that row again before publishing the sleep receipt. Director lists `go_to_sleep` only when that instruction sends integer `sleep_orders` and `action_receipts`, and reads that row again before publishing its receipt. The display label is catalog text. When the metadata table can be read, each declared action's catalog entry gains a `metadata` object. Its effective label is shown in the catalog and does not change what the model writes. A price cap of zero disables the sale. `wait_here` and `go_to_sleep` have no price cap. Disabling Wait removes only that action; Follow, Release and Sit stay on their existing gates. Disabling Sleep removes only `go_to_sleep`. The game still applies the verb `wait` or `sleep`.
+Authors can override declared fields of an action without changing its owner, its stable ID or the protocol name the model writes. Every built-in, including `run_console_command` and `take_held_item`, declares enabled, label, summary, description, `return_message` and `category`, plus `confirmation` where Ask first applies; see [Customizing actions](#customizing-actions-context-rules-and-imported-actions). The text below describes the self-managed declarations (`ActionMetadata::SELF_MANAGED`), which also carry their own typed values. They include core `offer_sale`, core `wait_here` and core `go_to_sleep`. Use Edit metadata in the Action Catalog details. Dialogue reads the effective enablement, prompt text, and price cap for single-step and two-step sales. It reads Wait's enablement, summary and description the same way, on a dialogue turn and for Director, and reads that row again before sending the wait verb. It reads Go To Sleep's enablement, summary and description on a negotiated direct line, for the single-step prompt and for both two-step calls, and reads that row again before publishing the sleep receipt. Director lists `go_to_sleep` only when that instruction sends integer `sleep_orders` and `action_receipts`, and reads that row again before publishing its receipt. The display label is catalog text. When the metadata table can be read, each declared action's catalog entry gains a `metadata` object. Its effective label is shown in the catalog and does not change what the model writes. A price cap of zero disables the sale. `wait_here` and `go_to_sleep` have no price cap. Disabling Wait removes only that action; Follow, Release and Sit stay on their existing gates. Disabling Sleep removes only `go_to_sleep`. The game still applies the verb `wait` or `sleep`.
 
 Overrides are sparse and installation-wide. They are not save data. A missing row is revision `0`, and every field is at its default. A stored value equal to the default is not kept. `false` and `0` are real values: omit a field, or list it in `reset`, to clear it. `null` is not a value.
 
@@ -361,10 +361,77 @@ The restrictions are a second gate: the dialogue route applies `ActionEligibilit
 after the last gate has added its row (registry rows, rides, travel/move/pace, take held item),
 so a row is removed only when the game's flag already offered it. Every registered F39 family,
 opt-in ones included, can carry a policy. The removed ids and reasons go into the offer capture as `withheld`, with the line's
-`gamets`. Director scenes and the Rechat sleep offer do not apply them yet. A policy read that
+`gamets`. Rechat rows (sleep, toast, song) take the same policies and context rules. Director scenes and group orders apply
+the NPC, faction and role lists and the enabled switch, but not the context rules or generic cooldowns. A policy read that
 fails is logged and the defaults apply. The catalog edits policies through
 `/api/v1/edit/action-policy` (`ActionPolicyEditor`), and Offer Preview uses the NPC's newest
 capture by default to say why each action was or was not offered.
+
+## Customizing actions, context rules and imported actions
+
+Every action can be edited in Configuration > Actions. The values are installation configuration, stored sparse in
+`core_action_metadata` (text and switches in `overrides`, rules in `policy`), never in saves.
+
+**Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
+`description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
+`ActionMetadata::confirmable()` holds, `confirmation` (`none` or `ask`). Confirmable means the action has no confirmation of
+its own (`ActionDefinition::CONFIRM_NONE`), is not self-managed, and reports a receipt. The self-managed actions keep their
+own override path and computed suffixes (fees, fares, targets). For every other built-in, `ActionMetadata::applyToRows()`
+drops a disabled row (withheld reason `disabled`) and puts an edited summary or description in place of the owner's text.
+An edited description replaces the whole text, including any list the server adds for the line. `enabled = false` applies
+on dialogue, Rechat, Director scenes (single and multi-actor) and group orders.
+
+**Ask first.** When `confirmation` is `ask`, the direct-line `dialogue.action` that carries `action_receipt` gets
+`result.confirm = {"label"}` (`DialogueActions::askFirst()`). The game asks Allow or Cancel (the plugin action confirmation
+view) before handing the action to its owner. Cancel or no answer reports the receipt `cancelled` (`player_cancel`,
+`expired` or `confirm_unavailable`), and nothing runs. For an action with an in-game hold, the hold is claimed before the
+question, so a cancel still waits out the cooldown.
+
+**Return messages.** `NpcActionOutcomes` attaches each receipt's effective `return_message`. `PromptManager::actionOutcomes()`
+writes an applied action with that template instead of "x: happened". The tokens are `{npc}`, `{player}`, `{target}`,
+`{item}`, `{amount}` and `{result}`; a token with no value is left empty. A built-in receipt has no arguments.
+
+**Context rules.** `ActionEligibility::CONTEXT_FIELDS` extend the policy: `available_to` (npc, follower), `require_state` and
+`forbid_state` (`in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking`), `location_type`, `allow_locations` and
+`deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
+past midnight) and `rechat` (`hide` or `only`).
+- `ActionEligibility::turnContext()` reads them from the resolved listener's `scene_observation` speaker state, the turn
+  location (`interior`, `name`), `actors.companions` and `gamets`.
+- A state the game did not report fails a require rule and passes a forbid rule. An unknown location, location type or
+  hour fails the rule that needs it.
+- Rules only remove rows. They are checked in `request.php` after every gate has added its row, on dialogue and Rechat
+  lines.
+- The withheld entry keeps the rule's own words (`detail`), and Offer Preview shows them.
+
+**Cooldown for every action.** A built-in with an in-game hold keeps it. Every other built-in that reports a receipt, and
+every imported action, takes `cooldown_seconds` in real seconds:
+- a built-in counts from that NPC's last `applied` receipt;
+- an imported action counts from its last `core_plugin_request` push.
+
+**Imported actions.** `core_action_import` (`Version20270103090000`) holds the mod's own definitions, one row per
+`(owner, action_id)` with a unique `action_id`:
+- **Owners.** A CSV source is owner `import_<source>` and wire names `<source>_<id>`. A plugin's `content.actions` are read
+  from the plugin registry instead (owner = plugin id), so they follow the plugin's state.
+- **Files.** `ActionImport` checks a file whole: CHIM 4 columns, documented for modders in
+  `client/docs/plugins/actions-csv.md`. It previews with a digest and applies all or nothing. An action is replaced only
+  when `import_version` rose, and actions the file no longer lists are deleted with their edits.
+- **Edits.** User edits stay in `core_action_metadata` under the same owner, so they survive a re-import. An imported
+  action keeps its mod's rules until the user saves a policy.
+- **Offering.** `ImportedActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
+  and `item`, before the rules are checked.
+- **Running.** When the NPC chooses one, `ImportedActions::run()` calls `GameBridge::runAction()` with
+  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget None and the
+  arguments in `args_json`. The script answers with `CompleteRequest`.
+- **Results.** `NpcActionOutcomes` reads the finished push rows of imported owners (`PluginGameDAO::recentActionResults`)
+  into the next prompt, with the action's label, result text and return message.
+
+Routes:
+- `/api/v1/edit/action-import` (`ActionImportEditor`, X-Chim-Request `action-import`): GET lists sources;
+  `POST /preview {source, csv}`; `POST / {source, csv, digest}`; `GET /{owner}/export`; `DELETE /{owner}` and
+  `DELETE /{owner}/{id}`.
+- The game sends `Data/CHIM/*_actions.csv` once per session to `POST /api/v1/actions/import {"files": [{"name", "csv"}]}`.
+  Each file is applied on its own, and a refused file is reported.
+- `/api/v1/edit/action-policy/{owner}/{id}` takes a core or import owner.
 
 ## Donor action migration preview
 

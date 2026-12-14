@@ -63,9 +63,13 @@ final class ActionMetadataTest extends TestCase
     {
         $definition = ActionMetadata::definition(ActionMetadata::OWNER, ConfirmedTrading::ACTION);
         $this->assertNotNull($definition);
-        $this->assertNull(ActionMetadata::definition('core', 'follow_player'));
-        $this->assertNull(ActionMetadata::definition('core', 'end_order'));
-        $this->assertSame([ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION, RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION, 'attack', 'brawl', 'surrender', ...NarratorActions::ACTIONS], array_column(ActionMetadata::definitions(), 'id'));
+        // Every built-in is editable; the self-managed ones come first, in their own order.
+        $this->assertSame('ask', ActionMetadata::definition('core', 'follow_player')['fields']['confirmation']['options'][1] ?? null);
+        $this->assertNotNull(ActionMetadata::definition('core', 'end_order'));
+        $ids = array_column(ActionMetadata::definitions(), 'id');
+        $this->assertSame([ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION, RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION, 'attack', 'brawl', 'surrender', ...NarratorActions::ACTIONS], array_slice($ids, 0, count(ActionMetadata::SELF_MANAGED)));
+        $this->assertContains('run_console_command', $ids);
+        $this->assertContains('take_held_item', $ids);
 
         $action = ActionMetadata::project($definition, 0, []);
         $text = ConfirmedTrading::actions()[0];
@@ -80,7 +84,7 @@ final class ActionMetadataTest extends TestCase
         $this->assertSame(0, $action['revision']);
         $this->assertSame(['id', 'protocol_name'], $action['immutable']);
         $this->assertSame([], $action['problems']);
-        $this->assertSame(['enabled', 'label', 'description', 'summary', 'max_price'], array_keys($action['fields']));
+        $this->assertSame(['enabled', 'label', 'description', 'summary', 'max_price', 'return_message', 'category'], array_keys($action['fields']));
         $this->assertSame(
             ['type' => 'boolean', 'default' => true, 'supplied' => null, 'effective' => true],
             $action['fields']['enabled']
@@ -203,8 +207,8 @@ final class ActionMetadataTest extends TestCase
         $this->assertSame(['kind' => 'reset', 'owner' => 'core', 'id' => 'offer_sale'], ActionMetadataEditor::readPath(['core', 'offer_sale', 'reset']));
         $this->assertSame(['kind' => 'action', 'owner' => 'core', 'id' => 'wait_here'], ActionMetadataEditor::readPath(['core', 'wait_here']));
         $this->assertSame(['kind' => 'action', 'owner' => 'core', 'id' => 'go_to_sleep'], ActionMetadataEditor::readPath(['core', 'go_to_sleep']));
-        $this->assertNull(ActionMetadataEditor::readPath(['core', 'follow_player']));
-        $this->assertNull(ActionMetadataEditor::readPath(['core', 'end_order']));
+        $this->assertSame(['kind' => 'action', 'owner' => 'core', 'id' => 'follow_player'], ActionMetadataEditor::readPath(['core', 'follow_player']));
+        $this->assertNull(ActionMetadataEditor::readPath(['core', 'no_such_action']));
         $this->assertNull(ActionMetadataEditor::readPath(['Core', 'offer_sale']));
         $this->assertSame(['GET'], ActionMetadataEditor::methods(['kind' => 'list']));
         $this->assertSame(['GET', 'PUT'], ActionMetadataEditor::methods($action));
@@ -286,7 +290,7 @@ final class ActionMetadataTest extends TestCase
         );
         $this->assertArrayNotHasKey('sale_blocked_by_invalid_override', $action);
         $this->assertSame(['id', 'protocol_name'], $action['immutable']);
-        $this->assertSame(['enabled', 'label', 'description', 'summary'], array_keys($action['fields']));
+        $this->assertSame(['enabled', 'label', 'description', 'summary', 'return_message', 'category'], array_keys($action['fields']));
         $this->assertSame('Wait here', $action['fields']['label']['default']);
         $this->assertSame($builtin['description'], $action['fields']['description']['effective']);
         $this->assertSame($builtin['summary'], $action['fields']['summary']['effective']);
@@ -363,7 +367,7 @@ final class ActionMetadataTest extends TestCase
         $this->assertArrayNotHasKey('sale_blocked_by_invalid_override', $action);
         $this->assertArrayNotHasKey('blocked_by_invalid_override', $action);
         $this->assertSame(['id', 'protocol_name'], $action['immutable']);
-        $this->assertSame(['enabled', 'label', 'description', 'summary'], array_keys($action['fields']));
+        $this->assertSame(['enabled', 'label', 'description', 'summary', 'return_message', 'category'], array_keys($action['fields']));
         $this->assertTrue($action['fields']['enabled']['default']);
         $this->assertSame('Go to sleep', $action['fields']['label']['default']);
         $this->assertSame($builtin['description'], $action['fields']['description']['effective']);

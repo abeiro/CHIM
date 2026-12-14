@@ -261,6 +261,7 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PickUpItem.cpp src/features/dialogue/PickUpItem.h
 		src/features/dialogue/ArrestPlayer.cpp src/features/dialogue/ArrestPlayer.h
 		src/features/dialogue/ActionReceipts.cpp src/features/dialogue/ActionReceipts.h
+		src/features/actions/ActionFiles.cpp src/features/actions/ActionFiles.h
 		src/features/actions/CastSpellOffer.cpp src/features/actions/CastSpellOffer.h
 		src/features/actions/CastSpellOfferRows.cpp src/features/actions/CastSpellOfferRows.h
 		src/features/actions/CastSpellRequest.cpp src/features/actions/CastSpellRequest.h

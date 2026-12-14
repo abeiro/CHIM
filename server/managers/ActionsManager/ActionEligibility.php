@@ -17,8 +17,17 @@
  *   has to arrive: this is a second gate, never a replacement for it. Carriage and ferry rides
  *   already check their driver roster on the server, so they have no role_check field.
  * - role_names: extra names that pass the role check, such as modded guards.
- * - cooldown_seconds: for actions with an in-game hold only. In-game seconds from 0 (no hold)
- *   to MAX_COOLDOWN. The hold ledgers stay as they are; only the window changes.
+ * - cooldown_seconds: for actions with an in-game hold, in in-game seconds from 0 (no hold) to
+ *   MAX_COOLDOWN; the hold ledgers stay as they are, only the window changes. Every other built-in
+ *   that reports a receipt, and every imported action, takes it too, in real seconds since that
+ *   NPC's last applied receipt (built-in) or last run in game (imported).
+ * - Context rules, for every built-in and imported action: available_to (npc, follower),
+ *   require_state and forbid_state (in_combat, weapon_drawn, sitting, sleeping, sneaking of the
+ *   answering NPC), location_type (interior or exterior), allow_locations and deny_locations (text
+ *   found in the location name, without case), hours_from and hours_to (an in-game hour window,
+ *   which may wrap past midnight) and rechat (hide or only). An unknown NPC state fails a require
+ *   rule and passes a forbid rule; an unknown location, location type or hour fails the rules that
+ *   need it. Context rules are checked on dialogue and Rechat turns only.
  *
  * These are restrictions on top of the game's offer. A policy read that fails is logged and the
  * defaults apply, as they do before the database is booted. The metadata gates of the declared
@@ -29,10 +38,15 @@ declare(strict_types=1);
 namespace Chim\Managers\ActionsManager;
 
 use Chim\Core\DbManager\Dao\ActionMetadataDAO;
+use Chim\Core\DbManager\Dao\ActionReceiptDAO;
+use Chim\Core\DbManager\Dao\PluginGameDAO;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
+use Chim\Managers\BglManager\BglNeeds;
+use DateTimeImmutable;
+use DateTimeZone;
 use InvalidArgumentException;
 use LogicException;
 use Throwable;
@@ -56,6 +70,29 @@ final class ActionEligibility
     public const NOT_ALLOWED_FACTION = 'not_allowed_faction';
     public const ROLE_MISSING = 'role_missing';
     public const NPC_UNKNOWN = 'npc_unknown';
+    public const RULE_AUDIENCE = 'rule_audience';
+    public const RULE_STATE = 'rule_state';
+    public const RULE_LOCATION = 'rule_location';
+    public const RULE_HOURS = 'rule_hours';
+    public const RULE_RECHAT = 'rule_rechat';
+    public const COOLDOWN = 'cooldown';
+
+    /** NPC states a context rule may require or forbid, as the turn's listener state reports them. */
+    public const STATES = ['in_combat', 'weapon_drawn', 'sitting', 'sleeping', 'sneaking'];
+
+    /** Who a context rule may offer an action to. */
+    public const AUDIENCES = ['npc', 'follower'];
+
+    /** The context rule fields every built-in and imported action accepts. */
+    public const CONTEXT_FIELDS = [
+        'available_to', 'require_state', 'forbid_state', 'location_type', 'allow_locations', 'deny_locations',
+        'hours_from', 'hours_to', 'rechat',
+    ];
+
+    /** The policy fields of an imported action: the name lists, the context rules and a generic cooldown. */
+    public const IMPORTED_FIELDS = [
+        'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', ...self::CONTEXT_FIELDS, 'cooldown_seconds',
+    ];
 
     private const LIST_FIELDS = ['allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions'];
 
@@ -81,12 +118,22 @@ final class ActionEligibility
     private static array $subjects = [];
 
     /**
+     * The built-in ids, built once: the registry is code, so it does not change while a process runs.
+     *
+     * @var list<string>|null
+     */
+    private static ?array $actionIds = null;
+
+    /**
      * Returns the built-in actions a policy can be saved for, in catalog order.
      *
      * @return list<string>
      */
     public static function actionIds(): array
     {
+        if (self::$actionIds !== null) {
+            return self::$actionIds;
+        }
         $ids = [];
         foreach (ActionRegistry::declarations() as $declaration) {
             $ids[$declaration->name] = true;
@@ -101,8 +148,25 @@ final class ActionEligibility
                 $ids[$name] = true;
             }
         }
+        // Wired by hand outside the registry, but still editable built-ins.
+        $ids[CheatConsoleAction::ACTION] = true;
+        $ids[TakeHeldItemAction::ACTION] = true;
+        self::$actionIds = array_keys($ids);
 
-        return array_keys($ids);
+        return self::$actionIds;
+    }
+
+    /**
+     * Returns the owner a policy of this action is stored under: core for a built-in, the import owner for an
+     * imported action, or null when no policy can be saved for it.
+     */
+    public static function ownerOf(string $id): ?string
+    {
+        if (in_array($id, self::actionIds(), true)) {
+            return ActionMetadata::OWNER;
+        }
+
+        return ImportedActions::find($id)['owner'] ?? null;
     }
 
     /** The holds whose window a saved cooldown_seconds changes: the owner class reads it on every check and claim. */
@@ -172,16 +236,22 @@ final class ActionEligibility
      */
     public static function fields(string $id): ?array
     {
-        if (!in_array($id, self::actionIds(), true)) {
+        $owner = self::ownerOf($id);
+        if ($owner === null) {
             return null;
         }
-        $fields = self::LIST_FIELDS;
+        if ($owner !== ActionMetadata::OWNER) {
+            return self::IMPORTED_FIELDS;
+        }
+        $fields = [...self::LIST_FIELDS, ...self::CONTEXT_FIELDS];
         $role = self::role($id);
         if ($role !== null && $role !== self::ROLE_CARRIAGE_DRIVER && $role !== self::ROLE_FERRYMAN) {
             $fields[] = 'role_check';
             $fields[] = 'role_names';
         }
-        if (in_array($id, self::EDITABLE_COOLDOWNS, true)) {
+        // A hold of its own, or the generic one: real seconds since the NPC's last applied receipt of it.
+        if (in_array($id, self::EDITABLE_COOLDOWNS, true)
+            || (self::cooldownOwner($id) === null && in_array($id, ActionDefinitions::receiptActions(), true))) {
             $fields[] = 'cooldown_seconds';
         }
 
@@ -192,12 +262,16 @@ final class ActionEligibility
      * Checks a submitted policy and returns it in its stored form: empty lists, a false role check
      * and a cooldown equal to the default are left out.
      *
+     * $whole is false when validate() checks one stored field alone, so a pair is not refused for its other half.
+     * $fields replaces the action's own field list; the import passes IMPORTED_FIELDS for an action not stored yet.
+     *
+     * @param list<string>|null $fields
      * @return array<string, mixed>
      * @throws InvalidArgumentException When a field, a type or a bound is not one this action allows.
      */
-    public static function normalize(string $id, mixed $policy): array
+    public static function normalize(string $id, mixed $policy, bool $whole = true, ?array $fields = null): array
     {
-        $fields = self::fields($id) ?? throw new InvalidArgumentException('The action has no editable policy.');
+        $fields ??= self::fields($id) ?? throw new InvalidArgumentException('The action has no editable policy.');
         if (!is_array($policy) || ($policy !== [] && array_is_list($policy))) {
             throw new InvalidArgumentException('policy must be an object.');
         }
@@ -217,6 +291,13 @@ final class ActionEligibility
                 }
                 continue;
             }
+            if (in_array($name, self::CONTEXT_FIELDS, true)) {
+                $checked = self::contextValue($name, $value);
+                if ($checked !== null) {
+                    $stored[$name] = $checked;
+                }
+                continue;
+            }
             if ($name === 'role_check') {
                 if (!is_bool($value)) {
                     throw new InvalidArgumentException('role_check must be a boolean.');
@@ -229,13 +310,70 @@ final class ActionEligibility
             if (!is_int($value) || $value < 0 || $value > self::MAX_COOLDOWN) {
                 throw new InvalidArgumentException('cooldown_seconds must be a whole number from 0 to ' . self::MAX_COOLDOWN . '.');
             }
-            if ($value !== self::defaultCooldown($id)) {
+            if ($value !== (self::defaultCooldown($id) ?? 0)) {
                 $stored[$name] = $value;
             }
+        }
+        if ($whole && array_key_exists('hours_from', $stored) !== array_key_exists('hours_to', $stored)) {
+            throw new InvalidArgumentException('hours_from and hours_to are set together.');
+        }
+        if (array_intersect($stored['require_state'] ?? [], $stored['forbid_state'] ?? []) !== []) {
+            throw new InvalidArgumentException('A state cannot be both required and forbidden.');
         }
         ksort($stored);
 
         return $stored;
+    }
+
+    /**
+     * Checks one context rule value and returns its stored form, or null when it keeps the default.
+     *
+     * Lists are kept in the declared order, so the same rules always store the same object.
+     *
+     * @throws InvalidArgumentException When the value is not one the rule accepts.
+     */
+    private static function contextValue(string $name, mixed $value): mixed
+    {
+        if ($name === 'available_to' || $name === 'require_state' || $name === 'forbid_state') {
+            $allowed = $name === 'available_to' ? self::AUDIENCES : self::STATES;
+            if (!is_array($value) || !array_is_list($value) || array_diff($value, $allowed) !== []) {
+                throw new InvalidArgumentException($name . ' must be a list of: ' . implode(', ', $allowed) . '.');
+            }
+            if ($name === 'available_to' && $value === []) {
+                throw new InvalidArgumentException('available_to must name npc, follower or both.');
+            }
+            $list = array_values(array_intersect($allowed, $value));
+
+            return $list === [] || ($name === 'available_to' && $list === self::AUDIENCES) ? null : $list;
+        }
+        if ($name === 'allow_locations' || $name === 'deny_locations') {
+            $list = self::nameList($value);
+            if ($list === null) {
+                throw new InvalidArgumentException($name . ' must be a list of up to ' . self::MAX_NAMES
+                    . ' different names of 1 to ' . self::MAX_NAME_CHARS . ' characters.');
+            }
+
+            return $list === [] ? null : $list;
+        }
+        if ($name === 'location_type') {
+            if (!in_array($value, ['any', 'interior', 'exterior'], true)) {
+                throw new InvalidArgumentException('location_type must be any, interior or exterior.');
+            }
+
+            return $value === 'any' ? null : $value;
+        }
+        if ($name === 'rechat') {
+            if (!in_array($value, ['allow', 'hide', 'only'], true)) {
+                throw new InvalidArgumentException('rechat must be allow, hide or only.');
+            }
+
+            return $value === 'allow' ? null : $value;
+        }
+        if (!is_int($value) || $value < 0 || $value > 23) {
+            throw new InvalidArgumentException($name . ' must be a whole hour from 0 to 23.');
+        }
+
+        return $value;
     }
 
     /**
@@ -257,7 +395,7 @@ final class ActionEligibility
                 continue;
             }
             try {
-                $one = self::normalize($id, [$name => $value]);
+                $one = self::normalize($id, [$name => $value], false);
             } catch (InvalidArgumentException $exception) {
                 $problems[] = $exception->getMessage();
                 continue;
@@ -283,9 +421,15 @@ final class ActionEligibility
         if ($default !== null && $owner !== null && $owner !== $id) {
             $effective = self::cooldownSeconds($owner, $default);
         }
+        // Without a hold of its own, the cooldown is the generic one, in real seconds, and off by default.
+        $generic = $default === null && in_array('cooldown_seconds', self::fields($id) ?? [], true);
+        if ($generic) {
+            $default = 0;
+            $effective = $checked['valid']['cooldown_seconds'] ?? 0;
+        }
 
         return [
-            'owner' => ActionMetadata::OWNER,
+            'owner' => self::ownerOf($id) ?? ActionMetadata::OWNER,
             'id' => $id,
             'revision' => $revision,
             'fields' => self::fields($id) ?? [],
@@ -300,12 +444,16 @@ final class ActionEligibility
                 'effective' => $effective,
                 'maximum' => self::MAX_COOLDOWN,
                 'shared_with' => $owner !== null && $owner !== $id ? $owner : null,
+                'unit' => $generic ? 'real' : 'game',
             ],
         ];
     }
 
     /**
-     * Reads every stored policy, keyed by core action ID, keeping only the values still accepted.
+     * Reads every stored policy, keyed by action ID, keeping only the values still accepted.
+     *
+     * Built-ins are stored under owner core and imported actions under their import owner. An imported
+     * action whose user never saved a policy keeps the rules its mod shipped.
      *
      * @return array{policies: array<string, array<string, mixed>>, revisions: array<string, int>, readable: bool}
      */
@@ -322,14 +470,21 @@ final class ActionEligibility
         }
         $policies = [];
         $revisions = [];
+        $saved = [];
         foreach ($rows as $row) {
-            if ($row['owner'] !== ActionMetadata::OWNER || self::fields($row['id']) === null) {
+            if (self::ownerOf($row['id']) !== $row['owner']) {
                 continue;
             }
             $revisions[$row['id']] = $row['revision'];
+            $saved[$row['id']] = $row['policy'] !== [];
             $valid = self::validate($row['id'], $row['policy'])['valid'];
             if ($valid !== []) {
                 $policies[$row['id']] = $valid;
+            }
+        }
+        foreach (ImportedActions::all() as $imported) {
+            if (($saved[$imported['id']] ?? false) === false && $imported['rules'] !== []) {
+                $policies[$imported['id']] = self::validate($imported['id'], $imported['rules'])['valid'];
             }
         }
 
@@ -446,13 +601,23 @@ final class ActionEligibility
     /**
      * Decides whether a policy lets this NPC be offered the action.
      *
+     * $turn describes the line being answered (see turnContext()); null skips the context rules, as
+     * Director scenes and group orders do.
+     *
      * @param array<string, mixed> $policy A validated policy.
      * @param array{name: string, actor_class: ?string, tags: list<string>}|null $subject
+     * @param array<string, mixed>|null $turn
      * @return array{eligible: bool, reason: string, detail: string}
      */
-    public static function evaluate(string $id, array $policy, ?array $subject): array
+    public static function evaluate(string $id, array $policy, ?array $subject, ?array $turn = null): array
     {
-        if (!self::restricts($policy)) {
+        if ($turn !== null) {
+            $context = self::contextVerdict($policy, $turn);
+            if ($context !== null) {
+                return $context;
+            }
+        }
+        if (array_intersect(array_keys($policy), [...self::LIST_FIELDS, 'role_check']) === []) {
             return self::verdict(true, self::ELIGIBLE, 'No NPC, faction or role restriction is saved.');
         }
         if ($subject === null) {
@@ -492,13 +657,128 @@ final class ActionEligibility
     }
 
     /**
+     * Describes the line being answered for the context rules.
+     *
+     * $speakerScene is the answering NPC's scene_observation speaker entry; null means its state was not
+     * observed. $location is the turn's location object (name, interior). $companionRids are the player's
+     * party members the game listed.
+     *
+     * @param array<string, mixed>|null $speakerScene
+     * @param array<string, mixed> $location
+     * @param list<string> $companionRids
+     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool}
+     */
+    public static function turnContext(?array $speakerScene, array $location, ?string $listenerRid, array $companionRids, ?int $gamets, bool $rechat): array
+    {
+        $state = null;
+        if (is_array($speakerScene)) {
+            $observed = is_array($speakerScene['state'] ?? null) ? $speakerScene['state'] : [];
+            $posture = $observed['posture'] ?? null;
+            $state = [
+                'in_combat' => ($observed['in_combat'] ?? false) === true,
+                'weapon_drawn' => ($observed['weapon_drawn'] ?? false) === true,
+                'sneaking' => ($observed['sneaking'] ?? false) === true,
+                'sitting' => $posture === 'sitting',
+                'sleeping' => $posture === 'sleeping',
+            ];
+        }
+        $name = $location['name'] ?? null;
+
+        return [
+            'audience' => $listenerRid !== null && in_array($listenerRid, $companionRids, true) ? 'follower' : 'npc',
+            'state' => $state,
+            'interior' => is_bool($location['interior'] ?? null) ? $location['interior'] : null,
+            'location' => is_string($name) && trim($name) !== '' ? $name : null,
+            'hour' => $gamets === null || $gamets <= 0 ? null : BglNeeds::hour($gamets),
+            'rechat' => $rechat,
+        ];
+    }
+
+    /**
+     * Returns the verdict of the first context rule this turn fails, or null when they all pass.
+     *
+     * Rules only remove an offer. A required state the turn did not observe fails; a forbidden one passes.
+     *
+     * @param array<string, mixed> $policy
+     * @param array<string, mixed> $turn
+     * @return array{eligible: bool, reason: string, detail: string}|null
+     */
+    private static function contextVerdict(array $policy, array $turn): ?array
+    {
+        $rechat = ($turn['rechat'] ?? false) === true;
+        if (($policy['rechat'] ?? null) === 'hide' && $rechat) {
+            return self::verdict(false, self::RULE_RECHAT, 'Hidden in Rechat turns.');
+        }
+        if (($policy['rechat'] ?? null) === 'only' && !$rechat) {
+            return self::verdict(false, self::RULE_RECHAT, 'Offered only in Rechat turns.');
+        }
+        $audience = $policy['available_to'] ?? self::AUDIENCES;
+        if (!in_array($turn['audience'] ?? 'npc', $audience, true)) {
+            return self::verdict(false, self::RULE_AUDIENCE, $audience === ['follower']
+                ? 'Offered only to followers.' : 'Offered only to NPCs outside the party.');
+        }
+        $state = is_array($turn['state'] ?? null) ? $turn['state'] : null;
+        foreach ($policy['require_state'] ?? [] as $flag) {
+            if ($state === null || ($state[$flag] ?? false) !== true) {
+                return self::verdict(false, self::RULE_STATE, 'Needs the NPC to be ' . self::stateWords($flag)
+                    . ($state === null ? ', and its state was not observed.' : '.'));
+            }
+        }
+        foreach ($policy['forbid_state'] ?? [] as $flag) {
+            if ($state !== null && ($state[$flag] ?? false) === true) {
+                return self::verdict(false, self::RULE_STATE, 'Hidden while the NPC is ' . self::stateWords($flag) . '.');
+            }
+        }
+        $type = $policy['location_type'] ?? null;
+        $interior = $turn['interior'] ?? null;
+        if ($type !== null && (!is_bool($interior) || $interior !== ($type === 'interior'))) {
+            return self::verdict(false, self::RULE_LOCATION, 'Offered only ' . ($type === 'interior' ? 'indoors' : 'outdoors')
+                . (is_bool($interior) ? '.' : ', and the location type is unknown.'));
+        }
+        $location = is_string($turn['location'] ?? null) ? self::fold($turn['location']) : null;
+        foreach ($policy['deny_locations'] ?? [] as $denied) {
+            if ($location !== null && str_contains($location, self::fold($denied))) {
+                return self::verdict(false, self::RULE_LOCATION, 'Hidden in ' . $denied . '.');
+            }
+        }
+        $allowed = $policy['allow_locations'] ?? [];
+        $matches = static fn (string $name): bool => $location !== null && str_contains($location, self::fold($name));
+        if ($allowed !== [] && array_filter($allowed, $matches) === []) {
+            return self::verdict(false, self::RULE_LOCATION, 'Offered only in ' . implode(', ', $allowed) . '.');
+        }
+        if (is_int($policy['hours_from'] ?? null) && is_int($policy['hours_to'] ?? null)) {
+            $from = $policy['hours_from'];
+            $to = $policy['hours_to'];
+            $hour = $turn['hour'] ?? null;
+            $inside = is_int($hour) && ($from <= $to ? $hour >= $from && $hour <= $to : $hour >= $from || $hour <= $to);
+            if (!$inside) {
+                return self::verdict(false, self::RULE_HOURS, sprintf('Offered only from %02d:00 to %02d:59 game time.', $from, $to));
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the plain words for one NPC state.
+     */
+    private static function stateWords(string $flag): string
+    {
+        return match ($flag) {
+            'in_combat' => 'in combat',
+            'weapon_drawn' => 'holding a drawn weapon',
+            default => $flag,
+        };
+    }
+
+    /**
      * True when a validated policy limits who is offered the action. A cooldown alone does not.
      *
      * @param array<string, mixed> $policy
      */
     public static function restricts(array $policy): bool
     {
-        return array_intersect(array_keys($policy), [...self::LIST_FIELDS, 'role_check']) !== [];
+        return array_intersect(array_keys($policy), [...self::LIST_FIELDS, 'role_check', ...self::CONTEXT_FIELDS]) !== [];
     }
 
     /**
@@ -530,10 +810,14 @@ final class ActionEligibility
      * Rows that are not editable built-ins, such as plugin and plugin rows, are kept. The
      * withheld list names each dropped row and why, for the offer capture.
      *
+     * $turn is the line's turnContext(): with it the context rules and the generic cooldowns apply
+     * too. Director scenes and group orders pass null and keep the NPC, faction and role checks only.
+     *
      * @param list<array<string, mixed>> $rows
+     * @param array<string, mixed>|null $turn
      * @return array{rows: list<array<string, mixed>>, withheld: list<array{id: string, reason: string}>}
      */
-    public static function filterRows(array $rows, ?int $characterId): array
+    public static function filterRows(array $rows, ?int $characterId, ?array $turn = null): array
     {
         $policies = self::stored()['policies'];
         if ($policies === []) {
@@ -544,19 +828,53 @@ final class ActionEligibility
         $withheld = [];
         foreach ($rows as $row) {
             $name = is_array($row) ? ($row['name'] ?? null) : null;
-            if (!is_string($name) || !isset($policies[$name]) || !self::restricts($policies[$name])) {
+            if (!is_string($name) || !isset($policies[$name])) {
                 $kept[] = $row;
                 continue;
             }
-            $verdict = self::evaluate($name, $policies[$name], $subject);
+            $verdict = self::restricts($policies[$name])
+                ? self::evaluate($name, $policies[$name], $subject, $turn)
+                : self::verdict(true, self::ELIGIBLE, '');
+            if ($verdict['eligible'] && $turn !== null && $characterId !== null
+                && self::genericCooldownHolding($name, $policies[$name], $characterId)) {
+                $verdict = self::verdict(false, self::COOLDOWN, 'The saved cooldown is still running for this NPC.');
+            }
             if ($verdict['eligible']) {
                 $kept[] = $row;
                 continue;
             }
-            $withheld[] = ['id' => $name, 'reason' => $verdict['reason']];
+            $withheld[] = ['id' => $name, 'reason' => $verdict['reason'], 'detail' => $verdict['detail']];
         }
 
         return ['rows' => $kept, 'withheld' => $withheld];
+    }
+
+    /**
+     * True while the generic cooldown of an action without a hold of its own still runs for this NPC.
+     *
+     * A built-in counts real seconds since the NPC's last applied receipt of it, an imported action since
+     * it last ran in game. Actions with their own hold are checked by their owner class instead.
+     *
+     * @param array<string, mixed> $policy
+     */
+    public static function genericCooldownHolding(string $id, array $policy, int $characterId): bool
+    {
+        $seconds = $policy['cooldown_seconds'] ?? 0;
+        if (!is_int($seconds) || $seconds <= 0 || self::cooldownOwner($id) !== null) {
+            return false;
+        }
+        $owner = self::ownerOf($id);
+        try {
+            $last = $owner === ActionMetadata::OWNER
+                ? ActionReceiptDAO::lastAppliedAt($characterId, $id)
+                : ($owner === null ? null : PluginGameDAO::lastActionAt($owner, $id, $characterId));
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'ActionEligibility', 'Action cooldown could not be read (' . $exception::class . ').');
+
+            return false;
+        }
+
+        return $last !== null && $last->modify('+' . $seconds . ' seconds') > new DateTimeImmutable('now', new DateTimeZone('UTC'));
     }
 
     /**

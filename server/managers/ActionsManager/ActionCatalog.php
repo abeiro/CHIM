@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Core\DbManager\Dao\ActionMetadataDAO;
 use Chim\Core\DbManager\Database;
 use Chim\Lib\Logger;
 use Chim\Managers\BglManager\BglDrive;
@@ -72,9 +73,9 @@ final class ActionCatalog
     }
 
     /**
-     * Reads the whole catalog: built-in definitions, plugin declarations, and IDs claimed more than once.
+     * Reads the whole catalog: built-in definitions, plugin declarations, imported actions, and IDs claimed more than once.
      *
-     * @return array{builtins: list<array<string, mixed>>, plugins: array<string, mixed>, claims: array<string, list<string>>}
+     * @return array{builtins: list<array<string, mixed>>, plugins: array<string, mixed>, imported: list<array<string, mixed>>, claims: array<string, list<string>>}
      */
     public function read(): array
     {
@@ -116,7 +117,58 @@ final class ActionCatalog
         // Who may be offered each built-in and its cooldown. The page edits these through /edit/action-policy.
         $builtins = ActionEligibility::annotateBuiltins($builtins);
 
-        return ['builtins' => $builtins, 'plugins' => $plugins, 'claims' => $claims];
+        return ['builtins' => $builtins, 'plugins' => $plugins, 'imported' => self::imported(), 'claims' => $claims];
+    }
+
+    /**
+     * Lists the imported actions (CSV files and plugin content.actions) with their editable metadata and offer policy.
+     *
+     * A read that fails lists none; the Imported actions card says how to import again.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function imported(): array
+    {
+        $policies = [];
+        try {
+            foreach (ActionMetadataDAO::readPolicies() as $row) {
+                $policies[$row['owner'] . "\0" . $row['id']] = $row;
+            }
+        } catch (Throwable) {
+            $policies = [];
+        }
+        $rows = [];
+        try {
+            foreach (ActionMetadataDAO::readRows() as $row) {
+                $rows[$row['owner'] . "\0" . $row['id']] = $row;
+            }
+        } catch (Throwable) {
+            $rows = [];
+        }
+        $actions = [];
+        foreach (ImportedActions::all() as $action) {
+            $key = $action['owner'] . "\0" . $action['id'];
+            $definition = ActionMetadata::definition($action['owner'], $action['id']);
+            if ($definition === null) {
+                continue;
+            }
+            $metadata = ActionMetadata::project($definition, $rows[$key]['revision'] ?? 0, $rows[$key]['overrides'] ?? []);
+            $policy = $policies[$key] ?? null;
+            $actions[] = $action + [
+                'source' => 'imported',
+                'source_label' => $action['origin'] === 'plugin' ? 'Plugin ' . $action['owner'] : substr($action['owner'], strlen(ImportedActions::OWNER_PREFIX)) . ' (CSV)',
+                'metadata' => $metadata,
+                'effective_label' => $metadata['fields']['label']['effective'],
+                'effective_summary' => $metadata['fields']['summary']['effective'],
+                'policy' => ActionEligibility::project(
+                    $action['id'],
+                    $policy['revision'] ?? ($rows[$key]['revision'] ?? 0),
+                    is_array($policy) && $policy['policy'] !== [] ? $policy['policy'] : $action['rules']
+                ),
+            ];
+        }
+
+        return $actions;
     }
 
     /**
@@ -169,6 +221,18 @@ final class ActionCatalog
                 // A family added after F39 is described from its ActionDefinitions entry alone.
                 default => self::definedAction($definition, $declaration),
             };
+        }
+        // Wired by hand outside the registry, but listed so they can be switched off and edited like the others.
+        foreach ([[CheatConsoleAction::actions()[0], 'Cheat Mode console', CheatConsoleAction::class, 'managers/ActionsManager/CheatConsoleAction.php',
+            'Listed only on a Cheat Mode line the game offered it on, to the resolved NPC. The player confirms the exact command first.'],
+            [TakeHeldItemAction::actions()[0], 'Take held item', TakeHeldItemAction::class, 'managers/ActionsManager/TakeHeldItemAction.php',
+            'Listed only on the exact direct line the game offered it on, while the player holds an item out.']] as [$row, $familyLabel, $owner, $file, $gate]) {
+            $actions[] = self::entry($row, (string) $row['name'], $familyLabel, $owner, $file) + [
+                'inputs' => [],
+                'inputs_note' => 'Nothing beyond the action name.',
+                'two_step' => 'The resolver names the action; the game captured what it needs.',
+                'gates' => [$gate],
+            ];
         }
         foreach ($actions as $index => $action) {
             $actions[$index]['definition'] = self::definitionFacts((string) $action['id']);

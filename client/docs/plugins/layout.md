@@ -290,6 +290,9 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
+- **`actions`:** data-only actions run by your own Papyrus script, `{"actions": [{"id", "description",
+  "script", ...}]}`, at most 64, each with the column names of an action CSV file. See
+  [actions-csv.md](actions-csv.md#plugin-data-file).
 - **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
   `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
   of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`

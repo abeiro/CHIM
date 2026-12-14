@@ -200,7 +200,8 @@
       "properties": {
         "lore": {"$ref": "#/$defs/contentFile"},
         "bios": {"$ref": "#/$defs/contentFile"},
-        "world_rules": {"$ref": "#/$defs/contentFile"}
+        "world_rules": {"$ref": "#/$defs/contentFile"},
+        "actions": {"$ref": "#/$defs/contentFile"}
       }
     }
   },

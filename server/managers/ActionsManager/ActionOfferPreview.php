@@ -177,6 +177,7 @@ final class ActionOfferPreview
         $subject = ActionEligibility::subject($characterId);
         $offered = $capture === null ? [] : array_column($capture['actions'] ?? [], 'id');
         $withheld = $capture === null ? [] : array_column($capture['withheld'] ?? [], 'reason', 'id');
+        $withheldDetail = $capture === null ? [] : array_column($capture['withheld'] ?? [], 'detail', 'id');
         $playthrough = is_string($capture['playthrough_id'] ?? null) ? $capture['playthrough_id'] : null;
         $gamets = is_int($capture['gamets'] ?? null) ? $capture['gamets'] : null;
         foreach ($actions as $index => $action) {
@@ -214,8 +215,11 @@ final class ActionOfferPreview
             }
             if (in_array($id, $offered, true)) {
                 $reason = self::OFFERED;
+            } elseif (($withheld[$id] ?? null) === 'disabled') {
+                $reason = self::METADATA_CLOSED;
             } elseif (isset($withheld[$id])) {
                 $reason = $withheld[$id];
+                $actions[$index]['offer_detail'] = $withheldDetail[$id] ?? null;
             } elseif ($action['metadata_gate'] === self::GATE_CLOSED) {
                 $reason = self::METADATA_CLOSED;
             } elseif ($holding === true) {
@@ -293,6 +297,21 @@ final class ActionOfferPreview
                 'id' => $declaration->name,
                 'owner' => $declaration->owner,
                 'metadata_gate' => $gate,
+                'turn_conditions' => self::GATE_UNKNOWN,
+            ];
+        }
+        // The hand-wired built-ins and the imported actions, gated by the same effective values dialogue reads.
+        $extra = [CheatConsoleAction::ACTION => CheatConsoleAction::class, TakeHeldItemAction::ACTION => TakeHeldItemAction::class];
+        foreach (ImportedActions::all() as $imported) {
+            $extra[$imported['id']] = $imported['owner'];
+        }
+        foreach ($extra as $id => $owner) {
+            $effective = ActionMetadata::effective(ActionEligibility::ownerOf($id) ?? ActionMetadata::OWNER, $id);
+            $actions[] = [
+                'id' => $id,
+                'owner' => $owner,
+                'metadata_gate' => !$readable ? self::GATE_UNKNOWN
+                    : ($effective === null ? self::GATE_NONE : ($effective['blocked'] ? self::GATE_CLOSED : self::GATE_OPEN)),
                 'turn_conditions' => self::GATE_UNKNOWN,
             ];
         }
