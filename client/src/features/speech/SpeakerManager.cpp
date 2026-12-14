@@ -1149,8 +1149,10 @@ namespace chim {
                 return;
             }
         }
+        // Only the extra dynamic voice follows the primary chain. Director channels keep their own fence.
+        const auto groupEpoch = [this]() { return channel == AudioManager::EXTRA_VOICE ? get().readingEpoch.load() : readingEpoch.load(); };
         const auto groupOrigin = argLine.groupReadingEpoch;
-        if ((argLine.groupTurnBound && get().readingEpoch.load() != groupOrigin) || (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent())) {
+        if ((argLine.groupTurnBound && groupEpoch() != groupOrigin) || (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent())) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -1172,7 +1174,7 @@ namespace chim {
                 return !heard;
             }
             return (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
-                (argLine.groupTurnBound && get().readingEpoch.load() != groupOrigin) ||
+                (argLine.groupTurnBound && groupEpoch() != groupOrigin) ||
                 (argLine.playbackCurrent && !argLine.playbackCurrent());
         };
         const auto& audio = Config::get().audio;
@@ -1254,9 +1256,9 @@ namespace chim {
         auto began = std::make_shared<std::atomic<bool>>(false);
         auto deliveryGain = std::make_shared<std::atomic<float>>(1.0f);
         auto subtitleDispatched = std::make_shared<std::atomic<bool>>(false);
-        if (!runOnGameThread([this, began, deliveryGain, subtitleDispatched, line = argLine, readingOrigin, groupOrigin, argGeneration]() {
+        if (!runOnGameThread([this, began, deliveryGain, subtitleDispatched, line = argLine, readingOrigin, groupOrigin, groupEpoch, argGeneration]() {
                 if (stopGeneration.load() == argGeneration && (!line.readingPassage || readingEpoch.load() == readingOrigin) &&
-                    (!line.groupTurnBound || get().readingEpoch.load() == groupOrigin) &&
+                    (!line.groupTurnBound || groupEpoch() == groupOrigin) &&
                     (!line.playbackCurrent || line.playbackCurrent()) && (!line.beforePresentation || line.beforePresentation())) {
                     // Sample live delivery on the game thread. Private narration and player playback keep their own gain.
                     if (ConversationRegistry::enabled() && line.speakerId != SpeechLine::PLAYER_ID && line.speakerId != SpeechLine::NARRATOR_ID) {
