@@ -50,6 +50,7 @@ final class PromptWording
         'vision_scene' => 'Describe only the visible Skyrim scene in one or two short sentences.',
         'player_respeech' => 'Restyle only the supplied line as speech for the authored character.',
         'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction.',
+        'player_auto_chat_continue' => 'Write the next line the player character speaks so that it naturally continues the current conversation.',
     ];
 
     /** Names the specific checked-in worker file that owns each editable fragment. */
