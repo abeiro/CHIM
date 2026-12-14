@@ -1,7 +1,8 @@
 /** World State panel at the top of World Oghma (Oghma Infinium → World Oghma tab): where the active playthrough
     stands, read from the milestones World Oghma's rules match.
     - one header line: how the Civil War stands, the furthest main quest step and holds per side;
-    - a strip of the nine Civil War holds, coloured by the side that holds them;
+    - a strip of the nine Civil War holds, coloured by the side that holds them, each with its sitting Jarl once the
+      game has reported one;
     - a collapsed World Events list of every tracked event, one card per story. A happened event shows its day and the
       text NPCs learn from it; one that has not happened yet is greyed out, with that text in its tooltip.
     Read only. Every value enters the page as a text node or an attribute value, never as markup. */
@@ -45,6 +46,7 @@ ChimUi.page('oghma-world-state', ctx => {
     };
 
     // Hold strip: one chip per Civil War hold; a hold that changed hands is tinted and shows the day; the tooltip is what NPCs learned.
+    // The Jarl line appears once the game has reported the hold's Jarl.
     const renderHolds = () => {
         const holds = Array.isArray(data.holds) ? data.holds : [];
         holdsBox.replaceChildren(...holds.map(hold => {
@@ -54,7 +56,8 @@ ChimUi.page('oghma-world-state', ctx => {
             return h('li', {class: `oghma-ws-hold ${side ? 'is-' + side : ''}${hold.changed ? ' is-changed' : ''}`,
                 title: plain(hold.text) || `${str(hold.name)}: ${SIDES[side] || 'unknown'} since the war began`},
             h('span', {class: 'oghma-ws-hold-name', text: str(hold.name)}),
-            h('span', {class: 'oghma-ws-hold-side', text: when || SIDES[side] || 'Unknown'}));
+            h('span', {class: 'oghma-ws-hold-side', text: when || SIDES[side] || 'Unknown'}),
+            hold.jarl ? h('span', {class: 'oghma-ws-hold-jarl', text: hold.jarl.name ? `Jarl ${str(hold.jarl.name)}` : 'No Jarl'}) : null);
         }));
     };
 

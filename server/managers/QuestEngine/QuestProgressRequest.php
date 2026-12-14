@@ -6,7 +6,8 @@
  *   {"type": "live"|"snapshot", "version": 1, "playthrough_id", "session_id", "gamets", "gametm", "watch_version",
  *    "add":    [0..512 x {"kind": "quest_stage", "quest": {"plugin", "form_id", "editor_id"}, "stage", "log_entry", "aliases": {}}
  *                       | {"kind": "actor_death", "actor": {"plugin", "form_id"}}
- *                       | {"kind": "hold_owner", "hold": {"plugin", "form_id", "editor_id"}, "owner": "imperial"|"sons"}],
+ *                       | {"kind": "hold_owner", "hold": {"plugin", "form_id", "editor_id"}, "owner": "imperial"|"sons"}
+ *                       | {"kind": "hold_jarl", "hold": {"plugin", "form_id", "editor_id"}, "jarl": {"plugin", "form_id"}|null}],
  *    "remove": [quest_stage items without log_entry and aliases | actor_death items]}
  *
  * A form is named by the plugin that first defines it and its local form ID,
@@ -19,6 +20,9 @@
  * (the game's CWOwner keyword data 1 or 2); it is kept with the side's number
  * as its stage. A hold's past owners are history, so hold_owner is never
  * removed and a remove item of that kind refuses the report.
+ * A hold_jarl item says which actor sits as a hold's Jarl now (null: none
+ * does). It is history too, so it may not be removed; it has no stage. The
+ * Jarl is kept in aliases.
  */
 declare(strict_types=1);
 
@@ -37,6 +41,8 @@ final class QuestProgressRequest
     public const MAX_LIVE_ITEMS = 16;
     public const MAX_SNAPSHOT_ITEMS = 512;
     public const MAX_ALIASES = 8;
+    // A hold's sitting Jarl, as the game reports it.
+    public const KIND_HOLD_JARL = 'hold_jarl';
     private const MAX_GAME_TIME = 9007199254740991;
     private const MAX_JSON_DEPTH = 8;
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -168,6 +174,13 @@ final class QuestProgressRequest
             return ['kind' => $kind, ...$form, 'editor_id' => $hold['editor_id'], 'stage' => OghmaUpdateRules::HOLD_OWNERS[$owner],
                 'log_entry' => null, 'aliases' => []];
         }
+        if ($kind === self::KIND_HOLD_JARL) {
+            if (!$adding) {
+                throw self::invalid();
+            }
+
+            return self::jarlItem($item);
+        }
         if ($kind !== 'quest_stage') {
             throw self::invalid();
         }
@@ -191,6 +204,29 @@ final class QuestProgressRequest
             'kind' => $kind, ...$form, 'editor_id' => $quest['editor_id'], 'stage' => $stage, 'log_entry' => $logEntry,
             'aliases' => self::aliases($item['aliases'] ?? []),
         ];
+    }
+
+    /**
+     * Checks a hold_jarl item: the hold location and the sitting Jarl's placed reference, or null when none sits.
+     *
+     * @param array<string, mixed> $item
+     * @return array<string, mixed>
+     */
+    private static function jarlItem(array $item): array
+    {
+        self::requireKeys($item, ['kind', 'hold', 'jarl']);
+        $hold = $item['hold'];
+        if (!self::isObject($hold)) {
+            throw self::invalid();
+        }
+        self::requireKeys($hold, ['plugin', 'form_id', 'editor_id']);
+        if (!is_string($hold['editor_id']) || preg_match(self::EDITOR_ID_PATTERN, $hold['editor_id']) !== 1) {
+            throw self::invalid();
+        }
+        $jarl = $item['jarl'] === null ? null : self::form($item['jarl']);
+
+        return ['kind' => self::KIND_HOLD_JARL, ...self::form(['plugin' => $hold['plugin'], 'form_id' => $hold['form_id']]),
+            'editor_id' => $hold['editor_id'], 'stage' => null, 'log_entry' => null, 'aliases' => ['jarl' => $jarl]];
     }
 
     /**

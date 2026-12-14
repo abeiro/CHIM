@@ -14,6 +14,8 @@
  *
  * Each state shows its rule's own text (what NPCs learn from it), so the view and the articles never disagree.
  * A state whose rules were all deleted is left out.
+ *
+ * Each hold also shows its sitting Jarl as the game last reported it (OghmaJarls names the candidates).
  */
 declare(strict_types=1);
 
@@ -134,6 +136,8 @@ final class OghmaWorldState
     /**
      * Returns the world state of the active playthrough, every event with whether it happened; with none, nothing has happened and holds keep their starting side.
      *
+     * A hold's jarl is null until the game has reported one; its name is null when no Jarl sits.
+     *
      * @return array{playthrough_active: bool, rules_version: string, summary: array<string, mixed>,
      *     holds: list<array<string, mixed>>, sections: list<array{id: string, title: string, states: list<array<string, mixed>>}>}
      */
@@ -154,6 +158,8 @@ final class OghmaWorldState
             $form = strtolower((string) $trigger['plugin']) . '|' . $trigger['form_id'];
             $editorId = (string) ($trigger['editor_id'] ?? $trigger['form_id']);
             $holds[$form] ??= [
+                'plugin' => (string) $trigger['plugin'],
+                'form_id' => (string) $trigger['form_id'],
                 'name' => self::HOLD_NAMES[$editorId] ?? (preg_replace('/HoldLocation$/', '', $editorId) ?: $editorId),
                 'editor_id' => $editorId,
                 'initial' => (string) ($trigger['initial'] ?? ''),
@@ -163,6 +169,7 @@ final class OghmaWorldState
         }
         $holdRows = [];
         $sideCounts = ['imperial' => 0, 'sons' => 0];
+        $jarls = OghmaJarls::load();
         foreach ($holds as $form => $hold) {
             $change = $world['hold_owners'][$form] ?? null;
             $side = $change === null ? $hold['initial'] : ($sides[$change['side']] ?? $hold['initial']);
@@ -178,6 +185,7 @@ final class OghmaWorldState
                 'changed' => $changed,
                 'gamets' => $change['gamets'] ?? null,
                 'text' => $change === null ? null : ($hold['texts'][$side] ?? null),
+                'jarl' => self::jarl($jarls, $hold, $world['hold_jarls'][$form] ?? null),
             ];
         }
 
@@ -248,6 +256,26 @@ final class OghmaWorldState
             'holds' => $holdRows,
             'sections' => $sections,
         ];
+    }
+
+    /**
+     * Returns a hold's last reported Jarl with its name from the candidate list, or null when none was reported.
+     *
+     * @param array{plugin: string, form_id: string} $hold
+     * @param array{jarl: ?array{plugin: string, form_id: string}, gamets: int}|null $reported
+     * @return array{name: ?string, gamets: int}|null name is null when no Jarl sits or the Jarl is not a listed candidate.
+     */
+    private static function jarl(OghmaJarls $jarls, array $hold, ?array $reported): ?array
+    {
+        if ($reported === null) {
+            return null;
+        }
+        $listed = $jarls->hold($hold['plugin'], $hold['form_id']);
+        $candidate = $listed !== null && $reported['jarl'] !== null
+            ? OghmaJarls::candidate($listed, $reported['jarl']['plugin'], $reported['jarl']['form_id'])
+            : null;
+
+        return ['name' => $candidate['name'] ?? null, 'gamets' => $reported['gamets']];
     }
 
     /**

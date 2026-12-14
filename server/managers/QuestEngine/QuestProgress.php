@@ -30,6 +30,10 @@
  * Dynamic Oghma off and Gameplay Dynamic Oghma on, the game watches only those
  * deaths and no rule matches.
  *
+ * While World Oghma is on, the watch also lists every hold's Jarl candidates
+ * (OghmaJarls). A hold_jarl item is kept only when it names a listed hold and
+ * one of its candidates (or no Jarl); it matches no rule.
+ *
  * A load's snapshot also matches every milestone the playthrough holds
  * against the rules once more (QuestMilestoneDAO::reapply()), so a newer
  * rule package or a new article reaches stages and deaths a save already
@@ -44,6 +48,7 @@ use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
 use Chim\Core\Entities\System\OghmaSubject;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\OghmaManager\OghmaJarls;
 use Chim\Managers\OghmaManager\OghmaUpdateRules;
 use Closure;
 
@@ -55,9 +60,10 @@ final class QuestProgress
      * @param Closure(): bool $enabled
      * @param Closure(): OghmaUpdateRules $rules
      * @param Closure(): ?string $activePlaythrough
-     * @param Closure(string, int): array{quest_stages: list<array<string, mixed>>, actor_deaths: list<array<string, mixed>>, hold_owners: list<array<string, mixed>>} $known
+     * @param Closure(string, int): array{quest_stages: list<array<string, mixed>>, actor_deaths: list<array<string, mixed>>, hold_owners: list<array<string, mixed>>, hold_jarls?: list<array<string, mixed>>} $known
      * @param Closure(QuestProgressRequest, list<array<string, mixed>>, list<array<string, mixed>>, OghmaUpdateRules): array<string, mixed> $apply
      * @param (Closure(OghmaUpdateRules): int)|null $reapply Matches the held milestones again after a snapshot; none when null.
+     * @param (Closure(): ?OghmaJarls)|null $world The Jarl list while World Oghma is on, else null; no Jarls when null.
      */
     public function __construct(
         private readonly Closure $enabled,
@@ -66,6 +72,7 @@ final class QuestProgress
         private readonly Closure $known,
         private readonly Closure $apply,
         private readonly ?Closure $reapply = null,
+        private readonly ?Closure $world = null,
     ) {
     }
 
@@ -109,6 +116,8 @@ final class QuestProgress
                 static fn (array $newKeys, array $held): array => $rules->matches($newKeys, $held),
                 $rules->version
             ),
+            // Jarls are World Oghma's, like the quest stages and holds.
+            static fn (): ?OghmaJarls => (new ConfigManager())->isOn(ConfigManager::OGHMA_UPDATES_ENABLED) ? OghmaJarls::load() : null,
         );
     }
 
@@ -133,24 +142,36 @@ final class QuestProgress
         $rules = ($this->rules)();
         $watch = $rules->watchSet($actorLimit);
         $watched = self::watchedKeys($watch);
-        $known = ($this->known)($playthroughId, $gamets);
+        $recorded = ($this->known)($playthroughId, $gamets);
         // Only watched milestones are compared by the game, so only those are listed.
         $known = [
-            'quest_stages' => array_values(array_filter($known['quest_stages'], static fn (array $item): bool => isset($watched[
+            'quest_stages' => array_values(array_filter($recorded['quest_stages'], static fn (array $item): bool => isset($watched[
                 QuestProgressRequest::itemKey(['kind' => 'quest_stage', ...$item])
             ]))),
-            'actor_deaths' => array_values(array_filter($known['actor_deaths'], static fn (array $item): bool => isset($watched[
+            'actor_deaths' => array_values(array_filter($recorded['actor_deaths'], static fn (array $item): bool => isset($watched[
                 QuestProgressRequest::itemKey(['kind' => 'actor_death', ...$item, 'stage' => null])
             ]))),
-            'hold_owners' => array_values(array_filter($known['hold_owners'] ?? [], static fn (array $item): bool => isset($watched[
+            'hold_owners' => array_values(array_filter($recorded['hold_owners'] ?? [], static fn (array $item): bool => isset($watched[
                 QuestProgressRequest::itemKey(['kind' => OghmaUpdateRules::KIND_HOLD_OWNER, 'plugin' => $item['plugin'], 'form_id' => $item['form_id'],
                     'stage' => OghmaUpdateRules::HOLD_OWNERS[$item['owner']] ?? -1])
             ]))),
         ];
         $body = ['version' => $rules->version, 'enabled' => true, 'quests' => $watch['quests'], 'actors' => $watch['actors'],
             'holds' => $watch['holds'], 'hold_probes' => $watch['hold_probes'], 'known' => $known];
+        // World Oghma also watches each hold's sitting Jarl. An older plugin ignores the list.
+        $jarls = $this->world !== null ? ($this->world)() : null;
+        if ($jarls !== null) {
+            $body['jarls'] = ['faction' => $jarls->faction, 'holds' => array_map(static fn (array $hold): array => [
+                'plugin' => $hold['plugin'], 'form_id' => $hold['form_id'], 'editor_id' => $hold['editor_id'],
+                'candidates' => array_map(static fn (array $candidate): array => ['plugin' => $candidate['plugin'], 'form_id' => $candidate['form_id']],
+                    $hold['candidates']),
+            ], $jarls->holds)];
+            $body['known']['hold_jarls'] = array_values(array_filter($recorded['hold_jarls'] ?? [],
+                static fn (array $item): bool => $jarls->hold($item['plugin'], $item['form_id']) !== null));
+        }
         // The actor count tells a limited watch from a full one; the version is the same for both.
-        $etag = substr(hash('sha256', $rules->version . '|' . count($watch['actors']) . json_encode($known, JSON_THROW_ON_ERROR)), 0, 16);
+        $etag = substr(hash('sha256', $rules->version . '|' . ($jarls?->version ?? '') . '|' . count($watch['actors'])
+            . json_encode($body['known'], JSON_THROW_ON_ERROR)), 0, 16);
 
         return ['status' => 200, 'body' => $body, 'etag' => $etag];
     }
@@ -172,7 +193,11 @@ final class QuestProgress
         }
         $watch = $rules->watchSet();
         $watched = self::watchedKeys($watch);
-        $isWatched = static fn (array $item): bool => isset($watched[QuestProgressRequest::itemKey($item)]);
+        $jarls = $this->world !== null ? ($this->world)() : null;
+        $isWatched = static fn (array $item): bool => match ($item['kind']) {
+            QuestProgressRequest::KIND_HOLD_JARL => $jarls !== null && self::isCandidate($jarls, $item),
+            default => isset($watched[QuestProgressRequest::itemKey($item)]),
+        };
         $add = self::holdChangesFirst(array_values(array_filter($request->add, $isWatched)), $watch['holds']);
         $remove = array_values(array_filter($request->remove, $isWatched));
         $dropped = $items - count($add) - count($remove);
@@ -245,6 +270,19 @@ final class QuestProgress
         }
 
         return [...$first, ...$last];
+    }
+
+    /**
+     * Tells whether a hold_jarl item names a listed hold and, unless no Jarl sits, one of that hold's candidates.
+     *
+     * @param array{plugin: string, form_id: string, aliases: array<string, mixed>} $item
+     */
+    private static function isCandidate(OghmaJarls $jarls, array $item): bool
+    {
+        $hold = $jarls->hold($item['plugin'], $item['form_id']);
+        $jarl = $item['aliases']['jarl'] ?? null;
+
+        return $hold !== null && ($jarl === null || OghmaJarls::candidate($hold, $jarl['plugin'], $jarl['form_id']) !== null);
     }
 
     /**
