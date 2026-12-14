@@ -36,6 +36,8 @@ class OpenAiJsonDriver implements LLMDriverInterface
     private const MAX_ERROR_DETAIL_LENGTH = 600;
     // Request body keys that connector or request options must never replace.
     private const PROTECTED_BODY_KEYS = ['model', 'messages', 'stream'];
+    // PromptManager already includes a tailored answer format for these turns, including Rechat.
+    private const FORMATTED_TURNS = ['dialogue', 'plugin_turn', 'npc_bored', 'dialogue.director.scene.line'];
 
     /**
      * Creates the driver and rejects settings it cannot work with.
@@ -67,10 +69,10 @@ class OpenAiJsonDriver implements LLMDriverInterface
     {
         $parser = $request->responseParser === null ? null : clone $request->responseParser;
         $messages = $request->messages;
-        // Ordinary dialogue and Rechat already end with their own tailored answer format.
         // Neither JSON object mode nor a prefilled brace tells the model which fields to write.
-        if (!$this->settings->jsonSchema && $request->jsonMode && ($request->meta['purpose'] ?? null) !== 'dialogue'
-            && ($parser instanceof DialogueResponseParser || $parser instanceof BoredInstructionParser)) {
+        if (!$this->settings->jsonSchema && $request->jsonMode
+            && ($parser instanceof DialogueResponseParser || $parser instanceof BoredInstructionParser)
+            && !in_array($request->meta['purpose'] ?? null, self::FORMATTED_TURNS, true)) {
             $example = [];
             foreach ($parser->getFieldDefinitions() as $name => $field) {
                 $example[$name] = count($field->allowedValues ?? []) === 1 ? $field->allowedValues[0] : $field->description;
