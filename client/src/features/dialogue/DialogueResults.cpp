@@ -977,7 +977,7 @@ namespace chim {
                         (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
                         continue;
                     }
-                    if (canHear(speaker, currentRechatVoice(*exchange, rid))) {
+                    if (canHear(speaker, currentRechatVoice(*exchange, rid)) && !DirectorSceneRequest::reservedForScene(rid)) {
                         hearers.push_back(rid);
                     }
                 }
@@ -1840,7 +1840,8 @@ namespace chim {
         // A pause or the last allowed turn ends further speech and leaves admitted offers stored.
         // A missing actor, a hearing failure, or a changed ordinal is an unsafe break.
         const bool paused = ui && ui->GameIsPaused();
-        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker, responder) || parent->ordinal != exchange->ordinal;
+        const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker, responder) || parent->ordinal != exchange->ordinal ||
+            DirectorSceneRequest::reservedForScene(exchange->pendingResponder);
         if (paused || unsafeFollowUp || exchange->isLastTurn(parent->ordinal)) {
             if (unsafeFollowUp) {
                 dropRechatActionOffers();

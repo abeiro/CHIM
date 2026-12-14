@@ -128,6 +128,8 @@ namespace chim {
         // line under the usual stop rules. When it returns false the line is skipped or interrupted.
         // It must not touch game objects or take a lock the caller holds across say() or sayGroup().
         std::function<bool()> playbackCurrent;
+        // Game thread, after download and mouth waits, just before the actor starts the line.
+        std::function<bool()> beforePresentation;
         // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
         std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.

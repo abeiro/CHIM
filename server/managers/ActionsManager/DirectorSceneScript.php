@@ -91,6 +91,9 @@ final class DirectorSceneScript
         $kept = [];
         foreach ($lines as $index => $line) {
             $kept[] = self::line($line, $index + 1, $byToken);
+            if ($ambient !== null && $index > 0 && $kept[$index]['speaker_rid'] !== $kept[$index - 1]['listener_rid']) {
+                throw new InvalidArgumentException('The two speakers must alternate.');
+            }
             if ($kept[array_key_last($kept)]['listener_rid'] === null) {
                 if ($ambient !== null) {
                     throw new InvalidArgumentException('An idle conversation cannot address the player.');

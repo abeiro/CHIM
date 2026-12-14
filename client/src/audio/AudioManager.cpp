@@ -297,7 +297,7 @@ namespace chim {
             // Open mic retains its original foreground gain. Background priority is applied only once.
             const float volume = wanted.volume * fade * (&argSlot == this ? duck.load() : background);
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
-            if (std::abs(volume - appliedVolume) > 0.01f) {
+            if (volume != appliedVolume && (&argSlot != this || std::abs(volume - appliedVolume) > 0.01f)) {
                 const HRESULT volumeResult = voice->SetVolume(volume);
                 outputEligible = outputEligible && SUCCEEDED(volumeResult);
                 if (SUCCEEDED(volumeResult)) {

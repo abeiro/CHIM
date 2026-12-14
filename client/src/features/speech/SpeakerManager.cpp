@@ -1209,7 +1209,7 @@ namespace chim {
         if (!runOnGameThread([this, began, subtitleDispatched, line = argLine, readingOrigin, groupOrigin, argGeneration]() {
                 if (stopGeneration.load() == argGeneration && (!line.readingPassage || readingEpoch.load() == readingOrigin) &&
                     (!line.groupTurnBound || readingEpoch.load() == groupOrigin) &&
-                    (!line.playbackCurrent || line.playbackCurrent())) {
+                    (!line.playbackCurrent || line.playbackCurrent()) && (!line.beforePresentation || line.beforePresentation())) {
                     *began = beginOnGameThread(line, subtitleDispatched.get());
                 }
             })) {

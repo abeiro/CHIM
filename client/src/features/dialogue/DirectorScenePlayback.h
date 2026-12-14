@@ -165,7 +165,8 @@ namespace chim {
         bool actorsPresent(const DirectorScenePlan& argPlan, std::vector<std::string>* argHearers = nullptr) const;
 
         // Worker thread. Queues one line and waits for its speech callback.
-        std::optional<SpeechOutcome> speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain);
+        std::optional<SpeechOutcome> speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain,
+            const std::shared_ptr<DirectorSceneWitness>& argWitness);
 
         // Worker thread. Runs one action preparer and waits until it settles or the scene is no longer current.
         bool prepareAction(const Run& argRun, const DirectorSceneLine& argLine, const DirectorSceneAction& argAction);

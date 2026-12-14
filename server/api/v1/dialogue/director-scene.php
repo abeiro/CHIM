@@ -103,9 +103,9 @@ try {
             $roster
         ),
     ];
-    // Only explicit casts can claim one of the two background conversation queues.
+    // The same queue reservation applies to explicit casts and claimed moments.
     if (array_key_exists('multichat', $wire)) {
-        if ($momentId !== null || !in_array($wire['multichat'], [1, 2], true)) {
+        if (!in_array($wire['multichat'], [1, 2], true) || ($momentId !== null && !isset($wire['conversation_id']))) {
             throw new InvalidArgumentException('Invalid Multichat queue.');
         }
         $input['multichat'] = $wire['multichat'];

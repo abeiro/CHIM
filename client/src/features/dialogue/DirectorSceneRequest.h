@@ -51,6 +51,7 @@ namespace chim {
             bool argAmbient = false);
         // Snapshot actors claimed by pending or playing plans. False means no additional scene can start.
         static bool availableForPair(std::vector<RE::FormID>& argReserved);
+        static bool reservedForScene(const std::string& argRid);
 
         // API worker. The fetched dialogue.director.scene payload for argMessageId.
         static void onPlan(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);

@@ -372,6 +372,12 @@ namespace chim {
                     return false;
                 }
                 const float range = std::min(Config::get().listenDistance, DialogueRequests::MAX_LISTENER_DISTANCE);
+                if (actors.size() > 1 && actors[1].formId != SpeechLine::PLAYER_ID) {
+                    const auto* listener = RE::TESForm::LookupByID<RE::Actor>(actors[1].formId);
+                    if (!listener || !(listener->GetPosition().GetDistance(speaker->GetPosition()) <= range)) {
+                        return false;
+                    }
+                }
                 std::size_t checked = 0;
                 for (const auto& handle : processes->highActorHandles) {
                     if (++checked > 48) {
@@ -543,8 +549,7 @@ namespace chim {
             }
             DirectorScenePlan currentLine;
             currentLine.lines.push_back(line);
-            DirectorSceneWitness witness;
-            if (!actorsPresent(currentLine, &witness.hearers)) {
+            if (!actorsPresent(currentLine)) {
                 spdlog::info("director_scene_stopped reason=actor_absent scene={} line={}", sceneId, line.index);
                 return;
             }
@@ -552,7 +557,8 @@ namespace chim {
                 spdlog::info("director_scene_stopped reason=fence scene={} line={}", sceneId, line.index);
                 return;
             }
-            const auto outcome = speakLine(argRun, line, chain.owned);
+            auto receipt = std::make_shared<DirectorSceneWitness>();
+            const auto outcome = speakLine(argRun, line, chain.owned, receipt);
             if (!outcome || !delivered(*outcome) || (channel && *outcome != SpeechOutcome::OUTPUT_COMPLETED) ||
                 !still(argRun.generation, argRun.inputFence, session, connection)) {
                 spdlog::info("director_scene_stopped reason={} scene={} line={} outcome={}", outcome ? "speech" : "speech_unfinished", sceneId,
@@ -561,6 +567,7 @@ namespace chim {
             }
             auto spokenLine = line;
             if (argRun.completeLine) {
+                auto& witness = *receipt;
                 witness.sceneId = sceneId;
                 witness.chainId = argRun.plan.chainId;
                 witness.session = session;
@@ -591,7 +598,8 @@ namespace chim {
         }
     }
 
-    std::optional<SpeechOutcome> DirectorScenePlayback::speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain) {
+    std::optional<SpeechOutcome> DirectorScenePlayback::speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain,
+            const std::shared_ptr<DirectorSceneWitness>& argWitness) {
         // One part uses say(). More than one part is one grouped reply, so a stop covers every part.
         const auto microphone = SpeakerManager::get(channel).microphoneEpoch();
         const auto witness = [this, generation = argRun.generation, input = argRun.inputFence, session = argRun.plan.session,
@@ -626,6 +634,13 @@ namespace chim {
             speech.originEpoch = argRun.plan.session.localEpoch;
             speech.microphoneEpoch = microphone;
             speech.playbackCurrent = witness;
+            if (channel) {
+                speech.beforePresentation = [this, line = argLine, argWitness]() {
+                    DirectorScenePlan current;
+                    current.lines.push_back(line);
+                    return actorsPresent(current, &argWitness->hearers);
+                };
+            }
             return speech;
         };
         bool queued = false;

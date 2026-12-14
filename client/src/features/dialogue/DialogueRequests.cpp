@@ -429,7 +429,7 @@ namespace chim {
             listener->IsDead() || PushToTalk::get().busyForCombatBark()) {
             return;
         }
-        using Pair = std::pair<std::int64_t, std::int64_t>;
+        using Pair = std::pair<RE::FormID, RE::FormID>;
         static std::map<Pair, Clock::time_point> cooldowns;
         static std::map<RE::FormID, Clock::time_point> stationary;
         static Clock::time_point nextStart;
@@ -440,9 +440,17 @@ namespace chim {
             epoch = session->localEpoch;
             nextStart = now + std::chrono::seconds(6);
         }
-        std::erase_if(cooldowns, [now](const auto& item) { return item.second <= now; });
         std::vector<RE::FormID> reserved;
-        if (!DirectorSceneRequest::availableForPair(reserved) || cooldowns.size() >= 128) {
+        const bool available = DirectorSceneRequest::availableForPair(reserved);
+        const auto cooldown = std::chrono::seconds(static_cast<int>(Config::get().audio.multiPairCooldown));
+        // Measure from the last active sample of the pair, including generation and playback.
+        for (auto& [pair, until] : cooldowns) {
+            if (std::ranges::find(reserved, pair.first) != reserved.end() && std::ranges::find(reserved, pair.second) != reserved.end()) {
+                until = now + cooldown;
+            }
+        }
+        std::erase_if(cooldowns, [now](const auto& item) { return item.second <= now; });
+        if (!available || cooldowns.size() >= 128) {
             stationary.clear();
             return;
         }
@@ -455,11 +463,12 @@ namespace chim {
             }
             const auto actor = handle.get();
             if (!actor || actor->IsPlayerRef() || actor->IsMoving() || actor->IsInCombat() || actor->IsInKillMove() ||
-                actor->IsHostileToActor(listener) || !canAnswer(actor.get())) {
+                actor->IsHostileToActor(listener) || !canAnswer(actor.get()) || !SpeakerEligibility::mayVolunteer(*actor)) {
                 continue;
             }
             const auto id = actor->GetFormID();
             if (std::ranges::find(reserved, id) != reserved.end() || player.focusId == id ||
+                (player.addressed == id && player.reservedUntil > now) ||
                 std::ranges::any_of(player.group, [id](const auto& member) { return member.formId == id; })) {
                 continue;
             }
@@ -481,7 +490,7 @@ namespace chim {
             const auto& a = candidates[i];
             for (std::size_t j = i + 1; j < candidates.size(); ++j) {
                 const auto& b = candidates[j];
-                const Pair pair = std::minmax(a.characterId, b.characterId);
+                const Pair pair = std::minmax(a.formId, b.formId);
                 const auto first = a.handle.get();
                 const auto second = b.handle.get();
                 if (!first || !second || cooldowns.contains(pair) || first->IsHostileToActor(second.get()) ||
@@ -493,7 +502,7 @@ namespace chim {
                     {a.formId, a.handle.native_handle(), a.rid, a.characterId},
                     {b.formId, b.handle.native_handle(), b.rid, b.characterId}};
                 if (DirectorSceneRequest::sendMoment({}, cast, *session, true)) {
-                    cooldowns[pair] = now + std::chrono::seconds(static_cast<int>(Config::get().audio.multiPairCooldown));
+                    cooldowns[pair] = now + cooldown;
                     spdlog::info("multichat_pair first={} second={}", a.rid, b.rid);
                 }
                 return;
@@ -1516,6 +1525,8 @@ namespace chim {
                 body["conversation_id"] = conversationId;
                 if (ConversationRegistry::enabled()) {
                     body["multichat"] = true;
+                    playerConversation.addressed = listenerRef;
+                    playerConversation.reservedUntil = Clock::now() + std::chrono::seconds(90);
                 }
                 for (const auto& member : currentGroup(argSession, *player)) {
                     groupRids.emplace(member.rid, member.joined);

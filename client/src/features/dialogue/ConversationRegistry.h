@@ -2,6 +2,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <optional>
@@ -34,6 +35,8 @@ namespace chim {
             std::vector<Member>      group;
             RE::ActorHandle          voiceFocus;
             RE::FormID               focusId = 0;
+            RE::FormID               addressed = 0;
+            std::chrono::steady_clock::time_point reservedUntil{};
         };
 
         // Off-thread cell events only need the flag to schedule a game-thread check.

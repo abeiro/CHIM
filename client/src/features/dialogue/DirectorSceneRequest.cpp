@@ -821,7 +821,7 @@ namespace chim {
                 std::lock_guard lock(mutex);
                 const auto now = std::chrono::steady_clock::now();
                 for (const auto& [id, scene] : scenes) {
-                    if (scene.channel && !scene.admitted && scene.deadline <= now) {
+                    if (!scene.admitted && scene.deadline <= now && (scene.channel || SpeakerManager::queueCount() > 1)) {
                         expired.push_back(id);
                     }
                 }
@@ -1053,12 +1053,19 @@ namespace chim {
         return true;
     }
 
+    // A bystander can hear a dynamic exchange without becoming its next speaker.
+    bool DirectorSceneRequest::reservedForScene(const std::string& argRid) {
+        std::lock_guard lock(mutex);
+        return std::ranges::any_of(scenes, [&](const auto& entry) {
+            return entry.second.channel && std::ranges::any_of(entry.second.roster, [&](const auto& member) {
+                return member.actor.rid == argRid;
+            });
+        });
+    }
+
     bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved) {
         expirePendingScenes();
         std::lock_guard lock(mutex);
-        if (scenes.size() + 1 >= SpeakerManager::queueCount()) {
-            return false;
-        }
         unsigned generating = 0;
         for (const auto& [chain, scene] : scenes) {
             if (!scene.channel) {
@@ -1071,7 +1078,8 @@ namespace chim {
                 argReserved.push_back(member.actor.formId);
             }
         }
-        return generating < static_cast<unsigned>(Config::get().audio.multiGenerations);
+        return scenes.size() + 1 < SpeakerManager::queueCount() &&
+            generating < static_cast<unsigned>(Config::get().audio.multiGenerations);
     }
 
     bool DirectorSceneRequest::sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster,
@@ -1088,7 +1096,11 @@ namespace chim {
             return false;
         }
         expirePendingScenes();
-        if (!argAmbient) {
+        const bool concurrent = SpeakerManager::queueCount() > 1 && ServerHandshake::get().multichatAvailable();
+        if (argAmbient && !concurrent) {
+            return false;
+        }
+        if (!concurrent) {
             std::lock_guard lock(mutex);
             // A scene the player asked for, or another automatic one, is still being planned.
             if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel || !entry.second.admitted; })) {
@@ -1128,13 +1140,15 @@ namespace chim {
         nlohmann::json body = {{"type", REQUEST_TYPE}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"moment_id", argMomentId},
             {"roster", std::move(roster)}};
+        if (concurrent) {
+            scene.conversationId = Uuid::random();
+            body["multichat"] = 1;
+            body["conversation_id"] = scene.conversationId;
+        }
         if (argAmbient) {
             const auto& audio = Config::get().audio;
             scene.ambient = true;
-            scene.conversationId = Uuid::random();
             body.erase("moment_id");
-            body["multichat"] = 1;
-            body["conversation_id"] = scene.conversationId;
             body["ambient"] = {{"min", static_cast<int>(std::min(audio.multiMinLines, audio.multiMaxLines))},
                 {"max", static_cast<int>(audio.multiMaxLines)}, {"generations", static_cast<int>(audio.multiGenerations)}};
         }
@@ -1279,7 +1293,7 @@ namespace chim {
     void DirectorSceneRequest::finish(const std::string& argChainId) {
         // Retain the legacy scene's action bindings until the next turn, as before.
         std::lock_guard lock(mutex);
-        if (const auto* scene = findScene(argChainId); scene && scene->channel) {
+        if (const auto* scene = findScene(argChainId); scene && (scene->channel || SpeakerManager::queueCount() > 1)) {
             scenes.erase(argChainId);
         }
     }
