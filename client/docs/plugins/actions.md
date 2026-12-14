@@ -59,7 +59,7 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `description` | yes | What the model is told the action does and when to use it. At most 500 characters. |
 | `script` | yes | The Papyrus script whose `OnChimAction` runs the action. |
 | `label` | no | Shown in the Actions tab. At most 80 characters. |
-| `summary` | no | One line for the Actions tab. At most 240 characters. The default is taken from `description`. |
+| `summary` | no | The one line the model sees in its action list (also shown in the Actions tab), so write what the NPC does and when, such as "Agree to join the player as a follower when they ask". At most 240 characters. The default is taken from `description`. |
 | `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{npc}` `{player}` `{target}` `{item}` `{result}`. |
 | `category` | no | `movement`, `companion`, `combat`, `trade`, `items`, `social`, `services`, `crime`, `books_music`, `narrator` or `custom` (default). |
 | `available_to` | no | `["npc"]`, `["follower"]` or both (default). |
