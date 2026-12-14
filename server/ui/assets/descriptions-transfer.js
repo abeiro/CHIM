@@ -1,7 +1,7 @@
 /** Reads donor-format description CSV and portable JSON without changing authored text. */
 window.ChimDescriptionTransfer = (() => {
     'use strict';
-    const FORMAT = 'chim-item-descriptions-1', MAX_BYTES = 4194304, MAX_ROWS = 2000;
+    const FORMAT = 'chim-item-descriptions-1', MAX_BYTES = 4194304, MAX_ROWS = 10000;
     const columns = ['plugin','baseid','name','description','tags'];
     const csvWarning = 'CSV turns null values into empty text. Use JSON for a complete backup that preserves nulls.';
 
@@ -50,7 +50,7 @@ window.ChimDescriptionTransfer = (() => {
         return {body:{format:FORMAT,rows},warnings:[csvWarning,'Wildcard keys and runtime FormIDs are refused. Use the plugin and its exact local base FormID.'],kind:'CSV'};
     }
     function checkRows(rows) {
-        if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS) throw new Error('Import needs 1–2000 item rows.');
+        if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS) throw new Error('Import needs 1–10000 item rows.');
     }
     function encode(body,kind) {
         if (!body || body.format !== FORMAT || !Array.isArray(body.rows) || body.rows.length > MAX_ROWS) throw new Error('Invalid complete item export.');

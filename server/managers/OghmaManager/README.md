@@ -690,7 +690,7 @@ live in `core_oghma_update_rule` (migration `Version20261201130000`); the
 bundled package is never changed, so a newer package keeps them.
 `OghmaUpdateRules::effective()` lays them over the package, and the watch
 version names both, so the game re-reads its watch after a change. Every rule
-is checked as bundled rules are, its topics must be catalog articles, and it
+must target existing supplied or custom articles and pass the bundled checks. It
 may not repeat an applying rule's trigger. A save, enable or upload is matched
 at once against the milestones the active playthrough already holds
 (`QuestMilestoneDAO::reapply()`); existing appends are never changed. The same
