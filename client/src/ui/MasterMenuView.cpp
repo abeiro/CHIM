@@ -2,6 +2,8 @@
 // needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "ui/MasterMenuView.h"
+#include "features/npcs/CharacterCreator.h"
+#include "features/npcs/CharacterAssets.h"
 
 #include "core/BuildInfo.h"
 #include "core/LoadEpoch.h"
@@ -22,6 +24,8 @@
 #include "features/connection/ConnectionNotice.h"
 #include "features/connection/ServerHandshake.h"
 #include "skyrim/Papyrus.h"
+#include "core/Uuid.h"
+#include "features/rpc/RpcDispatcher.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/ObjectNpcs.h"
@@ -37,6 +41,7 @@
 
 #include <nlohmann/json.hpp>
 #include <format>
+#include <thread>
 #include <optional>
 #include <string_view>
 #include <system_error>
@@ -66,6 +71,14 @@ namespace chim {
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
         // The NPC under the crosshair when the menu opened, for Configure NPC; 0 for nobody.
         RE::FormID configureNpcId = 0;
+        // Game-thread only. Never send the one-use approval back to the HTML page.
+        std::jthread packWorker;
+        bool scanning = false;
+        std::jthread draftWorker;
+        bool draftRunning = false;
+        std::string creatorTicket;
+        std::string creatorOperation;
+        std::chrono::steady_clock::time_point creatorDeadline;
 
         // Opens the CHIM server's home page in the player's web browser. Game thread only.
         void openServerHome() {
@@ -84,6 +97,16 @@ namespace chim {
             }
             RE::DebugNotification("The CHIM server opened in your web browser.", nullptr, false);
         }
+    }
+
+    bool MasterMenuView::consumeCreatorRequest(const std::string& requestId, const std::string& operation) {
+        if (!isOpen || !prisma || domGeneration != latestDomGeneration.load() || LoadEpoch::current() != openEpoch ||
+            requestId.empty() || requestId != creatorTicket || operation != creatorOperation ||
+            std::chrono::steady_clock::now() >= creatorDeadline || !api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
+            return false;
+        }
+        creatorTicket.clear();
+        return true;
     }
 
     void MasterMenuView::init() {
@@ -113,6 +136,19 @@ namespace chim {
         startupAvailable = UiHost::enableMainMenu(view);
         UiHost::registerLauncher(view, &MasterMenuView::openAfterHandoff, &MasterMenuView::toggleFromKey);
         UiHost::onFocusLost(view, []() { close(); });
+        // Check a pending profile write against the game that actually opened the creator.
+        RpcDispatcher::get().add("character.menu", RpcDispatcher::Thread::BoundTask, [](const nlohmann::json& params) {
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            const auto operation = params.value("operation", "");
+            const auto ticket = params.value("request_id", "");
+            if (!session || params.value("session_id", "") != session->sessionId ||
+                params.value("playthrough_id", "") != session->playthroughId ||
+                (operation != "create" && operation != "save" && operation != "generate") || !consumeCreatorRequest(ticket, operation)) {
+                return RpcOutcome::failure("menu_closed", "Open Create Character in CHIM.");
+            }
+            return RpcOutcome::success({{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
+                {"request_id", ticket}, {"operation", operation}});
+        });
         api(prisma)->RegisterJSListener(view, COMMAND_FUNCTION, [](const char* argJson) {
             // The game being played and the page load are noted now, so a click that waits across a
             // game load or a page load is refused. The text is copied: the page's string is not ours.
@@ -129,6 +165,7 @@ namespace chim {
     }
 
     void MasterMenuView::onDomReady(std::uint64_t argGeneration) {
+        creatorTicket.clear();
         // Only the newest reported load is taken in. A menu left open over a reloaded page is closed to
         // give the keyboard back, and the new opening number retires every click of the previous page.
         if (argGeneration <= domGeneration || argGeneration != latestDomGeneration.load()) {
@@ -329,6 +366,8 @@ namespace chim {
     }
 
     void MasterMenuView::close() {
+        draftWorker.request_stop();
+        creatorTicket.clear();
         // Also used when focus was refused or the page reloaded, so it never assumes the menu is open.
         // The new opening number makes every click still on its way from the closed menu a stale one.
         if (prisma && view) {
@@ -419,6 +458,9 @@ namespace chim {
             return found != command.end() && found->is_string() ? found->get<std::string>() : std::string();
         };
         const auto action = readText("action");
+        if (action != "creator" && argJson.size() > 8192) {
+            return;
+        }
         // A window button closes the menu now, while it still owns the keyboard, and opens its window
         // once the menu's pause has lifted. The window's own openFromMenu() runs then, as before.
         const auto handOff = [](const char* argTo, std::function<void()> argOpen) {
@@ -464,6 +506,131 @@ namespace chim {
             // A menu opened in another game only closes: its buttons never act on the new one.
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
+        } else if (action == "creatorBack") {
+            draftWorker.request_stop();
+            creatorTicket.clear();
+        } else if (action == "creator") {
+            // One fixed API destination. Only an answer for this opening and load reaches the view.
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            const auto operation = readText("operation");
+            const auto sequence = readText("sequence");
+            if (sequence.empty() || sequence.size() > 20 || !command.contains("payload") || !command["payload"].is_object()) {
+                return;
+            }
+            const auto ticket = Uuid::random();
+            const auto reply = [sequence, argGeneration, opening = openingSequence, ticket](int status, const nlohmann::json& body) {
+                if (creatorTicket == ticket) {
+                    creatorTicket.clear();
+                }
+                if (!isOpen || opening != openingSequence || argGeneration != latestDomGeneration.load() ||
+                    argGeneration != domGeneration || openEpoch != LoadEpoch::current()) {
+                    return;
+                }
+                const auto result = nlohmann::json{{"opening", std::to_string(opening)}, {"sequence", sequence},
+                    {"status", status}, {"body", body}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+                api(prisma)->InteropCall(view, "chim4CreatorReply", result.c_str());
+            };
+            if (!session) {
+                reply(409, {{"error", "Load a game and connect to CHIM first."}});
+                return;
+            }
+            if (operation == "create" || operation == "save" || operation == "spawn" || operation == "generate") {
+                if (!creatorTicket.empty() && creatorDeadline > std::chrono::steady_clock::now()) {
+                    reply(409, {{"error", "Wait for the previous character request."}});
+                    return;
+                }
+                creatorTicket = ticket;
+                creatorOperation = operation;
+                creatorDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+            }
+            nlohmann::json body{{"operation", operation}, {"payload", command["payload"]}, {"request_id", ticket},
+                {"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}};
+            const bool scan = operation == "catalog" && command["payload"].empty();
+            if (!scan && operation != "list" && operation != "state" && !CharacterCreator::assets().empty()) {
+                body["assets"] = CharacterCreator::assets();
+            }
+            if (operation == "generate") {
+                // Keep the ordinary request queue free while the model drafts the profile.
+                if (draftRunning) {
+                    reply(409, {{"error", "Wait for the previous generation to finish."}});
+                    return;
+                }
+                auto* player = RE::PlayerCharacter::GetSingleton();
+                auto* location = player ? player->GetCurrentLocation() : nullptr;
+                if (location && location->GetName()) {
+                    body["location"] = location->GetName();
+                }
+                try {
+                    draftRunning = true;
+                    draftWorker = std::jthread([reply, origin = *session, data = body.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace)](std::stop_token stop) {
+                        ApiResponse response;
+                        try {
+                            response = ApiClient::get().postCharacterDraft(data, stop);
+                        } catch (const std::exception&) {
+                            response.status = 0;
+                        }
+                        ViewSupport::onGameThread([reply, origin, stop, response = std::move(response)]() {
+                            draftRunning = false;
+                            if (!stop.stop_requested() && LoadEpoch::matches(origin)) {
+                                reply(response.status, response.body);
+                            }
+                        });
+                    });
+                } catch (const std::exception&) {
+                    draftRunning = false;
+                    reply(503, {{"error", "Could not start character generation."}});
+                }
+                return;
+            }
+            const auto send = [origin = *session, reply](const nlohmann::json& body) {
+                const bool queued = ApiClient::get().post("/api/v1/edit/npc/creator", body,
+                    [reply, origin](const ApiResponse& response) {
+                        ViewSupport::onGameThread([reply, origin, status = response.status, data = response.body]() {
+                            if (LoadEpoch::matches(origin)) {
+                                reply(status, data);
+                            }
+                        });
+                    }, origin.localEpoch);
+                if (!queued) {
+                    reply(503, {{"error", "CHIM is busy. Try again."}});
+                }
+            };
+            // Scan only when the editor asks for the full catalog, never on each search keystroke.
+            if (!scan) {
+                send(body);
+                return;
+            }
+            if (scanning) {
+                reply(409, {{"error", "Asset scan in progress. Reopen the creator shortly."}});
+                return;
+            }
+            try {
+                scanning = true;
+                packWorker = std::jthread([send, body, origin = *session, opening = openingSequence, argGeneration]() {
+                    unsigned skipped = 0;
+                    std::vector<CharacterAssets::Pack> packs;
+                    try {
+                        packs = CharacterAssets::scan("Data/CHIM/CharacterAssets", skipped);
+                    } catch (const std::exception&) {
+                        packs.push_back({"CharacterAssets", {}, "Cannot scan folder. Check file access."});
+                    }
+                    ViewSupport::onGameThread([send, body, origin, opening, argGeneration, skipped, packs = std::move(packs)]() {
+                        scanning = false;
+                        if (!isOpen || opening != openingSequence || argGeneration != domGeneration ||
+                            argGeneration != latestDomGeneration.load() || !LoadEpoch::matches(origin)) {
+                            return;
+                        }
+                        CharacterCreator::resolveAssets(packs);
+                        auto request = body;
+                        request["assets"] = CharacterCreator::assets();
+                        request["assets"]["skippedPacks"] = skipped;
+                        send(request);
+                    });
+                });
+            } catch (const std::exception&) {
+                scanning = false;
+                reply(503, {{"error", "Could not start asset scan."}});
+            }
         } else if (action == "chat") {
             handOff("chat", []() { ChatView::openFromMenu(); });
         } else if (action == "utilities") {
