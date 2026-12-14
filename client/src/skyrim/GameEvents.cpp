@@ -916,7 +916,7 @@ namespace chim {
                             std::string problem;
                             const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
                             if (target) {
-                                ConversationManners::holdListener(target->listenerHandle.get().get(), "chat_opened");
+                                ConversationManners::holdForChat(target->listenerHandle.get().get());
                             }
                         });
                     });

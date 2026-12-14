@@ -50,8 +50,16 @@ namespace chim {
         // Game thread. The player started talking to argListener: it stops walking and turns to the player,
         // and stays until its reply has ended, LISTEN_WAIT passes without a line, or the player walks
         // WALK_AWAY_DISTANCE away. Only one NPC is held; a new listener releases the old one. A seated,
-        // mounted, fighting or unloaded NPC, or one an action is already moving, is left alone.
+        // mounted, fighting, unloaded or in-scene NPC, or one an action is already moving, is left alone.
         static void holdListener(RE::Actor* argListener, const char* argReason);
+
+        // Game thread. The chat opened with argListener as the NPC a typed line would go to: it is held like
+        // holdListener, and let go again if the chat closes before a line is sent.
+        static void holdForChat(RE::Actor* argListener);
+
+        // Game thread. The chat closed. A hold it started with no line sent since ends, unless the NPC is
+        // still answering an earlier line, which checkHold then sees through.
+        static void onChatClosed();
 
     private:
         using Clock = std::chrono::steady_clock;
@@ -76,5 +84,7 @@ namespace chim {
         static inline Clock::time_point heldUntil{};
         static inline Clock::time_point nextHoldCheck{};
         static inline std::uint64_t nextHoldToken = 0;
+        // True from holdForChat until a line is sent or the hold ends.
+        static inline bool chatWaiting = false;
     };
 }

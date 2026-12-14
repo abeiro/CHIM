@@ -150,7 +150,8 @@ attenuation) and `_bfa_dialogue`.
    (Come Closer, Inspect, Give Gold and the others) takes the slot over. The hold ends
    `[Audio] HeadTrackingReleaseSeconds` after the NPC's last reply line, 20 seconds after talking started with
    no line sent, 45 seconds after a line with no reply, on a refusal, when the player walks about 15 m away,
-   or on combat or a load. Only one NPC is held; seated and mounted NPCs are left alone.
+   on combat or a load, or when the chat closes with no line sent (an order, a menu or Escape) unless the
+   NPC is still answering. Only one NPC is held; seated, mounted and in-scene NPCs are left alone.
 7. Entering combat finishes the sentence being heard, drops the lines waiting after it and cancels what is
    still on its way (`[Dialogue] CancelOnPlayerCombat`, default 1). Combat barks and post-combat comments
    are not affected.

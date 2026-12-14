@@ -75,6 +75,7 @@ namespace chim {
         lastAddressed = listenerId;
         VanillaVoiceMute::hold(&argListener, REPLY_WAIT_SECONDS);
         // Every sent line covers open mic and a listener the crosshair changed to after the chat opened.
+        chatWaiting = false;
         holdListener(&argListener, "line_sent");
         if (held == listenerId) {
             heldUntil = Clock::now() + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(REPLY_WAIT_SECONDS));
@@ -115,7 +116,7 @@ namespace chim {
         //    the old one walks again, and Papyrus stops the new one facing the player.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!argListener || !player || argListener->IsPlayerRef() || !argListener->Is3DLoaded() || argListener->IsDead() ||
-            argListener->IsInCombat() || argListener->IsOnMount() ||
+            argListener->IsInCombat() || argListener->IsOnMount() || argListener->GetCurrentScene() ||
             argListener->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
             return;
         }
@@ -148,6 +149,23 @@ namespace chim {
         spdlog::debug("conversation_hold_begin actor={:08X} reason={}", listenerId, argReason);
     }
 
+    void ConversationManners::holdForChat(RE::Actor* argListener) {
+        // Only a hold that is in place now waits on the chat; a refused NPC leaves nothing to release.
+        holdListener(argListener, "chat_opened");
+        chatWaiting = argListener && held == argListener->GetFormID();
+    }
+
+    void ConversationManners::onChatClosed() {
+        // An order, a menu or Escape closed the chat without a line: the NPC goes back to what it was doing.
+        if (!chatWaiting) {
+            return;
+        }
+        chatWaiting = false;
+        if (!SpeakerManager::get().hasLineFor(held)) {
+            releaseHold("chat_closed");
+        }
+    }
+
     void ConversationManners::releaseHold(const char* argReason) {
         // Only an offset this hold still owns is cleared; one an action took over is left to that action.
         const auto listenerId = held;
@@ -155,6 +173,7 @@ namespace chim {
             return;
         }
         held = 0;
+        chatWaiting = false;
         const auto token = std::exchange(heldToken, std::string{});
         if (const auto release = ActorApproach::releaseOrDrop(token)) {
             auto* actor = RE::TESForm::LookupByID<RE::Actor>(listenerId);
