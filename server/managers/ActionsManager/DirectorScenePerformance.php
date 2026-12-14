@@ -35,10 +35,16 @@ final class DirectorScenePerformance
      * @param callable(array<string, mixed>, list<array{speaker: string, listener: string, text: string}>): ?array<string, mixed> $speak
      *     Takes the planned line and what was said before it; returns the reply fields with the words in "message".
      * @param (Closure(): bool)|null $cancelWhen
+     * @param bool $requireAllLines Stop immediately when a missing performance would invalidate an idle plan.
      * @return array<string, mixed>|null
      */
-    public static function perform(array $plan, callable $speak, string $playerName, ?Closure $cancelWhen = null): ?array
-    {
+    public static function perform(
+        array $plan,
+        callable $speak,
+        string $playerName,
+        ?Closure $cancelWhen = null,
+        bool $requireAllLines = false
+    ): ?array {
         $lines = [];
         $said = [];
         $numbers = [];
@@ -49,6 +55,9 @@ final class DirectorScenePerformance
             $reply = $speak($line, $said);
             $text = self::spokenText($reply['message'] ?? null);
             if ($text === null) {
+                if ($requireAllLines) {
+                    return null;
+                }
                 continue;
             }
             $number = count($lines) + 1;

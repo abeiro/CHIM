@@ -297,6 +297,8 @@ final class CombatBarkDialogue
                 $this->messages->announce($envelope['result']);
                 self::turnHooks($input, $name)->completed($request->requestId, $text);
             }
+        } catch (GenerationCancelled) {
+            return;
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'CombatBark', "Combat bark {$request->requestId} failed (" . $exception::class . ').');
         } finally {

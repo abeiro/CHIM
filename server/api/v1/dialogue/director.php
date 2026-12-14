@@ -25,6 +25,7 @@ use Chim\Managers\ActionsManager\DialogueActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueEventRecorder;
 use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\GenerationCancelled;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\MessageHandler\Message\MessageStateException;
@@ -103,6 +104,9 @@ try {
         DialogueRechat::replace($input['conversation_id'] ?? null);
         DirectorScenePlan::retireOpen($playthrough, $session, conversation: $input['conversation_id'] ?? null);
         $cancelled = array_merge($messages->cancelOlderRequests($request), $messages->cancelInScopes(['companion_comment']));
+        if (isset($input['multichat'], $input['conversation_id'])) {
+            $cancelled = array_merge($cancelled, $messages->cancelInScopes(['cast:' . $input['conversation_id']]));
+        }
         NpcGreetingDAO::releaseUnconfirmed();
         DialogueRequest::create(
             $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $chainId,
@@ -288,6 +292,9 @@ try {
         }
         DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable());
     }
+} catch (GenerationCancelled) {
+    // The accepted request was withdrawn. Its finally block already released the queue reservation.
+    return;
 } catch (JsonException|InvalidArgumentException $exception) {
     if (!$accepted) {
         sendErrorResponse(400, $exception->getMessage());

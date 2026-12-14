@@ -153,8 +153,10 @@ class QueuedMessageDAO
      */
     public static function cancelScope(string $scope, DateTimeImmutable $moment): int
     {
-        // The load fence covers every child of the player scope. Supersession still uses exact equality.
-        $where = $scope === 'player' ? "(m.requestScope = :scope OR m.requestScope LIKE 'player:%')" : 'm.requestScope = :scope';
+        // A load clears both kinds of conversation. Only player turns count towards the busy check below.
+        $where = $scope === 'player'
+            ? "(m.requestScope = :scope OR m.requestScope LIKE 'player:%' OR m.requestScope LIKE 'cast:%')"
+            : 'm.requestScope = :scope';
 
         return count(self::getInstance()->cancelWhere($where, ['scope' => $scope], $moment));
     }

@@ -15,7 +15,6 @@ declare(strict_types=1);
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\DirectorScenePlan;
-use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\QueuedMessage;
 use Chim\Lib\Logger;
@@ -26,11 +25,10 @@ use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\RentRoomAction;
 use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
-use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
-use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 
 try {
     $body = RequestBody::read();
@@ -143,10 +141,9 @@ try {
         $hearers = null;
         if (isset($stored['conversation_id'])) {
             $hearers = [];
-            $resolver = RuntimeReferenceResolver::createDefault();
+            $allowed = array_column($stored['cast'], 'character_id', 'rid') + ($stored['nearby'] ?? []);
             foreach (array_unique(array_column($completion['hearers'] ?? [], 'rid')) as $rid) {
-                $actor = $resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid, $requestId);
-                if ($actor->isResolved() && (Npc::findActivation($actor->stableId)['active'] ?? false)) {
+                if (isset($allowed[$rid]) && DialogueRechat::resolve($rid, $allowed[$rid]) !== null) {
                     $hearers[] = ['rid' => $rid];
                 }
             }

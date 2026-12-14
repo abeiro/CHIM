@@ -1174,6 +1174,7 @@ namespace chim {
         }
     }
 
+    // Collect occupied actors while checking whether a new pair fits the playback and generation limits.
     bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved) {
         expirePendingScenes();
         std::lock_guard lock(mutex);

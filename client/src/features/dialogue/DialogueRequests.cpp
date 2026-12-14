@@ -190,7 +190,12 @@ namespace chim {
         ConversationRegistry::Conversation* liveConversation(const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
             const auto* cell = argPlayer.GetParentCell();
             const auto* world = cell && !cell->IsInteriorCell() && ConversationRegistry::enabled() ? argPlayer.GetWorldspace() : nullptr;
-            const auto  place = world ? world->GetFormID() : cell ? cell->GetFormID() : 0;
+            RE::FormID place = 0;
+            if (world) {
+                place = world->GetFormID();
+            } else if (cell) {
+                place = cell->GetFormID();
+            }
             const auto  connection = ServerSocket::get().connectionEpoch();
             const bool  usable = cell && connection != 0 && !argSession.sessionId.empty();
             auto&       current = playerConversation;

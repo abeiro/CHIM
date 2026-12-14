@@ -1554,6 +1554,7 @@ namespace chim {
             {"disgusted", "DialogueDisgusted"}, {"neutral", "MoodNeutral"}};
     }
 
+    // Keep the current cast and any pending responder out of an automatic pair.
     bool DialogueResults::reservedForPlayer(const std::string& argRid) {
         std::lock_guard lock(rechatMutex);
         return exchange && (exchange->responder == argRid || exchange->pendingResponder == argRid || exchange->roster.contains(argRid));

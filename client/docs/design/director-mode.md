@@ -27,6 +27,13 @@ Each script keeps its own turn order and cooldown. Addressing a member retires
 that plan and starts a dynamic chain under the same conversation UUID. Other
 casts continue. Only speech that actually started contributes witnessed context.
 
+Before planning a scoped scene the server asks the game for up to 40 people
+within 1,024 units of the first cast member. A playback report can name only
+cast members and these bystanders, and their active registrations must still
+match. If the nearby read fails or the game reconnects during it, only the
+cast is eligible. Someone arriving later can hear audio but gains no memory
+from that plan. A failed idle performance ends the plan immediately.
+
 ## Director orders
 
 Director supports Follow, Wait, Release and Sit when CHIM can offer a seat

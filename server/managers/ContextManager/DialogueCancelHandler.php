@@ -101,7 +101,9 @@ final class DialogueCancelHandler
                 return !isset($payload['multichat'], $payload['conversation_id']);
             }));
         }
-        $scopes = isset($cancel['conversation_id']) ? ['player:' . $cancel['conversation_id']] : self::SCOPES;
+        $scopes = isset($cancel['conversation_id'])
+            ? ['player:' . $cancel['conversation_id'], 'cast:' . $cancel['conversation_id']]
+            : self::SCOPES;
         $messageIds = $this->messages->cancelInScopes($scopes, $requestIds);
         $this->markRequestsCancelled($requestIds);
         $repliesCancelled = $this->cancelReplies($messageIds, $cancel);

@@ -34,12 +34,14 @@ use Chim\Lib\RequestBody;
 use Chim\Managers\ActionsManager\ActionOfferCapture;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\DirectorSceneSpeech;
 use Chim\Managers\ActionsManager\RentRoomAction;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\GenerationCancelled;
 use Chim\Managers\DecisionManager\TypedChoice;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
@@ -180,7 +182,7 @@ try {
             $instruction = $moment['direction'];
         }
 
-        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
+        $request = $messages->createRequest(DialogueRechat::scope($input, cast: true), $input);
         $resolver = RuntimeReferenceResolver::createDefault();
         $cast = [];
         $catalogs = [];
@@ -297,7 +299,8 @@ try {
         NpcGreetingDAO::releaseUnconfirmed();
         DialogueRequest::create(
             $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $chainId,
-            RuntimeId::PLAYER, null, null, null, $momentId === null ? 'director_scene' : 'director_scene_auto', $input, $request->createdAt
+            RuntimeId::PLAYER, null, null, null, $momentId === null && !isset($input['ambient']) ? 'director_scene' : 'director_scene_auto',
+            $input, $request->createdAt
         );
         $message = $messages->enqueue($request, DirectorSceneScript::MESSAGE_TYPE, $expires);
 
@@ -353,15 +356,22 @@ try {
             return $cancelledDuringCall;
         };
         $canDispatch = $current;
-        if ($ambient !== null) {
-            // Bind the existing socket witness to this load once, outside the dialogue transaction.
+        $nearby = [];
+        if (isset($input['conversation_id'])) {
+            // Freeze bystanders before planning. Keep the game calls outside the dialogue transaction.
             $game = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php');
+            $witness = null;
             try {
                 $witness = (new ScheduleBroker($game))->clock($playthrough, $session, 1000)['witness'];
+                $nearby = DirectorSceneLine::nearbyActors($game, $witness, $cast[0]['rid']);
             } catch (GameRpcException) {
-                Logger::log(Logger::INFO, 'DirectorSceneApi', "Idle scene {$chainId} could not confirm the game session.");
-                return;
+                Logger::log(Logger::INFO, 'DirectorSceneApi', "Scene {$chainId} has no verified bystanders.");
+                if ($ambient !== null && $witness === null) {
+                    return;
+                }
             }
+        }
+        if ($ambient !== null) {
             // A hard exit sends no cancel. Recheck only at dispatch, never from a transaction or the polling loop.
             $canDispatch = static function () use ($game, $witness, $current, $chainId, &$cancelledDuringCall): bool {
                 if ($cancelledDuringCall || !$current()) {
@@ -514,7 +524,8 @@ try {
                 $input, $line, $said, $castNames, $request->requestId, $cancelWhen, $canDispatch
             ),
             $playerName,
-            $cancelWhen
+            $cancelWhen,
+            requireAllLines: $ambient !== null
         );
         // A failed performance can drop a beat. Never publish a shortened or non-alternating idle exchange.
         if ($plan === null || $cancelledDuringCall || !$current()
@@ -536,7 +547,7 @@ try {
             $queue['conversation_id'] = $input['conversation_id'];
         }
         $publication = Playthrough::withActivePlaythrough($playthrough, static function () use (
-            $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId, $input
+            $current, $messages, $messageId, $plan, $queue, $eligible, $request, $playthrough, $session, $chainId, $input, $nearby
         ) {
             if (!$current()) {
                 return null;
@@ -550,6 +561,7 @@ try {
                 }
                 if (isset($input['conversation_id'])) {
                     $stored['conversation_id'] = $input['conversation_id'];
+                    $stored['nearby'] = $nearby;
                     $stored['connection_epoch'] = $input['connection_epoch'] ?? 0;
                 }
             }
@@ -580,6 +592,9 @@ try {
         DirectorScenePlan::cancelIfPending($chainId);
         DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable());
     }
+} catch (GenerationCancelled) {
+    // The accepted request was withdrawn. Its finally block already released the queue reservation.
+    return;
 } catch (JsonException|InvalidArgumentException $exception) {
     if (!$accepted) {
         sendErrorResponse(400, $exception->getMessage());

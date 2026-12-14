@@ -161,6 +161,7 @@ use Chim\Managers\ContextManager\PlayerLineDelivery;
 use Chim\Managers\ContextManager\ContinueSpeaking;
 use Chim\Managers\ContextManager\DialogueContext;
 use Chim\Managers\ContextManager\DialogueRechat;
+use Chim\Managers\ContextManager\GenerationCancelled;
 use Chim\Managers\ContextManager\DialogueRechatChoice;
 use Chim\Managers\ContextManager\DialogueRechatPolicy;
 use Chim\Managers\DialogueManager\ResolvedGesture;
@@ -1674,6 +1675,10 @@ function admitDialogue(
             DirectorScenePlan::retireOpen($playthroughId, $input['session_id'], conversation: $conversation);
         }
         $supersededMessageIds = $messages->cancelOlderRequests($request);
+        if ($conversation !== null) {
+            // A takeover also retires undelivered work from the scripted part of this conversation.
+            $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['cast:' . $conversation]));
+        }
         $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['companion_comment']));
         NpcGreetingDAO::releaseUnconfirmed();
 
@@ -2525,6 +2530,8 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
                 meta: ['chain_id' => $input['chain_id']],
                 noneDescription: 'Nobody here would naturally comment on this.',
             ));
+        } catch (GenerationCancelled) {
+            return null;
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'DialogueApi', 'Event comment decision failed (' . $exception::class . ').');
             return null;
@@ -2962,6 +2969,8 @@ function processCompanionComment(
                 $turnEnded = GameBridge::completeTurn($turnId, TurnCompletedEvent::SPOKEN);
             }
         }
+    } catch (GenerationCancelled) {
+        return;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', ($bored ? 'Bored line' : 'Companion comment') . " {$request->requestId} failed (" . $exception::class . ').');
     } finally {
@@ -3115,6 +3124,8 @@ function directorSceneReply(
         $forced = array_diff_key($prompt['forced'], ['listener' => true]);
 
         return is_array($response?->data) ? $forced + $response->data : null;
+    } catch (GenerationCancelled) {
+        return null;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DirectorSceneApi', "Scene line {$line['line']} of {$requestId} failed (" . $exception::class . ').');
         return null;
@@ -3459,19 +3470,19 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
         ];
         $turnHooks = new DialogueTurnHooks(TurnKind::QUEST_COMMENT, $input['playthrough_id'], $input['gamets'], $npcId, $name, $input['chain_id']);
         $prompt = $turnHooks->prompt($request->requestId, $prompt);
-        $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
-        if ($seconds < 2.0 || !$current()) {
-            return;
-        }
-        $parser = new DialogueResponseParser(speechOnly: true);
-        $llmRequest = new LLMRequest(
-            messages: $prompt, jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
-            connectTimeout: min(3.0, $seconds), readTimeout: $seconds, totalTimeout: $seconds, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
-            meta: ['purpose' => 'quest_comment', 'request_id' => $request->requestId],
-        );
         // Read one complete line; partial provider updates are never sent to the game.
         $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
         try {
+            $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
+            if ($seconds < 2.0 || !$current()) {
+                return;
+            }
+            $parser = new DialogueResponseParser(speechOnly: true);
+            $llmRequest = new LLMRequest(
+                messages: $prompt, jsonMode: true, jsonSchema: $parser->getJsonSchema(), responseParser: $parser,
+                connectTimeout: min(3.0, $seconds), readTimeout: $seconds, totalTimeout: $seconds, maxResponseBytes: 32768, cancelWhen: $cancelWhen,
+                meta: ['purpose' => 'quest_comment', 'request_id' => $request->requestId],
+            );
             $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
         } finally {
             $release?->__invoke();
@@ -3535,6 +3546,8 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
             $messages->announce($envelope['result']);
             $turnHooks->completed($request->requestId, $text, null, is_array($data) ? $data : []);
         }
+    } catch (GenerationCancelled) {
+        return;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', "Quest comment {$request->requestId} failed (" . $exception::class . ').');
     } finally {
@@ -3594,6 +3607,8 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
         $finish($text);
         $turnHooks->completed($input['chain_id'], $text);
         $outcome = 'ready';
+    } catch (GenerationCancelled) {
+        return;
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', 'Quest narration ' . $input['chain_id'] . ' failed (' . $exception::class . ').');
     } finally {
@@ -4062,7 +4077,9 @@ function processDialogue(
     $release = null;
     try {
         // Hold one slot across this turn's decisions and reply. Never wait inside the dialogue admission lock.
-        $release = DialogueRechat::acquireGeneration($input, replyCancelledCheck($messages, $request, $input, $messageIds));
+        $release = DialogueRechat::acquireGeneration(
+            $input, replyCancelledCheck($messages, $request, $input, $messageIds), playerPriority: true
+        );
         if ($playerSpeechId !== null) {
             if ($respeech === null || $originalEventId === null || $bookContext !== null
                 || $listener === null || !$listener->isResolved() || characterId($listener) === null
@@ -7472,7 +7489,8 @@ function processDialogue(
                 is_string($replyData['emotion'] ?? null) ? $replyData['emotion'] : ''
             );
         }
-    } catch (MessageStateException $exception) {
+    } catch (GenerationCancelled|MessageStateException $exception) {
+        // A superseded wait follows the same cleanup as an interrupted publication.
         // complete() refuses a message cancelled meanwhile (dialogue.cancel, a newer line, or a load) or expired:
         // the reply is dropped and never reaches the DLL.
         cancelNpcReply($npcEventId, $request->requestId, $messageIds[0] ?? $dialogueId);

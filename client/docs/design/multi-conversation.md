@@ -42,8 +42,11 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
    one model call per line lets the speaker respond to the preceding lines.
    A four to eight line idle conversation therefore uses five to nine model
    calls before any retries or speech synthesis. Idle pairs get no actions.
-   They share one generation slot at the default limit of two, leaving a slot
-   for the player. While a player reply is being prepared or played, idle
+   At the default limit of two, one slot is reserved for the player's exchange,
+   including its Rechat turns. Casts, barks, comments and narrator turns share
+   the other slot. A limit of one serializes generation. Casts use their own
+   queue scope, so their plans alone never signal a busy player.
+   While a player reply is being prepared or played, idle
    casts keep their reservations but start no new model calls. A call already
    in progress may finish. The next beat waits until one second after playback.
    A missing receipt releases the pause after 90 seconds in that phase.

@@ -169,29 +169,31 @@ final class DialogueRechat
     }
 
     /** Select the queue from validated client identity, never from an arbitrary scope on the wire. */
-    public static function scope(array $input): string
-    {
-        return isset($input['multichat'], $input['conversation_id']) ? 'player:' . $input['conversation_id'] : 'player';
+    public static function scope(array $input, bool $cast = false): string {
+        if (!isset($input['multichat'], $input['conversation_id'])) {
+            return 'player';
+        }
+
+        return ($cast ? 'cast:' : 'player:') . $input['conversation_id'];
     }
 
     /**
      * Reserve one model call across dynamic and scripted conversations, outside the short dialogue transaction.
      * The caller releases in finally. Disconnecting also releases the session lock after a worker exits.
      */
-    public static function acquireGeneration(array $input, Closure $cancelled): ?Closure
-    {
+    public static function acquireGeneration(array $input, Closure $cancelled, bool $playerPriority = false): ?Closure {
         if (!isset($input['multichat'], $input['conversation_id'])) {
             return null;
         }
         $worker = 'multichat:' . $input['playthrough_id'];
         $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
-        // With two slots, ambient pairs share the second so a player line can always use the first.
-        $first = isset($input['ambient']) ? $limit : 1;
+        // Only a player conversation can use slot one when there are two. A one-slot configuration serializes all turns.
+        $first = $playerPriority ? 1 : $limit;
         // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
         $deadline = hrtime(true) + (isset($input['ambient']) ? 600_000_000_000 : 60_000_000_000);
         do {
             if ($cancelled()) {
-                throw new RuntimeException('Conversation ended while waiting to speak.');
+                throw new GenerationCancelled('Conversation ended while waiting to speak.');
             }
             for ($slot = $first; $slot <= $limit; ++$slot) {
                 if (!WorkerUnit::tryLock($worker, $slot)) {
