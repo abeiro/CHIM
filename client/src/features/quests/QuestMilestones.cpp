@@ -33,12 +33,6 @@ namespace chim {
         constexpr auto HOLD_CHECK_DELAY = std::chrono::seconds(10);
         // The keyword whose data on a hold location is its owner (CWScript: 1 Imperials, 2 Sons).
         constexpr auto CW_OWNER_KEYWORD = "CWOwner";
-        // An attacker that counts as a dragon, and the location keywords of a town; a hold location ends the search.
-        constexpr auto DRAGON_KEYWORD = "ActorTypeDragon";
-        constexpr std::array<const char*, 3> TOWN_KEYWORDS{"LocTypeCity", "LocTypeTown", "LocTypeSettlement"};
-        constexpr auto HOLD_KEYWORD = "LocTypeHold";
-        // Bound on the walk up a location's parents; vanilla nests four or five deep.
-        constexpr int MAX_LOCATION_DEPTH = 8;
         // Bound on the player's quest log walk; a long playthrough holds a few thousand entries.
         constexpr std::size_t MAX_LOG_NODES = 16384;
         // Live items kept for their one resend after watch_stale.
@@ -103,22 +97,6 @@ namespace chim {
         bool inFaction(RE::Actor* argActor, RE::TESFaction* argFaction) {
             return conditionHolds(RE::FUNCTION_DATA::FunctionID::kGetInFaction, argFaction, nullptr, RE::CONDITION_ITEM_DATA::OpCode::kEqualTo, 1.0f,
                 argActor);
-        }
-
-        // The town argLocation lies in: itself or its nearest parent with a town keyword, stopping at the hold.
-        RE::BGSLocation* townOf(RE::BGSLocation* argLocation) {
-            auto* location = argLocation;
-            for (int depth = 0; location && depth < MAX_LOCATION_DEPTH; ++depth, location = location->parentLoc) {
-                for (const auto* keyword : TOWN_KEYWORDS) {
-                    if (location->HasKeywordString(keyword)) {
-                        return location;
-                    }
-                }
-                if (location->HasKeywordString(HOLD_KEYWORD)) {
-                    return nullptr;
-                }
-            }
-            return nullptr;
         }
 
         // One hash key per quest and stage.
@@ -346,47 +324,6 @@ namespace chim {
                 return;
             }
             spdlog::info("quest_milestone_death actor={}:{}", item->form.plugin, item->form.formId());
-            flush = state.enqueue(std::move(*item));
-            current = *session;
-        }
-        afterQueue(current, flush);
-    }
-
-    void QuestMilestones::onCombatStart(RE::Actor* argActor) {
-        // Cheap checks first: most combat is not a dragon. The town is the dragon's location's, else the player's,
-        // so a dragon circling over a town still counts while the player is in it.
-        if (!argActor || !argActor->HasKeywordString(DRAGON_KEYWORD)) {
-            return;
-        }
-        {
-            std::lock_guard lock(mutex);
-            if (!session || !LoadEpoch::isReady(session->localEpoch) || !state.attacksEnabled()) {
-                return;
-            }
-        }
-        auto* town = townOf(argActor->GetCurrentLocation());
-        if (!town) {
-            auto* player = RE::PlayerCharacter::GetSingleton();
-            town = player ? townOf(player->GetCurrentLocation()) : nullptr;
-        }
-        const auto key = town ? formKeyOf(town) : std::nullopt;
-        if (!key) {
-            return;
-        }
-        const auto name = Text::limit(Text::from(town->GetName()), QuestMilestoneWatch::MAX_NAME_BYTES);
-        const auto day = static_cast<std::int64_t>(static_cast<double>(SaveState::currentGamets()) / SaveState::GAMETS_PER_DAY);
-        QuestMilestoneWatch::Flush flush = QuestMilestoneWatch::Flush::Wait;
-        LoadSession                current;
-        {
-            std::lock_guard lock(mutex);
-            if (!session || !LoadEpoch::isReady(session->localEpoch)) {
-                return;
-            }
-            auto item = state.acceptAttack(*key, name, day);
-            if (!item) {
-                return;
-            }
-            spdlog::info("quest_milestone_attack town={} day={}", name, day);
             flush = state.enqueue(std::move(*item));
             current = *session;
         }

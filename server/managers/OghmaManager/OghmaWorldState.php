@@ -14,8 +14,7 @@
  * Each state shows its rule's own text (what NPCs learn from it), so the view and the articles never disagree.
  * A state whose rules were all deleted is left out.
  *
- * Each hold also shows its sitting Jarl as the game last reported it (OghmaJarls names the candidates), and the
- * newest dragon attacks on towns are listed with their game day.
+ * Each hold also shows its sitting Jarl as the game last reported it (OghmaJarls names the candidates).
  */
 declare(strict_types=1);
 
@@ -139,8 +138,7 @@ final class OghmaWorldState
      * A hold's jarl is null until the game has reported one; its name is null when no Jarl sits.
      *
      * @return array{playthrough_active: bool, rules_version: string, summary: array<string, mixed>,
-     *     holds: list<array<string, mixed>>, sections: list<array{id: string, title: string, states: list<array<string, mixed>>}>,
-     *     attacks: list<array{name: string, attacker: string, gamets: int}>}
+     *     holds: list<array<string, mixed>>, sections: list<array{id: string, title: string, states: list<array<string, mixed>>}>}
      */
     public static function describe(): array
     {
@@ -245,8 +243,6 @@ final class OghmaWorldState
             ],
             'holds' => $holdRows,
             'sections' => $sections,
-            'attacks' => array_map(static fn (array $attack): array => ['name' => $attack['name'], 'attacker' => $attack['attacker'], 'gamets' => $attack['gamets']],
-                $world['attacks'] ?? []),
         ];
     }
 

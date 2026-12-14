@@ -185,7 +185,7 @@ final class PostgresTestSchema
         'Version20261231170000' => [],
         'Version20261231180000' => [],
         'Version20261231190000' => ['core_gesture_clip'],
-        // Widens the milestone kind check to hold_jarl and town_attack and rekeys them; no new table.
+        // Widens the milestone kind check to hold_jarl and rekeys it; no new table.
         'Version20261231200000' => [],
     ];
 

@@ -11,7 +11,7 @@
 // after a stage of a hold probe quest (sieges, the finale, the peace council), when the war's scripts
 // have set the new owner. A changed owner is reported once; a past owner is never removed. Each listed hold's
 // sitting Jarl (the candidate in the Jarl faction, as vanilla quests test it) is read at the same moments and
-// reported when it differs. A dragon entering combat in a town is reported once per town and game day.
+// reported when it differs.
 
 #pragma once
 
@@ -52,10 +52,6 @@ namespace chim {
 
         // Game thread (death event): a watched actor base that died is queued, tracked or not.
         void onActorDeath(RE::Actor* argVictim);
-
-        // Game thread (combat event): a dragon that starts fighting in a town is queued as an attack on it, once per
-        // town and game day, while the watch asks for attacks.
-        void onCombatStart(RE::Actor* argActor);
 
     private:
         using Item = QuestMilestoneWatch::Item;

@@ -22,10 +22,8 @@
  * already held, and is otherwise counted with the duplicates.
  *
  * A hold_jarl milestone records the Jarl now sitting in a hold (or none) in
- * aliases.jarl, and a town_attack one a dragon attack on a town in
- * aliases.town. Like hold_owner both can repeat, keyed by game time: a Jarl
- * that is already the hold's newest is not stored again, nor a second attack
- * on the same town on the same game day.
+ * aliases.jarl. Like hold_owner it can repeat, keyed by game time; a Jarl that
+ * is already the hold's newest is not stored again.
  */
 declare(strict_types=1);
 
@@ -43,13 +41,9 @@ final class QuestMilestoneDAO
     // The ledger only holds watched milestones; a list beyond this is not read past.
     private const MAX_KNOWN = 5000;
     private const MAX_LIST = 200;
-    // The world kinds (QuestProgressRequest): a hold's sitting Jarl and a dragon attack on a town. Each can happen
-    // again later, so they are keyed by game time like hold_owner.
+    // A hold's sitting Jarl (QuestProgressRequest). A hold's Jarl can change again later, so it is keyed by game time
+    // like hold_owner.
     private const KIND_HOLD_JARL = 'hold_jarl';
-    private const KIND_TOWN_ATTACK = 'town_attack';
-    private const WORLD_KINDS = [self::KIND_HOLD_JARL, self::KIND_TOWN_ATTACK];
-    // The newest attacks the World State panel lists.
-    private const MAX_ATTACKS = 50;
 
     private static ?EntityManagerInterface $entityManager = null;
 
@@ -116,13 +110,12 @@ final class QuestMilestoneDAO
                     continue;
                 }
                 $isHold = $milestone['kind'] === OghmaUpdateRules::KIND_HOLD_OWNER;
-                $isWorld = in_array($milestone['kind'], self::WORLD_KINDS, true);
-                // A hold that already has this side as its newest owner has not changed hands, a hold whose newest
-                // Jarl is this one has the same Jarl, and a town already attacked this game day is the same attack.
+                $isJarl = $milestone['kind'] === self::KIND_HOLD_JARL;
+                // A hold that already has this side as its newest owner has not changed hands, and a hold whose newest
+                // Jarl is this one has the same Jarl.
                 if (($isHold && self::currentHoldOwner($connection, $playthroughId, $milestone['plugin'], $milestone['form_id']) === $milestone['stage'])
-                    || ($milestone['kind'] === self::KIND_HOLD_JARL
+                    || ($isJarl
                         && self::currentJarl($connection, $playthroughId, $milestone['plugin'], $milestone['form_id']) === self::jarlKey($milestone['aliases']['jarl'] ?? null))
-                    || ($milestone['kind'] === self::KIND_TOWN_ATTACK && self::attackedOnDay($connection, $playthroughId, $milestone['plugin'], $milestone['form_id'], $gamets))
                 ) {
                     $duplicates++;
                     continue;
@@ -130,8 +123,8 @@ final class QuestMilestoneDAO
                 $conflict = "ON CONFLICT (playthrough_id, kind, lower(subject_plugin), subject_form_id, COALESCE(stage, -1)) WHERE kind IN ('quest_stage', 'actor_death') DO NOTHING ";
                 if ($isHold) {
                     $conflict = "ON CONFLICT (playthrough_id, lower(subject_plugin), subject_form_id, stage, gamets, gametm) WHERE kind = 'hold_owner' DO NOTHING ";
-                } elseif ($isWorld) {
-                    $conflict = "ON CONFLICT (playthrough_id, kind, lower(subject_plugin), subject_form_id, gamets, gametm) WHERE kind IN ('hold_jarl', 'town_attack') DO NOTHING ";
+                } elseif ($isJarl) {
+                    $conflict = "ON CONFLICT (playthrough_id, lower(subject_plugin), subject_form_id, gamets, gametm) WHERE kind = 'hold_jarl' DO NOTHING ";
                 }
                 $milestoneId = $connection->fetchOne(
                     'INSERT INTO core_game_milestone (playthrough_id, kind, subject_plugin, subject_form_id, subject_editor_id, stage, '
@@ -297,12 +290,10 @@ final class QuestMilestoneDAO
      * held maps every held milestone key (key()) to its game time; hold_owners maps each Civil War hold with a
      * recorded change ("plugin|form_id", plugin in lower case) to the side of its newest change and when it happened.
      *
-     * hold_jarls maps each hold with a recorded Jarl the same way to its newest Jarl (null: none sits) and when;
-     * attacks lists the newest MAX_ATTACKS town attacks, newest first.
+     * hold_jarls maps each hold with a recorded Jarl the same way to its newest Jarl (null: none sits) and when.
      *
      * @return array{playthrough_id: string, held: array<string, int>, hold_owners: array<string, array{side: int, gamets: int}>,
-     *     hold_jarls: array<string, array{jarl: ?array{plugin: string, form_id: string}, gamets: int}>,
-     *     attacks: list<array{plugin: string, form_id: string, name: string, attacker: string, gamets: int}>}|null
+     *     hold_jarls: array<string, array{jarl: ?array{plugin: string, form_id: string}, gamets: int}>}|null
      */
     public static function activeWorldState(): ?array
     {
@@ -333,24 +324,11 @@ final class QuestMilestoneDAO
                 'gamets' => (int) $row['gamets'],
             ];
         }
-        $attacks = [];
-        foreach ($connection->fetchAllAssociative(
-            'SELECT subject_plugin, subject_form_id, aliases, gamets FROM core_game_milestone '
-            . "WHERE playthrough_id = :playthrough AND kind = 'town_attack' ORDER BY gamets DESC, gametm DESC, milestone_id DESC LIMIT " . self::MAX_ATTACKS,
-            ['playthrough' => $playthroughId]
-        ) as $row) {
-            $aliases = json_decode((string) $row['aliases'], true);
-            $town = is_array($aliases) && is_array($aliases['town'] ?? null) ? $aliases['town'] : [];
-            $attacks[] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id'],
-                'name' => (string) ($town['name'] ?? $row['subject_form_id']), 'attacker' => (string) ($town['attacker'] ?? 'dragon'), 'gamets' => (int) $row['gamets']];
-        }
-
         return [
             'playthrough_id' => $playthroughId,
             'held' => array_map(static fn (array $milestone): int => $milestone['gamets'], self::held($connection, $playthroughId)),
             'hold_owners' => $owners,
             'hold_jarls' => $jarls,
-            'attacks' => $attacks,
         ];
     }
 
@@ -443,21 +421,6 @@ final class QuestMilestoneDAO
     }
 
     /**
-     * Tells whether the playthrough already holds an attack on this town on the game day of $gamets.
-     */
-    private static function attackedOnDay(Connection $connection, string $playthroughId, string $plugin, string $formId, int $gamets): bool
-    {
-        $day = intdiv($gamets, PlaythroughDAO::GAMETS_PER_DAY);
-
-        return $connection->fetchOne(
-            "SELECT 1 FROM core_game_milestone WHERE playthrough_id = :playthrough AND kind = 'town_attack' "
-            . 'AND lower(subject_plugin) = lower(:plugin) AND subject_form_id = :form AND gamets >= :from AND gamets < :to LIMIT 1',
-            ['playthrough' => $playthroughId, 'plugin' => $plugin, 'form' => $formId,
-                'from' => $day * PlaythroughDAO::GAMETS_PER_DAY, 'to' => ($day + 1) * PlaythroughDAO::GAMETS_PER_DAY]
-        ) !== false;
-    }
-
-    /**
      * Returns every milestone of the playthrough by its key, with what a rule may match on.
      *
      * A hold can change hands to the same side more than once; its newest change is the one kept under the key.
@@ -503,8 +466,7 @@ final class QuestMilestoneDAO
      * A hold is listed once, with the side of its newest change at that time: the game reports a change only when
      * the side it reads differs, so a hold taken back and then lost again is reported again.
      *
-     * A hold's Jarl is listed the same way, with the Jarl of its newest change (null when none sits). Town attacks are
-     * not listed: the game reports each new one and never compares them.
+     * A hold's Jarl is listed the same way, with the Jarl of its newest change (null when none sits).
      *
      * @return array{quest_stages: list<array{plugin: string, form_id: string, stage: int}>, actor_deaths: list<array{plugin: string, form_id: string}>,
      *     hold_owners: list<array{plugin: string, form_id: string, owner: string}>,
@@ -514,7 +476,7 @@ final class QuestMilestoneDAO
     {
         $rows = self::connection()->fetchAllAssociative(
             'SELECT kind, subject_plugin, subject_form_id, stage, aliases FROM core_game_milestone '
-            . "WHERE playthrough_id = :playthrough AND gamets <= :gamets AND kind <> 'town_attack' "
+            . 'WHERE playthrough_id = :playthrough AND gamets <= :gamets '
             . 'ORDER BY kind, lower(subject_plugin), subject_form_id, gamets, gametm, milestone_id LIMIT ' . self::MAX_KNOWN,
             ['playthrough' => $playthroughId, 'gamets' => $gamets]
         );

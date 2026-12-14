@@ -31,9 +31,8 @@
  * deaths and no rule matches.
  *
  * While World Oghma is on, the watch also lists every hold's Jarl candidates
- * (OghmaJarls) and turns on dragon attack reports. A hold_jarl item is kept
- * only when it names a listed hold and one of its candidates (or no Jarl); a
- * town_attack item whenever World Oghma is on. Neither matches any rule.
+ * (OghmaJarls). A hold_jarl item is kept only when it names a listed hold and
+ * one of its candidates (or no Jarl); it matches no rule.
  *
  * A load's snapshot also matches every milestone the playthrough holds
  * against the rules once more (QuestMilestoneDAO::reapply()), so a newer
@@ -64,7 +63,7 @@ final class QuestProgress
      * @param Closure(string, int): array{quest_stages: list<array<string, mixed>>, actor_deaths: list<array<string, mixed>>, hold_owners: list<array<string, mixed>>, hold_jarls?: list<array<string, mixed>>} $known
      * @param Closure(QuestProgressRequest, list<array<string, mixed>>, list<array<string, mixed>>, OghmaUpdateRules): array<string, mixed> $apply
      * @param (Closure(OghmaUpdateRules): int)|null $reapply Matches the held milestones again after a snapshot; none when null.
-     * @param (Closure(): ?OghmaJarls)|null $world The Jarl list while World Oghma is on, else null; no Jarls or attacks when null.
+     * @param (Closure(): ?OghmaJarls)|null $world The Jarl list while World Oghma is on, else null; no Jarls when null.
      */
     public function __construct(
         private readonly Closure $enabled,
@@ -117,7 +116,7 @@ final class QuestProgress
                 static fn (array $newKeys, array $held): array => $rules->matches($newKeys, $held),
                 $rules->version
             ),
-            // Jarls and town attacks are World Oghma's, like the quest stages and holds.
+            // Jarls are World Oghma's, like the quest stages and holds.
             static fn (): ?OghmaJarls => (new ConfigManager())->isOn(ConfigManager::OGHMA_UPDATES_ENABLED) ? OghmaJarls::load() : null,
         );
     }
@@ -159,7 +158,7 @@ final class QuestProgress
         ];
         $body = ['version' => $rules->version, 'enabled' => true, 'quests' => $watch['quests'], 'actors' => $watch['actors'],
             'holds' => $watch['holds'], 'hold_probes' => $watch['hold_probes'], 'known' => $known];
-        // World Oghma also watches each hold's sitting Jarl and dragon attacks on towns. An older plugin ignores both.
+        // World Oghma also watches each hold's sitting Jarl. An older plugin ignores the list.
         $jarls = $this->world !== null ? ($this->world)() : null;
         if ($jarls !== null) {
             $body['jarls'] = ['faction' => $jarls->faction, 'holds' => array_map(static fn (array $hold): array => [
@@ -167,7 +166,6 @@ final class QuestProgress
                 'candidates' => array_map(static fn (array $candidate): array => ['plugin' => $candidate['plugin'], 'form_id' => $candidate['form_id']],
                     $hold['candidates']),
             ], $jarls->holds)];
-            $body['attacks'] = true;
             $body['known']['hold_jarls'] = array_values(array_filter($recorded['hold_jarls'] ?? [],
                 static fn (array $item): bool => $jarls->hold($item['plugin'], $item['form_id']) !== null));
         }
@@ -198,7 +196,6 @@ final class QuestProgress
         $jarls = $this->world !== null ? ($this->world)() : null;
         $isWatched = static fn (array $item): bool => match ($item['kind']) {
             QuestProgressRequest::KIND_HOLD_JARL => $jarls !== null && self::isCandidate($jarls, $item),
-            QuestProgressRequest::KIND_TOWN_ATTACK => $jarls !== null,
             default => isset($watched[QuestProgressRequest::itemKey($item)]),
         };
         $add = self::holdChangesFirst(array_values(array_filter($request->add, $isWatched)), $watch['holds']);

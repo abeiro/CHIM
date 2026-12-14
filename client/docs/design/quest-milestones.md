@@ -52,10 +52,7 @@ record and its local FormID as six upper-case hex digits (light plugins included
   each candidate that is alive, at the same moments as the holds, and reports the first that sits (or none) when
   it differs from the server's newest. A hold none of whose candidates is loaded is not read. Jarls are history
   too and never removed.
-- Dragon attacks (`town_attack`, added 2026-12-13): when the watch says `attacks`, a combat start of an actor
-  with `ActorTypeDragon` is checked against its location, else the player's: the nearest location up the parents
-  with `LocTypeCity`, `LocTypeTown` or `LocTypeSettlement`, stopping at the hold. It is reported once per town and
-  game day, with the town's name. Only combat near the player is seen, since the game runs none elsewhere.
+
 
 ## Before turning on ReadJournalEntry
 
