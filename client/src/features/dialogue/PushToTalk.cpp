@@ -12,6 +12,7 @@
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/assistant/AssistantDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/references/ReferenceResolver.h"
@@ -244,6 +245,7 @@ namespace chim {
                 return;
             }
             DialogueRequests::cancelRepliesForMicrophone();
+            ConversationManners::holdListener(target->listenerHandle.get().get(), "push_to_talk");
         }
         std::uint64_t    takeId = 0;
         const auto       maxLength = std::chrono::milliseconds(static_cast<long long>(Config::get().voice.maxSeconds * 1000.0f));
@@ -305,6 +307,7 @@ namespace chim {
         UseSoulGaze::get().cancel("push_to_talk");
         Soulgaze::get().cancel();
         DialogueRequests::cancelRepliesForMicrophone();
+        ConversationManners::holdListener(target->listenerHandle.get().get(), "open_mic");
         std::uint64_t takeId = 0;
         {
             std::lock_guard lock(mutex);

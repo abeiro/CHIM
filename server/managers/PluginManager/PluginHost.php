@@ -521,6 +521,19 @@ final class PluginHost
     }
 
     /**
+     * Returns the World Oghma rules enabled plugins ship, by plugin id (see PluginRegistry::worldRules()).
+     *
+     * Unlike biographies, a plugin this process stopped after failures keeps its rules: the rules decide the game's
+     * watch version, which must not differ between processes.
+     *
+     * @return array<string, array{name: string, rules: list<array<string, mixed>>, labels: array<string, string>}>
+     */
+    public function worldRules(): array
+    {
+        return $this->registry->worldRules();
+    }
+
+    /**
      * Tells whether an enabled plugin ships NPC biographies at all.
      */
     public function hasNpcBios(): bool

@@ -106,6 +106,21 @@ final class SkyrimStatSnapshotDAO
     }
 
     /**
+     * Returns the snapshot of this playthrough from whichever load sent it last, or null when it has none.
+     *
+     * @return array{captured_at: DateTimeImmutable, counters: array<string, int|string|null>}|null
+     */
+    public static function findLatest(string $playthroughId): ?array
+    {
+        $session = self::getInstance()->entityManager->getConnection()->fetchOne(
+            'SELECT session_id FROM core_skyrim_stat_snapshot WHERE playthrough_id = :playthrough',
+            ['playthrough' => $playthroughId]
+        );
+
+        return is_string($session) ? self::findForSession($playthroughId, $session) : null;
+    }
+
+    /**
      * Returns the shared DAO, or fails when the database layer was not booted.
      */
     private static function getInstance(): self

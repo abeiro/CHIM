@@ -38,6 +38,7 @@ final class PluginApi
         'npc_data',
         'own_tables',
         'content_packs',
+        'world_rules',
         'memories',
         'event_tags',
         // Actions.
