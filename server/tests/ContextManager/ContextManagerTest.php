@@ -1268,7 +1268,7 @@ final class ContextManagerTest extends TestCase
 
         $this->assertSame([
             'About 6 hours later, in the evening.',
-            'About 8 hours later, in the morning, after Player slept.',
+            'About 8 hours later, in the early morning, after Player slept.',
             "About 2 hours later, at night, after Player's sleep was cut short.",
             'A little later, at night.',
             ...$lines,

@@ -161,7 +161,13 @@ final class NarrativeText
         $line = self::gap((float) ($payload['hours'] ?? 0));
         if ($gamets !== null) {
             $period = WorldManager::clock($gamets)['period'];
-            $line .= $period === 'night' ? ', at night' : ", in the {$period}";
+            $line .= match ($period) {
+                'night' => ', at night',
+                'late night' => ', late at night',
+                'before dawn' => ', before dawn',
+                'midday' => ', at midday',
+                default => ", in the {$period}",
+            };
         }
         if (($payload['cause'] ?? null) === 'sleep') {
             $line .= ($payload['interrupted'] ?? false) === true

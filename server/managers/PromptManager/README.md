@@ -71,14 +71,18 @@ selected. Each episode contributes up to 1,024 characters. This reads existing
 summaries even when generation or long-term recall is paused.
 
 With exact timestamps (`context.exact_timestamps`, on by default) the history
-carries Markdown time headers built only from its rows' own game times, so a
-written row and its header never change and the history stays a cached prefix:
-`## <date>` when the calendar day changes and `### <time>` for each block (a new
-day, an in-game hour or more, or time going back), with `(about N hours later)`
-or `(about N days later)` after a gap since the previous block. An undated row
-after dated ones gets `### Time not given`. Standard history writes each header
-as its own user message before the block's first row; compact writes it as a
-line inside `<conversation_history>`. There is no size cap.
+carries time marks built only from its rows' own game times, so a written row
+and its marks never change and the history stays a cached prefix. A row whose
+day or time of day (`WorldManager::clock()`: late night, before dawn, early
+morning, morning, midday, afternoon, evening, night; about three in-game hours
+each) differs from the row before gets a heading, `## <date>, <period>` on a new
+day and `## <Period>` otherwise. A row two or more in-game hours after the row
+before also gets `(about N hours later)`, or `(about N days later)` from 36
+hours. No clock time is written: at Skyrim's timescale an hour passes in a few
+real minutes. An undated row after dated ones gets `## Time not given`. Standard
+history writes the marks as their own user message before the row; compact
+writes them as lines in its block, with headings one level deeper. There is no
+size cap.
 
 In both modes, when the history has lines and `sections['locationBeforeHistory']`
 names a location, the user message `Before the events below, <player> was at

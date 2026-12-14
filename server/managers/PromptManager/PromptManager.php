@@ -84,6 +84,8 @@ final class PromptManager
     // Exact history timestamps add at most this many bytes, tags, header and newlines included. When the
     // annotations do not all fit, the newest are kept and the oldest dropped whole, so the earliest rows read undated.
     private const MAX_HISTORY_TIMESTAMP_BYTES = 512;
+    // In-game hours between two history rows that count as a break worth a gap line.
+    private const HISTORY_GAP_HOURS = 2;
 
     // Rough history ages, in the donor's buckets on the native gamets scale: each label holds the ages below its
     // bound, in hundredths of a game hour (2 is 0.02 hours); an older age reads ROUGH_HISTORY_OLDEST.
@@ -158,10 +160,10 @@ final class PromptManager
      *     NPC saw while inspecting someone; null writes the Soulgaze scene turn. With no observation and no
      *     $answering line it is the whole turn, written as is (a plugin's full turn nobody spoke to).
      * @param string $observationSection The tag that wraps the observation after argObservationTurn, such as book_text.
-     * @param bool $exactHistoryTimestamps Dates the history from its rows' game times (see historyStamp() and
-     *     historyTimeBlocks()): standard adds <history_timestamps> at the end of the system message and leaves every
-     *     history message, the NPC's assistant JSON answers included, as written; compact adds dividers to its
-     *     history block. On, no plugin section may take the history_timestamps tag. Off, nothing changes.
+     * @param bool $exactHistoryTimestamps Marks the history from its rows' game times (see historyStamp() and
+     *     historyHeaders()): a heading when the time of day changes and a gap line after a break, as their own
+     *     messages in standard history and as lines in the compact block. On, no plugin section may take the
+     *     history_timestamps tag. Off, nothing changes.
      *     With it off, sections['roughHistoryTimestamps'] === true writes rough "how long ago" labels the same way
      *     (see roughAge()); exact timestamps take precedence.
      * @param bool $privateInventory Leaves out the <inventory> section, for a caller that adds the descriptions-only
@@ -677,7 +679,7 @@ final class PromptManager
         // Exact times are Markdown headers in the history itself, built only from the rows' own game times, so a
         // written row and its header never change and the history stays a stable cached prefix.
         // Compact history sits under its own "## Conversation history" heading, so its time headers go one level deeper.
-        $headers = $now !== null && !$rough ? self::historyHeaders(self::historyGroups($stamps, null), $historyMode === 'compact' ? 3 : 2) : [];
+        $headers = $now !== null && !$rough ? self::historyHeaders($stamps, $historyMode === 'compact' ? 3 : 2) : [];
         if ($historyMode !== 'compact') {
             foreach (array_reverse($headers, true) as $index => $header) {
                 array_splice($messages, $index, 0, [['role' => 'user', 'content' => $header]]);
@@ -734,48 +736,15 @@ final class PromptManager
     }
 
     /**
-     * Groups dated history rows into blocks and returns the game time each row's block began, or null for undated rows.
+     * Returns the rough age group of each history row, as [label, label], or null for an undated row.
      *
-     * The first dated row starts a block, and so does a dated row on another
-     * day than the block's start, an hour or more after it, or before it.
-     * Days are the calendar days the labels write (WorldManager::calendarDay()).
-     * Undated rows neither start nor end a block.
+     * The row's age before $roughNow (see roughAge()) is both key and label, so consecutive rows of one age share a group.
      *
      * @param list<int|null> $stamps
-     * @return list<int|null>
+     * @return list<array{0: string, 1: string}|null>
      */
-    private static function historyTimeBlocks(array $stamps): array
+    private static function historyGroups(array $stamps, int $roughNow): array
     {
-        $starts = [];
-        $start = null;
-        foreach ($stamps as $gamets) {
-            if ($gamets !== null && ($start === null || $gamets < $start || $gamets - $start >= WorldManager::GAMETS_PER_HOUR
-                || WorldManager::calendarDay($gamets) !== WorldManager::calendarDay($start))) {
-                $start = $gamets;
-            }
-            $starts[] = $gamets === null ? null : $start;
-        }
-
-        return $starts;
-    }
-
-    /**
-     * Returns the time group of each history row, as [key, label], or null for an undated row.
-     *
-     * Exact (null $roughNow): the block of historyTimeBlocks(), keyed by the game time it began and labelled with
-     * that time. Rough: the row's age before $roughNow (see roughAge()), which is both key and label, so the
-     * consecutive rows of one age share a group.
-     *
-     * @param list<int|null> $stamps
-     * @return list<array{0: int|string, 1: string}|null>
-     */
-    private static function historyGroups(array $stamps, ?int $roughNow): array
-    {
-        if ($roughNow === null) {
-            return array_map(static fn (?int $start): ?array =>
-                $start === null ? null : [$start, self::gameTimeLabel($start)], self::historyTimeBlocks($stamps));
-        }
-
         return array_map(static function (?int $gamets) use ($roughNow): ?array {
             if ($gamets === null) {
                 return null;
@@ -804,61 +773,56 @@ final class PromptManager
     }
 
     /**
-     * Returns the Markdown time header to put before each history row that starts a time block, by row index.
+     * Returns the time marks to put before history rows, by row index: a heading when the time of day changes and a
+     * gap line after a real break.
      *
-     * A new calendar day writes "## <date>" ($level hashes), every block "### <time>" (one more), with "(about N hours later)" or "(about N days
-     * later)" after a gap of an hour or more since the previous block. An undated row after dated ones gets "### Time
-     * not given", and the next dated row its block's header again, so no row reads as dated when it is not.
+     * Each dated row is read on its own: a new calendar day or time-of-day period (WorldManager::clock()) writes a
+     * heading at $level, "<date>, <period>" on a new day and just "<Period>" otherwise; a row two or more in-game hours
+     * after the dated row before it also gets "(about N hours later)" or "(about N days later)". No clock time is
+     * written, since at Skyrim's timescale an hour passes in a few real minutes. An undated row after dated ones gets
+     * a "Time not given" heading, and the next dated row its heading again, so no row reads as dated when it is not.
      *
-     * @param list<array{0: int|string, 1: string}|null> $groups Exact groups of historyGroups().
+     * @param list<int|null> $stamps See historyStamp().
      * @return array<int, string>
      */
-    private static function historyHeaders(array $groups, int $level = 2): array
+    private static function historyHeaders(array $stamps, int $level = 2): array
     {
+        $hashes = str_repeat('#', $level);
         $headers = [];
         $current = null;
-        $previousStart = null;
+        $previous = null;
         $previousDay = null;
-        foreach ($groups as $index => $group) {
-            if ($group === null) {
-                if ($current !== null && $current !== 0) {
-                    $headers[$index] = str_repeat('#', $level + 1) . ' Time not given';
-                    $current = 0;
+        foreach ($stamps as $index => $gamets) {
+            if ($gamets === null) {
+                if ($current !== null && $current !== 'undated') {
+                    $headers[$index] = "{$hashes} Time not given";
+                    $current = 'undated';
                 }
                 continue;
             }
-            $start = (int) $group[0];
-            if ($start === $current) {
-                continue;
+            $clock = WorldManager::clock($gamets);
+            $day = WorldManager::calendarDay($gamets);
+            $lines = [];
+            if ($current !== "{$day} {$clock['period']}") {
+                // The year is in the world section; a heading names only the day ("20th of Last Seed").
+                $date = (string) preg_replace('~, 4E \d+$~', '', $clock['date']);
+                $lines[] = $day === $previousDay ? $hashes . ' ' . ucfirst($clock['period']) : "{$hashes} {$date}, {$clock['period']}";
+                $current = "{$day} {$clock['period']}";
             }
-            $clock = WorldManager::clock($start);
-            $day = WorldManager::calendarDay($start);
-            $lines = $day === $previousDay ? [] : [str_repeat('#', $level) . " {$clock['date']}"];
-            $gap = $previousStart === null ? 0 : $start - $previousStart;
-            $later = '';
-            if ($gap >= WorldManager::GAMETS_PER_DAY) {
+            $gap = $previous === null ? 0 : $gamets - $previous;
+            if ($gap >= self::HISTORY_GAP_HOURS * WorldManager::GAMETS_PER_HOUR) {
                 $days = (int) round($gap / WorldManager::GAMETS_PER_DAY);
-                $later = ' (about ' . $days . ($days === 1 ? ' day' : ' days') . ' later)';
-            } elseif ($gap >= WorldManager::GAMETS_PER_HOUR) {
                 $hours = (int) round($gap / WorldManager::GAMETS_PER_HOUR);
-                $later = ' (about ' . $hours . ($hours === 1 ? ' hour' : ' hours') . ' later)';
+                $lines[] = $hours >= 36 ? "(about {$days} days later)" : "(about {$hours} hours later)";
             }
-            $lines[] = str_repeat('#', $level + 1) . " {$clock['time']}{$later}";
-            $headers[$index] = implode("\n", $lines);
-            $current = $start;
-            $previousStart = $start;
+            if ($lines !== []) {
+                $headers[$index] = implode("\n", $lines);
+            }
+            $previous = $gamets;
             $previousDay = $day;
         }
 
         return $headers;
-    }
-
-    /** Writes a game time as the prompt's world section does: "17th of Last Seed, 4E 201, 11:59 PM". */
-    private static function gameTimeLabel(int $gamets): string
-    {
-        $clock = WorldManager::clock($gamets);
-
-        return "{$clock['date']}, {$clock['time']}";
     }
 
     /**
