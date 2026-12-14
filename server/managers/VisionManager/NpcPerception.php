@@ -352,7 +352,7 @@ final class NpcPerception
             }
             $what = in_array('dead', $flags, true) ? 'the body of ' . $tag['name']
                 : $tag['name'] . ' (' . implode(', ', array_map(static fn (string $flag): string => self::FLAG_WORDS[$flag] ?? $flag, $flags)) . ')';
-            $metres = max(1, (int) round(((int) $tag['distance']) / self::UNITS_PER_METRE));
+            $metres = self::metres((int) $tag['distance']);
             ContextEvent::record($playthroughId, ContextEventType::EditorEvent->value, $gamets, $gametm, null,
                 [['character_id' => $characterId, 'role' => 'recipient']], null, [],
                 ['text' => $npcName . ' noticed ' . $what . ', ' . (self::NOTE_BEARINGS[$tag['bearing']] ?? 'ahead') . ', about ' . $metres . ' m away.'],
@@ -370,6 +370,12 @@ final class NpcPerception
         }
     }
 
+    /** Converts a game distance in units to whole metres for prompts, at least 1. */
+    public static function metres(int|float $units): int
+    {
+        return max(1, (int) round($units / self::UNITS_PER_METRE));
+    }
+
     /**
      * Words each tag as one line, for example "- ahead, 3 m: Iron Sword (item, not yours)".
      *
@@ -385,7 +391,7 @@ final class NpcPerception
         $lines = [];
         $groups = [];
         foreach ($tags as $tag) {
-            $metres = max(1, (int) round(((int) ($tag['distance'] ?? 0)) / self::UNITS_PER_METRE));
+            $metres = self::metres((int) ($tag['distance'] ?? 0));
             $bearing = self::BEARING_WORDS[$tag['bearing'] ?? 'ahead'] ?? 'ahead';
             $height = ($tag['height'] ?? 'level') === 'above' ? ', above you' : (($tag['height'] ?? 'level') === 'below' ? ', below you' : '');
             $notes = [$tag['category'] === 'actor' ? 'person' : (string) $tag['category']];
