@@ -439,6 +439,7 @@ namespace chim {
             stationary.clear();
             epoch = session->localEpoch;
             nextStart = now + std::chrono::seconds(6);
+            spdlog::info("multichat_ready channels={}", SpeakerManager::queueCount());
         }
         std::vector<RE::FormID> reserved;
         const bool available = DirectorSceneRequest::availableForPair(reserved);
@@ -481,6 +482,11 @@ namespace chim {
             if (now - idle[id] >= std::chrono::seconds(3)) {
                 candidates.push_back(std::move(*member));
             }
+        }
+        static std::size_t previousCount = 0;
+        if (previousCount != candidates.size()) {
+            previousCount = candidates.size();
+            spdlog::info("multichat_idle candidates={} reserved={}", previousCount, reserved.size());
         }
         stationary.swap(idle);
         if (now < nextStart) {
