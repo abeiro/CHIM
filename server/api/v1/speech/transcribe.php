@@ -346,7 +346,9 @@ function droppedTranscriptReason(string $text, ?string $wav, bool &$echoGuard): 
     }
     try {
         $echoGuard = true;
-        $lines = ContextEventDAO::recentNpcLineTexts($playthroughId, TranscriptGuard::ECHO_WINDOW_SECONDS, TranscriptGuard::ECHO_MAX_LINES, $wav === null);
+        // Interleaved casts can push an audible line out of a single voice's history during one take.
+        $limit = $wav === null ? 4 * TranscriptGuard::ECHO_MAX_LINES : TranscriptGuard::ECHO_MAX_LINES;
+        $lines = ContextEventDAO::recentNpcLineTexts($playthroughId, TranscriptGuard::ECHO_WINDOW_SECONDS, $limit, $wav === null);
     } catch (Throwable $exception) {
         Logger::log(Logger::WARN, 'SpeechTranscribeApi', 'The echo guard could not read recent lines (' . $exception::class . ').');
 
