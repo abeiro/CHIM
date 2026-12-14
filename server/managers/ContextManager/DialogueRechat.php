@@ -187,7 +187,8 @@ final class DialogueRechat
         $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
         // With two slots, ambient pairs share the second so a player line can always use the first.
         $first = isset($input['ambient']) ? $limit : 1;
-        $deadline = hrtime(true) + 60_000_000_000;
+        // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
+        $deadline = hrtime(true) + (isset($input['ambient']) ? 600_000_000_000 : 60_000_000_000);
         do {
             if ($cancelled()) {
                 throw new RuntimeException('Conversation ended while waiting to speak.');
@@ -210,7 +211,6 @@ final class DialogueRechat
                     throw $error;
                 }
                 $release();
-                $deadline = hrtime(true) + 60_000_000_000;
             }
             usleep(isset($input['ambient']) ? 150000 : 50000);
         } while (hrtime(true) < $deadline);

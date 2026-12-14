@@ -64,7 +64,12 @@ final class DialogueSpokenHandler
      *
      * @throws InvalidArgumentException When the report is malformed.
      */
-    public function handle(mixed $input, ?array $rechatHearers = null, ?string $playbackSession = null): DialogueSpokenResult
+    public function handle(
+        mixed $input,
+        ?array $rechatHearers = null,
+        ?string $playbackSession = null,
+        bool $playing = false
+    ): DialogueSpokenResult
     {
         $report = self::validate($input);
 
@@ -87,7 +92,7 @@ final class DialogueSpokenHandler
         $metadata = ['playback_gamets' => $report['gamets'], 'playback_gametm' => $report['gametm']];
         if ($report['status'] === PlaybackStatus::Spoken && $playbackSession !== null) {
             $metadata['playback_session_id'] = $playbackSession;
-            if (($input['multichat_playing'] ?? null) === true && $rechatHearers !== null) {
+            if ($playing) {
                 $metadata['multichat_playing'] = true;
             }
         }

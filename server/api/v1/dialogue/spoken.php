@@ -203,8 +203,13 @@ try {
                 && ($payload['chain_id'] ?? null) === $receipt['chain_id'] && ($payload['session_id'] ?? null) === $receipt['session_id']
                 && Playthrough::companionCommentSessionMatches($receipt['playthrough_id'], $receipt['session_id'])
                 && ($narration === null || ($narration['full'] === true && $narration['npc_speech'] === true)) ? $receipt['session_id'] : null;
+            // A delivered line can still start after its root expired. This hold grants no continuation or hearers.
+            $playing = $playbackSession !== null && ($input['multichat_playing'] ?? null) === true
+                && isset($payload['result']['rechat'], $payload['conversation_id'])
+                && $queued->getRequestScope() === 'player:' . $payload['conversation_id']
+                && ($queued->getRequestPayload()['multichat'] ?? null) === true;
             $result = $narration === null
-                ? $handler->handle($input, $hearers, $playbackSession)
+                ? $handler->handle($input, $hearers, $playbackSession, $playing)
                 : $handler->settleInlineNarration(
                     $receipt,
                     $narration['full'],
