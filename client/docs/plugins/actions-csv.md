@@ -4,7 +4,7 @@ Add your own NPC actions without writing server PHP. The NPC can choose your act
 
 There are two ways to ship actions:
 
-- **A loose CSV file:** `Data/CHIM/<source>_actions.csv`. CHIM uploads it each time a save loads.
+- **A loose CSV file:** `Data/CHIM/<source>_actions.csv`. CHIM uploads it each time a save loads. `<source>` is 1 to 24 letters or digits, starting with a letter (case is ignored); a name with any other character is refused.
 - **A CHIM 4 plugin:** list the same fields as JSON in `plugin.json` under `content.actions`. See [Plugin data file](#plugin-data-file).
 
 Players can also upload a CSV in **Configuration > Actions > Imported Actions**. That card previews the file first, and has Export and Delete.
@@ -58,12 +58,11 @@ Rules only hide an action. They never offer one the game did not allow on that l
 | `location_type` | `interior` or `exterior` |
 | `allow_locations` / `deny_locations` | Place names. Part of the location name is enough, and case does not matter. |
 | `hours_from` / `hours_to` | In-game hours from 0 to 23, set together. The window may wrap past midnight, for example 20 to 5. |
-| `rechat` | `hide` or `only` |
 | `allow_npcs` / `deny_npcs` | NPC names |
 | `allow_factions` / `deny_factions` | NPC knowledge tags |
 | `cooldown_seconds` | Real seconds before the same NPC is offered the action again after it last ran |
 
-Sometimes the game did not report an NPC's state. Then a `require_state` rule hides the action, and a `forbid_state` rule keeps it. Players can change every rule in the Actions tab. Until they do, your rules apply.
+Sometimes the game did not report an NPC's state. Then a `require_state` rule hides the action, and a `forbid_state` rule keeps it. Your actions are offered on the player's own lines, not on Rechat turns between NPCs. Players can change every rule in the Actions tab. Until they save rules of their own, your rules and your `available_to` column apply. Saving no rules at all goes back to yours.
 
 ## Your script
 

@@ -2112,15 +2112,18 @@ final class PromptManager
     /**
      * Fills a return-message template's tokens, one line at most 240 characters. Unknown tokens stay as written.
      *
+     * All tokens are replaced in one pass, so a value that itself holds "{result}" is never filled again.
+     *
      * @param array<string, string> $values
      */
     private static function filledTemplate(string $template, array $values): string
     {
-        $filled = $template;
+        $map = [];
         foreach (['npc', 'player', 'target', 'item', 'amount', 'result'] as $token) {
             $value = $values[$token] ?? '';
-            $filled = str_replace('{' . $token . '}', is_string($value) ? $value : '', $filled);
+            $map['{' . $token . '}'] = is_string($value) ? $value : '';
         }
+        $filled = strtr($template, $map);
 
         return mb_substr(trim(preg_replace('/\s+/u', ' ', $filled) ?? ''), 0, 240, 'UTF-8');
     }

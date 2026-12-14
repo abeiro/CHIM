@@ -64,7 +64,9 @@ final class ActionMetadataTest extends TestCase
         $definition = ActionMetadata::definition(ActionMetadata::OWNER, ConfirmedTrading::ACTION);
         $this->assertNotNull($definition);
         // Every built-in is editable; the self-managed ones come first, in their own order.
-        $this->assertSame('ask', ActionMetadata::definition('core', 'follow_player')['fields']['confirmation']['options'][1] ?? null);
+        $this->assertSame('ask', ActionMetadata::definition('core', 'sheathe_weapon')['fields']['confirmation']['options'][1] ?? null);
+        // Follow claims its hold before a question could be answered, so it offers no Ask.
+        $this->assertArrayNotHasKey('confirmation', ActionMetadata::definition('core', 'follow_player')['fields']);
         $this->assertNotNull(ActionMetadata::definition('core', 'end_order'));
         $ids = array_column(ActionMetadata::definitions(), 'id');
         $this->assertSame([ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION, RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION, 'attack', 'brawl', 'surrender', ...NarratorActions::ACTIONS], array_slice($ids, 0, count(ActionMetadata::SELF_MANAGED)));

@@ -108,9 +108,6 @@ final class NpcActionOutcomes
     {
         $rows = [];
         foreach ($receipts as $receipt) {
-            if (count(array_filter($rows, static fn (array $row): bool => $row['kind'] === 'receipt')) >= self::MAX_RECEIPTS) {
-                break;
-            }
             if ($receipt['outcome'] === 'unknown') {
                 continue;
             }
@@ -118,13 +115,13 @@ final class NpcActionOutcomes
                 'reason' => $receipt['reason'], 'template' => $receipt['template'] ?? '', 'at' => $receipt['created_at']];
         }
         foreach ($results as $result) {
-            if (count($rows) >= self::MAX_RECEIPTS) {
-                break;
-            }
             $rows[] = ['kind' => 'imported', 'action' => $result['action'], 'label' => $result['label'] ?? $result['action'],
                 'outcome' => $result['status'], 'detail' => $result['detail'], 'target' => $result['target'], 'item' => $result['item'],
                 'template' => $result['template'] ?? '', 'at' => $result['created_at']];
         }
+        // The newest receipts and results share the MAX_RECEIPTS places, so neither kind crowds out a newer row of the other.
+        usort($rows, static fn (array $a, array $b): int => $b['at'] <=> $a['at']);
+        $rows = array_slice($rows, 0, self::MAX_RECEIPTS);
         foreach (array_slice($unfulfilled, 0, self::MAX_UNFULFILLED) as $intent) {
             $rows[] = ['kind' => 'unfulfilled', 'intent' => $intent['intent'], 'at' => $intent['created_at']];
         }

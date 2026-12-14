@@ -89,9 +89,13 @@ final class ActionEligibility
         'hours_from', 'hours_to', 'rechat',
     ];
 
-    /** The policy fields of an imported action: the name lists, the context rules and a generic cooldown. */
+    /**
+     * The policy fields of an imported action: the name lists, the context rules and a generic cooldown. An imported
+     * action is offered on ordinary lines only, never on Rechat turns, so it has no rechat rule.
+     */
     public const IMPORTED_FIELDS = [
-        'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', ...self::CONTEXT_FIELDS, 'cooldown_seconds',
+        'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', 'available_to', 'require_state', 'forbid_state',
+        'location_type', 'allow_locations', 'deny_locations', 'hours_from', 'hours_to', 'cooldown_seconds',
     ];
 
     private const LIST_FIELDS = ['allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions'];
@@ -661,15 +665,22 @@ final class ActionEligibility
      *
      * $speakerScene is the answering NPC's scene_observation speaker entry; null means its state was not
      * observed. $location is the turn's location object (name, interior). $companionRids are the player's
-     * party members the game listed.
+     * party members the game listed. $playthroughId scopes the generic cooldowns to this playthrough.
      *
      * @param array<string, mixed>|null $speakerScene
      * @param array<string, mixed> $location
      * @param list<string> $companionRids
-     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool}
+     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool, playthrough: string|null}
      */
-    public static function turnContext(?array $speakerScene, array $location, ?string $listenerRid, array $companionRids, ?int $gamets, bool $rechat): array
-    {
+    public static function turnContext(
+        ?array $speakerScene,
+        array $location,
+        ?string $listenerRid,
+        array $companionRids,
+        ?int $gamets,
+        bool $rechat,
+        ?string $playthroughId = null,
+    ): array {
         $state = null;
         if (is_array($speakerScene)) {
             $observed = is_array($speakerScene['state'] ?? null) ? $speakerScene['state'] : [];
@@ -691,6 +702,7 @@ final class ActionEligibility
             'location' => is_string($name) && trim($name) !== '' ? $name : null,
             'hour' => $gamets === null || $gamets <= 0 ? null : BglNeeds::hour($gamets),
             'rechat' => $rechat,
+            'playthrough' => $playthroughId,
         ];
     }
 
@@ -836,7 +848,7 @@ final class ActionEligibility
                 ? self::evaluate($name, $policies[$name], $subject, $turn)
                 : self::verdict(true, self::ELIGIBLE, '');
             if ($verdict['eligible'] && $turn !== null && $characterId !== null
-                && self::genericCooldownHolding($name, $policies[$name], $characterId)) {
+                && self::genericCooldownHolding($name, $policies[$name], $characterId, $turn['playthrough'] ?? null)) {
                 $verdict = self::verdict(false, self::COOLDOWN, 'The saved cooldown is still running for this NPC.');
             }
             if ($verdict['eligible']) {
@@ -852,12 +864,13 @@ final class ActionEligibility
     /**
      * True while the generic cooldown of an action without a hold of its own still runs for this NPC.
      *
-     * A built-in counts real seconds since the NPC's last applied receipt of it, an imported action since
-     * it last ran in game. Actions with their own hold are checked by their owner class instead.
+     * A built-in counts real seconds since the NPC's last applied receipt of it, an imported action since it
+     * last succeeded or failed in game, both in $playthroughId when given. A question the player cancelled
+     * therefore starts no cooldown. Actions with their own hold are checked by their owner class instead.
      *
      * @param array<string, mixed> $policy
      */
-    public static function genericCooldownHolding(string $id, array $policy, int $characterId): bool
+    public static function genericCooldownHolding(string $id, array $policy, int $characterId, ?string $playthroughId = null): bool
     {
         $seconds = $policy['cooldown_seconds'] ?? 0;
         if (!is_int($seconds) || $seconds <= 0 || self::cooldownOwner($id) !== null) {
@@ -866,8 +879,8 @@ final class ActionEligibility
         $owner = self::ownerOf($id);
         try {
             $last = $owner === ActionMetadata::OWNER
-                ? ActionReceiptDAO::lastAppliedAt($characterId, $id)
-                : ($owner === null ? null : PluginGameDAO::lastActionAt($owner, $id, $characterId));
+                ? ActionReceiptDAO::lastAppliedAt($characterId, $id, $playthroughId)
+                : ($owner === null ? null : PluginGameDAO::lastActionAt($owner, $id, $characterId, $playthroughId, true));
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'ActionEligibility', 'Action cooldown could not be read (' . $exception::class . ').');
 

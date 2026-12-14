@@ -1278,7 +1278,8 @@
             Object.entries(RULE_STATES).forEach(([name, words]) => rules.append(choose('state_' + name, words,
                 { any: 'Any', require: 'Only when ' + words.toLowerCase(), forbid: 'Hide when ' + words.toLowerCase() })));
             rules.append(choose('location_type', 'Indoors or outdoors', { any: 'Anywhere', interior: 'Only indoors', exterior: 'Only outdoors' }));
-            rules.append(choose('rechat', 'Rechat turns', { allow: 'Normal and Rechat', hide: 'Hide in Rechat', only: 'Only in Rechat' }));
+            // Imported actions are never offered on Rechat turns, so they have no Rechat rule.
+            if (saved.fields.includes('rechat')) rules.append(choose('rechat', 'Rechat turns', { allow: 'Normal and Rechat', hide: 'Hide in Rechat', only: 'Only in Rechat' }));
             const hours = make('div', { class: 'ac-meta-value' });
             const hour = (name, text) => {
                 const input = make('input', { type: 'number', id: 'ac-rule-' + name, min: 0, max: 23, step: 1, inputmode: 'numeric', class: 'ac-rule-hour' });
@@ -1572,7 +1573,7 @@
             output.replaceChildren();
             const chosen = fileInput.files?.[0];
             const match = chosen ? /^(.*?)(_actions)?\.csv$/i.exec(chosen.name) : null;
-            if (match && sourceInput.value.trim() === '') sourceInput.value = match[1].toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24);
+            if (match && sourceInput.value.trim() === '') sourceInput.value = match[1].toLowerCase().slice(0, 24);
         });
         sourceInput.addEventListener('input', () => { reviewed = null; applyButton.disabled = true; });
 
@@ -1582,7 +1583,7 @@
             reviewed = null;
             applyButton.disabled = true;
             output.replaceChildren();
-            if (!chosen || !/^[a-z0-9]{1,24}$/.test(source)) { say('Choose a CSV file and a source name of 1 to 24 lowercase letters or digits.', true); return; }
+            if (!chosen || !/^[a-z][a-z0-9]{0,23}$/.test(source)) { say('Choose a CSV file and a source name of 1 to 24 lowercase letters or digits, starting with a letter.', true); return; }
             if (chosen.size > 262144) { say('The file is larger than 256 KiB.', true); return; }
             say('Checking…');
             try {

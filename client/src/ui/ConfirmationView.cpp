@@ -377,6 +377,11 @@ namespace chim {
         return true;
     }
 
+    bool ConfirmationView::openNativeAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same native prompt VR uses for every action question; pollVrPrompt() delivers its answer on any runtime.
+        return openVrPrompt(argToken, argEpoch, argMessage, argOnAnswer, nullptr);
+    }
+
     bool ConfirmationView::openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
         RollbackAnswerHandler argOnAnswer) {
         // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.

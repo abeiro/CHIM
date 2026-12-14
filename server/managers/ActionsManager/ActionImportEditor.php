@@ -24,6 +24,7 @@ use Chim\Lib\Logger;
 use Chim\Lib\SameOriginRequest;
 use InvalidArgumentException;
 use JsonException;
+use Throwable;
 
 final class ActionImportEditor
 {
@@ -139,12 +140,22 @@ final class ActionImportEditor
             throw new InvalidArgumentException('Send {"files": [{"name", "csv"}]} with at most ' . self::MAX_GAME_FILES . ' files.');
         }
         $answers = [];
+        $sources = [];
         foreach ($files as $file) {
             $name = is_array($file) ? ($file['name'] ?? null) : null;
             $csv = is_array($file) ? ($file['csv'] ?? null) : null;
             if (!is_string($name) || !is_string($csv) || !str_ends_with(strtolower($name), '_actions.csv')) {
                 $answers[] = ['name' => is_string($name) ? $name : '', 'status' => 'refused', 'problems' => ['A file needs a <source>_actions.csv name and its text.']];
                 continue;
+            }
+            // Two files of one batch never replace each other's actions; the first in name order keeps the source.
+            $source = ActionImport::sourceOf($name);
+            if ($source !== null && isset($sources[$source])) {
+                $answers[] = ['name' => $name, 'status' => 'refused', 'problems' => ['Another file in this folder already uses the source ' . $source . '.']];
+                continue;
+            }
+            if ($source !== null) {
+                $sources[$source] = true;
             }
             try {
                 $result = ActionImport::apply($name, $csv, ActionImport::ORIGIN_GAME_FILE);
@@ -156,6 +167,10 @@ final class ActionImportEditor
             } catch (InvalidArgumentException $exception) {
                 Logger::log(Logger::INFO, 'ActionImport', 'action_import_game_refused file=' . $name . ' ' . $exception->getMessage());
                 $answers[] = ['name' => $name, 'status' => 'refused', 'problems' => [$exception->getMessage()]];
+            } catch (Throwable $exception) {
+                // One file that fails in the database leaves the other files of the batch to be applied.
+                Logger::log(Logger::ERROR, 'ActionImport', 'action_import_game_failed file=' . $name . ' (' . $exception::class . ')');
+                $answers[] = ['name' => $name, 'status' => 'failed', 'problems' => ['The file could not be stored.']];
             }
         }
 

@@ -9433,7 +9433,8 @@ function buildPromptMessages(
             is_array($sceneActors['companions'] ?? null) ? $sceneActors['companions'] : []
         ), 'is_string')),
         $context->request->gamets,
-        $rechatLines !== null
+        $rechatLines !== null,
+        $playthroughId
     );
     ActionEligibility::forget();
     $eligibility = ActionEligibility::filterRows($editedRows['rows'], $npcId, $turnContext);
@@ -11564,8 +11565,6 @@ function publishCooldownAction(
             $payload = ActionReceipt::mark($payload);
             if (($input['type'] ?? null) === 'dialogue.request') {
                 $payload['direct_action_feedback'] = 1;
-                // The hold is already claimed, so a cancelled question still waits out the cooldown.
-                $payload = DialogueActions::askFirst($payload);
             }
         }
 

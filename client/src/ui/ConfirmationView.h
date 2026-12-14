@@ -91,6 +91,10 @@ namespace chim {
         // take Kind::ACTION, so an action token never matches another caller's opening.
         static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
+        // The game's own Cancel/Confirm message box for an NPC action, for a caller whose CHIM dialog was refused.
+        // Refuses under a menu, a pause or another open question. isAnswerable() and close() take Kind::ACTION.
+        static bool openNativeAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
+
         // ROLLBACK asks what to do with the archive. ROLLBACK_DELETE separately confirms deletion.
         // Both focus the safe answer and fall back to the game message box when refused.
         static bool openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,

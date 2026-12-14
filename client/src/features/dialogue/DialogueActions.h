@@ -42,8 +42,10 @@
 // one. Inspect and Come Closer do not remove a Background Life or companion package. See
 // docs/design/dialogue-actions.md.
 // Equip Gear also reports only from a fresh equipped observation.
-// An action the user set to Ask first carries result.confirm: the player is asked Allow or Cancel (the plugin action
-// confirmation view) before the action is handed to its owner, and Cancel reports the receipt cancelled.
+// An action the user set to Ask first carries result.confirm. It waits until its reply is accepted for playback (as a
+// two-step sale does), then asks Confirm or Cancel in the CHIM dialog, or in the game's message box when that dialog
+// cannot own the screen. Confirm runs the action only while its receipt, load and direct line are still current;
+// Cancel, a newer line, a load or no answer reports the receipt cancelled and no reply follows.
 // Consume reports only after one DrinkPotion and a drop of exactly one from that stack.
 
 #pragma once
@@ -53,6 +55,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -117,6 +120,14 @@ namespace chim {
 
         // Any thread: a load or a new game drops every started action.
         void clear();
+
+        // API worker: the NPC reply of argRequestId on argChainId was accepted for playback, or refused. An Ask-first
+        // question of that reply waits for this; a refused reply cancels it.
+        void noteReplyQueued(const std::string& argChainId, const std::string& argRequestId, const std::string& argSessionId, bool argAccepted);
+
+        // Game thread, from the player update. Shows the Ask-first question once its reply was accepted and the
+        // screen is free, and ends one that expired or lost its dialog. Returns at once when none waits.
+        void onPlayerUpdate();
 
         // Any thread: a new direct player line (argChainId) or a cancel or push-to-talk (empty argChainId).
         // A direct inspect of another chain ends: its walk is released, its follow-up comment is not
@@ -190,13 +201,51 @@ namespace chim {
         void startCheckInventory(std::int64_t argMessageId, const LoadSession& argSession, const std::string& argOwnerRid,
             std::int64_t argCharacterId, const std::string& argChainId, std::optional<ActionReceipt> argReceipt, bool argScene = false);
 
-        // How long the player has to answer an Ask-first question before it counts as expired.
-        static constexpr auto CONFIRM_TIMEOUT = std::chrono::seconds(30);
+        // How long an Ask-first question may wait for its reply, a free screen and the player's answer.
+        static constexpr auto CONFIRM_TIMEOUT = std::chrono::seconds(60);
+        // Ask-first tokens stay above the other Kind::ACTION callers' small counters.
+        static constexpr std::uint64_t ASK_TOKEN_BASE = 1ULL << 62;
 
-        // API worker: the action asked to be confirmed (result.confirm). Asks Allow or Cancel on the game thread; Allow
-        // runs the same message again without confirm, Cancel or no answer reports the receipt cancelled and runs nothing.
+        // One Ask-first action: the message to run again without confirm, and its receipt.
+        struct Ask {
+            std::int64_t messageId = 0;
+            std::uint64_t originEpoch = 0;
+            nlohmann::json allowed;
+            ActionReceipt receipt;
+            LoadSession session;
+            std::string chainId;
+            std::string requestId;
+            RE::FormID npcId = 0;
+            std::string label;
+            std::uint64_t token = 0;
+            Clock::time_point deadline{};
+            Clock::time_point nextTry{};
+            bool replyAccepted = false;
+            bool shown = false;
+        };
+
+        // The latest NPC reply accepted or refused for playback; an Ask-first message may arrive before or after it.
+        struct AskReply {
+            std::string chainId;
+            std::string requestId;
+            std::string sessionId;
+            bool accepted = false;
+        };
+
+        // API worker: the action asked to be confirmed (result.confirm). Holds it until its reply is accepted for
+        // playback; onPlayerUpdate() then asks. A receipt is required so a cancel can be reported.
         void askFirst(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload,
             const std::optional<ActionReceipt>& argReceipt, const LoadSession& argSession);
+
+        // Game thread, from the CHIM dialog or the game's message box. Confirm runs the held message again without
+        // confirm when it is still current; otherwise the receipt is reported cancelled.
+        static void onAskAnswer(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted);
+
+        // Caller holds mutex. Takes the held question and closes its dialog when it is on screen.
+        std::optional<Ask> takeAskLocked();
+
+        // Reports a taken question cancelled or expired with argReason, or drops it unreported after a load.
+        static void endAsk(const Ask& argAsk, ActionReceipts::Outcome argOutcome, const char* argReason);
 
         // Takes a report that has not been sent yet, so the caller can post it without holding the lock.
         // A second take returns nothing.
@@ -225,5 +274,11 @@ namespace chim {
         std::unordered_set<std::string> inspectCandidates;
         std::condition_variable_any wake;
         std::jthread expiryWorker;
+        // One Ask-first question at a time, and the reply it waits for.
+        std::optional<Ask> ask;
+        std::optional<AskReply> askReply;
+        std::uint64_t nextAskToken = ASK_TOKEN_BASE;
+        // Set while a question is held, so the player update can return without taking the lock.
+        std::atomic_bool asking{false};
     };
 }

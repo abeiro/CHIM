@@ -17,6 +17,8 @@ namespace chim {
         // The server takes at most 16 files of 256 KiB each.
         static constexpr std::size_t MAX_FILES = 16;
         static constexpr std::size_t MAX_FILE_BYTES = 262144;
+        // The encoded files stay under the server's 2 MiB body limit for this route, with room for the envelope.
+        static constexpr std::size_t MAX_BODY_BYTES = 2097152 - 65536;
 
         // Game thread, when a session is ready: starts the background read and upload. Missing folder or files send nothing.
         static void uploadForSession();

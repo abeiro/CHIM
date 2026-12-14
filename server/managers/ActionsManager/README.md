@@ -375,17 +375,20 @@ Every action can be edited in Configuration > Actions. The values are installati
 **Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
 `description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
 `ActionMetadata::confirmable()` holds, `confirmation` (`none` or `ask`). Confirmable means the action has no confirmation of
-its own (`ActionDefinition::CONFIRM_NONE`), is not self-managed, and reports a receipt. The self-managed actions keep their
+its own (`ActionDefinition::CONFIRM_NONE`), is not self-managed, reports a receipt and has no in-game hold of its own
+(`ActionEligibility::cooldownOwner()`), whose claim a Cancel could not give back. The self-managed actions keep their
 own override path and computed suffixes (fees, fares, targets). For every other built-in, `ActionMetadata::applyToRows()`
 drops a disabled row (withheld reason `disabled`) and puts an edited summary or description in place of the owner's text.
-An edited description replaces the whole text, including any list the server adds for the line. `enabled = false` applies
+When the offered text starts with the default text, the list the server adds for the line (targets, choices) is kept after
+the edited text. `enabled = false` applies
 on dialogue, Rechat, Director scenes (single and multi-actor) and group orders.
 
 **Ask first.** When `confirmation` is `ask`, the direct-line `dialogue.action` that carries `action_receipt` gets
-`result.confirm = {"label"}` (`DialogueActions::askFirst()`). The game asks Allow or Cancel (the plugin action confirmation
-view) before handing the action to its owner. Cancel or no answer reports the receipt `cancelled` (`player_cancel`,
-`expired` or `confirm_unavailable`), and nothing runs. For an action with an in-game hold, the hold is claimed before the
-question, so a cancel still waits out the cooldown.
+`result.confirm = {"label"}` (`DialogueActions::askFirst()`). The game holds the action until its reply is accepted for
+playback, as a two-step sale does, then asks Confirm or Cancel in the CHIM confirmation view, or in the game's message box
+when that view cannot own the screen. A menu or another open question delays the question. Confirm runs the action only
+while its receipt, load and direct line are still current (otherwise `stale`). Cancel, a newer line, a reply that was not
+played or no answer within 60 seconds reports the receipt `cancelled` or `expired`, and nothing runs.
 
 **Return messages.** `NpcActionOutcomes` attaches each receipt's effective `return_message`. `PromptManager::actionOutcomes()`
 writes an applied action with that template instead of "x: happened". The tokens are `{npc}`, `{player}`, `{target}`,
@@ -394,7 +397,7 @@ writes an applied action with that template instead of "x: happened". The tokens
 **Context rules.** `ActionEligibility::CONTEXT_FIELDS` extend the policy: `available_to` (npc, follower), `require_state` and
 `forbid_state` (`in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking`), `location_type`, `allow_locations` and
 `deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
-past midnight) and `rechat` (`hide` or `only`).
+past midnight) and `rechat` (`hide` or `only`; built-ins only, because imported actions are not offered on Rechat turns).
 - `ActionEligibility::turnContext()` reads them from the resolved listener's `scene_observation` speaker state, the turn
   location (`interior`, `name`), `actors.companions` and `gamets`.
 - A state the game did not report fails a require rule and passes a forbid rule. An unknown location, location type or
@@ -405,18 +408,21 @@ past midnight) and `rechat` (`hide` or `only`).
 
 **Cooldown for every action.** A built-in with an in-game hold keeps it. Every other built-in that reports a receipt, and
 every imported action, takes `cooldown_seconds` in real seconds:
-- a built-in counts from that NPC's last `applied` receipt;
-- an imported action counts from its last `core_plugin_request` push.
+- a built-in counts from that NPC's last `applied` receipt in this playthrough;
+- an imported action counts from its last `core_plugin_request` push in this playthrough that `succeeded` or `failed`, so a
+  question the player cancelled starts no cooldown.
 
 **Imported actions.** `core_action_import` (`Version20270103090000`) holds the mod's own definitions, one row per
 `(owner, action_id)` with a unique `action_id`:
-- **Owners.** A CSV source is owner `import_<source>` and wire names `<source>_<id>`. A plugin's `content.actions` are read
+- **Owners.** A CSV source is owner `import_<source>` and wire names `<source>_<id>`. A source is 1 to 24 letters or
+  digits starting with a letter; a file name with any other character is refused. A plugin's `content.actions` are read
   from the plugin registry instead (owner = plugin id), so they follow the plugin's state.
 - **Files.** `ActionImport` checks a file whole: CHIM 4 columns, documented for modders in
   `client/docs/plugins/actions-csv.md`. It previews with a digest and applies all or nothing. An action is replaced only
   when `import_version` rose, and actions the file no longer lists are deleted with their edits.
 - **Edits.** User edits stay in `core_action_metadata` under the same owner, so they survive a re-import. An imported
-  action keeps its mod's rules until the user saves a policy.
+  action keeps its mod's rules, and its `available_to` column as a rule, until the user saves a non-empty policy. An empty
+  policy cannot be told apart from a row that holds only text edits, so saving one goes back to the mod's rules.
 - **Offering.** `ImportedActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
   and `item`, before the rules are checked.
 - **Running.** When the NPC chooses one, `ImportedActions::run()` calls `GameBridge::runAction()` with
@@ -430,7 +436,8 @@ Routes:
   `POST /preview {source, csv}`; `POST / {source, csv, digest}`; `GET /{owner}/export`; `DELETE /{owner}` and
   `DELETE /{owner}/{id}`.
 - The game sends `Data/CHIM/*_actions.csv` once per session to `POST /api/v1/actions/import {"files": [{"name", "csv"}]}`.
-  Each file is applied on its own, and a refused file is reported.
+  Each file is applied on its own, and a refused or failed file is reported. A second file of the same source in one batch
+  is refused. The route is unauthenticated like `plugins/sync`, because the game calls it.
 - `/api/v1/edit/action-policy/{owner}/{id}` takes a core or import owner.
 
 ## Donor action migration preview

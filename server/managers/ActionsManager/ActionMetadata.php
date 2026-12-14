@@ -1065,9 +1065,11 @@ final class ActionMetadata
     {
         $definition = ActionDefinitions::forAction($id);
 
+        // An action with its own hold claims it before the question, so a Cancel would still use up its cooldown.
         return $definition !== null && $definition->confirmation === ActionDefinition::CONFIRM_NONE
             && !in_array($id, self::SELF_MANAGED, true)
-            && in_array($id, ActionDefinitions::receiptActions(), true);
+            && in_array($id, ActionDefinitions::receiptActions(), true)
+            && ActionEligibility::cooldownOwner($id) === null;
     }
 
     /**
@@ -1181,7 +1183,12 @@ final class ActionMetadata
             }
             foreach (['description', 'summary'] as $field) {
                 if (isset($effective['supplied'][$field]) && (isset($row[$field]) || $field === 'description')) {
-                    $row[$field] = $effective['supplied'][$field];
+                    // A row that adds a list for this line (targets, fees) after the default text keeps that list.
+                    $default = self::definition(self::OWNER, $name)['fields'][$field]['default'] ?? '';
+                    $offered = is_string($row[$field] ?? null) ? trim(preg_replace('/\s+/u', ' ', $row[$field]) ?? '') : '';
+                    $suffix = is_string($default) && $default !== '' && str_starts_with($offered, $default)
+                        ? substr($offered, strlen($default)) : '';
+                    $row[$field] = $effective['supplied'][$field] . $suffix;
                 }
             }
             $kept[] = $row;

@@ -46,15 +46,15 @@ final class ActionImport
     /**
      * Returns the source name a file name or a typed name stands for, or null when none can be made.
      *
-     * "MyMod_actions.csv" and "mymod" both give "mymod". Only lowercase letters and digits remain.
+     * "MyMod_actions.csv" and "mymod" both give "mymod". A name must start with a letter and hold only letters and
+     * digits: any other character refuses it, so two different files never share one source.
      */
     public static function sourceOf(string $name): ?string
     {
         $base = strtolower(basename(str_replace('\\', '/', $name)));
-        $base = preg_replace('/(_actions)?\.csv\z/', '', $base) ?? '';
-        $source = preg_replace('/[^a-z0-9]/', '', $base) ?? '';
+        $source = preg_replace('/(_actions)?\.csv\z/', '', $base) ?? '';
 
-        return $source !== '' && strlen($source) <= self::MAX_SOURCE_CHARS ? $source : null;
+        return preg_match('/\A[a-z][a-z0-9]{0,' . (self::MAX_SOURCE_CHARS - 1) . '}\z/', $source) === 1 ? $source : null;
     }
 
     /**
@@ -70,7 +70,7 @@ final class ActionImport
     public static function preview(string $sourceName, string $csv, string $origin): array
     {
         $source = self::sourceOf($sourceName) ?? throw new InvalidArgumentException(
-            'The source name must hold 1 to ' . self::MAX_SOURCE_CHARS . ' letters or digits.'
+            'The source name must hold 1 to ' . self::MAX_SOURCE_CHARS . ' letters or digits, starting with a letter.'
         );
         $owner = ImportedActions::OWNER_PREFIX . $source;
         $problems = [];
@@ -437,19 +437,31 @@ final class ActionImport
      * Returns who already uses a wire name, or null when $owner may take it.
      *
      * A plugin's PHP actions are checked only for CSV sources: while a plugin's manifest is read, the registry
-     * being replaced may still list that plugin's own older actions.
+     * being replaced may still list that plugin's own older actions. For the same reason a plugin owner is
+     * checked against the stored CSV actions only: reading every imported action loads the plugin registry,
+     * which would rebuild it again from inside its own rebuild.
      */
     private static function nameTakenBy(string $id, string $owner): ?string
     {
-        if (ActionEligibility::ownerOf($id) === ActionMetadata::OWNER || ActionRegistry::find($id) !== null) {
+        if (in_array($id, ActionEligibility::actionIds(), true) || ActionRegistry::find($id) !== null) {
             return 'a built-in action';
+        }
+        if (!str_starts_with($owner, ImportedActions::OWNER_PREFIX)) {
+            try {
+                foreach (ActionImportDAO::readAll() as $row) {
+                    if ($row['id'] === $id) {
+                        return $row['owner'];
+                    }
+                }
+            } catch (Throwable) {
+                return null;
+            }
+
+            return null;
         }
         $imported = ImportedActions::find($id);
         if ($imported !== null && $imported['owner'] !== $owner) {
             return $imported['owner'];
-        }
-        if (!str_starts_with($owner, ImportedActions::OWNER_PREFIX)) {
-            return null;
         }
         try {
             $registry = PluginManager::createDefault()->loadRegistry();

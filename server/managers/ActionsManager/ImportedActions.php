@@ -79,6 +79,12 @@ final class ImportedActions
         // A wire name belongs to its first owner; the import checks already refuse a second one.
         $byName = [];
         foreach ($actions as $action) {
+            // The available_to column is one of the mod's offer rules; a rules cell that names it wins.
+            $audience = is_array($action['available_to'] ?? null) ? $action['available_to'] : ActionEligibility::AUDIENCES;
+            $action['rules'] = is_array($action['rules'] ?? null) ? $action['rules'] : [];
+            if (!isset($action['rules']['available_to']) && array_diff(ActionEligibility::AUDIENCES, $audience) !== []) {
+                $action['rules']['available_to'] = array_values($audience);
+            }
             $byName[$action['id']] ??= $action;
         }
         self::$actions = array_values($byName);

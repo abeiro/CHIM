@@ -153,14 +153,23 @@ final class PluginGameDAO
     /**
      * Returns when a plugin last ran one action for one NPC, or for any NPC when $characterId is null, or null.
      *
-     * A push that never reached the game does not count.
+     * A push that never reached the game does not count. $playthroughId, when given, keeps one playthrough's pushes;
+     * $finishedOnly keeps only those the game ran (succeeded or failed), so a question the player cancelled does not.
      */
-    public static function lastActionAt(string $pluginId, string $action, ?int $characterId): ?DateTimeImmutable
-    {
+    public static function lastActionAt(
+        string $pluginId,
+        string $action,
+        ?int $characterId,
+        ?string $playthroughId = null,
+        bool $finishedOnly = false,
+    ): ?DateTimeImmutable {
         $value = self::connection()->fetchOne(
             "SELECT MAX(created_at) FROM core_plugin_request WHERE kind = 'action' AND plugin_id = :plugin "
-            . 'AND action = :action ' . ($characterId === null ? '' : 'AND character_id = :character ') . "AND status <> 'dropped'",
+            . 'AND action = :action ' . ($characterId === null ? '' : 'AND character_id = :character ')
+            . ($playthroughId === null ? '' : 'AND playthrough_id = :playthrough ')
+            . ($finishedOnly ? "AND status IN ('succeeded', 'failed')" : "AND status <> 'dropped'"),
             ['plugin' => $pluginId, 'action' => $action] + ($characterId === null ? [] : ['character' => $characterId])
+                + ($playthroughId === null ? [] : ['playthrough' => $playthroughId])
         );
 
         return is_string($value) ? new DateTimeImmutable($value) : null;

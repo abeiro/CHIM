@@ -81,6 +81,8 @@ namespace chim {
             ArrestPlayer::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
             HireCarriage::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
             MakeFollower::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argOriginEpoch, argSpeakerId, argMessageId, argAccepted);
+            // An Ask-first action is asked only after this reply was accepted for playback, as a two-step sale is.
+            DialogueActions::get().noteReplyQueued(argChainId, argRequestId, argSessionId, argAccepted);
         }
 
         // A string field, or an empty string when it is missing or not text.
