@@ -485,9 +485,12 @@ final class NarratorCheckpoints
             $manifest = $dao->manifest($parent);
             $joining = ($input['join_conversation'] ?? false) === true;
             $invite = $manifest['invitation'] ?? [];
+            // Private correlation only. The heard checkpoint and its single-use operation still authorize each guest.
+            $conversationId = isset($input['conversation_id']) ? self::id($input['conversation_id']) : null;
             $prefs = NarratorConversation::read($playthrough);
             if ($joining && (($invite['token'] ?? null) !== $parent || $invite['session'] !== $session
                 || $invite['operation'] !== $operation || $invite['speaker'] !== $narrator
+                || ($invite['conversation_id'] ?? null) !== $conversationId
                 || $invite['revision'] !== $prefs['revision'] || !in_array($narrator, $prefs['included'], true)
                 || !Playthrough::companionCommentSessionMatches($playthrough, $session)
                 || array_intersect(array_keys($input), ['scene', 'commentary', 'object', 'book', 'book_summary', 'trigger', 'narrator_actions', SmartWaitScene::FIELD])
@@ -588,6 +591,7 @@ final class NarratorCheckpoints
                 'candidates' => $candidates,
                 'prefs' => $prefs,
                 'joining' => $joining,
+                'conversation_id' => $conversationId,
                 'background' => $background,
                 'object' => isset($entry['object']),
                 'book' => $reading,
@@ -695,6 +699,9 @@ final class NarratorCheckpoints
                 $guest = $prepared['candidates'][array_rand($prepared['candidates'])];
                 $manifest['invitation'] = ['token' => $token, 'session' => $session, 'operation' => self::newId(),
                     'speaker' => $guest, 'spoken' => [...$spoken, $guest], 'revision' => $prefs['revision']];
+                if ($prepared['conversation_id'] !== null) {
+                    $manifest['invitation']['conversation_id'] = $prepared['conversation_id'];
+                }
             }
             // A summary carries the parent's reading over unchanged; only its action tells it apart, and its
             // answer repeats that reading so the game can match it to the applied parent.

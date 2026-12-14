@@ -123,6 +123,8 @@ namespace chim {
             // Set only for a quest comment that reserved NPCs; its narrator reply may play only once released.
             std::shared_ptr<QuestRelease> questRelease;
             bool joining = false;
+            // Private invitation only. Never register a narrator in a nearby NPC cast.
+            std::string conversationId;
         };
 
         // What became of the newest random or bored line, by its reply id. Callbacks only record it here; the
@@ -849,7 +851,8 @@ namespace chim {
         // bored trigger's occurrence_id is also its operation_id, and it claims the lane only while no other
         // reply is pending and no manual work followed argManualSeen, the manualWork count its decision saw.
         bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
-            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}, std::string argInvitation = {}) {
+            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}, std::string argInvitation = {},
+            std::string argPrivateConversation = {}) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
@@ -877,6 +880,12 @@ namespace chim {
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (joining) {
                 body["join_conversation"] = true;
+            } else if (!argBook && !argCommentary && argTrigger.is_null() && argTurn.addressee.object.is_null()
+                && ConversationRegistry::enabled()) {
+                argPrivateConversation = Uuid::random();
+            }
+            if (!argPrivateConversation.empty()) {
+                body["conversation_id"] = argPrivateConversation;
             }
             if (!argTurn.addressee.object.is_null()) {
                 body["object"] = argTurn.addressee.object;
@@ -911,6 +920,7 @@ namespace chim {
                 reply.resultDeadline = std::chrono::steady_clock::now() + MANUAL_RESULT_WAIT;
             }
             reply.joining = joining;
+            reply.conversationId = std::move(argPrivateConversation);
             reply.book = std::move(argBook);
             if (automatic) {
                 reply.trigger = kind;
@@ -989,7 +999,7 @@ namespace chim {
             const Operation witness{reply.operation.session, reply.operation.generation, child.token, nullptr};
             const auto operation = NarratorCheckpoint::beginIfIdle(witness, child.narratorId, child.definitionId);
             if (operation && !generate(NarratorDialogue::Turn{*operation, reply.admission, Addressee{guestId, definition, nullptr}},
-                    nullptr, false, false, nullptr, std::nullopt, 0, {}, invitation)) {
+                    nullptr, false, false, nullptr, std::nullopt, 0, {}, invitation, reply.conversationId)) {
                 NarratorCheckpoint::finish(*operation);
             }
         }
