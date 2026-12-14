@@ -1,10 +1,9 @@
 # ScheduleManager: NPC schedules
 
-Daily schedules an author writes for one NPC: "every day, go to this place and
-visit it, or stay there, at this time". The editor API saves definitions.
-The explicit schedule tick can exercise the native connection in an authorized
-test. The supervisor does not register it. Automatic scheduling requires the
-Skyrim acceptance gate.
+Each schedule sends one NPC to visit or stay at a destination on selected game days. The editor API saves definitions.
+The schedule worker uses the game clock for the active playthrough. The game owns Travel,
+switches to Stay and releases assignments at the deadline even if the server disconnects.
+[Native behaviour](../../../client/docs/design/npc-schedule.md) describes the required plugin.
 
 Code:
 
@@ -24,12 +23,72 @@ Code:
   `Version20261126173200` (`core_npc_schedule_occurrence`). Their IDs are
   kept apart from the Persistent Tasks migrations written at the same time.
 
+## Arrival rules
+
+Migration `Version20270102084000` keeps existing entries daily. In the NPC editor, choose **Repeat**
+and set one arrival time per entry. For two arrivals per day, use two entries. These are game calendar
+rules, independent of host time and Unix cron. The same rules apply to the optional seventh field
+of a dialogue or Background Life proposal, e.g. `new|stay|Riverwood|13:30|45|Gather herbs|weekly:mon,fri`.
+
+| Repeat | Stored recurrence | Meaning |
+| --- | --- | --- |
+| Every day | `daily` | Default for new schedules |
+| Once | `once:0201-08-18` | One visit or stay on 18 Last Seed, 4E 201 |
+| Selected weekdays | `weekly:mon,wed,fri` | Game day zero is Sundas, then Morndas through Loredas |
+| Every N days | `every:3:0201-08-18` | Start on this date and repeat every 1–999 game days |
+| Days of the month | `monthly:1,15,31` | Skip missing dates in shorter months |
+
+NPCs can say `once:today` or `once:tomorrow` in a proposal. The server fixes the date before confirmation.
+Travel can start on the previous day. A missed appointment never moves to a later day. An expired
+entry remains available to edit, and counts toward the same 12-entry limit. Disable or reuse an old
+entry if it would conflict on an earlier save. Omitted recurrence preserves the current rule on edits.
+
+## Unified NPC timetable
+
+ScheduleManager combines read-only Skyrim package observations with CHIM commitments. Only CHIM
+entries count toward the limit of 12. The editor and the in-game view show both sources in clock order.
+An NPC can change any of its own commitments through dialogue or Background Life. The recorded origin
+of the last write distinguishes these paths for diagnostics. Player edits transfer ownership to the player.
+
+The game thread reads the active package when loaded, the base list and packages supplied by quest
+aliases. The client sends at most 48 distinct rows. Fixed reference inputs can identify a place.
+Actor targets, conflicting destinations and unsupported bindings remain unnamed. A procedure such as
+Sandbox does not by itself establish a job. Conditions are reported as conditional, never predicted as true.
+An unrestricted package has no assumed start or duration.
+
+The current timetable takes precedence over earlier dialogue, diary entries and thoughts. A new NPC
+commitment can include a short activity name as the optional sixth field after duration. Time changes
+preserve the name. Disabled commitments remain visible as inactive. A plan does not prove attendance.
+
+Direct conversation carries an actor-bound snapshot. The editor and opted-in Drive reflection ask
+schedule.routines.get for one placed reference in the active load. These observations expire with the
+request. An old client, missing actor, ambiguous reference or stale session leaves the CHIM list usable.
+The combined gap calculation includes travel, wraps midnight and excludes known timed windows for the current game day,
+including possible conditional routines. Without a date it conservatively includes every day. It does not promise availability. Both NPC entry
+points reject overlap with a fixed unconditional daily Sleep, Eat, Guard or KeepAnEyeOn window.
+Other Skyrim overlaps are advisory. An explicit editor change can override a routine.
+The existing native execution guards continue to defer to combat, quest packages and explicit orders.
+
+- schedules.dialogue enables management and timetable context on eligible direct lines by default.
+  The dialogue reply proposes a one-time or repeating visit or stay. Decisions selects the action. Only a confirmed
+  first receipt can apply it. A spoken agreement alone does not establish success.
+- schedules.notify shows proposal notifications by default.
+- schedules.author defaults off. Enabling it allows an NPC to take over player-authored entries.
+- schedules.background defaults off. With Drive and automatic actions on, the first standard reflection
+  each game day may propose a routine using the same place, 24-hour time and duration format as dialogue.
+  Decisions can approve or keep. Unavailable decisions leave the timetable unchanged.
+
+Migration Version20270102083000 preserves old schedules as player-authored. Save marks retain NPC
+routines alongside closed outcomes. Loading restores the matching mark. Player edits take priority
+and overlapping restored routines are disabled. Stop new NPC changes via the settings above before
+rolling back. Preserve the database columns and saved history.
+
 ## What is authored
 
 A schedule belongs to exactly one owner: a playthrough UUID (lowercase) and a
 `core_npc.character_id`. There is no global schedule, no fallback to the
-active playthrough and no lookup by name. Every write sends all seven
-fields. A missing or unknown field, or a value of the wrong type, is refused
+active playthrough and no lookup by name. Every write sends seven required
+fields and may include a recurrence. A missing or unknown field, or a value of the wrong type, is refused
 before the database is used.
 
 | Field | Value |
@@ -41,6 +100,7 @@ before the database is used.
 | `travel_minutes` | game minutes of travel before arriving, 0 to 720 |
 | `duration_minutes` | game minutes of the activity after arriving, at least 1 |
 | `enabled` | `true` or `false` |
+| `recurrence` | Optional arrival rule from the table above |
 
 `travel_minutes + duration_minutes` is at most 1440, so an occurrence never
 reaches the next day's occurrence of the same schedule. An NPC may have at
@@ -92,6 +152,7 @@ and nothing written.
 | `limit_reached` | the NPC already has 12 schedules |
 | `invalid_destination` | see [Destination](#destination) |
 | `destination_changed` | the destination ID now has another key, or `$rebindKey` is not its key, see [Destination](#destination) |
+| `expired` | one-time window ended or travel would begin before game time zero |
 | `overlap` | an enabled schedule would overlap another enabled one of the NPC (`conflict_schedule_id`) |
 | `revision_exhausted` | the revision reached the largest BIGINT |
 
@@ -115,7 +176,7 @@ disabled schedule runs the check again.
 
 `ScheduleClock::occurrenceAt($times, $gamets, WorldManager::startOffset())`
 returns the occurrence running at `$gamets`, or the next one when none is
-running. An occurrence whose travel would start before gamets 0 is never
+running, or `null` for an exhausted one-time entry. An occurrence whose travel would start before gamets 0 is never
 returned, so at game start every time is at least 0 and `day` is never
 negative. An occurrence has:
 
@@ -297,9 +358,9 @@ cannot round them.
 | Method | Path | Body | Answer |
 | --- | --- | --- | --- |
 | GET | `…/{character_id}` | | 200 `{playthrough_id, character_id, items, max}` |
-| POST | `…/{character_id}` | exactly the seven fields | 201 `{item, changed: true}` |
+| POST | `…/{character_id}` | seven fields plus optional `recurrence` | 201 `{item, changed: true}` |
 | GET | `…/{schedule_id}` | | 200 `{item}` |
-| PUT | `…/{schedule_id}` | the seven fields, `expected_revision`, `rebind_key` (null or a key) | 200 `{item, changed}` |
+| PUT | `…/{schedule_id}` | seven fields, optional `recurrence`, `expected_revision`, `rebind_key` (null or a key) | 200 `{item, changed}` |
 | GET | `…/occurrences` | | 200 `{playthrough_id, character_id, items}`: the 50 newest reservations |
 
 Checks run before any database work, in this order: `LocalAccess` (403
@@ -316,32 +377,26 @@ or marks an arrival.
 An occurrence is listed without its `token`. The token is only for commands
 to the game and reports back, so no editor or user answer ever includes it.
 
-## Explicit tick
+## Schedule execution
 
-`php bin/npc-schedule-tick.php <character-id> <schedule-id> <revision>`
-advances one pending operation for the active load or starts the specified
-due occurrence. For a manually started test near the activity start,
-`--follow-seconds=1..300` polls briefly so Travel release and Stay can land
-within the native observation window. There is no background registration.
-The NPC must resolve to one placed actor. A curated or
-player-marked place may be authored; execution requires a game location with
-a marker the native plugin accepts.
+`workers/NpcSchedule/NpcScheduleWorker.php` selects active and due characters in a bounded
+batch. Travel and Stay use one token. The server records completion from a matching terminal
+receipt for the same character, marker, schedule revision and load. A socket failure preserves
+the pending token. A new load drops its authority. The per-character journal migration is
+`Version20261231200000`. Apply it before running the worker. A downgrade requires at most
+one live operation per playthrough.
 
-The execution journal keeps the candidate and the phase across restarts.
-The native clock supplies a fresh connection witness each tick. An uncertain
-apply is reconciled using its original operation token. The tick tries another
-candidate only after the plugin explicitly rejects that marker. Travel and Stay
-use distinct tokens. The pending Travel release is saved before the release is
-sent, and the Stay is applied at the activity start after Travel arrival.
+The game accepts up to ten NPCs at once. Additional NPCs defer within their original windows.
+A Visit ends on observed arrival. A Stay requires continuous native observations through its
+end. Crossing the deadline by waiting cannot supply missing observations. The editor shows
+the latest outcome or pending reason when refreshed.
 
-Closed Stay credit requires the native `stayed` / `stay_complete` result in
-the same load. A new load never resumes the old token. Closed outcomes
-participate in save rollback; a restored outcome gives no native authority.
+Game locations use their enabled markers. A named place uses exterior markers in its own
+worldspace and radius. Up to eight candidates are checked. No usable marker means no movement.
+There is no teleport or inferred arrival for unloaded actors.
 
-No automatic worker is registered. Actual marker arrival, Stay, direct orders,
-and disconnect behavior still require authorized Skyrim acceptance. If the
-server never comes back, the current plugin does not time out Travel on its
-own.
+The old `bin/npc-schedule-tick.php` command remains a manual compatibility check for the
+two-token path. Use the worker for the single-token path. Both share the same character journal.
 
 ## Retention
 

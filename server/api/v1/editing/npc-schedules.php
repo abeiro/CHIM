@@ -29,6 +29,8 @@ use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
 use Chim\Managers\ScheduleManager\ScheduleEditor;
+use Chim\Workers\NpcSchedule\NpcScheduleWorker;
+use Chim\Workers\Supervisor\WorkerWake;
 
 require_once __DIR__ . '/../../../vendor/autoload.php';
 
@@ -84,6 +86,9 @@ function handleNpcScheduleEdit(string $method, array $key): void
     try {
         Database::boot();
         $answer = ScheduleEditor::answer($path, $write);
+        if ($write !== null && ($answer['body']['changed'] ?? false)) {
+            (new WorkerWake())->signal(NpcScheduleWorker::NAME);
+        }
         sendJsonResponse($answer['status'], $answer['body']);
     } catch (InvalidArgumentException $exception) {
         // NpcScheduleDAO's messages are fixed texts too.

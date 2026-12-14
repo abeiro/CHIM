@@ -274,6 +274,9 @@ namespace chim {
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
 
+        // Name only the owner of the exact playing voice, never the next prepared line.
+        RE::FormID audibleSpeaker(std::uint64_t argVoice);
+
         // Any thread. True while a line that argActorId speaks or is spoken to waits in the queue, or while
         // argActorId's own line is being prepared or spoken. HeadTracking asks before it releases an NPC.
         bool hasLineFor(RE::FormID argActorId);
@@ -425,6 +428,7 @@ namespace chim {
         bool                    speaking = false;
         // Under mutex with speaking. The actor of that window. 0 for the narrator and when the window is empty.
         RE::FormID              speakingActor = 0;
+        std::uint64_t           speakerVoice = 0;
         // Under mutex. Set for the whole of speak(), including the download before sound starts.
         RE::FormID              preparedSpeaker = 0;
         // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.

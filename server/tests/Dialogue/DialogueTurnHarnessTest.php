@@ -181,8 +181,8 @@ final class DialogueTurnHarnessTest extends TestCase
         ]]]);
 
         $prompt = $turn['llm_bodies'][0] ?? '';
-        $this->assertStringContainsString('Nenya (93 units away)', $prompt, $turn['answer'] . $turn['log']);
-        $this->assertSame(1, substr_count($prompt, 'units away)'), $prompt);
+        $this->assertStringContainsString('Nenya: 1 m away', $prompt, $turn['answer'] . $turn['log']);
+        $this->assertSame(1, substr_count($prompt, ' m away'), $prompt);
     }
 
     /**

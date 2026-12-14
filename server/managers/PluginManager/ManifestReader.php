@@ -46,8 +46,8 @@ final class ManifestReader
     ];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
-    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1.
-    private const CONTENT_KINDS = ['lore', 'bios'];
+    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -174,7 +174,7 @@ final class ManifestReader
         $page = $this->page($data['page'] ?? null, $directory, $web, $problems);
         $actions = $this->actions($data['actions'] ?? [], $problems);
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
-        $content = $this->content($data['content'] ?? [], $directory, $problems);
+        $content = $this->content($data['content'] ?? [], $directory, $id, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
         $migrationProblems = PluginMigrator::problemsIn($directory);
         array_push($problems, ...$migrationProblems);
@@ -245,12 +245,13 @@ final class ManifestReader
      * "lore" names {"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}, ...]},
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
      * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
-     * PluginBioPack::read().
+     * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
+     * checked here by PluginWorldRules::read() against the plugin's $id.
      *
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
      */
-    private function content(mixed $content, string $directory, array &$problems): array
+    private function content(mixed $content, string $directory, string $id, array &$problems): array
     {
         if (!is_array($content) || ($content !== [] && array_is_list($content))) {
             $problems[] = '"content" must map content kinds to files.';
@@ -277,6 +278,14 @@ final class ManifestReader
                 PluginBioPack::read($file, $where, $problems);
                 if (count($problems) === $before) {
                     $checked['bios'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'world_rules') {
+                $before = count($problems);
+                PluginWorldRules::read($file, $where, $id, $problems);
+                if (count($problems) === $before) {
+                    $checked['world_rules'] = $path;
                 }
                 continue;
             }

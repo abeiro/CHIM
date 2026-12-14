@@ -18,6 +18,7 @@ declare(strict_types=1);
 namespace Chim\Managers\ActionsManager;
 
 use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\VisionManager\NpcPerception;
 
 final class PickUpItemAction
 {
@@ -152,7 +153,7 @@ final class PickUpItemAction
     {
         $parts = [];
         foreach ($items as $item) {
-            $parts[] = $item['name'] . ' (' . (int) round($item['distance']) . ' units away)';
+            $parts[] = $item['name'] . ' (' . NpcPerception::metres($item['distance']) . ' m away)';
         }
 
         return $parts === [] ? '' : 'Loose objects near you: ' . implode(', ', $parts) . '.';

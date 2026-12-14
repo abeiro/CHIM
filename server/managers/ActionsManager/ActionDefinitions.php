@@ -523,6 +523,7 @@ final class ActionDefinitions
                 sceneCapability: FollowActorAction::CAPABILITY,
                 sceneAdmissionOrder: 1,
             ),
+            ...ScheduleAction::definitions(),
             new ActionDefinition(
                 family: NpcTaskAction::CREATE,
                 label: 'Create task',

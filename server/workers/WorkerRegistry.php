@@ -18,6 +18,7 @@ use Chim\Workers\BglLife\BglLifeWorker;
 use Chim\Workers\BglTrack\BglTrackWorker;
 use Chim\Workers\BiographyAutofill\BiographyAutofillWorker;
 use Chim\Workers\DynamicBiography\DynamicBiographyWorker;
+use Chim\Workers\NpcSchedule\NpcScheduleWorker;
 use Chim\Workers\PluginEvents\PluginEventsWorker;
 use Chim\Workers\GameplayOghma\GameplayOghmaWorker;
 use Chim\Workers\IndividualMemory\IndividualMemoryWorker;
@@ -41,6 +42,7 @@ final class WorkerRegistry
         BglTrackWorker::NAME => BglTrackWorker::class,
         BiographyAutofillWorker::NAME => BiographyAutofillWorker::class,
         DynamicBiographyWorker::NAME => DynamicBiographyWorker::class,
+        NpcScheduleWorker::NAME => NpcScheduleWorker::class,
         PluginEventsWorker::NAME => PluginEventsWorker::class,
         GameplayOghmaWorker::NAME => GameplayOghmaWorker::class,
         IndividualMemoryWorker::NAME => IndividualMemoryWorker::class,

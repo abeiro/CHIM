@@ -1,4 +1,4 @@
-/** Gameplay Dynamic Oghma (Oghma Infinium → Gameplay Dynamic Oghma tab), laid out like its sibling tabs:
+/** Dynamic Oghma (Oghma Infinium → Dynamic Oghma tab), laid out like its sibling tabs:
     - a summary strip: whether it runs and reaches prompts, the entry counts and the worker's last pass;
     - the Settings card: every oghma.gameplay.* value, grouped, each linked to its row in Settings;
     - the entries table with the library toolbar (kind and status filters, search), count line and pager. Each entry
@@ -32,9 +32,9 @@ ChimUi.page('oghma-gameplay', ctx => {
     const STEPS = {witness: 'the witnesses', hold: 'the hold', faction: 'their factions', neighbour: 'the neighbouring holds', common: 'all of Skyrim'};
     const HOLDS = {haafingar: 'Haafingar', hjaalmarch: 'Hjaalmarch', pale: 'The Pale', winterhold: 'Winterhold', eastmarch: 'Eastmarch',
         rift: 'The Rift', falkreath: 'Falkreath', reach: 'The Reach', whiterun: 'Whiterun', solstheim: 'Solstheim', common: 'All of Skyrim'};
-    // Settings, grouped and named as in Settings → Context → Gameplay Dynamic Oghma; a key not listed still shows under Other.
+    // Settings, grouped and named as in Settings → Context → Dynamic Oghma; a key not listed still shows under Other.
     const SETTING_GROUPS = [
-        ['Switches', {'oghma.gameplay.enabled': 'Gameplay Dynamic Oghma', 'oghma.gameplay.shadow': 'Shadow mode (record only)'}],
+        ['Switches', {'oghma.gameplay.enabled': 'Dynamic Oghma', 'oghma.gameplay.shadow': 'Shadow mode (record only)'}],
         ['Who Knows Whom', {'oghma.gameplay.knows.enabled': 'Who knows whom', 'oghma.gameplay.knows.talk_days': 'Talk days to know well',
             'oghma.gameplay.knows.party_days': 'Party days to know well', 'oghma.gameplay.knows.relationship_affinity': 'Relationship affinity (±)',
             'oghma.gameplay.knows.bgl_counts': 'Background Life talks count', 'oghma.gameplay.knows.heard_of': 'Hear of named NPCs',
@@ -76,7 +76,7 @@ ChimUi.page('oghma-gameplay', ctx => {
         const response = await ctx.api.send(ctx.url.edit(BASE + path), {signal: controller.signal}).catch(error => { throw error.cause || error; });
         if (response.status === 403) throw new Error('Open this page from this server or sign in to view it.');
         if (!response.ok || response.data === null || typeof response.data !== 'object') {
-            throw new Error(typeof response.data?.error === 'string' && response.data.error ? response.data.error : 'Gameplay Dynamic Oghma could not be loaded.');
+            throw new Error(typeof response.data?.error === 'string' && response.data.error ? response.data.error : 'Dynamic Oghma could not be loaded.');
         }
         return response.data;
     };
@@ -251,7 +251,7 @@ ChimUi.page('oghma-gameplay', ctx => {
                 h('div', {class: 'chim-library-filter'}, h('strong', {class: 'chim-library-filter-label', id: 'oghma-gp-status-label', text: 'Status:'}), filterLinks('status', STATUSES, 'oghma-gp-status-label'))),
             h('div', {class: 'action-container'}, search));
         const holder = h('div');
-        const pager = ChimLibraryList.pagerHtml({offset, size: PAGE, total, hrefFor: value => url({offset: value ? String(value) : ''}), label: 'Gameplay Dynamic Oghma pagination'});
+        const pager = ChimLibraryList.pagerHtml({offset, size: PAGE, total, hrefFor: value => url({offset: value ? String(value) : ''}), label: 'Dynamic Oghma pagination'});
         if (items.length) {
             holder.innerHTML = ChimLibraryList.countHtml({first: offset + 1, last: offset + items.length, total, noun: total === 1 ? 'entry' : 'entries', size: PAGE, offset});
         }
@@ -260,7 +260,7 @@ ChimUi.page('oghma-gameplay', ctx => {
         rowsBox.replaceChildren(...nodes([
             toolbar,
             items.length ? holder.firstElementChild : null,
-            items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Gameplay Dynamic Oghma entries'},
+            items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Dynamic Oghma entries'},
                 h('table', {class: 'oghma-entries oghma-entries--gameplay'},
                     h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'When', 'Action'].map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))) : emptyState(filtered, str(reply.playthrough_id) !== ''),

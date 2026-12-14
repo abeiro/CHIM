@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <string_view>
 
 namespace chim {
     // Offers the direct-line flag and confirms the create_task and resolve_task messages for that line.
@@ -27,6 +28,12 @@ namespace chim {
         // dialogue.action names, each with a result object of the same name.
         static constexpr auto CREATE_ACTION = "create_task";
         static constexpr auto RESOLVE_ACTION = "resolve_task";
+        // Schedule proposals use the same current-line acknowledgement as reminders.
+        static bool isSchedule(std::string_view action) {
+            return action == "create_schedule" || action == "update_schedule" ||
+                action == "cancel_schedule" || action == "resume_schedule";
+        }
+
         // Longest task text, in characters.
         static constexpr std::size_t MAX_TEXT_CHARACTERS = 200;
 

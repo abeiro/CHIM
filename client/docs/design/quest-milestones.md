@@ -45,6 +45,21 @@ record and its local FormID as six upper-case hex digits (light plugins included
   after any stage of a `hold_probes` quest (sieges, the finale, the Season Unending council), and reports
   a side that is neither known nor sent. The starting side is reported only after the other side held the
   hold. Hold sides are history: they are never removed. A game without the `CWOwner` keyword reports none.
+- Hold Jarls (`hold_jarl`, added 2026-12-13): vanilla quests (MQ302, CWResolution01) find a hold's sitting
+  Jarl with `GetInFaction JobJarlFaction`; the Civil War swaps Jarls by moving them in and out of that faction.
+  The watch's `jarls` names the faction and, per hold, the placed actors that can be its Jarl (the server's
+  `jarls.json`, from a read-only xEdit dump: 20 actors for the nine holds). The plugin asks the same condition of
+  each candidate that is alive, at the same moments as the holds, and reports the first that sits (or none) when
+  it differs from the server's newest. A hold none of whose candidates is loaded is not read. Jarls are history
+  too and never removed.
+- Houses and bounties (`house_owned`, `hold_bounty`, added 2026-12-13): the house purchase script
+  (`HousePurchaseScript.PurchaseHouse`) makes `PlayerFaction` the owner of the house's interior cell, and Raven Rock makes
+  the player the owner of Severin Manor. The watch's `houses` lists the cells World Oghma rules name; the plugin reports
+  a cell whose owner is `PlayerFaction` (Skyrim.esm 000DB1) or the player once. The watch's `bounties` names each hold's
+  crime faction; `TESFaction::GetCrimeGold()` is the player's bounty there, reported whenever it differs from the
+  server's newest (a clean record is never sent). Both are read in the load snapshot, at the hold checks and when the
+  player settles in a new location.
+
 
 ## Before turning on ReadJournalEntry
 

@@ -3705,7 +3705,9 @@ private `<target_equipment>` message after the history. Hidden item names
 says the list is a sample that does not tell where an item is worn or what
 else the NPC is or is not wearing. A turn that carries it is kept out of stored
 prompts and payload logs, like the nearby sample. A line Oghma may route goes
-without it, as for the nearby sample.
+without it, as for the nearby sample. When the inventory section of the same
+prompt already lists every shown item as equipped, the section is left out as a
+repeat.
 
 `dialogue_target.equipment` in `context.prompt_excluded_sections` leaves the
 section out for that NPC and changes nothing else. `nearby_actors` and its

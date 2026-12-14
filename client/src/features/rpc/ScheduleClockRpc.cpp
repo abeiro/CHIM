@@ -3,6 +3,8 @@
 #include "features/rpc/ScheduleClockRpc.h"
 
 #include "core/Uuid.h"
+#include "features/references/ReferenceResolver.h"
+#include "skyrim/ActorPosition.h"
 #include "features/saves/SaveState.h"
 
 #include <array>
@@ -22,6 +24,28 @@ namespace chim {
         // been replaced. It still refuses the call after its deadline, after another load began or
         // while no game is loaded.
         RpcDispatcher::get().add(METHOD, RpcDispatcher::Thread::BoundTask, getClock);
+        // Editor and background reads are scoped to the same exact load as schedule dispatch.
+        RpcDispatcher::get().add("schedule.routines.get", RpcDispatcher::Thread::BoundTask, [](const nlohmann::json& params) {
+            RpcOutcome refusal;
+            const auto session = bindSession(params, {"plugin", "refid"}, refusal);
+            if (!session) {
+                return refusal;
+            }
+            if (!params["plugin"].is_string() || !params["refid"].is_string()) {
+                return RpcOutcome::failure("bad_params", "Expected a placed actor reference.");
+            }
+            const auto id = ReferenceResolver::parseRid(params["refid"].get<std::string>());
+            auto* actor = id && *id && *id <= 0xFFFFFF ? ReferenceResolver::findActor(params["plugin"].get<std::string>(), *id) : nullptr;
+            if (!actor) {
+                return RpcOutcome::failure("actor_not_found", "No matching actor.");
+            }
+            auto result = params;
+            result["routines"] = ActorPosition::routines(*actor);
+            if (!LoadEpoch::matches(*session)) {
+                return RpcOutcome::failure("session_mismatch", "The load changed.");
+            }
+            return RpcOutcome::success(std::move(result));
+        });
     }
 
     std::optional<LoadSession> ScheduleClockRpc::bindSession(const nlohmann::json& argParams, std::initializer_list<std::string_view> argOther,

@@ -93,6 +93,7 @@ final class PostgresTestSchema
         'Version20261128071000' => ['core_bgl_letter_courier_receipt'],
         'Version20261128120000' => ['core_bgl_conversation'],
         'Version20261128190700' => ['core_npc_schedule_execution'],
+        'Version20261231200000' => [],
         'Version20261128203000' => ['core_npc_task_destination_run'],
         'Version20261128150000' => ['core_npc_biography_request', 'core_npc_dynamic_profile_history'],
         'Version20261128160000' => [],
@@ -179,12 +180,21 @@ final class PostgresTestSchema
         'Version20261231100000' => [],
         'Version20261231110000' => ['core_tts_filler'],
         'Version20261231120000' => [],
+        'Version20270102083000' => [],
+        'Version20270102084000' => [],
         'Version20261231140000' => ['core_music_connector'],
         'Version20261231150000' => ['core_bard_song'],
         'Version20261231160000' => ['core_bard_song'],
         'Version20261231170000' => [],
         'Version20261231180000' => [],
         'Version20261231190000' => ['core_gesture_clip'],
+        'Version20261231190050' => ['core_character_creation'],
+        'Version20261231190100' => ['core_creator_item_scan'],
+        'Version20261231190200' => [],
+        // Widens the milestone kind check to hold_jarl and rekeys it; no new table.
+        'Version20261231200500' => [],
+        // Widens the milestone kind check to house_owned and hold_bounty and keys them; no new table.
+        'Version20261231210000' => [],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

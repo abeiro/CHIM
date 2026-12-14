@@ -5,6 +5,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\NpcTaskManager;
 
+use Chim\Core\DbManager\Dao\NpcScheduleOccurrenceDAO;
 use Chim\Core\DbManager\Dao\NpcTaskDAO;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Managers\GameRpc\GameCallFailedException;
@@ -59,10 +60,12 @@ final class DestinationTask
                 $this->forget($scope['playthrough_id']);
             }
 
-            if ($this->connection->fetchOne(
-                'SELECT 1 FROM core_npc_schedule_execution WHERE playthrough_id = ? AND session_id = ?',
-                [$scope['playthrough_id'], $scope['session_id']]
-            ) !== false) {
+            $schedule = $this->connection->fetchOne(
+                'SELECT execution FROM core_npc_schedule_execution WHERE playthrough_id = ? AND session_id = ? AND character_id IN (0, ?)',
+                [$scope['playthrough_id'], $scope['session_id'], $characterId]
+            );
+            $pending = $schedule === false ? null : json_decode($schedule, true, 512, JSON_THROW_ON_ERROR);
+            if ($pending !== null && ($pending['phase'] ?? null) !== 'blocked' && !($pending['scheduled'] ?? false)) {
                 return 'schedule_pending';
             }
             $list = NpcTaskDAO::listFor($scope['playthrough_id'], $characterId);
@@ -80,6 +83,21 @@ final class DestinationTask
             $markers = $this->markers($task['task']['destination']);
             if ($markers === []) {
                 return 'no_marker_candidate';
+            }
+            if ($pending !== null && $pending['phase'] !== 'blocked') {
+                // A validated explicit destination outranks this actor's automatic schedule only.
+                $token = $pending['occurrence']['token'];
+                $release = $this->broker->release($scope['playthrough_id'], $scope['session_id'], $scope['witness'],
+                    $token . ':travel', self::TIMEOUT_MS);
+                // Let the schedule worker reconcile a completed receipt before taking over.
+                if (in_array($release['state'] ?? null, ['arrived', 'stayed'], true)) {
+                    return 'schedule_pending';
+                }
+                if (!(new NpcScheduleOccurrenceDAO($this->connection))->interrupt(
+                    $scope['playthrough_id'], $characterId, $scope['session_id'], $token, $scope['gamets']
+                )) {
+                    return 'schedule_pending';
+                }
             }
             $run = [
                 'task_id' => $taskId, 'character_id' => $characterId, 'revision' => $revision,

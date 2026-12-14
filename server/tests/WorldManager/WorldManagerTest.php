@@ -22,7 +22,7 @@ final class WorldManagerTest extends TestCase
 
         $this->assertSame('17th of Last Seed, 4E 201', $world['date']);
         $this->assertSame('12:00 PM', $world['time']);
-        $this->assertSame('afternoon', $world['period']);
+        $this->assertSame('midday', $world['period']);
         $this->assertSame('Whiterun', $world['location']);
         $this->assertNull($world['hold']);
         $this->assertSame([], $world['items']);

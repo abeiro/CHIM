@@ -1261,7 +1261,7 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `{rid, name, distance}` (distance from the NPC, at most 1024). The game already leaves out objects
   the player would steal and quest objects. Objects that share a name are offered once, as the
   nearest of them, so every label maps to exactly one reference. The row's description lists each
-  object with its distance (`Loose objects near you: Dreamstride (144 units away).`) before the
+  object with its distance (`Loose objects near you: Dreamstride (2 m away).`) before the
   accepted labels. The `dialogue.action` has `result.pick_up_item` = `{item_rid}` and the receipt
   mark. The game walks the NPC to the object, picks it up and reports `item_picked_up` (applied),
   `item_absent`, `out_of_reach`, `interrupted`, `actors_unavailable`, `movement_held`,

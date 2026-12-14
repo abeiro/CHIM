@@ -40,15 +40,15 @@ final class ItemDescriptionCustomDAO
     /**
      * Creates or replaces the authored row of one key; created_at of an existing row is kept.
      */
-    public static function save(string $plugin, string $baseid, ?string $name, ?string $description, DateTimeImmutable $now, string $origin = 'manual'): void
+    public static function save(string $plugin, string $baseid, ?string $name, ?string $description, DateTimeImmutable $now, string $origin = 'manual', ?string $tags = null): void
     {
         // origin: 'manual' (typed in the editor) or 'import' (stored from an uploaded file); the last write decides.
         self::getInstance()->connection()->executeStatement(
-            'INSERT INTO core_item_description_custom (plugin, baseid, name, description, created_at, updated_at, origin) '
-            . 'VALUES (:plugin, :baseid, :name, :description, :now, :now, :origin) '
+            'INSERT INTO core_item_description_custom (plugin, baseid, name, description, created_at, updated_at, origin, tags) '
+            . 'VALUES (:plugin, :baseid, :name, :description, :now, :now, :origin, :tags) '
             . 'ON CONFLICT (plugin, baseid) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = EXCLUDED.updated_at, '
-            . 'origin = EXCLUDED.origin',
-            ['plugin' => $plugin, 'baseid' => $baseid, 'name' => $name, 'description' => $description, 'now' => $now->format(self::TIME_FORMAT),
+            . 'origin = EXCLUDED.origin' . ($tags === null ? '' : ', tags = EXCLUDED.tags'),
+            ['plugin' => $plugin, 'baseid' => $baseid, 'tags' => $tags ?? '', 'name' => $name, 'description' => $description, 'now' => $now->format(self::TIME_FORMAT),
                 'origin' => $origin === 'import' ? 'import' : 'manual']
         );
     }

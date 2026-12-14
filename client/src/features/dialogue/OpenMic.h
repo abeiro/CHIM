@@ -162,6 +162,7 @@ namespace chim {
         Settings                settings;
         std::uint64_t           settingsGeneration = 0;
         bool                    muted = false;
+        bool                    headsetOff = false;
         // The utterance in progress (from onset) and the last one finished; 0 when none.
         std::uint64_t           onsetId = 0;
         std::chrono::steady_clock::time_point onsetAt;

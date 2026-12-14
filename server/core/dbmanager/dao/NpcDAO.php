@@ -11,6 +11,7 @@ use Chim\Core\Entities\Base\AbstractNpc;
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Core\Entities\System\NpcDataKeys;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\NpcRegistration\NpcRegistrationRequest;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
@@ -35,6 +36,52 @@ class NpcDAO
     public static function configure(EntityManagerInterface $entityManager): void
     {
         self::$instance = new self($entityManager);
+    }
+
+    /** Link an exact co-save placement to the authored profile, including when a later save reused the FF reference. */
+    public static function bindCreatedActor(NpcRegistrationRequest $request, string $base, string $plugin): int
+    {
+        $db = self::getInstance()->entityManager->getConnection();
+        return $db->transactional(static function () use ($db, $request, $base, $plugin): int {
+            $scope = PlaythroughDAO::captureTimelineSession();
+            if ($scope['session_id'] !== $request->sessionId) {
+                throw new LogicException('Character belongs to a different load.');
+            }
+            $rid = $request->rid->value;
+            NpcActorDAO::lockActorKey($db, NpcActor::RUNTIME_PLUGIN, $rid);
+            $row = $db->fetchAssociative('SELECT * FROM core_character_creation
+                WHERE creation_key=? AND playthrough_id=? AND base_formid=? FOR UPDATE',
+                [$request->creationKey, $scope['playthrough_id'], $base]);
+            if (!$row || ($row['bound_session'] === $request->sessionId && $row['bound_rid'] !== $rid)) {
+                throw new LogicException('Invalid character placement.');
+            }
+            // Check ownership as well as the local ID, including on co-save reload without the menu catalog.
+            $recipe = json_decode($row['recipe'], true, 16, JSON_THROW_ON_ERROR);
+            $owner = str_starts_with($recipe['face'], 'donor/') || !str_contains($recipe['face'], ':')
+                ? 'chim.esp' : explode(':', $recipe['face'], 2)[0];
+            if ($owner !== $plugin) {
+                throw new LogicException('Character base plugin mismatch.');
+            }
+            $id = (int) $row['character_id'];
+            if ($row['bound_rid'] && $row['bound_rid'] !== $rid) {
+                $db->executeStatement("DELETE FROM core_npc_actor WHERE plugin='' AND character_id=? AND refid=?", [$id, $row['bound_rid']]);
+            }
+            $db->executeStatement("INSERT INTO core_npc_actor
+                (plugin, refid, character_id, name, race, gender, actor_class, base_plugin, base_formid)
+                VALUES ('', ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (plugin,refid) DO UPDATE SET character_id=EXCLUDED.character_id, name=EXCLUDED.name,
+                race=EXCLUDED.race, gender=EXCLUDED.gender, actor_class=EXCLUDED.actor_class,
+                base_plugin=EXCLUDED.base_plugin, base_formid=EXCLUDED.base_formid, template_plugin=NULL, template_formid=NULL",
+                [$rid, $id, $request->name, $request->race, $request->gender, $request->actorClass, $plugin, $base]);
+            if ($row['bound_session'] === null) {
+                $metadata = self::decodeMetadata($db->fetchOne('SELECT metadata FROM core_npc WHERE character_id=? FOR UPDATE', [$id]));
+                $metadata['settings']['bgl.enabled'] = $recipe['background'];
+                $db->executeStatement('UPDATE core_npc SET metadata=? WHERE character_id=?', [$metadata, $id], [0 => Types::JSON]);
+            }
+            $db->executeStatement('UPDATE core_character_creation SET bound_session=?, bound_rid=? WHERE character_id=?',
+                [$request->sessionId, $rid, $id]);
+            return $id;
+        });
     }
 
     public static function find(int $characterId): ?AbstractNpc
@@ -186,10 +233,13 @@ class NpcDAO
             // The key's advisory lock comes before its row, as for every other actor writer, so they cannot deadlock.
             NpcActorDAO::lockActorKey($connection, NpcActor::RUNTIME_PLUGIN, $rid);
             $current = $connection->fetchAssociative(
-                'SELECT character_id, name FROM core_npc_actor WHERE plugin = :plugin AND refid = :refId' . $lock,
+                'SELECT a.character_id, a.name, EXISTS (
+                    SELECT 1 FROM core_character_creation c WHERE c.character_id=a.character_id AND c.creation_key IS NOT NULL
+                ) AS created_actor FROM core_npc_actor a WHERE a.plugin = :plugin AND a.refid = :refId' . $lock,
                 $key
             );
-            if ($current === false || (string) $current['name'] === $name) {
+            // A reused FF ID with a matching name must never take over a creator profile.
+            if ($current === false || (!$current['created_actor'] && (string) $current['name'] === $name)) {
                 $connection->commit();
                 if ($current !== false) {
                     return ['character_id' => (int) $current['character_id'], 'created' => false, 'replaced_character_id' => null];
