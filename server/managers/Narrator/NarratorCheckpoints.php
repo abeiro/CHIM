@@ -136,6 +136,7 @@ use Chim\Managers\BookManager\BookSummary;
 use Chim\Managers\BookManager\CompanionReading;
 use Chim\Managers\BookManager\NarratorBookSequence;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\SmartWaitScene;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 use Chim\Managers\PluginManager\Api\TurnKind;
@@ -592,6 +593,7 @@ final class NarratorCheckpoints
                 'prefs' => $prefs,
                 'joining' => $joining,
                 'conversation_id' => $conversationId,
+                'generations' => $input['generations'] ?? 2,
                 'background' => $background,
                 'object' => isset($entry['object']),
                 'book' => $reading,
@@ -662,8 +664,26 @@ final class NarratorCheckpoints
             // Only an ordinary narrator's reply or requested commentary may read Skyrim knowledge; an object has no tags,
             // and a welcome, random or bored cue keeps only its own sources.
             $knowledge = $prepared['object'] || $trigger !== null || $wait !== null ? [] : self::knowledge($prepared['settings'], $prepared['history'], $scene, $commentary);
-            $text = NarratorReply::generate($prepared['settings'], $prepared['context'], $scene, $prepared['background'], $commentary, $prepared['object'], $trigger,
-                knowledge: $knowledge, wait: $wait, turnHooks: $turnHooks, requestId: $operation);
+            // Share only the generation budget with other casts, outside both checkpoint transactions.
+            $release = null;
+            if ($prepared['conversation_id'] !== null) {
+                $branch = NarratorBranches::open($playthrough);
+                $release = DialogueRechat::acquireGeneration([
+                    'multichat' => true,
+                    'playthrough_id' => $playthrough,
+                    'conversation_id' => $prepared['conversation_id'],
+                    'generations' => $prepared['generations'],
+                ], static fn (): bool => !Playthrough::companionCommentSessionMatches($playthrough, $session)
+                    || $branch->generationCancelled($operation));
+            }
+            try {
+                $text = NarratorReply::generate($prepared['settings'], $prepared['context'], $scene, $prepared['background'], $commentary, $prepared['object'], $trigger,
+                    knowledge: $knowledge, wait: $wait, turnHooks: $turnHooks, requestId: $operation);
+            } finally {
+                if ($release !== null) {
+                    $release();
+                }
+            }
         } elseif ($item['kind'] === 'line') {
             $text = $item['text'];
         } else {
