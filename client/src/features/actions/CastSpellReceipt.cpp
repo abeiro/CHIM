@@ -197,17 +197,17 @@ namespace chim {
             return {ActionReceipts::Outcome::FAILED, REASON_FAILED};
         }
         if (argEvidence.location) {
-            return {ActionReceipts::Outcome::UNKNOWN, REASON_UNKNOWN};
+            return {ActionReceipts::Outcome::UNKNOWN, UNKNOWN_REASON};
         }
         if (argEvidence.actorTarget) {
             if (argEvidence.castSeen && argEvidence.effectSeen) {
                 return {ActionReceipts::Outcome::APPLIED, REASON_EFFECT};
             }
-            return {ActionReceipts::Outcome::UNKNOWN, REASON_UNKNOWN};
+            return {ActionReceipts::Outcome::UNKNOWN, UNKNOWN_REASON};
         }
         if (argEvidence.castSeen) {
             return {ActionReceipts::Outcome::APPLIED, REASON_APPLIED};
         }
-        return {ActionReceipts::Outcome::UNKNOWN, REASON_UNKNOWN};
+        return {ActionReceipts::Outcome::UNKNOWN, UNKNOWN_REASON};
     }
 }

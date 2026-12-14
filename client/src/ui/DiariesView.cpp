@@ -110,12 +110,12 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
-            RE::DebugNotification("Diaries are unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Diaries are unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening Diaries.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening Diaries.", nullptr, false);
             return;
         }
         session = *current;

@@ -54,10 +54,9 @@ start of the take and when the request is prepared. Switching hands is fine.
 ### The aimed-at reference on VR
 
 `CrosshairPickData` on VR keeps one target per device in the place of the flat game's three handles:
-left controller at +0x04, right controller at +0x08 and headset at +0x0C (CommonLibVR's layout). The flat
-names `target`, `targetActor` and `grabPickRef` therefore land on those three, and every caller used to
-read the left controller. `Crosshair::target` reads the right controller first, then the headset, then the
-left controller on VR, and `target` unchanged on SE/AE. No other field of that object is read.
+left controller at +0x04, right controller at +0x08 and headset at +0x0C. CommonLibSSE-NG exposes them as
+`target[VR_DEVICE]`. `Crosshair::target` reads the right controller first, then the headset, then the left
+controller on VR, and `target[0]` on SE/AE. No other field of that object is read.
 
 ## Orders and transactions on VR 1.4.15
 

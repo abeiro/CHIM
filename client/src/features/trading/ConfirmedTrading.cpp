@@ -52,11 +52,11 @@ namespace chim {
         public:
             // Remembers which box this is and the load it was shown in.
             TradeBoxCallback(std::uint64_t argToken, std::uint64_t argBoxEpoch) : token(argToken), boxEpoch(argBoxEpoch) {
-                unk0C = 0;
+                pad0C = 0;
             }
 
             // SDK override: argMessage is the index of the pressed button.
-            void Run(Message argMessage) override {
+            void operator()(std::uint8_t argMessage) override {
                 ConfirmedTrading::get().queueAnswer(token, boxEpoch, static_cast<std::int32_t>(argMessage));
             }
 
@@ -1053,7 +1053,7 @@ namespace chim {
         }
         // A notice still queued when its game ends is not written into the next game's Recent Context.
         GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
-            RE::DebugNotification(argText.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
             if (epoch == LoadEpoch::current()) {
                 ChatView::addLine({}, argText, "system");
             }
@@ -1079,7 +1079,7 @@ namespace chim {
         box->buttonText.push_back(RE::BSString(BUTTON_YES));
         box->buttonText.push_back(RE::BSString(BUTTON_CANCEL));
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new TradeBoxCallback(argToken, argBoxEpoch));
-        box->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(box);
         return true;
     }
 }

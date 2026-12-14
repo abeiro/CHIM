@@ -85,17 +85,17 @@ namespace chim {
             // The address is checked as the in-game browser checks it (http only, no credentials), so nothing else is run.
             const auto url = BrowserView::homeUrl();
             if (url.empty()) {
-                RE::DebugNotification("The CHIM server address is not a plain http address.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("The CHIM server address is not a plain http address.", nullptr, false);
                 return;
             }
             const std::wstring wide(url.begin(), url.end());
             const auto result = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
             if (result <= 32) {
                 spdlog::warn("server_home_open_failed code={}", result);
-                RE::DebugNotification("Your web browser could not be opened.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("Your web browser could not be opened.", nullptr, false);
                 return;
             }
-            RE::DebugNotification("The CHIM server opened in your web browser.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("The CHIM server opened in your web browser.", nullptr, false);
         }
     }
 
@@ -220,15 +220,15 @@ namespace chim {
             return;
         }
         if (!prisma || !view) {
-            RE::DebugNotification("The CHIM menu needs Magelight UI or PrismaUI.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("The CHIM menu needs Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         if (!pageChecked || domGeneration != latestDomGeneration.load()) {
-            RE::DebugNotification("The CHIM menu is still loading.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("The CHIM menu is still loading.", nullptr, false);
             return;
         }
         if (!pageCompatible) {
-            RE::DebugNotification("CHIM menu files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM menu files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
         if (startupAvailable && atTitleScreen()) {
@@ -695,7 +695,7 @@ namespace chim {
         } catch (const std::system_error&) {
             handoffTicket.fetch_add(1);
             spdlog::warn("master_menu_handoff_failed to={} reason=thread_start", argTo);
-            RE::DebugNotification("CHIM: the window could not open.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: the window could not open.", nullptr, false);
         }
     }
 
@@ -710,7 +710,7 @@ namespace chim {
         if (std::chrono::steady_clock::now() >= argDeadline) {
             handoffTicket.fetch_add(1);
             spdlog::warn("master_menu_handoff_dropped to={} reason=release_not_settled", argTo);
-            RE::DebugNotification("CHIM: the window could not open.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: the window could not open.", nullptr, false);
             return;
         }
         // The game the menu was opened in must still be played; after a load nothing is said.
@@ -738,23 +738,23 @@ namespace chim {
         // The item noted at opening is checked again now; a talking object keeps its private definition.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session || !objectNpcTarget || !NarratorObject::revalidate(*objectNpcTarget)) {
-            RE::DebugNotification("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
             return;
         }
         if (const auto view = NarratorCheckpoint::view(*session)) {
             for (const auto& entry : view->narrators) {
                 if (entry.is_object() && entry.contains("object") && entry["object"] == objectNpcTarget->binding) {
-                    RE::DebugNotification("CHIM: this item is a talking object already.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: this item is a talking object already.", nullptr, false);
                     return;
                 }
             }
         }
         const auto problem = ObjectNpcs::create(*session, objectNpcTarget->binding, argName, argBio);
         if (!problem.empty()) {
-            RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
             return;
         }
         close();
-        RE::DebugNotification(("CHIM: making " + argName + " an NPC...").c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(("CHIM: making " + argName + " an NPC...").c_str(), nullptr, false);
     }
 }

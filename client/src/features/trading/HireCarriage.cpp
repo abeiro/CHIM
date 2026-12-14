@@ -58,10 +58,10 @@ namespace chim {
         class CarriageBoxCallback final : public RE::IMessageBoxCallback {
         public:
             // Remembers which question this is and the load it was shown in.
-            CarriageBoxCallback(std::uint64_t argToken, std::uint64_t argEpoch) : token(argToken), epoch(argEpoch) { unk0C = 0; }
+            CarriageBoxCallback(std::uint64_t argToken, std::uint64_t argEpoch) : token(argToken), epoch(argEpoch) { pad0C = 0; }
 
             // SDK override. argMessage is the index of the pressed button. Yes is the first button.
-            void Run(Message argMessage) override { HireCarriage::get().queueAnswer(token, epoch, static_cast<std::int32_t>(argMessage) == 0); }
+            void operator()(std::uint8_t argMessage) override { HireCarriage::get().queueAnswer(token, epoch, static_cast<std::int32_t>(argMessage) == 0); }
 
         private:
             std::uint64_t token;
@@ -222,7 +222,7 @@ namespace chim {
                 return;
             }
             if (ActorCondition::onMainThread()) {
-                RE::DebugNotification(argText.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
                 return;
             }
             const auto* tasks = SKSE::GetTaskInterface();
@@ -231,7 +231,7 @@ namespace chim {
             }
             GameTask::add(tasks, [argText, argSession]() {
                 if (LoadEpoch::matches(argSession)) {
-                    RE::DebugNotification(argText.c_str(), nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
                 }
             });
         }
@@ -1272,7 +1272,7 @@ namespace chim {
         box->buttonText.push_back(RE::BSString(BUTTON_YES));
         box->buttonText.push_back(RE::BSString(BUTTON_CANCEL));
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new CarriageBoxCallback(argToken, argEpoch));
-        box->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(box);
         return true;
     }
 }

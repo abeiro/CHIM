@@ -150,7 +150,7 @@ namespace chim {
     }
 
     void ConnectionNotice::showLocked(const std::string& argText) {
-        // DebugNotification and the chat page are engine and UI work, so they run as a game task.
+        // The HUD notification and the chat page are engine and UI work, so they run as a game task.
         // The chat line matters because the HUD is hidden while the chat has focus.
         if (!hudReady) {
             return;
@@ -169,7 +169,7 @@ namespace chim {
         spdlog::info("server_link_notice text=\"{}\"", argText);
         // A notice still queued when its game ends is not written into the next game's Recent Context.
         GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
-            RE::DebugNotification(argText.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
             if (epoch == LoadEpoch::current()) {
                 ChatView::addLine({}, argText, "system");
             }

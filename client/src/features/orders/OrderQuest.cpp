@@ -92,7 +92,7 @@ namespace chim {
         bool packageMatches(const RE::TESPackage* argPackage, const RE::TESFile* argFile, const RE::TESQuest* argQuest,
             const RE::TESGlobal* argGlobal, OrderQuest::Mode argMode, RE::FormID argTemplate, std::uint16_t argInputs) {
             if (!argPackage || !onlyFrom(*argPackage, argFile) || argPackage->ownerQuest != argQuest ||
-                argPackage->packData.packType != RE::PACKAGE_PROCEDURE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
+                argPackage->packData.packType != RE::PACKAGE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
                 argPackage->packData.foBehaviorFlags.underlying() != 0) {
                 return false;
             }
@@ -744,8 +744,7 @@ namespace chim {
 
     RE::ObjectRefHandle OrderQuest::binding(std::uint32_t argId) const {
         // Reads the alias fill without changing it.
-        RE::ObjectRefHandle handle;
-        quest->CreateRefHandleByAliasID(handle, argId);
+        const RE::ObjectRefHandle handle = quest->GetAliasedRef(argId);
         return handle;
     }
 

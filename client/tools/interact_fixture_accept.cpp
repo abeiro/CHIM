@@ -1132,7 +1132,7 @@ namespace {
     int runFixtures(const fs::path& argFolder, nlohmann::json& argReport) {
         std::vector<fs::path> files;
         for (const auto& entry : fs::directory_iterator(argFolder)) {
-            if (entry.is_regular_file() && entry.path().plugin() == ".json") {
+            if (entry.is_regular_file() && entry.path().extension() == ".json") {
                 files.push_back(entry.path());
             }
         }

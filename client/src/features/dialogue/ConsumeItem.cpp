@@ -244,7 +244,7 @@ namespace chim {
         }
         if (argPlan.route == ConsumeSelection::ReportRoute::Applied) {
             if (!argNotice.empty()) {
-                RE::DebugNotification(argNotice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(argNotice.c_str(), nullptr, false);
                 spdlog::info("consume_hud message_id={} npc={:08X}", argMessageId, argActorId);
             }
             spdlog::info("consume_observed message_id={} npc={:08X}", argMessageId, argActorId);

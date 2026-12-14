@@ -228,7 +228,7 @@ namespace chim {
         ++ticket;
         spdlog::info("smart_wait_dropped reason={}", argReason);
         if (argNotify) {
-            RE::DebugNotification("CHIM: The Smart Wait scene was not sent.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: The Smart Wait scene was not sent.", nullptr, false);
         }
     }
 }

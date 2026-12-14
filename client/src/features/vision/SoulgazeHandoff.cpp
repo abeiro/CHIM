@@ -54,7 +54,7 @@ namespace chim {
         const auto current = ticket.fetch_add(1) + 1;
         if (!UiHost::request()) {
             spdlog::warn("chat_handoff_failed to=soulgaze reason=prisma_missing");
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
         capture = argCapture;
@@ -81,7 +81,7 @@ namespace chim {
         } catch (const std::system_error&) {
             ticket.fetch_add(1);
             spdlog::warn("chat_handoff_failed reason=thread_start");
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
         }
     }
 
@@ -98,7 +98,7 @@ namespace chim {
         if (now >= argDeadline) {
             ticket.fetch_add(1);
             spdlog::warn("chat_handoff_dropped to=soulgaze reason=release_not_settled");
-            RE::DebugNotification(unavailable, nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(unavailable, nullptr, false);
             return;
         }
         // The game the chat was opened in must still be played; after a load nothing is said.
@@ -118,7 +118,7 @@ namespace chim {
         if (ViewSupport::isGameMenuBlocking() || isOtherWindowOpen()) {
             ticket.fetch_add(1);
             spdlog::info("chat_handoff_dropped to=soulgaze reason=menu_or_window_open");
-            RE::DebugNotification(unavailable, nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(unavailable, nullptr, false);
             return;
         }
         // Still paused or focused, or the game window is in the background: the next check looks again. A
@@ -147,7 +147,7 @@ namespace chim {
         ticket.fetch_add(1);
         if (!isSame && !isPlace) {
             spdlog::info("chat_handoff_dropped to=soulgaze reason=target_changed listener={:08X}", argListener ? argListener->listenerId : 0);
-            RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
             return;
         }
         PushToTalk::get().cancel("soulgaze");
