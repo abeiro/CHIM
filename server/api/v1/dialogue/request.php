@@ -2704,7 +2704,12 @@ function processCompanionComment(
                 $checkedAt = $now;
                 return $cancelled = !$current();
             };
-            $instruction = NpcBoredInstruction::forConnector($directorId)->instruct($name, $profile, $request->requestId, $cancelWhen, $recent);
+            $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
+            try {
+                $instruction = NpcBoredInstruction::forConnector($directorId)->instruct($name, $profile, $request->requestId, $cancelWhen, $recent);
+            } finally {
+                $release?->__invoke();
+            }
             if ($instruction === null || $cancelled || !$current()) {
                 return;
             }
@@ -3403,14 +3408,20 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
     $outcome = 'failed';
     try {
         $facts = NarratorQuestComments::questFacts($input['state'], $input['objective'], ActiveQuestsRead::createDefault()->read());
-        $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
-        if ($facts === null || $seconds < 2.0) {
-            return;
+        $release = DialogueRechat::acquireGeneration($input, static fn (): bool => hrtime(true) >= $deadline
+            || QueuedMessage::findById($id)?->getStatus() !== MessageStatus::Pending);
+        try {
+            $seconds = ($deadline - hrtime(true)) / 1_000_000_000;
+            if ($facts === null || $seconds < 2.0) {
+                return;
+            }
+            $turnHooks = new DialogueTurnHooks(TurnKind::NARRATOR, $input['playthrough_id'], $input['gamets'], null,
+                is_string($prepared['settings']['name'] ?? null) ? $prepared['settings']['name'] : null, $input['chain_id']);
+            $text = NarratorReply::generate($prepared['settings'], $prepared['history'], null, $prepared['background'], false, false, null, null, $facts, $seconds,
+                turnHooks: $turnHooks, requestId: $input['chain_id']);
+        } finally {
+            $release?->__invoke();
         }
-        $turnHooks = new DialogueTurnHooks(TurnKind::NARRATOR, $input['playthrough_id'], $input['gamets'], null,
-            is_string($prepared['settings']['name'] ?? null) ? $prepared['settings']['name'] : null, $input['chain_id']);
-        $text = NarratorReply::generate($prepared['settings'], $prepared['history'], null, $prepared['background'], false, false, null, null, $facts, $seconds,
-            turnHooks: $turnHooks, requestId: $input['chain_id']);
         if (trim($text) === '') {
             return;
         }
