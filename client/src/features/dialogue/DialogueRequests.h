@@ -102,7 +102,7 @@ namespace chim {
         static bool companionCommentPending();
 
         // API worker: bind a fetched result to its single qualified encounter.
-        static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
+        static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result, const std::string& argConversation);
 
         // Game thread, right after NarratorDialogue::pollIdle offered an idle moment to the NPCs: asks the
         // nearest eligible NPC to speak once, as dialogue.npc_bored with chain_id argOccurrenceId in argSession.
@@ -183,7 +183,7 @@ namespace chim {
         // is checked here and replaces the ordinary narrator test for this comment, before and after binding.
         static bool reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
             std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
-            bool (*argNarratorBlocks)(const std::string& argChain));
+            bool (*argNarratorBlocks)(const std::string& argChain), const std::string& argConversation);
 
         // Any thread: the server chose the reserved candidate argRid with argCharacterId to speak for argChain. The
         // first choice is kept; the same pair again, after its line was already bound, is confirmed with true only

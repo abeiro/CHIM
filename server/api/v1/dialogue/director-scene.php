@@ -418,31 +418,31 @@ try {
                 cancelWhen: $cancelWhen,
                 meta: ['purpose' => DirectorSceneScript::MESSAGE_TYPE, 'omit_payload_logs' => true],
             ));
+            if ($cancelledDuringCall || !is_array($reply->data)) {
+                return;
+            }
+            $plan = DirectorSceneScript::assemble(
+                $chainId,
+                $playthrough,
+                $session,
+                $cast,
+                $catalogs,
+                $reply->data,
+                $evidence,
+                $rentFees,
+                $ambient,
+            );
+            if ($plan['actions'] !== []) {
+                $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
+                $service = $decision === null ? null : TypedChoice::forJevConnector($decision);
+                if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
+                    || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
+                    $plan['actions'] = [];
+                }
+            }
         } finally {
             if ($release !== null) {
                 $release();
-            }
-        }
-        if ($cancelledDuringCall || !is_array($reply->data)) {
-            return;
-        }
-        $plan = DirectorSceneScript::assemble(
-            $chainId,
-            $playthrough,
-            $session,
-            $cast,
-            $catalogs,
-            $reply->data,
-            $evidence,
-            $rentFees,
-            $ambient,
-        );
-        if ($plan['actions'] !== []) {
-            $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
-            $service = $decision === null ? null : TypedChoice::forJevConnector($decision);
-            if (!DirectorSceneScript::approvesActions($plan['actions'], $cast, $evidence, $instruction, $service, $cancelWhen)
-                || (new ConfigManager())->get(ConfigManager::LLM_DECISIONS) !== $decision) {
-                $plan['actions'] = [];
             }
         }
         if ($cancelledDuringCall || !$current()) {

@@ -6246,72 +6246,65 @@ function processDialogue(
 
             return $pendingPlayerSpeech === null ? $wait : min($wait ?? 0.002, 0.002);
         };
-        try {
-            DialogueStageTiming::mark('llm_sent');
-            if ($backupConnectorId === null) {
-                // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
-                // is dropped quietly, as when its line was cancelled.
-                if ($loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
-                    $lineId = $messageIds[0] ?? $dialogueId;
-                    throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
-                }
-                $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
-                    $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $playerSpeechStep
-                );
-            } else {
-                // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
-                $replyCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
-                // Set only as an attempt opens, never while one streams: a prompt holding the diary entry stops once its load
-                // is no longer the active one, so neither attempt sends it.
-                $diaryStale = false;
-                $attemptCancelled = !$loadBoundPrompt ? $replyCancelled : static function (bool $now = false) use (
-                    $replyCancelled, &$diaryStale
-                ): bool {
-                    return $diaryStale || $replyCancelled($now);
-                };
-                $streamLinesAllowed = $canStreamLines;
-                // A first attempt silent past the deadline is closed unread and the backup answers instead.
-                $firstTextSeconds = (float) $config->get(ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS);
-                $response = LLMFailover::forDialogue($llmConnectorId, $backupConnectorId, $dialogueRecorder, $firstTextSeconds)->run(
-                    $pollingPlayerSpeech($llmRequest, $attemptCancelled),
-                    static function (int $attempt, Closure $commit) use (
-                        &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText,
-                        &$heldLines, &$rechatRoute, &$markPublished, $streamLinesAllowed, $replyCancelled, $onUpdate, $speechTags,
-                        &$diaryStale, $loadBoundPrompt, $input, $playthroughId, &$streamLineAhead, &$lineAhead
-                    ): callable {
-                        // Nothing of this reply was published yet, so each attempt starts from an empty reply.
-                        $streamLineAhead = null;
-                        $lineAhead = null;
-                        $canStreamLines = $streamLinesAllowed;
-                        $receivedFields = [];
-                        $heldText = '';
-                        $chunker = null;
-                        $messageFinished = false;
-                        $sentLines = 0;
-                        $streamedText = '';
-                        $heldLines = [];
-                        $rechatRoute = null;
-                        $speechTags->reset();
-                        $markPublished = $commit;
-                        // Asked now, so the check right before this attempt opens sees a cancellation that just arrived.
-                        if (!$replyCancelled(true) && $loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
-                            $diaryStale = true;
-                        }
-
-                        return $onUpdate;
-                    },
-                    $playerSpeechStep
-                );
-                if ($response === null && ($diaryStale || $replyCancelled(true))) {
-                    // Cancelled before or during an attempt: dropped quietly, as when a line finds its message cancelled.
-                    $lineId = $messageIds[0] ?? $dialogueId;
-                    throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
-                }
+        DialogueStageTiming::mark('llm_sent');
+        if ($backupConnectorId === null) {
+            // A prompt holding the diary entry is sent only while its load is still the active one; otherwise the reply
+            // is dropped quietly, as when its line was cancelled.
+            if ($loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
+                $lineId = $messageIds[0] ?? $dialogueId;
+                throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
-        } finally {
-            if ($release !== null) {
-                $release();
-                $release = null;
+            $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
+                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $playerSpeechStep
+            );
+        } else {
+            // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
+            $replyCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
+            // Set only as an attempt opens, never while one streams: a prompt holding the diary entry stops once its load
+            // is no longer the active one, so neither attempt sends it.
+            $diaryStale = false;
+            $attemptCancelled = !$loadBoundPrompt ? $replyCancelled : static function (bool $now = false) use (
+                $replyCancelled, &$diaryStale
+            ): bool {
+                return $diaryStale || $replyCancelled($now);
+            };
+            $streamLinesAllowed = $canStreamLines;
+            // A first attempt silent past the deadline is closed unread and the backup answers instead.
+            $firstTextSeconds = (float) $config->get(ConfigManager::DIALOGUE_FIRST_TEXT_SECONDS);
+            $response = LLMFailover::forDialogue($llmConnectorId, $backupConnectorId, $dialogueRecorder, $firstTextSeconds)->run(
+                $pollingPlayerSpeech($llmRequest, $attemptCancelled),
+                static function (int $attempt, Closure $commit) use (
+                    &$canStreamLines, &$receivedFields, &$heldText, &$chunker, &$messageFinished, &$sentLines, &$streamedText,
+                    &$heldLines, &$rechatRoute, &$markPublished, $streamLinesAllowed, $replyCancelled, $onUpdate, $speechTags,
+                    &$diaryStale, $loadBoundPrompt, $input, $playthroughId, &$streamLineAhead, &$lineAhead
+                ): callable {
+                    // Nothing of this reply was published yet, so each attempt starts from an empty reply.
+                    $streamLineAhead = null;
+                    $lineAhead = null;
+                    $canStreamLines = $streamLinesAllowed;
+                    $receivedFields = [];
+                    $heldText = '';
+                    $chunker = null;
+                    $messageFinished = false;
+                    $sentLines = 0;
+                    $streamedText = '';
+                    $heldLines = [];
+                    $rechatRoute = null;
+                    $speechTags->reset();
+                    $markPublished = $commit;
+                    // Asked now, so the check right before this attempt opens sees a cancellation that just arrived.
+                    if (!$replyCancelled(true) && $loadBoundPrompt && !diaryLoadStillActive($input, $playthroughId)) {
+                        $diaryStale = true;
+                    }
+
+                    return $onUpdate;
+                },
+                $playerSpeechStep
+            );
+            if ($response === null && ($diaryStale || $replyCancelled(true))) {
+                // Cancelled before or during an attempt: dropped quietly, as when a line finds its message cancelled.
+                $lineId = $messageIds[0] ?? $dialogueId;
+                throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
         }
         DialogueStageTiming::mark('llm_done');
@@ -6669,6 +6662,9 @@ function processDialogue(
         // Sit and Sleep take no argument.
         $modelData = CompanionOrders::withoutArguments($modelData);
         // Only an offered action, with the arguments the model chose for it, is kept.
+        // Two-step actions may need the fallback model, so the turn keeps its slot through resolution.
+        $release?->__invoke();
+        $release = null;
         $replyData = TurnActionSet::reconcileReply($offeredActions, $modelData, $modelData);
 
         if (($observation !== null && !$readsGuardActions) || $journalGrounded || ($rechat !== null && !$offersRechatAction)) {

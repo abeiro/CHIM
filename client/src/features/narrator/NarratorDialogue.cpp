@@ -3930,7 +3930,7 @@ namespace chim {
         // The reservation refuses while any other narrator reply is pending and holds nothing when it refuses.
         const bool reserved = !argCandidates.empty();
         if (reserved && !DialogueRequests::reserveQuestComment(argSession, occurrence, gamets->get<std::int64_t>(), gametm->get<std::int64_t>(),
-                            argCandidates, &NarratorDialogue::hasPendingReplyOtherThan)) {
+                            argCandidates, &NarratorDialogue::hasPendingReplyOtherThan, field(argBody, "conversation_id"))) {
             return skip("reservation_refused");
         }
         // Gives the reservation back when nothing is posted after all.
