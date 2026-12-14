@@ -821,7 +821,14 @@ lifetime:
 | minor | the witnesses | 2 game days |
 | notable | + the hold and the person's factions | 7 |
 | major | + the neighbouring holds | 30 |
-| legendary | + all of Skyrim (never while `rumors.common_days` is 0) | 90 |
+| legendary | + all of Skyrim (never while `rumors.common_days` is 0) | 90, then lore for good |
+
+The lifetime is how long a rumor is told as news (the prompt's rumors section).
+A legendary rumor then stays in its articles' text for good, like a World Oghma
+append. Every other gameplay rumor (not one written by hand, not a fact without
+a lifetime) is deleted with its spread and renew steps by the gameplay worker
+`RumorSeverity::RETIRE_AFTER_DAYS` (90) game days after it stops being told, so
+old rumors never pile up.
 
 Witnesses never wait: a rumor is written active for them at once, with its
 rule severity's expiry and `provenance.severity`, `score`, `trigger` and, for a

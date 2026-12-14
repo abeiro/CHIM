@@ -9,7 +9,10 @@
  * | minor     | the witnesses                            | 2 days   |
  * | notable   | + the hold and the person's factions     | 7 days   |
  * | major     | + the neighbouring holds                 | 30 days  |
- * | legendary | + all of Skyrim (unless common_days is 0)| 90 days  |
+ * | legendary | + all of Skyrim (unless common_days is 0)| 90 days, then lore for good |
+ *
+ * A legendary rumor leaves the rumors section after 90 days but stays in its
+ * articles' text. Other rumors are deleted RETIRE_AFTER_DAYS after they end.
  *
  * A trigger scores the happening (SCORE_* points); the score gives the rule
  * severity. The rumor judge may confirm or change it; without a judge the
@@ -29,8 +32,11 @@ final class RumorSeverity
     public const MAJOR = 'major';
     public const LEGENDARY = 'legendary';
 
-    // Game days a rumor lives, by severity.
+    // Game days a rumor is told as news, by severity. A legendary rumor then stays in its articles as lore for good.
     public const LIFETIME_DAYS = [self::MINOR => 2, self::NOTABLE => 7, self::MAJOR => 30, self::LEGENDARY => 90];
+
+    // Game days after a rumor stops being told before the gameplay worker deletes it (never a legendary one).
+    public const RETIRE_AFTER_DAYS = 90;
 
     // The rumor steps each severity may take after the witnesses.
     private const STEPS = [

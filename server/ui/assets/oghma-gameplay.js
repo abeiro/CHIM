@@ -224,8 +224,10 @@ ChimUi.page('oghma-gameplay', ctx => {
         const until = item.gameplay?.expires_gamets;
         if (!Number.isSafeInteger(until)) return h('td', {class: 'oghma-muted', text: '—'});
         const days = nowGamets === null ? null : Math.ceil((until - nowGamets) / GAME_DAY);
-        const text = days === null ? `Day ${dayOf(until).toLocaleString()}` : (days <= 0 ? 'Expired' : (days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`));
-        return h('td', {class: 'oghma-gp-when', title: `Game day ${dayOf(until).toLocaleString()}`, text});
+        let text = days === null ? `Day ${dayOf(until).toLocaleString()}` : (days <= 0 ? 'Expired' : (days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`));
+        // A legendary rumor stops being news but stays in its articles for good.
+        if (item.gameplay?.reason?.severity === 'legendary') text = days !== null && days <= 0 ? 'Lore (for good)' : `News ${text}, then lore`;
+        return h('td', {class: 'oghma-gp-when', title: `Told as news until game day ${dayOf(until).toLocaleString()}`, text});
     };
     // Extend: the rumor is told EXTEND_DAYS more game days (a renewal); the list reloads to show the new expiry.
     const extend = async (item, button) => {

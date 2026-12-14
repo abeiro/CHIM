@@ -158,6 +158,7 @@ final class GameplayOghmaBatch
         if ($this->settings->rumors) {
             $this->spread();
         }
+        OghmaGameplayDAO::retireExpired($this->playthroughId, $now, RumorSeverity::RETIRE_AFTER_DAYS, $this->settings->batch);
         OghmaGameplayDAO::saveState($this->playthroughId, $state);
         $this->written['events'] = count($events) + count($deaths) + count($changes) + count($fights) + count($letters);
 

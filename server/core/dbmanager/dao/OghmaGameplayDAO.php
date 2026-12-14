@@ -744,6 +744,24 @@ final class OghmaGameplayDAO
     }
 
     /**
+     * Deletes at most $limit of a playthrough's gameplay rumors that stopped being told more than $afterDays game days
+     * before $nowGamets, with their spread and renew steps (they cascade); returns how many rows it deleted.
+     *
+     * Legendary rumors stay (they are lore for good), as do facts without a lifetime and rumors written by hand.
+     */
+    public static function retireExpired(string $playthroughId, int $nowGamets, int $afterDays, int $limit): int
+    {
+        return self::connection()->executeStatement(
+            'DELETE FROM core_oghma_update WHERE update_id IN (SELECT f.update_id FROM core_oghma_update f '
+            . "WHERE f.playthrough_id = :playthrough AND f.gameplay_kind = 'fact' AND f.source = 'gameplay' AND f.expires_gamets IS NOT NULL "
+            . "AND f.provenance ->> 'severity' IS DISTINCT FROM 'legendary' "
+            . "AND GREATEST(f.expires_gamets, (SELECT MAX(r.expires_gamets) FROM core_oghma_update r WHERE r.parent_update_id = f.update_id "
+            . "AND r.gameplay_kind = 'renew')) < :cutoff ORDER BY f.update_id LIMIT :limit)",
+            ['playthrough' => $playthroughId, 'cutoff' => $nowGamets - $afterDays * self::GAME_DAY, 'limit' => max(1, $limit)]
+        );
+    }
+
+    /**
      * Returns the live rumor a repeat renews: every active or pending row of the newest happening with this renew key
      * that has not expired by $nowGamets, with its severity; empty when there is none.
      *
