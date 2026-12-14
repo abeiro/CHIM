@@ -670,6 +670,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const cleanupKey = 'dialogue.inline_narration.strip_npc_marks';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
+        const autoDiaryKey = 'diary.auto.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1207,6 +1208,18 @@
                         || generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (after) after.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Auto Diary (diary.auto.enabled): this NPC's standing choice for every playthrough over its profile, NPC Defaults
+            // and Global, Off by default. On writes the automatic diaries without the per-playthrough Allow below it; Off keeps
+            // only what those grants allow. Placed before Auto Greeting, so it follows the Auto Diary rows when they are shown.
+            toggle({key:autoDiaryKey,name:'Auto Diary (all playthroughs)',icon:'\u{1F4D9}',uid:'npc-auto-diary-setting',cellClass:'npc-auto-diary-setting-cell',optional:true,
+                attrs:{cell:'npcAutoDiarySetting',status:'npcAutoDiarySettingStatus',choice:'npcAutoDiarySettingChoice'},
+                hint:'Writes an automatic diary entry after waits and sleeps through its profile\'s Diary Connector, in every playthrough, without allowing it below.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global',
+                offNote:'Writes only where you allowed it below for the loaded game, even when its profile is On.',
+                place: cell => {
+                    const before = generalPanel.querySelector(':scope > [data-npc-auto-greeting]') ?? generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             // Auto Greeting (donor salutation_after_a_while): after Auto Diary Wait and before Prompt Head, as in the donor.
             // The Auto Diary rows are placed after Middle Term Memory, so they fall between the two. Profile and NPC scopes
@@ -2239,7 +2252,9 @@
                 const previewOf = data => about(data) && typeof data.name === 'string'
                     && (data.connector_label === null || typeof data.connector_label === 'string') && (data.connector_host === null || typeof data.connector_host === 'string')
                     && typeof data.consent_fingerprint === 'string' && /^[0-9a-f]{64}$/.test(data.consent_fingerprint) && typeof data.granted === 'boolean'
-                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted} : null;
+                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted,
+                        // auto_diary: the Auto Diary setting (diary.auto.enabled, as saved) lets it write without a grant. Older servers omit it.
+                        auto:data.auto_diary === true} : null;
                 // Why turning On cannot start now ('' when it can). Turning Off needs only a read that shows On.
                 const onHold = () => {
                     if (busy) return 'Wait for the current request to finish.';
@@ -2264,7 +2279,8 @@
                         ? {text:onText+' Saving '+changeText(changed)+' withdraws it; allow it again after Save.',kind:'warn'}
                         : {text:onText,kind:''};
                     const hold = editable && !busy && !confirming ? onHold() : '';
-                    return {text:[spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
+                    const auto = read.auto ? 'Auto Diary (all playthroughs) is On as saved, so this NPC writes through '+connectorText(read)+' anyway.' : '';
+                    return {text:[auto || spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
                 };
                 // The word on the toggle. When the consent cannot be read it names why (no game loaded, reload needed,
                 // another computer) instead of a bare "Unknown"; the line under it gives the full reason.

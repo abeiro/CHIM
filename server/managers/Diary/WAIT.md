@@ -37,6 +37,12 @@ Standing consent starts disabled for each character and playthrough. Its routes 
 
 A grant names the author (ID and name) and the exact destination (connector, label, driver, URL, model, provider, API badge). Triggers in the migration delete the consent as soon as any of these changes on `core_llm_connector`, `core_npc` (name, profile) or `core_profiles` (Diary Connector). Changing a value back does not revive it; only a fresh grant does. Rewriting the same values keeps it. The grant must predate the queued wait.
 
+## Auto Diary setting
+
+`diary.auto.enabled` (ConfigManager, bool, Off by default) is a standing choice for every playthrough. It resolves for the author as other scoped settings do: the NPC's own value, then its profile, then NPC Defaults, then Global. The profile editor (Settings → Profiles → Memory → NPC diaries), Global Settings and Edit NPC → General → Auto Diary (all playthroughs) edit it.
+
+Without a grant of the scope it needs, an author whose setting resolves to `true` writes as if granted, for every scope (party wait, nearby wait, nearby sleep). `WaitDiaries::settingConsent()` builds that consent from the author's current subject: its digest is the one a fresh grant would name, and its `consent_id` is derived from that digest, so the stored entry says which destination allowed it. Nothing is stored for it, and it never goes stale: the writer rechecks the setting (fresh read) and the destination before the call, during it and at publication, so turning it Off or changing the NPC's name, profile or Diary Connector stops a call in flight. An explicit grant is read first and still counts on its own, so an NPC set to Off writes only where it was allowed on its page. The consent preview reports `auto_diary: true` while the setting covers the NPC. The Diary Connector, cooldown, author limit and source rules are unchanged.
+
 Loading a save from before a wait deletes the wait, its job and its entries, even when the source lines survive. Physical diaries, the Player diary and dialogue context projection have separate owners.
 
 ## Smart Wait

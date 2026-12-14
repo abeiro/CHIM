@@ -159,7 +159,8 @@ final class RequestedDiaryDAO
      * game played, every key is known and nothing marks it as not public.
      * By default the NPC is its one speaker and the player its one listener.
      * When $includeNpcInConversation is true, the NPC may instead be a
-     * listener or present.
+     * listener or present, and the player's own typed or spoken lines count
+     * (reason player_input, as the Player diary reads them).
      * Lines that fail any check are skipped, never repaired. With $through
      * only lines at or before that moment [gamets, gametm] count;
      * $maxSources can only lower MAX_SOURCES.
@@ -191,7 +192,7 @@ final class RequestedDiaryDAO
             "SELECT id, gamets, gametm, payload, context_metadata, characters_present FROM core_context_event "
             . "WHERE playthrough_id = ? AND event_type = 'dialogue' AND dialogue_status = 'spoken' "
             . "AND context_metadata->>'speech_confirmation' = 'confirmed' "
-            . "AND context_metadata->>'reason' = 'played' "
+            . ($includeNpcInConversation ? "AND context_metadata->>'reason' IN ('played', 'player_input') " : "AND context_metadata->>'reason' = 'played' ")
             . 'AND (' . $participantFilter . ') '
             . 'AND LENGTH(payload::text) <= ' . self::MAX_JSON_BYTES . ' '
             . 'AND LENGTH(context_metadata::text) <= ' . self::MAX_JSON_BYTES . ' '
@@ -944,8 +945,9 @@ final class RequestedDiaryDAO
             || array_diff(array_keys($metadata), self::METADATA_KEYS) !== []
             || (array_key_exists('visibility', $payload) && $payload['visibility'] !== 'public')
             || (array_key_exists('visibility', $metadata) && $metadata['visibility'] !== 'public')
-            || ($metadata['speech_confirmation'] ?? null) !== 'confirmed' || ($metadata['reason'] ?? null) !== 'played'
-            || !is_int($metadata['message_id'] ?? null) || $metadata['message_id'] < 1
+            || ($metadata['speech_confirmation'] ?? null) !== 'confirmed'
+            || !in_array($metadata['reason'] ?? null, $includeNpcInConversation ? ['played', 'player_input'] : ['played'], true)
+            || ($metadata['reason'] === 'played' && (!is_int($metadata['message_id'] ?? null) || $metadata['message_id'] < 1))
             || !is_string($payload['text'] ?? null) || trim($payload['text']) === '' || !mb_check_encoding($payload['text'], 'UTF-8')
             || !in_array($payload['source'] ?? null, [null, 'companion_comment'], true)
             || (array_key_exists('translation', $payload) && (!is_array($payload['translation']) || $payload['translation'] === []
@@ -988,6 +990,11 @@ final class RequestedDiaryDAO
         }
 
         $npcRole = $speaker === $characterId ? 'speaker' : ($listener === $characterId ? 'listener' : ($npcInConversation ? 'present' : null));
+        // The player's own line (as the Player diary reads it): typed or spoken by the player to one NPC, never translated.
+        if ($metadata['reason'] === 'player_input' && ($speaker !== 'player' || !is_int($listener)
+            || !in_array($payload['input_mode'] ?? null, ['standard', 'voice'], true) || array_key_exists('translation', $payload))) {
+            return null;
+        }
         if ($speaker === null || $listener === null
             || ($includeNpcInConversation ? $npcRole === null : $npcRole !== 'speaker' || $listener !== 'player')) {
             return null;
