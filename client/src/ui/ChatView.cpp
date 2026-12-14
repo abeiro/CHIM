@@ -13,6 +13,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PlayerLineDelivery.h"
@@ -1332,6 +1333,8 @@ namespace chim {
             api(prisma)->Unfocus(view);
         }
         isOpen = false;
+        // Queued after the opening's own hold task, so a chat closed at once still lets its NPC go.
+        GameTask::add(SKSE::GetTaskInterface(), []() { ConversationManners::onChatClosed(); });
         std::lock_guard lock(cuePage.mutex);
         cuePage.chatFocused = false;
         cuePage.available = pageCompatible && cuePage.generation == domGeneration && isCurrentPage(domGeneration);

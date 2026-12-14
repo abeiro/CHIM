@@ -911,6 +911,14 @@ namespace chim {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("chat_opened");
                         ConnectionNotice::get().checkNow();
+                        // The NPC a typed line would go to stops and faces the player while the player types.
+                        GameTask::add(SKSE::GetTaskInterface(), []() {
+                            std::string problem;
+                            const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
+                            if (target) {
+                                ConversationManners::holdForChat(target->listenerHandle.get().get());
+                            }
+                        });
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.

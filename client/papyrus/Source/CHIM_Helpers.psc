@@ -115,6 +115,24 @@ bool function ReleaseOwnedApproach(Actor npc, String token) global
 	return true
 endFunction
 
+function HoldForConversation(Actor npc, Actor player, String token) global
+	; Called by chim.dll when the player starts talking to npc: npc stops where it stands and faces the
+	; player until chim.dll releases token through ReleaseOwnedApproach after the reply, or once the player
+	; walks away. Offset 0 on the player with a follow radius no gap reaches keeps npc where it stands.
+	; A seated npc is left alone, as the offset would slide it out of its furniture.
+	if (!npc || !player || npc.IsDead() || npc.IsInCombat() || npc.GetSitState() != 0)
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		return
+	endIf
+	if (!CHIM_Functions.beginApproachIssue(npc, player, token, ""))
+		CHIM_Helpers.ReleaseOwnedApproach(npc, token)
+		return
+	endIf
+	; The head turn is chim.dll's (PlayerAttention), so its release stays in one place.
+	npc.KeepOffsetFromActor(player, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 100000.0)
+	CHIM_Functions.noteApproachIssued(npc, token)
+endFunction
+
 function InspectTarget(Actor npc, Actor target, String actionId, String helperToken) global
 	; Called by chim.dll for a dialogue.action "inspect": npc walks to target, kneels by a dead one,
 	; looks, then reports what it saw so the server makes npc comment on it. helperToken binds
