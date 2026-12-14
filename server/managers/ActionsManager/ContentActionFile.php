@@ -21,8 +21,12 @@ final class ContentActionFile
     /** Every key one action may have. */
     public const KEYS = [
         'id', 'label', 'summary', 'description', 'return_message', 'category', 'available_to', 'script', 'params',
-        'confirmation', 'rules', 'enabled', 'settings', 'replaces',
+        'confirmation', 'rules', 'enabled', 'settings', 'replaces', 'item_options',
     ];
+
+    /** At most this many item choices an action with an item argument may list, each at most ITEM_OPTION_MAX characters. */
+    public const MAX_ITEM_OPTIONS = 24;
+    private const ITEM_OPTION_MAX = 60;
 
     /** At most this many built-ins one action may replace. */
     public const MAX_REPLACES = 8;
@@ -193,6 +197,19 @@ final class ContentActionFile
                 $problems[] = "{$where}: replaces: " . (is_string($builtin) ? $builtin : '?') . ' is not a built-in action name.';
             }
         }
+        // The items the decision model may pick for the item argument; without them it can only choose the action alone.
+        $itemOptions = $entry['item_options'] ?? [];
+        $validOptions = is_array($itemOptions) && array_is_list($itemOptions) && count($itemOptions) <= self::MAX_ITEM_OPTIONS
+            && count(array_unique($itemOptions, SORT_REGULAR)) === count($itemOptions);
+        foreach ($validOptions ? $itemOptions : [] as $option) {
+            $validOptions = $validOptions && is_string($option) && self::plainText($option, 1, self::ITEM_OPTION_MAX);
+        }
+        if (!$validOptions) {
+            $problems[] = "{$where}: item_options must be a list of up to " . self::MAX_ITEM_OPTIONS . ' different one-line texts of at most '
+                . self::ITEM_OPTION_MAX . ' characters.';
+        } elseif ($itemOptions !== [] && !array_key_exists('item', $params)) {
+            $problems[] = "{$where}: item_options needs an item argument in params.";
+        }
         if (count($problems) !== $before) {
             return null;
         }
@@ -212,6 +229,7 @@ final class ContentActionFile
             'enabled' => $enabled,
             'settings' => $settings,
             'replaces' => $replaces,
+            'item_options' => $itemOptions,
         ];
     }
 

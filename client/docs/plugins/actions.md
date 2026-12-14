@@ -63,7 +63,8 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `return_message` | no | Told to the NPC when the action succeeded. Tokens: `{npc}` `{player}` `{target}` `{item}` `{result}`. |
 | `category` | no | `movement`, `companion`, `combat`, `trade`, `items`, `social`, `services`, `crime`, `books_music`, `narrator` or `custom` (default). |
 | `available_to` | no | `["npc"]`, `["follower"]` or both (default). |
-| `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. |
+| `params` | no | `{"target": "instruction"}`, `{"item": "instruction"}` or both. An empty instruction uses the standard one. The decision model fills `target` with the name of a living NPC nearby. |
+| `item_options` | no | Up to 24 texts the decision model may choose for `item`, such as `["Archer", "Mercenary"]`. Without it the model can only choose the action without an item. |
 | `confirmation` | no | `ask` shows Allow and Cancel in game first; `none` (default) does not. |
 | `rules` | no | When the action is offered (below). |
 | `enabled` | no | `false` ships the action switched off. Default `true`. |

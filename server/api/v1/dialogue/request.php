@@ -6735,6 +6735,9 @@ function processDialogue(
                 // A plugin content action runs in game through its own script; its result reaches the next prompt.
                 if ($npcId === null || ContentActions::run($replyData['action'], $replyData, $npcId) === null) {
                     $replyData['action'] = '';
+                } else {
+                    // Sent to the game: its own result reaches the next prompt, so this is not an unfulfilled intent.
+                    $resolverIntent = '';
                 }
             } else {
                 // The trusted owner and revision are the ones this request admitted. A later edit does not apply.
