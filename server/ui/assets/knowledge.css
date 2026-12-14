@@ -383,8 +383,45 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-step { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px; }
 .oghma-gameplay-page .oghma-gp-step-when { min-width: 30px; color: #8f8f8f; font-size: .75em; font-variant-numeric: tabular-nums; }
 .oghma-gameplay-page .oghma-gp-rumor { background: rgba(180, 130, 220, .14); color: #cfa9ee; font-weight: 400; }
+/* Dynamic Oghma's Learned / Rumors switch under the centred list title. */
+.oghma-gameplay-page .oghma-gp-list-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 14px; }
+.oghma-gameplay-page .oghma-gp-list-head .chim-library-database-title { margin: 0; }
+.oghma-gameplay-page .oghma-gp-list-switch { display: flex; gap: 4px; }
+.oghma-gameplay-page .oghma-gp-list-switch .alphabet-button { margin: 0 !important; padding: 5px 14px !important; }
+.oghma-gameplay-page .oghma-gp-list-switch .alphabet-button[aria-current="page"] { border-color: rgba(242, 124, 17, 0.8) !important; background: #3a2d23 !important; color: var(--chim-accent-bright) !important; }
+/* The Rumors list: a summary bar (counts by state, today's by source), then one line per happening. */
+.oghma-gameplay-page .oghma-gp-rsummary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.oghma-gameplay-page .oghma-gp-tiles--rumors { grid-template-columns: repeat(5, minmax(84px, 1fr)); }
+.oghma-gameplay-page .oghma-gp-tile[aria-current="page"] { border-color: rgb(242, 124, 17); }
+.oghma-gameplay-page .oghma-gp-today { flex: 1 1 220px; margin: 0; font-size: .88em; }
+.oghma-gameplay-page .oghma-gp-rsearch { flex-wrap: wrap; flex-basis: 760px; }
+.oghma-gameplay-page .oghma-gp-rsearch select { flex: 0 1 150px; min-width: 0; margin: 0; }
+.oghma-gameplay-page .oghma-gp-rsearch input[type="text"] { flex: 1 1 160px; }
+.oghma-gameplay-page .table-container table.oghma-entries--rumors { min-width: 1180px; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(1), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(1) { width: 25%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(2), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(2) { width: 9%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(3), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(3),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(4), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(4),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(5), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(5),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(8), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(8) { width: 7%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(6), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(6) { width: 12%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(7), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(7) { width: 13%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(9), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(9) { width: 8%; }
+.oghma-gameplay-page .oghma-entries--rumors th:last-child, .oghma-gameplay-page .oghma-entries--rumors td:last-child { width: 104px; min-width: 96px; text-align: center; }
+.oghma-gameplay-page .oghma-entries--rumors td:last-child .action-button { margin: 0; padding: 5px 12px; font-size: .85em; }
+.oghma-gameplay-page .oghma-entries--rumors tr.is-off > td:not(:last-child) { opacity: .5; }
+.oghma-gameplay-page .oghma-gp-articles { margin-top: 5px; white-space: normal; }
+.oghma-gameplay-page .oghma-gp-articles .oghma-class { margin: 1px 2px 1px 0; padding: 1px 6px; font-size: .75em; }
+.oghma-gameplay-page .oghma-gp-articles .oghma-class.is-off { opacity: .55; text-decoration: line-through; }
+.oghma-gameplay-page .oghma-gp-reach { display: flex; justify-content: space-between; gap: 6px; font-size: .88em; white-space: nowrap; }
+.oghma-gameplay-page .oghma-gp-reach.is-due { color: #8f8f8f; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-live { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-pending { background: rgba(230, 200, 90, .16); color: #e6cf7a; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-lore { background: rgba(220, 80, 80, .18); color: #f0a0a0; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-suppressed, .oghma-gameplay-page .oghma-gp-kind.is-state-expired { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 @media (max-width: 760px) {
     .oghma-gameplay-page .oghma-gp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .oghma-gameplay-page .oghma-gp-tiles--rumors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .oghma-gameplay-page .oghma-gp-rumor-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .oghma-gameplay-page .oghma-gp-rumor-form .oghma-gp-field:first-child { grid-column: 1 / -1; }
 }

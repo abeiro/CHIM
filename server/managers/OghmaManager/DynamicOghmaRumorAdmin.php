@@ -1,7 +1,7 @@
 <?php
 
 /**
- * The Dynamic Oghma page's rumor tools: add a rumor by hand, and extend a live rumor.
+ * The Dynamic Oghma page's rumor tools: list the rumors made, add a rumor by hand, and extend a live rumor.
  *
  * A hand-written rumor is the original CHIM's "Add rumor": a line heard in one
  * hold, or everywhere, for some game days. It is stored as a fact (source
@@ -18,6 +18,7 @@ namespace Chim\Managers\OghmaManager;
 use Chim\Core\DbManager\Dao\OghmaUpdateDAO;
 use Chim\Core\Entities\System\OghmaValues;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\WorldManager\WorldManager;
 use DomainException;
 use InvalidArgumentException;
 use OutOfBoundsException;
@@ -99,6 +100,81 @@ final class DynamicOghmaRumorAdmin
 
         return ['update_id' => $updateId, 'extended' => OghmaUpdateDAO::extend($updateId, $days)
             ?? throw new OutOfBoundsException('No such rumor in the active playthrough.')];
+    }
+
+    /**
+     * Lists the rumors of the active playthrough, one per happening (OghmaUpdateDAO::listRumors()), each with how far
+     * it has travelled.
+     *
+     * "reach" lists the steps in order (witnesses, hold, factions, neighbouring holds, all of Skyrim): the tags each
+     * reached and when ("gamets"), or when it is due ("due_gamets"; null until the judge's verdict). A step is planned
+     * only as far as the rumor's severity reaches, and a step the settings never take (common_days 0) is left out.
+     * "next" is the first step still to come while the rumor is live or pending, else null. No step is planned while
+     * rumors do not spread (rumors.enabled off), nor one due once the rumor has stopped being told. A hand-written rumor
+     * is heard at once by its hold, or by all of Skyrim, and never spreads. "legendary_lore" says whether a legendary
+     * rumor stays as lore after it ends.
+     *
+     * @param list<string> $states
+     * @return array<string, mixed>
+     */
+    public static function listRumors(array $states, ?string $source, ?string $severity, ?string $hold, ?string $query, int $limit, int $offset): array
+    {
+        $settings = OghmaGameplaySettings::load();
+        $page = OghmaUpdateDAO::listRumors($states, $source, $severity, $hold, $query, $limit, $offset, $settings->severity->legendaryLore);
+        $order = [OghmaGameplayRules::STEP_WITNESS, OghmaGameplayRules::STEP_HOLD, OghmaGameplayRules::STEP_FACTION,
+            OghmaGameplayRules::STEP_NEIGHBOUR, OghmaGameplayRules::STEP_COMMON];
+        foreach ($page['items'] as &$item) {
+            $reach = array_fill_keys($order, null);
+            $reach[OghmaGameplayRules::STEP_WITNESS] = $item['witnesses'] === [] ? null : ['tags' => $item['witnesses'], 'gamets' => $item['gamets']];
+            if ($item['by_hand']) {
+                // Its audience is its hold (or everyone), not witnesses.
+                $item['witnesses'] = [];
+                $reach[OghmaGameplayRules::STEP_WITNESS] = null;
+                $where = $item['reason']['where'] ?? null;
+                $reach[$where === self::EVERYWHERE ? OghmaGameplayRules::STEP_COMMON : OghmaGameplayRules::STEP_HOLD]
+                    = ['tags' => [$where === self::EVERYWHERE ? 'common' : (string) $where], 'gamets' => $item['gamets']];
+            }
+            // Steps already taken: a murder's later witnesses join the witnesses; the others merge by step.
+            foreach ($item['steps'] as $step) {
+                $name = (string) ($step['step'] ?? '');
+                if (($step['kind'] ?? null) !== 'spread' || !array_key_exists($name, $reach)) {
+                    continue;
+                }
+                $tags = OghmaValues::parseTags((string) ($step['tags'] ?? ''));
+                $reach[$name] = [
+                    'tags' => array_values(array_unique([...($reach[$name]['tags'] ?? []), ...$tags])),
+                    'gamets' => min($reach[$name]['gamets'] ?? PHP_INT_MAX, (int) $step['gamets']),
+                ];
+            }
+            // Steps still to come: the plan as far as the severity reaches, due once the judge has spoken.
+            $plan = RumorSeverity::isSeverity($item['reason']['severity'] ?? null)
+                ? $settings->severity->capPlan($item['plan'], (string) $item['reason']['severity']) : $item['plan'];
+            $judged = $item['judge'] !== null || !RumorSeverity::isSeverity($item['reason']['severity'] ?? null);
+            $item['next'] = null;
+            foreach ($order as $name) {
+                $days = OghmaGameplayRules::stepDays($name, $settings->rumorDays);
+                if (!$settings->rumors || $item['by_hand'] || $reach[$name] !== null || !is_array($plan[$name] ?? null) || $days === null) {
+                    continue;
+                }
+                $due = $judged ? $item['gamets'] + $days * WorldManager::GAMETS_PER_DAY : null;
+                if ($due !== null && $item['expires_gamets'] !== null && $due >= $item['expires_gamets']) {
+                    continue;
+                }
+                $reach[$name] = ['tags' => array_values(array_filter($plan[$name], 'is_string')), 'gamets' => null, 'due_gamets' => $due];
+                if ($item['next'] === null && in_array($item['state'], ['live', 'pending'], true)) {
+                    $item['next'] = ['step' => $name, 'due_gamets' => $due];
+                }
+            }
+            $item['reach'] = array_values(array_filter(array_map(
+                static fn (string $name): ?array => $reach[$name] === null ? null : ['step' => $name] + $reach[$name],
+                $order
+            )));
+            $item['renewals'] = count(array_filter($item['steps'], static fn (array $step): bool => ($step['kind'] ?? null) === 'renew'));
+            unset($item['plan'], $item['steps']);
+        }
+        unset($item);
+
+        return $page + ['legendary_lore' => $settings->severity->legendaryLore];
     }
 
     /**

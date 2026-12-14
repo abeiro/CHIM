@@ -976,6 +976,19 @@ told. Any row can be suppressed or restored, a pending one too (the judge then
 skips it); a suppressed knows edge is not written again. A live rumor can be
 extended by 7 game days, and Add Rumor writes one by hand.
 
+**Rumors list.** Dynamic Oghma → Rumors (`list=rumors`, read from
+`GET /api/v1/edit/oghma-updates/rumors`) shows one line per rumor: per
+happening (the rows sharing an event key, such as a death's victim, killer
+and place articles), and each hand-written rumor on its own. Each line has
+its text, source (the trigger, the daily scanner or the author), severity
+and score, verdict, state (live, pending, suppressed, expired or lore), how
+far it has travelled with the game day of each step and the next one due,
+who knows it, its articles and when it stops being told. Filters: state
+(default live and pending), source, severity, hold and search. Suppress,
+Restore and Extend apply to every article of the happening through the
+per-row routes, with their rules. A summary counts rumors by state and
+today's by source.
+
 ## Not done here
 
 The catalog package source is `Dwemer-Dynamics/HerikaServer`
