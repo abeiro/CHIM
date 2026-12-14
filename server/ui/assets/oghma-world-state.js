@@ -1,9 +1,9 @@
 /** World State panel at the top of World Oghma (Oghma Infinium → World Oghma tab): where the active playthrough
     stands, read from the milestones World Oghma's rules match.
-    - one header line: how the Civil War stands, main quest progress and holds per side;
+    - one header line: how the Civil War stands, the furthest main quest step and holds per side;
     - a strip of the nine Civil War holds, coloured by the side that holds them;
-    - a collapsed World Events list, one card per story, filterable by All / Happened / Not yet. A happened event shows
-      the text NPCs learn from it; a pending one keeps it in its tooltip.
+    - a collapsed World Events list of what has happened, one card per story, each event with its day and the text
+      NPCs learn from it.
     Read only. Every value enters the page as a text node or an attribute value, never as markup. */
 ChimUi.page('oghma-world-state', ctx => {
     'use strict';
@@ -19,8 +19,6 @@ ChimUi.page('oghma-world-state', ctx => {
     const SIDES = {imperial: 'Imperial', sons: 'Stormcloak'};
     const WAR = {imperial: ['is-imperial', 'Imperial victory'], sons: ['is-sons', 'Stormcloak victory'], truce: ['is-truce', 'Truce'],
         war: ['is-war', 'Civil War ongoing']};
-    const SHOW = {'': 'All', reached: 'Happened', waiting: 'Not yet'};
-    let show = '';
     let controller = null;
     let data = null;
     const str = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
@@ -31,15 +29,14 @@ ChimUi.page('oghma-world-state', ctx => {
         return parts.flatMap((part, index) => index === 0 ? [part] : [h('em', {class: 'oghma-ws-player', text: 'you'}), part]);
     };
 
-    // Header line: the war's state badge, main quest progress and holds per side.
+    // Header line: the war's state badge, the furthest main quest step and holds per side.
     const renderStatus = () => {
         const s = data.summary ?? {};
         const war = WAR[s.civil_war] ?? WAR.war;
-        const main = s.main_quest ?? {};
         statusBox.replaceChildren(...[
             h('span', {class: `oghma-ws-badge ${war[0]}`, text: war[1]}),
             h('span', {class: 'oghma-ws-fact'}, h('span', {class: 'oghma-ws-fact-label', text: 'Main quest'}),
-                main.latest ? `${main.latest} (${Number(main.reached) || 0}/${Number(main.total) || 0})` : 'Not started'),
+                str(s.main_quest) || 'Not started'),
             h('span', {class: 'oghma-ws-fact'}, h('span', {class: 'oghma-ws-fact-label', text: 'Holds'}),
                 h('span', {class: 'oghma-ws-side is-imperial', text: `${Number(s.holds?.imperial) || 0} Imperial`}), ' · ',
                 h('span', {class: 'oghma-ws-side is-sons', text: `${Number(s.holds?.sons) || 0} Stormcloak`})),
@@ -61,37 +58,21 @@ ChimUi.page('oghma-world-state', ctx => {
         }));
     };
 
-    // All / Happened / Not yet buttons for the events list.
-    const filterBar = () => h('div', {class: 'oghma-ws-filter', role: 'group', 'aria-label': 'Show events'},
-        Object.entries(SHOW).map(([value, label]) => {
-            const button = h('button', {type: 'button', class: 'alphabet-button oghma-ws-filter-button',
-                'aria-pressed': show === value ? 'true' : 'false', text: label});
-            button.addEventListener('click', () => {
-                show = value;
-                renderSections();
-                sectionsBox.querySelector('.oghma-ws-filter-button[aria-pressed="true"]')?.focus();
-            });
-            return button;
-        }));
-
-    // Events: one card per story, one line per event with its day; a happened event also shows the text NPCs learn.
+    // Events: one card per story that has any, one line per event with its day and the text NPCs learn from it.
     const renderSections = () => {
         const sections = Array.isArray(data.sections) ? data.sections : [];
         const cards = sections.map(section => {
             const states = Array.isArray(section.states) ? section.states : [];
-            const shown = states.filter(state => show === '' || (show === 'reached') === (state.reached === true));
-            if (!shown.length) return null;
             return h('section', {class: 'oghma-ws-card', 'aria-label': str(section.title)},
-                h('h3', {}, h('span', {text: str(section.title)}),
-                    h('span', {class: 'oghma-ws-count', text: `${states.filter(state => state.reached === true).length}/${states.length}`})),
-                h('ul', {}, shown.map(state => h('li', {class: `oghma-ws-event${state.reached ? ' is-reached' : ''}`, title: state.reached ? null : plain(state.text)},
-                    h('span', {class: 'oghma-ws-dot', role: 'img', 'aria-label': state.reached ? 'Happened' : 'Not yet'}),
+                h('h3', {}, h('span', {text: str(section.title)}), h('span', {class: 'oghma-ws-count', text: String(states.length)})),
+                h('ul', {}, states.map(state => h('li', {class: 'oghma-ws-event'},
+                    h('span', {class: 'oghma-ws-dot', 'aria-hidden': 'true'}),
                     h('span', {class: 'oghma-ws-label', text: str(state.label)}),
-                    state.reached ? h('span', {class: 'oghma-ws-when', text: day(state.gamets)}) : null,
-                    state.reached && state.text ? h('p', {class: 'oghma-ws-text'}, playerText(state.text)) : null))));
-        }).filter(Boolean);
-        sectionsBox.replaceChildren(filterBar(), cards.length ? h('div', {class: 'oghma-ws-cards'}, cards)
-            : h('p', {class: 'oghma-ws-empty', text: show === 'reached' ? 'Nothing tracked has happened in this playthrough yet.' : 'Every tracked event has happened.'}));
+                    h('span', {class: 'oghma-ws-when', text: day(state.gamets)}),
+                    state.text ? h('p', {class: 'oghma-ws-text'}, playerText(state.text)) : null))));
+        });
+        sectionsBox.replaceChildren(cards.length ? h('div', {class: 'oghma-ws-cards'}, cards)
+            : h('p', {class: 'oghma-ws-empty', text: 'Nothing tracked has happened in this playthrough yet.'}));
     };
 
     // Loads the world state once and renders the panel, or shows the error in the header line.
@@ -106,7 +87,8 @@ ChimUi.page('oghma-world-state', ctx => {
             data = response.data;
             renderStatus();
             renderHolds();
-            eventsSummary.textContent = `World events · ${Number(data.summary?.reached) || 0} of ${Number(data.summary?.total) || 0} happened`;
+            const reached = Number(data.summary?.reached) || 0;
+            eventsSummary.textContent = `World events · ${reached.toLocaleString()} happened`;
             eventsBox.hidden = false;
             renderSections();
         } catch (error) {
