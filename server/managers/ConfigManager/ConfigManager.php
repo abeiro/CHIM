@@ -303,7 +303,7 @@ final class ConfigManager
     public const CONTEXT_HISTORY_MODE = 'context.history_mode';
     // standard: one message per line, the answering NPC's own lines as assistant JSON; compact: one narrative block.
     public const HISTORY_MODES = ['standard', 'compact'];
-    // Dates the history from its rows' game times: an index in the system message (standard) or dividers (compact).
+    // Dates the history from its rows' game times: Markdown day and time headers inside the history, in either mode.
     public const CONTEXT_EXACT_TIMESTAMPS = 'context.exact_timestamps';
     // The Skyrim date and time at gamets 0; every written game date counts from it, the stored game times never change.
     public const CONTEXT_SKYRIM_START_DATE = 'context.skyrim_start_date';
@@ -1439,8 +1439,8 @@ final class ConfigManager
         ],
         // Read for the answering NPC, like context.history_mode. Off leaves the prompt exactly as without the setting.
         self::CONTEXT_EXACT_TIMESTAMPS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Adds in-game dates and times to conversation history. Labels start on a new day or after an in-game hour. The oldest labels are dropped when space runs out.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Adds in-game dates and times to conversation history as headers: the date when the day changes, and the time whenever an in-game hour or more has passed.',
         ],
         // WorldManager reads it once per process; an unreadable or invalid stored value dates from the default.
         self::CONTEXT_SKYRIM_START_DATE => [

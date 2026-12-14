@@ -780,7 +780,7 @@ final class ContextManagerTest extends TestCase
 
         // The inventory the game read reaches the prompt of the resolved NPC; without an NPC it is not used.
         $this->assertSame($inventory, $context->sections['inventory']);
-        $this->assertStringContainsString("Gold: 7.\n- Steel Sword (equipped)", (new PromptManager())->render($context, 'Lydia')[0]['content']);
+        $this->assertStringContainsString("- Gold: 7\n- Steel Sword (equipped)", (new PromptManager())->render($context, 'Lydia')[0]['content']);
         $scene = $this->manager->buildContext(new DialogueContextRequest(self::PLAYTHROUGH, 2000, 0, listenerInventory: $inventory));
         $this->assertNull($scene->sections['inventory']);
         $this->assertStringNotContainsString('<inventory>', (new PromptManager())->render($scene, 'Lydia')[0]['content']);

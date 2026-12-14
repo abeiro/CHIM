@@ -366,6 +366,11 @@ counterpart: the newest memories between the middle-term summary and the
 first history line, added to the memories section right after the summary.
 0 adds none. See [MemoryManager](../MemoryManager/README.md#the-memories-section).
 
+**Exact timestamps** (`context.exact_timestamps`, boolean, every scope,
+default `true`) adds Markdown date and time headers to the conversation
+history, built only from each row's stored game time so the history stays a
+stable cached prefix. See [PromptManager](../PromptManager/README.md#history).
+
 **Rough timestamps** (`context.rough_timestamps`, boolean, every scope,
 default `false`) labels the history with rough in-game "how long ago" ages,
 read for the answering NPC (the global value for a scene). It is not used
@@ -546,7 +551,7 @@ server that does not list it. The same applies to `shared_roleplay_guidance`, `p
 back to a server that does not list them.
 
 **Player race and visible gear** (`context.include.player_identity`, every
-scope, on by default) adds `<player_identity>`: the player's race, sex,
+scope, on by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
 visibly worn and wielded gear and whether they sneak, as the game read them
 for that line (`scene_observation`, see the ContextManager's
 `SCENE-OBSERVATION.md`). Off leaves the block out for that NPC. The background

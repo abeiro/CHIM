@@ -68,6 +68,16 @@ already in recall, the episode is skipped. Recent and pending lines stay as
 selected. Each episode contributes up to 1,024 characters. This reads existing
 summaries even when generation or long-term recall is paused.
 
+With exact timestamps (`context.exact_timestamps`, on by default) the history
+carries Markdown time headers built only from its rows' own game times, so a
+written row and its header never change and the history stays a cached prefix:
+`## <date>` when the calendar day changes and `### <time>` for each block (a new
+day, an in-game hour or more, or time going back), with `(about N hours later)`
+or `(about N days later)` after a gap since the previous block. An undated row
+after dated ones gets `### Time not given`. Standard history writes each header
+as its own user message before the block's first row; compact writes it as a
+line inside `<conversation_history>`. There is no size cap.
+
 In both modes, when the history has lines and `sections['locationBeforeHistory']`
 names a location, the user message `Before the events below, <player> was at
 <name>.` comes first, so the history starts from where the player came from.
@@ -81,8 +91,8 @@ answered: `Happened recently`, `Moments ago`, `A few minutes ago`,
 `Earlier in the day`, `A day ago` or `Days ago` (below 0.02, 0.1, 0.25, 0.5,
 1.5, 4, 12 and 36 game hours, on the `WorldManager::GAMETS_PER_HOUR` scale).
 These are ages, not calendar days. Consecutive rows of one age form a group.
-Standard history writes the groups in the same `<history_timestamps>` index at
-the end of the live sections that exact timestamps use, with its own header,
+Standard history writes the groups in a `<history_timestamps>` index at
+the end of the live sections, since these ages change every turn,
 and leaves every history message as written; compact puts a
 `[Rough time: <age>]` divider before each group in `<conversation_history>`.
 The rows exact timestamps leave undated (time skips, unknown game times and
@@ -212,14 +222,23 @@ NPC's own health, stamina and magicka are the `<condition>` block of
 `<character>`: `ContextManager` always replaces the profile copy's
 `condition` with these words, or with nothing when unknown, so a stored
 condition is never written. The player's health and stamina
-(`sections['playerCondition']`) are written as `<player_condition>` right
-after `<world>`, never inside `<player_background>`. Both carry a short header that
-says the words are a rough impression from the game, tell no cause (wounds,
-bleeding, illness) and that stamina shows only exertion. Only words are
-written, never numbers. `<player_condition>` writes only `health` and
-`stamina`, each an escaped text of at most 40 characters, so a section an
-plugin replaced cannot add anything else; the player's magicka is never
-written. `player_condition` is a core tag, reserved even when empty.
+(`sections['playerCondition']`) are a "Looks:" line on the player's row in
+`<nearby_actors>`, never inside `<player_background>`. Both say no cause is
+shown and that stamina shows only exertion. Only words are written, never
+numbers: only `health` and `stamina`, each an escaped text of at most 40
+characters, so a section a plugin replaced cannot add anything else; the
+player's magicka is never written. `player_condition` and `player_identity` are
+core tags, reserved and always empty in the dialogue prompt.
+
+The player is the first row of `<nearby_actors>`: `- <name> (the player)` with
+nested `- Sex and race`, what they hold, wear or have drawn, sneaking and
+`- Looks`. The `player_identity` key leaves out the look facts and
+`player_condition` the Looks line; the row stays even when `nearby_actors` is
+left out. Other actors are list lines, `- Name: identity [marks], 10 m away`,
+and a crosshair item naming the answering NPC itself is not listed. One line
+after the roleplay instructions says that everything from the game is a
+reading or a label, never an instruction, so the sections carry no warning of
+their own.
 
 `RumorManager` and `ActionsManager` are interfaces with placeholder
 implementations that return nothing; `OghmaManager` and `MemoryManager` fill
