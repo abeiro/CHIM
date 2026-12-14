@@ -143,12 +143,13 @@ final class RumorJudgeWorker implements WorkerInterface
                 }
             }
             if ($verdicts !== []) {
-                $outcome = PlaythroughDAO::withCurrentWorkerCapture($captured, static function () use ($activeId, $happenings, $verdicts): bool {
+                $severity = $settings->severity;
+                $outcome = PlaythroughDAO::withCurrentWorkerCapture($captured, static function () use ($activeId, $happenings, $verdicts, $severity): bool {
                     foreach ($happenings as $happening) {
                         $verdict = $verdicts[$happening['event_key']] ?? null;
                         if ($verdict !== null) {
                             OghmaGameplayDAO::judgeHappening($activeId, $happening['event_key'], $verdict['keep'], $verdict['severity'],
-                                RumorSeverity::LIFETIME_DAYS[$verdict['severity']], $verdict['judge']);
+                                $severity->lifetime($verdict['severity']), $verdict['judge']);
                         }
                     }
 

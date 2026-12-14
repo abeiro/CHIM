@@ -814,21 +814,35 @@ happening (`RumorSeverity`): the trigger's base, a famous person (a Jarl or a
 great faction's officer), a follower, witnesses (one, then three or more), a
 city or town (`Location::TOWN_KEYWORDS` through the parent chain) and a
 crime's bounty. The score gives the rule severity, which sets reach and
-lifetime:
+lifetime. Every number is a global setting (`oghma.gameplay.rumors.*`, read
+once per worker run by `RumorSeverity::load()`); the defaults are:
 
-| Severity | Reach | Lifetime |
-|---|---|---|
-| minor | the witnesses | 2 game days |
-| notable | + the hold and the person's factions | 7 |
-| major | + the neighbouring holds | 30 |
-| legendary | + all of Skyrim (never while `rumors.common_days` is 0) | 90, then lore for good |
+| Severity | Reach (`reach.<severity>`) | Lifetime (`lifetime.<severity>`, game days, 1–365) | Lowest score (`threshold.<severity>`) |
+|---|---|---|---|
+| minor | `witnesses`: the witnesses | 2 | below notable |
+| notable | `hold`: + the hold and the person's factions | 7 | 3 |
+| major | `neighbours`: + the neighbouring holds | 30 | 6 |
+| legendary | `skyrim`: + all of Skyrim (never while `rumors.common_days` is 0) | 90, then lore for good | 9 |
+
+Any severity may take any reach. The lowest scores (1–50) must rise from
+notable to legendary; Settings refuses a value that breaks the order.
 
 The lifetime is how long a rumor is told as news (the prompt's rumors section).
-A legendary rumor then stays in its articles' text for good, like a World Oghma
-append. Every other gameplay rumor (not one written by hand, not a fact without
+With `rumors.legendary_lore` (on), a legendary rumor then stays in its
+articles' text for good, like a World Oghma append; off, it ends like any
+other. Every other gameplay rumor (not one written by hand, not a fact without
 a lifetime) is deleted with its spread and renew steps by the gameplay worker
-`RumorSeverity::RETIRE_AFTER_DAYS` (90) game days after it stops being told, so
-old rumors never pile up.
+`rumors.retire_after_days` (90, 0–365; 0 never deletes) game days after it
+stops being told, so old rumors never pile up.
+
+Score points (Settings → Context → Dynamic Oghma: Advanced Rumor Scores,
+0–20 each): `points.death` 2, `points.murder` 3 (instead of death),
+`points.crime` 1 (theft, pickpocketing), `points.assault` 2, `points.fight` 1,
+`points.follower` 1, `points.famous` 7, `points.settlement` 1,
+`points.witnessed` 1, `points.crowd` 1 for `crowd_size` (3) or more witnesses,
+`points.bounty` 1 for a bounty of `bounty` (40) gold or more and
+`points.big_bounty` 2 for `big_bounty` (1000) or more; `bounty` must stay
+below `big_bounty`.
 
 Witnesses never wait: a rumor is written active for them at once, with its
 rule severity's expiry and `provenance.severity`, `score`, `trigger` and, for a
@@ -893,7 +907,10 @@ but keeps everything out of prompts), `knows.enabled`, `knows.talk_days` (3),
 `facts.max_per_article_day` (3), `rumors.enabled`, `rumors.hold_days` (1),
 `rumors.faction_days` (2), `rumors.neighbour_days` (3), `rumors.common_days`
 (5; 0 never), `rumors.in_prompt` (3, every scope), `rumors.max_age_days` (10,
-every scope), `rumors.judge` (on), `npc.learns` and `npc.tracked` (on, every
+every scope), `rumors.judge` (on), the rumor severity table above
+(`rumors.lifetime.*`, `rumors.reach.*`, `rumors.legendary_lore`,
+`rumors.retire_after_days`, `rumors.threshold.*`, `rumors.points.*`,
+`rumors.crowd_size`, `rumors.bounty`, `rumors.big_bounty`), `npc.learns` and `npc.tracked` (on, every
 scope: whether an NPC
 learns from play, and whether others learn about it), `worker.batch` (500),
 `bgl.enabled`, `bgl.facts`, `bgl.letters`, `lore.enabled`, `lore.per_line` (2),
