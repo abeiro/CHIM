@@ -291,9 +291,9 @@ namespace chim {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto* controller = player ? player->GetCharController() : nullptr;
             if (controller) {
-                std::uint32_t playerFilter = 0;
+                RE::CFilter playerFilter{};
                 controller->GetCollisionFilterInfo(playerFilter);
-                filter |= playerFilter & HAVOK_SYSTEM_GROUP_MASK;
+                filter |= playerFilter.filter & HAVOK_SYSTEM_GROUP_MASK;
             }
             return filter;
         }
@@ -312,7 +312,7 @@ namespace chim {
                 RE::bhkPickData pick{};
                 pick.rayInput.from = RE::hkVector4(argFrom * scale);
                 pick.rayInput.to = RE::hkVector4(argTo * scale);
-                pick.rayInput.filterInfo = filter;
+                pick.rayInput.filterInfo.filter = filter;
                 argHit = nullptr;
                 argFraction = 1.0f;
                 if (!world->PickObject(pick) || !pick.rayOutput.HasHit()) {
@@ -563,7 +563,7 @@ namespace chim {
             if (before->current >= before->maximum) {
                 return finished(refused(InteractRun::REASON_ALREADY_FULL));
             }
-            owner->RestoreActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, value, static_cast<float>(argStep.value));
+            owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, value, static_cast<float>(argStep.value));
             const auto after = readValue();
             if (!after) {
                 return finished(unwitnessed());
@@ -592,7 +592,7 @@ namespace chim {
             if (!before) {
                 return finished(refused(InteractRun::REASON_TARGET_UNAVAILABLE));
             }
-            owner->RestoreActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth, -static_cast<float>(argStep.value));
+            owner->ModActorValue(RE::ACTOR_VALUE_MODIFIER::kDamage, RE::ActorValue::kHealth, -static_cast<float>(argStep.value));
             // The stagger is a request to the animation graph; the health change is the evidence.
             actor->SetGraphVariableFloat("staggerMagnitude", 0.25f);
             actor->NotifyAnimationGraph("staggerStart");

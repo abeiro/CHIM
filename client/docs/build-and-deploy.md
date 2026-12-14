@@ -8,11 +8,11 @@ How to build `chim.dll` and assemble a folder that installs as a Skyrim / MO2 mo
 - CMake 3.24 or newer (the copy bundled with Visual Studio works).
 - Git, used by CMake to fetch the pinned dependencies.
 
-Use the vcpkg bundled with Visual Studio. An older standalone vcpkg that is not a git clone cannot resolve the `builtin-baseline` in `vcpkg.json` and fails at configure time. Setting `VCPKG_ROOT` only for the configure command, as below, overrides any other copy configured on the machine.
+Use the vcpkg bundled with Visual Studio. An older standalone vcpkg that is not a git clone cannot resolve the `builtin-baseline` in `vcpkg.json` and fails at configure time. Setting `VCPKG_ROOT` only for the configure command, as below, overrides any other copy configured on the machine. The `builtin-baseline` is the newest vcpkg release whose ports still build with the vcpkg scripts that Visual Studio 2022 bundles; later baselines fail at configure time with `Operation REMOVE_DUPLICATES not recognized`.
 
 ## Configure (once per build folder)
 
-Run these commands from `client/`. Use a build folder outside the repository. The first configure downloads CommonLibSSE-NG, cpp-httplib and nlohmann/json, and has vcpkg build spdlog, fmt and rapidcsv, so it takes a few minutes.
+Run these commands from `client/`. Use a build folder outside the repository. The first configure downloads CommonLibSSE-NG, cpp-httplib, nlohmann/json and libfvad, and has vcpkg build spdlog, fmt, rapidcsv, DirectXTex and DirectXTK, so it takes a few minutes. CommonLibSSE-NG is compiled from source on the first build, which takes several more. `vcpkg-configuration.json` adds the overlay triplet in `cmake/triplets`, which builds DirectXTex without OpenMP so `chim.dll` does not need `vcomp140.dll`.
 
 ```bat
 set VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg

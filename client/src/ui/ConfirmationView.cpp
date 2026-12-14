@@ -52,7 +52,7 @@ namespace chim {
         class VrBoxCallback final : public RE::IMessageBoxCallback {
         public:
             explicit VrBoxCallback(std::shared_ptr<std::atomic<int>> argChoice) : choice(std::move(argChoice)) {
-                unk0C = 0;
+                pad0C = 0;
             }
 
             // A box destroyed without an answer counts as Cancel.
@@ -63,7 +63,7 @@ namespace chim {
 
             // Match the page's 400 ms guard against input already in flight. A native click
             // closes the box, so an early or unknown choice must cancel.
-            void Run(Message argMessage) override {
+            void operator()(std::uint8_t argMessage) override {
                 const int index = static_cast<int>(argMessage);
                 int expected = WAITING_FOR_BUTTON;
                 const bool armed = std::chrono::steady_clock::now() >= acceptAfter;
@@ -311,7 +311,7 @@ namespace chim {
         auto choice = std::make_shared<std::atomic<int>>(WAITING_FOR_BUTTON);
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new VrBoxCallback(choice));
         vrPrompt = VrPrompt{kind, argToken, argEpoch, interruptions, argAction, argArrest, std::move(choice)};
-        box->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(box);
         VrHaptics::play(VrHaptics::Cue::QUESTION);
         spdlog::info("confirmation_queued token={} kind={} source=vr_menu", argToken, kindName(kind));
         return true;

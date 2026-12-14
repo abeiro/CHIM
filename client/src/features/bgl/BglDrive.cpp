@@ -74,7 +74,7 @@ namespace chim {
         bool packageMatches(const RE::TESPackage* argPackage, const RE::TESFile* argFile, const RE::TESQuest* argQuest,
             const RE::TESGlobal* argGlobal, BglDrive::Mode argMode, RE::FormID argTemplate, std::uint16_t argInputs) {
             if (!argPackage || !onlyFrom(*argPackage, argFile) || argPackage->ownerQuest != argQuest ||
-                argPackage->packData.packType != RE::PACKAGE_PROCEDURE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
+                argPackage->packData.packType != RE::PACKAGE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
                 argPackage->packData.foBehaviorFlags.underlying() != 0) {
                 return false;
             }
@@ -456,8 +456,7 @@ namespace chim {
 
     RE::ObjectRefHandle BglDrive::binding(const Slot& argSlot, std::uint32_t argId) {
         // Reads the alias fill without changing it.
-        RE::ObjectRefHandle handle;
-        argSlot.quest->CreateRefHandleByAliasID(handle, argId);
+        const RE::ObjectRefHandle handle = argSlot.quest->GetAliasedRef(argId);
         return handle;
     }
 

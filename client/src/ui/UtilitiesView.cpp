@@ -221,7 +221,7 @@ namespace chim {
     void UtilitiesView::open(bool argPlaceOnly) {
         // Shows the window with mouse focus; the game pauses while it is open, as with the chat.
         if (!prisma || !view) {
-            RE::DebugNotification("CHIM utilities need Magelight UI or PrismaUI.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM utilities need Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         UiHost::openWhenReady(view, []() { return pageChecked && domGeneration == latestDomGeneration.load(); },
@@ -231,11 +231,11 @@ namespace chim {
     void UtilitiesView::openReady(bool argPlaceOnly) {
         // Recheck the opening conditions after the document has loaded.
         if (!domReady || !pageChecked || domGeneration != latestDomGeneration.load()) {
-            RE::DebugNotification("CHIM utilities are still loading.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM utilities are still loading.", nullptr, false);
             return;
         }
         if (!pageCompatible) {
-            RE::DebugNotification("CHIM utilities files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM utilities files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
         auto* ui = RE::UI::GetSingleton();

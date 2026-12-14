@@ -1208,7 +1208,7 @@ namespace chim {
         const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
         const auto notice = touched > 0 || argOtherReleased ? "CHIM: " + name + " is back to its own behaviour."
                                                             : "CHIM: " + name + " had no CHIM packages.";
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
     }
 
     void CompanionOrders::endSlotForPlayer(Slot& argSlot, const char* argReason, RE::FormID argFormId) {
@@ -1292,7 +1292,7 @@ namespace chim {
         } else {
             notice = "CHIM: " + std::to_string(touched) + " NPCs are back to their own behaviour.";
         }
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
     }
 
     void CompanionOrders::apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer) {
@@ -1369,7 +1369,7 @@ namespace chim {
             if (argCommand.playerOrder && LoadEpoch::matches(argCommand.session)) {
                 const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
                 const auto notice = "CHIM: " + name + " can't take that order right now.";
-                RE::DebugNotification(notice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             }
             if (std::strcmp(refusal, "stale") == 0 && !LoadEpoch::matches(argCommand.session)) {
                 if (argCommand.receipt) {

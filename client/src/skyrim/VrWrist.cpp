@@ -125,7 +125,7 @@ namespace chim {
                 return;
             }
             const auto* pick = RE::CrosshairPickData::GetSingleton();
-            const auto gaze = pick ? pick->grabPickRef.get() : RE::TESObjectREFRPtr{};
+            const auto gaze = pick ? pick->target[RE::VRControls::VR_DEVICE::kHeadset].get() : RE::TESObjectREFRPtr{};
             auto* actor = gaze ? gaze->As<RE::Actor>() : nullptr;
             if (!aimed) {
                 if (!actor || actor == player) {

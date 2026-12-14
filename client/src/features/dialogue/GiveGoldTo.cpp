@@ -61,11 +61,11 @@ namespace chim {
         public:
             // Remembers which box this is and the load it was shown in.
             GoldBoxCallback(std::uint64_t argToken, std::uint64_t argBoxEpoch) : token(argToken), boxEpoch(argBoxEpoch) {
-                unk0C = 0;
+                pad0C = 0;
             }
 
             // SDK override. argMessage is the index of the pressed button.
-            void Run(Message argMessage) override {
+            void operator()(std::uint8_t argMessage) override {
                 GiveGoldTo::get().queueAnswer(token, boxEpoch, static_cast<std::int32_t>(argMessage));
             }
 
@@ -199,7 +199,7 @@ namespace chim {
             box->buttonText.push_back(RE::BSString(BUTTON_YES));
             box->buttonText.push_back(RE::BSString(BUTTON_CANCEL));
             box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new GoldBoxCallback(argToken, argBoxEpoch));
-            box->QueueMessage();
+            RE::MessageBoxMenu::QueueMessage(box);
             return true;
         }
 
@@ -211,7 +211,7 @@ namespace chim {
 
         // One short notice. Called on the game thread after the player can see the outcome.
         void notify(const std::string& argText) {
-            RE::DebugNotification(argText.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
         }
     }
 

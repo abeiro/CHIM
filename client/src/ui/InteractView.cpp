@@ -550,11 +550,11 @@ namespace chim {
                 return false;
             }
             if (reason == "no_game") {
-                RE::DebugNotification("Load a game before using Interact.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("Load a game before using Interact.", nullptr, false);
             } else if (reason == "gamepad") {
-                RE::DebugNotification("Interact needs the keyboard and mouse.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("Interact needs the keyboard and mouse.", nullptr, false);
             } else {
-                RE::DebugNotification("Interact is unavailable.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("Interact is unavailable.", nullptr, false);
             }
             return false;
         }
@@ -565,7 +565,7 @@ namespace chim {
         // The chooser is the Describe box alone, so without it there is nothing to open.
         if (!describe) {
             spdlog::info("interact_not_opened reason=freetext_off");
-            RE::DebugNotification("Interact needs free-text Interact turned on in the CHIM server's settings.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Interact needs free-text Interact turned on in the CHIM server's settings.", nullptr, false);
             return false;
         }
         const int range = planConfig->maxRange;
@@ -576,19 +576,19 @@ namespace chim {
         const bool fromCrosshair = chosen && std::string_view(chosen->source) == "crosshair";
         if (!chosen || (!describe && !fromCrosshair)) {
             spdlog::info("interact_not_opened reason=no_target");
-            RE::DebugNotification("Look at something to interact with.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Look at something to interact with.", nullptr, false);
             return false;
         }
         auto* reference = InteractExecutors::resolve(chosen->handle, chosen->formId, chosen->bit);
         if (!reference) {
             spdlog::info("interact_not_opened reason=no_target");
-            RE::DebugNotification("Look at something to interact with.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Look at something to interact with.", nullptr, false);
             return false;
         }
         const bool inReach = fromCrosshair && withinPlayerReach(*reference);
         if (!describe && !inReach) {
             spdlog::info("interact_not_opened reason=out_of_reach form={:08X}", reference->GetFormID());
-            RE::DebugNotification("That is out of reach.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("That is out of reach.", nullptr, false);
             return false;
         }
 
@@ -648,7 +648,7 @@ namespace chim {
         isOpen = true;
         if (!showChoosing(omittedForValue && offers.empty()) || !isOpen) {
             retire("model_rejected");
-            RE::DebugNotification("Interact is unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Interact is unavailable.", nullptr, false);
             return false;
         }
         api(prisma)->Show(view);
@@ -976,7 +976,7 @@ namespace chim {
             if (observed && observed->requestId == argRequestId && observed->planned && LoadEpoch::isReady(LoadEpoch::ready())) {
                 const auto outcome = compositionOutcome(*observed);
                 const auto notice = "Interact: " + (outcome.applied > 0 ? appliedText(outcome.applied, outcome.possible) : std::string("Nothing happened."));
-                RE::DebugNotification(notice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             }
             return;
         }

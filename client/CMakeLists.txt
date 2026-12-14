@@ -12,7 +12,7 @@ endif()
 
 include(FetchContent)
 
-# cpp-httplib v0.61.0, pinned to an immutable commit. Optional TLS and
+# cpp-httplib v0.70.0, pinned to an immutable commit. Optional TLS and
 # compression backends are disabled so only plain http:// and ws:// are compiled in.
 set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF)
 set(HTTPLIB_USE_WOLFSSL_IF_AVAILABLE OFF)
@@ -24,7 +24,7 @@ set(HTTPLIB_INSTALL OFF)
 FetchContent_Declare(
 	httplib
 	GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-	GIT_TAG e4b38653876821e2c7687decc1f27b1f2a4563e2
+	GIT_TAG 1f59c57662156cc07bd7638b68534d90b430dff1
 )
 FetchContent_MakeAvailable(httplib)
 
@@ -47,13 +47,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libfvad)
 
-# CommonLibSSE-NG, pinned. Its spdlog and rapidcsv dependencies come from
-# the vcpkg manifest in this repository.
+# CommonLibSSE-NG v20.1.0, pinned. The maintained fork lives in alandtse/CommonLibVR (branch ng).
+# Its spdlog, rapidcsv and directxtk dependencies come from the vcpkg manifest in this repository.
 set(BUILD_TESTS OFF)
 FetchContent_Declare(
 	commonlibsse
-	GIT_REPOSITORY https://github.com/CharmedBaryon/CommonLibSSE-NG.git
-	GIT_TAG b93280e832f263dbef44e44cbe2936622a02f91a
+	GIT_REPOSITORY https://github.com/alandtse/CommonLibVR.git
+	GIT_TAG ea5d53a6422ac604d8dbfaf245c09775ea8a9445
 )
 FetchContent_MakeAvailable(commonlibsse)
 include("${commonlibsse_SOURCE_DIR}/cmake/CommonLibSSE.cmake")
@@ -334,6 +334,9 @@ target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp src/skyrim/VrWrist.cpp)
 target_link_libraries(chim PRIVATE gdiplus)
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
+# CommonLibSSE-NG headers include the Windows SDK in the precompiled header, so the Windows settings
+# the views need (wide API, no min/max macros) are set for the whole target.
+target_compile_definitions(chim PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 set_source_files_properties(src/features/connection/ServerHandshake.cpp PROPERTIES
     COMPILE_DEFINITIONS "CHIM_PRODUCT_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(chim PRIVATE src)

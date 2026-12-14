@@ -59,11 +59,11 @@ namespace chim {
         public:
             RollbackBoxCallback(std::uint64_t argToken, std::uint64_t argEpoch, void (*argOnAnswer)(std::uint64_t, std::uint64_t, std::int32_t)) :
                 token(argToken), epoch(argEpoch), onAnswer(argOnAnswer) {
-                unk0C = 0;
+                pad0C = 0;
             }
 
             // SDK override: argMessage is the index of the pressed button.
-            void Run(Message argMessage) override {
+            void operator()(std::uint8_t argMessage) override {
                 const auto button = static_cast<std::int32_t>(argMessage);
                 ViewSupport::onGameThread([token = token, epoch = epoch, onAnswer = onAnswer, button]() { onAnswer(token, epoch, button); });
             }
@@ -189,7 +189,7 @@ namespace chim {
                 newHistoryEpoch = 0;
                 if (!ConfirmationView::openNewPlaythrough("CHIM started a new history for this save.\n\n"
                         "Your other playthroughs are unchanged.")) {
-                    RE::DebugNotification("CHIM started a new history for this save.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM started a new history for this save.", nullptr, false);
                 }
             }
             return;
@@ -297,7 +297,7 @@ namespace chim {
             box->buttonText.push_back(RE::BSString(BUTTON_KEEP));
         }
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new RollbackBoxCallback(token, epoch, &RollbackPrompt::onBoxAnswer));
-        box->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(box);
         stage = Stage::IN_BOX;
         spdlog::info("rollback_prompt_shown branch_id={} via=message_box opening={}", Log::shown(pending->branchId), openings);
     }

@@ -45,7 +45,8 @@
 // functions and starts the server socket, then returns without waiting for the network. Returns
 // false only when the log cannot be opened.
 SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
-    SKSE::Init(argSkse);
+    // chim::Log owns chim.log. CommonLibSSE-NG would otherwise open its own CHIM.log, the same file.
+    SKSE::Init(argSkse, {.log = false});
 
     if (!chim::Log::open()) {
         return false;
