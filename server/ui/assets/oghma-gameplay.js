@@ -2,7 +2,9 @@
     - a summary strip: whether it runs and reaches prompts, the entry counts and the worker's last pass;
     - the Settings card: every oghma.gameplay.* value, grouped, each linked to its row in Settings;
     - the entries table with the library toolbar (kind and status filters, search), count line and pager. Each entry
-      shows its article, what was learned, who knows it, why it was written and when, with Suppress / Restore.
+      shows its article, what was learned, who knows it, why it was written, a rumor's severity and the judge's verdict,
+      when it happened and when it stops being told, with Suppress / Restore and, for a live rumor, Extend;
+    - the Add Rumor form: a rumor by hand for one hold or everywhere (POST /oghma-updates/rumor).
     Entries are never edited here. Every value enters the page as a text node or an attribute value, never as markup. */
 ChimUi.page('oghma-gameplay', ctx => {
     'use strict';
@@ -17,13 +19,20 @@ ChimUi.page('oghma-gameplay', ctx => {
     const summaryBox = $('[data-gp-summary]');
     const settingsBox = $('[data-gp-settings]');
     const rowsBox = $('[data-gp-rows]');
+    const rumorBox = $('[data-gp-rumor]');
     // "All" lists who knows whom and facts; each fact shows its rumor steps, which Rumor Steps lists one by one.
     const KINDS = {knows: 'Who Knows Whom', fact: 'Facts', spread: 'Rumor Steps'};
-    const KIND_BADGE = {knows: 'Knows', fact: 'Fact', spread: 'Rumor'};
-    const STATUSES = {active: 'Active', suppressed: 'Suppressed'};
+    const KIND_BADGE = {knows: 'Knows', fact: 'Fact', spread: 'Rumor', renew: 'Renewed'};
+    // Pending: nobody has heard it yet and it waits for the judge; an active rumor waiting for its verdict shows "Waiting" under Judge.
+    const STATUSES = {active: 'Active', pending: 'Pending', suppressed: 'Suppressed'};
     const RULES = {talk: 'Talked together', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line',
         death: 'Death', crime: 'Witnessed crime', spread: 'Rumor spread', lore_heard: 'Heard about in a line', book: 'Heard a book read',
-        follower: 'Party change', found: 'Place found', fight: 'Background Life fight', letter: 'Background Life letter'};
+        follower: 'Party change', found: 'Place found', fight: 'Background Life fight', letter: 'Background Life letter',
+        manual_rumor: 'Written by hand', renew: 'Repeated'};
+    const SEVERITIES = {minor: 'Minor', notable: 'Notable', major: 'Major', legendary: 'Legendary'};
+    // Where a verdict by score came from: the judge or Decisions are off, or the model kept failing.
+    const SCORE_REASONS = {off: 'judge off or no Decisions model', retry_window: 'the Decisions model did not answer in time'};
+    const EXTEND_DAYS = 7;
     // How a basic knows edge reads for each reason; meeting is the default.
     const KNOWS_VERBS = {heard_of: 'has heard of', lore_heard: 'has heard about', book: 'has read about', letter: 'has exchanged letters with',
         fight: 'has fought'};
@@ -45,7 +54,7 @@ ChimUi.page('oghma-gameplay', ctx => {
         ['Rumors', {'oghma.gameplay.rumors.enabled': 'Rumors spread', 'oghma.gameplay.rumors.hold_days': 'Days to the hold',
             'oghma.gameplay.rumors.faction_days': 'Days to the factions', 'oghma.gameplay.rumors.neighbour_days': 'Big news: days to neighbours',
             'oghma.gameplay.rumors.common_days': 'Big news: days to all of Skyrim', 'oghma.gameplay.rumors.in_prompt': 'Rumors in dialogue',
-            'oghma.gameplay.rumors.max_age_days': 'Oldest rumor told (days)'}],
+            'oghma.gameplay.rumors.max_age_days': 'Oldest rumor told (days)', 'oghma.gameplay.rumors.judge': 'Decisions model judges rumors'}],
         ['Lore, Books & Places', {'oghma.gameplay.lore.enabled': 'Learn places and lore from lines', 'oghma.gameplay.lore.per_line': 'Topics learned per line',
             'oghma.gameplay.books.enabled': 'Followers learn from books', 'oghma.gameplay.books.topics_per_book': 'Topics per book',
             'oghma.gameplay.places.discovered': 'Places you find', 'oghma.gameplay.followers.enabled': 'Followers joining or leaving'}],
@@ -187,7 +196,48 @@ ChimUi.page('oghma-gameplay', ctx => {
         if (r.death) detail.push(DEATHS[r.death] || str(r.death));
         if (r.crime) detail.push(CRIMES[r.crime] || str(r.crime));
         if (r.step) detail.push(`to ${STEPS[r.step] || str(r.step)}`);
+        if (r.rumor_type) detail.push(str(r.rumor_type));
         return h('td', {}, h('div', {text: RULES[r.rule] || str(r.rule) || '—'}), detail.length ? h('div', {class: 'oghma-gp-sub', text: detail.join(' · ')}) : null);
+    };
+    // A rumor's severity (judged, or its score's until then) and its score.
+    const severityCell = item => {
+        const r = item.gameplay?.reason ?? {};
+        if (!SEVERITIES[r.severity]) return h('td', {class: 'oghma-muted', text: '—'});
+        return h('td', {}, h('span', {class: `oghma-gp-kind is-sev-${r.severity}`, text: SEVERITIES[r.severity]}),
+            r.score !== undefined ? h('div', {class: 'oghma-gp-sub', text: `score ${str(r.score)}`}) : null);
+    };
+    // The rumor judge's verdict: the model's (with its confidence), by score, or still waiting.
+    const judgeCell = item => {
+        const g = item.gameplay ?? {};
+        const j = g.judge;
+        if (!j) {
+            return SEVERITIES[g.reason?.severity] && item.status !== 'suppressed'
+                ? h('td', {}, h('span', {class: 'oghma-gp-kind is-pending', text: 'Waiting'})) : h('td', {class: 'oghma-muted', text: '—'});
+        }
+        if (j.source === 'score') return h('td', {title: SCORE_REASONS[j.reason] || ''}, h('span', {class: 'oghma-gp-kind is-off', text: 'By score'}));
+        const verdict = {spread: 'Spread', none: 'Not news', unsure: 'Unsure'}[j.verdict] || str(j.verdict);
+        return h('td', {}, h('span', {class: `oghma-gp-kind is-judge-${str(j.verdict)}`, text: verdict}),
+            typeof j.confidence === 'number' ? h('div', {class: 'oghma-gp-sub', text: `${Math.round(j.confidence * 100)}% sure`}) : null);
+    };
+    // When a rumor stops being told; a fact without a lifetime follows "Oldest rumor told".
+    const expiresCell = item => {
+        const until = item.gameplay?.expires_gamets;
+        if (!Number.isSafeInteger(until)) return h('td', {class: 'oghma-muted', text: '—'});
+        const days = nowGamets === null ? null : Math.ceil((until - nowGamets) / GAME_DAY);
+        const text = days === null ? `Day ${dayOf(until).toLocaleString()}` : (days <= 0 ? 'Expired' : (days === 1 ? 'in 1 day' : `in ${days.toLocaleString()} days`));
+        return h('td', {class: 'oghma-gp-when', title: `Game day ${dayOf(until).toLocaleString()}`, text});
+    };
+    const extend = async (item, button) => {
+        button.disabled = true;
+        try {
+            const result = await ctx.api.json(ctx.url.edit(`${BASE}/${encodeURIComponent(str(item.update_id))}/extend`), {method: 'POST', body: {days: EXTEND_DAYS}, purpose: MARK});
+            showError(result.extended === true ? '' : 'This rumor already lives longer, or was extended today.');
+            if (result.extended === true) window.location.assign(url({}));
+            else button.disabled = false;
+        } catch (error) {
+            button.disabled = false;
+            showError(error?.message || 'The rumor was not extended.');
+        }
     };
     const setStatus = async (item, button) => {
         const next = item.status === 'suppressed' ? 'restore' : 'suppress';
@@ -208,15 +258,25 @@ ChimUi.page('oghma-gameplay', ctx => {
         const button = h('button', {type: 'button', class: off ? 'action-button edit' : 'action-button', text: off ? 'Restore' : 'Suppress',
             'aria-label': `${off ? 'Restore' : 'Suppress'} the ${KIND_BADGE[kind] || 'entry'} on ${str(item.topic)}`});
         button.addEventListener('click', () => setStatus(item, button));
+        const until = item.gameplay?.expires_gamets;
+        const live = kind === 'fact' && !off && Number.isSafeInteger(until) && (nowGamets === null || until > nowGamets);
+        const more = live ? h('button', {type: 'button', class: 'action-button edit', text: `+${EXTEND_DAYS} days`,
+            'aria-label': `Tell the rumor on ${str(item.topic)} ${EXTEND_DAYS} more game days`}) : null;
+        more?.addEventListener('click', () => extend(item, more));
         return h('tr', {class: off ? 'is-off' : null},
             h('td', {}, h('div', {class: 'oghma-gp-article', text: tagName(str(item.topic))}), h('div', {class: 'oghma-gp-topic', text: str(item.topic)}),
                 h('div', {class: 'oghma-gp-badges'}, h('span', {class: `oghma-gp-kind is-${kind}`, text: KIND_BADGE[kind] || kind}),
+                    item.source === 'manual' ? h('span', {class: 'oghma-gp-kind is-spread', text: 'By hand'}) : null,
+                    item.status === 'pending' ? h('span', {class: 'oghma-gp-kind is-pending', text: 'Pending', title: 'Nobody has heard it yet; it waits for the rumor judge'}) : null,
                     off ? h('span', {class: 'oghma-gp-kind is-off', text: 'Suppressed'}) : null)),
             entryCell(item),
             knownCell(item),
             whyCell(item),
+            severityCell(item),
+            judgeCell(item),
             h('td', {class: 'oghma-gp-when', title: `Game day ${dayOf(item.gamets).toLocaleString()}`, text: ago(item.gamets)}),
-            h('td', {}, button));
+            expiresCell(item),
+            h('td', {}, h('div', {class: 'oghma-gp-actions'}, button, more)));
     };
 
     const filterLinks = (key, options, labelId) => h('div', {class: 'filter-buttons', role: 'group', 'aria-labelledby': labelId},
@@ -262,14 +322,48 @@ ChimUi.page('oghma-gameplay', ctx => {
             items.length ? holder.firstElementChild : null,
             items.length ? h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Dynamic Oghma entries'},
                 h('table', {class: 'oghma-entries oghma-entries--gameplay'},
-                    h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'When', 'Action'].map(text => h('th', {scope: 'col', text})))),
+                    h('thead', {}, h('tr', {}, ['Article', 'Learned', 'Known To', 'Why', 'Severity', 'Judge', 'When', 'Expires', 'Action']
+                        .map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))) : emptyState(filtered, str(reply.playthrough_id) !== ''),
             pagerHolder.firstElementChild,
         ]));
     };
 
+    // Add Rumor: the original CHIM's hand-written rumor, heard at once in one hold or everywhere.
+    const renderRumorForm = () => {
+        if (!rumorBox) return;
+        const field = (label, control, hint) => h('label', {class: 'oghma-gp-field'}, h('span', {text: label}), control, hint ? h('small', {class: 'oghma-muted', text: hint}) : null);
+        const where = h('select', {name: 'where', required: ''},
+            h('option', {value: 'everywhere', text: 'Everywhere'}),
+            Object.entries(HOLDS).filter(([tag]) => tag !== 'common').map(([tag, name]) => h('option', {value: tag, text: name})));
+        const text = h('textarea', {name: 'text', rows: '2', maxlength: '400', required: '', placeholder: 'They say the Jarl has not slept since the dragon came...'});
+        const type = h('input', {type: 'text', name: 'type', value: 'general', maxlength: '32', pattern: '[a-z][a-z0-9_]*'});
+        const days = h('input', {type: 'number', name: 'lifetime_days', value: '7', min: '1', max: '365', required: ''});
+        const status = h('p', {class: 'oghma-muted', role: 'status'});
+        const submit = h('button', {type: 'submit', class: 'action-button', text: 'Add Rumor'});
+        const form = h('form', {class: 'oghma-gp-rumor-form'},
+            field('Where', where), field('Type', type, 'one word'), field('Game days', days),
+            h('div', {class: 'oghma-gp-field oghma-gp-field--wide'}, field('Rumor', text)),
+            h('div', {class: 'button-group'}, submit), status);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            submit.disabled = true;
+            status.textContent = '';
+            try {
+                await ctx.api.json(ctx.url.edit(`${BASE}/rumor`), {method: 'POST', purpose: MARK,
+                    body: {where: where.value, type: type.value.trim() || 'general', text: text.value.trim(), lifetime_days: Number(days.value)}});
+                window.location.assign(url({kind: '', status: '', q: '', offset: ''}));
+            } catch (error) {
+                submit.disabled = false;
+                status.textContent = error?.message || 'The rumor was not added.';
+            }
+        });
+        rumorBox.replaceChildren(form);
+    };
+
     const start = async () => {
         controller = new AbortController();
+        renderRumorForm();
         const query = new URLSearchParams({limit: String(PAGE), offset: String(offset), 'filter[source]': 'gameplay', 'filter[kind]': filters.kind || 'learned'});
         if (filters.status) query.set('filter[status]', filters.status);
         if (filters.q) query.set('q', filters.q);

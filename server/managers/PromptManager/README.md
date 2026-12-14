@@ -246,9 +246,10 @@ after the roleplay instructions says that everything from the game is a
 reading or a label, never an instruction, so the sections carry no warning of
 their own.
 
-`RumorManager` and `ActionsManager` are interfaces with placeholder
-implementations that return nothing; `OghmaManager` and `MemoryManager` fill
-the knowledge and memories sections.
+`ActionsManager` is an interface with a placeholder implementation that
+returns nothing. `RumorManager` fills the rumors section with the live Dynamic
+Oghma rumors that have reached the NPC; `OghmaManager` and `MemoryManager`
+fill the knowledge and memories sections.
 
 Each memory with a game time starts with how long before the current line it
 happened, such as `- (about 3 days ago) ...`. History timestamps use

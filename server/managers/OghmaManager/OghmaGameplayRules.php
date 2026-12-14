@@ -85,14 +85,16 @@ final class OghmaGameplayRules
     ];
 
     /**
-     * Returns the hold tag of a hold name ("The Rift" is "rift"), or null for a name that is not one of the holds.
+     * Returns the hold tag of a hold name ("The Rift" is "rift", "Whiterun Hold" is "whiterun"), or null for a name
+     * that is not one of the holds.
      */
     public static function holdTag(?string $holdName): ?string
     {
         if ($holdName === null) {
             return null;
         }
-        $name = mb_strtolower(trim($holdName), 'UTF-8');
+        // The game names two holds with a final "Hold" (Whiterun Hold, Falkreath Hold); the tags have none.
+        $name = (string) preg_replace('/\s+hold$/u', '', mb_strtolower(trim($holdName), 'UTF-8'));
 
         return self::HOLD_TAGS[$name] ?? self::HOLD_TAGS['the ' . $name] ?? null;
     }

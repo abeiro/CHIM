@@ -32,7 +32,7 @@ Current managers include:
 | [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, tools over DwemerDistro, chim settings and the database; changes run at once, audited. |
 | [`MemoryManager`](./MemoryManager/) | Gives the dialogue the NPC's middle-term memory, written by the `middle-term` worker (see [`workers/README.md`](../workers/README.md)). |
 | [`OghmaManager`](./OghmaManager/README.md) | Gives the dialogue the Skyrim knowledge articles an NPC may know for the place and the player's line, with authored additions; the catalog is imported with `bin/oghma-catalog.php`. |
-| [`RumorManager`](./RumorManager/) | Interface for rumors; the implementation is a placeholder that returns nothing. |
+| [`RumorManager`](./RumorManager/) | Gives the dialogue the live Dynamic Oghma rumors that have reached an NPC (witnesses, spread steps, hand-written rumors); see [`OghmaManager`](./OghmaManager/README.md#rumors-severity-and-the-rumor-judge). |
 | [`ActionsManager`](./ActionsManager/README.md) | Lists the book actions the prompt offers an NPC; `CompanionOrders` adds the Follow, Wait and Release orders, and `ConfirmedTrading` the one-item sale, when the game offered them for the line. |
 | [`PromptManager`](./PromptManager/) | Writes a `DialogueContext` as LLM messages from editable templates. |
 | [`McpAdapter`](./McpAdapter/README.md) | Serves `/api/v1/mcp`: lets an AI agent on this machine read and, when allowed, edit the current playthrough by turning MCP tool calls into edit API routes. Off by default. |

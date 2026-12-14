@@ -52,6 +52,7 @@ final class WorkerRegistry
         MiddleTermMemoryWorker::NAME => MiddleTermMemoryWorker::class,
         QuestAssetsWorker::NAME => QuestAssetsWorker::class,
         RelationshipWorker::NAME => RelationshipWorker::class,
+        RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         WaitDiaryWorker::NAME => WaitDiaryWorker::class,
     ];
 

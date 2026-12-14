@@ -182,6 +182,8 @@ final class PostgresTestSchema
         'Version20261231120000' => [],
         'Version20270102083000' => [],
         'Version20270102084000' => [],
+        // Rumor lifetimes, renewals, unjudged and manual rumors on core_oghma_update; no new table.
+        'Version20270113090000' => [],
         'Version20261231140000' => ['core_music_connector'],
         'Version20261231150000' => ['core_bard_song'],
         'Version20261231160000' => ['core_bard_song'],

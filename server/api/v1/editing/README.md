@@ -1923,6 +1923,8 @@ Reads are local or web-server authenticated.
 | `POST /api/v1/edit/oghma-updates/<id>/suppress` and `/restore` | `{update_id, status}`; needs `X-Chim-Request: oghma-updates`, a same-origin JSON body (`{}`), and an append of the active playthrough (404 otherwise). |
 
 | `POST /api/v1/edit/oghma-updates/manual` `{topic, basic_text?, basic_tags?, advanced_text?, advanced_tags?}` | 201 `{update_id}`: one fact appended by hand for the active playthrough; 404 with no active playthrough. |
+| `POST /api/v1/edit/oghma-updates/rumor` `{where, type?, text, lifetime_days?}` | 201 `{update_id}`: a rumor by hand, heard at once in one hold (`where`: a hold tag) or `everywhere`, for 1 to 365 game days (default 7); `type` is one short word (default `general`). 409 while Dynamic Oghma is off or in shadow mode; 404 with no active playthrough. |
+| `POST /api/v1/edit/oghma-updates/<id>/extend` `{days}` | `{update_id, extended}`: a live rumor is told 1 to 365 more game days from now (a renewal, once per game day); `extended` is false when it already lives longer or has no lifetime. 409 while Dynamic Oghma is off or in shadow mode. |
 | `GET /api/v1/edit/oghma-updates/rules?q&filter[source]=bundled\|override\|authored&filter[state]=applies\|off\|reached\|waiting&limit&offset` | `{items, total, has_more, version}`; each item: `id`, `source`, `status` (`active`, `disabled`, `invalid`, `conflict`), `reached`, `appended`, `rule`. |
 | `POST /api/v1/edit/oghma-updates/rules` `{rule}` | `{rule, source, reapplied}`; 400 with the reason for a malformed rule, an unknown topic or a repeated trigger. |
 | `POST /api/v1/edit/oghma-updates/rules/<rule id>/disable` and `/enable` | `{id, status, reapplied}`. |

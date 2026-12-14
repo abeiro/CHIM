@@ -4,8 +4,8 @@
  * Serves the dynamic Oghma view of the local Control Panel: the active playthrough's appends and quest milestones.
  *
  *   GET  /api/v1/edit/oghma-updates?limit&offset&q&filter[status]&filter[topic]&filter[source]&filter[kind]   appends, newest first, with total;
- *        source quest (rule, manual, model) or gameplay, kind knows, fact, spread or learned (knows and fact; each fact
- *        lists its rumor steps)
+ *        source quest (rule, manual, model) or gameplay (with hand-written rumors), kind knows, fact, spread, renew or
+ *        learned (knows and fact; each fact lists its rumor steps and renewals); status active, pending or suppressed
  *   GET  /api/v1/edit/oghma-updates/milestones?limit&offset                     milestones, newest first
  *   GET  /api/v1/edit/oghma-updates/gameplay                                    Dynamic Oghma status: switches, counts,
  *        worker run and the oghma.gameplay.* settings (OghmaGameplayStatus)
@@ -13,6 +13,8 @@
  *        main quest, DLC, guilds and notable deaths (OghmaWorldState)
  *   POST /api/v1/edit/oghma-updates/<id>/suppress | /<id>/restore               hide or show one append again
  *   POST /api/v1/edit/oghma-updates/manual                                      add one fact by hand to the active playthrough
+ *   POST /api/v1/edit/oghma-updates/rumor  {"where", "type"?, "text", "lifetime_days"?}   add a rumor by hand: a hold tag or everywhere
+ *   POST /api/v1/edit/oghma-updates/<id>/extend  {"days"}                       a live rumor is told that many more game days
  *   GET  /api/v1/edit/oghma-updates/rules?q&filter[source]&filter[state]&limit&offset   the rules; source stock, plugin, custom (uploaded) or manual (form)
  *   POST /api/v1/edit/oghma-updates/rules                                       write one rule (new, or overriding a bundled one)
  *   POST /api/v1/edit/oghma-updates/rules/<rule id>/disable | /enable           turn a rule off or on
@@ -38,6 +40,7 @@ use Chim\Lib\LocalAccess;
 use Chim\Lib\RequestBody;
 use Chim\Lib\SameOriginRequest;
 use Chim\Managers\OghmaManager\DynamicOghmaAdmin;
+use Chim\Managers\OghmaManager\DynamicOghmaRumorAdmin;
 use Chim\Managers\OghmaManager\OghmaGameplayStatus;
 use Chim\Managers\OghmaManager\OghmaWorldState;
 
@@ -58,7 +61,8 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
         return;
     }
 
-    if ($operation === 'manual' || $operation === 'rules' || str_starts_with($operation, 'rules/')) {
+    if ($operation === 'manual' || $operation === 'rules' || str_starts_with($operation, 'rules/') || $operation === 'rumor'
+        || preg_match('#\A\d{1,18}/extend\z#', $operation) === 1) {
         handleOghmaUpdateAuthoring($method, $operation);
         return;
     }
@@ -132,7 +136,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
         || ($status !== null && !in_array($status, ['active', 'suppressed', 'pending'], true))
         || ($topic !== null && (!is_string($topic) || OghmaValues::canonicalTopic($topic) === null))
         || ($system !== null && !in_array($system, ['quest', 'gameplay'], true))
-        || ($kind !== null && !in_array($kind, ['knows', 'fact', 'spread', OghmaUpdateDAO::KIND_LEARNED], true))
+        || ($kind !== null && !in_array($kind, ['knows', 'fact', 'spread', 'renew', OghmaUpdateDAO::KIND_LEARNED], true))
     ) {
         sendJsonResponse(400, ['error' => 'Use a supported status, source and kind, a valid topic and a search of at most 200 characters.']);
         return;
@@ -151,7 +155,7 @@ function handleOghmaUpdatesEdit(string $method, string $operation): void
 }
 
 /**
- * Answers the authoring routes: manual facts and rules. It never throws.
+ * Answers the authoring routes: manual facts, rules, hand-written rumors and rumor extensions. It never throws.
  */
 function handleOghmaUpdateAuthoring(string $method, string $operation): void
 {
@@ -175,6 +179,10 @@ function handleOghmaUpdateAuthoring(string $method, string $operation): void
         Database::boot();
         if ($operation === 'manual' && $method === 'POST') {
             sendJsonResponse(201, DynamicOghmaAdmin::addManual($body));
+        } elseif ($operation === 'rumor' && $method === 'POST') {
+            sendJsonResponse(201, DynamicOghmaRumorAdmin::addRumor($body));
+        } elseif (preg_match('#\A(\d{1,18})/extend\z#', $operation, $match) === 1 && $method === 'POST') {
+            sendJsonResponse(200, DynamicOghmaRumorAdmin::extend((int) $match[1], $body));
         } elseif ($operation === 'rules' && $method === 'GET') {
             $filters = $_GET['filter'] ?? [];
             $limit = filter_var($_GET['limit'] ?? 50, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 200]]);
@@ -215,8 +223,9 @@ function handleOghmaUpdateAuthoring(string $method, string $operation): void
         sendJsonResponse(400, ['error' => $error->getMessage()]);
     } catch (OutOfBoundsException $error) {
         sendJsonResponse(404, ['error' => $error->getMessage()]);
-    } catch (DomainException) {
-        sendJsonResponse(409, ['error' => 'Too many authored rules.']);
+    } catch (DomainException $error) {
+        // The rule store's limit carries a code; the rumor tools say why in words.
+        sendJsonResponse(409, ['error' => $error->getMessage() === 'oghma_update_rule_limit' ? 'Too many authored rules.' : $error->getMessage()]);
     } catch (Throwable $error) {
         \Chim\Lib\Logger::log(\Chim\Lib\Logger::ERROR, 'OghmaManager', 'dynamic_oghma_authoring_failed (' . $error::class . ')');
         sendJsonResponse(503, ['error' => 'Oghma updates are temporarily unavailable.']);

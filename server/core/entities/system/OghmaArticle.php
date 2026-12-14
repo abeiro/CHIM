@@ -68,7 +68,7 @@ class OghmaArticle extends AbstractOghmaArticle
         if ((!$dynamic && !$gameplay) || $combined === []) {
             return $combined;
         }
-        $appendsByTopic = OghmaUpdateDAO::activeFor(array_keys($combined), $dynamic, $gameplay);
+        $appendsByTopic = OghmaUpdateDAO::activeFor(array_keys($combined), $dynamic, $gameplay, $nowGamets);
         if ($appendsByTopic !== [] && $nowGamets === null) {
             $nowGamets = OghmaUpdateDAO::latestEventGamets();
         }

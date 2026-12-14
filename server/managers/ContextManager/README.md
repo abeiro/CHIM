@@ -523,6 +523,13 @@ weather word is refused with 400. Other keys, such as `text`, `description`
 and `passages`, are kept. A `location_id` inside the payload is kept as data
 and never used; the game may not send `location_id` at the top level.
 
+Actions (`player.action`, `npc.action`) and dialogue lines the player speaks
+carry no place of their own. They take the `location_id` of the newest
+`location` event at or before them (by `gamets`, `gametm`, then ID), only when
+that event's location is resolved; with none, or an unresolved one, they have
+no `location_id`. So memories, the timeline and Dynamic Oghma rumors
+know where an action happened.
+
 When a plugin changes the event, the result must again fit 64 KiB and a
 nesting depth of 16, and is checked like any event.
 

@@ -268,6 +268,7 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_RUMORS_COMMON_DAYS = 'oghma.gameplay.rumors.common_days';
     public const OGHMA_GAMEPLAY_RUMORS_IN_PROMPT = 'oghma.gameplay.rumors.in_prompt';
     public const OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS = 'oghma.gameplay.rumors.max_age_days';
+    public const OGHMA_GAMEPLAY_RUMORS_JUDGE = 'oghma.gameplay.rumors.judge';
     public const OGHMA_GAMEPLAY_NPC_LEARNS = 'oghma.gameplay.npc.learns';
     public const OGHMA_GAMEPLAY_NPC_TRACKED = 'oghma.gameplay.npc.tracked';
     public const OGHMA_GAMEPLAY_WORKER_BATCH = 'oghma.gameplay.worker.batch';
@@ -1380,7 +1381,11 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS => [
             'type' => 'int', 'range' => [1, 60], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
-            'description' => "How many game days old a rumor may be and still be added to dialogue.",
+            'description' => "How many game days old a rumor may be and still be added to dialogue. A rumor with a severity lives as long as its severity allows instead.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_JUDGE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "The Decisions model judges each new rumor: whether people would spread it, and how big it is. Off, or with Decisions off, a rumor spreads by its score.",
         ],
         self::OGHMA_GAMEPLAY_NPC_LEARNS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,

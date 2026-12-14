@@ -66,9 +66,10 @@ Log Assistant transfers diagnostic context to a model. Their exact boundaries
 and fake-I/O checks are in `evidence/diagnostic-command-contract.md`. They are not
 implemented by native health, migrations, request-log dialogs or Home status.
 
-Authored rumor creation and its shared service have pure validation/expiry
-evidence in `evidence/rumor-command-contract.md`, refining the existing Background
-Life storage/clock/recovery blocker without adding a placeholder subsystem.
+Authored rumors are native: Oghma Infinium → Dynamic Oghma → Add Rumor
+(`POST /api/v1/edit/oghma-updates/rumor`) stores a rumor for one hold or
+everywhere with a lifetime in game days, which `RumorManager` reads. The donor
+trace stays in `evidence/rumor-command-contract.md`.
 
 Player speech-style generation has separate draft/Save semantics and history
 selection evidence in `evidence/player-style-generation-contract.md`. Native
@@ -262,7 +263,7 @@ not expose server files, keys or private narrator data through new public APIs.
 | Soulgaze Gallery / picker / visual-context Save/Lock/Remove / asset Delete / transforms | Native transient vision description is separate from owned gallery assets and authored visual records | Storage/serving, portrait references, authored consumption and deletion/recovery contracts remain missing; three donor transformation references lack pinned handlers. Gallery-plan choice pending; see `evidence/gallery-contract.md`. |
 | Active Quests / detail | No durable native quest-list projection verified; context rejects `quest` events | Private question-bound journal RPC objectives are not a persisted Active Quests list. Stable quest/playthrough identity, producer and read scope remain missing; see `evidence/quest-agent-contract.md`. |
 | AI Quest Manager | No verified matching quest administration/producer contract | The active nested shell has seven tabs, including reference datasets, logs and traditional quests. Native authoring/progression and reference-table semantics remain owner blockers; a separate subsystem-plan choice is pending. See `evidence/donor-file-coverage.md`; no endpoint or empty-success catalog is fabricated. |
-| Background Life / history / rumors / larger map | Location catalog/state; RumorManager is an explicit storage placeholder | Seven donor endpoints audited in `evidence/background-life-contract.md`: enrollment/scheduling, activity/diary history, command/spawn/tracking, map assets and rumor storage/expiry lack verified native contracts. Native BGL phases 1 and 2 now supply the roster, positions, Run now and the journal (thoughts, diary, letters), shown on Roleplay → Background Life; rumors and the map remain open. |
+| Background Life / history / rumors / larger map | Location catalog/state; rumors are Dynamic Oghma entries (Add Rumor, lifetimes, the rumor judge) | Seven donor endpoints audited in `evidence/background-life-contract.md`: enrollment/scheduling, activity/diary history, command/spawn/tracking and map assets lack verified native contracts. Native BGL phases 1 and 2 now supply the roster, positions, Run now and the journal (thoughts, diary, letters), shown on Roleplay → Background Life; rumors live on Oghma Infinium → Dynamic Oghma; the map remains open. |
 | Request Logs / detail | `/edit/llm-request-log` | Dedicated bounded list and fresh literal payload dialogs #117. Clear remains unsupported; preserve the local access boundary. See `evidence/control-actions.md`. |
 | Cost Breakdown | LLM request records | Today, Date, and Week controls show the recorded USD total, plus a pie chart and breakdown by request purpose. Missing costs and recorded zeros have separate counts. |
 | Response Queue | `/edit/message-queue` read-only | Dedicated paged list/full payload adapter #117. Reading never consumes delivery. No reset/retry/delete API. See `evidence/response-queue.md`. |

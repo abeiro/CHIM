@@ -23,6 +23,7 @@ authored additions are preserved. See the [edit API contract](../../api/v1/editi
 | `OghmaImporter.php` | Reads and checks the catalog package, additions exports and legacy files, then calls the entities. |
 | `OghmaUpdateRules.php` | Reads the pinned dynamic Oghma rule package: the watch set and the appends each quest milestone makes; see [Dynamic Oghma](#dynamic-oghma). |
 | `OghmaGameplayRules.php`, `OghmaGameplaySettings.php` | Gameplay Dynamic Oghma: hold tags and neighbours, fact templates, rumor steps, name matching and the `oghma.gameplay.*` settings; see [Gameplay Dynamic Oghma](#gameplay-dynamic-oghma). |
+| `RumorSeverity.php`, `DynamicOghmaRumorAdmin.php` | The rumor severity table and score points, and the hand-written rumor and Extend tools; see [Rumors: severity and the rumor judge](#rumors-severity-and-the-rumor-judge). |
 | `bin/oghma-catalog.php` | Command line: status, verify, import, export and import of additions, legacy review, verify-updates. |
 | `resources/oghma/skyrim-official-20260814-v2.0/` | The pinned package: `articles.json`, the chim `manifest.json`, and the donor's own `donor-manifest.json`. |
 | `resources/oghma/npcs/skyrim-vanilla-v1/` | The bundled `npcs` supplement: an article for every named NPC, with `subjects.json`; see [NPC articles](#npc-articles). |
@@ -723,6 +724,7 @@ witnesses saw, and news spreading through the holds. Its rows live in
 | `knows` | One NPC name tag on the basic or advanced level of another NPC's article; stored once per article, level and tag | Joins the level's tags like any dynamic tag, so "Saadia knows Hulda" opens Hulda's article to Saadia |
 | `fact` | One short fixed sentence on the basic level, with `audience_tags`: who may read it | Merged only for a reader whose tags meet the audience (or when it names `common`); it adds no tags and never opens the rest of the article. An NPC that may read no level gets the fact alone |
 | `spread` | More audience tags for one fact (`parent_update_id`), from a later game time | Folded into the fact's audience; never returned on its own |
+| `renew` | A repeat of a live rumor (`parent_update_id`): a later expiry (`expires_gamets`) and any new witnesses; one per fact and game day | Keeps the fact told until its expiry, and its witnesses join the audience |
 
 **What it learns from** (`workers/GameplayOghma`, `OghmaGameplayRules`):
 
@@ -752,12 +754,12 @@ witnesses saw, and news spreading through the holds. Its rows live in
   CHIM_4) writes a fact on the victim's article for the witnesses. A murder is
   the death fact with the player as the killer; when the death is already
   recorded the witnesses are added to it.
-- **Rumors.** Each death and crime fact carries its spread plan: the hold where
-  it happened and the person's holds after `hold_days`, their factions after
-  `faction_days`; big news (the person's article is `common`, a Jarl, or names a
-  great faction on its basic level) also reaches the neighbouring holds after
-  `neighbour_days` and `common` after `common_days`. A step is written once
-  the playthrough's game time passes it.
+- **Rumors.** Each death, crime, fight and party change carries its spread
+  plan: the hold where it happened and the person's holds after `hold_days`,
+  their factions after `faction_days`, the neighbouring holds after
+  `neighbour_days` and `common` after `common_days`. How far it goes is set by
+  its severity; see [Rumors: severity and the rumor judge](#rumors-severity-and-the-rumor-judge).
+  A step is written once the playthrough's game time passes it.
 - **Lore heard.** A line that names a place or lore article (its name or a
   unique alias of five letters or more) gives the listener and the NPCs nearby
   its basic level when they cannot read it yet, at most `lore.per_line`.
@@ -798,9 +800,78 @@ everything after; the contact days go with their events. Event IDs only grow,
 so the cursor stays valid after a rewind.
 
 **Rumors in prompts.** `RumorManager::rumorsFor()` fills the prompt's
-`rumors` section with up to `rumors.in_prompt` of the newest facts (one per
-happening, at most `rumors.max_age_days` old) that have reached the NPC,
-leaving out facts on, about or done by the NPC itself.
+`rumors` section with up to `rumors.in_prompt` of the newest live, active
+facts (one per happening) that have reached the NPC, leaving out facts on,
+about or done by the NPC itself. A fact with an expiry is told until it or its
+latest renewal expires; one without (written before rumors had severities) for
+`rumors.max_age_days`.
+
+### Rumors: severity and the rumor judge
+
+A death (event or off-screen milestone), a witnessed crime, a Background Life
+fight and a follower joining or leaving are rumors. Each trigger scores its
+happening (`RumorSeverity`): the trigger's base, a famous person (a Jarl or a
+great faction's officer), a follower, witnesses (one, then three or more), a
+city or town (`Location::TOWN_KEYWORDS` through the parent chain) and a
+crime's bounty. The score gives the rule severity, which sets reach and
+lifetime:
+
+| Severity | Reach | Lifetime |
+|---|---|---|
+| minor | the witnesses | 2 game days |
+| notable | + the hold and the person's factions | 7 |
+| major | + the neighbouring holds | 30 |
+| legendary | + all of Skyrim (never while `rumors.common_days` is 0) | 90 |
+
+Witnesses never wait: a rumor is written active for them at once, with its
+rule severity's expiry and `provenance.severity`, `score`, `trigger` and, for a
+happening that can repeat, `renew_key`. It does not spread until it has a
+verdict (`provenance.judge`).
+
+**The judge** (`workers/RumorJudge`, the `rumor-judge` worker) reads the
+undecided rumors (pending, or active with a severity and no verdict;
+`core_oghma_update_unjudged_idx`), groups their rows by happening (event key),
+and asks the Decisions model (a Jev connector, `llm.decisions_connector_id`,
+`JevDecisionsDriver::chooseMany`, never a chat model) two closed questions per
+happening, six happenings per call (well under the 16 KB body): would people
+spread it (`spread` | `none`), and how big is it (`minor` … `legendary`). An
+answer below the 0.5 confidence floor keeps the rule severity. It captures the
+rows with the timeline control values, calls with no transaction open, and
+writes the verdicts only while no save or load happened meanwhile
+(`OghmaGameplayDAO::judgeHappening()`, one guarded `UPDATE` of status, expiry
+and provenance per happening; the only edit of a rumor besides a
+suppression):
+
+- `spread`: the judged severity sets reach and lifetime (from the fact's game time);
+- `none`: an active rumor stays with its witnesses (minor), a pending one is suppressed;
+- judge (`oghma.gameplay.rumors.judge`) or Decisions off, or no usable
+  connector: every rumor is published at once by its rule severity
+  (`judge.source` `score`, reason `off`), without a warning;
+- a failed call leaves the rumors undecided for the next run; one still
+  undecided ten real minutes after it was written is published by score
+  (reason `retry_window`).
+
+**Repeats.** A repeat of a live (active or pending, unexpired) rumor with the
+same renew key (`crime:<kind>:<victim>`, `fight:<pair>:<outcome>`,
+`follower:<topic>:<joined|left>`) writes a `renew` row on each of its rows
+instead of a new fact: it lives the rumor's own (judged) severity's lifetime
+from the repeat, and the repeat's witnesses hear it. One renewal per fact and
+game day. Renewals never count toward `max_per_article_day`; only active
+facts do.
+
+**Hand-written rumors** (the original CHIM's Add Rumor). Control Panel →
+Dynamic Oghma → Add Rumor, or `POST /api/v1/edit/oghma-updates/rumor`
+`{where, type?, text, lifetime_days?}`: a fact with `source = 'manual'` on the
+hold's article (or Skyrim's for `everywhere`), heard at once by that hold (or
+everyone) for 1 to 365 game days (default 7), dated like a manual append. It is
+never judged and never spreads, and a load keeps it. Extend
+(`POST …/<id>/extend {days}`) writes a renewal for any live rumor. Both need
+Dynamic Oghma on and out of shadow mode.
+
+**Rewind.** Rumors, renewals and spread steps carry their game time and
+source event, so loading an earlier save removes them; verdicts on rumors
+before the save point stay. A death already recorded, in any status, is never
+written again.
 
 **Settings** (`oghma.gameplay.*`, global unless noted): `enabled` (on; the
 worker, the death watch and gameplay rows in prompts), `shadow` (off; records
@@ -812,7 +883,8 @@ but keeps everything out of prompts), `knows.enabled`, `knows.talk_days` (3),
 `facts.max_per_article_day` (3), `rumors.enabled`, `rumors.hold_days` (1),
 `rumors.faction_days` (2), `rumors.neighbour_days` (3), `rumors.common_days`
 (5; 0 never), `rumors.in_prompt` (3, every scope), `rumors.max_age_days` (10,
-every scope), `npc.learns` and `npc.tracked` (on, every scope: whether an NPC
+every scope), `rumors.judge` (on), `npc.learns` and `npc.tracked` (on, every
+scope: whether an NPC
 learns from play, and whether others learn about it), `worker.batch` (500),
 `bgl.enabled`, `bgl.facts`, `bgl.letters`, `lore.enabled`, `lore.per_line` (2),
 `places.discovered` (off), `books.enabled`, `books.topics_per_book` (3) and
@@ -820,9 +892,11 @@ learns from play, and whether others learn about it), `worker.batch` (500),
 
 **Admin.** Control Panel → Dynamic Oghma lists gameplay rows beside the quest
 appends, filtered by system (`filter[source]=quest|gameplay`) and kind
-(`filter[kind]`), with each row's reason (rule, days, step) and audience. Any
-row can be suppressed or restored; a suppressed knows edge is not written
-again.
+(`filter[kind]`), with each row's reason (rule, days, step), audience, a
+rumor's severity, the judge's verdict (or "Waiting") and when it stops being
+told. Any row can be suppressed or restored, a pending one too (the judge then
+skips it); a suppressed knows edge is not written again. A live rumor can be
+extended by 7 game days, and Add Rumor writes one by hand.
 
 ## Not done here
 
