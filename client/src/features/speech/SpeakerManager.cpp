@@ -267,8 +267,7 @@ namespace chim {
     }
 
     bool SpeakerManager::extraVoiceAvailable() {
-        const auto& audio = Config::get().audio;
-        return audio.multichat && audio.multiVoices > static_cast<float>(queueCount());
+        return get(AudioManager::EXTRA_VOICE).running.load();
     }
 
     std::size_t SpeakerManager::voiceSlots() {
@@ -413,7 +412,7 @@ namespace chim {
         }
         bool heldBack = false;
         {
-            std::lock_guard lock(mutex);
+            std::unique_lock lock(mutex);
             // Both dynamic slots receive messages marked on the primary queue, even when a hold failed on one slot.
             const auto epoch = channel == AudioManager::EXTRA_VOICE ? get().microphoneEpoch() : currentMicrophoneEpoch.load();
             heldBack = microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != epoch);
@@ -421,6 +420,10 @@ namespace chim {
                 if (!running || queue.size() >= MAX_QUEUED_LINES || (argLine.commentCurrent && (processingOrdinaryLine || !queue.empty()))) {
                     spdlog::warn("speech_line_refused reason={} utterance_id={} {}", running ? "queue_full" : "not_running", argLine.utteranceId,
                         playbackIds(argLine));
+                    lock.unlock();
+                    if (argLine.checkRechatOutput && ConversationRegistry::enabled()) {
+                        report(argLine, SpeechOutcome::SKIPPED);
+                    }
                     return false;
                 }
                 if (argLine.speakerId != SpeechLine::PLAYER_ID || preparedSpeaker || !queue.empty()) {
@@ -495,7 +498,8 @@ namespace chim {
         }
         if (!refusal) {
             std::lock_guard lock(mutex);
-            if (microphoneHolder != 0 || (argGroup.microphoneEpoch && *argGroup.microphoneEpoch != currentMicrophoneEpoch.load())) {
+            if (microphoneHolder != 0 || (argGroup.microphoneEpoch && *argGroup.microphoneEpoch !=
+                (channel == AudioManager::EXTRA_VOICE ? get().microphoneEpoch() : currentMicrophoneEpoch.load()))) {
                 refusal = "microphone_hold";
             } else if (!running) {
                 refusal = "not_running";
@@ -733,6 +737,7 @@ namespace chim {
     }
 
     bool SpeakerManager::holdForMicrophone(std::uint64_t argTakeId, std::chrono::milliseconds argTimeout, const std::function<bool()>& argCurrent) {
+        const auto deadline = std::chrono::steady_clock::now() + argTimeout;
         if (!channel && extraVoiceAvailable() &&
             !get(AudioManager::EXTRA_VOICE).holdForMicrophone(argTakeId, argTimeout, argCurrent)) {
             return false;
@@ -742,7 +747,6 @@ namespace chim {
         //    game-thread task, which keeps running because the game thread never waits here.
         // 3. Stop the audio thread's voice and wait until it reports this stop carried out, because
         //    playingId() alone can read 0 before an earlier play() was applied.
-        const auto             deadline = std::chrono::steady_clock::now() + argTimeout;
         std::deque<QueuedLine> skipped;
         bool                   workerRunning = false;
         {

@@ -2312,7 +2312,15 @@ namespace chim {
                         }
                     });
                 }
-                const bool accepted = SpeakerManager::get().sayGroup(std::move(group));
+                // A narrated segment waits on the same worker as its parent, including after an early handoff.
+                std::size_t groupChannel = 0;
+                if (rechat.match == RechatMatch::Matched) {
+                    std::lock_guard lock(rechatMutex);
+                    if (exchange && exchange->chain == chainId) {
+                        groupChannel = exchange->turnChannel;
+                    }
+                }
+                const bool accepted = SpeakerManager::get(groupChannel).sayGroup(std::move(group));
                 CompanionOrders::get().queueGroup(std::move(batch), accepted);
                 if (order && accepted) {
                     CompanionOrders::get().queue(std::move(*order));
@@ -2525,6 +2533,7 @@ namespace chim {
                     const auto resets = rechatResets.load();
                     line->rechatTurnCurrent = [resets]() { return rechatResets.load() == resets; };
                     playback = std::make_shared<RechatLine>();
+                    playback->session = exchange->session;
                     playback->chain = line->chainId;
                     playback->request = line->requestId;
                     playback->speaker = speaker;
@@ -2639,8 +2648,8 @@ namespace chim {
                 line->onEnded = [playback, ordinary, argMessageId, relationship](SpeechOutcome outcome) {
                     std::lock_guard lock(rechatMutex);
                     const bool played = outcome == SpeechOutcome::SPOKEN || outcome == SpeechOutcome::OUTPUT_COMPLETED;
-                    if (playback->handedOff && playback->interrupted->load()) {
-                        // The already-spoken prefix was reported. This intentional stop cannot close the successor.
+                    if (playback->handedOff && !played) {
+                        // A late stop of an already reported prefix must never close the successor.
                         return;
                     }
                     if (!playback->reported || !played) {

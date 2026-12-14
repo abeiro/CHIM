@@ -428,7 +428,7 @@ namespace chim {
         // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
         std::condition_variable prefetchWakeUp;
         std::thread             prefetcher;
-        bool                    running = false;
+        std::atomic_bool        running{false};
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
         // Incremented by dropWaitingLines(). takenDropGeneration is its value when the worker took the
