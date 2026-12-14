@@ -18,16 +18,17 @@
  * Each hold also shows its sitting Jarl and the player's bounty there as the game last reported them (OghmaJarls names
  * the candidates). The Player card also shows dragon-slayer tiers from the newest game stats of the playthrough. Notable Deaths
  * also lists every other NPC with an Oghma article whose death the game reported (the death watch Dynamic Oghma
- * turns on), named from the article's topic.
+ * turns on), named from the article's topic. Each enabled plugin that ships World Oghma rules gets a card of its own,
+ * one event per rule in the plugin's order, named by the rule's label.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\OghmaManager;
 
-use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
 use Chim\Core\DbManager\Dao\SkyrimStatSnapshotDAO;
 use Chim\Core\Entities\System\OghmaSubject;
+use Chim\Managers\PluginManager\PluginHost;
 use RuntimeException;
 
 final class OghmaWorldState
@@ -191,7 +192,7 @@ final class OghmaWorldState
      */
     public static function describe(): array
     {
-        $rules = OghmaUpdateRules::effective(OghmaUpdateRuleDAO::all());
+        $rules = OghmaUpdateRules::current();
         $listing = $rules->listing();
         $world = QuestMilestoneDAO::activeWorldState();
         $held = $world['held'] ?? [];
@@ -277,6 +278,7 @@ final class OghmaWorldState
 
         $sections = self::withReportedDeaths($sections, $held, $reached, $total);
         $sections = self::withDragonTiers($sections, $world === null ? null : (string) $world['playthrough_id'], $reached, $total);
+        $sections = self::withPluginSections($sections, $listing, $held, $reached, $total);
 
         $war = 'war';
         if ($reached['cwobj.imperial-victory'] ?? false) {
@@ -413,6 +415,46 @@ final class OghmaWorldState
             : null;
 
         return ['name' => $candidate['name'] ?? null, 'gamets' => $reported['gamets']];
+    }
+
+    /**
+     * Adds a card for each enabled plugin that ships World Oghma rules, titled with the plugin's name.
+     *
+     * Each of its rules is one event, labelled by the rule's "label" (its note, then its ID, without one). As with the
+     * stock cards, a rule the user turned off still shows, and one the user replaced shows the user's version.
+     *
+     * @param list<array{id: string, title: string, states: list<array<string, mixed>>}> $sections
+     * @param array<string, array{raw: array<string, mixed>}> $listing OghmaUpdateRules::listing().
+     * @param array<string, int> $held
+     * @param array<string, true> $reached
+     * @param array<string, true> $total
+     * @return list<array{id: string, title: string, states: list<array<string, mixed>>}>
+     */
+    private static function withPluginSections(array $sections, array $listing, array $held, array &$reached, array &$total): array
+    {
+        foreach (PluginHost::shared()->worldRules() as $pluginId => $plugin) {
+            $states = [];
+            foreach ($plugin['rules'] as $shipped) {
+                $ruleId = (string) $shipped['id'];
+                $raw = $listing[$ruleId]['raw'] ?? null;
+                // Left out when a stock rule already has this ID, as the rules ignore the plugin's one.
+                if (($listing[$ruleId]['plugin'] ?? null) !== $pluginId || !is_array($raw) || !is_array($raw['trigger'] ?? null)) {
+                    continue;
+                }
+                $gamets = self::reachedAt($raw['trigger'], $held);
+                $total[$ruleId] = true;
+                if ($gamets !== null) {
+                    $reached[$ruleId] = true;
+                }
+                $label = $plugin['labels'][$ruleId] ?? (is_string($raw['note'] ?? null) && trim($raw['note']) !== '' ? trim($raw['note']) : $ruleId);
+                $states[] = ['rule_id' => $ruleId, 'label' => $label, 'reached' => $gamets !== null, 'gamets' => $gamets, 'text' => self::text($raw)];
+            }
+            if ($states !== []) {
+                $sections[] = ['id' => 'plugin:' . $pluginId, 'title' => $plugin['name'], 'states' => $states];
+            }
+        }
+
+        return $sections;
     }
 
     /**
