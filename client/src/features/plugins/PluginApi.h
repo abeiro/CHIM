@@ -44,6 +44,9 @@ namespace chim {
         static constexpr auto TURN_RESULT_EVENT = "CHIM_PluginTurnResult";
         // Largest radius GetHostilesNearPlayer accepts, in game units.
         static constexpr float MAX_HOSTILE_RADIUS = 8192.0f;
+        // Largest radius FindNearbyActor accepts, in game units, and the longest name it looks for, in bytes.
+        static constexpr float       MAX_FIND_RADIUS = 8192.0f;
+        static constexpr std::size_t MAX_FIND_NAME_BYTES = 255;
 
         static constexpr auto ACTOR_STATE_PATH = "/api/v1/plugins/actor-state";
         static constexpr std::size_t MAX_CONFIRM_TEXT_CHARACTERS = 200;
@@ -82,6 +85,12 @@ namespace chim {
         // for a radius out of range, no game loaded or another thread. Reads the high process list, never the cell grid
         // walk TES::ForEachReference does.
         static std::int32_t hostilesNearPlayer(float argRadius);
+
+        // Game thread: the loaded actor nearest the player, within argRadius, whose display name is argName (ignoring ASCII
+        // case and outer spaces). "player", or the player's own name, is the player. A living actor wins over a dead one.
+        // nullptr for no match, a bad name or radius, no game loaded or another thread. Reads the high process list and
+        // compares cells, never the cell grid walk TES::ForEachReference does.
+        static RE::Actor* nearbyActorNamed(std::string_view argName, float argRadius);
 
         // True while a CHIM window has the keyboard: the chat, a prompt or one of CHIM's menus. Read on the game thread.
         static bool inputCaptured();
@@ -144,6 +153,7 @@ namespace chim {
         static bool clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey);
         static bool completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail);
         static std::int32_t getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius);
+        static RE::Actor* findNearbyActor(RE::StaticFunctionTag*, std::string argName, float argRadius);
         static bool isInputCaptured(RE::StaticFunctionTag*);
 
         std::mutex              mutex;

@@ -9559,7 +9559,8 @@ function buildPromptMessages(
         ), 'is_string')),
         $context->request->gamets,
         $rechatLines !== null,
-        $playthroughId
+        $playthroughId,
+        $listenerRid !== null && is_string($input['session_id'] ?? null) ? ActorStates::keysOf($input['session_id'], $listenerRid) : null
     );
     ActionEligibility::forget();
     $eligibility = ActionEligibility::filterRows($editedRows['rows'], $npcId, $turnContext);

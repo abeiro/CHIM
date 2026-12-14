@@ -241,7 +241,8 @@ final class ActionOfferCapture
             ActionEligibility::DENIED_NPC, ActionEligibility::NOT_ALLOWED_NPC, ActionEligibility::DENIED_FACTION,
             ActionEligibility::NOT_ALLOWED_FACTION, ActionEligibility::ROLE_MISSING, ActionEligibility::NPC_UNKNOWN,
             ActionEligibility::RULE_AUDIENCE, ActionEligibility::RULE_STATE, ActionEligibility::RULE_LOCATION,
-            ActionEligibility::RULE_HOURS, ActionEligibility::RULE_RECHAT, ActionEligibility::COOLDOWN, 'disabled',
+            ActionEligibility::RULE_HOURS, ActionEligibility::RULE_RECHAT, ActionEligibility::RULE_ACTOR_STATE, ActionEligibility::COOLDOWN,
+            'disabled',
         ];
         $kept = [];
         $seen = [];

@@ -420,9 +420,12 @@ writes an applied action with that template instead of "x: happened". The tokens
 **Context rules.** `ActionEligibility::CONTEXT_FIELDS` extend the policy: `available_to` (npc, follower), `require_state` and
 `forbid_state` (`in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking`), `location_type`, `allow_locations` and
 `deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
-past midnight) and `rechat` (`hide` or `only`; built-ins only, because content actions are not offered on Rechat turns).
+past midnight), `rechat` (`hide` or `only`; built-ins only, because content actions are not offered on Rechat turns) and
+`require_actor_state` and `forbid_actor_state` (up to 8 keys `<plugin id>.<name>` a plugin set on the NPC with
+`CHIM_API.SetActorState`).
 - `ActionEligibility::turnContext()` reads them from the resolved listener's `scene_observation` speaker state, the turn
-  location (`interior`, `name`), `actors.companions` and `gamets`.
+  location (`interior`, `name`), `actors.companions` and `gamets`, and the listener's live plugin state keys from
+  `ActorStates::keysOf()`.
 - A state the game did not report fails a require rule and passes a forbid rule. An unknown location, location type or
   hour fails the rule that needs it.
 - Rules only remove rows. They are checked in `request.php` after every gate has added its row, on dialogue and Rechat
@@ -450,8 +453,8 @@ version. The format is documented for modders in `client/docs/plugins/actions.md
 - **Offering.** `ContentActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
   and `item`, before the rules are checked.
 - **Running.** When the NPC chooses one, `ContentActions::run()` calls `GameBridge::runAction()` with
-  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget None and
-  `args_json` holding `target`, `item` and the effective `settings`; a call over the game's 4 KiB `args_json` limit is not
+  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget set to the
+  loaded actor near the player named by `target` (or None) and `args_json` holding `target`, `item` and the effective `settings`; a call over the game's 4 KiB `args_json` limit is not
   sent. The script answers with `CompleteRequest`.
 - **Results.** `NpcActionOutcomes` reads the finished push rows of content action owners
   (`PluginGameDAO::recentActionResults`) into the next prompt, with the action's label, result text and return message.

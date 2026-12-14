@@ -134,6 +134,27 @@ final class ActorStates
     }
 
     /**
+     * Returns the state keys live on one actor in a load session, or null when they could not be read.
+     *
+     * The action rules require_actor_state and forbid_actor_state read this for the answering NPC. A failing read
+     * only logs; the rules then treat every key as not reported.
+     *
+     * @return list<string>|null
+     */
+    public static function keysOf(string $sessionId, string $rid): ?array
+    {
+        try {
+            Database::boot();
+            $stored = PluginGameDAO::actorStates($sessionId, [$rid], new DateTimeImmutable('now', new DateTimeZone('UTC')));
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'Plugins', 'Reading actor state keys failed: ' . $exception::class);
+            return null;
+        }
+
+        return array_values(array_unique(array_column($stored, 'state_key')));
+    }
+
+    /**
      * Returns the facts for these nearby actor rows by row position, one line each, within the section bound.
      *
      * A row's facts under several keys are joined while the line fits, else the newest is kept. Rows past the

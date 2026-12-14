@@ -1082,6 +1082,10 @@
     // The NPC states a context rule may require or forbid (ActionEligibility::STATES), with their words.
     const RULE_STATES = { in_combat: 'In combat', weapon_drawn: 'Weapon drawn', sitting: 'Sitting', sleeping: 'Sleeping', sneaking: 'Sneaking' };
     const RULE_LOCATIONS = [{ name: 'allow_locations', label: 'Only in places named' }, { name: 'deny_locations', label: 'Never in places named' }];
+    // Plugin state keys a plugin sets on the NPC with CHIM_API.SetActorState (ActorStates::KEY_PATTERN, ActionEligibility::MAX_STATE_KEYS).
+    const RULE_ACTOR_STATES = [{ name: 'require_actor_state', label: 'Only when the NPC has' }, { name: 'forbid_actor_state', label: 'Hide when the NPC has' }];
+    const STATE_KEY_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$/;
+    const STATE_KEYS_MAX = 8;
 
     const policyLines = (text) => text.split(/\r\n?|\n/).map((line) => line.trim()).filter((line) => line !== '');
     const sameList = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
@@ -1126,6 +1130,17 @@
             }
             if (entry.draft.rechat !== 'allow') out.rechat = entry.draft.rechat;
         }
+        for (const spec of RULE_ACTOR_STATES) {
+            if (!entry.saved.fields.includes(spec.name)) continue;
+            const keys = [...new Set(policyLines(entry.draft[spec.name]))].sort();
+            if (keys.length > STATE_KEYS_MAX || keys.some((key) => !STATE_KEY_PATTERN.test(key))) {
+                return { error: 'Plugin state: up to ' + STATE_KEYS_MAX + ' keys such as my-mod.follower, one per line.', tab: 'offered' };
+            }
+            if (keys.length) out[spec.name] = keys;
+        }
+        if ((out.require_actor_state || []).some((key) => (out.forbid_actor_state || []).includes(key))) {
+            return { error: 'Plugin state: a key cannot be both required and hidden.', tab: 'offered' };
+        }
         if (entry.saved.cooldown && entry.saved.fields.includes('cooldown_seconds')) {
             const text = entry.draft.cooldown_seconds.trim();
             if (text !== '') {
@@ -1141,7 +1156,7 @@
     function policyDraftOf(saved) {
         const stored = isObject(saved.policy) ? saved.policy : {};
         const draft = { role_check: stored.role_check === true, cooldown_seconds: Number.isInteger(stored.cooldown_seconds) ? String(stored.cooldown_seconds) : '' };
-        [...POLICY_LISTS.map((spec) => spec.name), 'role_names', ...RULE_LOCATIONS.map((spec) => spec.name)].forEach((name) => {
+        [...POLICY_LISTS.map((spec) => spec.name), 'role_names', ...RULE_LOCATIONS.map((spec) => spec.name), ...RULE_ACTOR_STATES.map((spec) => spec.name)].forEach((name) => {
             draft[name] = Array.isArray(stored[name]) ? stored[name].join('\n') : '';
         });
         const who = Array.isArray(stored.available_to) ? stored.available_to : ['npc', 'follower'];
@@ -1297,6 +1312,12 @@
             const places = make('div', { class: 'ac-rule-pair' });
             RULE_LOCATIONS.forEach((spec) => places.append(textArea(spec.name, spec.label, 2)));
             panels.offered.append(group('Places', [places], 'One per line. Part of the location name is enough.'));
+        }
+        if (RULE_ACTOR_STATES.every((spec) => saved.fields.includes(spec.name))) {
+            const states = make('div', { class: 'ac-rule-pair' });
+            RULE_ACTOR_STATES.forEach((spec) => states.append(textArea(spec.name, spec.label, 2)));
+            panels.offered.append(group('Plugin state', [states],
+                'One key per line, such as my-mod.follower: a short fact a plugin set on this NPC. A key that is not set fails "Only when" and is ignored for "Hide when".'));
         }
         const lists = POLICY_LISTS.filter((spec) => saved.fields.includes(spec.name));
         if (lists.length) {
@@ -1749,6 +1770,7 @@
             rule_location: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved place rule.' },
             rule_hours: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved game hours.' },
             rule_rechat: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved Rechat rule.' },
+            rule_actor_state: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved plugin state rule.' },
             not_flagged: { text: 'Not flagged', pill: 'base', note: 'The game did not offer it on that line: its flag, targets or state were absent.' },
         };
         const names = new Map();

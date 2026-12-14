@@ -91,6 +91,7 @@ namespace chim {
         argVm->RegisterFunction("ClearActorState", SCRIPT_NAME, clearActorState, true);
         argVm->RegisterFunction("CompleteRequest", SCRIPT_NAME, completeRequest, true);
         argVm->RegisterFunction("GetHostilesNearPlayer", SCRIPT_NAME, getHostilesNearPlayer, false);
+        argVm->RegisterFunction("FindNearbyActor", SCRIPT_NAME, findNearbyActor, false);
         argVm->RegisterFunction("IsInputCaptured", SCRIPT_NAME, isInputCaptured, false);
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
     }
@@ -159,6 +160,53 @@ namespace chim {
             }
         }
         return count;
+    }
+
+    RE::Actor* PluginApi::nearbyActorNamed(std::string_view argName, float argRadius) {
+        // 1. The player answers to "player" or to their own name.
+        // 2. Otherwise every loaded actor of the high process list in the player's interior cell, or outdoors in the
+        //    player's worldspace within argRadius, is compared by name; the living one nearest the player wins.
+        const auto wanted = Text::folded(argName);
+        if (!ActorCondition::onMainThread() || wanted.empty() || argName.size() > MAX_FIND_NAME_BYTES || !std::isfinite(argRadius) ||
+            argRadius < 1.0f || argRadius > MAX_FIND_RADIUS || !LoadEpoch::isReady(LoadEpoch::ready())) {
+            return nullptr;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        auto* playerCell = player ? player->GetParentCell() : nullptr;
+        if (!player || !processLists || !playerCell) {
+            return nullptr;
+        }
+        if (wanted == "player" || wanted == Text::folded(Text::from(player->GetDisplayFullName()))) {
+            return player;
+        }
+        const bool interior = playerCell->IsInteriorCell();
+        auto*      worldspace = interior ? nullptr : player->GetWorldspace();
+        const auto origin = player->GetPosition();
+        RE::Actor* best = nullptr;
+        bool       bestDead = true;
+        float      bestDistance = 0.0f;
+        for (auto& handle : processLists->highActorHandles) {
+            // The counted pointer keeps the actor alive while it is read.
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsDeleted() || actor->IsDisabled() || !actor->Is3DLoaded()) {
+                continue;
+            }
+            auto* cell = actor->GetParentCell();
+            const auto distance = origin.GetDistance(actor->GetPosition());
+            const bool isNear = cell && (interior ? cell == playerCell
+                                                  : !cell->IsInteriorCell() && actor->GetWorldspace() == worldspace && distance <= argRadius);
+            if (!isNear || !std::isfinite(distance) || Text::folded(Text::from(actor->GetDisplayFullName())) != wanted) {
+                continue;
+            }
+            const bool dead = actor->IsDead();
+            if (!best || (bestDead && !dead) || (bestDead == dead && distance < bestDistance)) {
+                best = actor.get();
+                bestDead = dead;
+                bestDistance = distance;
+            }
+        }
+        return best;
     }
 
     bool PluginApi::inputCaptured() {
@@ -427,6 +475,14 @@ namespace chim {
     std::int32_t PluginApi::getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius) {
         // Registered for the game thread, where the process list may be read.
         return hostilesNearPlayer(argRadius);
+    }
+
+    RE::Actor* PluginApi::findNearbyActor(RE::StaticFunctionTag*, std::string argName, float argRadius) {
+        // Registered for the game thread, where the process list may be read.
+        auto* actor = nearbyActorNamed(argName, argRadius);
+        spdlog::info("chim_api_find_nearby_actor name={} radius={} found={:08X}", Text::limit(argName, 64), argRadius,
+            actor ? actor->GetFormID() : 0);
+        return actor;
     }
 
     bool PluginApi::isInputCaptured(RE::StaticFunctionTag*) {

@@ -151,8 +151,9 @@ Bool Function CompleteRequest(String requestId, String status, String detail) Gl
 - `chim.dll` calls the global `OnChimAction` on the script the manifest names.
 - Do not name parameters `action` or `actor`: Papyrus is case-insensitive, so they clash with the
   types `Action` and `Actor`.
-- `asAction` is the wire name. `akTarget` is `None` for an action an NPC chose in dialogue.
-  `argsJson` holds the checked arguments and your `ActionOutcome` data.
+- `asAction` is the wire name. For an action an NPC chose in dialogue, `akTarget` is the loaded actor
+  nearest the player whose name the model gave as `target` (as `FindNearbyActor` finds it within 4,096
+  units), or `None` when no such actor is near. `argsJson` holds the checked arguments and your `ActionOutcome` data.
 - With `"confirmation": "prisma_action"` the player sees Allow and Cancel first. Cancel or no answer
   ends the request as `skipped`, and `OnChimAction` is not called.
 - Answer once with `CompleteRequest(requestId, status, detail)`: `succeeded`, `failed`, `skipped` or
@@ -187,11 +188,16 @@ Event OnChimInteractAction(String requestId, Int step, String actionId, ObjectRe
 
 ```papyrus
 Int Function GetHostilesNearPlayer(Float radius) Global Native
+Actor Function FindNearbyActor(String name, Float radius) Global Native
 Bool Function IsInputCaptured() Global Native
 ```
 
 - `GetHostilesNearPlayer`: living, loaded actors within `radius` (1 to 8,192) of the player that are
   hostile or in combat; -1 for a bad radius or no game.
+- `FindNearbyActor`: the loaded actor nearest the player whose display name is `name`, ignoring case
+  and outer spaces: in the player's interior cell, or outdoors within `radius` (1 to 8,192). `"player"`
+  or the player's own name returns the player; a living actor wins over a dead one. `None` when none
+  matches.
 - `IsInputCaptured`: `True` while a CHIM window has the keyboard. A hotkey mod should not act then.
 
 ## Mod events

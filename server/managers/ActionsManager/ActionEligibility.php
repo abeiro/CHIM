@@ -26,9 +26,11 @@
  *   require_state and forbid_state (in_combat, weapon_drawn, sitting, sleeping, sneaking of the
  *   answering NPC), location_type (interior or exterior), allow_locations and deny_locations (text
  *   found in the location name, without case), hours_from and hours_to (an in-game hour window,
- *   which may wrap past midnight) and rechat (hide or only). An unknown NPC state fails a require
- *   rule and passes a forbid rule; an unknown location, location type or hour fails the rules that
- *   need it. Context rules are checked on dialogue and Rechat turns only.
+ *   which may wrap past midnight), rechat (hide or only), and require_actor_state and
+ *   forbid_actor_state (keys "<plugin id>.<name>" a plugin set on the answering NPC with
+ *   CHIM_API.SetActorState, see ActorStates). An unknown NPC state fails a require rule and passes a
+ *   forbid rule; an unknown location, location type or hour fails the rules that need it. Context
+ *   rules are checked on dialogue and Rechat turns only.
  *
  * These are restrictions on top of the game's offer. A policy read that fails is logged and the
  * defaults apply, as they do before the database is booted. The metadata gates of the declared
@@ -46,6 +48,7 @@ use Chim\Core\Entities\System\NpcActor;
 use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
 use Chim\Managers\BglManager\BglNeeds;
+use Chim\Managers\PluginManager\ActorStates;
 use DateTimeImmutable;
 use DateTimeZone;
 use InvalidArgumentException;
@@ -76,10 +79,14 @@ final class ActionEligibility
     public const RULE_LOCATION = 'rule_location';
     public const RULE_HOURS = 'rule_hours';
     public const RULE_RECHAT = 'rule_rechat';
+    public const RULE_ACTOR_STATE = 'rule_actor_state';
     public const COOLDOWN = 'cooldown';
 
     /** NPC states a context rule may require or forbid, as the turn's listener state reports them. */
     public const STATES = ['in_combat', 'weapon_drawn', 'sitting', 'sleeping', 'sneaking'];
+
+    /** Most plugin state keys one require_actor_state or forbid_actor_state list may name. */
+    public const MAX_STATE_KEYS = 8;
 
     /** Who a context rule may offer an action to. */
     public const AUDIENCES = ['npc', 'follower'];
@@ -87,7 +94,7 @@ final class ActionEligibility
     /** The context rule fields every built-in and plugin content action accepts. */
     public const CONTEXT_FIELDS = [
         'available_to', 'require_state', 'forbid_state', 'location_type', 'allow_locations', 'deny_locations',
-        'hours_from', 'hours_to', 'rechat',
+        'hours_from', 'hours_to', 'rechat', 'require_actor_state', 'forbid_actor_state',
     ];
 
     /**
@@ -96,7 +103,8 @@ final class ActionEligibility
      */
     public const CONTENT_FIELDS = [
         'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', 'available_to', 'require_state', 'forbid_state',
-        'location_type', 'allow_locations', 'deny_locations', 'hours_from', 'hours_to', 'cooldown_seconds',
+        'location_type', 'allow_locations', 'deny_locations', 'hours_from', 'hours_to', 'require_actor_state',
+        'forbid_actor_state', 'cooldown_seconds',
     ];
 
     private const LIST_FIELDS = ['allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions'];
@@ -339,6 +347,9 @@ final class ActionEligibility
         if (array_intersect($stored['require_state'] ?? [], $stored['forbid_state'] ?? []) !== []) {
             throw new InvalidArgumentException('A state cannot be both required and forbidden.');
         }
+        if (array_intersect($stored['require_actor_state'] ?? [], $stored['forbid_actor_state'] ?? []) !== []) {
+            throw new InvalidArgumentException('A plugin state cannot be both required and forbidden.');
+        }
         ksort($stored);
 
         return $stored;
@@ -364,6 +375,21 @@ final class ActionEligibility
             $list = array_values(array_intersect($allowed, $value));
 
             return $list === [] || ($name === 'available_to' && $list === self::AUDIENCES) ? null : $list;
+        }
+        if ($name === 'require_actor_state' || $name === 'forbid_actor_state') {
+            // Plugin state keys, as CHIM_API.SetActorState takes them; sorted so the same rules store the same object.
+            $valid = is_array($value) && array_is_list($value) && count($value) <= self::MAX_STATE_KEYS
+                && count(array_unique($value, SORT_REGULAR)) === count($value);
+            foreach ($valid ? $value : [] as $key) {
+                $valid = $valid && is_string($key) && preg_match(ActorStates::KEY_PATTERN, $key) === 1;
+            }
+            if (!$valid) {
+                throw new InvalidArgumentException($name . ' must be a list of up to ' . self::MAX_STATE_KEYS
+                    . ' different plugin state keys such as my-mod.follower.');
+            }
+            sort($value);
+
+            return $value === [] ? null : $value;
         }
         if ($name === 'allow_locations' || $name === 'deny_locations') {
             $list = self::nameList($value);
@@ -701,11 +727,14 @@ final class ActionEligibility
      * $speakerScene is the answering NPC's scene_observation speaker entry; null means its state was not
      * observed. $location is the turn's location object (name, interior). $companionRids are the player's
      * party members the game listed. $playthroughId scopes the generic cooldowns to this playthrough.
+     * $actorStateKeys are the plugin state keys live on the answering NPC (ActorStates::keysOf); null means
+     * they could not be read.
      *
      * @param array<string, mixed>|null $speakerScene
      * @param array<string, mixed> $location
      * @param list<string> $companionRids
-     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool, playthrough: string|null}
+     * @param list<string>|null $actorStateKeys
+     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool, playthrough: string|null, actor_states: list<string>|null}
      */
     public static function turnContext(
         ?array $speakerScene,
@@ -715,6 +744,7 @@ final class ActionEligibility
         ?int $gamets,
         bool $rechat,
         ?string $playthroughId = null,
+        ?array $actorStateKeys = null,
     ): array {
         $state = null;
         if (is_array($speakerScene)) {
@@ -738,6 +768,7 @@ final class ActionEligibility
             'hour' => $gamets === null || $gamets <= 0 ? null : BglNeeds::hour($gamets),
             'rechat' => $rechat,
             'playthrough' => $playthroughId,
+            'actor_states' => $actorStateKeys,
         ];
     }
 
@@ -774,6 +805,19 @@ final class ActionEligibility
         foreach ($policy['forbid_state'] ?? [] as $flag) {
             if ($state !== null && ($state[$flag] ?? false) === true) {
                 return self::verdict(false, self::RULE_STATE, 'Hidden while the NPC is ' . self::stateWords($flag) . '.');
+            }
+        }
+        // Plugin states follow the same rule: a key that is not live, or could not be read, fails require and passes forbid.
+        $stateKeys = is_array($turn['actor_states'] ?? null) ? $turn['actor_states'] : null;
+        foreach ($policy['require_actor_state'] ?? [] as $key) {
+            if ($stateKeys === null || !in_array($key, $stateKeys, true)) {
+                return self::verdict(false, self::RULE_ACTOR_STATE, 'Needs plugin state ' . $key . ' on the NPC'
+                    . ($stateKeys === null ? ', and its plugin states could not be read.' : '.'));
+            }
+        }
+        foreach ($policy['forbid_actor_state'] ?? [] as $key) {
+            if ($stateKeys !== null && in_array($key, $stateKeys, true)) {
+                return self::verdict(false, self::RULE_ACTOR_STATE, 'Hidden while the NPC has plugin state ' . $key . '.');
             }
         }
         $type = $policy['location_type'] ?? null;

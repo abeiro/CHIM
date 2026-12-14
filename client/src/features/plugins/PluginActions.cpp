@@ -136,6 +136,15 @@ namespace chim {
         wakeUp.notify_all();
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(request.actorId);
         auto* target = request.targetId ? RE::TESForm::LookupByID<RE::Actor>(request.targetId) : nullptr;
+        if (!request.targetId) {
+            // The server names a content action's target only in args_json: the nearest loaded actor of that name, when
+            // one is near the player, becomes akTarget. No match keeps None and the action still runs.
+            const auto args = nlohmann::json::parse(request.argsJson, nullptr, false);
+            if (args.is_object() && args.contains("target") && args["target"].is_string()) {
+                target = PluginApi::nearbyActorNamed(args["target"].get_ref<const std::string&>(), NAMED_TARGET_RADIUS);
+            }
+        }
+        const std::uint32_t targetId = target ? target->GetFormID() : 0;
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         const char* failure = nullptr;
         if (!LoadEpoch::matches(request.session)) {
@@ -145,7 +154,7 @@ namespace chim {
         } else if (ChimCppApi::get().hasListener(request.plugin)) {
             // An SKSE plugin of this CHIM plugin listens: it gets the action instead of the script, and answers with
             // ChimApiV2::completeRequest under the same deadline.
-            const nlohmann::json call = {{"request_id", request.requestId}, {"actor_form_id", request.actorId}, {"target_form_id", request.targetId},
+            const nlohmann::json call = {{"request_id", request.requestId}, {"actor_form_id", request.actorId}, {"target_form_id", targetId},
                 {"value", request.value}, {"args_json", request.argsJson}};
             ChimCppApi::get().deliver(request.plugin, ChimApi::PushKind::ACTION, request.action, call.dump());
             spdlog::info("plugin_action_dispatched request_id={} plugin={} action={} listener=cpp actor={:08X}", request.requestId,
@@ -176,8 +185,8 @@ namespace chim {
             }
             return;
         }
-        spdlog::info("plugin_action_dispatched request_id={} plugin={} action={} script={} actor={:08X}", request.requestId, request.plugin,
-            request.action, request.script, request.actorId);
+        spdlog::info("plugin_action_dispatched request_id={} plugin={} action={} script={} actor={:08X} target={:08X}", request.requestId,
+            request.plugin, request.action, request.script, request.actorId, targetId);
     }
 
     bool PluginActions::complete(const std::string& argRequestId, const std::string& argStatus, const std::string& argDetail) {

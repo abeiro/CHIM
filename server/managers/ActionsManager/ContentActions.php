@@ -9,7 +9,7 @@
  * server sends plugin.action to the game, which asks the player first when the action's confirmation is "ask", then
  * calls <script>.OnChimAction. The script answers with CHIM_API.CompleteRequest, and the result reaches the NPC's next
  * prompt through NpcActionOutcomes. The target and item the model chose, and the effective settings under
- * "settings", travel in args_json; akTarget stays None.
+ * "settings", travel in args_json; the game passes the loaded actor near the player with the target's name as akTarget.
  */
 declare(strict_types=1);
 

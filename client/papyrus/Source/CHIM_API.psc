@@ -129,5 +129,10 @@ Bool Function CompleteInteractAction(Form handler, String requestId, Int step, S
 ; combat. radius is 1 to 8192. Returns -1 for a radius out of range or while no game is loaded.
 Int Function GetHostilesNearPlayer(Float radius) Global Native
 
+; Returns the loaded actor nearest the player whose name is name (case and outer spaces ignored): in the player's
+; interior cell, or outdoors within radius game units (1 to 8192). "player" or the player's own name returns the player.
+; A living actor wins over a dead one. Returns None when none matches, for a bad name or radius, or while no game is loaded.
+Actor Function FindNearbyActor(String name, Float radius) Global Native
+
 ; Returns True while a CHIM window (chat, prompts, menus) has the keyboard, so hotkeys should not act.
 Bool Function IsInputCaptured() Global Native
