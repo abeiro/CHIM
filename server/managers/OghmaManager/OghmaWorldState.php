@@ -209,7 +209,7 @@ final class OghmaWorldState
             $holds[$form] ??= [
                 'plugin' => (string) $trigger['plugin'],
                 'form_id' => (string) $trigger['form_id'],
-                'name' => self::HOLD_NAMES[$editorId] ?? (preg_replace('/HoldLocation$/', '', $editorId) ?: $editorId),
+                'name' => self::holdName($editorId),
                 'editor_id' => $editorId,
                 'initial' => (string) ($trigger['initial'] ?? ''),
                 'texts' => [],
@@ -395,6 +395,15 @@ final class OghmaWorldState
         unset($section);
 
         return $sections;
+    }
+
+    /**
+     * Returns a hold's name from its location's editor ID ("WhiterunHoldLocation" is "Whiterun", "RiftHoldLocation"
+     * "The Rift").
+     */
+    public static function holdName(string $editorId): string
+    {
+        return self::HOLD_NAMES[$editorId] ?? (preg_replace('/HoldLocation$/', '', $editorId) ?: $editorId);
     }
 
     /**

@@ -52,6 +52,11 @@ final class OghmaGameplaySettings
         public readonly bool $placesDiscovered = false,
         public readonly int $bookTopics = 0,
         public readonly bool $followers = true,
+        public readonly int $groupWindowHours = 24,
+        public readonly int $groupMinDeaths = 3,
+        public readonly bool $scanner = true,
+        public readonly int $scanLogChars = 6000,
+        public readonly int $scanRumorsPerDay = 3,
     ) {
     }
 
@@ -97,6 +102,11 @@ final class OghmaGameplaySettings
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_PLACES_DISCOVERED),
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_BOOKS_ENABLED) ? $int(ConfigManager::OGHMA_GAMEPLAY_BOOKS_TOPICS_PER_BOOK) : 0,
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_FOLLOWERS_ENABLED),
+            $int(ConfigManager::OGHMA_GAMEPLAY_RUMORS_GROUP_WINDOW_HOURS),
+            $int(ConfigManager::OGHMA_GAMEPLAY_RUMORS_GROUP_MIN_DEATHS),
+            $config->isOn(ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED),
+            $int(ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_LOG_CHARS),
+            $int(ConfigManager::OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_PER_DAY),
         );
     }
 

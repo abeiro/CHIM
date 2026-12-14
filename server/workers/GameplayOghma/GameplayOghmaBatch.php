@@ -41,7 +41,14 @@
  * - Background Life: a finished fight or a delivered letter between NPCs with
  *   an article counts as meeting, and writes a fight or letter fact.
  *
- * Rumors: a death, a crime, a fight and a party change are rumors. Each scores
+ * - happenings: a group of deaths at one place within rumors.group.window_hours (any
+ *   killer, generic victims too), a dragon or a much stronger foe killed, a
+ *   dragon soul absorbed, the player shouting in a city or town, a werewolf or
+ *   vampire lord transformation, raising the dead (each with witnesses), and a
+ *   hold's new Jarl or side as the game reports it live (never the first load
+ *   snapshot) write a rumor on the place's article, or its hold's.
+ *
+ * Rumors: a death, a crime, a fight, a party change and each happening are rumors. Each scores
  * its happening (RumorSeverity: who was involved, deaths, witnesses, a
  * settlement, a bounty), which gives its severity and lifetime; its witnesses
  * hear it at once. The rumor-judge worker then confirms or changes the
@@ -61,8 +68,11 @@ use Chim\Core\Entities\System\OghmaArticle;
 use Chim\Core\Entities\System\OghmaValues;
 use Chim\Managers\OghmaManager\OghmaGameplayRules;
 use Chim\Managers\OghmaManager\OghmaGameplaySettings;
+use Chim\Managers\OghmaManager\OghmaJarls;
 use Chim\Managers\OghmaManager\OghmaRules;
 use Chim\Managers\OghmaManager\OghmaTopicRouter;
+use Chim\Managers\OghmaManager\OghmaUpdateRules;
+use Chim\Managers\OghmaManager\OghmaWorldState;
 use Chim\Managers\OghmaManager\RumorSeverity;
 use Chim\Managers\WorldManager\WorldManager;
 
@@ -73,6 +83,10 @@ final class GameplayOghmaBatch
     private const SPREAD_LIMIT = 500;
     private const KIND_TALK = 'talk';
     private const KIND_PARTY = 'party';
+    // A group rumor: this many deaths at one place within this many game hours.
+    private const GROUP_MAX_DEATHS = 200;
+    // Race names of the transformations people talk about; the way back is not news.
+    private const TRANSFORM_RACES = '/werewolf|werebear|vampire lord/i';
 
     /** @var array<int, array{name: string, topics: list<string>}> */
     private array $npcs = [];
@@ -131,12 +145,14 @@ final class GameplayOghmaBatch
             $state['last_party'] = $this->followers($event, $state['last_party']);
             $state['last_event_id'] = $event['id'];
         }
-        $deaths = OghmaGameplayDAO::deathsAfter($this->playthroughId, $state['last_milestone_id'], $this->settings->batch);
-        foreach ($deaths as $death) {
-            if ($death['topic'] !== null && $this->settings->deaths) {
-                $this->milestoneDeath($death);
+        $milestones = OghmaGameplayDAO::milestonesAfter($this->playthroughId, $state['last_milestone_id'], $this->settings->batch);
+        foreach ($milestones as $milestone) {
+            if ($milestone['kind'] === 'actor_death' && $milestone['topic'] !== null && $this->settings->deaths) {
+                $this->milestoneDeath($milestone);
+            } elseif ($milestone['kind'] !== 'actor_death' && $milestone['live']) {
+                $this->holdChange($milestone);
             }
-            $state['last_milestone_id'] = $death['milestone_id'];
+            $state['last_milestone_id'] = $milestone['milestone_id'];
         }
         $changes = OghmaGameplayDAO::relationshipChangesAfter($this->playthroughId, $state['last_relationship_change_id'], $this->settings->batch);
         $this->loadNpcs([...array_column($changes, 'source'), ...array_column($changes, 'target')]);
@@ -167,7 +183,7 @@ final class GameplayOghmaBatch
                 $this->severity->legendaryLore);
         }
         OghmaGameplayDAO::saveState($this->playthroughId, $state);
-        $this->written['events'] = count($events) + count($deaths) + count($changes) + count($fights) + count($letters);
+        $this->written['events'] = count($events) + count($milestones) + count($changes) + count($fights) + count($letters);
 
         return $this->written['events'] > 0;
     }
@@ -212,9 +228,192 @@ final class GameplayOghmaBatch
         $action = $event['payload']['action'] ?? null;
         if (($action === 'killed' || $action === 'died') && $this->settings->deaths) {
             $this->eventDeath($event, $action);
+            $this->groupDeaths($event);
+            if ($action === 'killed') {
+                $this->foeKilled($event);
+            }
         } elseif ($action === 'crime' && $type === 'player.action') {
             $this->crime($event);
+        } elseif (in_array($action, ['dragon_soul', 'shout', 'transform', 'reanimate'], true)) {
+            $this->happening($event, (string) $action);
         }
+    }
+
+    /**
+     * Writes the group rumor once rumors.group.min_deaths deaths happened at one place within rumors.group.window_hours, whoever
+     * died; a later death there renews it while it lives. Nobody there to see it: the rumor waits for the judge.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function groupDeaths(array $event): void
+    {
+        $place = $this->place($event['location_id']);
+        if ($event['location_id'] === null || $place['topic'] === null) {
+            return;
+        }
+        $from = max(0, $event['gamets'] - intdiv($this->settings->groupWindowHours * WorldManager::GAMETS_PER_DAY, 24));
+        $deaths = OghmaGameplayDAO::deathsAt($this->playthroughId, $event['location_id'], $from, $event['id'], self::GROUP_MAX_DEATHS);
+        if (count($deaths) < $this->settings->groupMinDeaths) {
+            return;
+        }
+        $audience = $this->audienceOf($event, ['actor', 'present', 'witness', 'listener'], 0, true);
+        $count = count($deaths);
+        $rumor = $this->rumor('group_deaths', $this->severity->points('death') + ($count - 1) * $this->severity->points('extra_death')
+            + $this->severity->witnessPoints(count($audience)) + $this->settlementPoints($event['location_id']), 'group:' . $event['location_id']);
+        // A group rumor the judge or an author suppressed in this window is not written again by the next death.
+        if ($this->renewed($rumor, $audience, $event) || OghmaGameplayDAO::hasRumorSince($this->playthroughId, $rumor['renew_key'], $from)) {
+            return;
+        }
+        $byPlayer = array_filter($deaths, static fn (array $death): bool => !$death['by_player']) === [];
+        $this->addFact($place['topic'], OghmaGameplayRules::groupDeathsText($count, $byPlayer, (string) $place['name']), $audience, $event, null, [
+            'rule' => 'group_deaths',
+            'count' => $count,
+            'place' => $place['name'],
+            'event_key' => 'g:' . $deaths[0]['id'],
+            'cap_bypass' => true,
+            'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], [], true),
+        ] + $rumor, $audience === [] ? OghmaGameplayDAO::STATUS_PENDING : OghmaGameplayDAO::STATUS_ACTIVE);
+    }
+
+    /**
+     * Writes the rumor of a dragon, or a much stronger foe, killed (the game marks such a kill with payload foe).
+     *
+     * @param array<string, mixed> $event
+     */
+    private function foeKilled(array $event): void
+    {
+        $foe = $event['payload']['foe'] ?? null;
+        if (!in_array($foe, ['dragon', 'stronger'], true)) {
+            return;
+        }
+        $victim = $this->npcsWithRole($event, ['target'])[0] ?? null;
+        $victimName = $victim === null ? OghmaGameplayRules::personName((string) ($event['payload']['target_name'] ?? ''), []) : $this->trackedName($victim);
+        $this->happening($event, $foe === 'dragon' ? 'dragon_kill' : 'stronger_kill', $victimName);
+    }
+
+    /**
+     * Returns how a rumor names an NPC: its name while others may learn about it (npc.tracked), else "someone".
+     */
+    private function trackedName(int $characterId): string
+    {
+        return $this->settings->tracked($characterId) ? $this->name($characterId) : 'someone';
+    }
+
+    /**
+     * Writes a rumor of one witnessed happening on the place's article (or its hold's): a dragon or a stronger foe
+     * killed, a dragon soul absorbed, a shout in a city or town, a transformation, the dead raised. Nothing is
+     * written without witnesses, outside a known place, for the way back from a transformation, or about an NPC
+     * actor others may not learn about (npc.tracked off); such a victim or raised one is "someone".
+     *
+     * @param array<string, mixed> $event
+     */
+    private function happening(array $event, string $trigger, ?string $victimName = null): void
+    {
+        $place = $this->place($event['location_id']);
+        $settlement = $this->settlementPoints($event['location_id']);
+        $actor = $this->npcsWithRole($event, ['actor'])[0] ?? null;
+        $byPlayer = self::playerHasRole($event, 'actor');
+        if ($place['topic'] === null || (!$byPlayer && ($actor === null || !$this->settings->tracked($actor)))
+            || ($trigger === 'shout' && ($settlement === 0 || !$byPlayer))
+            || ($trigger === 'transform' && preg_match(self::TRANSFORM_RACES, (string) ($event['payload']['race'] ?? '')) !== 1)) {
+            return;
+        }
+        // The victim or the raised one (target) is no witness.
+        $audience = $this->audienceOf($event, ['present', 'witness', 'listener'], $actor ?? 0, true);
+        if ($audience === []) {
+            return;
+        }
+        $actorName = $byPlayer ? OghmaGameplayRules::PLAYER : $this->name((int) $actor);
+        $target = $this->npcsWithRole($event, ['target'])[0] ?? null;
+        $text = OghmaGameplayRules::happeningText($trigger, $actorName, (string) $place['name'], [
+            'victim' => $victimName,
+            'shout' => is_string($event['payload']['shout'] ?? null) ? $event['payload']['shout'] : null,
+            'race' => is_string($event['payload']['race'] ?? null) ? $event['payload']['race'] : null,
+            'raised' => $target === null ? (is_string($event['payload']['target_name'] ?? null) ? OghmaGameplayRules::personName($event['payload']['target_name'], []) : null)
+                : $this->trackedName($target),
+        ]);
+        $who = $byPlayer ? 'player' : (string) $actor;
+        $renewKey = match ($trigger) {
+            'shout', 'reanimate' => "{$trigger}:{$who}:{$event['location_id']}",
+            'transform' => "transform:{$who}",
+            default => null,
+        };
+        $rumor = $this->rumor($trigger, $this->severity->points($trigger) + $this->severity->witnessPoints(count($audience)) + $settlement, $renewKey);
+        if ($this->renewed($rumor, $audience, $event)) {
+            return;
+        }
+        $this->addFact($place['topic'], $text, $audience, $event, null, [
+            'rule' => $trigger,
+            'place' => $place['name'],
+            'event_key' => 'e:' . $event['id'],
+            'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], [], true),
+        ] + $rumor);
+    }
+
+    /**
+     * Writes the rumor of a hold's new Jarl, or of a hold changing sides, on the hold's article for the hold.
+     *
+     * Only a change is news: a Jarl differs from the hold's previous record (the game also reports a hold it never
+     * reported before, which is not a change), a side from the previous record or, with none, the hold's starting side.
+     *
+     * @param array{milestone_id: int, kind: string, gamets: int, gametm: int, plugin: string, form_id: string, editor_id: ?string,
+     *     stage: ?int, aliases: array<string, mixed>, previous: ?array{stage: ?int, aliases: array<string, mixed>}} $milestone
+     */
+    private function holdChange(array $milestone): void
+    {
+        $jarls = OghmaJarls::load();
+        $hold = $jarls->hold($milestone['plugin'], $milestone['form_id']);
+        $holdName = OghmaWorldState::holdName($milestone['editor_id'] ?? $hold['editor_id'] ?? '');
+        $holdTag = OghmaGameplayRules::holdTag($holdName);
+        $topic = OghmaTopicRouter::resolve($this->index(), $holdName)
+            ?? OghmaTopicRouter::resolve($this->index(), (string) preg_replace('/^the\s+|\s+hold$/i', '', $holdName));
+        if ($holdTag === null || $topic === null) {
+            return;
+        }
+        if ($milestone['kind'] === 'hold_jarl') {
+            $reported = is_array($milestone['aliases']['jarl'] ?? null) ? $milestone['aliases']['jarl'] : null;
+            if ($milestone['previous'] === null || ($milestone['previous']['aliases']['jarl'] ?? null) == $reported) {
+                return;
+            }
+            $candidate = $hold === null || $reported === null ? null
+                : OghmaJarls::candidate($hold, (string) ($reported['plugin'] ?? ''), (string) ($reported['form_id'] ?? ''));
+            // A Jarl the package does not list (another plugin's) is not named "no Jarl".
+            if ($reported !== null && $candidate === null) {
+                return;
+            }
+            $text = OghmaGameplayRules::jarlText($holdName, $candidate['name'] ?? null);
+            $trigger = 'jarl_change';
+        } else {
+            $side = array_search($milestone['stage'], OghmaUpdateRules::HOLD_OWNERS, true);
+            $before = $milestone['previous'] === null ? self::startingSide($milestone['plugin'], $milestone['form_id'])
+                : array_search($milestone['previous']['stage'], OghmaUpdateRules::HOLD_OWNERS, true);
+            if ($side === false || $side === $before) {
+                return;
+            }
+            $text = OghmaGameplayRules::holdSideText($holdName, $side);
+            $trigger = 'hold_side';
+        }
+        $event = ['id' => null, 'gamets' => $milestone['gamets'], 'gametm' => $milestone['gametm']];
+        $this->addFact($topic, $text, [$holdTag], $event, $milestone['milestone_id'], [
+            'rule' => $trigger,
+            'place' => $holdName,
+            'event_key' => 'm:' . $milestone['milestone_id'],
+            'spread' => OghmaGameplayRules::spreadPlan($holdTag, [], true),
+        ] + $this->rumor($trigger, $this->severity->points($trigger)));
+    }
+
+    /**
+     * Returns the side a hold starts the game on, as the World Oghma rules name it, or null when no rule watches it.
+     */
+    private static function startingSide(string $plugin, string $formId): ?string
+    {
+        foreach (OghmaUpdateRules::current()->watchSet()['holds'] as $hold) {
+            if (strcasecmp($hold['plugin'], $plugin) === 0 && $hold['form_id'] === $formId) {
+                return $hold['initial'];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -820,16 +1019,23 @@ final class GameplayOghmaBatch
      * @param list<string> $audience
      * @param array<string, mixed> $provenance
      */
-    private function addFact(string $topic, string $text, array $audience, array $event, ?int $milestoneId, array $provenance): bool
-    {
+    private function addFact(
+        string $topic,
+        string $text,
+        array $audience,
+        array $event,
+        ?int $milestoneId,
+        array $provenance,
+        string $status = OghmaGameplayDAO::STATUS_ACTIVE
+    ): bool {
         $dayStart = OghmaGameplayRules::gameDay($event['gamets']) * WorldManager::GAMETS_PER_DAY;
-        if (OghmaGameplayDAO::factsBetween($this->playthroughId, $topic, $dayStart, $dayStart + WorldManager::GAMETS_PER_DAY)
-            >= $this->settings->maxFactsPerDay) {
+        if (($provenance['cap_bypass'] ?? false) !== true
+            && OghmaGameplayDAO::factsBetween($this->playthroughId, $topic, $dayStart, $dayStart + WorldManager::GAMETS_PER_DAY) >= $this->settings->maxFactsPerDay) {
             return false;
         }
         $severity = $provenance['severity'] ?? null;
         OghmaGameplayDAO::addFact($this->playthroughId, $topic, $text, implode(',', $audience), $event['gamets'], $event['gametm'],
-            $event['id'], $milestoneId, $provenance, RumorSeverity::isSeverity($severity) ? $this->severity->expires($event['gamets'], $severity) : null);
+            $event['id'], $milestoneId, $provenance, RumorSeverity::isSeverity($severity) ? $this->severity->expires($event['gamets'], $severity) : null, $status);
         $this->written['facts']++;
 
         return true;

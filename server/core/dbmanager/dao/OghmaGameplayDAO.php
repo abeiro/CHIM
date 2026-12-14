@@ -28,6 +28,8 @@ final class OghmaGameplayDAO
     public const KIND_KNOWS = 'knows';
     public const KIND_FACT = 'fact';
     public const KIND_SPREAD = 'spread';
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_PENDING = 'pending';
     private const GAME_DAY = 10000000;
     // The SQL condition of a rumor the judge has not decided yet; it matches core_oghma_update_unjudged_idx.
     private const UNJUDGED = "f.gameplay_kind = 'fact' AND f.status IN ('pending', 'active') AND jsonb_exists(f.provenance, 'severity') "
@@ -212,7 +214,7 @@ final class OghmaGameplayDAO
         $value = self::connection()->fetchOne(
             'SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM core_context_event e WHERE e.playthrough_id = :playthrough '
             . 'AND e.id > COALESCE(s.last_event_id, 0) AND ' . self::eventFilter('e') . ' LIMIT :cap) a) '
-            . "+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_game_milestone m WHERE m.playthrough_id = :playthrough AND m.kind = 'actor_death' "
+            . "+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_game_milestone m WHERE m.playthrough_id = :playthrough AND m.kind IN ('actor_death', 'hold_jarl', 'hold_owner') "
             . 'AND m.milestone_id > COALESCE(s.last_milestone_id, 0) LIMIT :cap) b) '
             . '+ (SELECT COUNT(*) FROM (SELECT 1 FROM core_relationship_change c WHERE c.playthrough_id = :playthrough '
             . 'AND c.id > COALESCE(s.last_relationship_change_id, 0) AND c.target_character_id > 0 LIMIT :cap) c) '
@@ -263,29 +265,79 @@ final class OghmaGameplayDAO
     }
 
     /**
-     * Returns the reported deaths after $afterId of NPCs with an article, oldest first, with the article's topic.
+     * Returns the milestones after $afterId the rules read, oldest first: reported deaths, with the topic of the
+     * victim's article, and the changes of a hold's Jarl or side.
      *
-     * A death of a base record without an article only moves the cursor (topic null).
+     * A death of a base record without an article has topic null. A Jarl or side change carries its hold (plugin,
+     * form ID, editor ID), the side (stage) or the Jarl (aliases), whether the game reported it as it happened (live)
+     * or found it in a load snapshot, and the hold's previous record of the same kind (null for its first).
      *
-     * @return list<array{milestone_id: int, gamets: int, gametm: int, topic: ?string}>
+     * @return list<array{milestone_id: int, kind: string, gamets: int, gametm: int, topic: ?string, live: bool, plugin: string,
+     *     form_id: string, editor_id: ?string, stage: ?int, aliases: array<string, mixed>, previous: ?array{stage: ?int, aliases: array<string, mixed>}}>
      */
-    public static function deathsAfter(string $playthroughId, int $afterId, int $limit): array
+    public static function milestonesAfter(string $playthroughId, int $afterId, int $limit): array
     {
         $rows = self::connection()->fetchAllAssociative(
-            'SELECT m.milestone_id, m.gamets, m.gametm, (SELECT s.topic FROM core_game_files p '
+            'SELECT m.milestone_id, m.kind, m.gamets, m.gametm, m.detected_by, m.subject_plugin, m.subject_form_id, m.subject_editor_id, m.stage, m.aliases, '
+            . "CASE WHEN m.kind = 'actor_death' THEN (SELECT s.topic FROM core_game_files p "
             . 'JOIN core_oghma_subject s ON s.plugin = p.canonical_name AND right(upper(s.formid), 6) = m.subject_form_id '
-            . 'WHERE lower(p.reported_name) = lower(m.subject_plugin) ORDER BY s.topic LIMIT 1) AS topic '
-            . "FROM core_game_milestone m WHERE m.playthrough_id = :playthrough AND m.kind = 'actor_death' AND m.milestone_id > :after "
-            . 'ORDER BY m.milestone_id LIMIT :limit',
+            . 'WHERE lower(p.reported_name) = lower(m.subject_plugin) ORDER BY s.topic LIMIT 1) END AS topic, '
+            . 'b.milestone_id AS previous_id, b.stage AS previous_stage, b.aliases AS previous_aliases '
+            . 'FROM core_game_milestone m LEFT JOIN LATERAL (SELECT o.milestone_id, o.stage, o.aliases FROM core_game_milestone o '
+            . "WHERE m.kind <> 'actor_death' AND o.playthrough_id = m.playthrough_id AND o.kind = m.kind AND lower(o.subject_plugin) = lower(m.subject_plugin) "
+            . 'AND o.subject_form_id = m.subject_form_id AND o.milestone_id < m.milestone_id ORDER BY o.milestone_id DESC LIMIT 1) b ON true '
+            . "WHERE m.playthrough_id = :playthrough AND m.kind IN ('actor_death', 'hold_jarl', 'hold_owner') "
+            . 'AND m.milestone_id > :after ORDER BY m.milestone_id LIMIT :limit',
             ['playthrough' => $playthroughId, 'after' => $afterId, 'limit' => $limit]
         );
 
         return array_map(static fn (array $row): array => [
             'milestone_id' => (int) $row['milestone_id'],
+            'kind' => (string) $row['kind'],
             'gamets' => (int) $row['gamets'],
             'gametm' => (int) $row['gametm'],
             'topic' => $row['topic'] === null ? null : (string) $row['topic'],
+            'live' => $row['detected_by'] === 'live',
+            'plugin' => (string) $row['subject_plugin'],
+            'form_id' => (string) $row['subject_form_id'],
+            'editor_id' => $row['subject_editor_id'] === null ? null : (string) $row['subject_editor_id'],
+            'stage' => $row['stage'] === null ? null : (int) $row['stage'],
+            'aliases' => self::jsonObject($row['aliases']),
+            'previous' => $row['previous_id'] === null ? null : [
+                'stage' => $row['previous_stage'] === null ? null : (int) $row['previous_stage'],
+                'aliases' => self::jsonObject($row['previous_aliases']),
+            ],
         ], $rows);
+    }
+
+    /**
+     * Tells whether a rumor with this renew key was written since a game time, whatever its status.
+     */
+    public static function hasRumorSince(string $playthroughId, string $renewKey, int $sinceGamets): bool
+    {
+        return self::connection()->fetchOne(
+            "SELECT 1 FROM core_oghma_update f WHERE f.playthrough_id = :playthrough AND f.gameplay_kind = 'fact' AND jsonb_exists(f.provenance, 'renew_key') "
+            . "AND (f.provenance ->> 'renew_key') = :key AND f.gamets >= :since LIMIT 1",
+            ['playthrough' => $playthroughId, 'key' => $renewKey, 'since' => $sinceGamets]
+        ) !== false;
+    }
+
+    /**
+     * Returns the deaths (killed or died events) at one place between a game time and an event, oldest first, at most
+     * $limit: each with its event ID and whether the player killed.
+     *
+     * @return list<array{id: int, by_player: bool}>
+     */
+    public static function deathsAt(string $playthroughId, int $locationId, int $fromGamets, int $toEventId, int $limit): array
+    {
+        $rows = self::connection()->fetchAllAssociative(
+            "SELECT e.id, e.event_type = 'player.action' AND e.payload ->> 'action' = 'killed' AS by_player FROM core_context_event e "
+            . "WHERE e.playthrough_id = :playthrough AND e.location_id = :location AND e.event_type IN ('player.action', 'npc.action') "
+            . "AND e.payload ->> 'action' IN ('killed', 'died') AND e.gamets >= :from AND e.id <= :to ORDER BY e.id LIMIT :limit",
+            ['playthrough' => $playthroughId, 'location' => $locationId, 'from' => $fromGamets, 'to' => $toEventId, 'limit' => $limit]
+        );
+
+        return array_map(static fn (array $row): array => ['id' => (int) $row['id'], 'by_player' => (bool) $row['by_player']], $rows);
     }
 
     /**
@@ -477,7 +529,8 @@ final class OghmaGameplayDAO
     /**
      * Adds one fact at the basic level of an article, readable by its audience tags; returns its ID.
      *
-     * A rumor carries its expiry; any other fact has none and is read for rumors.max_age_days.
+     * A rumor carries its expiry; any other fact has none and is read for rumors.max_age_days. A rumor nobody has
+     * heard yet waits for the judge as pending.
      *
      * @param array<string, mixed> $provenance
      */
@@ -491,15 +544,16 @@ final class OghmaGameplayDAO
         ?int $eventId,
         ?int $milestoneId,
         array $provenance,
-        ?int $expiresGamets = null
+        ?int $expiresGamets = null,
+        string $status = self::STATUS_ACTIVE
     ): int {
         return (int) self::connection()->fetchOne(
             'INSERT INTO core_oghma_update (playthrough_id, milestone_id, gamets, gametm, topic, basic_text, audience_tags, source, '
-            . "gameplay_kind, source_event_id, expires_gamets, provenance) VALUES (:playthrough, :milestone, :gamets, :gametm, :topic, :text, "
-            . ":audience, 'gameplay', 'fact', :event, :expires, CAST(:provenance AS jsonb)) RETURNING update_id",
+            . "gameplay_kind, source_event_id, expires_gamets, status, provenance) VALUES (:playthrough, :milestone, :gamets, :gametm, :topic, :text, "
+            . ":audience, 'gameplay', 'fact', :event, :expires, :status, CAST(:provenance AS jsonb)) RETURNING update_id",
             [
                 'playthrough' => $playthroughId, 'milestone' => $milestoneId, 'gamets' => $gamets, 'gametm' => $gametm, 'topic' => $topic,
-                'text' => $text, 'audience' => $audience, 'event' => $eventId, 'expires' => $expiresGamets,
+                'text' => $text, 'audience' => $audience, 'event' => $eventId, 'expires' => $expiresGamets, 'status' => $status,
                 'provenance' => json_encode($provenance, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
             ]
         );
@@ -770,12 +824,37 @@ final class OghmaGameplayDAO
      */
     public static function findRenewable(string $playthroughId, string $renewKey, int $nowGamets): array
     {
+        return self::liveHappening($playthroughId, "jsonb_exists(f.provenance, 'renew_key') AND (f.provenance ->> 'renew_key') = :key", ['key' => $renewKey], $nowGamets);
+    }
+
+    /**
+     * Returns every live (active or pending, unexpired) row of the happening one rumor (a fact with a lifetime)
+     * belongs to, with its severity; empty when that rumor is gone or has expired. The daily scanner renews a rumor
+     * it is told again this way.
+     *
+     * @return list<array{update_id: int, topic: string, severity: ?string}>
+     */
+    public static function happeningOf(string $playthroughId, int $updateId, int $nowGamets): array
+    {
+        return self::liveHappening($playthroughId, "f.expires_gamets IS NOT NULL AND COALESCE(f.provenance ->> 'event_key', f.update_id::text) = (SELECT COALESCE(o.provenance ->> 'event_key', "
+            . "o.update_id::text) FROM core_oghma_update o WHERE o.update_id = :id AND o.playthrough_id = :playthrough AND o.gameplay_kind = 'fact')",
+            ['id' => $updateId], $nowGamets);
+    }
+
+    /**
+     * Returns the live rows matching a condition (alias f) of the newest happening among them, for a renewal.
+     *
+     * @param array<string, mixed> $parameters
+     * @return list<array{update_id: int, topic: string, severity: ?string}>
+     */
+    private static function liveHappening(string $playthroughId, string $condition, array $parameters, int $nowGamets): array
+    {
         $rows = self::connection()->fetchAllAssociative(
             "SELECT f.update_id, f.topic, f.provenance ->> 'severity' AS severity, COALESCE(f.provenance ->> 'event_key', f.update_id::text) AS event_key "
-            . "FROM core_oghma_update f WHERE f.playthrough_id = :playthrough AND f.gameplay_kind = 'fact' AND jsonb_exists(f.provenance, 'renew_key') "
-            . "AND (f.provenance ->> 'renew_key') = :key AND f.status IN ('active', 'pending') AND f.gamets <= :now AND " . self::liveSql('f', ':now')
+            . "FROM core_oghma_update f WHERE f.playthrough_id = :playthrough AND f.gameplay_kind = 'fact' AND {$condition} "
+            . "AND f.status IN ('active', 'pending') AND f.gamets <= :now AND " . self::liveSql('f', ':now')
             . ' ORDER BY f.gamets DESC, f.update_id',
-            ['playthrough' => $playthroughId, 'key' => $renewKey, 'now' => $nowGamets]
+            ['playthrough' => $playthroughId, 'now' => $nowGamets] + $parameters
         );
         $happening = $rows[0]['event_key'] ?? null;
 

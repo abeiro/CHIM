@@ -28,7 +28,9 @@ ChimUi.page('oghma-gameplay', ctx => {
     const RULES = {talk: 'Talked together', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line',
         death: 'Death', crime: 'Witnessed crime', spread: 'Rumor spread', lore_heard: 'Heard about in a line', book: 'Heard a book read',
         follower: 'Party change', found: 'Place found', fight: 'Background Life fight', letter: 'Background Life letter',
-        manual_rumor: 'Written by hand', renew: 'Repeated'};
+        manual_rumor: 'Written by hand', renew: 'Repeated', group_deaths: 'Deaths at one place', dragon_kill: 'Dragon slain',
+        stronger_kill: 'Far stronger foe killed', dragon_soul: 'Dragon soul absorbed', shout: 'Shout in town', transform: 'Transformation',
+        reanimate: 'Raised the dead', jarl_change: 'New Jarl', hold_side: 'Hold changed sides', daily_scan: 'Daily scan'};
     const SEVERITIES = {minor: 'Minor', notable: 'Notable', major: 'Major', legendary: 'Legendary'};
     // Where a verdict by score came from: the judge or Decisions are off, or the model kept failing.
     const SCORE_REASONS = {off: 'judge off or no Decisions model', retry_window: 'the Decisions model did not answer in time'};
@@ -63,6 +65,9 @@ ChimUi.page('oghma-gameplay', ctx => {
             'oghma.gameplay.rumors.lifetime.legendary': 'Legendary: days told', 'oghma.gameplay.rumors.reach.legendary': 'Legendary: reach',
             'oghma.gameplay.rumors.legendary_lore': 'Legendary becomes lore',
             'oghma.gameplay.rumors.retire_after_days': 'Delete ended rumors after (days)'}],
+        ['Group Deaths & Daily Scanner', {'oghma.gameplay.rumors.group.window_hours': 'Group window (hours)',
+            'oghma.gameplay.rumors.group.min_deaths': 'Deaths in a group', 'oghma.gameplay.rumors.scanner.enabled': 'Daily scanner',
+            'oghma.gameplay.rumors.scanner.max_log_chars': 'Scanner log (characters)', 'oghma.gameplay.rumors.scanner.max_per_day': 'Scanner rumors per day'}],
         ['Advanced: Rumor Scores', {'oghma.gameplay.rumors.threshold.notable': 'Lowest notable score', 'oghma.gameplay.rumors.threshold.major': 'Lowest major score',
             'oghma.gameplay.rumors.threshold.legendary': 'Lowest legendary score', 'oghma.gameplay.rumors.points.death': 'Death',
             'oghma.gameplay.rumors.points.murder': 'Murder by you', 'oghma.gameplay.rumors.points.crime': 'Theft or pickpocketing',
@@ -71,7 +76,12 @@ ChimUi.page('oghma-gameplay', ctx => {
             'oghma.gameplay.rumors.points.settlement': 'In a city or town', 'oghma.gameplay.rumors.points.witnessed': 'Witnessed',
             'oghma.gameplay.rumors.points.crowd': 'Seen by a crowd', 'oghma.gameplay.rumors.crowd_size': 'Crowd (witnesses)',
             'oghma.gameplay.rumors.points.bounty': 'Bounty', 'oghma.gameplay.rumors.points.big_bounty': 'Big bounty',
-            'oghma.gameplay.rumors.bounty': 'Bounty (gold)', 'oghma.gameplay.rumors.big_bounty': 'Big bounty (gold)'}],
+            'oghma.gameplay.rumors.bounty': 'Bounty (gold)', 'oghma.gameplay.rumors.big_bounty': 'Big bounty (gold)',
+            'oghma.gameplay.rumors.points.extra_death': 'Extra death in a group', 'oghma.gameplay.rumors.points.dragon_kill': 'Dragon slain',
+            'oghma.gameplay.rumors.points.stronger_kill': 'Stronger foe killed', 'oghma.gameplay.rumors.points.dragon_soul': 'Dragon soul',
+            'oghma.gameplay.rumors.points.shout': 'Shout in town', 'oghma.gameplay.rumors.points.transform': 'Transformation',
+            'oghma.gameplay.rumors.points.reanimate': 'Raised from the dead', 'oghma.gameplay.rumors.points.jarl_change': 'New Jarl',
+            'oghma.gameplay.rumors.points.hold_side': 'Hold changes sides'}],
         ['Lore, Books & Places', {'oghma.gameplay.lore.enabled': 'Learn places and lore from lines', 'oghma.gameplay.lore.per_line': 'Topics learned per line',
             'oghma.gameplay.books.enabled': 'Followers learn from books', 'oghma.gameplay.books.topics_per_book': 'Topics per book',
             'oghma.gameplay.places.discovered': 'Places you find', 'oghma.gameplay.followers.enabled': 'Followers joining or leaving'}],
@@ -285,7 +295,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             'aria-label': `${off ? 'Restore' : 'Suppress'} the ${KIND_BADGE[kind] || 'entry'} on ${str(item.topic)}`});
         button.addEventListener('click', () => setStatus(item, button));
         const until = item.gameplay?.expires_gamets;
-        const live = kind === 'fact' && !off && Number.isSafeInteger(until) && (nowGamets === null || until > nowGamets);
+        const live = kind === 'fact' && item.status === 'active' && Number.isSafeInteger(until) && (nowGamets === null || until > nowGamets);
         const more = live ? h('button', {type: 'button', class: 'action-button edit', text: `+${EXTEND_DAYS} days`,
             'aria-label': `Tell the rumor on ${str(item.topic)} ${EXTEND_DAYS} more game days`}) : null;
         more?.addEventListener('click', () => extend(item, more));
