@@ -21,6 +21,8 @@ use Chim\Drivers\Llm\LLMDriverInterface;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMResponse;
 use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Drivers\Llm\Response\BoredInstructionParser;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use Chim\Drivers\Llm\Response\ParserUpdate;
 use Chim\Drivers\Llm\StreamHandle;
 use Chim\Drivers\Llm\StreamResult;
@@ -65,6 +67,21 @@ class OpenAiJsonDriver implements LLMDriverInterface
     {
         $parser = $request->responseParser === null ? null : clone $request->responseParser;
         $messages = $request->messages;
+        // Ordinary dialogue and Rechat already end with their own tailored answer format.
+        // Neither JSON object mode nor a prefilled brace tells the model which fields to write.
+        if (!$this->settings->jsonSchema && $request->jsonMode && ($request->meta['purpose'] ?? null) !== 'dialogue'
+            && ($parser instanceof DialogueResponseParser || $parser instanceof BoredInstructionParser)) {
+            $example = [];
+            foreach ($parser->getFieldDefinitions() as $name => $field) {
+                $example[$name] = count($field->allowedValues ?? []) === 1 ? $field->allowedValues[0] : $field->description;
+            }
+            $messages[] = [
+                'role' => 'user',
+                'content' => "## Response format\n\nUse ONLY this JSON object to give your answer. "
+                    . "Do not send any characters outside of this JSON structure:\n\n```json\n"
+                    . $this->encodeRequestBody($example) . "\n```",
+            ];
+        }
         $prefill = $this->settings->prefillJson && $request->jsonMode ? '{' : '';
         if ($prefill !== '') {
             $messages[] = ['role' => 'assistant', 'content' => $prefill];
