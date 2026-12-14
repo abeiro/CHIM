@@ -560,6 +560,7 @@ $render = static function (
         'knowledge_authored_page' => ($query['view'] ?? null) === 'authored-admin',
         'knowledge_dynamic_page' => ($query['view'] ?? null) === 'dynamic',
         'knowledge_gameplay_page' => ($query['view'] ?? null) === 'gameplay',
+        'knowledge_world_page' => ($query['view'] ?? null) === 'world',
         'player_page' => $onConfiguration && $tab === 'player',
         'player_name' => '',
         'music_models' => ($connectorPage['entity'] ?? null) === 'music-connector' ? \Chim\Core\Entities\System\MusicConnector::MODELS : [],

@@ -270,6 +270,38 @@ final class QuestMilestoneDAO
     }
 
     /**
+     * Returns what the World State view reads for the active playthrough, or null without one.
+     *
+     * held maps every held milestone key (key()) to its game time; hold_owners maps each Civil War hold with a
+     * recorded change ("plugin|form_id", plugin in lower case) to the side of its newest change and when it happened.
+     *
+     * @return array{playthrough_id: string, held: array<string, int>, hold_owners: array<string, array{side: int, gamets: int}>}|null
+     */
+    public static function activeWorldState(): ?array
+    {
+        $connection = self::connection();
+        $playthroughId = $connection->fetchOne('SELECT playthrough_id FROM core_playthrough WHERE active');
+        if (!is_string($playthroughId)) {
+            return null;
+        }
+        $owners = [];
+        foreach ($connection->fetchAllAssociative(
+            'SELECT DISTINCT ON (lower(subject_plugin), subject_form_id) subject_plugin, subject_form_id, stage, gamets FROM core_game_milestone '
+            . "WHERE playthrough_id = :playthrough AND kind = 'hold_owner' "
+            . 'ORDER BY lower(subject_plugin), subject_form_id, gamets DESC, gametm DESC, milestone_id DESC',
+            ['playthrough' => $playthroughId]
+        ) as $row) {
+            $owners[strtolower((string) $row['subject_plugin']) . '|' . $row['subject_form_id']] = ['side' => (int) $row['stage'], 'gamets' => (int) $row['gamets']];
+        }
+
+        return [
+            'playthrough_id' => $playthroughId,
+            'held' => array_map(static fn (array $milestone): int => $milestone['gamets'], self::held($connection, $playthroughId)),
+            'hold_owners' => $owners,
+        ];
+    }
+
+    /**
      * Deletes the playthrough's rule appends whose required quest stages are no longer all held.
      *
      * Used after milestones are removed by a snapshot or cut by a load; the

@@ -274,8 +274,8 @@ dialog.oghma-modal [hidden] { display: none !important; }
 .knowledge-page .oghma-dynamic-state.is-off { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 dialog.oghma-modal textarea.oghma-dynamic-json { font-family: Consolas, monospace; font-size: 13px; min-height: 320px; }
 
-/* Keep the three Oghma links equally sized and let them wrap in narrow panels. */
-.oghma-view-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; box-sizing: border-box; width: 622px; max-width: 100%; margin: 8px auto 18px; padding: 4px;
+/* Keep the four Oghma links equally sized and let them wrap in narrow panels. */
+.oghma-view-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; box-sizing: border-box; width: 828px; max-width: 100%; margin: 8px auto 18px; padding: 4px;
     border: 1px solid #4a4a4a; border-radius: 8px; background: rgba(20, 20, 20, 0.6); }
 .oghma-view-tabs .tab-button { flex: 1 1 180px; min-width: 0; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin: 0;
     padding: 8px 18px; border: 1px solid transparent; border-radius: 6px; font-size: 15px; font-weight: bold; line-height: 1.2; text-decoration: none; white-space: normal; text-align: center; }
@@ -369,4 +369,50 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-rumor { background: rgba(180, 130, 220, .14); color: #cfa9ee; font-weight: 400; }
 @media (max-width: 760px) {
     .oghma-gameplay-page .oghma-gp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+}
+/* World State tab (oghma-world-state.js): summary strip, Civil War hold map, one card per story with its events. */
+.oghma-world-page .oghma-alert { margin: 0 0 14px; padding: 10px 14px; border: 1px solid rgba(255, 107, 107, 0.55); border-radius: 8px; background: rgba(26, 26, 26, 0.6); color: #ffb5a5; }
+.oghma-world-page .oghma-ws-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 0 0 14px; padding: 12px 16px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.oghma-world-page .oghma-ws-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; flex: 1 1 320px; }
+.oghma-world-page .oghma-ws-main { color: #ddd; }
+.oghma-world-page .oghma-ws-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: .85em; font-weight: 600; }
+.oghma-world-page .oghma-ws-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.oghma-world-page .is-imperial { --ws-side: #e08a7e; --ws-side-bg: rgba(200, 80, 64, .16); }
+.oghma-world-page .is-sons { --ws-side: #8fb8e8; --ws-side-bg: rgba(90, 140, 210, .16); }
+.oghma-world-page .oghma-ws-badge.is-imperial, .oghma-world-page .oghma-ws-badge.is-sons { background: var(--ws-side-bg); color: var(--ws-side); }
+.oghma-world-page .oghma-ws-badge.is-war { background: rgba(242, 124, 17, .15); color: rgb(242, 124, 17); }
+.oghma-world-page .oghma-ws-badge.is-truce { background: rgba(160, 160, 160, .15); color: #d0d0d0; }
+.oghma-world-page .oghma-ws-tiles { display: grid; grid-template-columns: repeat(4, minmax(92px, 1fr)); gap: 8px; flex: 0 1 auto; }
+.oghma-world-page .oghma-ws-tile { display: flex; flex-direction: column; align-items: center; padding: 8px 12px; border: 1px solid #3a3a3a; border-radius: 6px; background: #1f1f1f; }
+.oghma-world-page .oghma-ws-tile-value { color: var(--ws-side, rgb(242, 124, 17)); font-size: 1.35em; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.oghma-world-page .oghma-ws-tile-label { color: #b8b8b8; font-size: .78em; white-space: nowrap; }
+.oghma-world-page .oghma-ws-holds { margin: 0 0 22px; }
+.oghma-world-page .oghma-ws-heading { margin: 0 0 8px; font-size: 1.05em; }
+.oghma-world-page .oghma-ws-hold-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.oghma-world-page .oghma-ws-hold { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid #3a3a3a; border-left: 4px solid var(--ws-side, #666); border-radius: 6px; background: #1f1f1f; }
+.oghma-world-page .oghma-ws-hold.is-changed { background: var(--ws-side-bg); }
+.oghma-world-page .oghma-ws-hold-name { color: #eee; font-weight: 600; }
+.oghma-world-page .oghma-ws-hold-side { color: var(--ws-side, #bbb); font-size: .88em; font-weight: 600; }
+.oghma-world-page .oghma-ws-hold-note { color: #8f8f8f; font-size: .78em; }
+.oghma-world-page .oghma-ws-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.oghma-world-page .oghma-ws-filter-button { padding: 4px 12px; font-size: .88em; }
+.oghma-world-page .oghma-ws-filter-button.is-active { border-color: rgb(242, 124, 17); color: rgb(242, 124, 17); }
+.oghma-world-page .oghma-ws-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; align-items: start; }
+.oghma-world-page .oghma-ws-card { padding: 10px 14px 12px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.oghma-world-page .oghma-ws-card h3 { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 8px; color: #d5a56f; font-size: .9em; text-transform: uppercase; letter-spacing: .04em; }
+.oghma-world-page .oghma-ws-count { color: #9a9a9a; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.oghma-world-page .oghma-ws-states { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.oghma-world-page .oghma-ws-event { padding: 6px 8px; border-radius: 6px; background: #1c1c1c; }
+.oghma-world-page .oghma-ws-event:not(.is-reached) { opacity: .62; }
+.oghma-world-page .oghma-ws-event-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.oghma-world-page .oghma-ws-mark { flex: 0 0 auto; padding: 1px 7px; border-radius: 4px; background: rgba(160, 160, 160, .15); color: #bdbdbd; font-size: .74em; font-weight: 600; }
+.oghma-world-page .oghma-ws-mark.is-reached { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.oghma-world-page .oghma-ws-label { flex: 1 1 160px; color: #e6e6e6; }
+.oghma-world-page .oghma-ws-when { color: #9a9a9a; font-size: .8em; font-variant-numeric: tabular-nums; }
+.oghma-world-page .oghma-ws-text { margin: 4px 0 0; color: #a8a8a8; font-size: .84em; line-height: 1.45; }
+.oghma-world-page .oghma-ws-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
+.oghma-world-page .oghma-ws-empty { margin: 0; padding: 22px 24px; border: 1px dashed #4a4a4a; border-radius: 8px; color: #c8c8c8; text-align: center; }
+@media (max-width: 700px) {
+    .oghma-world-page .oghma-ws-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 1 100%; }
+    .oghma-world-page .oghma-ws-cards { grid-template-columns: minmax(0, 1fr); }
 }

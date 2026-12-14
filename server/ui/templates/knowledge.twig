@@ -8,8 +8,8 @@
   authored-admin views keep their own scripts (oghma-catalog.js, oghma-authored.js).
 #}
 {% extends 'library-page.twig' %}
-{% set oghma_title = knowledge_gameplay_page ? 'Dynamic Oghma' : (knowledge_dynamic_page ? 'Quest Oghma' : (knowledge_catalog_page ? 'Oghma Stock Catalog' : (knowledge_authored_page ? 'Custom & Manual Oghma Entries' : 'Oghma Infinium'))) %}
-{% set library_page_class = 'knowledge-page' ~ (knowledge_authored_page ? ' oghma-authored-page' : '') ~ (knowledge_dynamic_page ? ' oghma-dynamic-rules-page' : '') ~ (knowledge_gameplay_page ? ' oghma-gameplay-page' : '') %}
+{% set oghma_title = knowledge_world_page ? 'World State' : (knowledge_gameplay_page ? 'Dynamic Oghma' : (knowledge_dynamic_page ? 'Quest Oghma' : (knowledge_catalog_page ? 'Oghma Stock Catalog' : (knowledge_authored_page ? 'Custom & Manual Oghma Entries' : 'Oghma Infinium')))) %}
+{% set library_page_class = 'knowledge-page' ~ (knowledge_authored_page ? ' oghma-authored-page' : '') ~ (knowledge_dynamic_page ? ' oghma-dynamic-rules-page' : '') ~ (knowledge_gameplay_page ? ' oghma-gameplay-page' : '') ~ (knowledge_world_page ? ' oghma-world-page' : '') %}
 {# The authored view's cards are the #import / #remove deep-link targets of the Oghma cards; oghma-authored.js binds #import > .batch-upload. #}
 {% set library_batch_id = knowledge_authored_page ? 'import' : null %}
 {% set library_manage_id = knowledge_authored_page ? 'remove' : null %}
@@ -46,10 +46,12 @@
 {# chim's reviewed transfer page has no toast; the donor did these transfers from the Batch Upload and Database Management cards in one POST. #}
 {% block library_toast %}{% if not knowledge_authored_page %}{{ parent() }}{% endif %}{% endblock %}
 {% block library_title %}{{ oghma_title }}{% endblock %}
-{% block library_intro %}{% if knowledge_gameplay_page %}What play itself teaches NPCs: who knows whom, what witnesses saw and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}Facts a playthrough learns as quests end: watched quest stages append text and knowledge tags to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change.{% else %}Manage lore that NPCs can use in conversation{% endif %}{% endblock %}
+{% block library_intro %}{% if knowledge_world_page %}Where this playthrough stands: who holds each hold, how far the main quest has gone, the DLC and guild outcomes and who is dead{% elseif knowledge_gameplay_page %}What play itself teaches NPCs: who knows whom, what witnesses saw and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}Facts a playthrough learns as quests end: watched quest stages append text and knowledge tags to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change.{% else %}Manage lore that NPCs can use in conversation{% endif %}{% endblock %}
 {% block library_head_actions %}{% if knowledge_authored_page %}
         <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">Back to Oghma Infinium</a></div>{% endif %}{% endblock %}
-{% block library_notices %}{% if not knowledge_authored_page %}{% include 'oghma-tabs.twig' with {oghma_tab: knowledge_gameplay_page ? 'gameplay' : (knowledge_dynamic_page ? 'dynamic' : 'articles')} %}{% endif %}{% if knowledge_gameplay_page %}
+{% block library_notices %}{% if not knowledge_authored_page %}{% include 'oghma-tabs.twig' with {oghma_tab: knowledge_world_page ? 'world' : (knowledge_gameplay_page ? 'gameplay' : (knowledge_dynamic_page ? 'dynamic' : 'articles'))} %}{% endif %}{% if knowledge_world_page %}
+    <p data-ws-alert class="oghma-alert" role="alert" hidden></p>
+    {% endif %}{% if knowledge_gameplay_page %}
     <p data-gp-alert class="oghma-alert" role="alert" hidden></p>
     {% endif %}{% if knowledge_dynamic_page %}
     <p data-dyn-alert class="oghma-alert" role="alert" hidden></p>
@@ -135,7 +137,11 @@
             {% endif %}{% endblock %}
 {# Gameplay Dynamic Oghma, laid out like its sibling tabs: a summary strip (oghma-gameplay.js), the How It Works and
    Settings disclosure cards, then the entries table with the library toolbar. #}
-{% block library_cards %}{% if knowledge_gameplay_page %}
+{# World State (oghma-world-state.js): a summary strip, the Civil War hold map, then one card per story with its states. #}
+{% block library_cards %}{% if knowledge_world_page %}
+    <section class="oghma-ws-summary" data-ws-summary aria-label="World State summary"><p role="status">Loading…</p></section>
+    <section class="oghma-ws-holds" data-ws-holds aria-label="Civil War holds"></section>
+    {% elseif knowledge_gameplay_page %}
     <section class="oghma-gp-summary" data-gp-summary aria-label="Dynamic Oghma summary"><p role="status">Loading…</p></section>
     <div class="content-grid chim-library-cards">
         <section class="content-section chim-library-card" aria-labelledby="gp-how-title">
@@ -161,9 +167,14 @@
     </div>
     {% else %}{{ parent() }}{% endif %}{% endblock %}
 {# knowledge.js renders the entries heading (the shared .chim-library-database-title, #entries), toolbar and table here. #}
-{% block library_database %}{% if knowledge_authored_page %}
+{% block library_database %}{% if knowledge_world_page %}
+    <div class="full-width-section chim-library-database" id="states">
+        <h2 class="chim-library-database-title" tabindex="-1">&#x1F5FA;&#xFE0F; World Events</h2>
+        <div data-ws-sections><p role="status">Loading the world state…</p></div>
+    </div>
+    {% elseif knowledge_authored_page %}
     <section data-authored-review aria-label="Custom and Manual entry transfer review"></section>
     {% else %}{{ parent() }}{% endif %}{% endblock %}
 {% block library_database_heading %}{% if knowledge_gameplay_page %}<h2 id="entries" class="chim-library-database-title" tabindex="-1">&#x1F578;&#xFE0F; Learned This Playthrough</h2>{% endif %}{% endblock %}
 {% block library_database_body %}{% if knowledge_gameplay_page %}<div data-gp-rows><p role="status">Loading gameplay knowledge…</p></div>{% else %}<p role="status">{{ knowledge_dynamic_page ? 'Loading rules…' : 'Loading knowledge…' }}</p>{% endif %}{% endblock %}
-{% block scripts %}<script src="{{ ui_base_path|e }}/assets/library-source.js"></script><script src="{{ ui_base_path|e }}/assets/library-list.js"></script><script src="{{ ui_base_path|e }}/assets/{{ knowledge_gameplay_page ? 'oghma-gameplay.js' : (knowledge_dynamic_page ? 'oghma-dynamic-rules.js' : (knowledge_catalog_page ? 'oghma-catalog.js' : (knowledge_authored_page ? 'oghma-authored.js' : 'knowledge.js'))) }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/library-source.js"></script><script src="{{ ui_base_path|e }}/assets/library-list.js"></script><script src="{{ ui_base_path|e }}/assets/{{ knowledge_world_page ? 'oghma-world-state.js' : (knowledge_gameplay_page ? 'oghma-gameplay.js' : (knowledge_dynamic_page ? 'oghma-dynamic-rules.js' : (knowledge_catalog_page ? 'oghma-catalog.js' : (knowledge_authored_page ? 'oghma-authored.js' : 'knowledge.js')))) }}"></script>{% endblock %}
