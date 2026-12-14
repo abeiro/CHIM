@@ -338,13 +338,16 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-settings-group dt a:hover, .oghma-gameplay-page .oghma-gp-settings-group dt a:focus-visible { color: rgb(242, 124, 17); text-decoration: underline; }
 .oghma-gameplay-page .oghma-gp-settings-group dd { text-align: right; color: #bdbdbd; font-variant-numeric: tabular-nums; }
 .oghma-gameplay-page .oghma-gp-settings-group dd.is-changed { color: rgb(242, 124, 17); font-weight: 600; }
-.oghma-gameplay-page .table-container table.oghma-entries--gameplay { min-width: 760px; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(1), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(1) { width: 17%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(2), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(2) { width: 34%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(3), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(3) { width: 21%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(4), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(4) { width: 14%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(5), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(5) { width: 10%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(6), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(6) { width: 104px; }
+.oghma-gameplay-page .table-container table.oghma-entries--gameplay { min-width: 980px; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(1), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(1) { width: 13%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(2), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(2) { width: 27%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(3), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(3) { width: 16%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(4), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(4) { width: 11%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(5), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(5),
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(6), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(6) { width: 8%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(7), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(7),
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(8), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(8) { width: 7%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(9), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(9) { width: 104px; }
 .oghma-gameplay-page .oghma-entries--gameplay tr.is-off > td:not(:last-child) { opacity: .5; }
 .oghma-gameplay-page .oghma-gp-kind { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: .8em; font-weight: 600; letter-spacing: .02em; }
 .oghma-gameplay-page .oghma-gp-kind.is-knows { background: rgba(110, 160, 230, .16); color: #9fc2f0; }
@@ -352,6 +355,19 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .oghma-gameplay-page .oghma-gp-kind.is-off { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 .oghma-gameplay-page .oghma-gp-kind.is-spread { background: rgba(180, 130, 220, .16); color: #cfa9ee; }
+.oghma-gameplay-page .oghma-gp-kind.is-pending { background: rgba(230, 200, 90, .16); color: #e6cf7a; }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-minor { background: rgba(160, 160, 160, .15); color: #c8c8c8; }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-notable { background: rgba(110, 160, 230, .16); color: #9fc2f0; }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-major { background: rgba(242, 124, 17, .18); color: rgb(242, 124, 17); }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-legendary { background: rgba(220, 80, 80, .18); color: #f0a0a0; }
+.oghma-gameplay-page .oghma-gp-kind.is-judge-spread { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.oghma-gameplay-page .oghma-gp-kind.is-judge-none, .oghma-gameplay-page .oghma-gp-kind.is-judge-unsure { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
+.oghma-gameplay-page .oghma-gp-actions { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.oghma-gameplay-page .oghma-gp-rumor-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+.oghma-gameplay-page .oghma-gp-field { display: flex; flex-direction: column; gap: 3px; font-size: .9em; }
+.oghma-gameplay-page .oghma-gp-field--wide, .oghma-gameplay-page .oghma-gp-rumor-form .button-group, .oghma-gameplay-page .oghma-gp-rumor-form > p { grid-column: 1 / -1; }
+.oghma-gameplay-page .oghma-gp-rumor-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.oghma-gameplay-page .oghma-gp-rumor-form p { margin: 0; }
 .oghma-gameplay-page .oghma-gp-sub { margin-top: 3px; color: #8f8f8f; font-size: .82em; }
 .oghma-gameplay-page .oghma-gp-fact { line-height: 1.45; }
 .oghma-gameplay-page .oghma-gp-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
@@ -369,6 +385,8 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-rumor { background: rgba(180, 130, 220, .14); color: #cfa9ee; font-weight: 400; }
 @media (max-width: 760px) {
     .oghma-gameplay-page .oghma-gp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .oghma-gameplay-page .oghma-gp-rumor-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .oghma-gameplay-page .oghma-gp-rumor-form .oghma-gp-field:first-child { grid-column: 1 / -1; }
 }
 /* World State panel at the top of World Oghma (oghma-world-state.js): one header line, the hold strip, collapsed events. */
 .oghma-dynamic-rules-page .oghma-ws { --ws-imperial: #e3907f; --ws-imperial-bg: rgba(200, 80, 64, .14); --ws-sons: #8fb8e8; --ws-sons-bg: rgba(90, 140, 210, .14);

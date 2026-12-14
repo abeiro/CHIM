@@ -257,7 +257,7 @@ final class ContextManager
             $unresolved
         );
         $party = $this->resolveReferences($input->party, UnresolvedContextReference::FIELD_PARTY, $input->requestId, $unresolved);
-        $locationId = $input->locationId ?? $this->resolveLocation($input, $unresolved);
+        $locationId = $input->locationId ?? $this->resolveLocation($input, $characters, $unresolved);
         $subjects = $fact === null ? null : PhysicalFact::subjectsOf($characters);
         if ($subjects !== null && $subjects[0] !== null && $subjects[0] === $subjects[1]) {
             // A rid and a character_id can name the same NPC; only the resolved IDs show it.
@@ -1664,16 +1664,25 @@ final class ContextManager
     }
 
     /**
-     * Finds the stable location of a location event from the BGSLocation rid the game sent.
+     * Finds the stable location of an event: a location event's from the BGSLocation rid the game sent, an action's or
+     * the player's line's from where the player was.
      *
-     * Only location events carry one, in payload.location_rid. An unknown
+     * Only location events carry a rid, in payload.location_rid. An unknown
      * location (not exported yet) is kept as an unresolved reference, so the
      * event gets its location_id once the location reaches the catalog.
+     * player.action, npc.action and a dialogue line the player speaks carry no
+     * place, so they take the resolved location of the newest location event
+     * at or before them; none, or an unresolved one, leaves them without.
      *
+     * @param list<array<string, mixed>> $characters The event's resolved characters.
      * @param array<int, UnresolvedContextReference> $unresolved Receives the location when it does not resolve.
      */
-    private function resolveLocation(ContextEventInput $input, array &$unresolved): ?int
+    private function resolveLocation(ContextEventInput $input, array $characters, array &$unresolved): ?int
     {
+        $playerSpeaks = $input->eventType === ContextEventType::Dialogue && in_array(['player' => true, 'role' => 'speaker'], $characters, true);
+        if (in_array($input->eventType, [ContextEventType::PlayerAction, ContextEventType::NpcAction], true) || $playerSpeaks) {
+            return ContextEvent::findLocationIdAt($input->playthroughId, $input->gamets, $input->gametm);
+        }
         $rid = $input->payload['location_rid'] ?? null;
         if ($input->eventType !== ContextEventType::Location || !is_string($rid)) {
             return null;

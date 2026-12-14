@@ -6,9 +6,12 @@
  * A fact reaches an NPC when its audience names one of the NPC's knowledge
  * tags (its stored tags, its own name and its article's reader tags), as
  * witnesses and rumor spread steps add them (GameplayOghmaBatch), or names
- * common. Facts about the NPC itself are left out, as are facts older than
- * oghma.gameplay.rumors.max_age_days. At most oghma.gameplay.rumors.in_prompt
- * are returned, newest first, one per happening. Nothing is returned while
+ * common. Facts about the NPC itself are left out, as are expired facts: a
+ * rumor with a lifetime (its severity, or an author's lifetime) is told until
+ * it or its latest renewal expires, any other fact for
+ * oghma.gameplay.rumors.max_age_days. A rumor still waiting for the rumor
+ * judge (pending) is never told. At most oghma.gameplay.rumors.in_prompt are
+ * returned, newest first, one per happening. Nothing is returned while
  * Gameplay Dynamic Oghma is off or in shadow mode, or for an NPC that does not
  * learn from play.
  */
@@ -25,7 +28,6 @@ use Chim\Managers\ContextManager\NarrativeText;
 use Chim\Managers\OghmaManager\OghmaGameplayRules;
 use Chim\Managers\OghmaManager\OghmaGameplaySettings;
 use Chim\Managers\OghmaManager\OghmaRules;
-use Chim\Managers\WorldManager\WorldManager;
 use Throwable;
 
 final class RumorManager implements RumorManagerInterface
@@ -50,9 +52,8 @@ final class RumorManager implements RumorManagerInterface
         $about = OghmaSubject::about($characterId);
         $tags = OghmaRules::npcTags(implode(',', array_filter([(string) $knowledgeTags, ...$about['tags']], static fn (string $tag): bool => trim($tag) !== '')));
         $days = (int) $config->getForCharacter(ConfigManager::OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS, $characterId);
-        $since = max(0, $gamets - $days * WorldManager::GAMETS_PER_DAY);
         try {
-            $facts = OghmaGameplayDAO::readableFacts($tags, $since, $about['topics'], $limit);
+            $facts = OghmaGameplayDAO::readableFacts($tags, $gamets, $days, $about['topics'], $limit);
         } catch (Throwable $exception) {
             // Rumors are optional: the prompt is built without them.
             SoftFailure::log('RumorManager', 'Reading the rumors', $exception);
@@ -60,9 +61,6 @@ final class RumorManager implements RumorManagerInterface
         }
         $rumors = [];
         foreach ($facts as $fact) {
-            if ($fact['gamets'] > $gamets) {
-                continue;
-            }
             $text = str_replace(OghmaGameplayRules::PLAYER, PlayerName::forDisplay(), $fact['text']);
             $rumors[] = ['text' => ucfirst(NarrativeText::ago($fact['gamets'], $gamets)) . ': ' . $text, 'source' => 'oghma.gameplay'];
         }

@@ -28,6 +28,7 @@ use Chim\Workers\MemorySources\MemorySourcesWorker;
 use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
 use Chim\Workers\QuestAssets\QuestAssetsWorker;
 use Chim\Workers\Relationships\RelationshipWorker;
+use Chim\Workers\RumorJudge\RumorJudgeWorker;
 use Chim\Workers\WaitDiary\WaitDiaryWorker;
 use InvalidArgumentException;
 
@@ -52,6 +53,7 @@ final class WorkerRegistry
         MiddleTermMemoryWorker::NAME => MiddleTermMemoryWorker::class,
         QuestAssetsWorker::NAME => QuestAssetsWorker::class,
         RelationshipWorker::NAME => RelationshipWorker::class,
+        RumorJudgeWorker::NAME => RumorJudgeWorker::class,
         WaitDiaryWorker::NAME => WaitDiaryWorker::class,
     ];
 

@@ -159,9 +159,17 @@
                 <li><strong>Facts.</strong> Deaths and witnessed crimes are written into the articles of the people and places involved. Only the NPCs who saw it know at first.</li>
                 <li><strong>Lore, books and places.</strong> Hearing a place or lore named, or a book read aloud while they travel with you, teaches NPCs about it. Followers joining or leaving you, and (when turned on) places you find, are written into articles too.</li>
                 <li><strong>Background Life.</strong> Off-screen fights and letters between named NPCs count as meeting, and fights are written into the fighters' articles.</li>
-                <li><strong>Rumors.</strong> As game days pass, a fact reaches the hold, then the person's factions; big news reaches the neighbouring holds and all of Skyrim. NPCs bring up recent rumors on their own.</li>
+                <li><strong>Rumors.</strong> Deaths, crimes, fights and party changes get a severity from who was involved, deaths, witnesses and place. Minor news stays with the witnesses for 2 days; notable news reaches the hold and the person's factions for a week; major news the neighbouring holds for a month; legendary news all of Skyrim for three months. A repeat renews a live rumor. NPCs bring up recent rumors on their own.</li>
+                <li><strong>Rumor judge.</strong> The Decisions model checks each new rumor: whether people would pass it on, and how big it is. Witnesses know at once; the rumor spreads after the verdict. Without a Decisions model, rumors spread by their severity.</li>
+                <li><strong>Rumors by hand.</strong> Add Rumor writes a rumor heard at once in one hold, or everywhere, for the game days you choose.</li>
             </ul>
-            <p class="oghma-muted">Loading an earlier save removes everything learned after it. Suppressing an entry takes it out of NPC prompts; it is never edited.</p>
+            <p class="oghma-muted">Loading an earlier save removes everything learned after it, except rumors written by hand. Suppressing an entry takes it out of NPC prompts; it is never edited.</p>
+            </details>
+        </section>
+        <section class="content-section chim-library-card" aria-labelledby="gp-rumor-title">
+            <details class="batch-upload">
+            <summary><h2 id="gp-rumor-title">Add Rumor</h2></summary>
+            <div data-gp-rumor><p role="status">Loading…</p></div>
             </details>
         </section>
         <section class="content-section chim-library-card" aria-labelledby="gp-settings-title">

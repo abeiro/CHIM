@@ -40,6 +40,14 @@
  * - place found: your first visit to a place with an article (off by default);
  * - Background Life: a finished fight or a delivered letter between NPCs with
  *   an article counts as meeting, and writes a fight or letter fact.
+ *
+ * Rumors: a death, a crime, a fight and a party change are rumors. Each scores
+ * its happening (RumorSeverity: who was involved, deaths, witnesses, a
+ * settlement, a bounty), which gives its severity and lifetime; its witnesses
+ * hear it at once. The rumor-judge worker then confirms or changes the
+ * severity, and only then does the rumor spread, as far as its severity
+ * allows. A repeat of a live rumor (same renew key) renews it instead of
+ * writing another.
  */
 declare(strict_types=1);
 
@@ -48,12 +56,14 @@ namespace Chim\Workers\GameplayOghma;
 use Chim\Core\DbManager\Dao\OghmaArticleDAO;
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
 use Chim\Core\DbManager\Dao\OghmaSubjectDAO;
+use Chim\Core\Entities\System\Location;
 use Chim\Core\Entities\System\OghmaArticle;
 use Chim\Core\Entities\System\OghmaValues;
 use Chim\Managers\OghmaManager\OghmaGameplayRules;
 use Chim\Managers\OghmaManager\OghmaGameplaySettings;
 use Chim\Managers\OghmaManager\OghmaRules;
 use Chim\Managers\OghmaManager\OghmaTopicRouter;
+use Chim\Managers\OghmaManager\RumorSeverity;
 use Chim\Managers\WorldManager\WorldManager;
 
 final class GameplayOghmaBatch
@@ -69,6 +79,9 @@ final class GameplayOghmaBatch
 
     /** @var array<int, array{name: string, hold: ?string}> */
     private array $places = [];
+
+    /** @var array<int, bool> Whether each location is in a city or town, read once per batch. */
+    private array $settlements = [];
 
     /** @var array<string, array{basic: list<string>, advanced: list<string>}> Static level tags of articles, by topic. */
     private array $articleTags = [];
@@ -97,8 +110,12 @@ final class GameplayOghmaBatch
     /**
      * Keeps the playthrough and the settings of this run.
      */
+    // The rumor severity table of this run's settings.
+    private readonly RumorSeverity $severity;
+
     public function __construct(private readonly string $playthroughId, private readonly OghmaGameplaySettings $settings)
     {
+        $this->severity = $settings->severity;
     }
 
     /**
@@ -144,6 +161,10 @@ final class GameplayOghmaBatch
         }
         if ($this->settings->rumors) {
             $this->spread();
+        }
+        if ($this->severity->retireAfterDays > 0) {
+            OghmaGameplayDAO::retireExpired($this->playthroughId, $now, $this->severity->retireAfterDays, $this->settings->batch,
+                $this->severity->legendaryLore);
         }
         OghmaGameplayDAO::saveState($this->playthroughId, $state);
         $this->written['events'] = count($events) + count($deaths) + count($changes) + count($fights) + count($letters);
@@ -319,7 +340,7 @@ final class GameplayOghmaBatch
             }
         }
         $audience = $this->audienceOf($event, ['actor', 'present', 'witness', 'listener'], $victim, true);
-        $this->writeDeath($victim, $killer, $killerName, $event, $action, $audience);
+        $this->writeDeath($victim, $killer, $killerName, $event, $action, $audience, $this->inParty($event, $victim));
     }
 
     /**
@@ -328,7 +349,7 @@ final class GameplayOghmaBatch
      * @param array<string, mixed> $event
      * @param list<string> $audience
      */
-    private function writeDeath(int $victim, ?int $killer, ?string $killerName, array $event, string $death, array $audience): void
+    private function writeDeath(int $victim, ?int $killer, ?string $killerName, array $event, string $death, array $audience, bool $follower = false): void
     {
         $victimTopic = $this->npcs[$victim]['topics'][0];
         if (!$this->settings->tracked($victim)) {
@@ -342,6 +363,9 @@ final class GameplayOghmaBatch
         $place = $this->place($event['location_id']);
         $texts = OghmaGameplayRules::deathTexts($this->name($victim), $killerName, $place['name']);
         $killerTopics = $killer === null ? [] : ($this->npcs[$killer]['topics'] ?? []);
+        $score = ($killerName === OghmaGameplayRules::PLAYER ? $this->severity->points('murder') : $this->severity->points('death'))
+            + $this->famousPoints($victimTopic) + ($follower ? $this->severity->points('follower') : 0)
+            + $this->severity->witnessPoints(count($audience)) + $this->settlementPoints($event['location_id']);
         $provenance = [
             'rule' => 'death',
             'death' => $death,
@@ -350,9 +374,8 @@ final class GameplayOghmaBatch
             'killer_topic' => $killerTopics[0] ?? null,
             'event_key' => 'e:' . $event['id'],
             'place' => $place['name'],
-            'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], $this->subjectReaderTags($victimTopic),
-                OghmaGameplayRules::isBigNews($this->articleTags($victimTopic)['basic'])),
-        ];
+            'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], $this->subjectReaderTags($victimTopic), true),
+        ] + $this->rumor('death', $score);
         $wrote = $this->addFact($victimTopic, $texts['victim'], $audience, $event, null, $provenance);
         if ($texts['killer'] !== null && $killerTopics !== [] && $this->settings->tracked((int) $killer)) {
             $wrote = $this->addFact($killerTopics[0], $texts['killer'], $audience, $event, null, $provenance) || $wrote;
@@ -379,14 +402,13 @@ final class GameplayOghmaBatch
         }
         $readerTags = $this->subjectReaderTags($topic);
         $holds = array_values(array_intersect($readerTags, OghmaGameplayRules::HOLD_TAGS));
-        $big = OghmaGameplayRules::isBigNews($this->articleTags($topic)['basic']);
         $provenance = [
             'rule' => 'death',
             'death' => 'plain',
             'subject_topic' => $topic,
             'event_key' => 'm:' . $death['milestone_id'],
-            'spread' => $big ? OghmaGameplayRules::spreadPlan(null, $readerTags, true) : [],
-        ];
+            'spread' => OghmaGameplayRules::spreadPlan(null, $readerTags, true),
+        ] + $this->rumor('death', $this->severity->points('death') + $this->famousPoints($topic));
         $event = ['id' => null, 'gamets' => $death['gamets'], 'gametm' => $death['gametm']];
         $this->addFact($topic, OghmaGameplayRules::plainDeathText(OghmaGameplayRules::personName('', [$topic])),
             $holds === [] ? ['common'] : $holds, $event, $death['milestone_id'], $provenance);
@@ -431,15 +453,22 @@ final class GameplayOghmaBatch
         if ($text === null) {
             return;
         }
+        $bounty = is_int($event['payload']['bounty_delta'] ?? null) ? $event['payload']['bounty_delta'] : null;
+        $score = ($kind === 'assault' ? $this->severity->points('assault') : $this->severity->points('crime')) + $this->famousPoints($victimTopic)
+            + $this->severity->witnessPoints(count($witnesses)) + $this->severity->bountyPoints($bounty) + $this->settlementPoints($event['location_id']);
+        $rumor = $this->rumor('crime', $score, "crime:{$kind}:{$victimTopic}");
+        if ($this->renewed($rumor, $witnesses, $event)) {
+            return;
+        }
         $this->addFact($victimTopic, $text, $witnesses, $event, null, [
             'rule' => 'crime',
             'crime' => $kind,
             'subject_topic' => $victimTopic,
             'event_key' => 'e:' . $event['id'],
             'place' => $place['name'],
-            'bounty_delta' => is_int($event['payload']['bounty_delta'] ?? null) ? $event['payload']['bounty_delta'] : null,
-            'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], $this->subjectReaderTags($victimTopic), false),
-        ]);
+            'bounty_delta' => $bounty,
+            'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], $this->subjectReaderTags($victimTopic), true),
+        ] + $rumor);
     }
 
     /**
@@ -452,8 +481,13 @@ final class GameplayOghmaBatch
             return;
         }
         $since = max(0, $now - self::SPREAD_WINDOW_DAYS * WorldManager::GAMETS_PER_DAY);
-        foreach (OghmaGameplayDAO::factsToSpread($this->playthroughId, $since, self::SPREAD_LIMIT) as $fact) {
+        foreach (OghmaGameplayDAO::factsToSpread($this->playthroughId, $since, $now, self::SPREAD_LIMIT) as $fact) {
             $plan = is_array($fact['provenance']['spread'] ?? null) ? $fact['provenance']['spread'] : [];
+            $severity = $fact['provenance']['severity'] ?? null;
+            // A rumor travels only as far as its (judged) severity allows; a fact from before severities keeps its plan.
+            if (RumorSeverity::isSeverity($severity)) {
+                $plan = $this->severity->capPlan($plan, $severity);
+            }
             foreach ($plan as $step => $tags) {
                 $days = OghmaGameplayRules::stepDays((string) $step, $this->settings->rumorDays);
                 $tags = is_array($tags) ? array_values(array_filter($tags, static fn (mixed $tag): bool => is_string($tag)
@@ -567,14 +601,18 @@ final class GameplayOghmaBatch
             $topic = $this->npcs[$id]['topics'][0];
             $place = $this->place($event['location_id']);
             $audience = $this->audienceOf(['characters_present' => [], 'party' => array_map(static fn (int $member): array => ['character_id' => $member], [...$now, ...$before])], [], 0, true);
+            $rumor = $this->rumor('follower', $this->severity->points('follower') + $this->famousPoints($topic) + $this->severity->witnessPoints(count($audience)),
+                'follower:' . $topic . ':' . ($joined ? 'joined' : 'left'));
+            if ($this->renewed($rumor, $audience, $event)) {
+                continue;
+            }
             $this->addFact($topic, OghmaGameplayRules::followerText($this->name($id), $joined), $audience, $event, null, [
                 'rule' => 'follower',
                 'joined' => $joined,
                 'subject_topic' => $topic,
                 'event_key' => 'p:' . $event['id'] . ':' . $id,
-                'spread' => array_intersect_key(OghmaGameplayRules::spreadPlan($place['hold_tag'], $this->subjectReaderTags($topic), false),
-                    [OghmaGameplayRules::STEP_HOLD => true]),
-            ]);
+                'spread' => OghmaGameplayRules::spreadPlan($place['hold_tag'], $this->subjectReaderTags($topic), true),
+            ] + $rumor);
         }
 
         return $now;
@@ -642,19 +680,30 @@ final class GameplayOghmaBatch
         $text = OghmaGameplayRules::fightText($this->name($fight['initiator']), $this->name($fight['target']), $fight['result'], $fight['winning_side'], $harm);
         $audience = $this->audienceOf(['characters_present' => array_map(static fn (int $id): array => ['character_id' => $id, 'role' => 'present'], $named), 'party' => []], ['present'], 0, false);
         $event = ['id' => null, 'gamets' => $fight['gamets'], 'gametm' => 0];
-        foreach ($named as $id) {
-            if (!$this->settings->tracked($id)) {
-                continue;
-            }
+        $tracked = array_values(array_filter($named, fn (int $id): bool => $this->settings->tracked($id)));
+        if ($tracked === []) {
+            return;
+        }
+        // A fight that killed someone is news like any death; a scuffle stays with the fighters unless the judge says otherwise.
+        $famous = 0;
+        foreach ($died ? $tracked : [] as $id) {
+            $famous = max($famous, $this->famousPoints($this->npcs[$id]['topics'][0]));
+        }
+        $pair = [$fight['initiator'], $fight['target']];
+        sort($pair);
+        $rumor = $this->rumor('fight', $this->severity->points('fight') + ($died ? $this->severity->points('death') : 0) + $famous
+            + $this->severity->witnessPoints(count($audience)), 'fight:' . implode(':', $pair) . ':' . ($died ? 'death' : (string) $fight['result']));
+        if ($this->renewed($rumor, $audience, $event)) {
+            return;
+        }
+        foreach ($tracked as $id) {
             $topic = $this->npcs[$id]['topics'][0];
-            $plan = OghmaGameplayRules::spreadPlan(null, $this->subjectReaderTags($topic), $died && OghmaGameplayRules::isBigNews($this->articleTags($topic)['basic']));
             $this->addFact($topic, $text, $audience, $event, null, [
                 'rule' => 'fight',
                 'subject_topic' => $topic,
                 'event_key' => 'b:' . $fight['id'],
-                // A fight is talked about in the hold; one that killed someone is news like any death.
-                'spread' => $died ? $plan : array_intersect_key($plan, [OghmaGameplayRules::STEP_HOLD => true]),
-            ]);
+                'spread' => OghmaGameplayRules::spreadPlan(null, $this->subjectReaderTags($topic), true),
+            ] + $rumor);
         }
     }
 
@@ -765,6 +814,8 @@ final class GameplayOghmaBatch
     /**
      * Adds a fact to an article unless the article already has max_per_article_day gameplay facts that game day.
      *
+     * A rumor (a provenance with a severity) lives as long as its severity allows, until the judge decides.
+     *
      * @param array<string, mixed> $event
      * @param list<string> $audience
      * @param array<string, mixed> $provenance
@@ -776,11 +827,84 @@ final class GameplayOghmaBatch
             >= $this->settings->maxFactsPerDay) {
             return false;
         }
+        $severity = $provenance['severity'] ?? null;
         OghmaGameplayDAO::addFact($this->playthroughId, $topic, $text, implode(',', $audience), $event['gamets'], $event['gametm'],
-            $event['id'], $milestoneId, $provenance);
+            $event['id'], $milestoneId, $provenance, RumorSeverity::isSeverity($severity) ? $this->severity->expires($event['gamets'], $severity) : null);
         $this->written['facts']++;
 
         return true;
+    }
+
+    /**
+     * Returns the rumor fields of a happening's provenance: its trigger, score, rule severity and, for a happening that
+     * can repeat, its renew key.
+     *
+     * @return array{trigger: string, score: int, severity: string, renew_key?: string}
+     */
+    private function rumor(string $trigger, int $score, ?string $renewKey = null): array
+    {
+        $rumor = ['trigger' => $trigger, 'score' => $score, 'severity' => $this->severity->fromScore($score)];
+
+        return $renewKey === null ? $rumor : $rumor + ['renew_key' => $renewKey];
+    }
+
+    /**
+     * Renews the live rumor a repeated happening matches, instead of writing it again; true when there is one.
+     *
+     * Every row of the live rumor gets a renewal (once per game day): it lives its own (judged) severity's lifetime
+     * from now, and the repeat's witnesses hear it too. A repeat never overrules the judge's severity.
+     *
+     * @param array{severity: string, renew_key?: string} $rumor
+     * @param list<string> $audience
+     * @param array<string, mixed> $event
+     */
+    private function renewed(array $rumor, array $audience, array $event): bool
+    {
+        $live = isset($rumor['renew_key']) ? OghmaGameplayDAO::findRenewable($this->playthroughId, $rumor['renew_key'], $event['gamets']) : [];
+        foreach ($live as $row) {
+            $severity = RumorSeverity::isSeverity($row['severity']) ? $row['severity'] : $rumor['severity'];
+            $this->written['spread'] += (int) OghmaGameplayDAO::addRenew($this->playthroughId, $row['update_id'], $row['topic'], $event['gamets'],
+                $this->severity->expires($event['gamets'], $severity), implode(',', $audience), $event['id'], ['severity' => $severity]);
+        }
+
+        return $live !== [];
+    }
+
+    /**
+     * Returns the score points of a person's fame: a Jarl, or a great faction's leader or officer.
+     */
+    private function famousPoints(string $topic): int
+    {
+        return OghmaGameplayRules::isBigNews($this->articleTags($topic)['basic']) ? $this->severity->points('famous') : 0;
+    }
+
+    /**
+     * Returns the score point of a happening in a city or town (the place or one of its parents), read once per location.
+     */
+    private function settlementPoints(?int $locationId): int
+    {
+        if ($locationId === null) {
+            return 0;
+        }
+        $this->settlements[$locationId] ??= (Location::placeOf($locationId)['town'] ?? null) !== null;
+
+        return $this->settlements[$locationId] ? $this->severity->points('settlement') : 0;
+    }
+
+    /**
+     * Tells whether an NPC is in the party an event lists.
+     *
+     * @param array<string, mixed> $event
+     */
+    private function inParty(array $event, int $characterId): bool
+    {
+        foreach ($event['party'] as $member) {
+            if (self::characterId($member) === $characterId) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -910,8 +1034,9 @@ final class GameplayOghmaBatch
         $index = $this->index();
         $topic = OghmaTopicRouter::resolve($index, $place['name']);
         if ($topic === null && $place['hold'] !== null) {
+            // The game names some holds "Whiterun Hold" or "The Rift"; their articles drop those words.
             $topic = OghmaTopicRouter::resolve($index, $place['hold'])
-                ?? OghmaTopicRouter::resolve($index, (string) preg_replace('/^the\s+/i', '', $place['hold']));
+                ?? OghmaTopicRouter::resolve($index, (string) preg_replace('/^the\s+|\s+hold$/i', '', $place['hold']));
         }
 
         return ['name' => $place['name'], 'hold_tag' => OghmaGameplayRules::holdTag($place['hold']), 'topic' => $topic];

@@ -15,6 +15,7 @@ namespace Chim\Core\DbManager\Dao;
 use Chim\Core\Entities\System\OghmaValues;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\ParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use LogicException;
 
@@ -27,6 +28,11 @@ final class OghmaUpdateDAO
     // Gameplay knows edges read for one article at most: two levels of the largest name cap.
     private const MAX_KNOWS_PER_TOPIC = 512;
     private const MAX_LIST = 200;
+    private const GAME_DAY = 10000000;
+    // The active playthrough's current game time for an author's write (alias p): the later of its newest recorded
+    // event and its last load, else its last save, else 0; see addManual().
+    private const NOW_SQL = 'COALESCE(NULLIF(GREATEST((SELECT MAX(e.gamets) FROM core_context_event e WHERE e.playthrough_id = p.playthrough_id), '
+        . 'p.last_loaded_gamets), 0), p.last_saved_gamets, 0)';
     // listActive() kind that lists who-knows-whom edges and facts together, leaving out rumor steps (folded into their fact).
     public const KIND_LEARNED = 'learned';
 
@@ -48,43 +54,42 @@ final class OghmaUpdateDAO
      * at some unknown earlier time, so its appends carry the load's time and are not dated.
      *
      * $quest takes the Quest Dynamic Oghma appends (rule, manual and model), $gameplay the Gameplay Dynamic Oghma
-     * rows. A gameplay fact carries "audience": the tags of the readers it has reached, its own and those of its
-     * spread steps; any other append has none (null) and is read like the article. Spread steps are folded into
-     * their fact and never returned. Gameplay knows edges (a name tag, no text) are counted apart from the
-     * MAX_PER_TOPIC appends with text, so names never push facts out.
+     * rows and the rumors an author wrote by hand (manual facts), so those reach prompts only while Gameplay Dynamic
+     * Oghma does. A fact carries "audience": the tags of the readers it has reached, its own and those of its spread
+     * and renew steps; any other append has none (null) and is read like the article. Spread and renew steps are
+     * folded into their fact and never returned. A fact with a lifetime is left out once it has expired by $nowGamets
+     * (default: the active playthrough's newest event), except, with $legendaryLore, a legendary rumor, which stays in its
+     * articles as lore for good; one without a lifetime keeps the old behaviour. Gameplay knows edges (a
+     * name tag, no text) are counted apart from the MAX_PER_TOPIC appends with text, so names never push facts out.
      *
      * @param list<string> $topics
      * @return array<string, list<array{basic_text: ?string, basic_tags: ?string, advanced_text: ?string, advanced_tags: ?string, gamets: int, dated: bool, audience: ?list<string>}>>
      */
-    public static function activeFor(array $topics, bool $quest = true, bool $gameplay = false): array
+    public static function activeFor(array $topics, bool $quest = true, bool $gameplay = false, ?int $nowGamets = null, bool $legendaryLore = true): array
     {
         if ($topics === [] || (!$quest && !$gameplay)) {
             return [];
         }
-        $sources = [];
-        if ($quest) {
-            array_push($sources, 'rule', 'manual', 'model');
-        }
-        if ($gameplay) {
-            $sources[] = 'gameplay';
-        }
+        $nowGamets ??= self::latestEventGamets() ?? 0;
         $rows = self::connection()->fetchAllAssociative(
             'SELECT topic, basic_text, basic_tags, advanced_text, advanced_tags, gamets, dated, audience FROM ('
             . 'SELECT u.topic, u.basic_text, u.basic_tags, u.advanced_text, u.advanced_tags, u.gamets, u.gametm, u.update_id, '
             . "(u.milestone_id IS NULL OR m.detected_by = 'live') AS dated, "
             . "CASE WHEN u.gameplay_kind = 'fact' THEN concat_ws(',', u.audience_tags, (SELECT string_agg(s.audience_tags, ',') "
-            . "FROM core_oghma_update s WHERE s.parent_update_id = u.update_id AND s.gameplay_kind = 'spread' AND s.status = 'active')) END AS audience, "
+            . "FROM core_oghma_update s WHERE s.parent_update_id = u.update_id AND s.gameplay_kind IN ('spread', 'renew') AND s.status = 'active')) END AS audience, "
             . "COALESCE(u.gameplay_kind = 'knows', false) AS knows, "
             . "row_number() OVER (PARTITION BY u.topic, COALESCE(u.gameplay_kind = 'knows', false) "
             . 'ORDER BY u.gamets DESC, u.gametm DESC, u.update_id DESC) AS newest '
             . 'FROM core_oghma_update u JOIN core_playthrough p ON p.playthrough_id = u.playthrough_id AND p.active '
             . 'LEFT JOIN core_game_milestone m ON m.milestone_id = u.milestone_id '
-            . "WHERE u.status = 'active' AND u.topic IN (:topics) AND u.source IN (:sources) "
-            . "AND u.gameplay_kind IS DISTINCT FROM 'spread') d "
+            . "WHERE u.status = 'active' AND u.topic IN (:topics) "
+            . "AND ((u.gameplay_kind IS NULL AND :quest AND u.source IN ('rule', 'manual', 'model')) OR (u.gameplay_kind IS NOT NULL AND :gameplay)) "
+            . "AND u.gameplay_kind IS DISTINCT FROM 'spread' AND u.gameplay_kind IS DISTINCT FROM 'renew' "
+            . 'AND (' . OghmaGameplayDAO::liveSql('u', ':now') . ($legendaryLore ? " OR (u.gameplay_kind = 'fact' AND u.provenance ->> 'severity' = 'legendary')" : '') . ')) d '
             . 'WHERE d.newest <= CASE WHEN d.knows THEN ' . self::MAX_KNOWS_PER_TOPIC . ' ELSE ' . self::MAX_PER_TOPIC . ' END'
             . ' ORDER BY topic, gamets, gametm, update_id',
-            ['topics' => $topics, 'sources' => $sources],
-            ['topics' => ArrayParameterType::STRING, 'sources' => ArrayParameterType::STRING]
+            ['topics' => $topics, 'quest' => $quest, 'gameplay' => $gameplay, 'now' => $nowGamets],
+            ['topics' => ArrayParameterType::STRING, 'quest' => ParameterType::BOOLEAN, 'gameplay' => ParameterType::BOOLEAN]
         );
         $byTopic = [];
         foreach ($rows as $row) {
@@ -119,11 +124,13 @@ final class OghmaUpdateDAO
     /**
      * Lists the active playthrough's appends, newest first, with the milestone that caused each.
      *
-     * $system narrows to Quest Dynamic Oghma ('quest': rule, manual and model) or Gameplay Dynamic Oghma
-     * ('gameplay'); $kind to one gameplay kind (knows, fact, spread). A gameplay row also carries its kind, its
-     * audience tags, the fact a spread step widens, and why it was written (the rule and its counts, never text).
-     * $query matches the topic, the text and the tags, ignoring case. "total" counts every matching row. Kind
-     * KIND_LEARNED lists knows and fact rows together; each fact carries its rumor steps under "spread".
+     * $system narrows to Quest Dynamic Oghma ('quest': rule, manual and model appends) or Gameplay Dynamic Oghma
+     * ('gameplay': every row with a kind, including the rumors an author wrote by hand); $kind to one kind (knows,
+     * fact, spread, renew). Such a row also carries its kind, its audience tags, the fact a spread or renew step
+     * widens, when it stops being told (its expiry or its latest renewal's; null without a lifetime), the rumor
+     * judge's verdict, and why it was written (the rule and its counts, never text). $query matches the topic, the
+     * text and the tags, ignoring case. "total" counts every matching row. Kind KIND_LEARNED lists knows and fact rows
+     * together; each fact carries its rumor steps and renewals under "spread".
      *
      * @return array{playthrough_id: ?string, items: list<array<string, mixed>>, has_more: bool, total: int}
      */
@@ -146,9 +153,9 @@ final class OghmaUpdateDAO
             $parameters['status'] = $status;
         }
         if ($system === 'quest') {
-            $where .= " AND u.source <> 'gameplay'";
+            $where .= ' AND u.gameplay_kind IS NULL';
         } elseif ($system === 'gameplay') {
-            $where .= " AND u.source = 'gameplay'";
+            $where .= ' AND u.gameplay_kind IS NOT NULL';
         }
         if ($kind === self::KIND_LEARNED) {
             $where .= " AND u.gameplay_kind IN ('knows', 'fact')";
@@ -164,9 +171,11 @@ final class OghmaUpdateDAO
         $rows = $connection->fetchAllAssociative(
             'SELECT u.update_id, u.topic, u.basic_text, u.basic_tags, u.advanced_text, u.advanced_tags, u.source, u.rule_id, '
             . 'u.gameplay_kind, u.audience_tags, u.parent_update_id, u.provenance, '
-            . "CASE WHEN u.gameplay_kind = 'fact' THEN (SELECT json_agg(json_build_object('step', s.provenance ->> 'step', 'tags', s.audience_tags, "
-            . "'gamets', s.gamets, 'status', s.status) ORDER BY s.gamets, s.update_id) FROM core_oghma_update s "
-            . "WHERE s.parent_update_id = u.update_id AND s.gameplay_kind = 'spread') END AS spread, "
+            . "GREATEST(u.expires_gamets, (SELECT MAX(r.expires_gamets) FROM core_oghma_update r WHERE r.parent_update_id = u.update_id "
+            . "AND r.gameplay_kind = 'renew' AND r.status = 'active')) AS lives_until, "
+            . "CASE WHEN u.gameplay_kind = 'fact' THEN (SELECT json_agg(json_build_object('step', COALESCE(s.provenance ->> 'step', s.gameplay_kind), "
+            . "'tags', s.audience_tags, 'gamets', s.gamets, 'status', s.status) ORDER BY s.gamets, s.update_id) FROM core_oghma_update s "
+            . "WHERE s.parent_update_id = u.update_id AND s.gameplay_kind IN ('spread', 'renew')) END AS spread, "
             . 'u.status, u.gamets, m.kind, m.subject_plugin, m.subject_form_id, m.subject_editor_id, m.stage, m.log_entry, m.detected_by '
             . 'FROM core_oghma_update u LEFT JOIN core_game_milestone m ON m.milestone_id = u.milestone_id '
             . "WHERE {$where} ORDER BY u.gamets DESC, u.update_id DESC LIMIT " . ($limit + 1) . ' OFFSET ' . max(0, $offset),
@@ -187,6 +196,8 @@ final class OghmaUpdateDAO
                 'kind' => (string) $row['gameplay_kind'],
                 'audience' => self::text($row['audience_tags']),
                 'parent_update_id' => $row['parent_update_id'] === null ? null : (int) $row['parent_update_id'],
+                'expires_gamets' => $row['lives_until'] === null ? null : (int) $row['lives_until'],
+                'judge' => self::judgeVerdict($row['provenance']),
                 'reason' => self::gameplayReason($row['provenance']),
                 'spread' => self::spreadSteps($row['spread']),
             ],
@@ -206,6 +217,9 @@ final class OghmaUpdateDAO
 
     /**
      * Suppresses or restores one append of the active playthrough; returns false when there is no such append.
+     *
+     * A rumor still waiting for the judge (pending) can be suppressed, never made active: nobody has heard it yet.
+     * Restoring it later makes it active (it then spreads after its verdict, as any witnessed rumor).
      */
     public static function setStatus(int $updateId, string $status): bool
     {
@@ -215,9 +229,80 @@ final class OghmaUpdateDAO
 
         return self::connection()->executeStatement(
             'UPDATE core_oghma_update u SET status = :status FROM core_playthrough p '
-            . "WHERE u.update_id = :id AND p.playthrough_id = u.playthrough_id AND p.active AND u.status IN ('active', 'suppressed')",
+            . "WHERE u.update_id = :id AND p.playthrough_id = u.playthrough_id AND p.active "
+            . "AND (u.status IN ('active', 'suppressed') OR (u.status = 'pending' AND :status = 'suppressed'))",
             ['status' => $status, 'id' => $updateId]
         ) === 1;
+    }
+
+    /**
+     * Adds one rumor written by hand to the active playthrough at its current game time, heard at once by its audience
+     * (a hold tag, or common for everyone) for $lifetimeDays game days; returns its ID, or null without a playthrough.
+     *
+     * It is a fact (source manual) on the hold's article, or Skyrim's, never judged and never spread. Its game time is
+     * the one addManual() uses; loading an earlier save keeps it, as it is the author's decision, and it is told again
+     * once the game reaches the time it was added.
+     *
+     * @param array<string, string> $provenance
+     */
+    public static function addRumor(string $topic, string $text, string $audience, int $lifetimeDays, array $provenance): ?int
+    {
+        $playthroughId = self::connection()->fetchOne('SELECT playthrough_id FROM core_playthrough WHERE active');
+        if (!is_string($playthroughId)) {
+            return null;
+        }
+        $outcome = PlaythroughDAO::withActivePlaythrough($playthroughId, static function () use ($playthroughId, $topic, $text, $audience, $lifetimeDays, $provenance): ?int {
+            $id = self::connection()->fetchOne(
+                'INSERT INTO core_oghma_update (playthrough_id, gamets, gametm, topic, basic_text, audience_tags, source, gameplay_kind, '
+                . "expires_gamets, provenance) SELECT p.playthrough_id, t.now, 0, :topic, :text, :audience, 'manual', 'fact', "
+                . 't.now + :lifetime, CAST(:provenance AS jsonb) FROM core_playthrough p CROSS JOIN LATERAL (SELECT ' . self::NOW_SQL . ' AS now) t '
+                . 'WHERE p.playthrough_id = :playthrough AND p.active RETURNING update_id',
+                [
+                    'playthrough' => $playthroughId, 'topic' => $topic, 'text' => $text, 'audience' => $audience,
+                    'lifetime' => $lifetimeDays * self::GAME_DAY,
+                    'provenance' => json_encode($provenance, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                ]
+            );
+
+            return $id === false ? null : (int) $id;
+        }, true);
+
+        return $outcome['outcome'] === PlaythroughDAO::ACCEPTED ? $outcome['result'] : null;
+    }
+
+    /**
+     * Extends one live rumor of the active playthrough: it is told $days more game days from now. Returns null when
+     * there is no such rumor or it has expired, false when that changes nothing (it has no lifetime, already lives
+     * longer, or was renewed earlier this game day, by an author or by a repeat), true when a renewal was written.
+     *
+     * The renewal is dated now, so loading a save from before it removes it.
+     */
+    public static function extend(int $updateId, int $days): ?bool
+    {
+        $playthroughId = self::connection()->fetchOne('SELECT playthrough_id FROM core_playthrough WHERE active');
+        if (!is_string($playthroughId)) {
+            return null;
+        }
+        $outcome = PlaythroughDAO::withActivePlaythrough($playthroughId, static function () use ($playthroughId, $updateId, $days): ?bool {
+            $row = self::connection()->fetchAssociative(
+                'SELECT u.topic, ' . self::NOW_SQL . ' AS now, GREATEST(u.expires_gamets, (SELECT MAX(r.expires_gamets) FROM core_oghma_update r '
+                . "WHERE r.parent_update_id = u.update_id AND r.gameplay_kind = 'renew' AND r.status = 'active')) AS lives_until "
+                . 'FROM core_oghma_update u JOIN core_playthrough p ON p.playthrough_id = u.playthrough_id '
+                . "WHERE u.update_id = :id AND u.playthrough_id = :playthrough AND u.gameplay_kind = 'fact' AND u.status IN ('active', 'pending')",
+                ['id' => $updateId, 'playthrough' => $playthroughId]
+            );
+            if ($row === false || ($row['lives_until'] !== null && (int) $row['lives_until'] <= (int) $row['now'])) {
+                return null;
+            }
+            $until = (int) $row['now'] + $days * self::GAME_DAY;
+            if ($row['lives_until'] === null || (int) $row['lives_until'] >= $until) {
+                return false;
+            }
+
+            return OghmaGameplayDAO::addRenew($playthroughId, $updateId, (string) $row['topic'], (int) $row['now'], $until, '', null, ['by' => 'author']);
+        });
+
+        return $outcome['outcome'] === PlaythroughDAO::ACCEPTED ? $outcome['result'] : null;
     }
 
     /**
@@ -239,9 +324,7 @@ final class OghmaUpdateDAO
         $outcome = PlaythroughDAO::withActivePlaythrough($playthroughId, static function () use ($playthroughId, $append): ?int {
             $id = self::connection()->fetchOne(
                 'INSERT INTO core_oghma_update (playthrough_id, gamets, gametm, topic, basic_text, basic_tags, advanced_text, advanced_tags, source) '
-                . 'SELECT p.playthrough_id, COALESCE(NULLIF(GREATEST('
-                . '(SELECT MAX(e.gamets) FROM core_context_event e WHERE e.playthrough_id = p.playthrough_id), p.last_loaded_gamets), 0), '
-                . 'p.last_saved_gamets, 0), 0, :topic, :basicText, :basicTags, '
+                . 'SELECT p.playthrough_id, ' . self::NOW_SQL . ', 0, :topic, :basicText, :basicTags, '
                 . ":advancedText, :advancedTags, 'manual' FROM core_playthrough p WHERE p.playthrough_id = :playthrough AND p.active RETURNING update_id",
                 [
                     'playthrough' => $playthroughId,
@@ -291,7 +374,8 @@ final class OghmaUpdateDAO
             return [];
         }
         $reason = [];
-        foreach (['rule', 'days', 'step', 'death', 'crime', 'place', 'subject_topic', 'with', 'change_id', 'bounty_delta'] as $key) {
+        foreach (['rule', 'days', 'step', 'death', 'crime', 'place', 'subject_topic', 'with', 'change_id', 'bounty_delta', 'severity', 'score',
+            'trigger', 'renew_key', 'rumor_type', 'where'] as $key) {
             $value = $decoded[$key] ?? null;
             if (is_scalar($value)) {
                 $reason[$key] = $value;
@@ -299,6 +383,27 @@ final class OghmaUpdateDAO
         }
 
         return $reason;
+    }
+
+    /**
+     * Returns the rumor judge's verdict from a row's provenance: spread or none, its confidence and where it came from
+     * (the model, or a fallback by score); null while the rumor waits for the judge or was never judged.
+     *
+     * @return array{verdict: ?string, source: ?string, confidence: ?float}|null
+     */
+    private static function judgeVerdict(mixed $provenance): ?array
+    {
+        $decoded = is_string($provenance) ? json_decode($provenance, true) : null;
+        $judge = is_array($decoded) ? ($decoded['judge'] ?? null) : null;
+        if (!is_array($judge)) {
+            return null;
+        }
+
+        return [
+            'verdict' => is_string($judge['verdict'] ?? null) ? $judge['verdict'] : null,
+            'source' => is_string($judge['source'] ?? null) ? $judge['source'] : null,
+            'confidence' => is_int($judge['confidence'] ?? null) || is_float($judge['confidence'] ?? null) ? (float) $judge['confidence'] : null,
+        ];
     }
 
     /**

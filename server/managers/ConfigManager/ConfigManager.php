@@ -268,6 +268,40 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_RUMORS_COMMON_DAYS = 'oghma.gameplay.rumors.common_days';
     public const OGHMA_GAMEPLAY_RUMORS_IN_PROMPT = 'oghma.gameplay.rumors.in_prompt';
     public const OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS = 'oghma.gameplay.rumors.max_age_days';
+    public const OGHMA_GAMEPLAY_RUMORS_JUDGE = 'oghma.gameplay.rumors.judge';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_MINOR = 'oghma.gameplay.rumors.lifetime.minor';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_NOTABLE = 'oghma.gameplay.rumors.lifetime.notable';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_MAJOR = 'oghma.gameplay.rumors.lifetime.major';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_LEGENDARY = 'oghma.gameplay.rumors.lifetime.legendary';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_MINOR = 'oghma.gameplay.rumors.reach.minor';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_NOTABLE = 'oghma.gameplay.rumors.reach.notable';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_MAJOR = 'oghma.gameplay.rumors.reach.major';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_LEGENDARY = 'oghma.gameplay.rumors.reach.legendary';
+    public const OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE = 'oghma.gameplay.rumors.legendary_lore';
+    public const OGHMA_GAMEPLAY_RUMORS_RETIRE_AFTER_DAYS = 'oghma.gameplay.rumors.retire_after_days';
+    public const OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE = 'oghma.gameplay.rumors.threshold.notable';
+    public const OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR = 'oghma.gameplay.rumors.threshold.major';
+    public const OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY = 'oghma.gameplay.rumors.threshold.legendary';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_DEATH = 'oghma.gameplay.rumors.points.death';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_MURDER = 'oghma.gameplay.rumors.points.murder';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_CRIME = 'oghma.gameplay.rumors.points.crime';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_ASSAULT = 'oghma.gameplay.rumors.points.assault';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_FIGHT = 'oghma.gameplay.rumors.points.fight';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_FOLLOWER = 'oghma.gameplay.rumors.points.follower';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_FAMOUS = 'oghma.gameplay.rumors.points.famous';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_SETTLEMENT = 'oghma.gameplay.rumors.points.settlement';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_WITNESSED = 'oghma.gameplay.rumors.points.witnessed';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_CROWD = 'oghma.gameplay.rumors.points.crowd';
+    public const OGHMA_GAMEPLAY_RUMORS_CROWD_SIZE = 'oghma.gameplay.rumors.crowd_size';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_BOUNTY = 'oghma.gameplay.rumors.points.bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_BIG_BOUNTY = 'oghma.gameplay.rumors.points.big_bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_BOUNTY = 'oghma.gameplay.rumors.bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY = 'oghma.gameplay.rumors.big_bounty';
+    // Rumor settings whose values must rise in this order; set() refuses a value that breaks it.
+    private const OGHMA_GAMEPLAY_RUMORS_ASCENDING = [
+        [self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE, self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR, self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY],
+        [self::OGHMA_GAMEPLAY_RUMORS_BOUNTY, self::OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY],
+    ];
     public const OGHMA_GAMEPLAY_NPC_LEARNS = 'oghma.gameplay.npc.learns';
     public const OGHMA_GAMEPLAY_NPC_TRACKED = 'oghma.gameplay.npc.tracked';
     public const OGHMA_GAMEPLAY_WORKER_BATCH = 'oghma.gameplay.worker.batch';
@@ -303,6 +337,9 @@ final class ConfigManager
     public const CONTEXT_HISTORY_MODE = 'context.history_mode';
     // standard: one message per line, the answering NPC's own lines as assistant JSON; compact: one narrative block.
     public const HISTORY_MODES = ['standard', 'compact'];
+    // How far a rumor of a severity travels; RumorSeverity maps each to its rumor steps.
+    public const RUMOR_REACHES = ['witnesses', 'hold', 'neighbours', 'skyrim'];
+    private const RUMOR_REACH_LABELS = ['Witnesses', 'Hold', 'Neighbouring holds', 'All of Skyrim'];
     // Dates the history from its rows' game times: Markdown day and time headers inside the history, in either mode.
     public const CONTEXT_EXACT_TIMESTAMPS = 'context.exact_timestamps';
     // The Skyrim date and time at gamets 0; every written game date counts from it, the stored game times never change.
@@ -1380,7 +1417,127 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS => [
             'type' => 'int', 'range' => [1, 60], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
-            'description' => "How many game days old a rumor may be and still be added to dialogue.",
+            'description' => "How many game days old a rumor may be and still be added to dialogue. A rumor with a severity lives as long as its severity allows instead.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_JUDGE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "The Decisions model judges each new rumor: whether people would spread it, and how big it is. Off, or with Decisions off, a rumor spreads by its score.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_MINOR => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a minor rumor is told as news.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_NOTABLE => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 7, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a notable rumor is told as news.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_MAJOR => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a major rumor is told as news.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_LEGENDARY => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 90, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a legendary rumor is told as news. With Legendary rumors become lore on, it then stays in its articles for good.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_MINOR => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'witnesses',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a minor rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_NOTABLE => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'hold',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a notable rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_MAJOR => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'neighbours',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a major rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_LEGENDARY => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'skyrim',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a legendary rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "On by default: a legendary rumor stays in its articles' text for good after it stops being told, and is never deleted. Off, it ends and is deleted like any other rumor.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_RETIRE_AFTER_DAYS => [
+            'type' => 'int', 'range' => [0, 365], 'default' => 90, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days after a rumor stops being told before it is deleted; 0 never deletes.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Lowest score of a notable rumor; below it a rumor is minor. Must stay below the major score.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Lowest score of a major rumor. Must stay between the notable and legendary scores.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 9, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Lowest score of a legendary rumor. Must stay above the major score.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_DEATH => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a death.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_MURDER => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a murder by you (instead of the death points).",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_CRIME => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a witnessed theft or pickpocketing.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_ASSAULT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a witnessed assault.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_FIGHT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a Background Life fight.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_FOLLOWER => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a follower joining or leaving, or a follower's death.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_FAMOUS => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 7, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a famous person: a Jarl, or a great faction's leader or officer.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_SETTLEMENT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a happening in a city or town.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_WITNESSED => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a happening someone saw.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_CROWD => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a happening a crowd saw (Crowd size or more witnesses).",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_CROWD_SIZE => [
+            'type' => 'int', 'range' => [2, 50], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Witnesses that make a crowd.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_BOUNTY => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a crime with a bounty of Bounty gold or more.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_BIG_BOUNTY => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a crime with a bounty of Big bounty gold or more (instead of the bounty points).",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_BOUNTY => [
+            'type' => 'int', 'range' => [1, 100000], 'default' => 40, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Bounty gold that makes a crime bigger news. Must stay below Big bounty.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY => [
+            'type' => 'int', 'range' => [1, 100000], 'default' => 1000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Bounty gold that makes a crime much bigger news. Must stay above Bounty.",
         ],
         self::OGHMA_GAMEPLAY_NPC_LEARNS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
@@ -3294,6 +3451,9 @@ final class ConfigManager
             throw new InvalidArgumentException("Configuration '{$key}' cannot be set at " . self::SCOPE_GLOBAL . ' scope.');
         }
         $value = $present ? $this->validateValue($key, $value) : null;
+        if ($present) {
+            $this->checkAscending($key, $value);
+        }
         ConfigSetting::saveValue($key, $value, $expected, $present);
         if ($key === self::CONTEXT_SKYRIM_START_DATE) {
             // Dates written later in this process count from the new start.
@@ -3301,6 +3461,29 @@ final class ConfigManager
         }
 
         return $value;
+    }
+
+    /**
+     * Refuses a value that would break the rising order of its group in OGHMA_GAMEPLAY_RUMORS_ASCENDING,
+     * checked against the other members' current values.
+     */
+    private function checkAscending(string $key, mixed $value): void
+    {
+        foreach (self::OGHMA_GAMEPLAY_RUMORS_ASCENDING as $group) {
+            if (!in_array($key, $group, true)) {
+                continue;
+            }
+            $values = $this->getMany(...$group);
+            $values[$key] = $value;
+            $keys = array_keys($values);
+            for ($index = 1; $index < count($keys); $index++) {
+                $lower = (int) $values[$keys[$index - 1]];
+                $higher = (int) $values[$keys[$index]];
+                if ($lower >= $higher) {
+                    throw new InvalidArgumentException("Configuration '{$keys[$index - 1]}' ({$lower}) must stay below '{$keys[$index]}' ({$higher}).");
+                }
+            }
+        }
     }
 
     /**
