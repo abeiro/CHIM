@@ -23,7 +23,7 @@ authored additions are preserved. See the [edit API contract](../../api/v1/editi
 | `OghmaImporter.php` | Reads and checks the catalog package, additions exports and legacy files, then calls the entities. |
 | `OghmaUpdateRules.php` | Reads the pinned dynamic Oghma rule package: the watch set and the appends each quest milestone makes; see [Dynamic Oghma](#dynamic-oghma). |
 | `OghmaGameplayRules.php`, `OghmaGameplaySettings.php` | Gameplay Dynamic Oghma: hold tags and neighbours, fact templates, rumor steps, name matching and the `oghma.gameplay.*` settings; see [Gameplay Dynamic Oghma](#gameplay-dynamic-oghma). |
-| `RumorSeverity.php`, `DynamicOghmaRumorAdmin.php` | The rumor severity table and score points, and the hand-written rumor and Extend tools; see [Rumors: severity and the rumor judge](#rumors-severity-and-the-rumor-judge). |
+| `RumorSeverity.php`, `DynamicOghmaRumorAdmin.php` | The rumor severity table and score points, and the hand-written rumor and Extend tools (the `rumor-judge` and `rumor-scanner` workers live in `workers/`); see [Rumors: severity and the rumor judge](#rumors-severity-and-the-rumor-judge). |
 | `bin/oghma-catalog.php` | Command line: status, verify, import, export and import of additions, legacy review, verify-updates. |
 | `resources/oghma/skyrim-official-20260814-v2.0/` | The pinned package: `articles.json`, the chim `manifest.json`, and the donor's own `donor-manifest.json`. |
 | `resources/oghma/npcs/skyrim-vanilla-v1/` | The bundled `npcs` supplement: an article for every named NPC, with `subjects.json`; see [NPC articles](#npc-articles). |
@@ -809,12 +809,12 @@ latest renewal expires; one without (written before rumors had severities) for
 ### Rumors: severity and the rumor judge
 
 A death (event or off-screen milestone), a witnessed crime, a Background Life
-fight and a follower joining or leaving are rumors. Each trigger scores its
-happening (`RumorSeverity`): the trigger's base, a famous person (a Jarl or a
-great faction's officer), a follower, witnesses (one, then three or more), a
-city or town (`Location::TOWN_KEYWORDS` through the parent chain) and a
-crime's bounty. The score gives the rule severity, which sets reach and
-lifetime:
+fight, a follower joining or leaving, and the happenings below are rumors.
+Each trigger scores its happening (`RumorSeverity`): the trigger's base, a
+famous person (a Jarl or a great faction's officer), a follower, more deaths,
+witnesses (one, then three or more), a city or town
+(`Location::TOWN_KEYWORDS` through the parent chain) and a crime's bounty.
+The score gives the rule severity, which sets reach and lifetime:
 
 | Severity | Reach | Lifetime |
 |---|---|---|
@@ -870,6 +870,47 @@ it is told again once the game reaches the time it was added. Extend
 (`POST …/<id>/extend {days}`) writes a renewal for any live rumor (one renewal
 per fact and game day, whether an author's or a repeat's). Both need Dynamic
 Oghma on and out of shadow mode.
+
+**Happenings** (`GameplayOghmaBatch`, on the place's article, or its hold's
+when the place has none; the game already reports each of them):
+
+| Trigger | Template | Who hears it first |
+|---|---|---|
+| Three or more deaths (`killed`/`died`, any killer, generic victims too) at one place within 24 game hours | "{{player}} killed N people at <place>." or "N people were killed at <place>." | The latest death's witnesses; with none it is pending. Later deaths renew it; it bypasses the daily cap |
+| `killed` with `foe: dragon` or `foe: stronger` | "<killer> slew a dragon at <place>." / "<killer> killed <victim>, a far stronger foe, at <place>." | Witnesses |
+| `player.action` `dragon_soul` | "{{player}} absorbed a dragon's soul at <place>." | Witnesses |
+| `shout` by the player in a city or town | "{{player}} used the Thu'um (<shout>) in <place>." | Witnesses |
+| `transform` into a werewolf, werebear or vampire lord (the way back is not news) | "<actor> turned into a werewolf at <place>." | Witnesses |
+| `reanimate` | "<caster> raised <target> from the dead at <place>." | Witnesses |
+| `hold_jarl` milestone, reported live, differing from the hold's previous record | "<Jarl> is now the Jarl of <hold>." or "<hold> has no Jarl now." | The hold |
+| `hold_owner` milestone, reported live, differing from the previous record (or the hold's starting side) | "<hold> now belongs to the Stormcloaks / the Empire." | The hold |
+
+A witnessed happening without witnesses, an NPC actor others may not learn
+about (`npc.tracked` off; such a victim or raised one is "someone"), a
+milestone a load snapshot found (detected_by `snapshot`), a hold's first Jarl
+record (the game reports every hold once when it starts watching) and a Jarl
+the package does not list write nothing. Jarl and side changes are read with
+the death milestones, on the same cursor. A group rumor the judge or an author
+suppressed is not written again by later deaths in its window; a later death
+renewing a pending group rumor tells its witnesses only once the judge keeps it.
+
+**Daily scanner** (`workers/RumorScanner`, the `rumor-scanner` worker). Once
+the playthrough's newest event falls on a new game day (also after a sleep or
+wait past midnight), the newest finished day that had events is read as a
+compact Markdown log (the player's and NPCs' lines, notable actions,
+Background Life fights, and the live rumors of that day and the week before; at most 6,000 characters,
+the most important kept) and the background model
+(`llm.background.large_connector_id`) is asked once, with the Markdown prompt
+`templates/scan.md`, for up to three rumors as a JSON object: text, place,
+people, severity, or `same_as` one of those live rumors. Each proposal is a pending
+rumor on the place's article (else its hold's, else Skyrim's) for the judge;
+a `same_as` renews that rumor. A quiet day (no line by the player, no notable
+action, no fight) is marked without a call; without a background model
+nothing is scanned. After a sleep of several days only the newest day is
+scanned. `core_oghma_rumor_scan` keeps one marker per playthrough and day,
+pointing at the day's last event; proposals are dated at that event and point
+at it, so a load before it removes them with the marker and the day is
+scanned again. A failed call leaves the day for the next run.
 
 **Rewind.** Rumors, renewals and spread steps carry their game time and
 source event, so loading an earlier save removes them; verdicts on rumors

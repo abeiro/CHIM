@@ -324,6 +324,50 @@ final class OghmaGameplayRules
     }
 
     /**
+     * Returns the rumor of a group of deaths at one place: the player's killings, or deaths by any hand.
+     */
+    public static function groupDeathsText(int $count, bool $byPlayer, string $place): string
+    {
+        return $byPlayer ? self::PLAYER . " killed {$count} people at {$place}." : "{$count} people were killed at {$place}.";
+    }
+
+    /**
+     * Returns the rumor of a witnessed happening at a place, by its trigger; $details holds the victim, the shout, the
+     * race and the raised one where the trigger has them.
+     *
+     * @param array{victim?: ?string, shout?: ?string, race?: ?string, raised?: ?string} $details
+     */
+    public static function happeningText(string $trigger, string $actor, string $place, array $details): string
+    {
+        $race = mb_strtolower(trim((string) ($details['race'] ?? '')), 'UTF-8');
+
+        return self::sentence(match ($trigger) {
+            'dragon_kill' => "{$actor} slew a dragon at {$place}.",
+            'stronger_kill' => "{$actor} killed " . ($details['victim'] ?? 'someone') . ", a far stronger foe, at {$place}.",
+            'dragon_soul' => "{$actor} absorbed a dragon's soul at {$place}.",
+            'shout' => "{$actor} used the Thu'um" . (($details['shout'] ?? null) ? " ({$details['shout']})" : '') . " in {$place}.",
+            'transform' => "{$actor} turned into " . (preg_match('/^[aeiou]/', $race) === 1 ? 'an' : 'a') . " {$race} at {$place}.",
+            'reanimate' => "{$actor} raised " . ($details['raised'] ?? 'the dead') . " from the dead at {$place}.",
+        });
+    }
+
+    /**
+     * Returns the rumor of a hold's new Jarl, or of a hold left without one.
+     */
+    public static function jarlText(string $hold, ?string $jarl): string
+    {
+        return $jarl === null ? "{$hold} has no Jarl now." : "{$jarl} is now the Jarl of {$hold}.";
+    }
+
+    /**
+     * Returns the rumor of a hold changing sides in the civil war.
+     */
+    public static function holdSideText(string $hold, string $side): string
+    {
+        return "{$hold} now belongs to " . ($side === 'sons' ? 'the Stormcloaks' : 'the Empire') . '.';
+    }
+
+    /**
      * Returns the fact of the player's first visit to a place.
      */
     public static function foundText(string $place): string

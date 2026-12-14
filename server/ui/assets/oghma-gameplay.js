@@ -28,7 +28,9 @@ ChimUi.page('oghma-gameplay', ctx => {
     const RULES = {talk: 'Talked together', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line',
         death: 'Death', crime: 'Witnessed crime', spread: 'Rumor spread', lore_heard: 'Heard about in a line', book: 'Heard a book read',
         follower: 'Party change', found: 'Place found', fight: 'Background Life fight', letter: 'Background Life letter',
-        manual_rumor: 'Written by hand', renew: 'Repeated'};
+        manual_rumor: 'Written by hand', renew: 'Repeated', group_deaths: 'Deaths at one place', dragon_kill: 'Dragon slain',
+        stronger_kill: 'Far stronger foe killed', dragon_soul: 'Dragon soul absorbed', shout: 'Shout in town', transform: 'Transformation',
+        reanimate: 'Raised the dead', jarl_change: 'New Jarl', hold_side: 'Hold changed sides', daily_scan: 'Daily scan'};
     const SEVERITIES = {minor: 'Minor', notable: 'Notable', major: 'Major', legendary: 'Legendary'};
     // Where a verdict by score came from: the judge or Decisions are off, or the model kept failing.
     const SCORE_REASONS = {off: 'judge off or no Decisions model', retry_window: 'the Decisions model did not answer in time'};
@@ -260,7 +262,7 @@ ChimUi.page('oghma-gameplay', ctx => {
             'aria-label': `${off ? 'Restore' : 'Suppress'} the ${KIND_BADGE[kind] || 'entry'} on ${str(item.topic)}`});
         button.addEventListener('click', () => setStatus(item, button));
         const until = item.gameplay?.expires_gamets;
-        const live = kind === 'fact' && !off && Number.isSafeInteger(until) && (nowGamets === null || until > nowGamets);
+        const live = kind === 'fact' && item.status === 'active' && Number.isSafeInteger(until) && (nowGamets === null || until > nowGamets);
         const more = live ? h('button', {type: 'button', class: 'action-button edit', text: `+${EXTEND_DAYS} days`,
             'aria-label': `Tell the rumor on ${str(item.topic)} ${EXTEND_DAYS} more game days`}) : null;
         more?.addEventListener('click', () => extend(item, more));

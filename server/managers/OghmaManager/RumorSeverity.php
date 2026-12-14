@@ -51,6 +51,13 @@ final class RumorSeverity
     public const SCORE_ASSAULT = 2;
     public const SCORE_FIGHT = 1;
     public const SCORE_FOLLOWER = 1;
+    // Each death of a group past the first.
+    public const SCORE_EXTRA_DEATH = 1;
+    // The base of each happening a trigger writes on a place's (or hold's) article.
+    public const HAPPENING_SCORES = [
+        'dragon_kill' => 6, 'stronger_kill' => 3, 'dragon_soul' => 5, 'shout' => 2, 'transform' => 4, 'reanimate' => 2,
+        'jarl_change' => 7, 'hold_side' => 9,
+    ];
     public const SCORE_FAMOUS = 7;
     public const SCORE_SETTLEMENT = 1;
     public const SCORE_WITNESSED = 1;
