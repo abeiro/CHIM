@@ -109,7 +109,7 @@ final class PickUpItemActionTest extends TestCase
         $this->assertSame('pick_up_item', $row['name']);
         $this->assertSame(['Iron Sword', 'Dreamstride'], ActionChoices::of($row));
         $this->assertStringContainsString(
-            'Loose objects near you: Iron Sword (80 units away), Dreamstride (144 units away).',
+            'Loose objects near you: Iron Sword (1 m away), Dreamstride (2 m away).',
             $row['description']
         );
         $this->assertStringContainsString('Accepted objects: ["Iron Sword","Dreamstride"].', $row['description']);

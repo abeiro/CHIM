@@ -11,7 +11,7 @@ Each job has one supported way. Start here.
 | Job | The one way |
 |---|---|
 | Add prompt text | `$registrar->promptSection('name', fn (ContextSectionsPayload $turn): array => [...lines], after: 'world')` |
-| Static lore or NPC biographies | Manifest `content.lore` and `content.bios` ([layout.md](layout.md#content)) |
+| Static lore, NPC biographies or World Oghma rules | Manifest `content.lore`, `content.bios` and `content.world_rules` ([layout.md](layout.md#content)) |
 | Shape the reply | Filter `dialogue.context.sections`: `withForcedEmotion()`, `withForcedListener($characterId)`, `withoutActions()`, `withEmotions()`, `withEnforcedActions()` |
 | Speak a fixed line (no AI) | `$context->game()->say($speaker, $text)` |
 | Speak an AI line, started by the server | `$context->game()->startTurn($speaker, $instruction, ['length' => 'short'])` or `'full'`; returns a turn id |

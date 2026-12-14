@@ -78,8 +78,8 @@ Check Yes and Cancel for each transaction, including cancellation by a load befo
 
 ## What stays off on VR, and why
 
-- **Soulgaze, background vision, manual capture, perception reads, Use Soul Gaze.** The capture is the
-  Skyrim window (`Skyrim Special Edition`); there is no proven headset image. Unchanged.
+- **Background vision, perception images and NPC-initiated Use Soul Gaze.** Only explicit
+  player requests can capture the VR mirror.
 - **Background Life local map capture.** It reads the flat renderer's local map target. Unchanged.
 - **Better Facial Animations.** Its API reports VR as unsupported; the built-in lip sync's VR profile is used.
 - **Other features pinned to 1.6.1170:** container item events, quest journal reads, quest milestones and
@@ -97,6 +97,16 @@ An explicitly chosen microphone stays selected while disconnected. Reconnect ret
 open mic stream and refreshes the list. Push-to-talk opens the chosen device for every take.
 Test microphone shows the local peak for five seconds. No test audio is sent.
 Select Calibrate open mic, then close the menu and follow the notifications.
+
+With a supported proximity sensor, removing the headset suspends open mic and
+discards unfinished speech. Three consecutive worn readings resume normal listening
+unless manually muted or otherwise paused. Missing readings cannot clear an existing
+headset pause. Headsets without sensor support still need manual mute.
+
+NPC speech follows the default audio output. On VR, CHIM retries a failed output
+every two seconds. Interrupted or missed lines do not automatically replay.
+Check removal during speech, manual mute across removal, standby and a change
+of audio output in a headset.
 
 ## Voice targeting
 
@@ -222,6 +232,55 @@ the non-dominant controller. Look down at the raised controller with its top fac
 The display reads local voice state, the current target and server connection. Thinking
 indicates a pending narrator turn. The normal HUD remains usable without overlay support.
 Check both controller roles, tracking loss, menus, wheel clearance and reload in a headset.
+
+The wrist shows **Waiting** after the server accepts a normal typed or spoken turn.
+It uses the server's chosen responder when available. The wait ends on a reply,
+cancellation, refusal, loss of the actor or connection, a load or the 45-second timeout.
+**Speaking** shows the NPC linked to the playing audio. Unidentified audio shows **Voice**.
+
+## Experimental gestures
+
+Both switches start off under **VR Controls**. Restart after changing them.
+They work independently of the wrist display. Stay still and face one nearby NPC.
+
+- **Head Gestures** allows one silent response within 20 seconds of the start of an NPC's
+  reply to you. After speech stops, nod twice or shake your head twice and look back at them.
+- **Wave to Greet** needs HIGGS to check that both hands are empty. Raise one controller
+  near eye level, hold briefly, then wave twice while looking at the NPC. Allow 30 seconds
+  between greetings.
+
+CHIM sends a short observation only when a gesture completes. Tracking samples stay local.
+Gestures cannot press confirmation buttons. Menus, combat, recording, speech and a change
+of target interrupt recognition. Headset accuracy and accidental triggers still need testing.
+
+## Manual VR vision
+
+Bind Soulgaze in Controls and keep the game window visible and focused. With Soulgaze
+Gestures on, tap to store the current location, double-tap for a portrait, or hold
+for an NPC comment. With gestures off, a press asks for a comment. The VRIK action
+**CHIM Describe Scene** also asks for a comment. Open Chat from Spell Wheel VR to
+use the existing capture buttons. The preset already uses every key from F13 to F24.
+Unbinding Soulgaze disables these actions.
+
+Scene and location requests send one image of Skyrim VR's own single-eye mirror
+to the configured vision server. Anything drawn in the game window, including HUD
+elements, may be visible. Gallery retention follows server settings. No monitor or
+headset compositor is captured. A missing mirror setting, a mode other than 0 or 1,
+a blank frame or a change of subject prevents the upload. Portraits are separate.
+
+Headset checks still needed include both eye modes, orientation, overlays, dark scenes,
+focus loss, a load during capture and compatibility with alternate VR runtimes.
+
+## Character portraits
+
+Install Phantasm separately for isolated head-and-shoulders portraits. Bind Soulgaze,
+look at a managed NPC and double-tap with Soulgaze Gestures enabled, or use Update
+Targeted NPC Portrait in chat. The existing vision connector describes the still.
+Image storage follows the server gallery setting. Existing authored and locked
+descriptions stay protected. VR does not display a live portrait texture.
+
+Without the renderer, desktop retains window capture and VR declines the portrait.
+A failed render never switches to a screenshot mid-request.
 
 ## Repeat Last
 

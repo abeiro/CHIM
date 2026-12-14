@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Reads, writes and checks the daily schedules an author wrote for one NPC in one playthrough.
+ * Reads, writes and checks schedules for one NPC in one playthrough.
  *
  * A schedule is found only with its exact owner: the playthrough UUID and the
  * character it was written for; another owner reads as not_found. Rows are
@@ -18,6 +18,8 @@ declare(strict_types=1);
 namespace Chim\Core\DbManager\Dao;
 
 use Chim\Managers\ScheduleManager\ScheduleClock;
+use Chim\Managers\ScheduleManager\ScheduleRule;
+use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
 use InvalidArgumentException;
@@ -34,7 +36,7 @@ final class NpcScheduleDAO
     // Every write sends all of these, and nothing else.
     private const FIELDS = ['name', 'kind', 'destination_location_id', 'arrive_minute', 'travel_minutes', 'duration_minutes', 'enabled'];
     private const COLUMNS = 'schedule_id, playthrough_id, character_id, revision, name, kind, destination_location_id, '
-        . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled';
+        . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence';
 
     // Only the canonical lowercase form; PostgreSQL would also accept braces, upper case or no dashes.
     private const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
@@ -128,7 +130,8 @@ final class NpcScheduleDAO
         mixed $scheduleId,
         mixed $fields,
         mixed $expectedRevision,
-        mixed $rebindKey = null
+        mixed $rebindKey = null,
+        string $origin = 'author'
     ): array {
         $this->checkOwner($playthroughId, $characterId);
         $values = $this->checkFields($fields);
@@ -142,7 +145,7 @@ final class NpcScheduleDAO
             throw new InvalidArgumentException('A destination rebind key must be a non-empty string, given only for a change.');
         }
 
-        return $this->connection->transactional(function () use ($playthroughId, $characterId, $scheduleId, $values, $expectedRevision, $rebindKey): array {
+        return $this->connection->transactional(function () use ($playthroughId, $characterId, $scheduleId, $values, $expectedRevision, $rebindKey, $origin): array {
             $this->lockCharacter($characterId);
             $owner = ['playthrough' => $playthroughId, 'character' => $characterId];
 
@@ -175,6 +178,8 @@ final class NpcScheduleDAO
                 }
             }
 
+            // Older editors omit recurrence, including when toggling an existing plan.
+            $values['recurrence'] ??= $current['recurrence'] ?? 'daily';
             $destination = $this->destination($playthroughId, $values['destination_location_id']);
             if ($rebindKey !== null && ($destination === null || $destination['key'] !== $rebindKey)) {
                 return $this->refused('destination_changed') + ['schedule' => $current]
@@ -205,6 +210,12 @@ final class NpcScheduleDAO
             }
 
             if ($values['enabled']) {
+                if (str_starts_with($values['recurrence'], 'once:')) {
+                    $now = PlaythroughDAO::latestGamets([$playthroughId])[$playthroughId] ?? 0;
+                    if (ScheduleClock::occurrenceAt($values, $now, WorldManager::startOffset()) === null) {
+                        return $this->refused('expired');
+                    }
+                }
                 // Every enabled row of the owner, uncapped, so no schedule beyond the listing cap escapes the check.
                 $enabled = $this->connection->fetchAllAssociative(
                     'SELECT ' . self::COLUMNS . ' FROM core_npc_schedule '
@@ -219,6 +230,8 @@ final class NpcScheduleDAO
                 }
             }
 
+            // A manual edit takes ownership, so AI cannot revert it later.
+            $values['origin'] = $origin;
             $stored = $this->store($owner, $scheduleId, $current, $values);
             if ($current !== null) {
                 // An occurrence reserved from the older revision ends here, under the same lock, instead of running beside the new one.
@@ -281,7 +294,7 @@ final class NpcScheduleDAO
         }
         $row = $this->connection->fetchAssociative(
             'SELECT s.schedule_id, s.playthrough_id, s.character_id, s.revision, s.name, s.kind, s.destination_location_id, '
-            . 's.destination_key, s.arrive_minute, s.travel_minutes, s.duration_minutes, s.enabled, '
+            . 's.destination_key, s.arrive_minute, s.travel_minutes, s.duration_minutes, s.enabled, s.origin, s.recurrence, '
             . 'COALESCE(p.active, FALSE) AS playthrough_active, '
             . "COALESCE(jsonb_typeof(n.metadata) = 'object' AND n.metadata -> 'active' = 'true'::jsonb, FALSE) AS character_active "
             . 'FROM core_npc_schedule s '
@@ -324,8 +337,22 @@ final class NpcScheduleDAO
     public function markerCandidates(string $playthroughId, int $characterId, int $scheduleId, int $revision): array
     {
         $use = $this->checkUse($playthroughId, $characterId, $scheduleId, $revision);
-        if (!$use['usable'] || !str_starts_with($use['schedule']['destination_key'], 'game:')) {
+        if (!$use['usable']) {
             return [];
+        }
+        if (!str_starts_with($use['schedule']['destination_key'], 'game:')) {
+            // Match only exterior markers inside the authored place, never a neighbouring cell or another save.
+            return $this->connection->fetchAllAssociative(
+                "SELECT m.plugin, m.baseid AS refid FROM core_location l
+                    JOIN core_location_marker m ON m.worldspace_id = l.map_worldspace_id
+                    WHERE l.location_id = ? AND l.position_source = 'manual'
+                    AND (l.kind = 'curated' OR (l.kind = 'player' AND l.playthrough_id = ?))
+                    AND NOT m.disabled AND m.interior = false AND m.baseid <> '00000000'
+                    AND (m.x - l.map_x)^2 + (m.y - l.map_y)^2 <= l.radius^2
+                    GROUP BY m.plugin, m.baseid
+                    ORDER BY min((m.x - l.map_x)^2 + (m.y - l.map_y)^2), m.plugin, m.baseid LIMIT 8",
+                [$use['schedule']['destination_location_id'], $playthroughId]
+            );
         }
         $candidates = $this->connection->fetchAllAssociative(
             'SELECT DISTINCT m.plugin, m.baseid AS refid FROM core_location_marker m '
@@ -362,9 +389,9 @@ final class NpcScheduleDAO
         if ($current === null) {
             $row = $this->connection->fetchAssociative(
                 'INSERT INTO core_npc_schedule (playthrough_id, character_id, revision, name, kind, destination_location_id, '
-                . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled) VALUES (:playthrough, :character, '
+                . 'destination_key, arrive_minute, travel_minutes, duration_minutes, enabled, origin, recurrence) VALUES (:playthrough, :character, '
                 . ':revision, :name, :kind, :destination_location_id, :destination_key, :arrive_minute, :travel_minutes, '
-                . ':duration_minutes, :enabled) RETURNING ' . self::COLUMNS,
+                . ':duration_minutes, :enabled, :origin, :recurrence) RETURNING ' . self::COLUMNS,
                 $owner + $values + ['revision' => 1],
                 $types + ['character' => ParameterType::INTEGER]
             );
@@ -375,7 +402,7 @@ final class NpcScheduleDAO
             'UPDATE core_npc_schedule SET revision = :revision, name = :name, kind = :kind, '
             . 'destination_location_id = :destination_location_id, destination_key = :destination_key, '
             . 'arrive_minute = :arrive_minute, travel_minutes = :travel_minutes, duration_minutes = :duration_minutes, '
-            . 'enabled = :enabled WHERE schedule_id = :id RETURNING ' . self::COLUMNS,
+            . 'enabled = :enabled, origin = :origin, recurrence = :recurrence WHERE schedule_id = :id RETURNING ' . self::COLUMNS,
             $values + ['revision' => $current['revision'] + 1, 'id' => $scheduleId],
             $types + ['id' => ParameterType::INTEGER]
         );
@@ -393,7 +420,7 @@ final class NpcScheduleDAO
      *
      * @return array{location_id: int, name: string, key: string}|null
      */
-    private function destination(string $playthroughId, int $locationId): ?array
+    public function destination(string $playthroughId, int $locationId): ?array
     {
         $row = $this->connection->fetchAssociative(
             'SELECT l.location_id, l.kind, l.plugin, l.baseid, l.name, l.playthrough_id, l.position_source, l.map_worldspace_id, '
@@ -445,6 +472,10 @@ final class NpcScheduleDAO
         $keys = array_keys($fields);
         sort($keys);
         $expected = self::FIELDS;
+        if (array_key_exists('recurrence', $fields)) {
+            ScheduleRule::parse($fields['recurrence']);
+            $expected[] = 'recurrence';
+        }
         sort($expected);
         if ($keys !== $expected) {
             throw new InvalidArgumentException('A schedule must give exactly: ' . implode(', ', self::FIELDS) . '.');
@@ -468,7 +499,7 @@ final class NpcScheduleDAO
             throw new InvalidArgumentException('A schedule enabled flag must be true or false.');
         }
 
-        return array_intersect_key($fields, array_flip(self::FIELDS));
+        return array_intersect_key($fields, array_flip($expected));
     }
 
     /**
@@ -548,6 +579,8 @@ final class NpcScheduleDAO
             'playthrough_id' => (string) $row['playthrough_id'],
             'character_id' => (int) $row['character_id'],
             'revision' => (int) $row['revision'],
+            'origin' => $row['origin'],
+            'recurrence' => $row['recurrence'],
             'name' => (string) $row['name'],
             'kind' => (string) $row['kind'],
             'destination_location_id' => (int) $row['destination_location_id'],

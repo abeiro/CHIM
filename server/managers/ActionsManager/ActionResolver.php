@@ -1495,6 +1495,10 @@ final class ActionResolver
         if ($name === ReturnBackHomeAction::ACTION) {
             return ReturnBackHomeAction::acceptsReply($answer) ? ['action' => $name] : ['action' => ''];
         }
+        if (isset(ScheduleAction::ACTIONS[$name])) {
+            // Arguments come from the first reply and its frozen routine choices.
+            return ['action' => $name];
+        }
         if ($name === NpcTaskAction::CREATE || $name === NpcTaskAction::RESOLVE) {
             // create_task is bare (its text comes from the first call); resolve_task names one offered reminder and an outcome.
             return NpcTaskAction::fieldsFor($name, $action, $answer);

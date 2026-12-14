@@ -30,13 +30,16 @@ namespace chim {
         // version. The check script gets the page load's generation appended when it is run.
         static constexpr auto PAGE_VERSION = "16";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
-        // Longest command the page may send; a longer one is malformed and ignored. Make this an NPC carries a name
+        // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
-        static constexpr std::size_t MAX_COMMAND_LENGTH = 8192;
+        static constexpr std::size_t MAX_COMMAND_LENGTH = 640 * 1024;
 
         // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
         // key). Called once at kDataLoaded, after the chat and the Utilities window.
         static void init();
+
+        // Only a focused menu can authorize one matching placement or profile write.
+        static bool consumeCreatorRequest(const std::string& requestId, const std::string& operation);
 
         // True while the menu is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }

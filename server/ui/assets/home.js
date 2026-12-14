@@ -352,7 +352,7 @@
 
         const stats = root.querySelector('[data-home-summary-stats]');
         const metrics = [
-            ['Oghma Articles', summary.oghma?.supplied_articles],
+            ['Lore Oghma articles', summary.oghma?.supplied_articles],
             ['Custom Oghma Entries', summary.oghma?.custom_rows],
             ['Shared Memory Records', summary.memory?.count],
             ['Player Diary Entries', summary.diary?.eligible_count],

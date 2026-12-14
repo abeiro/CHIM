@@ -71,6 +71,7 @@
 #include "features/locations/LocationExport.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
@@ -489,6 +490,12 @@ namespace chim {
                 activateCrosshairActor();
             } else if (action == "CHIM_Interact") {
                 InteractPower::get().onKey();
+            } else if (action == "CHIM_Soulgaze") {
+                if (!Config::key(Hotkey::Soulgaze)) {
+                    RE::DebugNotification("CHIM: bind Soulgaze in Controls first.", nullptr, false);
+                } else if (PushToTalk::gameInForeground()) {
+                    SoulgazeKey::describe();
+                }
             } else if (action == "CHIM_RepeatLast") {
                 if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
                     RE::DebugNotification("CHIM: No completed line available or voice busy.");
@@ -837,6 +844,7 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                CharacterCreator::restoreFaces();
                 GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
@@ -903,6 +911,14 @@ namespace chim {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("chat_opened");
                         ConnectionNotice::get().checkNow();
+                        // The NPC a typed line would go to stops and faces the player while the player types.
+                        GameTask::add(SKSE::GetTaskInterface(), []() {
+                            std::string problem;
+                            const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
+                            if (target) {
+                                ConversationManners::holdForChat(target->listenerHandle.get().get());
+                            }
+                        });
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
@@ -1052,6 +1068,7 @@ namespace chim {
                 PushToTalk::get().cancel("load");
                 VrHaptics::clear();
                 VrWrist::hide();
+                VrWrist::cancel();
                 SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
@@ -1107,6 +1124,7 @@ namespace chim {
                 PushToTalk::get().cancel("new_game");
                 VrHaptics::clear();
                 VrWrist::hide();
+                VrWrist::cancel();
                 SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
@@ -1444,7 +1462,7 @@ namespace chim {
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(new CallbackEventSink<RE::MenuOpenCloseEvent>([](const RE::MenuOpenCloseEvent& argEvent) {
                 StatusHudView::onGameMenuChanged();
-                if (argEvent.opening && Config::get().vr && Config::get().vrWristMode > 0) {
+                if (argEvent.opening && Config::get().vr && (Config::get().vrWristMode > 0 || Config::get().vrHeadGestures || Config::get().vrWave)) {
                     GameTask::add(SKSE::GetTaskInterface(), []() { VrWrist::hide(); });
                 }
                 if (argEvent.opening) {

@@ -4,6 +4,7 @@
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/plugins/NpcOverrides.h"
+#include "features/quests/QuestMilestones.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -97,6 +98,8 @@ namespace chim {
             spdlog::warn("location_event_dropped reason=no_player location={:08X}", pending.locationId);
             return;
         }
+        // World Oghma reads house ownership and bounties when the player settles somewhere new.
+        QuestMilestones::get().onPlayerLocationSettled();
 
         // The player's current location must still be the one the event announced (no location
         // equals no location), else this event is dropped. Only the location ID is checked; the cell

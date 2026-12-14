@@ -303,7 +303,7 @@ final class ConfigManager
     public const CONTEXT_HISTORY_MODE = 'context.history_mode';
     // standard: one message per line, the answering NPC's own lines as assistant JSON; compact: one narrative block.
     public const HISTORY_MODES = ['standard', 'compact'];
-    // Dates the history from its rows' game times: an index in the system message (standard) or dividers (compact).
+    // Dates the history from its rows' game times: Markdown day and time headers inside the history, in either mode.
     public const CONTEXT_EXACT_TIMESTAMPS = 'context.exact_timestamps';
     // The Skyrim date and time at gamets 0; every written game date counts from it, the stored game times never change.
     public const CONTEXT_SKYRIM_START_DATE = 'context.skyrim_start_date';
@@ -377,6 +377,7 @@ final class ConfigManager
         'relationships' => "the author's relationships of the NPC to the people present",
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
+        'first_meeting' => 'the note that the NPC and the player have only just met',
         'player_identity' => "the player's race, sex and visible gear, read from the game",
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
@@ -660,6 +661,10 @@ final class ConfigManager
     public const BGL_HOME = 'bgl.home';
     public const BGL_DIALOGUE_RETURN_HOME = 'bgl.dialogue_return_home';
     // Dialogue travel_to: the NPC may lead the player to a place the game attested, through a Background Life drive.
+    public const SCHEDULE_DIALOGUE = 'schedules.dialogue';
+    public const SCHEDULE_BACKGROUND = 'schedules.background';
+    public const SCHEDULE_AUTHOR = 'schedules.author';
+    public const SCHEDULE_NOTIFY = 'schedules.notify';
     public const BGL_DIALOGUE_TRAVEL_TO = 'bgl.dialogue_travel_to';
     // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
     public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
@@ -1121,7 +1126,7 @@ final class ConfigManager
             'description' => 'Asks for a short private thought during eligible NPC dialogue. The thought is unspoken and can appear in that NPC\'s later prompts. Off by default.',
         ],
         self::DIALOGUE_COMPACT_PROMPT_INFO => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Use Markdown headings for the information sections in NPC dialogue prompts.',
         ],
         // Read for the answering NPC; [] at a level clears what it would inherit, an absent value inherits.
@@ -1276,11 +1281,11 @@ final class ConfigManager
         // A value someone saved is kept: only an absent row takes this default.
         self::OGHMA_UPDATES_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On by default: the game reports the quest stages and deaths the dynamic Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
+            'description' => 'On by default: the game reports the quest stages and deaths the World Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
         ],
         self::OGHMA_UPDATES_SHADOW => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Off by default. On, quest milestones and their dynamic Oghma appends are still recorded and listed, but no append reaches a prompt.',
+            'description' => 'Off by default. On, quest milestones and their World Oghma appends are still recorded and listed, but no append reaches a prompt.',
         ],
         // Gameplay Dynamic Oghma. The worker reads these on each run, so a change applies to what happens next.
         self::OGHMA_GAMEPLAY_ENABLED => [
@@ -1425,7 +1430,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_WORKER_BATCH => [
             'type' => 'int', 'range' => [50, 2000], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Game events the Gameplay Dynamic Oghma worker reads in one batch.",
+            'description' => "Game events the Dynamic Oghma worker reads in one batch.",
         ],
         self::CONTEXT_MAX_EVENTS => [
             'type' => 'int', 'range' => [1, 200], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
@@ -1436,13 +1441,13 @@ final class ConfigManager
             'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
         ],
         self::CONTEXT_HISTORY_MODE => [
-            'type' => 'history_mode', 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'history_mode', 'default' => 'compact', 'scopes' => self::EVERY_SCOPE,
             'description' => "How the history is written in the prompt. Standard: one message per line, the NPC's own replies as its earlier JSON answers. Compact: the whole history as one narrative block.",
         ],
         // Read for the answering NPC, like context.history_mode. Off leaves the prompt exactly as without the setting.
         self::CONTEXT_EXACT_TIMESTAMPS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Adds in-game dates and times to conversation history. Labels start on a new day or after an in-game hour. The oldest labels are dropped when space runs out.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Adds in-game dates and times to conversation history as headers: the date when the day changes, and the time whenever an in-game hour or more has passed.',
         ],
         // WorldManager reads it once per process; an unreadable or invalid stored value dates from the default.
         self::CONTEXT_SKYRIM_START_DATE => [
@@ -1467,9 +1472,10 @@ final class ConfigManager
         ],
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
-            'type' => 'prompt_section_list', 'default' => [], 'scopes' => self::EVERY_SCOPE,
+            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions', 'first_meeting'], 'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'Empty by default, so nothing is omitted. The answer format, action list, long-term recall and history stay available.',
+                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay) and the first-meeting note are omitted. '
+                . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
         self::CONTEXT_PROMPT_EXCLUDED_ITEMS => [
@@ -1559,7 +1565,7 @@ final class ConfigManager
             'description' => 'Tells the answering NPC it is currently a werewolf or vampire lord, from the fresh state the game sends with a direct line or a Rechat follow-up for that NPC.',
         ],
         self::CONTEXT_GROUP_NEARBY_ITEMS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Show repeated loose objects of the same kind with a count and the nearest distance when Nearby loose items is on.',
         ],
         // Only eligible NPC dialogue reads it; actions and confirmed trades keep the full inventory.
@@ -1728,6 +1734,22 @@ final class ConfigManager
         self::BGL_DIALOGUE_RETURN_HOME => [
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
             'description' => 'Lets this NPC decide to return home during dialogue while Background Life can move them.',
+        ],
+        self::SCHEDULE_DIALOGUE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this NPC to agree to one-time or repeating plans during direct conversations.',
+        ],
+        self::SCHEDULE_BACKGROUND => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Let this driven NPC review shared CHIM commitments during Background Life reflection.',
+        ],
+        self::SCHEDULE_AUTHOR => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this NPC to change player-authored CHIM routines in conversation or Background Life.',
+        ],
+        self::SCHEDULE_NOTIFY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Show schedule proposals when the NPC agrees to change a routine.',
         ],
         self::BGL_DIALOGUE_TRAVEL_TO => [
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],

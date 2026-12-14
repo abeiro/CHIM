@@ -13,6 +13,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PlayerLineDelivery.h"
@@ -31,6 +32,7 @@
 #include "ui/ChatProfilePanel.h"
 #include "ui/MasterMenuView.h"
 #include "features/vision/SoulgazeHandoff.h"
+#include "features/vision/Soulgaze.h"
 #include "ui/ViewSupport.h"
 
 // The SDK calls GetModuleHandle with a wide string, so this unit uses the Unicode Windows API.
@@ -211,6 +213,7 @@ namespace chim {
         // Soulgaze button never chooses anyone else.
         std::optional<DialogueTarget> soulgazeListener;
         std::string soulgazeProblem;
+        std::string portraitProblem;
         // Game-thread only. Why Capture Visual Description is not offered in this opening, empty when it is.
         // It needs no NPC, only Soulgaze itself and a location to describe.
         std::string captureProblem;
@@ -1172,10 +1175,10 @@ namespace chim {
         std::string nobody;
         soulgazeListener = DialogueRequests::prepareTarget(nobody, true);
         soulgazeProblem.clear();
-        if (REL::Module::IsVR()) {
-            soulgazeProblem = "Soulgaze is not offered in VR.";
-        } else if (Config::key(Hotkey::Soulgaze) == 0) {
+        if (Config::key(Hotkey::Soulgaze) == 0) {
             soulgazeProblem = "Soulgaze has no key. Set one on the Controls page of CHIM's MCM.";
+        } else if (REL::Module::IsVR() && !Soulgaze::mirrorAvailable()) {
+            soulgazeProblem = "Soulgaze needs a single-eye VR mirror.";
         }
         // Capture Visual Description is of the place; Update Targeted NPC Portrait is of the same NPC as Describe Scene.
         const auto* player = RE::PlayerCharacter::GetSingleton();
@@ -1184,6 +1187,11 @@ namespace chim {
         if (soulgazeProblem.empty() && !soulgazeListener) {
             soulgazeProblem = nobody;
         }
+        portraitProblem = soulgazeProblem;
+        if (REL::Module::IsVR()) {
+            portraitProblem = !ManualCapture::hasActorRenderer() ? "Install Phantasm for VR portraits." :
+                !Config::key(Hotkey::Soulgaze) ? "Set a Soulgaze key in Controls." : (soulgazeListener ? "" : nobody);
+        }
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         const auto readySession = LoadEpoch::sessionOf(currentEpoch);
         std::uint32_t targetHandle = 0;
@@ -1191,9 +1199,9 @@ namespace chim {
         nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
-                             {"listener", offersSoulgaze ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
+                             {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
                              {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
-                             {"portrait", offersSoulgaze}, {"portraitReason", soulgazeProblem}}},
+                             {"portrait", soulgazeListener && portraitProblem.empty()}, {"portraitReason", portraitProblem}}},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
@@ -1325,6 +1333,8 @@ namespace chim {
             api(prisma)->Unfocus(view);
         }
         isOpen = false;
+        // Queued after the opening's own hold task, so a chat closed at once still lets its NPC go.
+        GameTask::add(SKSE::GetTaskInterface(), []() { ConversationManners::onChatClosed(); });
         std::lock_guard lock(cuePage.mutex);
         cuePage.chatFocused = false;
         cuePage.available = pageCompatible && cuePage.generation == domGeneration && isCurrentPage(domGeneration);
@@ -1661,9 +1671,10 @@ namespace chim {
             return;
         }
         const bool isPlace = capture == ManualCapture::Subject::Place;
-        const bool offered = isPlace ? captureProblem.empty() : (soulgazeListener && soulgazeProblem.empty());
+        const auto& problem = isPlace ? captureProblem :
+            capture == ManualCapture::Subject::Portrait ? portraitProblem : soulgazeProblem;
+        const bool offered = problem.empty() && (isPlace || soulgazeListener);
         if (!offered) {
-            const auto& problem = isPlace ? captureProblem : soulgazeProblem;
             spdlog::info("chat_soulgaze_refused kind={} reason=not_offered", argKind.empty() ? "describe" : argKind);
             setStatus(problem.empty() ? std::string("Soulgaze is unavailable here.") : problem);
             return;

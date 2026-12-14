@@ -186,7 +186,7 @@ namespace chim {
     }
 
     bool OpenMic::wantedLocked() const {
-        return settings.serverReady && settings.enabled && settings.sttReady && !muted;
+        return settings.serverReady && settings.enabled && settings.sttReady && !muted && !headsetOff;
     }
 
     bool OpenMic::listening() const {
@@ -205,6 +205,7 @@ namespace chim {
 
     void OpenMic::toggleMute() {
         bool        nowMuted = false;
+        bool        removed = false;
         std::string offReason;
         {
             std::lock_guard lock(mutex);
@@ -218,6 +219,7 @@ namespace chim {
             if (offReason.empty()) {
                 muted = !muted;
                 nowMuted = muted;
+                removed = headsetOff;
                 ++settingsGeneration;
             }
         }
@@ -232,7 +234,8 @@ namespace chim {
         }
         VrHaptics::play(nowMuted ? VrHaptics::Cue::MUTE : VrHaptics::Cue::UNMUTE);
         spdlog::info("open_mic_muted value={}", nowMuted);
-        RE::DebugNotification(nowMuted ? "CHIM: Open mic muted." : "CHIM: Open mic listening.", nullptr, false);
+        RE::DebugNotification(nowMuted ? "CHIM: Open mic muted." :
+            removed ? "CHIM: Open mic paused until headset returns." : "CHIM: Open mic listening.", nullptr, false);
     }
 
     void OpenMic::notice(const std::string& argText) {
@@ -328,6 +331,9 @@ namespace chim {
         if (argCommand == "status") {
             if (mic.muted) {
                 return "Muted";
+            }
+            if (mic.headsetOff && mic.settings.enabled && mic.settings.serverReady && mic.settings.sttReady) {
+                return "Headset off";
             }
             return mic.wantedLocked() ? (mic.streaming ? "Ready" : "Reconnecting") : "Off";
         }
@@ -436,7 +442,7 @@ namespace chim {
         std::optional<float> speechLevel;
         {
             std::lock_guard lock(mutex);
-            if (testing || reconnect) {
+            if (testing || reconnect || headsetOff) {
                 return;
             }
             if (appliedGeneration != settingsGeneration) {
@@ -474,6 +480,9 @@ namespace chim {
         for (auto event = segmenter.takeEvent(); event != SpeechSegmenter::Event::NONE; event = segmenter.takeEvent()) {
             if (event == SpeechSegmenter::Event::ONSET) {
                 std::lock_guard lock(mutex);
+                if (headsetOff || reconnect) {
+                    return;
+                }
                 onsetId = ++nextUtterance;
                 onsetAt = now;
                 onsetClaimed = false;
@@ -517,6 +526,9 @@ namespace chim {
             }
             {
                 std::lock_guard lock(mutex);
+                if (headsetOff || reconnect) {
+                    return;
+                }
                 spdlog::info("open_mic_utterance utterance={} seconds={:.2f} speech_ms={} speech_dbfs={:.1f} peak={} limit={}", onsetId, finished.seconds,
                     finished.speechMs, finished.speechDbfs, finished.peak, finished.reachedLimit);
                 finishedId = onsetId;
@@ -729,20 +741,38 @@ namespace chim {
         if (!running || !ActorCondition::onMainThread()) {
             return;
         }
+        const bool removed = Config::get().vr && VrHaptics::headsetRemoved();
+        bool changed = false;
         bool on = false;
         bool isMuted = false;
         bool pauseInCombat = false;
         bool bargeInAllowed = false;
         {
             std::lock_guard lock(mutex);
+            changed = headsetOff != removed;
+            headsetOff = removed;
+            if (changed && removed) {
+                // Force a fresh stream even if the headset returns before the worker next polls.
+                reconnect = true;
+                paused = true;
+                discardedId = onsetId;
+                onsetId = 0;
+                finishedUtterance.reset();
+            }
             on = settings.serverReady && settings.enabled && settings.sttReady;
             isMuted = muted;
             pauseInCombat = settings.pauseInCombat;
             bargeInAllowed = settings.bargeIn;
         }
-        if (!on || isMuted) {
+        if (changed) {
+            wakeUp.notify_all();
+            if (removed) {
+                PushToTalk::get().cancelOpenMic("headset_removed");
+            }
+        }
+        if (!on || isMuted || removed) {
             paused = true;
-            state = static_cast<int>(on ? State::MUTED : State::OFF);
+            state = static_cast<int>(!on ? State::OFF : isMuted ? State::MUTED : State::PAUSED);
             return;
         }
 

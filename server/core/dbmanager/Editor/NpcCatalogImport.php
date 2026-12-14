@@ -21,14 +21,14 @@ final class NpcCatalogImport
         'public_summary', 'public_appearance',
     ];
     private const FLAG_FIELDS = ['npc_favorite', 'lock_profile'];
-    private const FILE_FIELDS = ['export_version', 'export_date', 'npc_name', 'skills', 'goals', 'chim_goals'];
+    private const FILE_FIELDS = ['export_version', 'export_date', 'npc_name', 'skills', 'goals', 'chim_goals', 'creation'];
 
     /**
      * Validates the file and returns only native Create NPC values and review notes.
      *
-     * @return array{values: array<string, mixed>, warnings: list<string>}
+     * @return array{values: array<string, mixed>, warnings: list<string>, creation: ?array}
      */
-    public static function plan(array $body): array {
+    public static function plan(array $body, ?array $catalog = null): array {
         // The chosen name is independent of the export's label and never selects an existing row.
         $name = $body['name'] ?? null;
         $document = $body['document'] ?? null;
@@ -78,7 +78,11 @@ final class NpcCatalogImport
             $warnings[] = 'Fields outside catalog import were skipped. These can include actor details, private data, settings and generated state.';
         }
 
-        return ['values' => $values, 'warnings' => $warnings];
+        $creation = isset($document['creation']) ? CharacterCreation::validate($document['creation'], $catalog) : null;
+        if ($creation !== null) {
+            $warnings[] = 'Includes appearance, starting inventory and placement settings. Import will not spawn an actor.';
+        }
+        return ['values' => $values, 'warnings' => $warnings, 'creation' => $creation];
     }
 
     /** Validates portable text before the catalog preview can offer to store it. */

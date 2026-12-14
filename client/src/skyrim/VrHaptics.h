@@ -13,6 +13,8 @@ namespace chim {
         static void poll();
         // Probe both roles without starting a runtime or vibrating a controller.
         static std::string controllers();
+        // Game thread only. An unsupported headset leaves open mic unchanged.
+        static bool headsetRemoved();
         // A load or disconnect invalidates the current pattern.
         static void clear();
     };

@@ -40,7 +40,7 @@ $navigation = [
         ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
             ['key' => 'npcbio', 'icon' => '🚪', 'label' => 'NPC Biographies', 'entity' => 'biography-template', 'href' => '/configuration?tab=npcbio'],
             ['key' => 'oghma', 'icon' => '📜', 'label' => 'Oghma Infinium', 'entity' => 'oghma-custom', 'href' => '/configuration?tab=oghma'],
-            ['key' => 'items', 'icon' => '📖', 'label' => 'Descriptions', 'entity' => 'item-descriptions', 'href' => '/configuration?tab=items'],
+            ['key' => 'items', 'icon' => '📖', 'label' => 'Items', 'entity' => 'item-descriptions', 'href' => '/configuration?tab=items'],
             ['key' => 'animations', 'icon' => '🎭', 'label' => 'Animations', 'entity' => 'animations', 'href' => '/configuration?tab=animations'],
             ['key' => 'actions', 'icon' => '⚔️', 'label' => 'Action Catalog', 'entity' => 'actions', 'href' => '/configuration?tab=actions'],
             ['key' => 'prompts', 'icon' => '💬', 'label' => 'Prompts Manager', 'entity' => 'prompts', 'href' => '/configuration?tab=prompts'],
@@ -69,7 +69,7 @@ $navigation = [
             ['key' => 'srvlogs', 'icon' => '🌲', 'label' => 'Server Logs', 'href' => '/?section=control&tab=srvlogs'],
             ['key' => 'requests', 'icon' => '🔍', 'label' => 'Request Logs', 'href' => '/?section=control&tab=requests'],
             ['key' => 'oghmaaudit', 'icon' => '📖', 'label' => 'Oghma Audit', 'href' => '/?section=control&tab=oghmaaudit'],
-            ['key' => 'oghmadynamic', 'icon' => '🌍', 'label' => 'Dynamic Oghma', 'href' => '/?section=control&tab=oghmadynamic'],
+            ['key' => 'oghmadynamic', 'icon' => '🌍', 'label' => 'Playthrough Oghma', 'href' => '/?section=control&tab=oghmadynamic'],
             ['key' => 'rellogs', 'icon' => '🔗', 'label' => 'Relationship Logs', 'href' => '/?section=control&tab=rellogs'],
         ]],
         ['key' => 'monitoring', 'label' => 'Monitoring', 'items' => [

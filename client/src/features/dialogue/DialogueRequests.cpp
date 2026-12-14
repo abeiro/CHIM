@@ -16,6 +16,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "skyrim/VrWrist.h"
 #include "core/LoadEpoch.h"
 #include "core/Log.h"
 #include "core/Text.h"
@@ -1660,6 +1661,8 @@ namespace chim {
         }
         if (npcTasksGeneration && NpcTasks::get().offer(*argListener, argSession, chainId, *npcTasksGeneration)) {
             body[NpcTasks::CAPABILITY] = 1;
+            body["npc_schedules"] = 1;
+            body["skyrim_routines"] = ActorPosition::routines(*argListener);
         }
         if (takeHeldItemGeneration) {
             nlohmann::json held;
@@ -2017,7 +2020,8 @@ namespace chim {
         if (allowFiller) {
             body["filler_voices"] = true;
         }
-        const auto onAnswer = [listenerName, repliesTicket, session = argSession, chainId, turnAnswer,
+        const bool trackVrTurn = Config::get().vr && directPlayerLine && !argPluginTurn && argActionChain.empty();
+        const auto onAnswer = [listenerName, repliesTicket, trackVrTurn, session = argSession, chainId, turnAnswer,
                                   fillerTicket, submitted, socketEpoch, allowFiller](const ApiResponse& argResponse) {
             if (turnAnswer) {
                 turnAnswer(argResponse, chainId);
@@ -2026,6 +2030,9 @@ namespace chim {
             // still being played releases the older-replies ticket; a superseded answer has no effect,
             // and a refusal never resends the line.
             if (argResponse.withdrawn) {
+                if (const auto* tasks = SKSE::GetTaskInterface(); trackVrTurn && tasks) {
+                    GameTask::add(tasks, [chainId]() { VrWrist::cancel(chainId); });
+                }
                 return;
             }
             if (argResponse.status == 202) {
@@ -2046,7 +2053,8 @@ namespace chim {
                 const auto status = argResponse.body.is_object() ? argResponse.body.find("status") : argResponse.body.end();
                 if (status != argResponse.body.end() && status->is_string() && status->get_ref<const std::string&>() == "ignored") {
                     if (const auto* tasks = SKSE::GetTaskInterface()) {
-                        GameTask::add(tasks, [session]() {
+                        GameTask::add(tasks, [session, chainId]() {
+                            VrWrist::cancel(chainId);
                             if (LoadEpoch::matches(session)) {
                                 ChatView::setStatus({});
                             }
@@ -2054,11 +2062,13 @@ namespace chim {
                     }
                     return;
                 }
+                RE::FormID responderId = 0;
                 // The server names the NPC that will answer (after its plugins): it turns to the
                 // player now, before the reply is generated. Older servers send no responder_rid.
                 if (argResponse.body.is_object()) {
                     if (const auto rid = argResponse.body.find("responder_rid"); rid != argResponse.body.end() && rid->is_string()) {
                         if (const auto responder = ReferenceResolver::parseRid(rid->get<std::string>())) {
+                            responderId = *responder;
                             PlayerAttention::request(*responder, session.localEpoch);
                             const auto clips = argResponse.body.find("filler_clips");
                             if (allowFiller && clips != argResponse.body.end() && clips->is_array() && clips->size() <= 6) {
@@ -2075,6 +2085,9 @@ namespace chim {
                             }
                         }
                     }
+                }
+                if (const auto* tasks = SKSE::GetTaskInterface(); trackVrTurn && tasks) {
+                    GameTask::add(tasks, [chainId, responderId]() { VrWrist::accepted(chainId, responderId); });
                 }
                 return;
             }
@@ -2277,6 +2290,8 @@ namespace chim {
                 if (npcTasksGeneration && (ServerHandshake::get().npcTasksGeneration() != npcTasksGeneration ||
                     ServerHandshake::get().actionReceiptsGeneration() != npcTasksGeneration)) {
                     if (argBody.erase(NpcTasks::CAPABILITY) > 0) {
+                        argBody.erase("npc_schedules");
+                        argBody.erase("skyrim_routines");
                         NpcTasks::get().withdrawOffer(chainId);
                         spdlog::info("npc_tasks_dropped reason=server_capability_changed");
                     }
@@ -2431,6 +2446,11 @@ namespace chim {
             // Only the player's own turns: an observation the NPC comments on was not said to it.
             if (directPlayerLine || continueTurn) {
                 ConversationManners::giveAttention(*argListener, chainId);
+                if (trackVrTurn) {
+                    VrWrist::queued(chainId, *argListener);
+                } else if (Config::get().vr) {
+                    VrWrist::cancel();
+                }
             }
             spdlog::info("dialogue_request_queued listener={:08X} chain_id={} conversation_id={} session_id={} message_id={} group={}",
                 argListener->GetFormID(), Log::shown(chainId), conversationId, Log::shown(argSession.sessionId),

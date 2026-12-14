@@ -376,6 +376,8 @@ namespace {
         {"VR.CaptionArrows", [](const chim::Config& argConfig) { return argConfig.vrCaptionArrows; }},
         {"VR.CaptionNames", [](const chim::Config& argConfig) { return argConfig.vrCaptionNames; }},
         {"VR.Directional", [](const chim::Config& argConfig) { return argConfig.vrDirectional; }},
+        {"VR.HeadGestures", [](const chim::Config& argConfig) { return argConfig.vrHeadGestures; }},
+        {"VR.Wave", [](const chim::Config& argConfig) { return argConfig.vrWave; }},
         {"VR.Gestures", [](const chim::Config& argConfig) { return argConfig.vrGestures; }},
         {"Soulgaze.Gestures", [](const chim::Config& argConfig) { return argConfig.soulgazeGestures; }},
     };
@@ -876,6 +878,21 @@ namespace chim {
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
         if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "ComeCloser", args, noResult)) {
             spdlog::warn("papyrus_call_failed script={} function=ComeCloser", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::holdForConversation(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken) {
+        // The helper issues the offset only when beginApproachIssue still accepts argToken.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argPlayer || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "HoldForConversation", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=HoldForConversation", HELPERS_SCRIPT);
             return false;
         }
         return true;

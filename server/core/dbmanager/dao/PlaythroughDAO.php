@@ -1417,7 +1417,7 @@ final class PlaythroughDAO
         );
     }
 
-    /** Captures closed schedule outcomes only. Open dispatches are never restored as authority. */
+    /** Captures NPC routines and closed schedule outcomes. Open dispatches are never restored as authority. */
     private function markScheduleOutcomes(string $playthroughId, int $gamets, int $keptSaves, bool $switched): void
     {
         $db = $this->connection();
@@ -1429,10 +1429,12 @@ final class PlaythroughDAO
             $this->rewindScheduleOutcomes($playthroughId, $gamets);
         }
         $db->executeStatement(
-            'INSERT INTO core_npc_schedule_save_mark (playthrough_id, gamets, outcomes) '
-            . "SELECT :playthrough, :gamets, COALESCE(jsonb_agg(to_jsonb(o)), '[]'::jsonb) "
+            'INSERT INTO core_npc_schedule_save_mark (playthrough_id, gamets, outcomes, routines) '
+            . "SELECT :playthrough, :gamets, COALESCE(jsonb_agg(to_jsonb(o)), '[]'::jsonb), "
+            . "(SELECT COALESCE(jsonb_agg(to_jsonb(s)), '[]'::jsonb) FROM core_npc_schedule s "
+            . "WHERE s.playthrough_id = :playthrough AND s.origin <> 'author') "
             . "FROM core_npc_schedule_occurrence o WHERE playthrough_id = :playthrough AND state IN ('arrived', 'missed') "
-            . 'ON CONFLICT (playthrough_id, gamets) DO UPDATE SET outcomes = EXCLUDED.outcomes',
+            . 'ON CONFLICT (playthrough_id, gamets) DO UPDATE SET outcomes = EXCLUDED.outcomes, routines = EXCLUDED.routines',
             $scope
         );
         $db->executeStatement(
@@ -1447,6 +1449,32 @@ final class PlaythroughDAO
     {
         $db = $this->connection();
         $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets];
+        // A later player edit wins over a saved NPC routine, including time conflicts.
+        $db->executeStatement("DELETE FROM core_npc_schedule WHERE playthrough_id = :playthrough AND origin <> 'author'",
+            ['playthrough' => $playthroughId]);
+        $routines = $db->fetchOne('SELECT routines FROM core_npc_schedule_save_mark WHERE playthrough_id = ? AND gamets = ?',
+            [$playthroughId, $gamets]);
+        $dao = new NpcScheduleDAO($db);
+        foreach (json_decode($routines ?: '[]', true, 32, JSON_THROW_ON_ERROR) as $routine) {
+            $routine['recurrence'] ??= 'daily';
+            $character = $routine['character_id'];
+            $dao->lockCharacter($character);
+            $current = $dao->listForCharacter($playthroughId, $character);
+            if (count($current) >= NpcScheduleDAO::MAX_PER_CHARACTER) {
+                continue;
+            }
+            foreach ($current as $existing) {
+                if ($existing['schedule_id'] === $routine['schedule_id']) {
+                    continue 2;
+                }
+                if ($existing['enabled'] && $routine['enabled'] &&
+                    \Chim\Managers\ScheduleManager\ScheduleClock::overlaps($routine, $existing)) {
+                    $routine['enabled'] = false;
+                }
+            }
+            $db->executeStatement('INSERT INTO core_npc_schedule SELECT * FROM jsonb_populate_record(NULL::core_npc_schedule, ?::jsonb)',
+                [json_encode($routine, JSON_THROW_ON_ERROR)]);
+        }
         $db->executeStatement('DELETE FROM core_npc_schedule_occurrence WHERE playthrough_id = :playthrough', ['playthrough' => $playthroughId]);
         $db->executeStatement(
             'INSERT INTO core_npc_schedule_occurrence SELECT outcome.* FROM core_npc_schedule_save_mark m '

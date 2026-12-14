@@ -156,7 +156,9 @@ written to `state` or any other NPC data.
 ## Live NPC skills in typed dialogue
 
 A direct typed turn can include the selected NPC's live Skyrim level and up to
-18 skill readings. Each reading labels base and current separately. A missing
+18 skill readings. Each reading labels base and current separately; equal ones
+are written once, and Novice skills with equal readings share one closing line
+with their range ("All other skills" only when every skill was read). A missing
 measurement is unknown. Zero, fractions and values above 100 are valid. The
 bands are Novice below 25, Apprentice from 25, Adept from 50, Expert from 75,
 and Master from 100. The labels do not explain why values differ or establish

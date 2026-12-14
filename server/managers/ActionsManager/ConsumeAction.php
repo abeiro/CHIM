@@ -58,7 +58,7 @@ final class ConsumeAction
 
     /** The consume clause when this direct line offers a consumable form. */
     /** Two-step first call: it sees no base FormIDs, so it names the item; the second call maps the name. */
-    public const TWO_STEP_ACTION_ITEM = 'When action is consume, the exact item name as written in your inventory. Otherwise omit it.';
+    public const TWO_STEP_ACTION_ITEM = 'consume: the exact item name from your inventory.';
 
     public const ACTION_ITEM_ONLY = 'When action is consume, one exact offered base FormID, as 0x and eight '
         . 'hexadecimal digits or eight hexadecimal digits. Otherwise omit it.';

@@ -20,6 +20,12 @@
  * stage is the side's number (OghmaUpdateRules::HOLD_OWNERS). An add item may
  * carry "needs_one_of" milestone keys: it is stored only when one of them is
  * already held, and is otherwise counted with the duplicates.
+ *
+ * A hold_jarl milestone records the Jarl now sitting in a hold (or none) in
+ * aliases.jarl. Like hold_owner it can repeat, keyed by game time; a Jarl that
+ * is already the hold's newest is not stored again. A hold_bounty milestone
+ * records the player's bounty in a hold in aliases.bounty the same way. A
+ * house_owned milestone is stored once, like a quest stage.
  */
 declare(strict_types=1);
 
@@ -37,6 +43,11 @@ final class QuestMilestoneDAO
     // The ledger only holds watched milestones; a list beyond this is not read past.
     private const MAX_KNOWN = 5000;
     private const MAX_LIST = 200;
+    // A hold's sitting Jarl (QuestProgressRequest). A hold's Jarl can change again later, so it is keyed by game time
+    // like hold_owner.
+    private const KIND_HOLD_JARL = 'hold_jarl';
+    private const KIND_HOLD_BOUNTY = 'hold_bounty';
+    private const KIND_HOUSE_OWNED = 'house_owned';
 
     private static ?EntityManagerInterface $entityManager = null;
 
@@ -103,14 +114,27 @@ final class QuestMilestoneDAO
                     continue;
                 }
                 $isHold = $milestone['kind'] === OghmaUpdateRules::KIND_HOLD_OWNER;
-                // A hold that already has this side as its newest owner has not changed hands.
-                if ($isHold && self::currentHoldOwner($connection, $playthroughId, $milestone['plugin'], $milestone['form_id']) === $milestone['stage']) {
+                $isJarl = $milestone['kind'] === self::KIND_HOLD_JARL;
+                $isBounty = $milestone['kind'] === self::KIND_HOLD_BOUNTY;
+                // A hold that already has this side as its newest owner has not changed hands, and a hold whose newest
+                // Jarl is this one has the same Jarl.
+                if (($isHold && self::currentHoldOwner($connection, $playthroughId, $milestone['plugin'], $milestone['form_id']) === $milestone['stage'])
+                    || ($isJarl
+                        && self::currentJarl($connection, $playthroughId, $milestone['plugin'], $milestone['form_id']) === self::jarlKey($milestone['aliases']['jarl'] ?? null))
+                    || ($isBounty
+                        && self::currentBounty($connection, $playthroughId, $milestone['plugin'], $milestone['form_id']) === ($milestone['aliases']['bounty'] ?? null))
+                ) {
                     $duplicates++;
                     continue;
                 }
-                $conflict = $isHold
-                    ? "ON CONFLICT (playthrough_id, lower(subject_plugin), subject_form_id, stage, gamets, gametm) WHERE kind = 'hold_owner' DO NOTHING "
-                    : "ON CONFLICT (playthrough_id, kind, lower(subject_plugin), subject_form_id, COALESCE(stage, -1)) WHERE kind <> 'hold_owner' DO NOTHING ";
+                $conflict = "ON CONFLICT (playthrough_id, kind, lower(subject_plugin), subject_form_id, COALESCE(stage, -1)) WHERE kind IN ('quest_stage', 'actor_death', 'house_owned') DO NOTHING ";
+                if ($isHold) {
+                    $conflict = "ON CONFLICT (playthrough_id, lower(subject_plugin), subject_form_id, stage, gamets, gametm) WHERE kind = 'hold_owner' DO NOTHING ";
+                } elseif ($isJarl) {
+                    $conflict = "ON CONFLICT (playthrough_id, lower(subject_plugin), subject_form_id, gamets, gametm) WHERE kind = 'hold_jarl' DO NOTHING ";
+                } elseif ($isBounty) {
+                    $conflict = "ON CONFLICT (playthrough_id, lower(subject_plugin), subject_form_id, gamets, gametm) WHERE kind = 'hold_bounty' DO NOTHING ";
+                }
                 $milestoneId = $connection->fetchOne(
                     'INSERT INTO core_game_milestone (playthrough_id, kind, subject_plugin, subject_form_id, subject_editor_id, stage, '
                     . 'log_entry, aliases, gamets, gametm, detected_by, session_id) VALUES (:playthrough, :kind, :plugin, :form, :editor, '
@@ -270,6 +294,71 @@ final class QuestMilestoneDAO
     }
 
     /**
+     * Returns what the World State view reads for the active playthrough, or null without one.
+     *
+     * held maps every held milestone key (key()) to its game time; hold_owners maps each Civil War hold with a
+     * recorded change ("plugin|form_id", plugin in lower case) to the side of its newest change and when it happened.
+     *
+     * hold_jarls maps each hold with a recorded Jarl the same way to its newest Jarl (null: none sits) and when;
+     * hold_bounties maps each hold with a recorded bounty to the newest bounty and when.
+     *
+     * @return array{playthrough_id: string, held: array<string, int>, hold_owners: array<string, array{side: int, gamets: int}>,
+     *     hold_jarls: array<string, array{jarl: ?array{plugin: string, form_id: string}, gamets: int}>,
+     *     hold_bounties: array<string, array{bounty: int, gamets: int}>}|null
+     */
+    public static function activeWorldState(): ?array
+    {
+        $connection = self::connection();
+        $playthroughId = $connection->fetchOne('SELECT playthrough_id FROM core_playthrough WHERE active');
+        if (!is_string($playthroughId)) {
+            return null;
+        }
+        $owners = [];
+        foreach ($connection->fetchAllAssociative(
+            'SELECT DISTINCT ON (lower(subject_plugin), subject_form_id) subject_plugin, subject_form_id, stage, gamets FROM core_game_milestone '
+            . "WHERE playthrough_id = :playthrough AND kind = 'hold_owner' "
+            . 'ORDER BY lower(subject_plugin), subject_form_id, gamets DESC, gametm DESC, milestone_id DESC',
+            ['playthrough' => $playthroughId]
+        ) as $row) {
+            $owners[strtolower((string) $row['subject_plugin']) . '|' . $row['subject_form_id']] = ['side' => (int) $row['stage'], 'gamets' => (int) $row['gamets']];
+        }
+
+        $jarls = [];
+        foreach ($connection->fetchAllAssociative(
+            'SELECT DISTINCT ON (lower(subject_plugin), subject_form_id) subject_plugin, subject_form_id, aliases, gamets FROM core_game_milestone '
+            . "WHERE playthrough_id = :playthrough AND kind = 'hold_jarl' "
+            . 'ORDER BY lower(subject_plugin), subject_form_id, gamets DESC, gametm DESC, milestone_id DESC',
+            ['playthrough' => $playthroughId]
+        ) as $row) {
+            $jarls[strtolower((string) $row['subject_plugin']) . '|' . $row['subject_form_id']] = [
+                'jarl' => self::storedJarl((string) $row['aliases']),
+                'gamets' => (int) $row['gamets'],
+            ];
+        }
+        $bounties = [];
+        foreach ($connection->fetchAllAssociative(
+            'SELECT DISTINCT ON (lower(subject_plugin), subject_form_id) subject_plugin, subject_form_id, aliases, gamets FROM core_game_milestone '
+            . "WHERE playthrough_id = :playthrough AND kind = 'hold_bounty' "
+            . 'ORDER BY lower(subject_plugin), subject_form_id, gamets DESC, gametm DESC, milestone_id DESC',
+            ['playthrough' => $playthroughId]
+        ) as $row) {
+            $aliases = json_decode((string) $row['aliases'], true);
+            $bounties[strtolower((string) $row['subject_plugin']) . '|' . $row['subject_form_id']] = [
+                'bounty' => is_array($aliases) && is_int($aliases['bounty'] ?? null) ? $aliases['bounty'] : 0,
+                'gamets' => (int) $row['gamets'],
+            ];
+        }
+
+        return [
+            'playthrough_id' => $playthroughId,
+            'held' => array_map(static fn (array $milestone): int => $milestone['gamets'], self::held($connection, $playthroughId)),
+            'hold_owners' => $owners,
+            'hold_jarls' => $jarls,
+            'hold_bounties' => $bounties,
+        ];
+    }
+
+    /**
      * Deletes the playthrough's rule appends whose required quest stages are no longer all held.
      *
      * Used after milestones are removed by a snapshot or cut by a load; the
@@ -322,6 +411,57 @@ final class QuestMilestoneDAO
     }
 
     /**
+     * Returns the newest recorded Jarl of a hold as jarlKey() writes it, or null when none is recorded.
+     */
+    private static function currentJarl(Connection $connection, string $playthroughId, string $plugin, string $formId): ?string
+    {
+        $aliases = $connection->fetchOne(
+            "SELECT aliases FROM core_game_milestone WHERE playthrough_id = :playthrough AND kind = 'hold_jarl' "
+            . 'AND lower(subject_plugin) = lower(:plugin) AND subject_form_id = :form ORDER BY gamets DESC, gametm DESC, milestone_id DESC LIMIT 1',
+            ['playthrough' => $playthroughId, 'plugin' => $plugin, 'form' => $formId]
+        );
+        return is_string($aliases) ? self::jarlKey(self::storedJarl($aliases)) : null;
+    }
+
+    /**
+     * Returns the Jarl a stored hold_jarl row names in its aliases, or null when none sits.
+     *
+     * @return array{plugin: string, form_id: string}|null
+     */
+    private static function storedJarl(string $aliases): ?array
+    {
+        $decoded = json_decode($aliases, true);
+        $jarl = is_array($decoded) && is_array($decoded['jarl'] ?? null) ? $decoded['jarl'] : null;
+
+        return $jarl === null ? null : ['plugin' => (string) ($jarl['plugin'] ?? ''), 'form_id' => (string) ($jarl['form_id'] ?? '')];
+    }
+
+    /**
+     * Returns the newest recorded bounty of the player in a hold, or null when none is recorded.
+     */
+    private static function currentBounty(Connection $connection, string $playthroughId, string $plugin, string $formId): ?int
+    {
+        $aliases = $connection->fetchOne(
+            "SELECT aliases FROM core_game_milestone WHERE playthrough_id = :playthrough AND kind = 'hold_bounty' "
+            . 'AND lower(subject_plugin) = lower(:plugin) AND subject_form_id = :form ORDER BY gamets DESC, gametm DESC, milestone_id DESC LIMIT 1',
+            ['playthrough' => $playthroughId, 'plugin' => $plugin, 'form' => $formId]
+        );
+        $decoded = is_string($aliases) ? json_decode($aliases, true) : null;
+
+        return is_array($decoded) && is_int($decoded['bounty'] ?? null) ? $decoded['bounty'] : null;
+    }
+
+    /**
+     * Returns a Jarl's identity for comparison: "none" when no Jarl sits, else its lower-case plugin and form ID.
+     *
+     * @param array{plugin: string, form_id: string}|null $jarl
+     */
+    private static function jarlKey(?array $jarl): string
+    {
+        return $jarl === null ? 'none' : strtolower((string) $jarl['plugin']) . ':' . $jarl['form_id'];
+    }
+
+    /**
      * Returns every milestone of the playthrough by its key, with what a rule may match on.
      *
      * A hold can change hands to the same side more than once; its newest change is the one kept under the key.
@@ -367,30 +507,48 @@ final class QuestMilestoneDAO
      * A hold is listed once, with the side of its newest change at that time: the game reports a change only when
      * the side it reads differs, so a hold taken back and then lost again is reported again.
      *
+     * A hold's Jarl is listed the same way, with the Jarl of its newest change (null when none sits).
+     *
      * @return array{quest_stages: list<array{plugin: string, form_id: string, stage: int}>, actor_deaths: list<array{plugin: string, form_id: string}>,
-     *     hold_owners: list<array{plugin: string, form_id: string, owner: string}>}
+     *     hold_owners: list<array{plugin: string, form_id: string, owner: string}>,
+     *     hold_jarls: list<array{plugin: string, form_id: string, jarl: ?array{plugin: string, form_id: string}}>,
+     *     houses_owned: list<array{plugin: string, form_id: string}>, hold_bounties: list<array{plugin: string, form_id: string, bounty: int}>}
      */
     public static function known(string $playthroughId, int $gamets): array
     {
         $rows = self::connection()->fetchAllAssociative(
-            'SELECT kind, subject_plugin, subject_form_id, stage FROM core_game_milestone '
+            'SELECT kind, subject_plugin, subject_form_id, stage, aliases FROM core_game_milestone '
             . 'WHERE playthrough_id = :playthrough AND gamets <= :gamets '
             . 'ORDER BY kind, lower(subject_plugin), subject_form_id, gamets, gametm, milestone_id LIMIT ' . self::MAX_KNOWN,
             ['playthrough' => $playthroughId, 'gamets' => $gamets]
         );
-        $known = ['quest_stages' => [], 'actor_deaths' => [], 'hold_owners' => []];
+        $known = ['quest_stages' => [], 'actor_deaths' => [], 'hold_owners' => [], 'hold_jarls' => [], 'houses_owned' => [], 'hold_bounties' => []];
+        $bounties = [];
         $owners = array_flip(OghmaUpdateRules::HOLD_OWNERS);
         $holds = [];
+        $jarls = [];
         foreach ($rows as $row) {
+            $subject = strtolower((string) $row['subject_plugin']) . '|' . $row['subject_form_id'];
             if ($row['kind'] === 'quest_stage') {
                 $known['quest_stages'][] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id'], 'stage' => (int) $row['stage']];
             } elseif ($row['kind'] === OghmaUpdateRules::KIND_HOLD_OWNER) {
                 // Rows come oldest first, so the newest change of each hold is the one left.
-                $holds[strtolower((string) $row['subject_plugin']) . '|' . $row['subject_form_id']] = $row;
-            } else {
+                $holds[$subject] = $row;
+            } elseif ($row['kind'] === self::KIND_HOLD_JARL) {
+                $jarls[$subject] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id'],
+                    'jarl' => self::storedJarl((string) $row['aliases'])];
+            } elseif ($row['kind'] === self::KIND_HOLD_BOUNTY) {
+                $aliases = json_decode((string) $row['aliases'], true);
+                $bounties[$subject] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id'],
+                    'bounty' => is_array($aliases) && is_int($aliases['bounty'] ?? null) ? $aliases['bounty'] : 0];
+            } elseif ($row['kind'] === self::KIND_HOUSE_OWNED) {
+                $known['houses_owned'][] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id']];
+            } elseif ($row['kind'] === 'actor_death') {
                 $known['actor_deaths'][] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id']];
             }
         }
+        $known['hold_jarls'] = array_values($jarls);
+        $known['hold_bounties'] = array_values($bounties);
         foreach ($holds as $row) {
             if (isset($owners[(int) $row['stage']])) {
                 $known['hold_owners'][] = ['plugin' => (string) $row['subject_plugin'], 'form_id' => (string) $row['subject_form_id'], 'owner' => $owners[(int) $row['stage']]];

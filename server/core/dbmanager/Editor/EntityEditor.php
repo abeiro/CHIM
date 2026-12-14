@@ -1276,8 +1276,8 @@ final class EntityEditor
     /**
      * Previews an import or creates one unbound NPC using ordinary manual-create defaults.
      */
-    public function importCatalogNpc(array $body, bool $preview): array {
-        $plan = NpcCatalogImport::plan($body);
+    public function importCatalogNpc(array $body, bool $preview, ?array $catalog = null): array {
+        $plan = NpcCatalogImport::plan($body, $catalog);
         $name = $plan['values']['canonical_name'];
         $connection = $this->entityManager->getConnection();
 
@@ -1302,12 +1302,16 @@ final class EntityEditor
         }
 
         // Serialize the name check with other core_npc writers, without making names globally unique.
-        $id = $connection->transactional(function (Connection $connection) use ($checkName, $plan): int {
+        $id = $connection->transactional(function (Connection $connection) use ($checkName, $plan, $catalog): int {
             $connection->executeStatement("SET LOCAL lock_timeout = '2s'");
             $connection->executeStatement('LOCK TABLE core_npc IN SHARE ROW EXCLUSIVE MODE');
             $checkName($connection);
 
-            return $this->create(self::NPC, $plan['values'])['character_id'];
+            $id = $this->create(self::NPC, $plan['values'])['character_id'];
+            if ($plan['creation'] !== null) {
+                CharacterCreation::save($connection, (int) $id, ['recipe' => $plan['creation'], 'revision' => 0], $catalog);
+            }
+            return $id;
         });
 
         return ['character_id' => $id, 'canonical_name' => $name, 'unbound' => true];

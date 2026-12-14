@@ -158,6 +158,10 @@ final class ActionReceipt
                 return ['status' => StoredActionReceipt::LATE, 'follow_up' => false];
             }
             $stored = StoredActionReceipt::store(self::storedFields($receipt), $now);
+            // A replay cannot create a second routine, even if the original was later disabled.
+            if ($stored === StoredActionReceipt::RECORDED && isset(ScheduleAction::ACTIONS[$receipt['action']])) {
+                ScheduleAction::confirm($receipt, $message->getPayload()['result'] ?? []);
+            }
 
             return [
                 'status' => $stored,

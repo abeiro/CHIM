@@ -42,8 +42,8 @@ final class EquipGearAction
     public const MAX_PIECES = 10;
 
     /** Two-step first call: it sees no base FormIDs, so it names the items; the second call maps the names. */
-    public const TWO_STEP_ACTION_ITEM = 'When action is equip_gear, the exact name of the item to put on as written in your inventory, '
-        . 'never one marked (equipped); to put on several pieces, such as getting dressed, all their names separated by commas. Otherwise omit it.';
+    public const TWO_STEP_ACTION_ITEM = 'equip_gear: the exact item name from your inventory, never one marked (equipped); '
+        . 'for several pieces, such as getting dressed, all their names separated by commas.';
 
     public const ACTION_ITEM_ONLY = 'When action is equip_gear, one exact offered base FormID, as 0x and eight '
         . 'hexadecimal digits or eight hexadecimal digits. Otherwise omit it.';
