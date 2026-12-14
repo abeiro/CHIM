@@ -2629,9 +2629,9 @@ namespace chim {
                 line->rechatChild = playback->ordinal > 0;
                 line->rechatOutputProof = playback->output;
                 line->checkRechatOutput = [playback]() { return checkRechatOutput(playback); };
-                // Called on every speaker tick of a follow-up line, and of an opted-in root whose event polling can be
-                // sparse; keeps its actor samples fresh. Only a follow-up's answer can stop its line.
-                if (line->rechatChild || playback->completion) {
+                // Keep the final voiced segment fresh while a Multichat reply can overlap it. Ordinary input
+                // polls can be farther apart than RECHAT_WAIT. Only a follow-up stops on a failed sample.
+                if (line->rechatChild || playback->completion || (playback->remainingMs && playback->lastSegment)) {
                     line->rechatActorsCurrent = [playback]() {
                         requestRechatSample();
                         std::lock_guard lock(rechatMutex);
