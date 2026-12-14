@@ -52,7 +52,7 @@ final class DialogueContextRequest
      * @param bool $companionOrders Whether the game offered Follow, Wait and Release for this line, so the
      *     action list includes them.
      * @param string|null $conversationId The ordinary player conversation the line belongs to, a lowercase UUID. The
-     *     history is chosen by time alone, so it neither makes an event eligible nor reorders the history.
+     *     newest opted-in replies in this conversation have priority among witnessed events. History stays chronological.
      * @param bool $currentChainOnly Whether the history keeps only the lines of $chainId. Used when the addressed NPC is
      *     not resolved, so its prompt never falls back to the scene history of lines it may not have witnessed.
      * @param bool $includePending Whether the history adds the lines of $chainId that are still pending. False for a

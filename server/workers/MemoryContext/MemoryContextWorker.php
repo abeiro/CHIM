@@ -19,7 +19,8 @@
  * NPCs of those conversations. Each member of the group gets its own copy of
  * every episode, so an NPC that arrived late never remembers what was said
  * before it came. At most MAX_GROUPS groups are summarized per window, the
- * ones that saw the most first; NPCs past that get no memory of the window.
+ * ones that saw the most first. Live windows that would exceed this budget are
+ * processed in chronological slices, leaving the rest for a later unit.
  *
  * Quest progress is never given to the LLM, because only some NPCs may know
  * a quest. Its lines are stored as they are, folded, in one more memory for
@@ -461,9 +462,26 @@ final class MemoryContextWorker implements WorkerInterface
             // Partition only after visibility. Two bystanders may have heard different parts of the same
             // conversation. Never give a summarizer lines from two simultaneous live conversations.
             $threads = [];
-            foreach ($scene as $event) {
-                if (self::canSee($event, $characterId, $visibility)) {
-                    $threads[ContextManager::liveConversation($event) ?? 'legacy'][] = $event;
+            $seenEvents = array_filter($scene, static fn (ContextEvent $event): bool => self::canSee($event, $characterId, $visibility));
+            $chains = [];
+            $current = null;
+            foreach ($seenEvents as $event) {
+                if (in_array($event->getEventType(), self::CONVERSATION_TYPES, true)) {
+                    $key = ContextManager::liveConversation($event) ?? 'legacy';
+                    $current ??= $key;
+                    if ($event->getChainId() !== null) {
+                        $chains[$event->getChainId()] = $key;
+                    }
+                }
+            }
+            foreach ($seenEvents as $event) {
+                // Keep witnessed actions with their exchange, or with the nearest preceding speech when
+                // no chain was recorded. A witness's first dialogue also receives the opening context.
+                if (in_array($event->getEventType(), self::CONVERSATION_TYPES, true)) {
+                    $current = ContextManager::liveConversation($event) ?? 'legacy';
+                    $threads[$current][] = $event;
+                } else {
+                    $threads[$chains[$event->getChainId() ?? ''] ?? $current ?? 'legacy'][] = $event;
                 }
             }
             foreach ($threads as $seen) {
@@ -475,7 +493,14 @@ final class MemoryContextWorker implements WorkerInterface
                 $groups[$key]['members'][] = $characterId;
             }
         }
-        // The groups that saw the most are summarized first, and only MAX_GROUPS of them.
+        // Keep the capture fingerprint over the entire source window, but publish only a bounded
+        // prefix. The cursor then leaves every unprocessed event eligible for the next worker unit.
+        if (count($groups) > self::MAX_GROUPS && count($window) > 1
+            && array_filter($scene, ContextManager::liveConversation(...)) !== []) {
+            return $this->prepare(array_slice($window, 0, intdiv(count($window), 2)), $names, $previousRows);
+        }
+
+        // Retain the legacy witness preference when no explicit live ID was present.
         $groups = array_values($groups);
         usort($groups, static fn (array $a, array $b): int => [count($b['events']), count($b['members'])] <=> [count($a['events']), count($a['members'])]);
         $groups = array_slice($groups, 0, self::MAX_GROUPS);

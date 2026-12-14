@@ -88,7 +88,7 @@ final class ContextWindows
         $bucket = null;
         // The current conversation: when its last line was said and who spoke or listened in it.
         $lastSpoken = null;
-        $live = [];
+        $lastLive = null;
         $talkers = [];
         // A bucket change that waits for the current conversation to end.
         $bucketCutWaiting = false;
@@ -97,9 +97,10 @@ final class ContextWindows
             $spoken = in_array($event['type'], self::SPOKEN_TYPES, true);
             $eventTalkers = $event['talkers'] ?? [];
             $conversation = $event['conversation'] ?? null;
-            $continues = $conversation === null
-                ? $this->continuesConversation($event['gamets'], $spoken, $eventTalkers, $lastSpoken, $talkers)
-                : isset($live[$conversation]) && $event['gamets'] - $live[$conversation] < $this->quietGamets;
+            // A second conversation can start just over a bucket boundary while the first is still
+            // audible. Keep the cut pending for both, up to the usual hard location and token limits.
+            $continues = ($lastLive !== null && $event['gamets'] - $lastLive < $this->quietGamets)
+                || ($conversation === null && $this->continuesConversation($event['gamets'], $spoken, $eventTalkers, $lastSpoken, $talkers));
             $bucketCutWaiting = $bucketCutWaiting || ($bucket !== null && $eventBucket !== $bucket);
             $startsNew = $segment !== [] && (
                 $event['type'] === 'location'
@@ -110,11 +111,11 @@ final class ContextWindows
                 $segments[] = $segment;
                 $segment = [];
                 $tokens = 0;
-                $live = [];
+                $lastLive = null;
                 $bucketCutWaiting = false;
             }
             if ($conversation !== null) {
-                $live[$conversation] = $event['gamets'];
+                $lastLive = $event['gamets'];
             }
             if ($spoken) {
                 $talkers = $continues || $lastSpoken === null ? array_values(array_unique([...$talkers, ...$eventTalkers])) : $eventTalkers;
