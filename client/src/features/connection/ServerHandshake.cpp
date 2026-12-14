@@ -6,6 +6,7 @@
 
 #include "features/connection/ConnectionNotice.h"
 #include "features/actions/CastSpellRequest.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/plugins/PluginSync.h"
 #include "features/interact/InteractCompositions.h"
@@ -603,6 +604,7 @@ namespace chim {
             offerCompositions = current.state == State::Compatible && (current.interactCompositions || current.interactPlan);
             toldGeneration = generation;
         }
+        DirectorSceneRequest::startMultichat();
         if (offerCompositions) {
             InteractCompositions::get().onHandshake(toldGeneration);
         } else {

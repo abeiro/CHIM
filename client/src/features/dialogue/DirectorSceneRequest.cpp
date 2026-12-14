@@ -784,6 +784,23 @@ namespace chim {
         }
     }
 
+    // Start additional workers only after negotiation. Both start methods are idempotent on reconnect.
+    void DirectorSceneRequest::startMultichat() {
+        if (!ConversationRegistry::enabled()) {
+            return;
+        }
+        for (std::size_t i = 1; i < SpeakerManager::queueCount(); ++i) {
+            if (!SpeakerManager::get(i).start() || !DirectorScenePlayback::get(i).start()) {
+                spdlog::error("multichat_queue_unavailable channel={}", i);
+            }
+        }
+        const auto& audio = Config::get().audio;
+        if (audio.multiVoices > static_cast<float>(SpeakerManager::queueCount()) &&
+            !SpeakerManager::get(AudioManager::EXTRA_VOICE).start()) {
+            spdlog::error("multichat_extra_voice_unavailable");
+        }
+    }
+
     void DirectorSceneRequest::install() {
         // The playback worker calls these. The line request finishes before the next line starts.
         for (std::size_t i = 0; i < SpeakerManager::queueCount(); ++i) {
@@ -817,12 +834,15 @@ namespace chim {
     namespace {
         // A server can accept a request but finish without publishing a plan.
         void expirePendingScenes() {
+            if (!ConversationRegistry::enabled()) {
+                return;
+            }
             std::vector<std::string> expired;
             {
                 std::lock_guard lock(mutex);
                 const auto now = std::chrono::steady_clock::now();
                 for (const auto& [id, scene] : scenes) {
-                    if (!scene.admitted && scene.deadline <= now && (!scene.conversationId.empty() || SpeakerManager::queueCount() > 1)) {
+                    if (!scene.admitted && scene.deadline <= now && !scene.conversationId.empty()) {
                         expired.push_back(id);
                     }
                 }
@@ -881,6 +901,7 @@ namespace chim {
                     scenes.clear();
                 }
                 if (!scene.conversationId.empty()) {
+                    body["connection_epoch"] = scene.connection;
                     body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
                 }
                 scene.deadline = now + std::chrono::seconds(100);
@@ -1237,7 +1258,7 @@ namespace chim {
         }
         auto plan = planFrom(scene, argMessageId, argPayload);
         if (!plan) {
-            abort(scene.chainId);
+            abort(scene.chainId, !scene.conversationId.empty());
             if (!scene.ambient) {
                 tell(scene.session, "The Director scene was refused.");
             }
@@ -1261,7 +1282,7 @@ namespace chim {
         }
         DirectorSceneActions::arm(*plan, argMessageId, scene.connection);
         if (!current(scene) || !DirectorScenePlayback::get(scene.channel).admit(std::move(*plan), scene.fence)) {
-            abort(scene.chainId);
+            abort(scene.chainId, !scene.conversationId.empty());
             spdlog::info("director_scene_dropped message_id={} reason=not_admitted", argMessageId);
             return;
         }
@@ -1318,7 +1339,7 @@ namespace chim {
         return std::nullopt;
     }
 
-    void DirectorSceneRequest::abort(const std::string& argChainId) {
+    void DirectorSceneRequest::abort(const std::string& argChainId, bool argNotifyServer) {
         std::optional<PendingScene> scene;
         {
             std::lock_guard lock(mutex);
@@ -1329,7 +1350,7 @@ namespace chim {
         }
         DirectorSceneActions::disarm(argChainId);
         RoomRental::get().releaseScenes(argChainId);
-        if (!scene || !LoadEpoch::matches(scene->session) || scene->connection != ServerSocket::get().connectionEpoch()) {
+        if (!argNotifyServer || !scene || !LoadEpoch::matches(scene->session) || scene->connection != ServerSocket::get().connectionEpoch()) {
             return;
         }
         nlohmann::json body = {{"type", "dialogue.cancel"}, {"playthrough_id", scene->session.playthroughId},
@@ -1375,8 +1396,11 @@ namespace chim {
 
     void DirectorSceneRequest::finish(const std::string& argChainId) {
         // Retain the legacy scene's action bindings until the next turn, as before.
+        if (!ConversationRegistry::enabled()) {
+            return;
+        }
         std::lock_guard lock(mutex);
-        if (const auto* scene = findScene(argChainId); scene && (!scene->conversationId.empty() || SpeakerManager::queueCount() > 1)) {
+        if (const auto* scene = findScene(argChainId); scene && !scene->conversationId.empty()) {
             scenes.erase(argChainId);
         }
     }

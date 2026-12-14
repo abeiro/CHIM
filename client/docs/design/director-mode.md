@@ -8,7 +8,8 @@ companion an order. Send and Enter continue to submit normal dialogue.
 
 Turn on Multichat in the audio settings and restart the game. The default is off
 (`Multichat=0` under `[Audio]` in chim.ini). The server must advertise
-`conversation_scopes_v2`. Older servers keep the usual single scene.
+`server.capabilities.conversation_scopes_v2` and `director_scene`. Older servers
+keep the usual single scene. A player turn preserves unrelated concurrent scenes.
 
 Select two or more NPCs and use Direct. While they talk, select a separate
 group and use Direct again. Each group takes turns at its own pace. An NPC
@@ -100,7 +101,8 @@ The server answers at once. A skip is logged; `off`, `director_off` and
 five minutes. An offered scene names a subset of the reported NPCs. The next
 quiet poll sends it as a normal Director scene request with `moment_id` instead
 of text and no action offers (`DirectorSceneRequest::sendMoment`); one actor is
-allowed. The offer is dropped if the world is no longer quiet, the load or
-connection changed, 12 seconds passed, or another scene request is still being
-planned. Refusals go to the log, never to the chat. Planning, voices, playback
-and supersession are those of a scene the player asked for.
+allowed. The offer expires after 12 seconds, on a load or connection change,
+or when the world stops being quiet. On a single channel, another pending
+plan also blocks it. With negotiated Multichat, `sendMoment` can reserve a
+free channel alongside a disjoint cast. Refusals go to the log. The same
+planning, voice, playback and cancellation rules apply as for a requested scene.

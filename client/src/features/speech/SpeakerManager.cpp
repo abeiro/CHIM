@@ -268,10 +268,12 @@ namespace chim {
         return *queues.at(argChannel);
     }
 
+    // The discretionary voice is available only once its worker has started.
     bool SpeakerManager::extraVoiceAvailable() {
         return get(AudioManager::EXTRA_VOICE).running.load();
     }
 
+    // Cleanup must include a started extra worker even after a disconnect.
     std::size_t SpeakerManager::voiceSlots() {
         return extraVoiceAvailable() ? AudioManager::MAX_CHANNELS : queueCount();
     }

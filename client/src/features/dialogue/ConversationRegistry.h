@@ -44,20 +44,13 @@ namespace chim {
             std::chrono::steady_clock::time_point reservedUntil{};
         };
 
-        // Off-thread cell events only need the flag to schedule a game-thread check.
-        static Conversation player;
         static bool enabled();
         static void poll();
         static bool releaseIdleExchange(const std::string& argConversation);
-        // Cancellation also runs on input workers. They need only the session-bound ID, never actor handles.
-        static inline std::mutex identityMutex;
-        static inline std::string playerSession;
-        static inline std::string playerId;
-        static inline std::atomic_bool groupSelected{false};
-        static inline std::uint64_t groupJoins = 0;
+        static bool currentPlayerTurn(const std::string& argChain);
+        static bool ownsConversation(const std::string& argSession, const std::string& argId);
 
         // The result handler owns the exchange lock and all playback evidence.
         struct Exchange;
-        static std::optional<Exchange> playerExchange;
     };
 }

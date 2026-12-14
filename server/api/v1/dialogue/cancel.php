@@ -107,7 +107,7 @@ try {
     $outcome = Playthrough::withActivePlaythrough($cancel['playthrough_id'], static function () use (
         $cancel, $input, $handler, $rechatOnly
     ) {
-        if (isset($input['session_id']) && (!is_string($input['session_id'])
+        if (isset($cancel['conversation_id'], $input['session_id']) && (!is_string($input['session_id'])
             || !Playthrough::companionCommentSessionMatches($cancel['playthrough_id'], $input['session_id']))) {
             return new DialogueCancelResult(409, ['error' => 'stale_rechat_session']);
         }

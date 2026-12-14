@@ -837,9 +837,8 @@ namespace chim {
                     voice.speakerId = member->formId;
                     voice.listenerId = SpeechLine::PLAYER_ID;
                     voice.hideSubtitle = true;
-                    voice.beforePresentation = [saved = command]() {
+                    voice.beforePresentation = [this, saved = command]() {
                         // Recheck the redeemed joining on the game thread and rate-limit each recipient independently.
-                        static std::unordered_map<RE::FormID, Clock::time_point> nextReply;
                         const auto now = Clock::now();
                         std::erase_if(nextReply, [now](const auto& entry) { return entry.second <= now; });
                         return groupOrderCurrent(saved) && nextReply.emplace(saved.groupMember->formId, now + std::chrono::seconds(8)).second;

@@ -28,6 +28,7 @@ namespace chim {
 
         // Installs the playback callbacks. Call once after the playback worker has started.
         static void install();
+        static void startMultichat();
 
         // Game thread. True when this connection's director_scene capability is current and the
         // player has explicitly selected at least two eligible group members.
@@ -79,7 +80,7 @@ namespace chim {
         // Free the slot after the last completed turn.
         static void finish(const std::string& argChainId);
         // Retire only the failed scene on both peers.
-        static void abort(const std::string& argChainId);
+        static void abort(const std::string& argChainId, bool argNotifyServer = true);
 
         // One actor frozen on the roster for follow_actor or inspect. followConnection is set for follow_actor.
         struct FrozenTarget {

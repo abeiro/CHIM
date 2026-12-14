@@ -20,14 +20,13 @@ use Throwable;
 
 final class GroupAcknowledgements {
     /** Prepare optional voices outside the publication lock. No clip can add or remove an order. */
-    public static function prepare(array $orders, int $lead, string $language, string $requestId, Closure $cancel): array {
+    public static function start(array $orders, int $lead, string $language, string $requestId, Closure $cancel): array {
         // Each follower uses their own voice. The lead already has a spoken reply.
         $phrases = [
             'en' => 'Understood.', 'de' => 'Verstanden.', 'es' => 'Entendido.', 'fr' => 'Compris.',
             'ja' => '了解。', 'it' => 'Ricevuto.', 'pt' => 'Entendido.', 'pl' => 'Rozumiem.',
             'ru' => 'Понятно.', 'zh' => '明白。', 'ko' => '알겠습니다.',
         ];
-        $deadline = hrtime(true) + 1_500_000_000;
         $jobs = [];
         $muted = ActorOverrides::silenced(array_column($orders, 'id'));
         $config = new ConfigManager();
@@ -36,7 +35,7 @@ final class GroupAcknowledgements {
             if ($id === $lead || in_array($id, $muted, true)) {
                 continue;
             }
-            if ($cancel() || hrtime(true) >= $deadline) {
+            if ($cancel()) {
                 break;
             }
             try {
@@ -64,23 +63,21 @@ final class GroupAcknowledgements {
             }
         }
 
-        // Poll all voices against one deadline. Dropping an unfinished PendingNpcAudio closes its connection.
-        while ($jobs && hrtime(true) < $deadline && !$cancel()) {
-            foreach ($jobs as $index => [$job, $text]) {
-                try {
-                    if (!$job->isReady()) {
-                        continue;
-                    }
+        return $jobs;
+    }
+
+    /** Collect only ready clips. Unfinished jobs close when dropped, without holding up the lead line. */
+    public static function collect(array $orders, array $jobs): array {
+        foreach ($jobs as $index => [$job, $text]) {
+            try {
+                if (isset($orders[$index]) && $job->isReady()) {
                     $orders[$index]['acknowledgement'] = ['text' => $text, 'file' => $job->finish()['cache_key']];
-                } catch (Throwable $error) {
-                    Logger::log(Logger::DEBUG, 'GroupOrders', 'Voice skipped: ' . $error::class);
                 }
-                unset($jobs[$index]);
-            }
-            if ($jobs) {
-                usleep(10000);
+            } catch (Throwable $error) {
+                Logger::log(Logger::DEBUG, 'GroupOrders', 'Voice skipped: ' . $error::class);
             }
         }
+
         return $orders;
     }
 }

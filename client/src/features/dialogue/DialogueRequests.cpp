@@ -105,8 +105,6 @@
 #include <vector>
 
 namespace chim {
-    ConversationRegistry::Conversation ConversationRegistry::player;
-
     // Queue allocation is fixed at startup. The server capability belongs to the current connection.
     bool ConversationRegistry::enabled() {
         return Config::get().audio.multichat && ServerHandshake::get().multichatAvailable();
@@ -153,8 +151,32 @@ namespace chim {
         std::atomic_bool journalUpdateReady{false};
 
         using GroupMember = ConversationRegistry::Member;
-        auto& playerConversation = ConversationRegistry::player;
-        auto& groupSelected = ConversationRegistry::groupSelected;
+        // Only the game thread mutates membership. Workers read a flag or a locked ID snapshot.
+        ConversationRegistry::Conversation playerConversation;
+        std::atomic_bool groupSelected{false};
+        std::uint64_t groupJoins = 0;
+        std::mutex identityMutex;
+        std::string playerSession;
+        std::string playerId;
+
+        using Pair = std::pair<RE::FormID, RE::FormID>;
+        struct Approach {
+            std::uint32_t handle = 0;
+            Clock::time_point arrived{};
+            Clock::time_point seen{};
+            bool outside = false;
+        };
+        struct PollState {
+            Clock::time_point nextSample{};
+            std::map<RE::FormID, Approach> approaches;
+            std::string approachId;
+            std::map<Pair, Clock::time_point> cooldowns;
+            std::map<RE::FormID, Clock::time_point> stationary;
+            Clock::time_point nextStart{};
+            std::uint64_t epoch = 0;
+            std::size_t previousCount = 0;
+        };
+        PollState sampling;
 
         // Shows argText in the chat as a system line, such as why a line was not sent.
         void tellPlayer(const std::string& argText) {
@@ -183,8 +205,8 @@ namespace chim {
             if (!current.id.empty() && current.sessionId == argSession.sessionId && current.localEpoch == argSession.localEpoch &&
                 ConversationRegistry::enabled()) {
                 {
-                    std::lock_guard lock(ConversationRegistry::identityMutex);
-                    ConversationRegistry::playerId.clear();
+                    std::lock_guard lock(identityMutex);
+                    playerId.clear();
                 }
                 nlohmann::json cancel = {{"type", "dialogue.cancel"}, {"playthrough_id", argSession.playthroughId},
                     {"session_id", argSession.sessionId}, {"conversation_id", current.id}, {"reason", "place_changed"},
@@ -216,9 +238,9 @@ namespace chim {
                 spdlog::info("dialogue_conversation_started conversation_id={} session_id={}", current->id, current->sessionId);
             }
             if (ConversationRegistry::enabled()) {
-                std::lock_guard lock(ConversationRegistry::identityMutex);
-                ConversationRegistry::playerSession = argSession.sessionId;
-                ConversationRegistry::playerId = current->id;
+                std::lock_guard lock(identityMutex);
+                playerSession = argSession.sessionId;
+                playerId = current->id;
             }
             return current->id;
         }
@@ -304,6 +326,7 @@ namespace chim {
                 player->GetWorldspace() && player->GetWorldspace() == argActor.GetWorldspace()));
         }
 
+        // The larger roster is valid only on a negotiated connection.
         std::size_t memberLimit() {
             return ConversationRegistry::enabled() ? static_cast<std::size_t>(Config::get().audio.multiMembers) : 3;
         }
@@ -475,7 +498,7 @@ namespace chim {
             }
             const auto add = [&](GroupMember member) {
                 current.excluded.erase(member.formId);
-                member.joined = ++ConversationRegistry::groupJoins;
+                member.joined = ++groupJoins;
                 member.automatic = true;
                 spdlog::info("multichat_join rid={} joined={} reason=address conversation_id={}", member.rid, member.joined, current.id);
                 members.push_back(std::move(member));
@@ -543,12 +566,29 @@ namespace chim {
         }
     }
 
+    // A queued line can speak only for the joining that received the original turn. Game thread only.
+    bool ConversationRegistry::currentPlayerTurn(const std::string& argChain) {
+        const auto& current = playerConversation;
+        if (argChain.empty() || current.rootChain != argChain) {
+            return false;
+        }
+        return !current.rootJoined || DialogueRequests::isGroupMember(
+            ReferenceResolver::toRid(current.addressed), current.rootJoined);
+    }
+
+    // Workers never need access to the game-thread roster to reject retired conversation replies.
+    bool ConversationRegistry::ownsConversation(const std::string& argSession, const std::string& argId) {
+        std::lock_guard lock(identityMutex);
+        return argSession == playerSession && argId == playerId;
+    }
+
     // Sample a bounded slice on the game thread. Only stable, mutually audible pairs can trigger generation.
     void ConversationRegistry::poll() {
         if (!Config::get().audio.multichat || !ActorCondition::onMainThread()) {
             return;
         }
-        static Clock::time_point nextSample;
+        auto& player = playerConversation;
+        auto& [nextSample, approaches, approachId, cooldowns, stationary, nextStart, epoch, previousCount] = sampling;
         const auto now = Clock::now();
         if (now < nextSample) {
             return;
@@ -578,28 +618,17 @@ namespace chim {
         }
         // Observe a crossing into the smaller entry radius and a continuous stay. Already-near bystanders
         // and a player walking past a stationary NPC cannot establish an approach.
-        struct Approach {
-            std::uint32_t handle = 0;
-            Clock::time_point arrived{};
-            Clock::time_point seen{};
-            bool outside = false;
-        };
-        static std::map<RE::FormID, Approach> approaches;
-        static std::string approachId;
         if (approachId != player.id) {
             approaches.clear();
             approachId = player.id;
         }
         const auto enter = std::min(350.0f, groupRange() * 0.55f);
         const bool recruiting = !player.group.empty() && player.reservedUntil > now && player.group.size() < memberLimit();
-        using Pair = std::pair<RE::FormID, RE::FormID>;
-        static std::map<Pair, Clock::time_point> cooldowns;
-        static std::map<RE::FormID, Clock::time_point> stationary;
-        static Clock::time_point nextStart;
-        static std::uint64_t epoch = 0;
         if (epoch != session->localEpoch) {
             cooldowns.clear();
             stationary.clear();
+            approaches.clear();
+            previousCount = 0;
             epoch = session->localEpoch;
             nextStart = now + std::chrono::seconds(6);
             spdlog::info("multichat_ready channels={}", SpeakerManager::queueCount());
@@ -681,7 +710,6 @@ namespace chim {
             }
         }
         std::erase_if(approaches, [now](const auto& item) { return item.second.seen != now; });
-        static std::size_t previousCount = 0;
         if (previousCount != candidates.size()) {
             previousCount = candidates.size();
             spdlog::info("multichat_idle candidates={} reserved={}", previousCount, reserved.size());
@@ -1763,7 +1791,7 @@ namespace chim {
                         (std::string_view(argReason) == "chosen" || std::string_view(argReason) == "crosshair") &&
                         !playerConversation.excluded.contains(listenerRef)) {
                         if (auto anchor = groupCandidate(argListener, argSession)) {
-                            anchor->joined = ++ConversationRegistry::groupJoins;
+                            anchor->joined = ++groupJoins;
                             anchor->automatic = true;
                             playerConversation.group.push_back(std::move(*anchor));
                             groupSelected = true;
@@ -3141,7 +3169,7 @@ namespace chim {
             return false;
         }
         playerConversation.excluded.erase(candidate->formId);
-        candidate->joined = ++ConversationRegistry::groupJoins;
+        candidate->joined = ++groupJoins;
         group.push_back(std::move(*candidate));
         groupSelected = true;
         return true;
@@ -3340,13 +3368,13 @@ namespace chim {
             {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}, {"reason", argReason}};
         const auto sessionId = session->sessionId;
         if (ConversationRegistry::enabled()) {
-            std::lock_guard lock(ConversationRegistry::identityMutex);
-            if (ConversationRegistry::playerSession != sessionId || ConversationRegistry::playerId.empty()) {
+            std::lock_guard lock(identityMutex);
+            if (playerSession != sessionId || playerId.empty()) {
                 // There was no player exchange on this load. Never widen that to a global cancel.
                 DialogueResults::releaseOlderReplies(argTicket);
                 return;
             }
-            body["conversation_id"] = ConversationRegistry::playerId;
+            body["conversation_id"] = playerId;
         }
         const auto onAnswer = [argReason, argTicket, sessionId](const ApiResponse& argResponse) {
             if (argResponse.status == 200) {

@@ -3,7 +3,6 @@
 
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/ConversationRegistry.h"
-#include <unordered_set>
 #include "features/dialogue/BardPerformance.h"
 #include "skyrim/GameTask.h"
 #include "features/dialogue/DirectorScenePlayback.h"
@@ -616,13 +615,11 @@ namespace chim {
         }
     };
 
-    std::optional<ConversationRegistry::Exchange> ConversationRegistry::playerExchange;
-
     namespace {
         using RechatExchange = ConversationRegistry::Exchange;
         std::mutex rechatMutex;
         std::condition_variable rechatReady;
-        auto& exchange = ConversationRegistry::playerExchange;
+        std::optional<RechatExchange> exchange;
         // True while the exchange holds an object NPC, so the frequent unload and container events skip rechatMutex
         // otherwise. Written under rechatMutex; read without it by onObjectChanged.
         std::atomic_bool rechatHasObject{false};
@@ -630,15 +627,20 @@ namespace chim {
         // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
         // once it changes. Written under rechatMutex; read without it by the speaker.
         std::atomic<std::uint64_t> rechatResets{0};
-        // Keep the load's reset roots under rechatMutex. Once full, fail closed for unmatched
-        // roots instead of allowing a late reply through when its ID falls out of a small ring.
-        constexpr std::size_t MAX_ENDED_RECHAT_CHAINS = 1024;
-        std::string endedSession;
-        std::unordered_set<std::string> endedRechatChains;
+        // The chains of the last exchanges a reset ended, oldest first. A reply of one that arrives after the
+        // reset is reported skipped instead of playing as an ordinary line. Guarded by rechatMutex.
+        struct EndedRechatChain {
+            std::string chain;
+            std::string sessionId;
+        };
+        std::deque<EndedRechatChain> endedRechatChains;
+        constexpr std::size_t LEGACY_ENDED_CHAINS = 16;
+        constexpr std::size_t MULTICHAT_ENDED_CHAINS = 1024;
 
+        // Called only while holding rechatMutex. True when a reset ended the exchange of argChain in argSessionId.
         bool rechatChainEnded(const std::string& argChain, const std::string& argSessionId) {
-            return endedSession == argSessionId &&
-                (endedRechatChains.size() >= MAX_ENDED_RECHAT_CHAINS || endedRechatChains.contains(argChain));
+            return std::any_of(endedRechatChains.begin(), endedRechatChains.end(),
+                [&](const EndedRechatChain& argEnded) { return argEnded.chain == argChain && argEnded.sessionId == argSessionId; });
         }
 
         // Called only while holding rechatMutex. A plugin may send the player's line to another present NPC (chim
@@ -801,24 +803,17 @@ namespace chim {
         // Both ordinary and inline replies recheck the exact root on the game thread after queueing.
         std::function<bool()> playerTurnCheck(const std::string& argChain) {
             return [chain = argChain]() {
-                const auto& current = ConversationRegistry::player;
-                if (chain.empty() || current.rootChain != chain) {
-                    return false;
-                }
-                return !current.rootJoined || DialogueRequests::isGroupMember(
-                    ReferenceResolver::toRid(current.addressed), current.rootJoined);
+                return ConversationRegistry::currentPlayerTurn(chain);
             };
         }
 
         // A server response can still arrive after local cancellation or abandonment.
         void rememberEndedExchange() {
             if (exchange && !exchange->chain.empty()) {
-                if (endedSession != exchange->session.sessionId) {
-                    endedSession = exchange->session.sessionId;
-                    endedRechatChains.clear();
-                }
-                if (endedRechatChains.size() < MAX_ENDED_RECHAT_CHAINS) {
-                    endedRechatChains.insert(exchange->chain);
+                endedRechatChains.push_back({exchange->chain, exchange->session.sessionId});
+                const auto limit = exchange->conversationId.empty() ? LEGACY_ENDED_CHAINS : MULTICHAT_ENDED_CHAINS;
+                while (endedRechatChains.size() > limit) {
+                    endedRechatChains.pop_front();
                 }
             }
         }
@@ -1830,9 +1825,9 @@ namespace chim {
                 argRequest["rechat_roster"] = std::move(roster);
             }
             // A chain that starts a new exchange is live again, so its replies are matched as usual.
-            if (endedSession == fresh.session.sessionId) {
-                endedRechatChains.erase(fresh.chain);
-            }
+            std::erase_if(endedRechatChains, [&](const EndedRechatChain& argEnded) {
+                return argEnded.chain == fresh.chain && argEnded.sessionId == fresh.session.sessionId;
+            });
             rechatHasObject = std::ranges::any_of(fresh.audience, [](const auto& argMember) { return argMember.second.object; });
             exchange = std::move(fresh);
         }
@@ -2181,8 +2176,7 @@ namespace chim {
         const auto owner = content != payload->end() && content->is_object() ? text(*content, "kind") : std::string{};
         if (const auto id = text(*payload, "conversation_id"); !id.empty() && ConversationRegistry::enabled() &&
             owner != "combat_bark" && owner != "companion_comment") {
-            std::lock_guard lock(ConversationRegistry::identityMutex);
-            if (sessionId != ConversationRegistry::playerSession || id != ConversationRegistry::playerId) {
+            if (!ConversationRegistry::ownsConversation(sessionId, id)) {
                 spdlog::info("dialogue_message_dropped message_id={} reason=retired_conversation", argMessageId);
                 return;
             }

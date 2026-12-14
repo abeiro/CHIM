@@ -59,7 +59,7 @@ try {
     }
     $wire = get_object_vars($requestObject);
     foreach (array_keys($wire) as $key) {
-        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id', 'ambient', 'generations'], true)) {
+        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id', 'ambient', 'generations', 'connection_epoch'], true)) {
             throw new InvalidArgumentException('The Director scene request has a field it cannot carry.');
         }
     }
@@ -109,6 +109,12 @@ try {
             throw new InvalidArgumentException('Invalid Multichat queue.');
         }
         $input['multichat'] = $wire['multichat'];
+        if (array_key_exists('connection_epoch', $wire)) {
+            if (!isset($wire['conversation_id']) || !is_int($wire['connection_epoch']) || $wire['connection_epoch'] < 1) {
+                throw new InvalidArgumentException('Invalid Multichat connection.');
+            }
+            $input['connection_epoch'] = $wire['connection_epoch'];
+        }
         $input['generations'] = ($wire['generations'] ?? $ambient['generations'] ?? null) === 1 ? 1 : 2;
         if (array_key_exists('conversation_id', $wire)) {
             $input['conversation_id'] = requestUuid($wire['conversation_id'], 'conversation_id');
@@ -268,6 +274,7 @@ try {
             }
             if (isset($input['conversation_id'])) {
                 $pending['conversation_id'] = $input['conversation_id'];
+            $pending['connection_epoch'] = $input['connection_epoch'] ?? 0;
             }
         }
         if (DirectorScenePlan::begin($playthrough, $session, $chainId, $request->requestId, $pending) !== DirectorScenePlan::STORED) {
@@ -470,6 +477,7 @@ try {
                 }
                 if (isset($input['conversation_id'])) {
                     $stored['conversation_id'] = $input['conversation_id'];
+                $stored['connection_epoch'] = $input['connection_epoch'] ?? 0;
                 }
             }
             if (!DirectorScenePlan::publish($playthrough, $session, $chainId, $stored)) {

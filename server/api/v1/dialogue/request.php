@@ -5536,7 +5536,7 @@ function processDialogue(
             return $fields;
         };
         // The next line's voice, started while the line before it is still being voiced, so it is ready sooner.
-        // At most one line is ahead, so a reply never has more than two TTS jobs at once. Not with inline narration, whose
+        // At most one lead line is ahead, separate from optional group acknowledgements. Not with inline narration, whose
         // lines are voiced part by part.
         $lineAhead = null;
         // Read once, as deliverLine() keeps the value it was created with.
@@ -5649,6 +5649,9 @@ function processDialogue(
                 $replyData['gesture'] = '';
                 $replyData['action'] = '';
             }
+            // Freeze the authorized batch before starting any optional clips.
+            $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
+            $acknowledgements = [];
             if ($songAudio !== null) {
                 $audio = $songAudio;
             } elseif ($presentation === null) {
@@ -5677,6 +5680,16 @@ function processDialogue(
                 }
                 if ($next !== null) {
                     $startLineAhead($next['line'], $next['data']);
+                }
+                if (isset($input['multichat']) && $batch && ($groupOffer['acknowledgements'] ?? null) === true
+                    && $npcId && $lineAudio instanceof PendingNpcAudio && $replyListener->rid === RuntimeId::PLAYER) {
+                    try {
+                        $acknowledgements = GroupAcknowledgements::start(
+                            $batch, $npcId, (string) ($replyData['lang'] ?? ''), $request->requestId, supersededCheck($messages, $request)
+                        );
+                    } catch (Throwable $error) {
+                        Logger::log(Logger::DEBUG, 'GroupOrders', 'Acknowledgements unavailable: ' . $error::class);
+                    }
                 }
                 $audio = audioOrNull(
                     static function () use ($lineAudio): array {
@@ -5875,19 +5888,11 @@ function processDialogue(
                 && is_string($replyData['message'] ?? null) && mb_strlen($replyData['message']) <= 140 && empty($replyData['action'])) {
                 $payload['result']['rechat']['timing'] = $timing;
             }
-            // Decide before either publisher can claim a cooldown or create an action message.
-            $batch = GroupOrders::forSegment($groupOrders, $index, $presentation === null || $npcSpeaks, $rechat !== null);
-            if (isset($input['multichat']) && $batch && ($groupOffer['acknowledgements'] ?? null) === true && $npcId && $audio !== null &&
-                $presentation === null && $replyListener->rid === RuntimeId::PLAYER) {
-                try {
-                    $batch = GroupAcknowledgements::prepare(
-                        $batch, $npcId, (string) ($replyData['lang'] ?? ''), $request->requestId, supersededCheck($messages, $request)
-                    );
-                } catch (Throwable $error) {
-                    Logger::log(Logger::DEBUG, 'GroupOrders', 'Acknowledgements unavailable: ' . $error::class);
-                }
+            if ($acknowledgements && $audio !== null) {
+                $batch = GroupAcknowledgements::collect($batch, $acknowledgements);
                 checkLineStillWanted($input, $lineMessageId);
             }
+            unset($acknowledgements);
             if ($rechat !== null || isset($input['rechat_mode'])) {
                 // As below, a line sent before the reply is finished first reserves the next one.
                 if ($moreFollow) {
@@ -6678,7 +6683,7 @@ function processDialogue(
         // Sit and Sleep take no argument.
         $modelData = CompanionOrders::withoutArguments($modelData);
         // Only an offered action, with the arguments the model chose for it, is kept.
-        // Two-step actions may need the fallback model, so the turn keeps its slot through resolution.
+        // Release the dialogue generation slot before reconciling the action fields locally.
         $release?->__invoke();
         $release = null;
         $replyData = TurnActionSet::reconcileReply($offeredActions, $modelData, $modelData);

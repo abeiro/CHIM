@@ -185,12 +185,14 @@ final class DialogueRechat
         }
         $worker = 'multichat:' . $input['playthrough_id'];
         $limit = ($input['generations'] ?? 2) === 1 ? 1 : 2;
+        // With two slots, ambient pairs share the second so a player line can always use the first.
+        $first = isset($input['ambient']) ? $limit : 1;
         $deadline = hrtime(true) + 60_000_000_000;
         do {
             if ($cancelled()) {
                 throw new RuntimeException('Conversation ended while waiting to speak.');
             }
-            for ($slot = 1; $slot <= $limit; ++$slot) {
+            for ($slot = $first; $slot <= $limit; ++$slot) {
                 if (WorkerUnit::tryLock($worker, $slot)) {
                     return static function () use ($worker, $slot): void {
                         WorkerUnit::unlock($worker, $slot);

@@ -14,6 +14,7 @@ declare(strict_types=1);
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\DirectorScenePlan;
+use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\QueuedMessage;
 use Chim\Lib\Logger;
@@ -29,6 +30,8 @@ use Chim\Managers\ContextManager\SpeechConfirmation;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 
 try {
     $body = RequestBody::read();
@@ -142,7 +145,15 @@ try {
             $line = $stored['lines'][$completion['line_index'] - 1];
             $spoken = $request->getRequestPayload();
             $spoken['routing']['listener_name'] = $line['speaker_name'];
-            $spoken['actors']['present'] = [['rid' => '00000014'], ...($completion['hearers'] ?? [])];
+            // The session and plan are locked above. Never defer an unknown witness to a later registration.
+            $resolver = RuntimeReferenceResolver::createDefault();
+            $spoken['actors']['present'] = [['rid' => '00000014']];
+            foreach (array_unique(array_column($completion['hearers'] ?? [], 'rid')) as $rid) {
+                $actor = $resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid, $requestId);
+                if ($actor->isResolved() && (Npc::findActivation($actor->stableId)['active'] ?? false)) {
+                    $spoken['actors']['present'][] = ['rid' => $rid];
+                }
+            }
             $context = ContextManager::createDefault();
             $event = $context->record(
                 DialogueEventRecorder::npcReplyInput(

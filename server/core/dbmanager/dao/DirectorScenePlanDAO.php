@@ -72,6 +72,19 @@ final class DirectorScenePlanDAO
             $generating = 0;
             foreach ($rows as $row) {
                 $other = json_decode($row['document'], true, 64, JSON_THROW_ON_ERROR);
+                // Socket epochs increase within this load. Retire abandoned casts on the first new
+                // reservation, and never let a delayed request evict a more recent connection.
+                if (isset($other['multichat'], $document['conversation_id'])) {
+                    $previous = $other['connection_epoch'] ?? 0;
+                    $incoming = $document['connection_epoch'] ?? 0;
+                    if ($previous > $incoming) {
+                        return self::CONFLICT;
+                    }
+                    if ($previous < $incoming) {
+                        $retire[$row['plan_id']] = $other['conversation_id'] ?? null;
+                        continue;
+                    }
+                }
                 $finished = isset($other['lines']) && count($other['completions'] ?? []) === count($other['lines']);
                 if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? 90 : 900)) {
                     $retire[$row['plan_id']] = $other['conversation_id'] ?? null;
