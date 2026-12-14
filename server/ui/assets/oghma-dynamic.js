@@ -1,5 +1,5 @@
-/** Dynamic Oghma: the active playthrough's appends to Oghma articles and the quest milestones that caused them, and the
-    Gameplay Dynamic Oghma rows (who knows whom, witnessed facts and their rumor spread). Appends are never edited here;
+/** Playthrough Oghma (Control Panel): the active playthrough's World Oghma appends to Oghma articles and the quest
+    milestones that caused them, and the Dynamic Oghma rows (who knows whom, witnessed facts and their rumor spread). Appends are never edited here;
     an author can only suppress one (it leaves prompts) or restore it. Every value enters the page as a text node or an
     attribute value, never as markup. */
 ChimUi.page('oghma-dynamic', ctx => {
@@ -18,7 +18,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         statuses: {active: 'Active', suppressed: 'Suppressed', pending: 'Pending'},
         detected: {live: 'While playing', snapshot: 'Load check'},
         sources: {rule: 'Quest rule', manual: 'Manual', model: 'Model draft', gameplay: 'Gameplay'},
-        systems: {quest: 'Quest Dynamic Oghma', gameplay: 'Gameplay Dynamic Oghma'},
+        systems: {quest: 'World Oghma', gameplay: 'Dynamic Oghma'},
         kinds: {knows: 'Who knows whom', fact: 'Fact', spread: 'Rumor spread'},
         rules: {talk: 'Talked', party: 'Travelled together', relationship: 'Strong relationship', heard_of: 'Heard of in a line',
             death: 'Death', crime: 'Witnessed crime', spread: 'Rumor reached'},
@@ -48,15 +48,15 @@ ChimUi.page('oghma-dynamic', ctx => {
         const response = await ctx.api.send(ctx.url.edit((view === 'milestones' ? CONTRACT.milestones : CONTRACT.appends) + '?' + query), {signal: controller.signal})
             .catch(error => { throw error.cause || error; });
         const data = response.data;
-        if (response.status === 403) throw new Error('Open Dynamic Oghma from this server or sign in to view it.');
+        if (response.status === 403) throw new Error('Open Playthrough Oghma from this server or sign in to view it.');
         if (!response.ok || data === null || typeof data !== 'object' || !Array.isArray(data.items)) {
-            throw new Error(typeof data?.error === 'string' && data.error ? data.error : 'Dynamic Oghma could not be loaded.');
+            throw new Error(typeof data?.error === 'string' && data.error ? data.error : 'Playthrough Oghma could not be loaded.');
         }
         return {items: data.items, more: data.has_more === true, playthrough: str(data.playthrough_id)};
     };
 
     const toolbar = () => {
-        const views = h('nav', {class: 'btn-row', 'aria-label': 'Dynamic Oghma views'},
+        const views = h('nav', {class: 'btn-row', 'aria-label': 'Playthrough Oghma views'},
             h('a', {class: `btn-base ${view === 'appends' ? 'btn-primary' : 'btn-secondary'}`, href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic'}),
                 'aria-current': view === 'appends' ? 'page' : null, text: 'Appends'}),
             h('a', {class: `btn-base ${view === 'milestones' ? 'btn-primary' : 'btn-secondary'}`, href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic', view: 'milestones'}),
@@ -184,7 +184,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         const table = h('table', {class: `oghma-dynamic-table oghma-dynamic-${view}`},
             h('thead', {}, h('tr', {}, columns.map(text => h('th', {scope: 'col', text})))),
             h('tbody', {}, page.items.map(view === 'milestones' ? milestoneRow : appendRow)));
-        area.append(h('div', {class: 'table-container', role: 'region', tabindex: 0, 'aria-label': view === 'milestones' ? 'Quest milestones' : 'Dynamic Oghma appends'}, table));
+        area.append(h('div', {class: 'table-container', role: 'region', tabindex: 0, 'aria-label': view === 'milestones' ? 'Quest milestones' : 'Playthrough Oghma appends'}, table));
         if (page.more) {
             const pager = content.querySelector('.control-toolbar .btn-row');
             pager.append(h('a', {class: 'btn-base btn-primary', 'data-page': 'next', href: url({offset: offset + CONTRACT.limit}), text: 'Older'}));
@@ -198,7 +198,7 @@ ChimUi.page('oghma-dynamic', ctx => {
             if (!disposed) render(page);
         } catch (error) {
             if (disposed || error?.name === 'AbortError') return;
-            results().replaceChildren(h('p', {class: 'error', role: 'alert', text: error?.message || 'Dynamic Oghma could not be loaded.'}),
+            results().replaceChildren(h('p', {class: 'error', role: 'alert', text: error?.message || 'Playthrough Oghma could not be loaded.'}),
                 h('p', {class: 'btn-row'}, h('a', {class: 'btn-base btn-secondary', href: url({offset: offset || ''}), text: 'Retry'})));
         }
     };

@@ -1,5 +1,5 @@
-/** World State panel at the top of Dynamic Oghma (Oghma Infinium → Dynamic Oghma tab): where the active playthrough
-    stands, read from Quest Oghma's milestones.
+/** World State panel at the top of World Oghma (Oghma Infinium → World Oghma tab): where the active playthrough
+    stands, read from the milestones World Oghma's rules match.
     - one header line: how the Civil War stands, main quest progress and holds per side;
     - a strip of the nine Civil War holds, coloured by the side that holds them;
     - a collapsed World Events list, one card per story, filterable by All / Happened / Not yet. A happened event shows
@@ -116,4 +116,4 @@ ChimUi.page('oghma-world-state', ctx => {
     };
     start();
     return () => controller?.abort();
-}, {root: '.oghma-gameplay-page'});
+}, {root: '.oghma-dynamic-rules-page'});

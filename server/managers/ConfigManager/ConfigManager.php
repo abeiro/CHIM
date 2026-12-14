@@ -1275,11 +1275,11 @@ final class ConfigManager
         // A value someone saved is kept: only an absent row takes this default.
         self::OGHMA_UPDATES_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On by default: the game reports the quest stages and deaths the dynamic Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
+            'description' => 'On by default: the game reports the quest stages and deaths the World Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
         ],
         self::OGHMA_UPDATES_SHADOW => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Off by default. On, quest milestones and their dynamic Oghma appends are still recorded and listed, but no append reaches a prompt.',
+            'description' => 'Off by default. On, quest milestones and their World Oghma appends are still recorded and listed, but no append reaches a prompt.',
         ],
         // Gameplay Dynamic Oghma. The worker reads these on each run, so a change applies to what happens next.
         self::OGHMA_GAMEPLAY_ENABLED => [
@@ -1424,7 +1424,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_WORKER_BATCH => [
             'type' => 'int', 'range' => [50, 2000], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Game events the Gameplay Dynamic Oghma worker reads in one batch.",
+            'description' => "Game events the Dynamic Oghma worker reads in one batch.",
         ],
         self::CONTEXT_MAX_EVENTS => [
             'type' => 'int', 'range' => [1, 200], 'default' => 30, 'scopes' => self::EVERY_SCOPE,

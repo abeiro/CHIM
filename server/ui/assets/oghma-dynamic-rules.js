@@ -1,4 +1,4 @@
-/** Dynamic Oghma rules (Oghma Infinium → Dynamic Oghma tab), laid out like the article library: the shared page head,
+/** World Oghma rules (Oghma Infinium → World Oghma tab), laid out like the article library: the shared page head,
     Batch Upload (upload, review, export) and Database Management (rule set status, add a fact) cards, then the rules
     with the library toolbar (source and state filters, Add New Rule, search), pagination and the Edit / Add modals.
     The stock (bundled) package never changes. Every value enters the page as a text node or an attribute value, never as markup. */
@@ -512,7 +512,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const pages = Math.max(1, Math.ceil(total / PAGE)), page = Math.floor(offset / PAGE) + 1;
         if (pages <= 1) return null;
         const link = (n, text) => h('a', {href: url({offset: n > 1 ? String((n - 1) * PAGE) : ''}) + '#entries', text});
-        const nav = h('nav', {class: 'catalog-pagination', 'aria-label': 'Dynamic Oghma rules pagination'});
+        const nav = h('nav', {class: 'catalog-pagination', 'aria-label': 'World Oghma rules pagination'});
         nav.append(page > 1 ? link(page - 1, '« Previous') : h('span', {'aria-disabled': 'true', text: '« Previous'}));
         for (let n = 1; n <= pages; n++) nav.append(n === page ? h('span', {'aria-current': 'page', text: String(n)}) : link(n, String(n)));
         nav.append(page < pages ? link(page + 1, 'Next »') : h('span', {'aria-disabled': 'true', text: 'Next »'}));
@@ -574,7 +574,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
         const filtered = Boolean(filters.q || filters.source || filters.state);
         // Optional parts are null when absent; replaceChildren would print them as text.
         content.replaceChildren(...[
-            h('h2', {id: 'entries', class: 'chim-library-database-title', tabindex: '-1', text: '\u{1F30D} Dynamic Oghma Rules'}),
+            h('h2', {id: 'entries', class: 'chim-library-database-title', tabindex: '-1', text: '\u{1F30D} World Oghma Rules'}),
             h('div', {class: 'chim-library-toolbar'},
                 h('div', {class: 'chim-library-filters'},
                     h('div', {class: 'chim-library-filter'}, h('strong', {class: 'chim-library-filter-label', id: 'oghma-dyn-source-label', text: 'Source:'}), filterLinks('source', SOURCES, 'oghma-dyn-source-label')),
@@ -583,7 +583,7 @@ ChimUi.page('oghma-dynamic-rules', ctx => {
             reply.total > 0 ? h('div', {class: 'catalog-pagination-bar'},
                 h('span', {}, 'Showing ', h('strong', {text: `${first}–${last}`}), ' of ', h('strong', {text: String(reply.total)}), ' rules'),
                 h('span', {}, 'Page ', h('strong', {text: String(Math.floor(offset / PAGE) + 1)}), ' of ', h('strong', {text: String(pages)}))) : null,
-            h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'Dynamic Oghma rules'},
+            h('div', {class: 'table-container', tabindex: '0', role: 'region', 'aria-label': 'World Oghma rules'},
                 h('table', {class: 'oghma-entries oghma-entries--dynamic'},
                     h('thead', {}, h('tr', {}, ['Rule', 'Trigger', 'Appends To', 'Basic Text', 'Advanced Text', 'Source', 'State', 'This Playthrough', 'Action'].map(text => h('th', {scope: 'col', text})))),
                     h('tbody', {}, items.map(row)))),
