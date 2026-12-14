@@ -69,6 +69,7 @@ final class NpcRegistrationRequest
         public readonly ?bool $essential = null,
         public readonly bool $isObject = false,
         public readonly ?string $bio = null,
+        public readonly ?string $creationKey = null,
     ) {
     }
 
@@ -166,6 +167,11 @@ final class NpcRegistrationRequest
             $bio = $bio === '' ? null : $bio;
         }
 
+        $creationKey = isset($npc['creation_key']) ? self::uuid($npc['creation_key'], 'creation_key') : null;
+        if ($creationKey !== null && (!$rid->isRuntime() || $kind !== null || $baseRid === null || $templateRid !== null)) {
+            throw new InvalidArgumentException('A created character needs a runtime reference and its own base.');
+        }
+
         return new self(
             $sessionId,
             $requestId,
@@ -187,6 +193,7 @@ final class NpcRegistrationRequest
             $essential,
             $kind === self::KIND_OBJECT,
             $bio,
+            $creationKey,
         );
     }
 

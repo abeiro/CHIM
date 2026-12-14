@@ -162,6 +162,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
 		src/features/rpc/ActiveQuestsRpc.cpp src/features/rpc/ActiveQuestsRpc.h
+		src/features/npcs/CharacterCreator.cpp src/features/npcs/CharacterCreator.h src/features/npcs/CharacterAssets.h
 		src/features/quests/QuestAssets.cpp src/features/quests/QuestAssets.h
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
@@ -541,18 +542,23 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
 	# output (docs/design/interact-records.md), plugin/build_object_npc_records.py the Make this an NPC
-	# power and plugin/build_speaker_records.py the narration speaker; only the last result is packaged.
+	# power and plugin/build_speaker_records.py the narration speaker, then the character presets and schedule slots; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
+	set(creatorPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.creator.esp")
+	set(speakerPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.speaker.esp")
 	set(objectNpcPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.objectnpc.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${objectNpcPlugin}" --base "${interactPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${consolidatedPlugin}" --base "${objectNpcPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${speakerPlugin}" --base "${objectNpcPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${CHIM_SKYRIM_ESM}" "${speakerPlugin}" "${creatorPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --schedule-slots "${creatorPlugin}"
 		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
 			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py"
+			"${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${PROJECT_SOURCE_DIR}/../server/resources/creator.json"
 			"${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
 		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM

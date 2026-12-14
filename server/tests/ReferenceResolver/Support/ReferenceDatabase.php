@@ -42,6 +42,8 @@ final class ReferenceDatabase
             $entityManager->getClassMetadata(AbstractProfile::class),
             $entityManager->getClassMetadata(AbstractNpcProfileRule::class),
         ]);
+        // Registration checks the creator's migration-owned placement key before reusing a runtime ID.
+        $connection->executeStatement('CREATE TABLE core_character_creation (character_id INTEGER PRIMARY KEY, creation_key TEXT)');
         Database::bootWith($entityManager);
 
         return $connection;

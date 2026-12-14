@@ -491,7 +491,7 @@ namespace chim {
             }
             return;
         }
-        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION) {
+        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION || NpcTasks::isSchedule(action)) {
             // Nothing runs in the game. NpcTasks checks the shape and ignores a message without a receipt.
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 NpcTasks::get().onAction(argMessageId, *session, argPayload, receipt);

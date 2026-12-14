@@ -26,7 +26,7 @@ final class WorldManager implements WorldManagerInterface
 
     // A new game starts on the 17th of Last Seed, 4E 201, at midnight; context.skyrim_start_date can move it.
     public const DEFAULT_START_DATE = '0201-08-17 00:00:00';
-    private const DAYS_PER_YEAR = 365;
+    public const DAYS_PER_YEAR = 365;
 
     // Skyrim months have the days of the real calendar without leap years.
     private const MONTHS = [
@@ -182,6 +182,27 @@ final class WorldManager implements WorldManagerInterface
     public static function calendarDay(int $gamets): int
     {
         return self::shiftedDay($gamets, self::start()['offset'])[0];
+    }
+
+    /** Resolve a Skyrim date against the same calendar origin as the game clock. */
+    public static function dayForDate(string $date): int {
+        if (!self::isStartDate($date . ' 00:00:00')) {
+            throw new InvalidArgumentException('Use a valid Skyrim date in YYYY-MM-DD format.');
+        }
+        return self::parseStart($date . ' 00:00:00')['day'] - self::start()['day'];
+    }
+
+    /** Format an arrival day for schedule rules without Gregorian leap years. */
+    public static function dateForDay(int $day): string {
+        $absolute = self::start()['day'] + $day;
+        $remaining = $absolute % self::DAYS_PER_YEAR;
+        foreach (array_values(self::MONTHS) as $index => $length) {
+            if ($remaining < $length) {
+                return sprintf('%04d-%02d-%02d', intdiv($absolute, self::DAYS_PER_YEAR), $index + 1, $remaining + 1);
+            }
+            $remaining -= $length;
+        }
+        throw new InvalidArgumentException('Invalid calendar day.');
     }
 
     /**

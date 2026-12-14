@@ -107,6 +107,100 @@ namespace chim {
         }
     }
 
+    nlohmann::json ActorPosition::routines(RE::Actor& argActor) {
+        constexpr std::size_t MAX_ROWS = 48;
+        auto* base = argActor.GetActorBase();
+        const auto* clock = RE::Calendar::GetSingleton();
+        if (!base || !clock || argActor.IsPlayerRef()) {
+            return nullptr;
+        }
+        const auto* current = argActor.Is3DLoaded() ? argActor.GetCurrentPackage() : nullptr;
+        auto rows = nlohmann::json::array();
+        bool truncated = false;
+        // Only fixed reference inputs can name a place. A player, alias or moving target is not a destination.
+        const auto append = [&](const RE::TESPackage* package, bool alias) {
+            if (!package) {
+                return;
+            }
+            const auto* file = package->GetFile(0);
+            if (file && _stricmp(file->GetFilename().data(), "CHIM.esp") == 0) {
+                return;
+            }
+            for (auto& row : rows) {
+                if (row["rid"] == ridOf(package)) {
+                    if (alias) {
+                        row["alias"] = true;
+                    }
+                    return;
+                }
+            }
+            if (rows.size() >= MAX_ROWS) {
+                truncated = true;
+                return;
+            }
+            const auto& time = package->packSched.psData;
+            std::string place;
+            auto* data = package->data ? skyrim_cast<RE::TESCustomPackageData*>(package->data) : nullptr;
+            if (data && data->data.data && data->data.dataSize <= 128) {
+                for (unsigned i = 0; i < data->data.dataSize; ++i) {
+                    auto* item = data->data.data[i];
+                    auto* input = item ? skyrim_cast<RE::BGSPackageDataLocation*>(item) : nullptr;
+                    auto* location = input ? input->pointer : nullptr;
+                    if (!location || location->locType.get() != RE::PackageLocation::Type::kNearReference) {
+                        continue;
+                    }
+                    auto ref = location->data.refHandle.get();
+                    if (!ref || ref->As<RE::Actor>()) {
+                        continue;
+                    }
+                    auto* area = ref->GetCurrentLocation();
+                    auto* cell = ref->GetParentCell();
+                    const char* name = area ? area->GetName() : cell ? cell->GetName() : nullptr;
+                    if (name && *name && std::string_view(name).size() <= 128) {
+                        if (!place.empty() && place != name) {
+                            place.clear();
+                            break;
+                        }
+                        place = name;
+                    }
+                }
+            }
+            rows.push_back({{"rid", ridOf(package)}, {"procedure", procedureOf(*package)}, {"place", place},
+                {"active", package == current}, {"alias", alias || package->ownerQuest != nullptr},
+                {"conditional", package->packConditions.head != nullptr}, {"hour", int(time.hour)}, {"minute", int(time.minute)},
+                {"duration", time.duration}, {"weekday", int(time.dayOfWeek.underlying())}, {"month", int(time.month)}, {"date", int(time.date)}});
+        };
+        append(current, false);
+        // Copy only game-thread pointers while holding the alias lock. Resolve places after releasing it.
+        std::vector<const RE::TESPackage*> aliases;
+        if (auto* extra = argActor.extraList.GetByType<RE::ExtraAliasInstanceArray>()) {
+            const RE::BSReadLockGuard lock(extra->lock);
+            for (const auto* entry : extra->aliases) {
+                if (entry && entry->instancedPackages) {
+                    for (const auto* package : *entry->instancedPackages) {
+                        if (aliases.size() >= MAX_ROWS) {
+                            truncated = true;
+                            break;
+                        }
+                        aliases.push_back(package);
+                    }
+                }
+            }
+        }
+        for (const auto* package : base->aiPackages.packages) {
+            if (rows.size() == MAX_ROWS) {
+                truncated = true;
+                break;
+            }
+            append(package, false);
+        }
+        for (const auto* package : aliases) {
+            append(package, true);
+        }
+        return {{"rid", ridOf(&argActor)}, {"weekday", clock->GetDayOfWeek()}, {"month", clock->GetMonth()},
+            {"date", int(clock->GetDay())}, {"minute", int(clock->GetHour() * 60)}, {"truncated", truncated}, {"rows", std::move(rows)}};
+    }
+
     nlohmann::json ActorPosition::read(const RE::Actor& argActor, std::int64_t argGamets) {
         // 1. The cell: the live parent cell while the actor is in a loaded cell, else the cell the
         //    save keeps for it, so unloaded persistent NPCs are placed too.
