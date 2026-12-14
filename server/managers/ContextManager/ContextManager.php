@@ -81,6 +81,8 @@ final class ContextManager
 
     // How many recent events are scored for each event that fits in the context.
     private const CANDIDATES_PER_EVENT = 4;
+    // The least events read when idle actions are passed over: a room of idle NPCs leaves hundreds after the last thing said.
+    private const CANDIDATES_WITHOUT_IDLE_ACTIONS = 600;
     private const MAX_PENDING_DIALOGUE = 10;
     // How many of the newest events of these types every history keeps, outside max_events: the location
     // changes say where the party came from, the time skips why game time jumped between two lines.
@@ -509,7 +511,9 @@ final class ContextManager
             $request->gamets,
             $request->gametm,
             $request->oldestGamets(),
-            $request->maxEvents * self::CANDIDATES_PER_EVENT,
+            $request->withoutIdleActions
+                ? max(self::CANDIDATES_WITHOUT_IDLE_ACTIONS, $request->maxEvents * self::CANDIDATES_PER_EVENT)
+                : $request->maxEvents * self::CANDIDATES_PER_EVENT,
             // With a target NPC the history keeps only the events it was present for, or saw with the party.
             $this->eventTypesFor($request->npcCharacterId),
             $request->npcCharacterId,
@@ -518,6 +522,12 @@ final class ContextManager
             self::EVERYONE_EVENT_TYPES,
             $withoutExpiring
         );
+        if ($request->withoutIdleActions) {
+            $candidates = array_values(array_filter(
+                $candidates,
+                static fn (ContextEvent $event): bool => !CommentHistory::isNoise($event->getEventType(), trim((string) ($event->getPayload()['text'] ?? '')))
+            ));
+        }
         if ($withoutExpiring) {
             // Diaries and biographies ask for lasting lines. An editor note stays in the live prompt only.
             $candidates = array_values(array_filter(

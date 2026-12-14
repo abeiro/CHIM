@@ -133,6 +133,8 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
+		src/skyrim/CodePatch.h
+		src/skyrim/BookMenuPatch.cpp src/skyrim/BookMenuPatch.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
 		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
@@ -249,7 +251,6 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
 		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
-		src/features/dialogue/CheatConsole.cpp src/features/dialogue/CheatConsole.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
@@ -274,6 +275,7 @@ add_commonlibsse_plugin(
 		src/features/interact/InteractExecutors.cpp src/features/interact/InteractExecutors.h
 		src/features/interact/InteractSnapshot.cpp src/features/interact/InteractSnapshot.h
 		src/features/interact/InteractPower.cpp src/features/interact/InteractPower.h
+		src/features/interact/InventoryGrab.cpp src/features/interact/InventoryGrab.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
@@ -342,7 +344,8 @@ target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobjec
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
 	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
-target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
+target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h
+	src/features/assistant/ConsoleCommand.cpp src/features/assistant/ConsoleCommand.h)
 target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plugins/PluginScan.h
 	src/features/plugins/PluginSync.cpp src/features/plugins/PluginSync.h
 	src/features/plugins/PluginApi.cpp src/features/plugins/PluginApi.h

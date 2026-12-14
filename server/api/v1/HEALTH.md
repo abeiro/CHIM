@@ -168,16 +168,14 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
 - `server.capabilities.player_compliance`: the JSON literal `true` on a server
   whose `dialogue.request` accepts `dialogue.compliance` `obey` on a direct
   player line (`input_mode` `standard` or `voice`), the chat's Cheat Mode. The
-  NPC is told to go along with the line using only the actions already offered
-  on that turn; no action is added. An older server ignores or refuses the
+  NPC acts the text out as the player's direction, using only the actions already
+  offered on that turn; no action is added, and the text is never voiced, shown
+  or recorded as a player line. An older server ignores or refuses the
   field, so the game sends it only after this value is `true`.
-- `server.capabilities.cheat_console`: the JSON literal `true` on a server
-  that, on a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode`
-  `standard` or `voice`) whose request also carries the integer flag
-  `cheat_console: 1`, offers the action `run_console_command` and publishes
-  `dialogue.action` with `result.console_command`, one Skyrim console command
-  the model wrote (see [Dialogue API, "Cheat Mode console command"](./dialogue/PLAN.md#cheat-mode-console-command)).
-  The game sends the flag only after this value is `true`.
+- `server.capabilities.cheat_console` is retired and no longer reported: Cheat
+  Mode is never offered a console command. Console commands are the in-game
+  assistant's (`server.capabilities.assistant_console`). See
+  [Dialogue API, "Console commands"](./dialogue/PLAN.md#console-commands).
 - `server.capabilities.npc_hypnosis`: the JSON literal `true` on a server that
   answers `POST /api/v1/npc/hypnosis` (the chat's Hypnosis): `npc.hypnosis.apply`
   rewrites the addressed NPC's personality, speech style and active goals from the player's

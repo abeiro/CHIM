@@ -382,7 +382,11 @@ final class InlineNarration
         return preg_match('/^[^*()]*[\p{L}\p{N}]/u', $text) === 1;
     }
 
-    /** Drops stage directions and parenthetical asides from spoken-only replies. */
+    /**
+     * Drops stage directions and parenthetical asides from spoken-only replies.
+     *
+     * A leading direction that introduces the words, such as "*She sighs, then says,* 'Well?'", goes with their quotes.
+     */
     public static function spokenOnly(string $text): string
     {
         $text = preg_replace('/\([^()]*\)/u', '', $text) ?? $text;
@@ -390,9 +394,13 @@ final class InlineNarration
         if (preg_match(self::TIGHT_PAIR, ltrim($text), $leading, PREG_OFFSET_CAPTURE) === 1 && $leading[0][1] === 0) {
             $direction = $leading[1][0];
             // Bare emphasis at a line boundary can carry meaning. Only a clear direction can be dropped.
-            if (preg_match('/^(?:he|she|they)\s+\S+/iu', $direction) === 1
+            $introduces = preg_match('/\s(?:says?|adds?|asks?|mutters?|mumbles?|whispers?|replies|reply)\s*[,:]$/iu', $direction) === 1;
+            if ($introduces || preg_match('/^(?:he|she|they)\s+\S+/iu', $direction) === 1
                 || (preg_match('/\s+\p{L}/u', $direction) === 1 && preg_match(self::SENTENCE_END, $direction) === 1)) {
                 $text = substr(ltrim($text), strlen($leading[0][0]));
+                if ($introduces) {
+                    $text = preg_replace('/^\s*(?:\'(.+)\'|"(.+)"|‘(.+)’|“(.+)”)\s*$/us', '$1$2$3$4', $text) ?? $text;
+                }
             }
         }
         $said = self::spoken(self::withoutKnownEmotes($text));

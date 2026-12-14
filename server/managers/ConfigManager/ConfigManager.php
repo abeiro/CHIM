@@ -420,6 +420,7 @@ final class ConfigManager
         'character.skills' => "the NPC's authored skills text stored apart from its background, keeping the background",
         'character.listener_skills' => "the game's private reading of the NPC's own level and skills on a typed line",
         'character.occupation' => "the NPC's occupation",
+        'character.home' => "the NPC's home, as set in Background Life",
         'character.groups' => 'the factions the game says the NPC belongs to',
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
@@ -1256,7 +1257,8 @@ final class ConfigManager
         ],
         self::EVENT_COMMENTS_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 50, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'How readily this NPC comments on game events. 50 uses each event\'s own chance, 0 never comments, '
+            'description' => 'How readily this NPC comments on game events. This is not the percent chance itself: 50 uses each event\'s own chance '
+                . '(Chance and cooldown per game event), such as 5% for entering a named place and 20% for a level-up; 0 never comments, '
                 . '100 doubles the chance (at most 100%).',
         ],
         self::EVENT_COMMENTS_RULES => [
@@ -2125,13 +2127,14 @@ final class ConfigManager
             'description' => 'Middle-term summaries kept per NPC.',
         ],
         // Dynamic updates require global opt-in. Biography autofill runs independently.
+        // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
         self::BIOGRAPHY_DYNAMIC_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
         ],
-        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> on; NpcDynamicBiographyDAO reads the same in SQL.
+        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
         self::BIOGRAPHY_DYNAMIC_NPC_DEFAULT => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_AND_PROFILE,
             'description' => 'Gives a dynamic profile to the NPCs whose own Dynamic Profile is Inherit. An NPC set to Yes or No keeps its own choice.',
         ],
         self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [

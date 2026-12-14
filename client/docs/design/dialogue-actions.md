@@ -648,7 +648,15 @@ Not verified in game.
            "equip_gear": {"base_rid": "0001397A", "base_plugin": "skyrim.esm"}}
 ```
 
-`result.equip_gear` must be an object with exactly `base_rid` and `base_plugin`. `base_rid` is eight
+`result.equip_gear` must be an object with `base_rid` and `base_plugin`, and may add `also`: a list of
+one to nine more objects of that shape, the other pieces of one outfit. The server sends `also` only to a
+plugin that puts `wear_slots` on the clothing and armor rows of `listener_inventory`: the piece's 32-bit
+body slot mask, added after the Consume hints with the bytes left. The pieces go on one after another, each
+through the checks and the single `EquipItem` call described below. A piece that is refused or not seen worn
+does not stop the next one; a new direct line or a load does. The receipt is the first piece's. A piece the
+line did not offer is left out (`equip_gear_piece_skipped`).
+
+`base_rid` is eight
 uppercase hex digits, the same text `listener_inventory` attached. `base_plugin` is that item's
 plugin name in canonical lowercase. Any other shape is `binding_mismatch` when the message asked for a receipt.
 The action is bound by the message's `origin_request_id`, `chain_id` and `session_id`, and by
@@ -668,8 +676,8 @@ Nothing is added or removed, and no second call is made when the result is unkno
 
 `beginEquipGear` runs on the game thread immediately before that `EquipItem`. It accepts the token
 once, and only when the actor is still that handle and character, on that chain, connection and load,
-and the live inventory still has one eligible unworn stack of that same item. More than one stack, or
-more than one extra list on that stack, is `ambiguous_stack`. A missing stack is `item_absent`. A
+and the live inventory still has one eligible unworn stack of that same item. More than one stack is
+`ambiguous_stack`. Copies of one item with different extra lists are one stack: `EquipItem` wears one of them. A missing stack is `item_absent`. A
 quest item according to the live inventory entry is `quest_item`. A non-playable weapon, armor or ammo, or
 armor with no biped slot, is `item_unequippable`. Any other form, including potions, scrolls, books
 and ingredients, is `item_unverified` because EquipItem would use or change it in a way this action
@@ -1106,10 +1114,15 @@ Sword"}`, once health reports `take_held_item`. The object must be a weapon, arm
 book, potion, ingredient, key, soul gem or scroll with a playable base, enabled, loaded, not blocked
 for activation. A quest object (a reference filling a quest alias) is offered too, with a warning in
 the log (`take_held_item_quest_object`), because handing it over can stall or break that quest. A held
-object that is not offered logs `take_held_item_declined` with `item_not_takeable` or
+object that is not offered logs `take_held_item_declined` with `item_not_takeable`, `item_out_of_place` or
 `npc_out_of_range`. The player line that opens a Rechat keeps both fields, so the NPC who answers it
-first may take the item; Rechat turns after it do not carry them. The server tells the NPC what the
-player holds and may answer:
+first may take the item; Rechat turns after it do not carry them.
+
+Apart from the offer, every direct line says what the player holds in `"player_held_object": {"name":
+"Alva's Journal", "owner": "Alva"}` (`PlayerGrab::describeHeld`), takeable or not, and the server ends
+the turn with it. `owner` is the owning NPC, left out when there is none, it is a faction or the player.
+
+The server may answer:
 
 ```json
 "result": {"kind": "npc_action", "action": "take_held_item", "owner_rid": "0001A694",
@@ -1122,7 +1135,7 @@ logged. The server does not mark it for a receipt.
 
 On the game thread the NPC must still be the captured, managed handle, alive, awake and out of
 combat, on the captured load, chain and capability generation. The object must still be the same
-reference and base, in the player's cell and within 512 units of the player: still held, or just
+reference and base, in the player's interior or worldspace and within 512 units of the player: still held, or just
 dropped. `CHIM_Helpers.TakeHeldItemFromPlayer` then runs. Farther than 200 units the NPC walks to
 the player on the shared KeepOffset slot (refused with `movement_held` while another purpose holds
 it), for at most 15 s, stopping at 160. Close enough, it faces the player and plays `IdleTake`
@@ -1131,7 +1144,11 @@ it), for at most 15 s, stopping at 160. Close enough, it faces the player and pl
 After `arrived` everything is read again and the NPC must be within 300 units of the player. If the
 player is still grabbing that reference the grab ends (`PlayerCharacter::DestroyMouseSprings`, as `EndGrabObject` does), then
 `Actor::PickUpObject` moves the whole reference into the NPC's inventory. It counts as done only
-when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown.
+when the NPC's count of that base then reads higher, and a notice `<NPC> takes <item>.` is shown. The
+transfer is also sent as an `items_transferred` context event (`ItemEvents::reportGiven`), so the next reply
+knows the NPC already has it ("Varek gave Alva's Journal x1 to Alva."). Models still answered the
+player's next words ("it's yours") with `accept_gift` now and then, so the first direct line to that NPC
+within two minutes of the take does not offer it (`accept_gift_withheld` in the log).
 
 On VR the held object is the one in a hand, read through HIGGS (see vr.md); without HIGGS nothing is
 held and the flag is not sent. An object still in the hand when the NPC arrives is not pulled out of it:
@@ -1287,31 +1304,13 @@ the NPC is essential for its length. A surrender holds the NPC out of combat for
 inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
 `unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
 
-## Cheat Mode console command
+## Console commands
 
-```json
-"result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "0001A694", "character_id": 42,
-           "console_command": "player.additem f 100"}
-```
-
-`CheatConsole` accepts the action once, only for the Cheat Mode line, NPC, load and connection that carried
-`cheat_console: 1`, and only for a command of one printable line of at most 200 characters whose verb is not one
-of the 12 blocked verbs (quit, batch files, save and load, the menu and collision toggles). Nothing runs on
-arrival. The command waits (at most 60 s) for the chat to close and for no menu, pause or other CHIM window;
-while the chat is open the player is told once to close it. Then the exact command is shown in the CHIM
-confirmation dialog (Cancel, Run), or in the game's message box (Cancel, Run) when the dialog cannot own the
-screen. Only Run hands the command to the console compiler. A marked action reports:
-
-- `applied/command_run`: the player chose Run and the command was compiled and run. The console reports no
-  result, so this does not prove what the command did.
-- `cancelled/player_cancel` (Cancel, Escape, the close control), `cancelled/new_line`, `cancelled/push_to_talk`,
-  `cancelled/player_cancel` from a cancelled reply, `cancelled/interrupted` (a menu, pause or page reload took
-  the dialog), `cancelled/expired` (not shown or not answered within 60 s each), `cancelled/replaced` (a newer
-  command for the same line).
-- `refused/binding_mismatch`, `refused/superseded` (not the open offer), `refused/command_refused` (empty, too
-  long, not one line or a blocked verb), `refused/confirm_unavailable` (neither dialog could be shown).
-
-A load drops a waiting command without a report. No cancelled or refused outcome asks for a reply.
+No NPC action runs a console command, Cheat Mode included: Cheat Mode stays inside the roleplay and acts only
+through the actions the line already offers. Console commands, for things outside the roleplay, run only for the
+in-game assistant (`AssistantDialogue`, `ConsoleCommand`; see the server's `managers/AssistantManager/README.md`).
+The plugin no longer sends `cheat_console`, so no server publishes `run_console_command` for it, and the plugin has
+no handler for that action.
 
 ## Move to
 

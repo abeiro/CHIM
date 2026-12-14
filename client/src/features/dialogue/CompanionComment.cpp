@@ -63,6 +63,8 @@ namespace chim {
         struct Encounter {
             std::uint64_t epoch = 0;
             RE::TESObjectCELL* cell = nullptr;
+            // The worldspace of an outdoor cell, null indoors.
+            const RE::TESWorldSpace* world = nullptr;
             std::vector<RE::ActorHandle> companions;
             std::optional<Clock::time_point> quietSince;
             Clock::time_point nextSample{};
@@ -146,6 +148,8 @@ namespace chim {
             Clock::time_point until{};
             // location_entered only: the player's location change it belongs to.
             std::uint64_t location = 0;
+            // Set once the event was logged as waiting for an NPC who can comment on it.
+            bool waiting = false;
         };
         std::vector<HeldEvent> heldEvents;
         std::uint64_t locationGeneration = 0;
@@ -176,6 +180,11 @@ namespace chim {
             }
             return 100;
         }
+        // The events the server lets any nearby NPC comment on; every other one is for followers only.
+        bool followersOnly(std::string_view argEvent) {
+            return argEvent != "shout_learned" && argEvent != "dragon_soul" && argEvent != "level_up";
+        }
+
         // The newest idle occurrence handed to requestNpcBored; game thread only. One occurrence is used once.
         std::string lastIdleOccurrence;
 
@@ -199,11 +208,19 @@ namespace chim {
             PluginTurns::finish(comment.session, comment.turn, comment.requested ? &requested : nullptr, argResult, std::move(argReason), argReport);
         }
 
+        // Outdoors a cell border is only a line on the map, so two actors side by side may stand in different cells.
+        bool sharesSpace(const RE::Actor& argFirst, const RE::Actor& argSecond) {
+            const auto* first = argFirst.GetParentCell();
+            const auto* second = argSecond.GetParentCell();
+            return first && second && (first == second || (first->IsExteriorCell() && second->IsExteriorCell() &&
+                argFirst.GetWorldspace() == argSecond.GetWorldspace()));
+        }
+
         // Companions that leave the player or cannot be resolved are never eligible to speak.
         bool nearbyCompanion(const RE::PlayerCharacter& player, const RE::Actor& actor) {
             const float distance = Config::get().listenDistance;
             return !actor.IsPlayerRef() && !actor.IsDead() && actor.Is3DLoaded() && actor.IsPlayerTeammate() &&
-                actor.GetParentCell() == player.GetParentCell() &&
+                sharesSpace(actor, player) &&
                 actor.GetPosition().GetSquaredDistance(player.GetPosition()) <= distance * distance;
         }
 
@@ -564,11 +581,18 @@ namespace chim {
                 }
                 return a.first.distance != b.first.distance ? a.first.distance < b.first.distance : a.first.formId < b.first.formId;
             });
-            if (found.empty()) {
+            // Followers sort first, so the first one tells whether any was found.
+            if (found.empty() || (followersOnly(held.event) && !found.front().second)) {
                 if (overheard) {
                     return dropOverheard("no_speaker");
                 }
-                return dropAll("no_speaker");
+                // A follower often arrives a little after the player, or was told to wait during the fight: the event is
+                // held until one is near, it expires or the player moves on.
+                if (!heldEvents[bestIndex].waiting) {
+                    heldEvents[bestIndex].waiting = true;
+                    spdlog::info("event_comment_waiting event={} reason=no_speaker", held.event);
+                }
+                return;
             }
             for (std::size_t index = 0; index < heldEvents.size(); ++index) {
                 if (index != bestIndex) {
@@ -786,16 +810,24 @@ namespace chim {
         const auto input = inputGeneration.load();
         const auto connection = ServerSocket::get().connectionEpoch();
         const auto cell = player.GetParentCell();
+        const auto* world = cell && cell->IsExteriorCell() ? player.GetWorldspace() : nullptr;
         if (encounter.epoch != epoch) {
             encounter = {};
             encounter.epoch = epoch;
             encounter.cell = cell;
+            encounter.world = world;
             invalidateCompanionComment();
             return;
         }
         if (encounter.cell != cell) {
-            // Keep earlier participants across adjacent cells, but retire a line pinned to the old scene.
+            // Keep earlier participants across adjacent cells, but retire a line pinned to the old scene. Walking on in
+            // the same worldspace crosses a cell border every few seconds and is no change of scene.
+            const bool walkedOn = world && world == encounter.world;
             encounter.cell = cell;
+            encounter.world = world;
+            if (walkedOn) {
+                return;
+            }
             encounter.quietSince.reset();
             invalidateCompanionComment();
             return;
@@ -934,11 +966,13 @@ namespace chim {
         {
             std::lock_guard lock(ptt.mutex);
             if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                spdlog::info("companion_comment_skipped reason=push_to_talk");
                 return;
             }
         }
         if (!session || pending.load() || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
             NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
+            spdlog::info("companion_comment_skipped reason=busy");
             return;
         }
 
@@ -966,6 +1000,7 @@ namespace chim {
             }
         }
         if (!selectedAgent) {
+            spdlog::info("companion_comment_skipped reason=no_speaker fought={}", companions.size());
             return;
         }
 

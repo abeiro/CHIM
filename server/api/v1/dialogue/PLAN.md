@@ -240,16 +240,20 @@ Validation rules:
   included, is `400`, and so is a request that also carries
   `dialogue.player_mood`. `dialogue.compliance` (optional) is the chat's
   Cheat Mode: `obey` only, and only on a line with `input_mode` `standard` or
-  `voice`; any other value or input mode is `400`. The ordinary turn then
-  tells the NPC to do exactly what the line asks, with no refusal, bargaining
-  or price, using an offered action when one does it; the line is not called
-  story data. The game sends it only after health reports
+  `voice`; any other value or input mode is `400`. The text is then the
+  player's direction for the NPC ("Alva feels hot"), not something the player
+  says: no `player_line` result is queued, so it gets no subtitle and no
+  voice, and no history event is recorded, so no later prompt or memory has
+  it. It stays only in the stored request. This turn's prompt gives it as a
+  direction the NPC acts out as their own idea, with no refusal, bargaining
+  or price, using an offered action when one does it
+  (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
-  actions, whatever the action trigger decided. With the console command
-  below it is resolved in one step; otherwise, with
+  actions, whatever the action trigger decided. With
   `dialogue.action_resolution` `two_step`, only the first call carries the
-  rule and the resolver maps the intent as usual. See "Cheat Mode console
-  command". A whispered, close or shouted
+  rule and the resolver maps the intent as usual. Cheat Mode stays inside
+  the roleplay: it is never offered a console command (see "Console
+  commands"). A whispered, close or shouted
   line and a mood are named after the quoted line of the ordinary turn
   (`managers/PromptManager/README.md`, "The line the turn answers"); scene
   turns and Rechat do not use them. They are kept only in the stored request
@@ -1140,10 +1144,17 @@ fields as other actions. The result has this shape.
 }
 ```
 
+A clothing or armor row of `listener_inventory` may carry `wear_slots`, the 32-bit
+mask of the body slots it covers. It is read only beside a kept `base_rid`, is not
+stored, and tells the server that this game can put on a whole outfit. The result then
+may add `also`, a list of one to nine more `{base_rid, base_plugin}` pieces that share
+no slot with each other or with the first. A game that sends no `wear_slots` never
+receives `also`.
+
 Book `action_item` and sale fields are unchanged. Existing actor ids on the
 message are unchanged. When the original line still holds `action_receipts: 1`,
 the message also has top-level integer `action_receipt: 1`. The native peer
-revalidates the same actor and claims that receipt only after the item is
+revalidates the same actor and claims that receipt only after the first piece is
 equipped. It does not create an item. There is no observation.
 
 An older game sends no flag, so the action is never listed. An older server
@@ -2898,13 +2909,18 @@ with a 15-second TTL, so new player input, Director instructions, loads and the
 scoped `companion_comment_only` cancel of its chain retire it.
 
 The Director model then gives one bounded instruction, bound to that NPC's exact
-name and to the player as the only listener; any other answer ends the line. Both
-the Director request and the NPC's own prompt carry the last 12 history lines the
-NPC witnessed (`NpcRecentHistory`: dialogue, location, actions, books, time
-skips; oldest first, each cut to 200 characters), so the line follows from the
-recent conversation and place instead of being made up from the profile alone. The
-NPC's own model writes one short speech-only line from it, and its voice is
-added as for a companion comment. The queue, the load and the expiry are checked
+name and to the player as the only listener; any other answer ends the line. It
+sees the NPC's profile as dialogue shows it, the scene and the recent history
+(`CommentHistory`), and says what the line is about, not its words. The NPC's own
+model then gets the whole dialogue prompt (`unpromptedLinePrompt()`: profile,
+memories, quests, scene and history, no actions), with that instruction in place
+of a player's line, and writes one short speech-only line. Both histories follow
+the NPC's event switches, `context.max_events` and `context.max_tokens`, and pass
+over furniture use and drawn or sheathed weapons
+(`DialogueContextRequest::$withoutIdleActions`), so a busy room does not push the
+conversation out. Stage directions are taken out of the line as out of an ordinary
+reply (`dialogue.inline_narration.mode` and `.strip_npc_marks`); companion and
+event comments do the same. The voice is added as for a companion comment. The queue, the load and the expiry are checked
 before each provider call, between the two calls, before voice and again under
 the publication lock. The result is delivered as `kind: "companion_comment"`,
 the game's single automatic line, so its playback checks, receipt and
@@ -3103,43 +3119,19 @@ message. The instruction itself is still never stored or spoken. A failed,
 refused or cancelled line falls back to `director_no_action`. A late loss of a
 Follow or Wait claim still publishes `director_no_action` with no line.
 
-## Cheat Mode console command
+## Console commands
 
-On a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode` `standard`
-or `voice`) the game may also send the integer flag `cheat_console: 1`, held
-off the body like the other action flags, once health reports
-`server.capabilities.cheat_console`. The flag binds only when it is the
-integer 1 on that exact original line, which also offers dialogue actions to
-the same NPC; a rewritten line, a dropped mark, a Rechat continuation or any
-other input mode loses it.
+No dialogue line is offered a Skyrim console command, Cheat Mode
+included. Cheat Mode is a direction the NPC acts out inside the roleplay,
+with the actions the line already offers. Console commands, for things
+outside the roleplay, belong to the in-game assistant (Assistant Mode),
+which has its own `console` tool (see
+`managers/AssistantManager/README.md`, "Game").
 
-Such a line lists `run_console_command` after the actions it already offers,
-adds the reply field `console_command` and is always resolved in one step. A
-reply that names the action, with the same `console_command` in the model's
-reply and after plugins, publishes:
-
-```json
-{"type": "dialogue.action", "result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "FF000014", "character_id": 7, "console_command": "player.additem f 1000"}}
-```
-
-The command is trimmed and must be one line of 1 to 200 characters, valid
-UTF-8, without control characters. Its verb (the first word after an
-optional `reference.` prefix) may not be `qqq`, `quitgame`, `bat`,
-`runbatchscript`, `save`, `load`, `saveini`, `reloadallini`, `tm`,
-`togglemenus`, `tcl` or `togglecollision`. Anything else publishes nothing and
-the spoken reply stays. The game binds it to the offered line, accepts it at
-most once, and shows the exact command to the player before it runs (CHIM
-confirmation dialog or the game's message box, Cancel / Run). When the line
-carried `action_receipts: 1` the message is marked with `action_receipt: 1`
-(its `ActionDefinitions` receipt shape, `CheatConsoleAction::coversReceipt()`,
-accepts exactly one `console_command` that passes `acceptCommand()`), and the
-player's answer comes back as a receipt:
-`applied/command_run`, `cancelled/player_cancel` (also `new_line`,
-`push_to_talk`, `interrupted`, `expired`, `replaced`) or `refused`
-(`binding_mismatch`, `superseded`, `command_refused`, `confirm_unavailable`).
-The next ordinary turn shows the outcome in
-`<action_outcomes>`; no outcome asks for a reply. The command is logged when
-chosen, when confirmed and when run.
+The former Cheat Mode console action (`run_console_command`, request flag
+`cheat_console`, health capability `server.capabilities.cheat_console`) is
+retired: health no longer reports the capability, the flag is ignored and no
+`dialogue.action` names that action.
 
 ## Take the held item
 
@@ -3154,8 +3146,8 @@ rewritten line or a Rechat continuation loses them (`TakeHeldItemAction`). The
 player line that opens a Rechat (`rechat_mode`) keeps them, so the NPC who
 answers it first may take the item; the turns that follow do not offer it.
 
-The NPC the line was captured for reads the private fact "Right now the player
-is holding <name> in their hands, in front of you." Such a line always offers
+The turn says what the player holds (next section); the NPC the line was
+captured for also reads how to take it. Such a line always offers
 actions, whatever the action trigger decided, and lists `take_held_item` after
 the actions it already offers. The row takes no argument: a target, item or
 amount the model writes is ignored. In two-step resolution the second call
@@ -3170,6 +3162,24 @@ The game checks the captured NPC and reference again, walks a distant NPC to
 the player, plays the take animation and moves the item into the NPC's
 inventory. The message is not marked with `action_receipt`. The donor plugin's
 command was `TakeHeldItem`.
+
+## What the player is holding
+
+A direct typed or spoken line may carry `player_held_object` `{"name": "Alva's
+Journal", "owner": "Alva"}` while the player holds an object with the grab key
+or in a VR hand. It is a scene fact with no capability of its own, sent whether
+or not an NPC may take the object, and it is not checked against anything.
+`owner` is optional: the NPC the object belongs to, never the player. A missing
+or malformed value is ignored. The ordinary turn then ends, after
+`<speech_to_answer>` and its instruction, with
+
+```text
+>>Note: Varek is holding Alva's Journal in his hands right now. It belongs to Alva.
+```
+
+The pronoun follows the player's sex in `scene_observation`, "their" when the
+game did not read it (`PlayerHeldObject`). A game that sends only `held_item`
+gets the same note without the owner. Rechat follow-ups do not write it.
 
 ## Director scene notes
 
@@ -3344,11 +3354,12 @@ mode. The prefix is not an action id. The response schema, the stored plan,
 the queue message, sealed room fields, target fields, eligibility and receipts
 are unchanged. The scene is still approved by the one existing JEV call.
 
-The model then returns JSON:
+The Director model sets the scene and writes no dialogue. It turns the direction
+into beats, one instruction per line for the NPC that plays it, and returns JSON:
 
 ```json
 {
-  "lines": [{"speaker": "c1", "listener": "player", "text": "Spoken words."}],
+  "lines": [{"speaker": "c1", "listener": "player", "instruction": "c1 complains about the cold and asks for a fire."}],
   "actions": [{"speaker": "c1", "after_line": 1, "action": "sheathe_weapon"}]
 }
 ```
@@ -3356,9 +3367,10 @@ The model then returns JSON:
 `c1` is the first roster entry, then `c2`, in the request order. `listener`
 is another of those ids or `player`. The server checks the whole reply before
 it publishes anything. A speaker or listener outside the frozen cast, a line
-longer than 600 characters, control characters, more than five lines, more
+instruction longer than 600 characters, control characters, more than five lines, more
 than three actions, an action that is not on that actor's frozen list, an
-action that does not follow that actor's own line, or any field other than
+action of an actor with no line up to its `after_line` (an action placed after
+another actor's line goes to its own actor's nearest earlier one), or any field other than
 the ones above rejects the scene. An argument-free action that adds
 `arguments`, or any `parameters`, command, or script field, rejects the scene.
 `follow_actor` and `inspect` require `arguments` to be an object whose only
@@ -3368,12 +3380,22 @@ rejects the scene. The target is checked with `ActionResolver::fieldsFor()`
 and the action's existing selection. Another actor's rows do not count.
 `rent_room` takes no `arguments`. A price, a target, an item, or any other
 argument rejects the scene. The server seals `RentRoomAction::sealed()` from
-the fee frozen for that speaker. Another actor's fee does not count. A
-line whose listener is `player` ends the scene; later lines are dropped, and
-actions that belonged only to those dropped lines are not published. A
-targeted action on a dropped line is still checked, and a bad target still
-rejects the scene. No raw command, memory, biography, or inventory is
-accepted or returned.
+the fee frozen for that speaker. Another actor's fee does not count. Any line
+may be addressed to `player`, not only the last, and a line addressed to its own
+speaker counts as one to `player`. No raw command, memory,
+biography, or inventory is accepted from the Director.
+
+Each NPC then plays its part (`DirectorScenePerformance`). In plan order, the
+speaker's own dialogue model gets the full prompt of an unprompted line
+(`unpromptedLinePrompt()`: profile, memories, relationships and history), with
+the instruction, who is present and what was already said in the scene as its
+turn. Its answer becomes the line's `text`; the instruction is not stored, sent
+to the game or put in the history. The request log shows one
+`dialogue.director.scene` call for the Director and one
+`dialogue.director.scene.line` call per line. A line whose model fails is left
+out with its actions and the rest are numbered again; a scene with no line left
+is not published. The emotion, intensity and language of the answer go to the
+voice and stay on the stored plan as `delivery`, which the game does not get.
 
 The published queue message has type `dialogue.director.scene` and this body:
 
@@ -3475,6 +3497,10 @@ prepared. A second post of the same line and the same speaker is the stored
 result: it does not claim a hold and does not queue another action. That
 check happens before either side effect. A different speaker for a line
 already prepared is a 409.
+
+The first report of a line also records it in the history as a spoken dialogue
+event, with the cast and the player as witnesses, so the NPCs remember the scene
+in later turns. A line that was never delivered is not recorded.
 
 For each action whose `after_line` is this line, in plan order, the server
 publishes a `dialogue.action` only when all of these hold:

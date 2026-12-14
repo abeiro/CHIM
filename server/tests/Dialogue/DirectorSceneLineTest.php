@@ -11,6 +11,7 @@ use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DirectorSceneCatalog;
 use Chim\Managers\ActionsManager\DirectorSceneLine;
+use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\DirectorSceneSpeech;
 use Chim\Managers\ActionsManager\FollowActorAction;
@@ -105,7 +106,7 @@ final class DirectorSceneLineTest extends TestCase
             ['c1' => [CompanionOrders::SLEEP_ACTION], 'c2' => [CompanionOrders::FOLLOW_ACTION]],
             [
                 'lines' => [
-                    ['speaker' => 'c1', 'listener' => 'c2', 'text' => 'I will rest.'],
+                    ['speaker' => 'c1', 'listener' => 'c2', 'instruction' => 'I will rest.'],
                 ],
                 'actions' => [
                     ['speaker' => 'c1', 'after_line' => 1, 'action' => CompanionOrders::SLEEP_ACTION],
@@ -444,8 +445,8 @@ final class DirectorSceneLineTest extends TestCase
             ],
             [
                 'lines' => [
-                    ['speaker' => 'c1', 'listener' => 'c2', 'text' => 'I will.'],
-                    ['speaker' => 'c2', 'listener' => 'c1', 'text' => 'Look at the gate.'],
+                    ['speaker' => 'c1', 'listener' => 'c2', 'instruction' => 'I will.'],
+                    ['speaker' => 'c2', 'listener' => 'c1', 'instruction' => 'Look at the gate.'],
                 ],
                 'actions' => [
                     ['speaker' => 'c1', 'after_line' => 1, 'action' => SheatheWeaponAction::ACTION],
@@ -454,6 +455,7 @@ final class DirectorSceneLineTest extends TestCase
                 ],
             ]
         );
+        $plan = DirectorScenePerformance::perform($plan, static fn (array $line): array => ['message' => $line['instruction']], 'Varek');
         $plan['actions'][] = [
             'after_line' => 1,
             'speaker_rid' => 'FF000014',
@@ -524,7 +526,7 @@ final class DirectorSceneLineTest extends TestCase
             ],
             [
                 'lines' => [
-                    ['speaker' => 'c1', 'listener' => 'c2', 'text' => 'I will.'],
+                    ['speaker' => 'c1', 'listener' => 'c2', 'instruction' => 'I will.'],
                 ],
                 'actions' => [
                     ['speaker' => 'c1', 'after_line' => 1, 'action' => SheatheWeaponAction::ACTION],
@@ -570,7 +572,7 @@ final class DirectorSceneLineTest extends TestCase
             ['c1' => [RentRoomAction::ACTION], 'c2' => []],
             [
                 'lines' => [
-                    ['speaker' => 'c1', 'listener' => 'c2', 'text' => 'I will.'],
+                    ['speaker' => 'c1', 'listener' => 'c2', 'instruction' => 'I will.'],
                 ],
                 'actions' => [[
                     'speaker' => 'c1',

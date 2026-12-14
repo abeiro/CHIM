@@ -53,6 +53,7 @@
         </testsuite>
         <testsuite name="actions">
             <directory>tests/ActionsManager</directory>
+            <directory>tests/AssistantManager</directory>
         </testsuite>
         <testsuite name="decisions">
             <directory>tests/DecisionManager</directory>

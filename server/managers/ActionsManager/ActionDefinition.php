@@ -46,8 +46,6 @@ final class ActionDefinition
     public const CONFIRM_PRISMA_ACTION = 'prisma_action';
     /** The CHIM confirmation's narrator kind (Allow / Cancel), with the game's message box as its fallback. */
     public const CONFIRM_PRISMA_NARRATOR = 'prisma_narrator';
-    /** The exact Cheat Mode console command, Run or Cancel (ConfirmationView::openConsole, message-box fallback). */
-    public const CONFIRM_PRISMA_CONSOLE = 'prisma_console';
 
     /**
      * @param string $family Family key. It is also the turn gate unless $gate says otherwise.

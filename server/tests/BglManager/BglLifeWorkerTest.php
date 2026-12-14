@@ -121,6 +121,24 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
+     * A set bgl.home is in the NPC's profile for every prompt; without one there is no home at all.
+     */
+    public function testHomeSettingIsNamedInTheProfile(): void
+    {
+        $this->setNpc($this->farengar, ['bgl.enabled' => false]);
+        $this->setNpc($this->lydia, ['bgl.enabled' => true, 'bgl.home' => 'Breezehome']);
+        self::assertSame('Breezehome', Npc::findByCharacterId($this->lydia)?->getPromptProfileTexts()['home'] ?? null);
+        $without = Npc::findByCharacterId($this->farengar)?->getPromptProfileTexts();
+        self::assertIsArray($without);
+        self::assertArrayNotHasKey('home', $without);
+
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $completion = FakeTextCompletion::always(self::ANSWER);
+        self::assertSame(1, $this->worker($completion)->run(new WorkerLimits(5, 60))->unitsDone);
+        self::assertStringContainsString("## Home\nBreezehome", $completion->promptText(0));
+    }
+
+    /**
      * A standard run stores the thought, a private bgl.thought event and the diary entry; the slot then runs no more.
      */
     public function testStandardRunStoresThoughtAndDiary(): void

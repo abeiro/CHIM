@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -62,6 +63,38 @@ namespace chim {
                 encoded += remaining > 2 ? ALPHABET[chunk & 0x3F] : '=';
             }
             return encoded;
+        }
+
+        // Decodes standard base64 with its "=" padding; nothing when argText is not exactly that.
+        static std::optional<std::string> fromBase64(std::string_view argText) {
+            if (argText.size() % 4 != 0) {
+                return std::nullopt;
+            }
+            const auto value = [](char argCharacter) -> int {
+                if (argCharacter >= 'A' && argCharacter <= 'Z') return argCharacter - 'A';
+                if (argCharacter >= 'a' && argCharacter <= 'z') return argCharacter - 'a' + 26;
+                if (argCharacter >= '0' && argCharacter <= '9') return argCharacter - '0' + 52;
+                return argCharacter == '+' ? 62 : argCharacter == '/' ? 63 : -1;
+            };
+            std::string decoded;
+            decoded.reserve(argText.size() / 4 * 3);
+            for (std::size_t index = 0; index < argText.size(); index += 4) {
+                // Padding is only allowed at the end of the last group: one or two characters.
+                const bool        last = index + 4 == argText.size();
+                const std::size_t padding = !last || argText[index + 3] != '=' ? 0 : argText[index + 2] != '=' ? 1 : 2;
+                std::uint32_t     chunk = 0;
+                for (std::size_t offset = 0; offset < 4; ++offset) {
+                    const int digit = offset >= 4 - padding ? 0 : value(argText[index + offset]);
+                    if (digit < 0) {
+                        return std::nullopt;
+                    }
+                    chunk = chunk << 6 | static_cast<std::uint32_t>(digit);
+                }
+                for (std::size_t offset = 0; offset < 3 - padding; ++offset) {
+                    decoded += static_cast<char>(chunk >> (16 - 8 * offset) & 0xFF);
+                }
+            }
+            return decoded;
         }
     };
 }

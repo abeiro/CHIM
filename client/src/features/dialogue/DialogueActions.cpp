@@ -19,7 +19,6 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/EndConversation.h"
@@ -368,12 +367,6 @@ namespace chim {
                     ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
                 }
             }
-            return;
-        }
-        if (action == CheatConsole::ACTION) {
-            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the player confirms
-            // the exact command before it runs once. The receipt follows the player's answer.
-            CheatConsole::get().onAction(argMessageId, *session, argPayload, receipt);
             return;
         }
         if (action == Toast::ACTION && (result.contains("rechat_parent_request_id") || argPayload.contains("action_receipt"))) {
