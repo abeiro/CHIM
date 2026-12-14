@@ -9391,10 +9391,12 @@ function buildPromptMessages(
     TurnActionSet::beginOffers();
     // Facts the game set with CHIM_API.SetActorState join the nearby rows as if a plugin had set them, before the
     // hook, which may change or drop them. nearbyCustomStateRows() still decides whether this turn shows any.
-    $storedFacts = $ordinaryTurn && is_string($input['session_id'] ?? null) ? ActorStates::nearbyFacts($input['session_id'], $rowActors) : [];
+    $storedFacts = $ordinaryTurn && is_string($playthroughId) && is_string($input['session_id'] ?? null)
+        ? ActorStates::nearbyFacts($playthroughId, $input['session_id'], $rowActors) : [];
     // The player's own facts (API 1.12) are no nearby row: they join as the player_state section, which the hook may
     // also replace or drop with withPluginSection().
-    $playerFacts = $ordinaryTurn && is_string($input['session_id'] ?? null) ? ActorStates::playerFacts($input['session_id']) : [];
+    $playerFacts = $ordinaryTurn && is_string($playthroughId) && is_string($input['session_id'] ?? null)
+        ? ActorStates::playerFacts($playthroughId, $input['session_id']) : [];
     if ($playerFacts !== []) {
         $playerSections = $context->sections;
         $playerSections['plugins'] = [
@@ -9549,6 +9551,7 @@ function buildPromptMessages(
     // allowed, applied after every gate has added its row (travel, move and pace included). They only remove rows.
     // ActionOfferCapture keeps the removed ids and the reasons for the catalog preview.
     $editedRows = ActionMetadata::applyToRows($offeredRows);
+    $stateSession = is_string($playthroughId) && is_string($input['session_id'] ?? null) ? $input['session_id'] : null;
     $turnContext = ActionEligibility::turnContext(
         SceneObservation::speaker($input, $listenerRid),
         is_array($sceneLocation) ? $sceneLocation : [],
@@ -9560,12 +9563,25 @@ function buildPromptMessages(
         $context->request->gamets,
         $rechatLines !== null,
         $playthroughId,
-        $listenerRid !== null && is_string($input['session_id'] ?? null) ? ActorStates::keysOf($input['session_id'], $listenerRid) : null
+        $stateSession !== null && $listenerRid !== null ? ActorStates::keysOf($playthroughId, $stateSession, $listenerRid) : null,
+        is_array($input[SceneObservation::FIELD]['player'] ?? null) ? $input[SceneObservation::FIELD]['player'] : null,
+        $stateSession !== null ? ActorStates::keysOf($playthroughId, $stateSession, RuntimeId::PLAYER) : null
     );
     ActionEligibility::forget();
     $eligibility = ActionEligibility::filterRows($editedRows['rows'], $npcId, $turnContext);
     $offeredRows = $eligibility['rows'];
     $policyWithheld = [...$editedRows['withheld'], ...$eligibility['withheld']];
+    // A plugin content action that replaces built-ins hides them while it is offered on this line.
+    $replacedRows = ContentActions::replacements(array_column($offeredRows, 'name'));
+    if ($replacedRows !== []) {
+        $offeredRows = array_values(array_filter(
+            $offeredRows,
+            static fn (mixed $row): bool => !is_array($row) || !isset($replacedRows[$row['name'] ?? ''])
+        ));
+        foreach ($replacedRows as $builtin => $label) {
+            $policyWithheld[] = ['id' => $builtin, 'reason' => ActionEligibility::REPLACED, 'detail' => 'Replaced by ' . $label . '.'];
+        }
+    }
     if ($guardActionsOnly) {
         // Books are built in whenever actions are offered. This comment lists only the four guard
         // rows the turn already accepted. A plugin or plugin row is not one of those, even when

@@ -381,31 +381,59 @@ final class PluginGameDAO
     }
 
     /**
-     * Removes one actor's fact under one key in a load session; returns how many were removed.
+     * Stores one actor fact until it is cleared, for the whole playthrough, replacing the same actor's fact under the
+     * same key. A timed fact under that key in this load session is removed, so one key has one fact.
      */
-    public static function clearActorState(string $sessionId, string $rid, string $key): int
+    public static function setActorFact(string $playthroughId, string $sessionId, string $rid, string $key, string $text, DateTimeImmutable $now): void
     {
-        return self::connection()->executeStatement(
+        $connection = self::connection();
+        $connection->executeStatement(
             'DELETE FROM core_plugin_actor_state WHERE session_id = :session AND rid = :rid AND state_key = :key',
             ['session' => $sessionId, 'rid' => $rid, 'key' => $key]
+        );
+        $connection->executeStatement(
+            'INSERT INTO core_plugin_actor_fact (playthrough_id, rid, state_key, text, updated_at) '
+            . 'VALUES (:playthrough, :rid, :key, :text, :now) '
+            . 'ON CONFLICT (playthrough_id, rid, state_key) DO UPDATE SET text = EXCLUDED.text, updated_at = EXCLUDED.updated_at',
+            ['playthrough' => $playthroughId, 'rid' => $rid, 'key' => $key, 'text' => $text, 'now' => self::time($now)]
         );
     }
 
     /**
-     * Returns the live facts about some actors in one load session, oldest change first.
+     * Removes one actor's fact under one key: the timed one of the load session and the one kept until cleared.
+     * Returns how many were removed.
+     */
+    public static function clearActorState(string $playthroughId, string $sessionId, string $rid, string $key): int
+    {
+        $connection = self::connection();
+
+        return $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_state WHERE session_id = :session AND rid = :rid AND state_key = :key',
+            ['session' => $sessionId, 'rid' => $rid, 'key' => $key]
+        ) + $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_fact WHERE playthrough_id = :playthrough AND rid = :rid AND state_key = :key',
+            ['playthrough' => $playthroughId, 'rid' => $rid, 'key' => $key]
+        );
+    }
+
+    /**
+     * Returns the live facts about some actors: the timed ones of one load session and the playthrough's facts kept
+     * until cleared, oldest change first.
      *
      * @param list<string> $rids
      * @return list<array{rid: string, state_key: string, text: string}>
      */
-    public static function actorStates(string $sessionId, array $rids, DateTimeImmutable $now): array
+    public static function actorStates(string $playthroughId, string $sessionId, array $rids, DateTimeImmutable $now): array
     {
         if ($rids === []) {
             return [];
         }
         $rows = self::connection()->fetchAllAssociative(
-            'SELECT rid, state_key, text FROM core_plugin_actor_state WHERE session_id = :session AND rid IN (:rids) '
-            . 'AND expires_at > :now ORDER BY updated_at, state_key',
-            ['session' => $sessionId, 'rids' => array_values($rids), 'now' => self::time($now)],
+            'SELECT rid, state_key, text, updated_at FROM core_plugin_actor_state WHERE session_id = :session AND rid IN (:rids) '
+            . 'AND expires_at > :now '
+            . 'UNION ALL SELECT rid, state_key, text, updated_at FROM core_plugin_actor_fact '
+            . 'WHERE playthrough_id = :playthrough AND rid IN (:rids) ORDER BY updated_at, state_key',
+            ['session' => $sessionId, 'playthrough' => $playthroughId, 'rids' => array_values($rids), 'now' => self::time($now)],
             ['rids' => ArrayParameterType::STRING]
         );
 

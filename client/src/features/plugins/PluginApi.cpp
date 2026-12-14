@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <regex>
 #include <vector>
 
@@ -55,6 +56,40 @@ namespace chim {
                 start = dot + 1;
             }
             return parts;
+        }
+
+        // True for an actor state key "<plugin id>.<name>", already lowered.
+        bool isActorStateKey(const std::string& argKey) {
+            static const std::regex KEY(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+            return std::regex_match(argKey, KEY);
+        }
+
+        // The value argName of an action's argsJson: a top-level one, or with argSetting one under "settings". Nothing for
+        // bad or too long JSON or a missing name. Papyrus may hand the name back in another case, so a key that differs
+        // only in case is found too.
+        std::optional<nlohmann::json> argsValue(const std::string& argArgsJson, const std::string& argName, bool argSetting) {
+            if (argArgsJson.empty() || argArgsJson.size() > PluginApi::MAX_ARGS_JSON_BYTES || argName.empty()) {
+                return std::nullopt;
+            }
+            const auto document = nlohmann::json::parse(argArgsJson, nullptr, false);
+            if (!document.is_object()) {
+                return std::nullopt;
+            }
+            const auto settings = document.find("settings");
+            if (argSetting && (settings == document.end() || !settings->is_object())) {
+                return std::nullopt;
+            }
+            const auto& values = argSetting ? *settings : document;
+            if (const auto exact = values.find(argName); exact != values.end()) {
+                return *exact;
+            }
+            const auto wanted = Text::folded(argName);
+            for (const auto& [key, value] : values.items()) {
+                if (Text::folded(key) == wanted) {
+                    return value;
+                }
+            }
+            return std::nullopt;
         }
 
         // True when argVersion is at least argMinimum, part by part.
@@ -93,6 +128,11 @@ namespace chim {
         argVm->RegisterFunction("GetHostilesNearPlayer", SCRIPT_NAME, getHostilesNearPlayer, false);
         argVm->RegisterFunction("FindNearbyActor", SCRIPT_NAME, findNearbyActor, false);
         argVm->RegisterFunction("IsInputCaptured", SCRIPT_NAME, isInputCaptured, false);
+        argVm->RegisterFunction("GetArgString", SCRIPT_NAME, getArgString, true);
+        argVm->RegisterFunction("GetSettingString", SCRIPT_NAME, getSettingString, true);
+        argVm->RegisterFunction("GetSettingInt", SCRIPT_NAME, getSettingInt, true);
+        argVm->RegisterFunction("GetSettingFloat", SCRIPT_NAME, getSettingFloat, true);
+        argVm->RegisterFunction("GetSettingBool", SCRIPT_NAME, getSettingBool, true);
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
     }
 
@@ -116,7 +156,8 @@ namespace chim {
     }
 
     void PluginApi::onLoadReady() {
-        // Facts of the old load are forgotten; the server drops them with its session.
+        // Facts of the old load are forgotten here. The server drops timed ones with its session and keeps a fact set
+        // with ttlSeconds 0 for the playthrough, which ClearActorState can still remove.
         {
             std::lock_guard lock(mutex);
             actorStates.clear();
@@ -125,6 +166,8 @@ namespace chim {
         sendModEvent(READY_EVENT, "", static_cast<float>(API_VERSION));
         // Removals the last sync listed and this game has not heard yet, after CHIM_Ready.
         PluginSync::get().sendRemovedEvents();
+        // Plugins enabled in the status cache already hear OnChimGameLoaded now; the rest when their status arrives.
+        PluginSync::get().callLoadHooks();
     }
 
     void PluginApi::onMenuChanged(const std::string& argMenuName, bool argOpening) {
@@ -414,11 +457,11 @@ namespace chim {
     }
 
     bool PluginApi::setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds) {
-        // The fact is remembered until it expires, so ClearActorState can answer whether it was set.
-        static const std::regex KEY(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        // ttlSeconds 1 to 3600 is a timed fact; 0 keeps it until ClearActorState, and the server keeps it for the whole
+        // playthrough, across loads. The local map only bounds how many facts one load sets.
         const auto key = Text::folded(argKey);
         const auto characters = characterCount(argText);
-        if (!argNpc || !std::regex_match(key, KEY) || characters == 0 || characters > MAX_ACTOR_STATE_TEXT_CHARACTERS || argTtlSeconds < 1 ||
+        if (!argNpc || !isActorStateKey(key) || characters == 0 || characters > MAX_ACTOR_STATE_TEXT_CHARACTERS || argTtlSeconds < 0 ||
             argTtlSeconds > MAX_ACTOR_STATE_TTL_SECONDS) {
             spdlog::warn("actor_state_refused key={} characters={} ttl_seconds={}", key.substr(0, 100), characters, argTtlSeconds);
             return false;
@@ -440,32 +483,32 @@ namespace chim {
             spdlog::info("actor_state_refused key={} reason=not_queued", key);
             return false;
         }
+        const auto expiry = argTtlSeconds == 0 ? std::chrono::steady_clock::time_point::max()
+                                               : std::chrono::steady_clock::now() + std::chrono::seconds(argTtlSeconds);
         std::lock_guard lock(self.mutex);
-        self.actorStates[{actorId, key}] = {LoadEpoch::ready(), std::chrono::steady_clock::now() + std::chrono::seconds(argTtlSeconds)};
+        self.actorStates[{actorId, key}] = {LoadEpoch::ready(), expiry};
         return true;
     }
 
     bool PluginApi::clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey) {
-        // Only a fact this load set and that has not expired is removed on the server.
-        if (!argNpc) {
+        // The removal is always posted: a fact kept until cleared may come from an earlier load, which this load's map
+        // never saw. True when the removal was queued.
+        const auto key = Text::folded(argKey);
+        if (!argNpc || !isActorStateKey(key)) {
+            spdlog::warn("actor_state_clear_refused key={}", key.substr(0, 100));
             return false;
         }
         const auto actorId = argNpc->GetFormID();
-        const auto key = Text::folded(argKey);
         auto&      self = get();
         {
             std::lock_guard lock(self.mutex);
-            const auto found = self.actorStates.find({actorId, key});
-            if (found == self.actorStates.end()) {
-                return false;
-            }
-            const bool live = LoadEpoch::isReady(found->second.first) && found->second.second > std::chrono::steady_clock::now();
-            self.actorStates.erase(found);
-            if (!live) {
-                return false;
-            }
+            self.actorStates.erase({actorId, key});
         }
-        return self.postActorState(actorId, key, "", 0);
+        if (!self.postActorState(actorId, key, "", 0)) {
+            spdlog::info("actor_state_clear_refused key={} reason=not_queued", key);
+            return false;
+        }
+        return true;
     }
 
     bool PluginApi::completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail) {
@@ -488,5 +531,50 @@ namespace chim {
     bool PluginApi::isInputCaptured(RE::StaticFunctionTag*) {
         // Registered for the game thread, where the views change their state.
         return inputCaptured();
+    }
+
+    std::string PluginApi::getArgString(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName) {
+        // Pure text parsing, so any Papyrus thread may call it. Only a JSON string is returned.
+        const auto value = argsValue(argArgsJson, argName, false);
+        return value && value->is_string() ? value->get<std::string>() : std::string();
+    }
+
+    std::string PluginApi::getSettingString(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::string argDefault) {
+        // A setting of another type reads as the default.
+        const auto value = argsValue(argArgsJson, argName, true);
+        return value && value->is_string() ? value->get<std::string>() : argDefault;
+    }
+
+    std::int32_t PluginApi::getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault) {
+        // A JSON integer, or a float with no fractional part, that fits in a Papyrus Int; anything else is the default.
+        const auto value = argsValue(argArgsJson, argName, true);
+        if (!value || !value->is_number()) {
+            return argDefault;
+        }
+        constexpr double LOWEST = static_cast<double>(std::numeric_limits<std::int32_t>::min());
+        constexpr double HIGHEST = static_cast<double>(std::numeric_limits<std::int32_t>::max());
+        if (value->is_number_integer()) {
+            const auto number = value->is_number_unsigned() ? static_cast<double>(value->get<std::uint64_t>()) : static_cast<double>(value->get<std::int64_t>());
+            return number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number) : argDefault;
+        }
+        const auto number = value->get<double>();
+        return std::isfinite(number) && number == std::floor(number) && number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number)
+                                                                                                          : argDefault;
+    }
+
+    float PluginApi::getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault) {
+        // Any JSON number that fits a Papyrus Float.
+        const auto value = argsValue(argArgsJson, argName, true);
+        if (!value || !value->is_number()) {
+            return argDefault;
+        }
+        const auto number = static_cast<float>(value->get<double>());
+        return std::isfinite(number) ? number : argDefault;
+    }
+
+    bool PluginApi::getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault) {
+        // Only a JSON boolean; "true" or 1 read as the default.
+        const auto value = argsValue(argArgsJson, argName, true);
+        return value && value->is_boolean() ? value->get<bool>() : argDefault;
     }
 }

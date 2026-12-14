@@ -86,7 +86,7 @@
                 <span class="ac-row-summary"{% if action.metadata is defined %} data-ac-row-text{% endif %}>{{ action.summary ?: action.instruction }}</span>
             </button>
             <span class="ac-badges">
-                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}{% if action.replaced_by %}<span class="ac-badge ac-badge-source" title="A plugin action hides this one while it is offered">Replaced by plugin</span>{% endif %}
             </span>
             <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ action.label|e('html_attr') }}">Edit</button>
         </div>
@@ -170,6 +170,7 @@
         <h4>When the game offers it</h4>
         <ul class="ac-points">{% for gate in action.gates %}<li>{{ gate }}</li>{% endfor %}</ul>
         {% if action.claims %}<div class="ac-notice ac-notice-error" role="note"><p><strong>Shared ID</strong></p><ul>{% for note in action.claims %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if action.replaced_by %}<div class="ac-notice" role="note"><p><strong>Replaced by a plugin action</strong></p><ul>{% for by in action.replaced_by %}<li>{{ by.label }} (<code>{{ by.id }}</code>, plugin {{ by.owner }}) hides this action whenever it is offered to the same NPC. Turn off "Replace built-in actions" on that action to keep both.</li>{% endfor %}</ul></div>{% endif %}
     </template>
     {% endfor %}
     {% for item in declarations %}
@@ -200,6 +201,7 @@
             <dt>Plugin</dt><dd><code>{{ item.owner }}</code> · declared in <code>content.actions</code>. Disable or uninstall the plugin to remove it.</dd>
             <dt>Papyrus script</dt><dd><code>{{ item.script }}</code>.OnChimAction, answered with CHIM_API.CompleteRequest</dd>
             <dt>Arguments</dt><dd>{% if item.params is empty %}None{% else %}{% for name, text in item.params %}<code>{{ name }}</code> {{ text }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</dd>
+            {% if item.replaces is defined and item.replaces is not empty %}<dt>Replaces</dt><dd>{% for builtin in item.replaces %}<code>{{ builtin }}</code>{% if not loop.last %}, {% endif %}{% endfor %} <span class="helper-text">Hidden while this action is offered, unless "Replace built-in actions" is off on the Behaviour tab.</span></dd>{% endif %}
         </dl>
         <div data-ac-advanced-meta></div>
         <h4>Text sent to the model</h4>

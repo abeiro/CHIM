@@ -22,6 +22,8 @@ namespace chim {
         static constexpr std::size_t MAX_SPEAKERS = 8;
         static constexpr std::size_t MAX_PRESENT = 16;
         static constexpr std::size_t MAX_COMPANIONS = 8;
+        // Most factions one speaker row lists.
+        static constexpr std::size_t MAX_FACTIONS = 32;
 
         // For a line that already carries the scene: the speaker's state and the player's look. Null when the server
         // does not read the field, off the game thread, or when nothing was read.
@@ -40,10 +42,10 @@ namespace chim {
         // True when this request may carry the observation: the server reads it and this is the game thread.
         static bool wanted();
 
-        // {rid, state}, with argWithBody also equipped and condition; null when argActor cannot be read.
+        // {rid, state, factions}, with argWithBody also equipped and condition; null when argActor cannot be read.
         static nlohmann::json speaker(RE::Actor* argActor, bool argWithBody);
 
-        // The player's race, sex, visible gear, weapon drawn and sneaking; null without a player.
+        // The player's race, sex, visible gear, weapon drawn, sneaking and in combat; null without a player.
         static nlohmann::json player();
 
         // The visible gear of argActor as [{name, slot}].

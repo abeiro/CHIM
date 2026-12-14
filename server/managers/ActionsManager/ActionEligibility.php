@@ -26,11 +26,14 @@
  *   require_state and forbid_state (in_combat, weapon_drawn, sitting, sleeping, sneaking of the
  *   answering NPC), location_type (interior or exterior), allow_locations and deny_locations (text
  *   found in the location name, without case), hours_from and hours_to (an in-game hour window,
- *   which may wrap past midnight), rechat (hide or only), and require_actor_state and
+ *   which may wrap past midnight), rechat (hide or only), require_actor_state and
  *   forbid_actor_state (keys "<plugin id>.<name>" a plugin set on the answering NPC with
- *   CHIM_API.SetActorState, see ActorStates). An unknown NPC state fails a require rule and passes a
- *   forbid rule; an unknown location, location type or hour fails the rules that need it. Context
- *   rules are checked on dialogue and Rechat turns only.
+ *   CHIM_API.SetActorState, see ActorStates), require_faction and forbid_faction (factions the
+ *   answering NPC is in now, as "<game file>:<local form id>" from its scene_observation row), and
+ *   require_player_state and forbid_player_state (the player's in_combat, weapon_drawn or sneaking, or
+ *   a plugin key set on the player). An unknown NPC state, faction or player state fails a require rule
+ *   and passes a forbid rule; an unknown location, location type or hour fails the rules that need it.
+ *   Context rules are checked on dialogue and Rechat turns only.
  *
  * These are restrictions on top of the game's offer. A policy read that fails is logged and the
  * defaults apply, as they do before the database is booted. The metadata gates of the declared
@@ -80,6 +83,10 @@ final class ActionEligibility
     public const RULE_HOURS = 'rule_hours';
     public const RULE_RECHAT = 'rule_rechat';
     public const RULE_ACTOR_STATE = 'rule_actor_state';
+    public const RULE_FACTION = 'rule_faction';
+    public const RULE_PLAYER_STATE = 'rule_player_state';
+    /** A built-in hidden because a plugin content action that replaces it is offered (ContentActions::replacements). */
+    public const REPLACED = 'replaced';
     public const COOLDOWN = 'cooldown';
 
     /** NPC states a context rule may require or forbid, as the turn's listener state reports them. */
@@ -88,13 +95,21 @@ final class ActionEligibility
     /** Most plugin state keys one require_actor_state or forbid_actor_state list may name. */
     public const MAX_STATE_KEYS = 8;
 
+    /** The player facts the game reports on every line (scene_observation.player), for the player state rules. */
+    public const PLAYER_FLAGS = ['in_combat', 'weapon_drawn', 'sneaking'];
+
+    /** A faction as "<game file>:<local form id>", such as Skyrim.esm:0005C84E; at most MAX_FACTIONS per list. */
+    public const FACTION_PATTERN = '#\A[^\\/:*?"<>|\p{C}]{1,250}\.es[mpl]:[0-9A-Fa-f]{1,8}\z#u';
+    public const MAX_FACTIONS = 16;
+
     /** Who a context rule may offer an action to. */
     public const AUDIENCES = ['npc', 'follower'];
 
     /** The context rule fields every built-in and plugin content action accepts. */
     public const CONTEXT_FIELDS = [
         'available_to', 'require_state', 'forbid_state', 'location_type', 'allow_locations', 'deny_locations',
-        'hours_from', 'hours_to', 'rechat', 'require_actor_state', 'forbid_actor_state',
+        'hours_from', 'hours_to', 'rechat', 'require_actor_state', 'forbid_actor_state', 'require_faction', 'forbid_faction',
+        'require_player_state', 'forbid_player_state',
     ];
 
     /**
@@ -104,7 +119,7 @@ final class ActionEligibility
     public const CONTENT_FIELDS = [
         'allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions', 'available_to', 'require_state', 'forbid_state',
         'location_type', 'allow_locations', 'deny_locations', 'hours_from', 'hours_to', 'require_actor_state',
-        'forbid_actor_state', 'cooldown_seconds',
+        'forbid_actor_state', 'require_faction', 'forbid_faction', 'require_player_state', 'forbid_player_state', 'cooldown_seconds',
     ];
 
     private const LIST_FIELDS = ['allow_npcs', 'deny_npcs', 'allow_factions', 'deny_factions'];
@@ -347,8 +362,10 @@ final class ActionEligibility
         if (array_intersect($stored['require_state'] ?? [], $stored['forbid_state'] ?? []) !== []) {
             throw new InvalidArgumentException('A state cannot be both required and forbidden.');
         }
-        if (array_intersect($stored['require_actor_state'] ?? [], $stored['forbid_actor_state'] ?? []) !== []) {
-            throw new InvalidArgumentException('A plugin state cannot be both required and forbidden.');
+        foreach (['actor_state' => 'A plugin state', 'faction' => 'A faction', 'player_state' => 'A player state'] as $rule => $words) {
+            if (array_intersect($stored['require_' . $rule] ?? [], $stored['forbid_' . $rule] ?? []) !== []) {
+                throw new InvalidArgumentException($words . ' cannot be both required and forbidden.');
+            }
         }
         ksort($stored);
 
@@ -386,6 +403,40 @@ final class ActionEligibility
             if (!$valid) {
                 throw new InvalidArgumentException($name . ' must be a list of up to ' . self::MAX_STATE_KEYS
                     . ' different plugin state keys such as my-mod.follower.');
+            }
+            sort($value);
+
+            return $value === [] ? null : $value;
+        }
+        if ($name === 'require_faction' || $name === 'forbid_faction') {
+            // Stored as "<game file>:<8 hex digits>", sorted without case, so the same factions store the same list.
+            $valid = is_array($value) && array_is_list($value) && count($value) <= self::MAX_FACTIONS;
+            $factions = [];
+            foreach ($valid ? $value : [] as $faction) {
+                $canonical = is_string($faction) ? self::faction($faction) : null;
+                $valid = $valid && $canonical !== null && !isset($factions[strtolower($canonical)]);
+                if ($canonical !== null) {
+                    $factions[strtolower($canonical)] = $canonical;
+                }
+            }
+            if (!$valid) {
+                throw new InvalidArgumentException($name . ' must be a list of up to ' . self::MAX_FACTIONS
+                    . ' different factions written as <game file>:<form id>, such as Skyrim.esm:0005C84E.');
+            }
+            ksort($factions);
+
+            return $factions === [] ? null : array_values($factions);
+        }
+        if ($name === 'require_player_state' || $name === 'forbid_player_state') {
+            $valid = is_array($value) && array_is_list($value) && count($value) <= self::MAX_STATE_KEYS
+                && count(array_unique($value, SORT_REGULAR)) === count($value);
+            foreach ($valid ? $value : [] as $fact) {
+                $valid = $valid && is_string($fact)
+                    && (in_array($fact, self::PLAYER_FLAGS, true) || preg_match(ActorStates::KEY_PATTERN, $fact) === 1);
+            }
+            if (!$valid) {
+                throw new InvalidArgumentException($name . ' must be a list of up to ' . self::MAX_STATE_KEYS . ' different entries: '
+                    . implode(', ', self::PLAYER_FLAGS) . ', or a plugin state key such as my-mod.hungry.');
             }
             sort($value);
 
@@ -728,13 +779,17 @@ final class ActionEligibility
      * observed. $location is the turn's location object (name, interior). $companionRids are the player's
      * party members the game listed. $playthroughId scopes the generic cooldowns to this playthrough.
      * $actorStateKeys are the plugin state keys live on the answering NPC (ActorStates::keysOf); null means
-     * they could not be read.
+     * they could not be read. $playerScene is scene_observation.player and $playerStateKeys the keys live on the
+     * player; the player facts are the true flags of the first and the keys of the second, null when both are unknown.
+     * The NPC's factions come from its speaker entry; null when the entry is missing.
      *
      * @param array<string, mixed>|null $speakerScene
      * @param array<string, mixed> $location
      * @param list<string> $companionRids
      * @param list<string>|null $actorStateKeys
-     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool, playthrough: string|null, actor_states: list<string>|null}
+     * @param array<string, mixed>|null $playerScene
+     * @param list<string>|null $playerStateKeys
+     * @return array{audience: string, state: array<string, bool>|null, interior: bool|null, location: string|null, hour: int|null, rechat: bool, playthrough: string|null, actor_states: list<string>|null, factions: list<string>|null, player_state: list<string>|null}
      */
     public static function turnContext(
         ?array $speakerScene,
@@ -745,6 +800,8 @@ final class ActionEligibility
         bool $rechat,
         ?string $playthroughId = null,
         ?array $actorStateKeys = null,
+        ?array $playerScene = null,
+        ?array $playerStateKeys = null,
     ): array {
         $state = null;
         if (is_array($speakerScene)) {
@@ -759,6 +816,21 @@ final class ActionEligibility
             ];
         }
         $name = $location['name'] ?? null;
+        $factions = null;
+        if (is_array($speakerScene)) {
+            $factions = [];
+            foreach (is_array($speakerScene['factions'] ?? null) ? $speakerScene['factions'] : [] as $faction) {
+                $canonical = is_string($faction) ? self::faction($faction) : null;
+                if ($canonical !== null) {
+                    $factions[] = strtolower($canonical);
+                }
+            }
+        }
+        $playerState = null;
+        if ($playerScene !== null || $playerStateKeys !== null) {
+            $flags = array_values(array_filter(self::PLAYER_FLAGS, static fn (string $flag): bool => ($playerScene[$flag] ?? null) === true));
+            $playerState = [...$flags, ...($playerStateKeys ?? [])];
+        }
 
         return [
             'audience' => $listenerRid !== null && in_array($listenerRid, $companionRids, true) ? 'follower' : 'npc',
@@ -769,6 +841,8 @@ final class ActionEligibility
             'rechat' => $rechat,
             'playthrough' => $playthroughId,
             'actor_states' => $actorStateKeys,
+            'factions' => $factions,
+            'player_state' => $playerState,
         ];
     }
 
@@ -820,6 +894,30 @@ final class ActionEligibility
                 return self::verdict(false, self::RULE_ACTOR_STATE, 'Hidden while the NPC has plugin state ' . $key . '.');
             }
         }
+        $factions = is_array($turn['factions'] ?? null) ? $turn['factions'] : null;
+        foreach ($policy['require_faction'] ?? [] as $faction) {
+            if ($factions === null || !in_array(strtolower(self::faction($faction) ?? $faction), $factions, true)) {
+                return self::verdict(false, self::RULE_FACTION, 'Needs the NPC to be in faction ' . $faction
+                    . ($factions === null ? ', and its factions were not reported.' : '.'));
+            }
+        }
+        foreach ($policy['forbid_faction'] ?? [] as $faction) {
+            if ($factions !== null && in_array(strtolower(self::faction($faction) ?? $faction), $factions, true)) {
+                return self::verdict(false, self::RULE_FACTION, 'Hidden while the NPC is in faction ' . $faction . '.');
+            }
+        }
+        $playerState = is_array($turn['player_state'] ?? null) ? $turn['player_state'] : null;
+        foreach ($policy['require_player_state'] ?? [] as $fact) {
+            if ($playerState === null || !in_array($fact, $playerState, true)) {
+                return self::verdict(false, self::RULE_PLAYER_STATE, 'Needs the player to have ' . $fact
+                    . ($playerState === null ? ', and the player state was not reported.' : '.'));
+            }
+        }
+        foreach ($policy['forbid_player_state'] ?? [] as $fact) {
+            if ($playerState !== null && in_array($fact, $playerState, true)) {
+                return self::verdict(false, self::RULE_PLAYER_STATE, 'Hidden while the player has ' . $fact . '.');
+            }
+        }
         $type = $policy['location_type'] ?? null;
         $interior = $turn['interior'] ?? null;
         if ($type !== null && (!is_bool($interior) || $interior !== ($type === 'interior'))) {
@@ -848,6 +946,19 @@ final class ActionEligibility
         }
 
         return null;
+    }
+
+    /**
+     * Returns a faction written as "<game file>:<local form id>" with the id as 8 uppercase hex digits, or null.
+     */
+    private static function faction(string $text): ?string
+    {
+        if (preg_match(self::FACTION_PATTERN, $text) !== 1) {
+            return null;
+        }
+        $colon = strrpos($text, ':');
+
+        return substr($text, 0, $colon) . ':' . str_pad(strtoupper(substr($text, $colon + 1)), 8, '0', STR_PAD_LEFT);
     }
 
     /**

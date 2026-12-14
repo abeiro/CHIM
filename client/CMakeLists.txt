@@ -354,7 +354,8 @@ target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plu
 	src/features/plugins/PluginTurns.cpp src/features/plugins/PluginTurns.h
 	src/features/plugins/NpcOverrides.cpp src/features/plugins/NpcOverrides.h
 	src/features/plugins/ChimCppApi.cpp src/features/plugins/ChimCppApi.h src/features/plugins/CHIM_API.h
-	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h)
+	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
+	src/features/dev/TestInput.cpp src/features/dev/TestInput.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)

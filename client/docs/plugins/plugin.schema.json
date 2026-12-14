@@ -169,6 +169,11 @@
         "then": {"not": {"required": ["interval_seconds"]}}
       }
     },
+    "load_script": {
+      "description": "A Papyrus script of the plugin's game half. Once per game load, while the plugin is enabled, the game calls its global Function OnChimGameLoaded() with no arguments. Needs game API level 1.",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+    },
     "page": {
       "description": "The plugin's one page, opened from Server Plugins and served from its web/ folder.",
       "type": "object",

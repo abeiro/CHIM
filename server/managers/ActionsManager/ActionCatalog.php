@@ -116,6 +116,11 @@ final class ActionCatalog
         $builtins = ActionMetadata::annotateBuiltins($builtins);
         // Who may be offered each built-in and its cooldown. The page edits these through /edit/action-policy.
         $builtins = ActionEligibility::annotateBuiltins($builtins);
+        // Plugin content actions that hide a built-in while they are offered ("replaces" in content.actions).
+        $replacedBy = ContentActions::replacedBy();
+        foreach ($builtins as $index => $action) {
+            $builtins[$index]['replaced_by'] = $replacedBy[$action['id']] ?? [];
+        }
 
         return ['builtins' => $builtins, 'plugins' => $plugins, 'content' => self::content(), 'claims' => $claims];
     }

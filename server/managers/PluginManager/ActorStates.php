@@ -13,6 +13,10 @@
  * Since API 1.12 the player takes facts too (rid 00000014, or "player"). They
  * are not a nearby actors row: playerFacts() hands them to the answering NPC's
  * prompt as the player_state section, after player_identity.
+ *
+ * A lifetime of 0 keeps the fact until the plugin clears it, for the whole
+ * playthrough (core_plugin_actor_fact), so it is still there after a game load.
+ * Reads return the session's timed facts and the playthrough's kept facts together.
  */
 declare(strict_types=1);
 
@@ -80,7 +84,8 @@ final class ActorStates
     }
 
     /**
-     * Stores, replaces or (with blank text) removes one fact for a load session.
+     * Stores, replaces or (with blank text) removes one fact: for a load session, or with a lifetime of 0 for the
+     * playthrough until it is cleared. A removal clears both kinds.
      *
      * @throws InvalidArgumentException When the key, text or lifetime is not allowed.
      */
@@ -91,15 +96,20 @@ final class ActorStates
         }
         Database::boot();
         if (NearbyActorCustomState::isBlank($text)) {
-            PluginGameDAO::clearActorState($sessionId, $rid, $key);
+            PluginGameDAO::clearActorState($playthroughId, $sessionId, $rid, $key);
             return;
         }
         $line = NearbyActorCustomState::line($text);
-        if ($line === '' || $ttlSeconds < 1 || $ttlSeconds > self::MAX_TTL_SECONDS) {
-            throw new InvalidArgumentException('text must be 1-' . NearbyActorCustomState::MAX_CHARS . ' characters and ttl_seconds 1-'
-                . self::MAX_TTL_SECONDS . '.');
+        if ($line === '' || $ttlSeconds < 0 || $ttlSeconds > self::MAX_TTL_SECONDS) {
+            throw new InvalidArgumentException('text must be 1-' . NearbyActorCustomState::MAX_CHARS . ' characters and ttl_seconds 0-'
+                . self::MAX_TTL_SECONDS . ' (0 keeps it until cleared).');
         }
         $now = new DateTimeImmutable('now', new DateTimeZone('UTC'));
+        if ($ttlSeconds === 0) {
+            PluginGameDAO::setActorFact($playthroughId, $sessionId, $rid, $key, $line, $now);
+            return;
+        }
+        PluginGameDAO::clearActorState($playthroughId, $sessionId, $rid, $key);
         PluginGameDAO::setActorState($playthroughId, $sessionId, $rid, $key, $line, $now->modify("+{$ttlSeconds} seconds"), $now);
     }
 
@@ -111,11 +121,11 @@ final class ActorStates
      *
      * @return list<string>
      */
-    public static function playerFacts(string $sessionId): array
+    public static function playerFacts(string $playthroughId, string $sessionId): array
     {
         try {
             Database::boot();
-            $stored = PluginGameDAO::actorStates($sessionId, [RuntimeId::PLAYER], new DateTimeImmutable('now', new DateTimeZone('UTC')));
+            $stored = PluginGameDAO::actorStates($playthroughId, $sessionId, [RuntimeId::PLAYER], new DateTimeImmutable('now', new DateTimeZone('UTC')));
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', 'Reading the player state failed: ' . $exception::class);
             return [];
@@ -141,11 +151,11 @@ final class ActorStates
      *
      * @return list<string>|null
      */
-    public static function keysOf(string $sessionId, string $rid): ?array
+    public static function keysOf(string $playthroughId, string $sessionId, string $rid): ?array
     {
         try {
             Database::boot();
-            $stored = PluginGameDAO::actorStates($sessionId, [$rid], new DateTimeImmutable('now', new DateTimeZone('UTC')));
+            $stored = PluginGameDAO::actorStates($playthroughId, $sessionId, [$rid], new DateTimeImmutable('now', new DateTimeZone('UTC')));
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', 'Reading actor state keys failed: ' . $exception::class);
             return null;
@@ -163,7 +173,7 @@ final class ActorStates
      * @param array<int, mixed> $rows The scene actors of the nearby_actors rows, by row position, each with its rid.
      * @return array<int, string>
      */
-    public static function nearbyFacts(string $sessionId, array $rows): array
+    public static function nearbyFacts(string $playthroughId, string $sessionId, array $rows): array
     {
         $positions = [];
         foreach ($rows as $position => $row) {
@@ -177,7 +187,7 @@ final class ActorStates
         }
         try {
             Database::boot();
-            $stored = PluginGameDAO::actorStates($sessionId, array_keys($positions), new DateTimeImmutable('now', new DateTimeZone('UTC')));
+            $stored = PluginGameDAO::actorStates($playthroughId, $sessionId, array_keys($positions), new DateTimeImmutable('now', new DateTimeZone('UTC')));
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'Plugins', 'Reading actor states failed: ' . $exception::class);
             return [];

@@ -1086,6 +1086,13 @@
     const RULE_ACTOR_STATES = [{ name: 'require_actor_state', label: 'Only when the NPC has' }, { name: 'forbid_actor_state', label: 'Hide when the NPC has' }];
     const STATE_KEY_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$/;
     const STATE_KEYS_MAX = 8;
+    // Factions the answering NPC is in (ActionEligibility::FACTION_PATTERN, MAX_FACTIONS) and the player's state
+    // (ActionEligibility::PLAYER_FLAGS or a plugin key set on the player).
+    const RULE_FACTIONS = [{ name: 'require_faction', label: 'Only when the NPC is in' }, { name: 'forbid_faction', label: 'Hide when the NPC is in' }];
+    const FACTION_PATTERN = /^[^\/:*?"<>|\u0000-\u001f]{1,250}\.es[mpl]:[0-9A-Fa-f]{1,8}$/;
+    const FACTIONS_MAX = 16;
+    const RULE_PLAYER_STATES = [{ name: 'require_player_state', label: 'Only when the player has' }, { name: 'forbid_player_state', label: 'Hide when the player has' }];
+    const PLAYER_FLAGS = ['in_combat', 'weapon_drawn', 'sneaking'];
 
     const policyLines = (text) => text.split(/\r\n?|\n/).map((line) => line.trim()).filter((line) => line !== '');
     const sameList = (left, right) => left.length === right.length && left.every((value, index) => value === right[index]);
@@ -1141,6 +1148,22 @@
         if ((out.require_actor_state || []).some((key) => (out.forbid_actor_state || []).includes(key))) {
             return { error: 'Plugin state: a key cannot be both required and hidden.', tab: 'offered' };
         }
+        for (const spec of RULE_FACTIONS) {
+            if (!entry.saved.fields.includes(spec.name)) continue;
+            const factions = [...new Set(policyLines(entry.draft[spec.name]))];
+            if (factions.length > FACTIONS_MAX || factions.some((faction) => !FACTION_PATTERN.test(faction))) {
+                return { error: 'Factions: up to ' + FACTIONS_MAX + ' factions such as Skyrim.esm:0005C84E, one per line.', tab: 'offered' };
+            }
+            if (factions.length) out[spec.name] = factions;
+        }
+        for (const spec of RULE_PLAYER_STATES) {
+            if (!entry.saved.fields.includes(spec.name)) continue;
+            const facts = [...new Set(policyLines(entry.draft[spec.name]))].sort();
+            if (facts.length > STATE_KEYS_MAX || facts.some((fact) => !PLAYER_FLAGS.includes(fact) && !STATE_KEY_PATTERN.test(fact))) {
+                return { error: 'Player state: up to ' + STATE_KEYS_MAX + ' of ' + PLAYER_FLAGS.join(', ') + ' or plugin keys such as my-mod.hungry.', tab: 'offered' };
+            }
+            if (facts.length) out[spec.name] = facts;
+        }
         if (entry.saved.cooldown && entry.saved.fields.includes('cooldown_seconds')) {
             const text = entry.draft.cooldown_seconds.trim();
             if (text !== '') {
@@ -1156,7 +1179,8 @@
     function policyDraftOf(saved) {
         const stored = isObject(saved.policy) ? saved.policy : {};
         const draft = { role_check: stored.role_check === true, cooldown_seconds: Number.isInteger(stored.cooldown_seconds) ? String(stored.cooldown_seconds) : '' };
-        [...POLICY_LISTS.map((spec) => spec.name), 'role_names', ...RULE_LOCATIONS.map((spec) => spec.name), ...RULE_ACTOR_STATES.map((spec) => spec.name)].forEach((name) => {
+        [...POLICY_LISTS.map((spec) => spec.name), 'role_names', ...RULE_LOCATIONS.map((spec) => spec.name), ...RULE_ACTOR_STATES.map((spec) => spec.name),
+            ...RULE_FACTIONS.map((spec) => spec.name), ...RULE_PLAYER_STATES.map((spec) => spec.name)].forEach((name) => {
             draft[name] = Array.isArray(stored[name]) ? stored[name].join('\n') : '';
         });
         const who = Array.isArray(stored.available_to) ? stored.available_to : ['npc', 'follower'];
@@ -1318,6 +1342,18 @@
             RULE_ACTOR_STATES.forEach((spec) => states.append(textArea(spec.name, spec.label, 2)));
             panels.offered.append(group('Plugin state', [states],
                 'One key per line, such as my-mod.follower: a short fact a plugin set on this NPC. A key that is not set fails "Only when" and is ignored for "Hide when".'));
+        }
+        if (RULE_FACTIONS.every((spec) => saved.fields.includes(spec.name))) {
+            const factions = make('div', { class: 'ac-rule-pair' });
+            RULE_FACTIONS.forEach((spec) => factions.append(textArea(spec.name, spec.label, 2)));
+            panels.offered.append(group('Factions', [factions],
+                'One faction per line as <game file>:<form id>, such as Skyrim.esm:0005C84E (the current follower faction). Read from the game on each line.'));
+        }
+        if (RULE_PLAYER_STATES.every((spec) => saved.fields.includes(spec.name))) {
+            const player = make('div', { class: 'ac-rule-pair' });
+            RULE_PLAYER_STATES.forEach((spec) => player.append(textArea(spec.name, spec.label, 2)));
+            panels.offered.append(group('Player state', [player],
+                'One per line: in_combat, weapon_drawn, sneaking, or a plugin key set on the player, such as my-mod.hungry.'));
         }
         const lists = POLICY_LISTS.filter((spec) => saved.fields.includes(spec.name));
         if (lists.length) {
@@ -1771,6 +1807,9 @@
             rule_hours: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved game hours.' },
             rule_rechat: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by the saved Rechat rule.' },
             rule_actor_state: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved plugin state rule.' },
+            rule_faction: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved faction rule.' },
+            rule_player_state: { text: 'Hidden by a rule', pill: 'disabled', note: 'Removed by a saved player state rule.' },
+            replaced: { text: 'Replaced', pill: 'disabled', note: 'A plugin action that replaces this one was offered on that line.' },
             not_flagged: { text: 'Not flagged', pill: 'base', note: 'The game did not offer it on that line: its flag, targets or state were absent.' },
         };
         const names = new Map();

@@ -27,9 +27,10 @@ namespace chim {
     class PluginApi {
     public:
         static constexpr auto SCRIPT_NAME = "CHIM_API";
-        // Game API version and the additive level within it (versioning.md). Version 2 started at level 0.
+        // Game API version and the additive level within it (game-api.md). Version 2 started at level 0; level 1 added
+        // FindNearbyActor, action targets, actor state kept until cleared, the load hook and the argument readers.
         static constexpr std::int32_t API_VERSION = 2;
-        static constexpr std::int32_t API_LEVEL = 0;
+        static constexpr std::int32_t API_LEVEL = 1;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -55,6 +56,8 @@ namespace chim {
         static constexpr std::size_t MAX_ACTOR_STATE_TEXT_CHARACTERS = 160;
         static constexpr std::int32_t MAX_ACTOR_STATE_TTL_SECONDS = 3600;
         static constexpr std::size_t MAX_ACTOR_STATES = 256;
+        // Longest argsJson the GetArgString and GetSetting* readers parse, in bytes; a longer one reads as the default.
+        static constexpr std::size_t MAX_ARGS_JSON_BYTES = 4096;
 
         // Returns the shared instance. It lives for the whole process.
         static PluginApi& get();
@@ -155,11 +158,17 @@ namespace chim {
         static std::int32_t getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius);
         static RE::Actor* findNearbyActor(RE::StaticFunctionTag*, std::string argName, float argRadius);
         static bool isInputCaptured(RE::StaticFunctionTag*);
+        static std::string getArgString(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName);
+        static std::string getSettingString(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::string argDefault);
+        static std::int32_t getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault);
+        static float getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault);
+        static bool getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault);
 
         std::mutex              mutex;
         std::optional<Question> question;
         std::uint64_t           nextDialogToken = 1;
-        // Under mutex: (actor, key) to the expiry of a fact set this load, so ClearActorState knows whether it was set.
+        // Under mutex: (actor, key) to the load epoch and expiry of a fact set this load (the far future for one kept until
+        // cleared), which bounds how many facts one load sets.
         std::map<std::pair<std::uint32_t, std::string>, std::pair<std::uint64_t, std::chrono::steady_clock::time_point>> actorStates;
     };
 }

@@ -36,6 +36,8 @@ final class ActionMetadata
 
     /** The confirmation value that makes the game ask Allow or Cancel before the action runs. */
     public const CONFIRM_ASK = 'ask';
+    /** The editable switch of a plugin content action that replaces built-ins: off keeps the built-ins offered. */
+    public const REPLACE_FIELD = 'replace_builtins';
 
     /** Action categories, in the order the catalog shows them. Each action has one; the user may change it. */
     public const CATEGORIES = [
@@ -1136,6 +1138,15 @@ final class ActionMetadata
         ], $content['enabled']);
         $fields['label']['default'] = $content['label'];
 
+        // A plugin action that replaces built-ins gets a switch to keep them offered, shown with its settings.
+        $replace = ($content['replaces'] ?? []) === [] ? [] : [self::REPLACE_FIELD => [
+            'type' => 'boolean',
+            'default' => true,
+            'label' => 'Replace built-in actions',
+            'note' => 'While this action is offered, hide: ' . implode(', ', $content['replaces']) . '. Off keeps them offered.',
+            'setting' => true,
+        ]];
+
         return [
             'owner' => $content['owner'],
             'id' => $content['id'],
@@ -1147,7 +1158,7 @@ final class ActionMetadata
                 $content['return_message'],
                 $content['category'],
                 $content['confirmation']
-            ) + $content['settings'],
+            ) + $content['settings'] + $replace,
         ];
     }
 

@@ -43,7 +43,7 @@ final class ManifestReader
     private const ALLOWED_FIELDS = [
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
-        'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image',
+        'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
     ];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
@@ -179,6 +179,11 @@ final class ManifestReader
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
         $content = $this->content($data['content'] ?? [], $directory, $id, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
+        // The game calls <load_script>.OnChimGameLoaded() once per game load (game API level 1); chim only checks the name.
+        if (array_key_exists('load_script', $data)
+            && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
+            $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
+        }
         if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
             $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';
         }

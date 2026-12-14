@@ -21,8 +21,11 @@ final class ContentActionFile
     /** Every key one action may have. */
     public const KEYS = [
         'id', 'label', 'summary', 'description', 'return_message', 'category', 'available_to', 'script', 'params',
-        'confirmation', 'rules', 'enabled', 'settings',
+        'confirmation', 'rules', 'enabled', 'settings', 'replaces',
     ];
+
+    /** At most this many built-ins one action may replace. */
+    public const MAX_REPLACES = 8;
 
     /** The keys every action must have. */
     private const REQUIRED = ['id', 'description', 'script'];
@@ -42,7 +45,9 @@ final class ContentActionFile
     private const SETTING_OPTION_MAX = 40;
     private const SETTING_SPAN_MAX = 1000000;
     /** Setting names that would hide one of the action's own fields. */
-    private const RESERVED_SETTINGS = ['enabled', 'label', 'summary', 'description', 'return_message', 'category', 'confirmation'];
+    private const RESERVED_SETTINGS = [
+        'enabled', 'label', 'summary', 'description', 'return_message', 'category', 'confirmation', ActionMetadata::REPLACE_FIELD,
+    ];
 
     /** The instruction an argument gets when the file gives it none. */
     private const DEFAULT_INSTRUCTIONS = [
@@ -54,8 +59,8 @@ final class ContentActionFile
      * Reads one plugin's file and returns its checked actions; problems are added to $problems with $where in front.
      *
      * Each action holds id (the wire name), label, summary, description, return_message, category, available_to,
-     * script, params (argument => instruction), confirmation (none or ask), rules, enabled and settings (name =>
-     * the editable field ActionMetadata shows and checks).
+     * script, params (argument => instruction), confirmation (none or ask), rules, enabled, settings (name =>
+     * the editable field ActionMetadata shows and checks) and replaces (built-in wire names it hides while offered).
      *
      * @param list<string> $problems
      * @return list<array<string, mixed>>
@@ -176,6 +181,18 @@ final class ContentActionFile
             $problems[] = "{$where}: enabled must be true or false.";
         }
         $settings = self::settings($entry['settings'] ?? [], $where, $problems);
+        // Built-ins hidden while this action is offered; only built-in wire names, never another plugin's action.
+        $replaces = $entry['replaces'] ?? [];
+        if (!is_array($replaces) || !array_is_list($replaces) || count($replaces) > self::MAX_REPLACES
+            || count(array_unique($replaces, SORT_REGULAR)) !== count($replaces)) {
+            $problems[] = "{$where}: replaces must be a list of up to " . self::MAX_REPLACES . ' different built-in action names.';
+            $replaces = [];
+        }
+        foreach ($replaces as $builtin) {
+            if (!is_string($builtin) || !in_array($builtin, ActionEligibility::actionIds(), true)) {
+                $problems[] = "{$where}: replaces: " . (is_string($builtin) ? $builtin : '?') . ' is not a built-in action name.';
+            }
+        }
         if (count($problems) !== $before) {
             return null;
         }
@@ -194,6 +211,7 @@ final class ContentActionFile
             'rules' => $rules,
             'enabled' => $enabled,
             'settings' => $settings,
+            'replaces' => $replaces,
         ];
     }
 

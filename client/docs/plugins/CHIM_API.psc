@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 2, level 0. chim.dll registers these natives.
+{Game API for CHIM 4 plugins, game API 2, level 1. chim.dll registers these natives.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/plugins/game-api.md}
 
@@ -8,7 +8,8 @@ Spec: docs/plugins/game-api.md}
 ; Returns 2, or 0 when chim.dll is not loaded.
 Int Function GetApiVersion() Global Native
 
-; Returns the additive level within version 2. Level 0 is the first release of version 2.
+; Returns the additive level within version 2. Level 0 is the first release of version 2; level 1 added
+; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers.
 Int Function GetApiLevel() Global Native
 
 ; ----- Events and turns -----
@@ -72,11 +73,13 @@ String Function GetPluginSetting(String id, String key) Global Native
 
 ; ----- Live actor state -----
 
-; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600).
+; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600), or with
+; ttlSeconds 0 until ClearActorState: the server keeps it for the whole playthrough, across loads (level 1).
 ; key is "<plugin id>.<name>". npc may be the player. Returns True when set.
 Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
 
-; Removes a fact set by SetActorState. Returns True when it was set.
+; Removes a fact set by SetActorState, also one kept from an earlier load. Returns True when the removal was
+; queued, False for a bad npc or key.
 Bool Function ClearActorState(Actor npc, String key) Global Native
 
 ; ----- Actions -----
@@ -84,6 +87,24 @@ Bool Function ClearActorState(Actor npc, String key) Global Native
 ; Reports the outcome of a plugin action chim.dll passed to <script>.OnChimAction. status is
 ; succeeded, failed, skipped or unknown; detail at most 200 bytes. Exactly one call returns True.
 Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+
+; Returns the top-level string value name of argsJson, such as "target" or "item", or "" when it is missing,
+; not a string, or argsJson is bad or longer than 4096 bytes (level 1).
+String Function GetArgString(String argsJson, String name) Global Native
+
+; Each returns setting name from the "settings" object of argsJson, or default when it is missing, of another type,
+; or argsJson is bad or longer than 4096 bytes (level 1). Int takes a whole number, Float any number, Bool only
+; true or false.
+String Function GetSettingString(String argsJson, String name, String default) Global Native
+Int Function GetSettingInt(String argsJson, String name, Int default) Global Native
+Float Function GetSettingFloat(String argsJson, String name, Float default) Global Native
+Bool Function GetSettingBool(String argsJson, String name, Bool default) Global Native
+
+; ----- Load hook (level 1) -----
+
+; A plugin whose plugin.json names "load_script" gets that script's global function called once per game
+; load while the plugin is enabled, also when its status arrives after the load:
+;   Function OnChimGameLoaded() Global
 
 ; ----- Interact chooser actions (game only) -----
 

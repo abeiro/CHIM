@@ -150,6 +150,9 @@ namespace chim {
         // hands with the vanilla grab, on SE/AE (0 = no key, the default). Read at startup only, and only while the
         // inventory is open, so it may share a code with a key used outside menus.
         float inventoryGrabKey = 0.0f;
+        // [Dev] TestInputFolder: for automated testing only. A folder whose .txt files are sent as typed chat lines
+        // (TestInput); empty, the default, turns it off. UTF-8 as written in chim.ini. Read at startup only.
+        std::string devTestInputFolder;
 
         // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";

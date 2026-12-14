@@ -422,7 +422,12 @@ writes an applied action with that template instead of "x: happened". The tokens
 `deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
 past midnight), `rechat` (`hide` or `only`; built-ins only, because content actions are not offered on Rechat turns) and
 `require_actor_state` and `forbid_actor_state` (up to 8 keys `<plugin id>.<name>` a plugin set on the NPC with
-`CHIM_API.SetActorState`).
+`CHIM_API.SetActorState`), `require_faction` and `forbid_faction` (up to 16 `<game file>:<form id>` factions from the
+answering NPC's `scene_observation` speaker row) and `require_player_state` and `forbid_player_state` (`in_combat`,
+`weapon_drawn`, `sneaking` from `scene_observation.player`, or plugin keys on the player).
+- **Replaces.** A content action's `replaces` lists built-ins it stands in for. After the rules, request.php asks
+  `ContentActions::replacements()` which offered built-ins an offered content action replaces (its `replace_builtins`
+  switch on) and withholds them with reason `replaced`. The catalog shows `replaced_by` on the built-in.
 - `ActionEligibility::turnContext()` reads them from the resolved listener's `scene_observation` speaker state, the turn
   location (`interior`, `name`), `actors.companions` and `gamets`, and the listener's live plugin state keys from
   `ActorStates::keysOf()`.

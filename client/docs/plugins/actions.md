@@ -68,6 +68,7 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `rules` | no | When the action is offered (below). |
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
 | `settings` | no | Values the player can change (below). |
+| `replaces` | no | Up to 8 built-in action names this action stands in for, such as `["make_follower"]` (below). |
 
 Any other key refuses the file. A refused file shows on Server Plugins with every problem listed.
 
@@ -80,6 +81,8 @@ Rules only hide an action. All fields are optional:
 | `available_to` | `["npc"]` or `["follower"]` |
 | `require_state` / `forbid_state` | Any of `in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking` (the answering NPC) |
 | `require_actor_state` / `forbid_actor_state` | Up to 8 plugin state keys `<plugin id>.<name>` set on the answering NPC with `CHIM_API.SetActorState` |
+| `require_faction` / `forbid_faction` | Up to 16 factions the answering NPC is in right now, as `<game file>:<form id>`, such as `Skyrim.esm:0005C84E` (CurrentFollowerFaction) |
+| `require_player_state` / `forbid_player_state` | Up to 8 of `in_combat`, `weapon_drawn`, `sneaking` (read from the game on every line) or plugin state keys set on the player |
 | `location_type` | `interior` or `exterior` |
 | `allow_locations` / `deny_locations` | Part of a location name, any case |
 | `hours_from` / `hours_to` | In-game hours 0 to 23, set together. May wrap past midnight. |
@@ -87,9 +90,16 @@ Rules only hide an action. All fields are optional:
 | `allow_factions` / `deny_factions` | NPC knowledge tags |
 | `cooldown_seconds` | Real seconds before the same NPC is offered it again |
 
-An unreported NPC state hides a `require_state` action and keeps a `forbid_state` one. Plugin states
-work the same way: a key that is not set on the NPC right now hides a `require_actor_state` action and
-keeps a `forbid_actor_state` one. Actions are offered on the player's own lines, not on Rechat turns.
+An unreported NPC state hides a `require_state` action and keeps a `forbid_state` one. Plugin states,
+factions and player states work the same way: anything not set or not reported right now hides a
+"require" action and keeps a "forbid" one. Actions are offered on the player's own lines, not on Rechat
+turns.
+
+- `available_to: ["follower"]` is the player-teammate rule: it offers the action only to NPCs the game
+  reports as the player's teammates on that line.
+- The faction rules read the factions the game reports for the answering NPC on that very line (rank 0
+  or higher), so they follow the game without your script publishing anything. The form id is the one
+  xEdit shows, without the load order digits.
 
 ### Rules that follow your mod's state
 
@@ -107,8 +117,54 @@ CHIM_API.ClearActorState(npc, "my-mod.follower")
 {"id": "dismiss", "rules": {"require_actor_state": ["my-mod.follower"]}}
 ```
 
-The text also appears in nearby NPCs' prompts. A state lasts at most 3600 seconds and ends on a game
-load, so set it again when it may have expired, for example each time one of your actions runs.
+The text also appears in nearby NPCs' prompts. With a lifetime of 1 to 3600 seconds a state ends then,
+or on a game load. With a lifetime of `0` it stays until you clear it, for the whole playthrough, also
+across game loads (game API level 1):
+
+```papyrus
+CHIM_API.SetActorState(npc, "my-mod.follower", "Follows the player with My Mod.", 0)
+```
+
+A kept state does not know about save files: after loading an older save it may describe something that
+is no longer true. Check it again on every load with a load script (below).
+
+### Player state
+
+Set facts on the player the same way (`CHIM_API.SetActorState(Game.GetPlayer(), ...)`) and gate actions on
+them with `require_player_state` / `forbid_player_state`:
+
+```json
+{"id": "share_food", "rules": {"require_player_state": ["my-mod.hungry"], "forbid_player_state": ["in_combat"]}}
+```
+
+### A script that runs on every game load
+
+Name a Papyrus script in `plugin.json` and CHIM calls its global `OnChimGameLoaded()` once after each
+game load (and a new game), when your plugin is enabled (game API level 1):
+
+```json
+{"id": "my-mod", "load_script": "MyModChim", "content": {"actions": "assets/actions.json"}}
+```
+
+```papyrus
+Function OnChimGameLoaded() Global
+    ; Publish or clear the states your rules read, for the save that was just loaded.
+EndFunction
+```
+
+### Replacing built-in actions
+
+List built-in action names in `replaces` when your action does the same job with your mod. While your
+action is offered to an NPC (switched on and passing its rules), the listed built-ins are not offered to
+that NPC on that line, so the model cannot pick the built-in instead:
+
+```json
+{"id": "recruit", "replaces": ["make_follower"], "rules": {"forbid_actor_state": ["my-mod.follower"]}}
+```
+
+The Actions tab shows "Replaced by plugin" on the built-in, and the player can turn the replacement off
+with **Replace built-in actions** on your action's Behaviour tab. Offer Preview shows a replaced built-in
+as "Replaced". Names must be built-in action names; any other name refuses the file.
 
 ### Settings
 
@@ -135,14 +191,17 @@ Function OnChimAction(String requestId, String asAction, Actor akActor, ObjectRe
     ; akTarget is the loaded actor named "Lydia" nearest the player, or None when none is near.
     Actor patient = akTarget as Actor
     If !patient
-        patient = CHIM_API.FindNearbyActor("Lydia", 2048.0) ; any other name works the same way
+        patient = CHIM_API.FindNearbyActor(CHIM_API.GetArgString(argsJson, "target"), 2048.0)
     EndIf
+    Int amount = CHIM_API.GetSettingInt(argsJson, "amount", 50)
     ; ...do the work...
-    CHIM_API.CompleteRequest(requestId, "succeeded", "healed 50 health")
+    CHIM_API.CompleteRequest(requestId, "succeeded", "healed " + amount + " health")
 EndFunction
 ```
 
-- `argsJson` holds the `params` the model filled in and the current `settings`, at most 4 KiB.
+- `argsJson` holds the `params` the model filled in and the current `settings`, at most 4 KiB. Read it
+  with `CHIM_API.GetArgString(argsJson, "target")` and `GetSettingInt`, `GetSettingFloat`,
+  `GetSettingBool` and `GetSettingString(argsJson, name, default)` (game API level 1).
 - `akTarget` is the loaded actor nearest the player whose name the model gave as `target`, within 4,096
   units, or `None`. The name stays in `argsJson` either way. `CHIM_API.FindNearbyActor(name, radius)`
   finds any other actor by name.

@@ -119,6 +119,11 @@ namespace chim {
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
 
+        // Game thread, for [Dev] TestInputFolder only: sends argText as a plain typed line, as Send would now, to whoever
+        // the chat addresses (the NPCs, the narrator or the assistant), without the page. False with argReason when
+        // nothing was sent.
+        static bool sendTestLine(const std::string& argText, std::string& argReason);
+
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.
         static bool openFromMenu();

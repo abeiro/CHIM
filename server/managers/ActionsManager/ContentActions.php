@@ -91,6 +91,56 @@ final class ContentActions
     }
 
     /**
+     * Returns the built-ins these offered rows lose to a content action that replaces them, as built-in => label.
+     *
+     * A content action replaces only while it is offered on this line (it is among $offeredNames, so its switch, rules
+     * and cooldown passed) and its replace_builtins switch is on. Only built-ins that are themselves offered are named.
+     *
+     * @param list<mixed> $offeredNames The names of the rows offered on this line.
+     * @return array<string, string>
+     */
+    public static function replacements(array $offeredNames): array
+    {
+        $offered = array_flip(array_filter($offeredNames, 'is_string'));
+        $replaced = [];
+        foreach (self::all() as $action) {
+            if (($action['replaces'] ?? []) === [] || !isset($offered[$action['id']])) {
+                continue;
+            }
+            $values = ActionMetadata::effective($action['owner'], $action['id'])['values'] ?? [];
+            if (($values[ActionMetadata::REPLACE_FIELD] ?? true) !== true) {
+                continue;
+            }
+            $label = is_string($values['label'] ?? null) ? $values['label'] : $action['label'];
+            foreach ($action['replaces'] as $builtin) {
+                if (isset($offered[$builtin])) {
+                    $replaced[$builtin] ??= $label;
+                }
+            }
+        }
+
+        return $replaced;
+    }
+
+    /**
+     * Returns the plugin content actions that replace a built-in, as built-in => list of {owner, id, label}, for the
+     * Action Catalog. Their replace switch is not read: the catalog shows the declaration and the switch beside it.
+     *
+     * @return array<string, list<array{owner: string, id: string, label: string}>>
+     */
+    public static function replacedBy(): array
+    {
+        $byBuiltin = [];
+        foreach (self::all() as $action) {
+            foreach ($action['replaces'] ?? [] as $builtin) {
+                $byBuiltin[$builtin][] = ['owner' => $action['owner'], 'id' => $action['id'], 'label' => $action['label']];
+            }
+        }
+
+        return $byBuiltin;
+    }
+
+    /**
      * Forgets the read, between tests.
      */
     public static function forget(): void

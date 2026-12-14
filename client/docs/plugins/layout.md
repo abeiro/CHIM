@@ -136,6 +136,7 @@ General rules:
 | `actions` | no | [Below](#actions). |
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
+| `load_script` | no | [Below](#load_script). |
 | `content` | no | [Below](#content). |
 
 Version ranges work like Composer: `^2.0`, `~2.1`, `>=2.0 <3`, `2.0.0`, `*`, and alternatives joined
@@ -269,6 +270,19 @@ The plugin's one page. Server Plugins opens it with **Open**.
 | `frame` | `shell` (default): inside chim's page shell, under its page head. `none`: your page is the whole document. |
 
 How to write the page: [server-api.md](server-api.md#pages).
+
+### load_script
+
+A Papyrus script of your game half, 1 to 64 characters of `[A-Za-z0-9_]`, not starting with a digit:
+
+```json
+"load_script": "MyMod_Loader"
+```
+
+Once per game load or new game, while the plugin is enabled, the game calls the script's global
+`Function OnChimGameLoaded()` with no arguments ([game-api.md](game-api.md#load-hook-level-1)). It
+needs game API level 1, so set `"requires": {"game_api_level": 1}` too. Ship the script's `.pex` in
+your mod's `Scripts/` folder.
 
 ### content
 

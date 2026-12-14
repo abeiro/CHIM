@@ -1,6 +1,6 @@
 # Game API
 
-`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 0. A game half never
+`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 1. A game half never
 opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
@@ -23,7 +23,17 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 | Function | Returns |
 |---|---|
 | `GetApiVersion()` | 2, or 0 when `chim.dll` is not loaded. Changes only when the API breaks. |
-| `GetApiLevel()` | 0 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
+| `GetApiLevel()` | 1 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
+
+### Levels
+
+| Level | Added |
+|---|---|
+| 0 | The first release of game API 2. |
+| 1 | `FindNearbyActor`; `akTarget` of `OnChimAction` resolved from the action's `target` argument; `SetActorState` with `ttlSeconds` 0 (kept until cleared) and `ClearActorState` that always removes; the load hook `OnChimGameLoaded` from the manifest's `load_script`; `GetArgString`, `GetSettingString`, `GetSettingInt`, `GetSettingFloat` and `GetSettingBool`; the dev test input (`[Dev] TestInputFolder`). |
+
+A plugin that uses anything from level 1 sets `"requires": {"game_api_level": 1}`, or checks
+`GetApiLevel() >= 1` first.
 
 ## Value rules
 
@@ -138,6 +148,13 @@ Bool Function ClearActorState(Actor npc, String key) Global Native
 Puts a short fact about an actor into nearby NPCs' prompts for `ttlSeconds` (1 to 3,600). `key` is
 `<plugin id>.<name>`; `text` is 1 to 160 characters. `npc` may be the player.
 
+- **Kept until cleared (level 1):** `ttlSeconds` 0 keeps the fact until `ClearActorState`. The server
+  stores it for the whole playthrough, so it survives saving and loading. Use it for lasting facts,
+  such as "is a vampire"; use a timed fact for anything that should fade.
+- **`ClearActorState`** always sends the removal, also for a fact set in an earlier load. It returns
+  `True` when the removal was queued, `False` only for a bad `npc` or `key`.
+- The C++ `setActorState` and `clearActorState` follow the same rules.
+
 ## Actions run in game
 
 The action path for plugins: declare the action in `plugin.json` with `game.script`, run its server
@@ -159,6 +176,49 @@ Bool Function CompleteRequest(String requestId, String status, String detail) Gl
 - Answer once with `CompleteRequest(requestId, status, detail)`: `succeeded`, `failed`, `skipped` or
   `unknown`; `detail` at most 200 bytes. No answer within 15 seconds gives `expired`.
 - The result reaches the server's `plugin.action.completed`.
+
+### Reading argsJson (level 1)
+
+```papyrus
+String Function GetArgString(String argsJson, String name) Global Native
+String Function GetSettingString(String argsJson, String name, String default) Global Native
+Int Function GetSettingInt(String argsJson, String name, Int default) Global Native
+Float Function GetSettingFloat(String argsJson, String name, Float default) Global Native
+Bool Function GetSettingBool(String argsJson, String name, Bool default) Global Native
+```
+
+Papyrus has no JSON reader, so these read `argsJson` for you. They only parse text: any Papyrus
+thread may call them, and no game needs to be loaded.
+
+- `GetArgString` returns the top-level string `name`, such as `"target"` or `"item"`, or `""` when it is
+  missing or not a string.
+- `GetSetting*` read `name` from the top-level `"settings"` object and return `default` when it is
+  missing or of another type. `GetSettingInt` takes a JSON integer or a whole-number float,
+  `GetSettingFloat` any number, `GetSettingBool` only `true` or `false`.
+- Bad JSON, or `argsJson` longer than 4,096 bytes, gives `""` or `default`.
+
+```papyrus
+String itemName = CHIM_API.GetArgString(argsJson, "item")
+Int amount = CHIM_API.GetSettingInt(argsJson, "amount", 1)
+```
+
+## Load hook (level 1)
+
+```papyrus
+Function OnChimGameLoaded() Global
+```
+
+Name a Papyrus script in the manifest's top-level `"load_script"` (`^[A-Za-z_][A-Za-z0-9_]{0,63}$`,
+see [layout.md](layout.md#load_script)). Once per game load or new game, `chim.dll` calls that
+script's global `OnChimGameLoaded()`, with no arguments, on the game thread.
+
+- It is called only while the plugin is enabled (`GetPluginStatus` 2). When the sync status arrives
+  after the load is ready, the call comes when the status does.
+- At most once per plugin and load. A load that ends first cancels it.
+- Use it to register for mod events and set up what must exist in every load, instead of a player
+  alias's `OnPlayerLoadGame`.
+- The log shows `plugin_load_hook_called plugin=<id> script=<script>`, or
+  `plugin_load_hook_refused` with a reason such as `script_unavailable` when the script is missing.
 
 ## Interact chooser actions
 
@@ -219,6 +279,24 @@ unless stated.
 | `CHIM_LineSpoken` | An AI line starts (NPC, the player's voiced line, or narration) | `strArg` = the line; `sender` = the speaker, `None` for the narrator |
 | `CHIM_MenuOpened`, `CHIM_MenuClosed` | A game or SKSE menu opens or closes | `strArg` = menu name |
 | `CHIM_SpeechStarted`, `CHIM_SpeechStopped` | An NPC AI line starts or stops playing | `Event OnX(Form npc)` |
+
+## Testing
+
+For automated testing only. Off by default; never ship a `chim.ini` with it set.
+
+```ini
+[Dev]
+TestInputFolder=C:\ChimTestInput
+```
+
+While a game is loaded, `chim.dll` checks the folder once a second. It takes the oldest `.txt` file
+(by write time), at most 1,000 bytes of UTF-8, deletes it and sends its trimmed text as if the player
+typed it in CHIM's chat and pressed Send: to the NPCs, the narrator or the assistant, whoever the
+chat would talk to now. One file is sent per check. An empty file is just deleted; a larger file is
+deleted and dropped. Files wait while no game is loaded.
+
+The log shows `dev_test_input_sent bytes=<n>`, or `dev_test_input_dropped reason=<reason>`
+(such as `no_target` when nobody could hear the line). The key is read at startup.
 
 ## C++ API
 
@@ -294,7 +372,7 @@ CHIM and chim developers. Actors are `{"plugin": "<game file>", "refid": "<local
 | `dialogue.plugin_turn_request` on `POST /api/v1/dialogue/request` | `RequestTurn`. Answers 202 accepted (a short line follows), 200 `skipped`, or 200 `started` with `length: full` (a `plugin.turn` with the same `turn_id` follows). |
 | `POST /api/v1/plugins/turn-result` | A turn the game ended itself: `skipped` or `failed` with a reason |
 | `POST /api/v1/plugins/action-result` | `CompleteRequest`, a cancelled confirmation or an expired action, once per request |
-| `POST /api/v1/plugins/override`, `POST /api/v1/plugins/actor-state` | `BeginOverride`/`EndOverride`/`SetMouthBusy`; `SetActorState`/`ClearActorState` |
+| `POST /api/v1/plugins/override`, `POST /api/v1/plugins/actor-state` | `BeginOverride`/`EndOverride`/`SetMouthBusy`; `SetActorState`/`ClearActorState` (`ttl_seconds` 0 with a `text` keeps the fact for the playthrough; an empty `text` removes it) |
 | `POST /api/v1/plugins/route` | `callRoute` |
 
 **Status push:** a `plugins.status` notification on the game socket, with each changed plugin's
