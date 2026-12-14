@@ -82,6 +82,15 @@ the existing system prompt, a user message with the current NPC prompt profile,
 a user message with these attributed historical lines, and a final user
 message with the roleplay and formatting instruction.
 
+## Loading a save
+
+An entry keeps the game time of its newest line, not of the moment it was
+asked for. Loading a save deletes entries after its game time like other
+history, and also every requested entry started after that save was made (the
+`core_save_point` recorded at exactly that game time), with the memories copied
+from it (`core_memory` source `npc_diary`). Without a save point at that game
+time only the game-time rule applies.
+
 ## Fingerprint, consent and repeats
 
 Two hashes are kept apart:

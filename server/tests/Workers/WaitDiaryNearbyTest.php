@@ -218,6 +218,31 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
+     * Loading a save drops a requested diary asked for after that save, and its memory, even when its lines are older.
+     */
+    public function testLoadDropsRequestedDiariesStartedAfterTheSave(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $line = $this->line($lydia, 'I will keep watch.', 90);
+        $connection = $this->database->connection;
+        $connection->executeStatement(
+            "UPDATE core_save_point SET created_at = CLOCK_TIMESTAMP() - INTERVAL '1 minute' WHERE playthrough_id = ? AND gamets = 100",
+            [WorkerDatabase::PLAYTHROUGH]
+        );
+        $before = $this->requestedEntry($lydia, 'Written before the save.', 90, 0, $line);
+        $connection->executeStatement("UPDATE core_npc_diary SET started_at = CLOCK_TIMESTAMP() - INTERVAL '2 minutes' WHERE id = ?", [$before]);
+        $after = $this->requestedEntry($lydia, 'Written after the save.', 90, 0, $line);
+        $this->database->addMemory(90, 'Kept memory.', [$lydia], $lydia, (string) $before);
+        $this->database->addMemory(90, 'Dropped memory.', [$lydia], $lydia, (string) $after);
+
+        $connection->executeStatement("UPDATE core_memory SET source_type = 'npc_diary'");
+        Playthrough::restoreLoad(WorkerDatabase::PLAYTHROUGH, 100, null, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9');
+
+        self::assertSame([$before], array_map('intval', $connection->fetchFirstColumn("SELECT id FROM core_npc_diary WHERE source = 'requested'")));
+        self::assertSame([(string) $before], $connection->fetchFirstColumn("SELECT source_key FROM core_memory WHERE source_type = 'npc_diary'"));
+    }
+
+    /**
      * The previewed current profile is sent before history, and the roleplay/format instruction is the final user message.
      */
     public function testRequestedDiaryPromptIncludesProfileAndEndsWithInstruction(): void
