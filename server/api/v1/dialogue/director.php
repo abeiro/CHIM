@@ -17,6 +17,7 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\QueuedMessage;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
+use Chim\Managers\ActionsManager\ActionMetadata;
 use Chim\Managers\ActionsManager\ActionOfferCapture;
 use Chim\Managers\ActionsManager\ActionResolver;
 use Chim\Managers\ActionsManager\CompanionOrders;
@@ -169,6 +170,8 @@ try {
         if ($sleep) {
             $offered = CompanionOrders::sleepRowsForOffer($offered, CompanionOrders::readSleepPolicy());
         }
+        // An action the user switched off is never offered, here as in dialogue. Context rules stay dialogue only.
+        $offered = ActionMetadata::applyToRows($offered)['rows'];
         // The rows above are the offer. Recording them does not change the choice.
         ActionOfferCapture::keep(
             $request->requestId,

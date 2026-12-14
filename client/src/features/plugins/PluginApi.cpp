@@ -27,7 +27,9 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <regex>
+#include <string_view>
 #include <vector>
 
 namespace chim {
@@ -55,6 +57,40 @@ namespace chim {
                 start = dot + 1;
             }
             return parts;
+        }
+
+        // True for an actor state key "<plugin id>.<name>", already lowered.
+        bool isActorStateKey(const std::string& argKey) {
+            static const std::regex KEY(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+            return std::regex_match(argKey, KEY);
+        }
+
+        // The value argName of an action's argsJson: a top-level one, or with argSetting one under "settings". Nothing for
+        // bad or too long JSON or a missing name. Papyrus may hand the name back in another case, so a key that differs
+        // only in case is found too.
+        std::optional<nlohmann::json> argsValue(const std::string& argArgsJson, const std::string& argName, bool argSetting) {
+            if (argArgsJson.empty() || argArgsJson.size() > PluginApi::MAX_ARGS_JSON_BYTES || argName.empty()) {
+                return std::nullopt;
+            }
+            const auto document = nlohmann::json::parse(argArgsJson, nullptr, false);
+            if (!document.is_object()) {
+                return std::nullopt;
+            }
+            const auto settings = document.find("settings");
+            if (argSetting && (settings == document.end() || !settings->is_object())) {
+                return std::nullopt;
+            }
+            const auto& values = argSetting ? *settings : document;
+            if (const auto exact = values.find(argName); exact != values.end()) {
+                return *exact;
+            }
+            const auto wanted = Text::folded(argName);
+            for (const auto& [key, value] : values.items()) {
+                if (Text::folded(key) == wanted) {
+                    return value;
+                }
+            }
+            return std::nullopt;
         }
 
         // True when argVersion is at least argMinimum, part by part.
@@ -91,7 +127,13 @@ namespace chim {
         argVm->RegisterFunction("ClearActorState", SCRIPT_NAME, clearActorState, true);
         argVm->RegisterFunction("CompleteRequest", SCRIPT_NAME, completeRequest, true);
         argVm->RegisterFunction("GetHostilesNearPlayer", SCRIPT_NAME, getHostilesNearPlayer, false);
+        argVm->RegisterFunction("FindNearbyActor", SCRIPT_NAME, findNearbyActor, false);
         argVm->RegisterFunction("IsInputCaptured", SCRIPT_NAME, isInputCaptured, false);
+        argVm->RegisterFunction("GetArgString", SCRIPT_NAME, getArgString, true);
+        argVm->RegisterFunction("GetSettingString", SCRIPT_NAME, getSettingString, true);
+        argVm->RegisterFunction("GetSettingInt", SCRIPT_NAME, getSettingInt, true);
+        argVm->RegisterFunction("GetSettingFloat", SCRIPT_NAME, getSettingFloat, true);
+        argVm->RegisterFunction("GetSettingBool", SCRIPT_NAME, getSettingBool, true);
         spdlog::info("chim_api_registered script={} version={} level={}", SCRIPT_NAME, API_VERSION, API_LEVEL);
     }
 
@@ -115,7 +157,8 @@ namespace chim {
     }
 
     void PluginApi::onLoadReady() {
-        // Facts of the old load are forgotten; the server drops them with its session.
+        // Facts of the old load are forgotten here. The server drops timed ones with its session and keeps a fact set
+        // with ttlSeconds 0 for the playthrough, which ClearActorState can still remove.
         {
             std::lock_guard lock(mutex);
             actorStates.clear();
@@ -124,6 +167,8 @@ namespace chim {
         sendModEvent(READY_EVENT, "", static_cast<float>(API_VERSION));
         // Removals the last sync listed and this game has not heard yet, after CHIM_Ready.
         PluginSync::get().sendRemovedEvents();
+        // Plugins enabled in the status cache already hear OnChimGameLoaded now; the rest when their status arrives.
+        PluginSync::get().callLoadHooks();
     }
 
     void PluginApi::onMenuChanged(const std::string& argMenuName, bool argOpening) {
@@ -161,6 +206,53 @@ namespace chim {
         return count;
     }
 
+    RE::Actor* PluginApi::nearbyActorNamed(std::string_view argName, float argRadius) {
+        // 1. The player answers to "player" or to their own name.
+        // 2. Otherwise every loaded actor of the high process list in the player's interior cell, or outdoors in the
+        //    player's worldspace within argRadius, is compared by name; the living one nearest the player wins.
+        const auto wanted = Text::folded(argName);
+        if (!ActorCondition::onMainThread() || wanted.empty() || argName.size() > MAX_FIND_NAME_BYTES || !std::isfinite(argRadius) ||
+            argRadius < 1.0f || argRadius > MAX_FIND_RADIUS || !LoadEpoch::isReady(LoadEpoch::ready())) {
+            return nullptr;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        auto* playerCell = player ? player->GetParentCell() : nullptr;
+        if (!player || !processLists || !playerCell) {
+            return nullptr;
+        }
+        if (wanted == "player" || wanted == Text::folded(Text::from(player->GetDisplayFullName()))) {
+            return player;
+        }
+        const bool interior = playerCell->IsInteriorCell();
+        auto*      worldspace = interior ? nullptr : player->GetWorldspace();
+        const auto origin = player->GetPosition();
+        RE::Actor* best = nullptr;
+        bool       bestDead = true;
+        float      bestDistance = 0.0f;
+        for (auto& handle : processLists->highActorHandles) {
+            // The counted pointer keeps the actor alive while it is read.
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsDeleted() || actor->IsDisabled() || !actor->Is3DLoaded()) {
+                continue;
+            }
+            auto* cell = actor->GetParentCell();
+            const auto distance = origin.GetDistance(actor->GetPosition());
+            const bool isNear = cell && (interior ? cell == playerCell
+                                                  : !cell->IsInteriorCell() && actor->GetWorldspace() == worldspace && distance <= argRadius);
+            if (!isNear || !std::isfinite(distance) || Text::folded(Text::from(actor->GetDisplayFullName())) != wanted) {
+                continue;
+            }
+            const bool dead = actor->IsDead();
+            if (!best || (bestDead && !dead) || (bestDead == dead && distance < bestDistance)) {
+                best = actor.get();
+                bestDead = dead;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     bool PluginApi::inputCaptured() {
         // Each of these windows takes the keyboard while it is open.
         return ChatView::isVisible() || ConfirmationView::isVisible() || InteractView::isVisible() || MasterMenuView::isVisible() ||
@@ -177,29 +269,54 @@ namespace chim {
     }
 
     void PluginApi::onPlayerUpdate() {
-        // Ends the open question on its timeout (-1), or as cancelled when a menu, a pause or a load took it away.
+        // Ends the open question on its timeout (-1), or as cancelled when a menu, a pause or a load took it away. A
+        // PrismaUI dialog that never got the focus asks again once in the game's message box, Cancel first.
         std::uint64_t dialogToken = 0;
+        std::uint64_t epoch = 0;
         int           answer = 0;
         const char*   reason = nullptr;
+        bool          native = false;
+        std::string   text;
         {
             std::lock_guard lock(mutex);
             if (!question) {
                 return;
             }
             dialogToken = question->dialogToken;
+            epoch = question->epoch;
+            native = question->native;
+            text = question->text;
+            const auto kind = native ? ConfirmationView::Kind::ACTION : ConfirmationView::Kind::PLUGIN;
             if (!LoadEpoch::isReady(question->epoch)) {
                 reason = "load";
             } else if (std::chrono::steady_clock::now() >= question->deadline) {
                 answer = -1;
                 reason = "timeout";
-            } else if (!ConfirmationView::isAnswerable(dialogToken, ConfirmationView::Kind::PLUGIN)) {
+            } else if (!ConfirmationView::isAnswerable(dialogToken, kind)) {
                 reason = "interrupted";
             }
         }
-        if (reason) {
-            ConfirmationView::close(dialogToken, ConfirmationView::Kind::PLUGIN);
-            finishQuestion(dialogToken, answer, reason);
+        if (!reason) {
+            return;
         }
+        if (!native && std::string_view(reason) == "interrupted" && ConfirmationView::closedWithoutFocus()) {
+            std::uint64_t nativeToken = 0;
+            {
+                std::lock_guard lock(mutex);
+                nativeToken = nextDialogToken++;
+            }
+            if (ConfirmationView::openNativeAction(nativeToken, epoch, text, &PluginApi::onQuestionAnswered)) {
+                std::lock_guard lock(mutex);
+                if (question && question->dialogToken == dialogToken) {
+                    question->dialogToken = nativeToken;
+                    question->native = true;
+                    spdlog::info("chim_api_confirm_native_fallback token={} reason=focus_never_granted", question->token);
+                    return;
+                }
+            }
+        }
+        ConfirmationView::close(dialogToken, native ? ConfirmationView::Kind::ACTION : ConfirmationView::Kind::PLUGIN);
+        finishQuestion(dialogToken, answer, reason);
     }
 
     void PluginApi::onGameEnding() {
@@ -236,7 +353,7 @@ namespace chim {
             return false;
         }
         std::lock_guard lock(mutex);
-        question = Question{dialogToken, epoch, argToken, argNpc, std::chrono::steady_clock::now() + argTimeout, std::move(argDone)};
+        question = Question{dialogToken, epoch, argToken, argNpc, std::chrono::steady_clock::now() + argTimeout, std::move(argDone), argText};
         spdlog::info("chim_api_confirm_shown token={} npc={:08X}", argToken, argNpc);
         return true;
     }
@@ -366,11 +483,11 @@ namespace chim {
     }
 
     bool PluginApi::setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds) {
-        // The fact is remembered until it expires, so ClearActorState can answer whether it was set.
-        static const std::regex KEY(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*\.[a-z][a-z0-9_]{0,31}$)");
+        // ttlSeconds 1 to 3600 is a timed fact; 0 keeps it until ClearActorState, and the server keeps it for the whole
+        // playthrough, across loads. The local map only bounds how many facts one load sets.
         const auto key = Text::folded(argKey);
         const auto characters = characterCount(argText);
-        if (!argNpc || !std::regex_match(key, KEY) || characters == 0 || characters > MAX_ACTOR_STATE_TEXT_CHARACTERS || argTtlSeconds < 1 ||
+        if (!argNpc || !isActorStateKey(key) || characters == 0 || characters > MAX_ACTOR_STATE_TEXT_CHARACTERS || argTtlSeconds < 0 ||
             argTtlSeconds > MAX_ACTOR_STATE_TTL_SECONDS) {
             spdlog::warn("actor_state_refused key={} characters={} ttl_seconds={}", key.substr(0, 100), characters, argTtlSeconds);
             return false;
@@ -392,32 +509,32 @@ namespace chim {
             spdlog::info("actor_state_refused key={} reason=not_queued", key);
             return false;
         }
+        const auto expiry = argTtlSeconds == 0 ? std::chrono::steady_clock::time_point::max()
+                                               : std::chrono::steady_clock::now() + std::chrono::seconds(argTtlSeconds);
         std::lock_guard lock(self.mutex);
-        self.actorStates[{actorId, key}] = {LoadEpoch::ready(), std::chrono::steady_clock::now() + std::chrono::seconds(argTtlSeconds)};
+        self.actorStates[{actorId, key}] = {LoadEpoch::ready(), expiry};
         return true;
     }
 
     bool PluginApi::clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey) {
-        // Only a fact this load set and that has not expired is removed on the server.
-        if (!argNpc) {
+        // The removal is always posted: a fact kept until cleared may come from an earlier load, which this load's map
+        // never saw. True when the removal was queued.
+        const auto key = Text::folded(argKey);
+        if (!argNpc || !isActorStateKey(key)) {
+            spdlog::warn("actor_state_clear_refused key={}", key.substr(0, 100));
             return false;
         }
         const auto actorId = argNpc->GetFormID();
-        const auto key = Text::folded(argKey);
         auto&      self = get();
         {
             std::lock_guard lock(self.mutex);
-            const auto found = self.actorStates.find({actorId, key});
-            if (found == self.actorStates.end()) {
-                return false;
-            }
-            const bool live = LoadEpoch::isReady(found->second.first) && found->second.second > std::chrono::steady_clock::now();
-            self.actorStates.erase(found);
-            if (!live) {
-                return false;
-            }
+            self.actorStates.erase({actorId, key});
         }
-        return self.postActorState(actorId, key, "", 0);
+        if (!self.postActorState(actorId, key, "", 0)) {
+            spdlog::info("actor_state_clear_refused key={} reason=not_queued", key);
+            return false;
+        }
+        return true;
     }
 
     bool PluginApi::completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail) {
@@ -429,8 +546,61 @@ namespace chim {
         return hostilesNearPlayer(argRadius);
     }
 
+    RE::Actor* PluginApi::findNearbyActor(RE::StaticFunctionTag*, std::string argName, float argRadius) {
+        // Registered for the game thread, where the process list may be read.
+        auto* actor = nearbyActorNamed(argName, argRadius);
+        spdlog::info("chim_api_find_nearby_actor name={} radius={} found={:08X}", Text::limit(argName, 64), argRadius,
+            actor ? actor->GetFormID() : 0);
+        return actor;
+    }
+
     bool PluginApi::isInputCaptured(RE::StaticFunctionTag*) {
         // Registered for the game thread, where the views change their state.
         return inputCaptured();
+    }
+
+    std::string PluginApi::getArgString(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName) {
+        // Pure text parsing, so any Papyrus thread may call it. Only a JSON string is returned.
+        const auto value = argsValue(argArgsJson, argName, false);
+        return value && value->is_string() ? value->get<std::string>() : std::string();
+    }
+
+    std::string PluginApi::getSettingString(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::string argDefault) {
+        // A setting of another type reads as the default.
+        const auto value = argsValue(argArgsJson, argName, true);
+        return value && value->is_string() ? value->get<std::string>() : argDefault;
+    }
+
+    std::int32_t PluginApi::getSettingInt(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, std::int32_t argDefault) {
+        // A JSON integer, or a float with no fractional part, that fits in a Papyrus Int; anything else is the default.
+        const auto value = argsValue(argArgsJson, argName, true);
+        if (!value || !value->is_number()) {
+            return argDefault;
+        }
+        constexpr double LOWEST = static_cast<double>(std::numeric_limits<std::int32_t>::min());
+        constexpr double HIGHEST = static_cast<double>(std::numeric_limits<std::int32_t>::max());
+        if (value->is_number_integer()) {
+            const auto number = value->is_number_unsigned() ? static_cast<double>(value->get<std::uint64_t>()) : static_cast<double>(value->get<std::int64_t>());
+            return number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number) : argDefault;
+        }
+        const auto number = value->get<double>();
+        return std::isfinite(number) && number == std::floor(number) && number >= LOWEST && number <= HIGHEST ? static_cast<std::int32_t>(number)
+                                                                                                          : argDefault;
+    }
+
+    float PluginApi::getSettingFloat(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, float argDefault) {
+        // Any JSON number that fits a Papyrus Float.
+        const auto value = argsValue(argArgsJson, argName, true);
+        if (!value || !value->is_number()) {
+            return argDefault;
+        }
+        const auto number = static_cast<float>(value->get<double>());
+        return std::isfinite(number) ? number : argDefault;
+    }
+
+    bool PluginApi::getSettingBool(RE::StaticFunctionTag*, std::string argArgsJson, std::string argName, bool argDefault) {
+        // Only a JSON boolean; "true" or 1 read as the default.
+        const auto value = argsValue(argArgsJson, argName, true);
+        return value && value->is_boolean() ? value->get<bool>() : argDefault;
     }
 }

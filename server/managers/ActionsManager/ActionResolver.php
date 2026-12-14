@@ -98,6 +98,8 @@ final class ActionResolver
 
     /** The most inventory entries the chat prompt shows. */
     private const MAX_INVENTORY_ITEMS = 60;
+    /** Most filled options one plugin content action adds to the closed choice (nearby actors x item_options). */
+    private const MAX_CONTENT_OPTIONS = 24;
 
     /** Resolutions whose amount may come from the NPC's own reply when the player named none. See amountFor(). */
     private const REPLY_AMOUNT_RESOLUTIONS = ['sale', 'take_gold', 'give_gold_to'];
@@ -1033,7 +1035,10 @@ final class ActionResolver
             $accepted = self::checked($bare, $byName, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveGoldStock, $giveItemRecipients, $giveItemStacks, $followActors, null, $castOffer);
             if ($accepted !== null) {
                 $bareAnswers[] = ['answer' => $bare, 'fields' => $accepted];
-                continue;
+                // A plugin content action with a target or item keeps its bare option and also gets the filled ones.
+                if (ContentActions::find($name) === null || !is_array($action['arguments'] ?? null) || $action['arguments'] === []) {
+                    continue;
+                }
             }
             $amount = self::amountFor(ActionRegistry::find($name)?->resolution, $amounts);
             foreach (self::expanded($name, $action, $input, $inspectCandidates, $equipForms, $consumeForms, $giveGoldRecipients, $giveItemRecipients, $giveItemStacks, $followActors, $amount, $castOffer) as $answer) {
@@ -1200,6 +1205,20 @@ final class ActionResolver
             }
             if ($amount !== null) {
                 $answers[] = ['action' => $name, 'target' => AddBountyAction::CUSTOM, 'item' => (string) $amount, 'amount' => 0];
+            }
+        } elseif ($declaration === null && is_array($action['arguments'] ?? null) && ($content = ContentActions::find($name)) !== null) {
+            // A plugin content action: one option per living nearby actor for a target (by name, as the game finds it)
+            // and per declared item option for an item, both when it takes both, at most MAX_CONTENT_OPTIONS.
+            $targets = array_key_exists('target', $action['arguments'])
+                ? array_values(array_unique(array_column(array_filter($inspectCandidates, static fn (array $actor): bool => !$actor['dead']), 'name')))
+                : [];
+            $items = array_key_exists('item', $action['arguments']) ? ($content['item_options'] ?? []) : [];
+            foreach ($targets === [] ? [''] : $targets as $target) {
+                foreach ($items === [] ? [''] : $items as $item) {
+                    if (($target !== '' || $item !== '') && count($answers) < self::MAX_CONTENT_OPTIONS) {
+                        $answers[] = ['action' => $name, 'target' => $target, 'item' => $item, 'amount' => 0];
+                    }
+                }
             }
         } elseif ($name === HireCarriageAction::ACTION || $name === HireFerryAction::ACTION) {
             $ride = $name === HireCarriageAction::ACTION ? HireCarriageAction::class : HireFerryAction::class;

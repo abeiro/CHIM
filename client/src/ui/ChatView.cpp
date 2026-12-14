@@ -1906,6 +1906,53 @@ namespace chim {
         }
     }
 
+    bool ChatView::sendTestLine(const std::string& argText, std::string& argReason) {
+        // The same targets as onSend for an ordinary line: no Director, speech shortcut, Cheat Mode or Auto Chat.
+        // The assistant and the narrator answer while either is the target; otherwise the NPC a typed line would reach.
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        const auto text = Text::limit(argText, MAX_LINE_LENGTH);
+        if (!session || !ActorCondition::onMainThread()) {
+            argReason = "no_game";
+            return false;
+        }
+        if (text.empty()) {
+            argReason = "empty";
+            return false;
+        }
+        if (AssistantDialogue::isTarget(*session)) {
+            PushToTalk::get().cancel("typed_assistant_line");
+            std::string refusal;
+            if (AssistantDialogue::send(*session, text, "typed", refusal)) {
+                return true;
+            }
+            argReason = "assistant_refused";
+            return false;
+        }
+        if (NarratorDialogue::isTarget(*session)) {
+            const auto operation = NarratorDialogue::begin(*session);
+            if (!operation) {
+                argReason = "narrator_unavailable";
+                return false;
+            }
+            PushToTalk::get().cancel("typed_narrator_line");
+            if (NarratorDialogue::sendLine(*operation, text)) {
+                return true;
+            }
+            argReason = "narrator_refused";
+            return false;
+        }
+        PlayerLineDelivery::setComplianceNext(false);
+        PlayerLineDelivery::setAutoChat(false);
+        if (onSubmit && onSubmit(text, epoch, false)) {
+            // An NPC turn is newer than a narrator reading still waiting to start.
+            NarratorDialogue::retireBook("npc_turn");
+            return true;
+        }
+        argReason = "no_target";
+        return false;
+    }
+
     void ChatView::onQuery(const std::string& argPage, std::uint64_t argRequest) {
         // Read back for a send whose outcome the page never got. An older request is no longer waited
         // on. A newer one never arrived here: it is recorded as not received, so if it arrives late it

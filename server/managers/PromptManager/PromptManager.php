@@ -2030,8 +2030,14 @@ final class PromptManager
      * intent one line of at most DialogueActions::MAX_INTENT_LENGTH characters; anything else is left
      * out. Text is escaped. The header says these are facts from the game, that they allow no action,
      * and that the NPC must not claim an action happened when it did not.
+     *
+     * An action that happened and has a return-message template is written with that template instead of the
+     * standard wording: {npc}, {player}, {target}, {item}, {amount} and {result} are filled from $names, the
+     * plugin content action's arguments and its script's result text; a token with no value is left empty.
+     *
+     * @param array{npc?: string, player?: string} $names
      */
-    public static function actionOutcomes(mixed $rows, bool $markdown = false): string
+    public static function actionOutcomes(mixed $rows, bool $markdown = false, array $names = []): string
     {
         if (!is_array($rows) || !array_is_list($rows)) {
             return '';
@@ -2069,6 +2075,13 @@ final class PromptManager
                 $lines[] = '  <outcome>You meant to act (' . self::escape($intent) . '), but no game action was carried out.</outcome>';
                 continue;
             }
+            if (($row['kind'] ?? null) === 'content') {
+                $line = self::contentOutcome($row, $names);
+                if ($line !== null) {
+                    $lines[] = '  <outcome>' . self::escape($line) . '</outcome>';
+                }
+                continue;
+            }
             $action = $row['action'] ?? null;
             $outcome = $row['outcome'] ?? null;
             $reason = $row['reason'] ?? null;
@@ -2078,6 +2091,10 @@ final class PromptManager
                 continue;
             }
             $line = str_replace('_', ' ', $action) . ': ' . $said[$outcome];
+            $template = $row['template'] ?? '';
+            if ($outcome === 'applied' && is_string($template) && $template !== '') {
+                $line = self::filledTemplate($template, $names + ['result' => $said[$outcome]]);
+            }
             if (is_string($reason) && $outcome !== 'applied') {
                 $line .= ' (' . ($because[$reason] ?? str_replace('_', ' ', $reason)) . ')';
             }
@@ -2091,6 +2108,60 @@ final class PromptManager
             . 'Mention one only when it fits the conversation.';
 
         return self::formatSection('action_outcomes', self::section('action_outcomes', implode("\n", [$head, ...$lines])), $markdown);
+    }
+
+    /**
+     * Returns the outcome line of one plugin content action's result, or null when the row is not one.
+     *
+     * A succeeded action with a return-message template is written with it; otherwise "<label>: happened",
+     * "failed", "was cancelled" or "timed out", with the script's result text after a dash.
+     *
+     * @param array<string, mixed> $row
+     * @param array{npc?: string, player?: string} $names
+     */
+    private static function contentOutcome(array $row, array $names): ?string
+    {
+        $said = ['succeeded' => 'happened', 'failed' => 'failed', 'skipped' => 'did not happen', 'expired' => 'timed out and did not happen'];
+        $outcome = $row['outcome'] ?? null;
+        $label = $row['label'] ?? null;
+        $detail = is_string($row['detail'] ?? null) ? trim(preg_replace('/\s+/u', ' ', $row['detail']) ?? '') : '';
+        if (!is_string($outcome) || !isset($said[$outcome]) || !is_string($label) || trim($label) === ''
+            || mb_strlen($label, 'UTF-8') > 80 || mb_strlen($detail, 'UTF-8') > 200) {
+            return null;
+        }
+        $template = $row['template'] ?? '';
+        if ($outcome === 'succeeded' && is_string($template) && $template !== '') {
+            return self::filledTemplate($template, $names + [
+                'target' => is_string($row['target'] ?? null) ? $row['target'] : '',
+                'item' => is_string($row['item'] ?? null) ? $row['item'] : '',
+                'result' => $detail,
+            ]);
+        }
+        $line = $label . ': ' . $said[$outcome];
+        if ($outcome === 'skipped' && in_array($detail, ['cancelled', 'no_answer', 'confirmation_unavailable'], true)) {
+            return $line . ' (' . ($detail === 'cancelled' ? 'the player cancelled it' : 'the player could not be asked') . ')';
+        }
+
+        return $detail === '' ? $line : $line . ' - ' . $detail;
+    }
+
+    /**
+     * Fills a return-message template's tokens, one line at most 240 characters. Unknown tokens stay as written.
+     *
+     * All tokens are replaced in one pass, so a value that itself holds "{result}" is never filled again.
+     *
+     * @param array<string, string> $values
+     */
+    private static function filledTemplate(string $template, array $values): string
+    {
+        $map = [];
+        foreach (['npc', 'player', 'target', 'item', 'amount', 'result'] as $token) {
+            $value = $values[$token] ?? '';
+            $map['{' . $token . '}'] = is_string($value) ? $value : '';
+        }
+        $filled = strtr($template, $map);
+
+        return mb_substr(trim(preg_replace('/\s+/u', ' ', $filled) ?? ''), 0, 240, 'UTF-8');
     }
 
     /**

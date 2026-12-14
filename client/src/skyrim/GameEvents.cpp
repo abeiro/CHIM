@@ -234,6 +234,8 @@ namespace chim {
             ArrestPlayer::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
+            // An Ask-first action waiting for its reply, a free screen or the player's answer is shown or ended here.
+            DialogueActions::get().onPlayerUpdate();
             VrHaptics::poll();
             Subtitles::pollPreview();
             VrWrist::poll();

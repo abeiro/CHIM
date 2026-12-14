@@ -27,14 +27,10 @@ use Chim\Managers\PluginManager\PluginRegistry;
 use Chim\Managers\PluginManager\HostContext;
 use Chim\Managers\PluginManager\HostRegistrar;
 use Chim\Managers\PluginManager\ManifestReader;
-use Chim\Migrations\Version20261128043000;
 use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
-use Doctrine\DBAL\Schema\Schema;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use Psr\Log\NullLogger;
-use Throwable;
 
 final class VersionedActionTest extends TestCase
 {
@@ -397,20 +393,8 @@ final class VersionedActionTest extends TestCase
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
         $connection = $this->schema->connection;
-        $rejected = false;
-        try {
-            $connection->executeStatement(
-                "INSERT INTO core_action_metadata (owner, action_id, revision, overrides) "
-                . "VALUES ('rumor-desk', 'TellSecret', 1, '{}'::jsonb)"
-            );
-        } catch (Throwable) {
-            $rejected = true;
-        }
-        self::assertTrue($rejected, 'A hyphenated owner and mixed-case wire name do not fit the original checks.');
-        $this->runOwnerMetadataMigration();
-        $this->runOwnerMetadataMigration();
         $connection->executeStatement(
-            "INSERT INTO core_action_metadata (owner, action_id, revision, overrides) "
+            "INSERT INTO core_action_custom (owner, action_id, revision, overrides) "
             . "VALUES ('rumor-desk', 'tellsecret', 1, '{}'::jsonb)"
         );
 
@@ -442,7 +426,7 @@ final class VersionedActionTest extends TestCase
         self::assertSame('Whisper it.', $written['body']['action']['fields']['description']['effective']);
         self::assertSame(2, $written['body']['action']['fields']['repeats']['effective']);
         self::assertSame('TellSecret', $connection->fetchOne(
-            "SELECT action_id FROM core_action_metadata WHERE owner = :owner AND action_id = :id",
+            "SELECT action_id FROM core_action_custom WHERE owner = :owner AND action_id = :id",
             ['owner' => 'rumor-desk', 'id' => 'TellSecret']
         ));
 
@@ -506,7 +490,7 @@ final class VersionedActionTest extends TestCase
         self::assertSame([], FixtureLog::$events);
 
         $connection->executeStatement(
-            "UPDATE core_action_metadata SET overrides = '{\"repeats\": 9}'::jsonb "
+            "UPDATE core_action_custom SET overrides = '{\"repeats\": 9}'::jsonb "
             . "WHERE owner = 'rumor-desk' AND action_id = 'TellSecret'"
         );
         TurnActionSet::beginOffers();
@@ -572,7 +556,6 @@ final class VersionedActionTest extends TestCase
         if ($this->schema === null) {
             $this->markTestSkipped('PostgreSQL test database (CHIM_TEST_DATABASE_URL) is not available.');
         }
-        $this->runOwnerMetadataMigration();
         $host = $this->host(['alpha']);
         $registrar = new HostRegistrar(
             $host,
@@ -765,19 +748,6 @@ final class VersionedActionTest extends TestCase
                 return ActionOutcome::accepted($call->reply->message());
             }
         };
-    }
-
-    /**
-     * Applies the owner and wire-name checks. A second call leaves those checks in place.
-     */
-    private function runOwnerMetadataMigration(): void
-    {
-        require_once __DIR__ . '/../../core/dbmanager/migrations/Version20261128043000.php';
-        $migration = new Version20261128043000($this->schema?->connection ?? throw new InvalidArgumentException('No schema.'), new NullLogger());
-        $migration->up(new Schema());
-        foreach ($migration->getSql() as $query) {
-            ($this->schema?->connection)->executeStatement($query->getStatement());
-        }
     }
 
     /**

@@ -7,8 +7,10 @@
  *
  * - speakers: the NPC who may answer (several when the server picks one of the offered candidates), each with
  *   its state (posture, furniture, sneaking, weapon drawn, combat target, restrained, unconscious, in a scene),
- *   and on lines without a player utterance its equipped items and condition.
- * - player: the player's race, sex, visible worn and wielded gear, and whether they sneak or have a weapon drawn.
+ *   the factions it is in (for the action faction rules), and on lines without a player utterance its equipped
+ *   items and condition.
+ * - player: the player's race, sex, visible worn and wielded gear, and whether they sneak, have a weapon drawn or
+ *   are in combat.
  * - location and actors: only on lines whose request carries neither (Rechat, bored, companion and event comments).
  *
  * Everything is optional and read on demand, so nothing here can be older than the request. A missing value means
@@ -19,6 +21,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ContextManager;
 
+use Chim\Managers\ActionsManager\ActionEligibility;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\WorldManager\LocationObservation;
@@ -39,6 +42,8 @@ final class SceneObservation
     // Actors kept in an observed scene, nearest first as the game listed them.
     public const MAX_PRESENT = 16;
     public const MAX_COMPANIONS = 8;
+    /** Most factions one speaker entry keeps, for the action faction rules. */
+    public const MAX_FACTIONS = 32;
     private const MAX_NAME_CHARS = 80;
     private const MAX_RACE_CHARS = 40;
     private const MAX_DISTANCE = 100000.0;
@@ -109,6 +114,7 @@ final class SceneObservation
                 'state' => self::state($entry['state'] ?? null),
                 'equipped' => self::equipped($entry['equipped'] ?? null),
                 'condition' => self::condition($entry['condition'] ?? null),
+                'factions' => self::factions($entry['factions'] ?? null),
             ]);
             if ($speaker !== []) {
                 $speakers[$rid] = ['rid' => $rid] + $speaker;
@@ -336,13 +342,30 @@ final class SceneObservation
                 }
             }
         }
-        foreach (['weapon_drawn', 'sneaking'] as $flag) {
+        foreach (['weapon_drawn', 'sneaking', 'in_combat'] as $flag) {
             if (($raw[$flag] ?? null) === true) {
                 $player[$flag] = true;
             }
         }
 
         return $player;
+    }
+
+    /**
+     * Keeps the factions a speaker is in, each "<game file>:<local form id>", for the action rules; [] when none.
+     *
+     * @return list<string>
+     */
+    private static function factions(mixed $raw): array
+    {
+        $factions = [];
+        foreach (is_array($raw) && array_is_list($raw) ? array_slice($raw, 0, self::MAX_FACTIONS) : [] as $faction) {
+            if (is_string($faction) && preg_match(ActionEligibility::FACTION_PATTERN, $faction) === 1) {
+                $factions[] = $faction;
+            }
+        }
+
+        return $factions;
     }
 
     /**

@@ -14,6 +14,8 @@
  */
 declare(strict_types=1);
 
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ActionsManager\ActionBase;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginRegistry;
@@ -96,6 +98,15 @@ if (!isset($options['workers'])) {
 
         return [...array_values(array_intersect(MEMORY_CHAIN, $known)), ...array_values(array_diff($known, MEMORY_CHAIN))];
     };
+}
+// The supervisor starts with the server, so shipped action defaults that changed in an update reach core_action here.
+try {
+    Database::boot();
+    ActionBase::syncAtBoot('worker-supervisor');
+    // The supervisor itself does no database work; the workers it runs open their own connections.
+    Database::getEntityManager()->getConnection()->close();
+} catch (Throwable $exception) {
+    fwrite(STDERR, 'Action defaults were not checked (' . $exception::class . ').' . PHP_EOL);
 }
 $supervisor = new WorkerSupervisor($scheduler, $workers, (int) ($options['max-seconds'] ?? 120), reloadWorkers: $reloadWorkers, persistent: $persistent);
 if (!$supervisor->run()) {

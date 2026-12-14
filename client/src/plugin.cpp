@@ -12,6 +12,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
+#include "features/dev/TestInput.h"
 #include "features/plugins/PluginSync.h"
 #include "features/interact/InteractActions.h"
 #include "features/npcs/NpcRegistration.h"
@@ -117,5 +118,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             chim::GameEvents::onServerDisconnected)) {
         chim::ConnectionNotice::get().onSocketDisabled();
     }
+    // Automated testing only: starts nothing unless [Dev] TestInputFolder is set in chim.ini.
+    chim::TestInput::start();
     return true;
 }

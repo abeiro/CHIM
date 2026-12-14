@@ -19,13 +19,17 @@ final class PluginLoader
     private static array $autoloaded = [];
 
     /**
-     * Registers the plugin's autoloader once and returns a new instance of its entry class.
+     * Registers the plugin's autoloader once and returns a new instance of its entry class, or null for a
+     * plugin that ships only content and has no entry class.
      *
      * @param array<string, string> $autoload PSR-4 prefix => absolute directory.
      * @throws RuntimeException When the entry class is missing or is not a plugin.
      */
-    public static function create(string $id, string $entry, array $autoload): PluginInterface
+    public static function create(string $id, string $entry, array $autoload): ?PluginInterface
     {
+        if ($entry === '') {
+            return null;
+        }
         // A new copy installed during this process gets its own autoloader; classes already loaded stay as they are.
         $copy = $id . "\0" . implode("\0", $autoload);
         if (!isset(self::$autoloaded[$copy])) {

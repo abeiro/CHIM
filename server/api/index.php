@@ -600,7 +600,7 @@ if ($route === 'edit/action-metadata' || str_starts_with($route, 'edit/action-me
 }
 
 // Action offer policies (per-NPC, faction and role eligibility, cooldowns) are answered here too.
-// They share core_action_metadata rows with the overrides above. The leaf runs its own checks.
+// They share core_action_custom rows with the overrides above. The leaf runs its own checks.
 if ($route === 'edit/action-policy' || str_starts_with($route, 'edit/action-policy/')) {
     require __DIR__ . '/v1/editing/action-policy.php';
     $actionPolicyKey = $route === 'edit/action-policy'

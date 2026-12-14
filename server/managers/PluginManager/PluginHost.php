@@ -880,7 +880,8 @@ final class PluginHost
     {
         $this->registered[$id] = true;
         $plugin = $this->registry->plugin($id);
-        if ($plugin === null) {
+        // A plugin that ships only content has no code to register.
+        if ($plugin === null || $plugin['entry'] === '') {
             return;
         }
 

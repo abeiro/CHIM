@@ -38,7 +38,7 @@ final class AddBountyActionTest extends TestCase
         $this->assertNotContains(AddBountyAction::ACTION, array_column(ActionRegistry::directorRows(true), 'name'));
         $this->assertSame('add_bounty', ActionRegistry::find(AddBountyAction::ACTION)?->resolution);
         $this->assertSame(['action_target', 'action_item'], ActionRegistry::find(AddBountyAction::ACTION)?->replyFields());
-        $this->assertNull(ActionMetadata::definition(ActionMetadata::OWNER, AddBountyAction::ACTION));
+        $this->assertNotNull(ActionMetadata::definition(ActionMetadata::OWNER, AddBountyAction::ACTION));
         $this->assertNull(AddBountyAction::origin(['type' => 'dialogue.rechat', 'dialogue' => ['text' => 'You saw that.']]));
     }
 

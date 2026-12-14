@@ -171,4 +171,26 @@ final class DialogueActions
             ] + $fields,
         ];
     }
+
+    /**
+     * Adds confirm to a receipted action message when the user set the action to Ask first.
+     *
+     * The game then asks Allow or Cancel before it runs the action; Cancel reports the receipt cancelled
+     * (player_cancel) and nothing else happens. confirm.label is the action's display label.
+     *
+     * @param array<string, mixed> $payload A payload() result already marked for a receipt.
+     * @return array<string, mixed>
+     */
+    public static function askFirst(array $payload): array
+    {
+        $action = $payload['result']['action'] ?? null;
+        if (($payload[ActionReceipt::MESSAGE_FIELD] ?? null) !== 1 || !is_string($action)
+            || !ActionMetadata::confirmable($action) || !ActionMetadata::asksFirst(ActionMetadata::OWNER, $action)) {
+            return $payload;
+        }
+        $label = ActionMetadata::effective(ActionMetadata::OWNER, $action)['values']['label'] ?? $action;
+        $payload['result']['confirm'] = ['label' => is_string($label) ? $label : $action];
+
+        return $payload;
+    }
 }

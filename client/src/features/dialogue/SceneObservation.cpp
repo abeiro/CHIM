@@ -8,10 +8,12 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorActivity.h"
 #include "skyrim/ActorCondition.h"
+#include "skyrim/ActorFactions.h"
 #include "skyrim/PlayerGrab.h"
 #include "skyrim/VisibleGear.h"
 
 #include <algorithm>
+#include <format>
 
 namespace chim {
     namespace {
@@ -129,6 +131,21 @@ namespace chim {
         if (auto state = stateJson(*reading); !state.empty()) {
             row["state"] = std::move(state);
         }
+        // Every faction the speaker is in now, as "<game file>:<local id>", so plugin offer rules can test membership.
+        // Run-time factions have no owning game file and are left out.
+        nlohmann::json factions = nlohmann::json::array();
+        for (const auto& membership : ActorFactions::readAll(*argActor)) {
+            if (factions.size() >= MAX_FACTIONS) {
+                break;
+            }
+            const auto plugin = ReferenceResolver::owningPlugin(membership.formId);
+            if (!plugin.empty()) {
+                factions.push_back(std::format("{}:{:08X}", plugin, ReferenceResolver::localFormId(membership.formId)));
+            }
+        }
+        if (!factions.empty()) {
+            row["factions"] = std::move(factions);
+        }
         if (argWithBody) {
             if (auto items = equipped(argActor); !items.empty()) {
                 row["equipped"] = std::move(items);
@@ -175,6 +192,9 @@ namespace chim {
             }
             if (reading->sneaking) {
                 look["sneaking"] = true;
+            }
+            if (reading->inCombat) {
+                look["in_combat"] = true;
             }
         }
         return look.empty() ? nlohmann::json(nullptr) : look;

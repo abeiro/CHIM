@@ -33,6 +33,9 @@ namespace chim {
         std::string                version;
         // The manifest's display name for HUD lines; empty when the manifest has none.
         std::string                name;
+        // The manifest's load_script: the Papyrus script whose global OnChimGameLoaded() runs once per game load while
+        // the plugin is enabled. Empty when the manifest has none or it is not a valid script name.
+        std::string                loadScript;
         std::filesystem::path      folder;
         std::vector<PluginFile> files;
         std::uint64_t              size = 0;

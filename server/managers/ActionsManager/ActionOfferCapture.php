@@ -229,16 +229,20 @@ final class ActionOfferCapture
     }
 
     /**
-     * Keeps well-formed withheld entries: a built-in id and a known reason, at most MAX_ACTIONS.
+     * Keeps well-formed withheld entries: an action id, a known reason and, for a context rule, the rule's own
+     * words (detail, at most 240 characters), at most MAX_ACTIONS.
      *
      * @param list<mixed> $withheld
-     * @return list<array{id: string, reason: string}>
+     * @return list<array{id: string, reason: string, detail?: string}>
      */
     private static function withheld(array $withheld): array
     {
         $reasons = [
             ActionEligibility::DENIED_NPC, ActionEligibility::NOT_ALLOWED_NPC, ActionEligibility::DENIED_FACTION,
             ActionEligibility::NOT_ALLOWED_FACTION, ActionEligibility::ROLE_MISSING, ActionEligibility::NPC_UNKNOWN,
+            ActionEligibility::RULE_AUDIENCE, ActionEligibility::RULE_STATE, ActionEligibility::RULE_LOCATION,
+            ActionEligibility::RULE_HOURS, ActionEligibility::RULE_RECHAT, ActionEligibility::RULE_ACTOR_STATE, ActionEligibility::RULE_FACTION,
+            ActionEligibility::RULE_PLAYER_STATE, ActionEligibility::REPLACED, ActionEligibility::COOLDOWN, 'disabled',
         ];
         $kept = [];
         $seen = [];
@@ -253,7 +257,12 @@ final class ActionOfferCapture
                 continue;
             }
             $seen[$id] = true;
-            $kept[] = ['id' => $id, 'reason' => $reason];
+            $entryKept = ['id' => $id, 'reason' => $reason];
+            $detail = $entry['detail'] ?? null;
+            if (is_string($detail) && $detail !== '' && mb_strlen($detail, 'UTF-8') <= 240 && preg_match('/\p{C}/u', $detail) !== 1) {
+                $entryKept['detail'] = $detail;
+            }
+            $kept[] = $entryKept;
         }
 
         return $kept;
@@ -279,7 +288,10 @@ final class ActionOfferCapture
         if ($declaration !== null) {
             return self::ownerToken($declaration->owner);
         }
-        return null;
+        // Plugin content actions are captured under their plugin id.
+        $content = ContentActions::find($name);
+
+        return $content === null ? null : self::ownerToken(str_replace('-', '_', $content['owner']));
     }
 
     /**

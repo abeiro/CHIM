@@ -809,18 +809,36 @@ installed plugin's manifest declares (`provides.actions`), with owners,
 same-ID claims and per-turn conditions. It reads `core_plugins` rows and
 manifests only; it never runs the plugin host, hooks or providers, and it
 cannot tell whether an action is registered or offered to an NPC on a turn.
-A failed plugin read shows an alert while built-ins stay listed. Search,
-source filter and list/detail selection run locally in `action-catalog.js`;
-without JavaScript every entry is shown. Beyond declared action metadata,
-nothing on the page edits actions; the donor editor's other write operations
-remain out of scope (see [the authoring boundary](evidence/action-editor-contract.md)).
+A failed plugin read shows an alert while built-ins stay listed. One toolbar
+holds search, a status filter (All, On, Off, Changed, Built-in, Plugin),
+category chips with counts, and **Test an NPC**. `action-catalog.js` groups the
+rows by category and filters them locally; without JavaScript every entry is
+shown in one list. The page edits the metadata and offer rules of every built-in
+and plugin content action (a plugin's `content.actions`); the donor editor's
+other write operations remain out of scope (see
+[the authoring boundary](evidence/action-editor-contract.md)).
 
-A built-in action whose render carries a metadata projection shows **Edit
-metadata** in Details. A plugin declaration carries none, because the page
-render never starts the plugin host. Opening its Details reads
+Each row has an on/off switch that saves at once
+(`PUT /edit/action-metadata/{owner}/{id}` with `expected_revision`), and each
+category header's switch turns every shown action of that category on or off in
+one `POST /edit/action-metadata/batch` with fresh revisions. Clicking a row opens
+the editor: **Text** (label, summary, description, result message), **Behaviour**
+(on/off, Ask before doing this where it applies, category, the action's typed
+values such as the price cap or a content action's plugin settings, and its
+cooldown) and **When offered** (name and
+faction lists and the context rules). One **Save** writes the metadata and then
+the offer policy at the revision the first write returned, because both share one
+row revision; **Reset to default** resets both. Read-only details (wire name,
+owner, inputs, confirmation family, plugin facts) sit under **Advanced**.
+A content action has no Delete: disable or uninstall its plugin. **Test an NPC** opens
+the offer preview, which names the rule that hid an action on the recorded turn.
+Interact recipes sit in a collapsed panel at the bottom.
+
+A plugin declaration carries no metadata projection, because the page render
+never starts the plugin host. Opening its editor reads
 `GET /api/v1/edit/action-metadata` once per page (local browsers only; the route
 loads enabled plugins' registrations, never dialogue hooks, provider
-descriptions, handlers or models). A failed read is not cached: the section shows
+descriptions, handlers or models). A failed read is not cached: the editor shows
 the error and **Try again**. The section then matches the exact owner (manifest
 id, such as `rumor-desk`) and case-sensitive action ID (such as `TellSecret`):
 

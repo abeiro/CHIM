@@ -42,7 +42,7 @@ final class TrainingActionTest extends TestCase
         $this->assertNotContains(TrainingAction::ACTION, array_column(ActionRegistry::directorRows(true), 'name'));
         $this->assertArrayNotHasKey('arguments', TrainingAction::actions()[0]);
         $this->assertSame('training_menu', ActionRegistry::find(TrainingAction::ACTION)?->resolution);
-        $this->assertNull(ActionMetadata::definition(ActionMetadata::OWNER, TrainingAction::ACTION));
+        $this->assertNotNull(ActionMetadata::definition(ActionMetadata::OWNER, TrainingAction::ACTION));
         $this->assertNull(TrainingAction::origin(['type' => 'dialogue.request']));
         $this->assertNull(TrainingAction::origin(['type' => 'dialogue.rechat', 'dialogue' => ['text' => 'Train me.']]));
         $this->assertNull(TrainingAction::origin(['type' => 'dialogue.director', 'dialogue' => ['text' => 'Train me.']]));

@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager;
 
+use Chim\Core\DbManager\Dao\ActionBaseDAO;
 use Chim\Core\DbManager\Dao\ActionMetadataDAO;
 use Chim\Core\DbManager\Dao\ActionOfferCaptureDAO;
 use Chim\Core\DbManager\Dao\ActionReceiptDAO;
@@ -108,6 +109,7 @@ final class Database
 {
     // Every DAO that needs the shared EntityManager. A new DAO is added here and nowhere else.
     private const DAOS = [
+        ActionBaseDAO::class,
         ActionMetadataDAO::class,
         ActionOfferCaptureDAO::class,
         ActionReceiptDAO::class,

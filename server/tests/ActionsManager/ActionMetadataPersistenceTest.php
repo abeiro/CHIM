@@ -16,7 +16,7 @@ use Chim\Managers\ActionsManager\GroupOrders;
 use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\MemoryManager\DialogueIntent;
-use Chim\Migrations\Version20261127140000;
+use Chim\Migrations\Version20270105090000;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Schema\Schema;
@@ -60,7 +60,7 @@ final class ActionMetadataPersistenceTest extends TestCase
             $members[] = ['rid' => $rid, 'character_id' => $id, 'name' => $name, 'orders' => true, 'follow' => true];
         }
         $this->connection->executeStatement(
-            "INSERT INTO core_action_metadata (owner, action_id, revision, overrides, policy) VALUES "
+            "INSERT INTO core_action_custom (owner, action_id, revision, overrides, policy) VALUES "
             . "('core', 'wait_here', 1, '{}', '{\"deny_npcs\":[\"Lydia\"]}'), "
             . "('core', 'follow_actor', 1, '{}', '{\"deny_factions\":[\"companions\"]}')"
         );
@@ -190,16 +190,19 @@ final class ActionMetadataPersistenceTest extends TestCase
     }
 
     /**
-     * Running the migration again leaves the table in place.
+     * Running the newest action migration again leaves the table in place.
      */
     public function testMigrationIsIdempotent(): void
     {
-        $migration = new Version20261127140000($this->connection, new NullLogger());
+        $migration = new Version20270105090000($this->connection, new NullLogger());
         $migration->up(new Schema());
         foreach ($migration->getSql() as $query) {
             $this->connection->executeStatement($query->getStatement());
         }
         $this->assertSame(1, (int) $this->connection->fetchOne(
+            "SELECT count(*) FROM pg_tables WHERE tablename = 'core_action_custom' AND schemaname = current_schema()"
+        ));
+        $this->assertSame(0, (int) $this->connection->fetchOne(
             "SELECT count(*) FROM pg_tables WHERE tablename = 'core_action_metadata' AND schemaname = current_schema()"
         ));
     }
@@ -220,7 +223,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->assertSame(0, $created['body']['action']['fields']['max_price']['supplied']);
         $this->assertSame(1, $created['body']['action']['revision']);
         $stored = json_decode((string) $this->connection->fetchOne(
-            'SELECT overrides::text FROM core_action_metadata WHERE owner = :owner AND action_id = :id',
+            'SELECT overrides::text FROM core_action_custom WHERE owner = :owner AND action_id = :id',
             ['owner' => 'core', 'id' => 'offer_sale']
         ), true);
         $this->assertFalse($stored['enabled']);
@@ -248,9 +251,9 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->assertSame(409, $batch['status']);
         $this->assertSame(0, $batch['body']['index']);
         $this->assertSame('stale_revision', $batch['body']['error']);
-        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT revision FROM core_action_metadata'));
+        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT revision FROM core_action_custom'));
         $this->assertArrayNotHasKey('label', json_decode((string) $this->connection->fetchOne(
-            'SELECT overrides::text FROM core_action_metadata'
+            'SELECT overrides::text FROM core_action_custom'
         ), true));
 
         $resetField = ActionMetadataEditor::answer(
@@ -277,7 +280,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->assertTrue($reset['body']['changed']);
         $this->assertSame(3, $reset['body']['action']['revision']);
         $this->assertTrue($reset['body']['action']['fields']['enabled']['effective']);
-        $this->assertSame('{}', $this->connection->fetchOne('SELECT overrides::text FROM core_action_metadata'));
+        $this->assertSame('{}', $this->connection->fetchOne('SELECT overrides::text FROM core_action_custom'));
 
         $again = ActionMetadataEditor::answer(
             ['kind' => 'reset', 'owner' => 'core', 'id' => 'offer_sale'],
@@ -301,7 +304,7 @@ final class ActionMetadataPersistenceTest extends TestCase
     public function testUnownedAndIncompatibleRowsAreReported(): void
     {
         $this->connection->executeStatement(
-            "INSERT INTO core_action_metadata (owner, action_id, revision, overrides) VALUES "
+            "INSERT INTO core_action_custom (owner, action_id, revision, overrides) VALUES "
             . "('legacy', 'dance', 2, '{\"enabled\": false}'::jsonb), "
             . "('core', 'offer_sale', 4, '{\"enabled\": false, \"max_price\": -1, \"note\": \"kept\"}'::jsonb)"
         );
@@ -327,7 +330,7 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->assertSame(
             ['note' => 'kept', 'enabled' => false, 'summary' => 'Sell one apple.', 'max_price' => -1],
             json_decode((string) $this->connection->fetchOne(
-                "SELECT overrides::text FROM core_action_metadata WHERE action_id = 'offer_sale'"
+                "SELECT overrides::text FROM core_action_custom WHERE action_id = 'offer_sale'"
             ), true)
         );
 
@@ -381,15 +384,15 @@ final class ActionMetadataPersistenceTest extends TestCase
         $this->assertSame('stale_revision', $batch['body']['error']);
         $this->assertSame(1, $batch['body']['index']);
         $this->assertSame('offer_sale', $batch['body']['id']);
-        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT count(*) FROM core_action_metadata'));
+        $this->assertSame(1, (int) $this->connection->fetchOne('SELECT count(*) FROM core_action_custom'));
         $this->assertSame(
             ['enabled' => false],
             json_decode((string) $this->connection->fetchOne(
-                "SELECT overrides::text FROM core_action_metadata WHERE action_id = 'offer_sale'"
+                "SELECT overrides::text FROM core_action_custom WHERE action_id = 'offer_sale'"
             ), true)
         );
         $this->assertFalse($this->connection->fetchOne(
-            "SELECT action_id FROM core_action_metadata WHERE action_id = 'wait_here'"
+            "SELECT action_id FROM core_action_custom WHERE action_id = 'wait_here'"
         ));
     }
 

@@ -1,6 +1,6 @@
 # CHIM 4 plugins
 
-Plugin API 2.0, game API 2 level 0. These docs are private for now.
+Plugin API 2.0, game API 2 level 1. These docs are private for now.
 
 A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two halves:
 
@@ -21,6 +21,7 @@ A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two h
 | [layout.md](layout.md) | The mod's folders and every field of `plugin.json` ([plugin.schema.json](plugin.schema.json)) |
 | [server-api.md](server-api.md) | The PHP API: one way per job, hooks and services |
 | [game-api.md](game-api.md) | `CHIM_API` for Papyrus and C++, mod events and the Interact chooser |
+| [actions.md](actions.md) | NPC actions from `content.actions`, run by your own Papyrus script, without PHP |
 | [sync.md](sync.md) | How CHIM installs, updates and removes plugins, and what the player sees |
 | [author-kit.md](author-kit.md) | `new`, `link`, `pack`, `build.ps1`, tests and publishing |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each plugin API version |
