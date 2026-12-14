@@ -417,6 +417,23 @@ final class PluginGameDAO
     }
 
     /**
+     * Removes one key from every actor of a playthrough: the timed facts of the load session and the ones kept until
+     * cleared. Returns how many were removed.
+     */
+    public static function clearActorStateForAll(string $playthroughId, string $sessionId, string $key): int
+    {
+        $connection = self::connection();
+
+        return $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_state WHERE session_id = :session AND state_key = :key',
+            ['session' => $sessionId, 'key' => $key]
+        ) + $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_fact WHERE playthrough_id = :playthrough AND state_key = :key',
+            ['playthrough' => $playthroughId, 'key' => $key]
+        );
+    }
+
+    /**
      * Returns the live facts about some actors: the timed ones of one load session and the playthrough's facts kept
      * until cleared, oldest change first.
      *

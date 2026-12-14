@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 2, level 1. chim.dll registers these natives.
+{Game API for CHIM 4 plugins, game API 2, level 2. chim.dll registers these natives.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/plugins/game-api.md}
 
@@ -9,7 +9,8 @@ Spec: docs/plugins/game-api.md}
 Int Function GetApiVersion() Global Native
 
 ; Returns the additive level within version 2. Level 0 is the first release of version 2; level 1 added
-; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers.
+; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers; level 2
+; added ClearActorStateForAll.
 Int Function GetApiLevel() Global Native
 
 ; ----- Events and turns -----
@@ -81,6 +82,10 @@ Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) 
 ; Removes a fact set by SetActorState, also one kept from an earlier load. Returns True when the removal was
 ; queued, False for a bad npc or key.
 Bool Function ClearActorState(Actor npc, String key) Global Native
+
+; Removes key from every actor of the playthrough, kept and timed facts alike (level 2). Call it in a load
+; script before publishing the loaded save's states again. Returns True when queued, False for a bad key.
+Bool Function ClearActorStateForAll(String key) Global Native
 
 ; ----- Actions -----
 

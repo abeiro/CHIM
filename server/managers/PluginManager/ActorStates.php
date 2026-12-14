@@ -17,6 +17,8 @@
  * A lifetime of 0 keeps the fact until the plugin clears it, for the whole
  * playthrough (core_plugin_actor_fact), so it is still there after a game load.
  * Reads return the session's timed facts and the playthrough's kept facts together.
+ * clearForAll() removes one key from every actor at once (game API level 2), so a
+ * load script can drop what an older save no longer supports and publish again.
  */
 declare(strict_types=1);
 
@@ -111,6 +113,22 @@ final class ActorStates
         }
         PluginGameDAO::clearActorState($playthroughId, $sessionId, $rid, $key);
         PluginGameDAO::setActorState($playthroughId, $sessionId, $rid, $key, $line, $now->modify("+{$ttlSeconds} seconds"), $now);
+    }
+
+    /**
+     * Removes one key from every actor of the playthrough: the load session's timed facts and the kept ones.
+     * Returns how many facts were removed.
+     *
+     * @throws InvalidArgumentException When the key is not <plugin id>.<name>.
+     */
+    public static function clearForAll(string $playthroughId, string $sessionId, string $key): int
+    {
+        if (preg_match(self::KEY_PATTERN, $key) !== 1) {
+            throw new InvalidArgumentException('key must be <plugin id>.<name>.');
+        }
+        Database::boot();
+
+        return PluginGameDAO::clearActorStateForAll($playthroughId, $sessionId, $key);
     }
 
     /**

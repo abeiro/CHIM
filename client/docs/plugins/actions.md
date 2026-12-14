@@ -127,7 +127,8 @@ CHIM_API.SetActorState(npc, "my-mod.follower", "Follows the player with My Mod."
 ```
 
 A kept state does not know about save files: after loading an older save it may describe something that
-is no longer true. Check it again on every load with a load script (below).
+is no longer true. Clear it and publish it again on every load with a load script (below);
+`CHIM_API.ClearActorStateForAll(key)` removes a key from every actor at once (game API level 2).
 
 ### Player state
 
@@ -149,7 +150,9 @@ game load (and a new game), when your plugin is enabled (game API level 1):
 
 ```papyrus
 Function OnChimGameLoaded() Global
-    ; Publish or clear the states your rules read, for the save that was just loaded.
+    ; Start from nothing, then publish the states your rules read for the save that was just loaded.
+    CHIM_API.ClearActorStateForAll("my-mod.follower")
+    ; ... CHIM_API.SetActorState(npc, "my-mod.follower", "Follows the player with My Mod.", 0) for each follower
 EndFunction
 ```
 

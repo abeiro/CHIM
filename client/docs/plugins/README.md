@@ -1,6 +1,6 @@
 # CHIM 4 plugins
 
-Plugin API 2.0, game API 2 level 1. These docs are private for now.
+Plugin API 2.0, game API 2 level 2. These docs are private for now.
 
 A CHIM 4 plugin is a normal Skyrim mod that adds behaviour to CHIM. It has two halves:
 

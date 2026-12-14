@@ -28,9 +28,10 @@ namespace chim {
     public:
         static constexpr auto SCRIPT_NAME = "CHIM_API";
         // Game API version and the additive level within it (game-api.md). Version 2 started at level 0; level 1 added
-        // FindNearbyActor, action targets, actor state kept until cleared, the load hook and the argument readers.
+        // FindNearbyActor, action targets, actor state kept until cleared, the load hook and the argument readers; level 2
+        // added ClearActorStateForAll.
         static constexpr std::int32_t API_VERSION = 2;
-        static constexpr std::int32_t API_LEVEL = 1;
+        static constexpr std::int32_t API_LEVEL = 2;
 
         static constexpr auto READY_EVENT = "CHIM_Ready";
         static constexpr auto PLUGINS_READY_EVENT = "CHIM_PluginsReady";
@@ -141,8 +142,10 @@ namespace chim {
         // ConfirmationView's answer handler, on the game thread.
         static void onQuestionAnswered(std::uint64_t argDialogToken, std::uint64_t argEpoch, bool argAccepted);
 
-        // Posts one actor state fact, or its removal when argText is empty. False when it could not be queued.
-        bool postActorState(std::uint32_t argActorId, const std::string& argKey, const std::string& argText, std::int32_t argTtlSeconds);
+        // Posts one actor state fact, or its removal when argText is empty. argAllActors posts the removal of argKey from
+        // every actor of the playthrough instead (argActorId is then ignored). False when it could not be queued.
+        bool postActorState(std::uint32_t argActorId, const std::string& argKey, const std::string& argText, std::int32_t argTtlSeconds,
+            bool argAllActors = false);
 
         // The CHIM_API natives this class binds. Each checks its arguments and logs why it refuses.
         static std::int32_t getApiVersion(RE::StaticFunctionTag*);
@@ -158,6 +161,7 @@ namespace chim {
         static std::string getPluginSetting(RE::StaticFunctionTag*, std::string argId, std::string argKey);
         static bool setActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey, std::string argText, std::int32_t argTtlSeconds);
         static bool clearActorState(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argKey);
+        static bool clearActorStateForAll(RE::StaticFunctionTag*, std::string argKey);
         static bool completeRequest(RE::StaticFunctionTag*, std::string argRequestId, std::string argStatus, std::string argDetail);
         static std::int32_t getHostilesNearPlayer(RE::StaticFunctionTag*, float argRadius);
         static RE::Actor* findNearbyActor(RE::StaticFunctionTag*, std::string argName, float argRadius);
