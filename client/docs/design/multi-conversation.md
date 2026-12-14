@@ -47,6 +47,11 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
    casts keep their reservations but start no new model calls. A call already
    in progress may finish. The next beat waits until one second after playback.
    A missing receipt releases the pause after 90 seconds in that phase.
+   Each idle scene checks the load once using the existing game clock read.
+   Before each model call the notification server checks that the same socket
+   is still connected. A disconnect retires pending work at the next check.
+   Restart the notification server with the updated server code. An older
+   broker cannot confirm the socket, so idle scenes will not start.
    Leaving earshot or joining another conversation cancels
    the remaining turns. Only confirmed lines enter the witnessed history.
 

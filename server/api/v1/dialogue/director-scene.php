@@ -41,6 +41,9 @@ use Chim\Managers\ActionsManager\RentRoomAction;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\DecisionManager\TypedChoice;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\GameBridge;
@@ -349,6 +352,34 @@ try {
 
             return $cancelledDuringCall;
         };
+        $canDispatch = $current;
+        if ($ambient !== null) {
+            // Bind the existing socket witness to this load once, outside the dialogue transaction.
+            $game = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php');
+            try {
+                $witness = (new ScheduleBroker($game))->clock($playthrough, $session, 1000)['witness'];
+            } catch (GameRpcException) {
+                Logger::log(Logger::INFO, 'DirectorSceneApi', "Idle scene {$chainId} could not confirm the game session.");
+                return;
+            }
+            // A hard exit sends no cancel. Recheck only at dispatch, never from a transaction or the polling loop.
+            $canDispatch = static function () use ($game, $witness, $current, $chainId, &$cancelledDuringCall): bool {
+                if ($cancelledDuringCall || !$current()) {
+                    return false;
+                }
+                try {
+                    $answer = $game->exchange('game.socket.current', [], 150, $witness);
+                    if (($answer['result']['current'] ?? null) === true) {
+                        return true;
+                    }
+                } catch (GameRpcException) {
+                    // An unavailable broker cannot prove this socket is still connected.
+                }
+                $cancelledDuringCall = true;
+                Logger::log(Logger::INFO, 'DirectorSceneApi', "Idle scene {$chainId} lost its game connection.");
+                return false;
+            };
+        }
         $model = LLMWrapper::forDialogue(is_int($connectorId) ? $connectorId : null, new DatabaseLlmRequestRecorder());
         $speakerIds = array_column($cast, 'token');
         $actionIds = [];
@@ -433,7 +464,7 @@ try {
         }
         $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
         try {
-            if ($release !== null && !$current()) {
+            if ($release !== null && !$canDispatch()) {
                 return;
             }
             $reply = $model->fastRequest(new LLMRequest(
@@ -480,13 +511,13 @@ try {
         $plan = DirectorScenePerformance::perform(
             $plan,
             static fn (array $line, array $said): ?array => directorSceneReply(
-                $input, $line, $said, $castNames, $request->requestId, $cancelWhen, $current
+                $input, $line, $said, $castNames, $request->requestId, $cancelWhen, $canDispatch
             ),
             $playerName,
             $cancelWhen
         );
         // A failed performance can drop a beat. Never publish a shortened or non-alternating idle exchange.
-        if ($plan === null || $cancelledDuringCall || !$current()
+        if ($plan === null || $cancelledDuringCall || !$canDispatch()
             || ($ambient !== null && count($plan['lines']) !== count($reply->data['lines']))) {
             return;
         }
