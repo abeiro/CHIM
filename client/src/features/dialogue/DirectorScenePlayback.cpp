@@ -5,6 +5,8 @@
 #include "skyrim/GameTask.h"
 
 #include "core/AgentRegistry.h"
+#include "core/Config.h"
+#include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ServerSocket.h"
@@ -334,7 +336,7 @@ namespace chim {
         return future.get();
     }
 
-    bool DirectorScenePlayback::actorsPresent(const DirectorScenePlan& argPlan) const {
+    bool DirectorScenePlayback::actorsPresent(const DirectorScenePlan& argPlan, std::vector<std::string>* argHearers) const {
         // One task checks every distinct identity. A missing actor refuses the whole check.
         std::vector<DirectorSceneActor> actors;
         for (const auto& line : argPlan.lines) {
@@ -347,16 +349,52 @@ namespace chim {
                 }
             }
         }
-        return onGameThread([actors = std::move(actors)]() {
+        // The game task can outlive a timed-out caller. Publish only a completed snapshot.
+        auto hearers = argHearers && channel ? std::make_shared<std::vector<std::string>>() : nullptr;
+        const bool valid = onGameThread([actors = std::move(actors), background = channel != 0, hearers]() {
             for (const auto& actor : actors) {
-                const bool present = actor.formId == SpeechLine::PLAYER_ID ? livePlayer(actor) : liveNpc(actor);
+                bool present = actor.formId == SpeechLine::PLAYER_ID ? livePlayer(actor) : liveNpc(actor);
+                if (present && background && actor.formId != SpeechLine::PLAYER_ID) {
+                    const auto* player = RE::PlayerCharacter::GetSingleton();
+                    const auto* npc = RE::TESForm::LookupByID<RE::Actor>(actor.formId);
+                    const float range = std::min(Config::get().listenDistance, DialogueRequests::MAX_LISTENER_DISTANCE);
+                    present = player && npc && npc->GetPosition().GetDistance(player->GetPosition()) <= range;
+                }
                 if (!present) {
                     spdlog::info("director_scene_refused reason=actor_absent form={:08X}", actor.formId);
                     return false;
                 }
             }
+            if (hearers && !actors.empty()) {
+                const auto* speaker = RE::TESForm::LookupByID<RE::Actor>(actors.front().formId);
+                auto* processes = RE::ProcessLists::GetSingleton();
+                if (!speaker || !processes) {
+                    return false;
+                }
+                const float range = std::min(Config::get().listenDistance, DialogueRequests::MAX_LISTENER_DISTANCE);
+                std::size_t checked = 0;
+                for (const auto& handle : processes->highActorHandles) {
+                    if (++checked > 48) {
+                        break;
+                    }
+                    const auto actor = handle.get();
+                    if (!actor || actor->IsPlayerRef() || actor->IsDead() || actor->IsDisabled() || actor->IsDeleted() ||
+                        !actor->Is3DLoaded() || !(actor->GetPosition().GetDistance(speaker->GetPosition()) <= range)) {
+                        continue;
+                    }
+                    const auto rid = ReferenceResolver::toRid(actor->GetFormID());
+                    const auto agent = AgentRegistry::get().find(rid);
+                    if (agent && agent->active && agent->state == Agent::State::MANAGED && agent->actorHandle == handle.native_handle()) {
+                        hearers->push_back(rid);
+                    }
+                }
+            }
             return true;
         });
+        if (valid && hearers) {
+            *argHearers = std::move(*hearers);
+        }
+        return valid;
     }
 
     bool DirectorScenePlayback::admit(DirectorScenePlan argPlan, std::uint64_t argInputFence) {
@@ -505,7 +543,8 @@ namespace chim {
             }
             DirectorScenePlan currentLine;
             currentLine.lines.push_back(line);
-            if (!actorsPresent(currentLine)) {
+            DirectorSceneWitness witness;
+            if (!actorsPresent(currentLine, &witness.hearers)) {
                 spdlog::info("director_scene_stopped reason=actor_absent scene={} line={}", sceneId, line.index);
                 return;
             }
@@ -514,14 +553,14 @@ namespace chim {
                 return;
             }
             const auto outcome = speakLine(argRun, line, chain.owned);
-            if (!outcome || !delivered(*outcome) || !still(argRun.generation, argRun.inputFence, session, connection)) {
+            if (!outcome || !delivered(*outcome) || (channel && *outcome != SpeechOutcome::OUTPUT_COMPLETED) ||
+                !still(argRun.generation, argRun.inputFence, session, connection)) {
                 spdlog::info("director_scene_stopped reason={} scene={} line={} outcome={}", outcome ? "speech" : "speech_unfinished", sceneId,
                     line.index, outcome ? outcomeName(*outcome) : "none");
                 return;
             }
             auto spokenLine = line;
             if (argRun.completeLine) {
-                DirectorSceneWitness witness;
                 witness.sceneId = sceneId;
                 witness.chainId = argRun.plan.chainId;
                 witness.session = session;

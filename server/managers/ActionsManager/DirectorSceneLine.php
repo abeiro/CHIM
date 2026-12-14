@@ -53,7 +53,7 @@ final class DirectorSceneLine
         }
         $allowed = [
             'type', 'playthrough_id', 'session_id', 'chain_id', 'plan_id', 'line_index',
-            'plan_message_id', 'speaker_rid', 'speaker_character_id',
+            'plan_message_id', 'speaker_rid', 'speaker_character_id', 'conversation_id', 'hearers',
         ];
         foreach (array_keys($wire) as $key) {
             if (!in_array($key, $allowed, true)) {
@@ -70,7 +70,7 @@ final class DirectorSceneLine
         $line = $wire['line_index'] ?? null;
         $message = $wire['plan_message_id'] ?? null;
         $character = $wire['speaker_character_id'] ?? null;
-        if (!is_int($line) || $line < 1 || $line > DirectorSceneScript::MAX_LINES
+        if (!is_int($line) || $line < 1 || $line > (isset($wire['conversation_id']) ? DirectorSceneScript::MAX_AMBIENT_LINES : DirectorSceneScript::MAX_LINES)
             || !is_int($message) || $message < 1
             || !is_int($character) || $character < 1 || $character > 2147483647) {
             throw new InvalidArgumentException('The Director scene line needs its index, plan message, and speaker.');
@@ -80,7 +80,23 @@ final class DirectorSceneLine
             throw new InvalidArgumentException('The Director scene line needs its speaker.');
         }
 
-        return [
+        $scope = isset($wire['conversation_id']) ? ['conversation_id' => self::uuid($wire['conversation_id'], 'conversation_id')] : [];
+
+        if (array_key_exists('hearers', $wire)) {
+            if (!$scope || !is_array($wire['hearers']) || !array_is_list($wire['hearers']) || count($wire['hearers']) > 48) {
+                throw new InvalidArgumentException('Expected a bounded list of nearby actors.');
+            }
+            $scope['hearers'] = [];
+            foreach ($wire['hearers'] as $value) {
+                $actor = RuntimeId::tryParse($value);
+                if ($actor === null || $actor->isPlayer() || $actor->value === '00000000') {
+                    throw new InvalidArgumentException('Invalid nearby actor.');
+                }
+                $scope['hearers'][] = ['rid' => $actor->value];
+            }
+        }
+
+        return $scope + [
             'playthrough_id' => $playthrough,
             'session_id' => $session,
             'chain_id' => $chain,

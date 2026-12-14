@@ -410,6 +410,97 @@ namespace chim {
         }
     }
 
+    // Sample a bounded slice on the game thread. Only stable, mutually audible pairs can trigger generation.
+    void ConversationRegistry::poll() {
+        if (!Config::get().audio.multichat || !ActorCondition::onMainThread()) {
+            return;
+        }
+        static Clock::time_point nextSample;
+        const auto now = Clock::now();
+        if (now < nextSample) {
+            return;
+        }
+        nextSample = now + std::chrono::milliseconds(150);
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        auto* listener = RE::PlayerCharacter::GetSingleton();
+        auto* processes = RE::ProcessLists::GetSingleton();
+        auto* ui = RE::UI::GetSingleton();
+        if (!session || !enabled() || !listener || !processes || !ui || ui->GameIsPaused() || listener->IsInCombat() ||
+            listener->IsDead() || PushToTalk::get().busyForCombatBark()) {
+            return;
+        }
+        using Pair = std::pair<std::int64_t, std::int64_t>;
+        static std::map<Pair, Clock::time_point> cooldowns;
+        static std::map<RE::FormID, Clock::time_point> stationary;
+        static Clock::time_point nextStart;
+        static std::uint64_t epoch = 0;
+        if (epoch != session->localEpoch) {
+            cooldowns.clear();
+            stationary.clear();
+            epoch = session->localEpoch;
+            nextStart = now + std::chrono::seconds(6);
+        }
+        std::erase_if(cooldowns, [now](const auto& item) { return item.second <= now; });
+        std::vector<RE::FormID> reserved;
+        if (!DirectorSceneRequest::availableForPair(reserved) || cooldowns.size() >= 128) {
+            stationary.clear();
+            return;
+        }
+        std::map<RE::FormID, Clock::time_point> idle;
+        std::vector<Member> candidates;
+        std::size_t checked = 0;
+        for (const auto& handle : processes->highActorHandles) {
+            if (++checked > 48 || candidates.size() >= 12) {
+                break;
+            }
+            const auto actor = handle.get();
+            if (!actor || actor->IsPlayerRef() || actor->IsMoving() || actor->IsInCombat() || actor->IsInKillMove() ||
+                actor->IsHostileToActor(listener) || !canAnswer(actor.get())) {
+                continue;
+            }
+            const auto id = actor->GetFormID();
+            if (std::ranges::find(reserved, id) != reserved.end() || player.focusId == id ||
+                std::ranges::any_of(player.group, [id](const auto& member) { return member.formId == id; })) {
+                continue;
+            }
+            auto member = groupCandidate(actor.get(), *session);
+            if (!member || DialogueResults::reservedForPlayer(member->rid) || SpeakerManager::get().hasLineFor(id)) {
+                continue;
+            }
+            const auto prior = stationary.find(id);
+            idle[id] = prior == stationary.end() ? now : prior->second;
+            if (now - idle[id] >= std::chrono::seconds(3)) {
+                candidates.push_back(std::move(*member));
+            }
+        }
+        stationary.swap(idle);
+        if (now < nextStart) {
+            return;
+        }
+        for (std::size_t i = 0; i < candidates.size(); ++i) {
+            const auto& a = candidates[i];
+            for (std::size_t j = i + 1; j < candidates.size(); ++j) {
+                const auto& b = candidates[j];
+                const Pair pair = std::minmax(a.characterId, b.characterId);
+                const auto first = a.handle.get();
+                const auto second = b.handle.get();
+                if (!first || !second || cooldowns.contains(pair) || first->IsHostileToActor(second.get()) ||
+                    first->GetPosition().GetDistance(second->GetPosition()) > std::min(groupRange(), 425.0f)) {
+                    continue;
+                }
+                nextStart = now + std::chrono::seconds(2);
+                const std::vector<DirectorSceneRequest::MomentActor> cast{
+                    {a.formId, a.handle.native_handle(), a.rid, a.characterId},
+                    {b.formId, b.handle.native_handle(), b.rid, b.characterId}};
+                if (DirectorSceneRequest::sendMoment({}, cast, *session, true)) {
+                    cooldowns[pair] = now + std::chrono::seconds(static_cast<int>(Config::get().audio.multiPairCooldown));
+                    spdlog::info("multichat_pair first={} second={}", a.rid, b.rid);
+                }
+                return;
+            }
+        }
+    }
+
     bool DialogueRequests::sendPlayerLine(const std::string& argText, const std::optional<LoadSession>& argSession) {
         invalidateCompanionComment();
         CombatBark::get().invalidate("typed_line");

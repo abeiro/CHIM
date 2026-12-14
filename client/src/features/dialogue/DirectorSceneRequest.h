@@ -47,7 +47,10 @@ namespace chim {
         // Game thread. Queues the automatic scene the server offered as argMomentId (DirectorMoment) for exactly
         // argRoster, in the offered order: moment_id instead of text, and no action offers. One actor is allowed.
         // Refused, with a log line only, while another scene request is still being planned.
-        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession);
+        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession,
+            bool argAmbient = false);
+        // Snapshot actors claimed by pending or playing plans. False means no additional scene can start.
+        static bool availableForPair(std::vector<RE::FormID>& argReserved);
 
         // API worker. The fetched dialogue.director.scene payload for argMessageId.
         static void onPlan(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);

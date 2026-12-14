@@ -59,13 +59,24 @@ try {
     }
     $wire = get_object_vars($requestObject);
     foreach (array_keys($wire) as $key) {
-        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id'], true)) {
+        if (!in_array($key, ['type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm', 'text', 'roster', 'moment_id', 'multichat', 'conversation_id', 'ambient'], true)) {
             throw new InvalidArgumentException('The Director scene request has a field it cannot carry.');
         }
     }
     // An automatic scene names the moment the server offered; its direction is the stored one, never game text.
     $momentId = array_key_exists('moment_id', $wire) ? requestUuid($wire['moment_id'], 'moment_id') : null;
-    if ($momentId !== null) {
+    $ambient = null;
+    if (array_key_exists('ambient', $wire)) {
+        $ambient = $wire['ambient'] instanceof stdClass ? get_object_vars($wire['ambient']) : [];
+        if ($momentId !== null || array_key_exists('text', $wire) || !isset($wire['multichat'], $wire['conversation_id'])
+            || count($ambient) !== 3 || !is_int($ambient['min'] ?? null) || !is_int($ambient['max'] ?? null)
+            || $ambient['min'] < 4 || $ambient['max'] > DirectorSceneScript::MAX_AMBIENT_LINES || $ambient['min'] > $ambient['max']
+            || !in_array($ambient['generations'] ?? null, [1, 2], true)) {
+            throw new InvalidArgumentException('Invalid idle conversation limits.');
+        }
+        $instruction = 'Two locals exchange a short everyday observation and response. Alternate speakers and finish naturally. '
+            . 'Use one short spoken sentence per turn. No actions, narration, player or scene directions.';
+    } elseif ($momentId !== null) {
         if (array_key_exists('text', $wire)) {
             throw new InvalidArgumentException('An automatic Director scene carries moment_id instead of text.');
         }
@@ -101,6 +112,12 @@ try {
         if (array_key_exists('conversation_id', $wire)) {
             $input['conversation_id'] = requestUuid($wire['conversation_id'], 'conversation_id');
         }
+    }
+    if ($ambient !== null) {
+        if (count($roster) !== 2 || $offersActions) {
+            throw new InvalidArgumentException('An idle pair must contain two actors with no action offers.');
+        }
+        $input['ambient'] = $ambient;
     }
     $playthrough = $input['playthrough_id'];
     $session = $input['session_id'];
@@ -186,7 +203,7 @@ try {
                 $sceneSleepPolicy,
                 [CompanionOrders::class, 'readSleepPolicy'],
             );
-            $actions = DirectorSceneCatalog::freeze(
+            $actions = isset($input['ambient']) ? [] : DirectorSceneCatalog::freeze(
                 $playthrough,
                 $characterId,
                 $input['gamets'],
@@ -245,6 +262,9 @@ try {
         ];
         if (isset($input['multichat'])) {
             $pending['multichat'] = $input['multichat'];
+            if (isset($input['ambient'])) {
+                $pending['ambient'] = $input['ambient'];
+            }
             if (isset($input['conversation_id'])) {
                 $pending['conversation_id'] = $input['conversation_id'];
             }
@@ -342,7 +362,7 @@ try {
                 ),
             ];
         }
-        $notes = DirectorSceneNote::current($playthrough, $session);
+        $notes = $ambient === null ? DirectorSceneNote::current($playthrough, $session) : [];
         $parameterRule = $typedSpeakers === []
             ? 'Do not add parameters, targets, commands, or scripts. '
             : 'An argument-free action has no arguments object. follow_actor and inspect require arguments.target, one exact name from that speaker\'s list. Do not add any other argument, command, or script. ';
@@ -352,7 +372,8 @@ try {
         $parser = new DirectorSceneParser(DirectorSceneScript::responseSchema(
             $speakerIds,
             array_values($actionIds),
-            $typedSpeakers
+            $typedSpeakers,
+            $ambient
         ));
         $sceneMessages = [
             [
@@ -361,8 +382,10 @@ try {
                     . 'The user text is off-stage direction and is never spoken by the player. '
                     . 'Use only the speaker ids in the cast. Do not invent actors. '
                     . 'No biography, memory, or inventory is provided; do not state another actor\'s private knowledge. '
-                    . 'Each line has speaker, listener, and text. listener is another speaker id or "player". '
-                    . 'A line whose listener is player ends the scene. At most five lines and three actions. '
+                    . ($ambient === null
+                        ? 'Each line has speaker, listener, and text. listener is another speaker id or "player". '
+                            . 'A line whose listener is player ends the scene. At most five lines and three actions. '
+                        : "Write {$ambient['min']} to {$ambient['max']} lines. Each listener is the other cast member. Return an empty actions array. ")
                     . 'An action uses that speaker\'s own line number in after_line and one action id from that speaker\'s list. '
                     . $parameterRule
                     . 'An empty actions array is valid. '
@@ -404,6 +427,7 @@ try {
             $reply->data,
             $evidence,
             $rentFees,
+            $ambient,
         );
         if ($plan['actions'] !== []) {
             $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
@@ -433,6 +457,9 @@ try {
             $stored['eligible'] = $eligible;
             if (isset($input['multichat'])) {
                 $stored['multichat'] = $input['multichat'];
+                if (isset($input['ambient'])) {
+                    $stored['ambient'] = $input['ambient'];
+                }
                 if (isset($input['conversation_id'])) {
                     $stored['conversation_id'] = $input['conversation_id'];
                 }

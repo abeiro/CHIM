@@ -2463,7 +2463,14 @@
                 {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
                 {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
-                {kind: 'flag', label: 'Multichat (Experimental)', setting: 'Audio.Multichat', help: 'Allow separate groups to speak at once in Director scenes. Restart the game to apply.'},
+                {kind: 'flag', label: 'Multichat (Experimental)', setting: 'Audio.Multichat', help: 'Nearby NPCs can talk among themselves while you speak to your group. Restart the game to apply.'},
+                {kind: 'number', label: 'Conversations', setting: 'Audio.MultiConversations', min: 1, max: 3, step: 1, decimals: 0, unit: '', zero: '', help: 'Includes your own conversation.'},
+                {kind: 'number', label: 'Simultaneous voices', setting: 'Audio.MultiVoices', min: 1, max: 4, step: 1, decimals: 0, unit: '', zero: '', help: 'Total voices, including short reactions.'},
+                {kind: 'number', label: 'Concurrent generations', setting: 'Audio.MultiGenerations', min: 1, max: 2, step: 1, decimals: 0, unit: '', zero: '', help: 'Limit simultaneous dialogue requests.'},
+                {kind: 'number', label: 'Background volume', setting: 'Audio.MultiBackgroundVolume', min: 1, max: 60, step: 1, decimals: 0, unit: '%', zero: '', help: 'Other voices while you speak or listen to your group.'},
+                {kind: 'number', label: 'Minimum idle lines', setting: 'Audio.MultiMinLines', min: 4, max: 8, step: 1, decimals: 0, unit: '', zero: '', help: 'Fewest lines in a nearby conversation.'},
+                {kind: 'number', label: 'Maximum idle lines', setting: 'Audio.MultiMaxLines', min: 4, max: 8, step: 1, decimals: 0, unit: '', zero: '', help: 'Most lines in a nearby conversation. The minimum cannot exceed this limit.'},
+                {kind: 'number', label: 'Pair cooldown', setting: 'Audio.MultiPairCooldown', min: 1, max: 900, step: 1, decimals: 0, unit: ' s', zero: '', help: 'Seconds before the same pair may start again.'},
                 {kind: 'flag', label: 'Pause in Menus', setting: 'Audio.PauseWithMenus', help: 'Pauses speech while a menu pauses the game.'}
             ]},
             {title: 'Voice & Face', rows: [
@@ -3003,6 +3010,7 @@
                 var section = el('section', 'settings-section');
                 section.appendChild(el('h2', '', card.title));
                 card.rows.forEach(function (row) {
+                    if (row.kind === 'number' && row.setting.indexOf('Audio.Multi') === 0 && !mcm.values.flags['Audio.Multichat'].value) return;
                     if (row.kind === 'status') {
                         mcmStatusRows(section);
                     } else if (row.kind === 'factions') {

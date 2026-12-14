@@ -75,6 +75,13 @@ namespace chim {
             {"VR.CaptionLimit", "VR", "CaptionLimit", 1.0f, 8.0f, 1.0f},
             {"VR.TargetMode", "VR", "TargetMode", 0.0f, 4.0f, 1.0f},
             {"Audio.Volume", "Audio", "Volume", 0.0f, 500.0f, 1.0f},
+            {"Audio.MultiConversations", "Audio", "MultiConversations", 1.0f, 3.0f, 1.0f},
+            {"Audio.MultiVoices", "Audio", "MultiVoices", 1.0f, 4.0f, 1.0f},
+            {"Audio.MultiGenerations", "Audio", "MultiGenerations", 1.0f, 2.0f, 1.0f},
+            {"Audio.MultiBackgroundVolume", "Audio", "MultiBackgroundVolume", 1.0f, 60.0f, 1.0f},
+            {"Audio.MultiMinLines", "Audio", "MultiMinLines", 4.0f, 8.0f, 1.0f},
+            {"Audio.MultiMaxLines", "Audio", "MultiMaxLines", 4.0f, 8.0f, 1.0f},
+            {"Audio.MultiPairCooldown", "Audio", "MultiPairCooldown", 1.0f, 900.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
             {"LipSync.Intensity", "LipSync", "Intensity", 0.0f, 5.0f, 0.01f},
@@ -481,6 +488,20 @@ namespace chim {
                 number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
             } else if (section == "audio" && key == "multichat") {
                 config.audio.multichat = flag(value);
+            } else if (section == "audio" && key == "multiconversations") {
+                number(key, value, "Audio.MultiConversations", config.audio.multiConversations);
+            } else if (section == "audio" && key == "multivoices") {
+                number(key, value, "Audio.MultiVoices", config.audio.multiVoices);
+            } else if (section == "audio" && key == "multigenerations") {
+                number(key, value, "Audio.MultiGenerations", config.audio.multiGenerations);
+            } else if (section == "audio" && key == "multibackgroundvolume") {
+                number(key, value, "Audio.MultiBackgroundVolume", config.audio.multiBackgroundVolume);
+            } else if (section == "audio" && key == "multiminlines") {
+                number(key, value, "Audio.MultiMinLines", config.audio.multiMinLines);
+            } else if (section == "audio" && key == "multimaxlines") {
+                number(key, value, "Audio.MultiMaxLines", config.audio.multiMaxLines);
+            } else if (section == "audio" && key == "multipaircooldown") {
+                number(key, value, "Audio.MultiPairCooldown", config.audio.multiPairCooldown);
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
             } else if (section == "audio" && key == "preclip") {

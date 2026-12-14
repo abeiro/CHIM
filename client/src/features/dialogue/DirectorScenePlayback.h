@@ -84,6 +84,7 @@ namespace chim {
         std::uint64_t connectionEpoch = 0;
         std::uint64_t playbackGeneration = 0;
         std::uint32_t lineIndex = 0;
+        std::vector<std::string> hearers;
     };
 
     // Prepares one action of one completed line. Called on the playback worker, never the game thread.
@@ -161,7 +162,7 @@ namespace chim {
 
         // Game thread, or a task waited on from another thread. False when a captured actor is gone
         // or is no longer the same identity.
-        bool actorsPresent(const DirectorScenePlan& argPlan) const;
+        bool actorsPresent(const DirectorScenePlan& argPlan, std::vector<std::string>* argHearers = nullptr) const;
 
         // Worker thread. Queues one line and waits for its speech callback.
         std::optional<SpeechOutcome> speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain);

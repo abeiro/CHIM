@@ -33,7 +33,7 @@ string property PAGE_WORLD = "NPCs & World" autoReadonly
 string property PAGE_STATUS = "Status" autoReadonly
 ; Most options one page shows; the help and row lookups have room for this many. Papyrus array sizes
 ; must be literals, so OnPageReset repeats this number.
-int property MAX_PAGE_OPTIONS = 32 autoReadonly
+int property MAX_PAGE_OPTIONS = 48 autoReadonly
 
 ; Kinds of setting rows.
 int property ROW_KEY = 1 autoReadonly
@@ -154,18 +154,18 @@ endEvent
 
 ; Builds one page. SkyUI passes "" before a page is chosen, so Controls is the landing page.
 event OnPageReset(string a_page)
-	helpOptions = new int[32]
-	helpTexts = new string[32]
+	helpOptions = new int[48]
+	helpTexts = new string[48]
 	helpCount = 0
-	rowOptions = new int[32]
-	rowKinds = new int[32]
-	rowSettings = new string[32]
-	rowLabels = new string[32]
-	rowMin = new float[32]
-	rowMax = new float[32]
-	rowStep = new float[32]
-	rowFormats = new string[32]
-	rowZeroTexts = new string[32]
+	rowOptions = new int[48]
+	rowKinds = new int[48]
+	rowSettings = new string[48]
+	rowLabels = new string[48]
+	rowMin = new float[48]
+	rowMax = new float[48]
+	rowStep = new float[48]
+	rowFormats = new string[48]
+	rowZeroTexts = new string[48]
 	rowCount = 0
 	leftPulse = -1
 	rightPulse = -1
@@ -504,7 +504,16 @@ function ShowVoice()
 	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
 	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
 	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
-	AddFlag("Multichat (Experimental)", "Audio.Multichat", "Allow separate groups to speak at once in Director scenes. Restart the game to apply.")
+	AddFlag("Multichat (Experimental)", "Audio.Multichat", "Nearby NPCs can talk among themselves while you speak to your group. Restart the game to apply.")
+	if CHIM_Functions.getConfigFlag("Audio.Multichat")
+		AddNumber("Conversations", "Audio.MultiConversations", 1.0, 3.0, 1.0, "{0}", "", "Includes your own conversation.")
+		AddNumber("Simultaneous voices", "Audio.MultiVoices", 1.0, 4.0, 1.0, "{0}", "", "Total voices, including short reactions.")
+		AddNumber("Concurrent generations", "Audio.MultiGenerations", 1.0, 2.0, 1.0, "{0}", "", "Limit simultaneous dialogue requests.")
+		AddNumber("Background volume", "Audio.MultiBackgroundVolume", 1.0, 60.0, 1.0, "{0}%", "", "Other voices while you speak or listen to your group.")
+		AddNumber("Minimum idle lines", "Audio.MultiMinLines", 4.0, 8.0, 1.0, "{0}", "", "Fewest lines in a nearby conversation.")
+		AddNumber("Maximum idle lines", "Audio.MultiMaxLines", 4.0, 8.0, 1.0, "{0}", "", "Most lines in a nearby conversation. The minimum cannot exceed this limit.")
+		AddNumber("Pair cooldown", "Audio.MultiPairCooldown", 1.0, 900.0, 1.0, "{0} s", "", "Seconds before the same pair may start again.")
+	endif
 	AddFlag("Pause in Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
 	if CHIM_Functions.isDependencyLoaded("VR")
 		; Wait only for the device list. No microphone is opened by this request.

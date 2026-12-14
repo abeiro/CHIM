@@ -69,12 +69,16 @@ final class DirectorScenePlanDAO
                 [$playthroughId, $sessionId]
             );
             $retire = [];
+            $generating = 0;
             foreach ($rows as $row) {
                 $other = json_decode($row['document'], true, 64, JSON_THROW_ON_ERROR);
                 $finished = isset($other['lines']) && count($other['completions'] ?? []) === count($other['lines']);
                 if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? 90 : 900)) {
                     $retire[$row['plan_id']] = $other['conversation_id'] ?? null;
                     continue;
+                }
+                if ($row['status'] === self::PENDING && ++$generating >= ($document['ambient']['generations'] ?? 2)) {
+                    return self::CONFLICT;
                 }
                 if (!isset($other['multichat']) || $other['multichat'] === $document['multichat']
                     || array_intersect(array_column($other['cast'], 'rid'), array_column($document['cast'], 'rid'))

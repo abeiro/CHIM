@@ -64,9 +64,9 @@ namespace chim {
         return false;
     }
 
-    bool AudioManager::start(float argDistanceScaler, bool argRecoverOutput) {
+    bool AudioManager::start(float argDistanceScaler, bool argRecoverOutput, float argBackgroundGain) {
         if (this != &get()) {
-            return get().start(argDistanceScaler, argRecoverOutput);
+            return get().start(argDistanceScaler, argRecoverOutput, argBackgroundGain);
         }
         // Only stores settings and starts the thread; the device is opened on the thread itself.
         std::lock_guard lock(get().mutex);
@@ -74,6 +74,7 @@ namespace chim {
             return true;
         }
         distanceScaler = argDistanceScaler;
+        backgroundGain = std::clamp(argBackgroundGain, 0.01f, 0.6f);
         try {
             worker = std::thread(&AudioManager::run, this, argRecoverOutput);
         } catch (const std::system_error& argError) {
@@ -224,6 +225,10 @@ namespace chim {
             std::chrono::steady_clock::time_point voiceStarted = std::chrono::steady_clock::now();
         };
         std::array<Playback, MAX_CHANNELS> slots{};
+        float background = 1.0f;
+        std::size_t lastVoices = 0;
+        float lastGain = 1.0f;
+        auto lastMix = std::chrono::steady_clock::now();
         const auto tick = [&](AudioManager& argSlot, Playback& argPlayback, Desired wanted) {
             auto& [voiceCompletion, voice, voiceWav, voiceId, voicePaused, appliedVolume, outputEligible,
                    outputWasNonzero, previousGain, previousSamples, voiceStarted] = argPlayback;
@@ -289,8 +294,8 @@ namespace chim {
 
             const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
             const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
-            // The open mic duck lowers every line without changing its own volume or the output proofs.
-            const float volume = wanted.volume * fade * duck.load();
+            // Open mic retains its original foreground gain. Background priority is applied only once.
+            const float volume = wanted.volume * fade * (&argSlot == this ? duck.load() : background);
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
             if (std::abs(volume - appliedVolume) > 0.01f) {
                 const HRESULT volumeResult = voice->SetVolume(volume);
@@ -398,9 +403,26 @@ namespace chim {
                     get(i).desired.placementChanged = false;
                 }
             }
-            for (std::size_t i = 0; i < slots.size(); ++i) {
+            tick(get(), slots[0], std::move(lines[0]));
+            const auto now = std::chrono::steady_clock::now();
+            const float step = std::chrono::duration<float>(now - lastMix).count() / 0.08f;
+            lastMix = now;
+            const bool priority = microphoneHeld.load() || duck.load() < 1.0f || (slots[0].voice && !slots[0].voicePaused);
+            const float target = priority ? backgroundGain : 1.0f;
+            background += std::clamp(target - background, -step, step);
+            for (std::size_t i = 1; i < slots.size(); ++i) {
                 tick(get(i), slots[i], std::move(lines[i]));
             }
+            const auto voices = static_cast<std::size_t>(std::ranges::count_if(slots, [](const auto& slot) {
+                return slot.voice && !slot.voicePaused;
+            }));
+            if ((voices > 1 || lastVoices > 1 || (voices && !slots[0].voice)) &&
+                (voices != lastVoices || (background == target && lastGain != target))) {
+                spdlog::info("multichat_mix voices={} foreground={} background_gain={:.2f}", voices,
+                    slots[0].voice && !slots[0].voicePaused, background);
+                lastGain = background;
+            }
+            lastVoices = voices;
         }
     }
 }

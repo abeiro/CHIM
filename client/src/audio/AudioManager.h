@@ -46,7 +46,7 @@ namespace chim {
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
         // VR can reopen a lost default output for subsequent lines.
-        bool start(float argDistanceScaler, bool argRecoverOutput = false);
+        bool start(float argDistanceScaler, bool argRecoverOutput = false, float argBackgroundGain = 0.4f);
         // Report actual output initialization separately from worker startup.
         bool outputReady() const { return initialized.load(); }
 
@@ -69,6 +69,9 @@ namespace chim {
         // Open mic: scales every line's volume by argFactor (0 to 1, 1 = no duck) from the next tick, while
         // the player may be starting to speak over an NPC. Any thread.
         void setDuck(float argFactor);
+
+        // The speaker holds the microphone token. Background voices continue at reduced volume.
+        void setMicrophoneHeld(bool argHeld) { microphoneHeld = argHeld; }
 
         // Moves the current line's source.
         void setPlacement(const AudioPlacement& argPlacement);
@@ -124,5 +127,7 @@ namespace chim {
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
         std::atomic<float>         duck{1.0f};
+        std::atomic_bool           microphoneHeld{false};
+        float                      backgroundGain = 0.4f;
     };
 }

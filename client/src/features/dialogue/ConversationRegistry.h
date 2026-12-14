@@ -39,6 +39,7 @@ namespace chim {
         // Off-thread cell events only need the flag to schedule a game-thread check.
         static Conversation player;
         static bool enabled();
+        static void poll();
         // Cancellation also runs on input workers. They need only the session-bound ID, never actor handles.
         static inline std::mutex identityMutex;
         static inline std::string playerSession;

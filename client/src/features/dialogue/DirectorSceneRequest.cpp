@@ -5,6 +5,7 @@
 #include "skyrim/GameTask.h"
 
 #include "core/Text.h"
+#include "core/Config.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
@@ -59,6 +60,7 @@ namespace chim {
             std::size_t                    channel = 0;
             std::chrono::steady_clock::time_point deadline{};
             bool                           admitted = false;
+            bool                           ambient = false;
             std::int64_t                   planMessageId = 0;
         };
 
@@ -570,7 +572,7 @@ namespace chim {
             const auto lines = argPayload.find("lines");
             const auto actions = argPayload.find("actions");
             if (cast == argPayload.end() || lines == argPayload.end() || actions == argPayload.end() || !cast->is_array() || !lines->is_array() ||
-                !actions->is_array() || cast->size() != argPending.roster.size() || lines->empty() || lines->size() > 5 || actions->size() > 3) {
+                !actions->is_array() || cast->size() != argPending.roster.size() || lines->empty() || lines->size() > (argPending.ambient ? 8 : 5) || actions->size() > 3) {
                 spdlog::info("director_scene_refused reason=roster");
                 return std::nullopt;
             }
@@ -584,6 +586,9 @@ namespace chim {
                     spdlog::info("director_scene_refused reason=roster index={}", index + 1);
                     return std::nullopt;
                 }
+            }
+            if (argPending.ambient && (lines->size() < 4 || !actions->empty())) {
+                return std::nullopt;
             }
             DirectorScenePlan plan;
             plan.sceneId = argPending.chainId;
@@ -612,6 +617,9 @@ namespace chim {
                 line.speaker = speaker->actor;
                 const bool playerListener = entry.contains("listener_rid") && entry["listener_rid"].is_null() &&
                     entry.contains("listener_character_id") && entry["listener_character_id"].is_null();
+                if (argPending.ambient && (playerListener || audio.empty())) {
+                    return std::nullopt;
+                }
                 if (playerListener) {
                     line.listener = argPending.player;
                 } else {
@@ -717,6 +725,10 @@ namespace chim {
                 {"session_id", scene.session.sessionId}, {"chain_id", scene.chainId}, {"plan_id", scene.chainId},
                 {"plan_message_id", scene.planMessageId}, {"line_index", argLine.index}, {"speaker_rid", argLine.speaker.rid},
                 {"speaker_character_id", argLine.speaker.characterId}};
+            if (!scene.conversationId.empty()) {
+                body["conversation_id"] = scene.conversationId;
+                body["hearers"] = argWitness.hearers;
+            }
             const auto capability = scene.capability;
             const auto fence = scene.fence;
             const auto connection = scene.connection;
@@ -838,7 +850,7 @@ namespace chim {
                 if (body.contains("multichat")) {
                     std::array<bool, AudioManager::MAX_CHANNELS> occupied{};
                     for (std::size_t i = 1; i < occupied.size(); ++i) {
-                        occupied[i] = !DirectorScenePlayback::get(i).available();
+                        occupied[i] = i >= SpeakerManager::queueCount() || !DirectorScenePlayback::get(i).available();
                     }
                     for (const auto& [id, other] : scenes) {
                         occupied[other.channel] = true;
@@ -1041,10 +1053,32 @@ namespace chim {
         return true;
     }
 
-    bool DirectorSceneRequest::sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession) {
+    bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved) {
+        expirePendingScenes();
+        std::lock_guard lock(mutex);
+        if (scenes.size() + 1 >= SpeakerManager::queueCount()) {
+            return false;
+        }
+        unsigned generating = 0;
+        for (const auto& [chain, scene] : scenes) {
+            if (!scene.channel) {
+                return false;
+            }
+            if (!scene.admitted) {
+                ++generating;
+            }
+            for (const auto& member : scene.roster) {
+                argReserved.push_back(member.actor.formId);
+            }
+        }
+        return generating < static_cast<unsigned>(Config::get().audio.multiGenerations);
+    }
+
+    bool DirectorSceneRequest::sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster,
+        const LoadSession& argSession, bool argAmbient) {
         // An automatic scene: the server stored the direction and the cast, so the request carries neither text nor offers,
         // and every refusal is logged instead of told to the player.
-        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || argMomentId.empty() || argMomentId.size() > 64) {
+        if (!ActorCondition::onMainThread() || !LoadEpoch::matches(argSession) || (!argAmbient && argMomentId.empty()) || argMomentId.size() > 64) {
             return false;
         }
         const auto capability = ServerHandshake::get().directorSceneGeneration();
@@ -1054,7 +1088,7 @@ namespace chim {
             return false;
         }
         expirePendingScenes();
-        {
+        if (!argAmbient) {
             std::lock_guard lock(mutex);
             // A scene the player asked for, or another automatic one, is still being planned.
             if (std::ranges::any_of(scenes, [](const auto& entry) { return entry.second.channel || !entry.second.admitted; })) {
@@ -1094,6 +1128,16 @@ namespace chim {
         nlohmann::json body = {{"type", REQUEST_TYPE}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId},
             {"chain_id", scene.chainId}, {"gamets", scene.gamets}, {"gametm", ContextEvents::currentGametm()}, {"moment_id", argMomentId},
             {"roster", std::move(roster)}};
+        if (argAmbient) {
+            const auto& audio = Config::get().audio;
+            scene.ambient = true;
+            scene.conversationId = Uuid::random();
+            body.erase("moment_id");
+            body["multichat"] = 1;
+            body["conversation_id"] = scene.conversationId;
+            body["ambient"] = {{"min", static_cast<int>(std::min(audio.multiMinLines, audio.multiMaxLines))},
+                {"max", static_cast<int>(audio.multiMaxLines)}, {"generations", static_cast<int>(audio.multiGenerations)}};
+        }
         const auto actors = argRoster.size();
         return queueScene(std::move(scene), std::move(body), argSession, actors, true);
     }
@@ -1114,7 +1158,9 @@ namespace chim {
         auto plan = planFrom(scene, argMessageId, argPayload);
         if (!plan) {
             abort(scene.chainId);
-            tell(scene.session, "The Director scene was refused.");
+            if (!scene.ambient) {
+                tell(scene.session, "The Director scene was refused.");
+            }
             return;
         }
         std::string previousOwner;

@@ -1788,6 +1788,7 @@ namespace chim {
     }
 
     void DialogueResults::onInputPoll() {
+        ConversationRegistry::poll();
         // Existing input-poll callback, accepting an empty batch when delivered. No engine work off-main.
         if (rechatMode() == "off" || !ActorCondition::onMainThread()) {
             return;

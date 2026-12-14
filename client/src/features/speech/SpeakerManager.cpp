@@ -248,7 +248,9 @@ namespace chim {
 
     std::size_t SpeakerManager::queueCount() {
         // Config is captured at startup and remains immutable until the next game launch.
-        return Config::get().audio.multichat ? AudioManager::MAX_CHANNELS : 1;
+        const auto& audio = Config::get().audio;
+        return audio.multichat ? std::min(AudioManager::MAX_CHANNELS,
+            static_cast<std::size_t>(std::min(audio.multiConversations, audio.multiVoices))) : 1;
     }
 
     SpeakerManager& SpeakerManager::get(std::size_t argChannel) {
@@ -269,7 +271,8 @@ namespace chim {
         if (running) {
             return true;
         }
-        if (!AudioManager::get().start(Config::get().audio.distanceScaler, Config::get().vr)) {
+        const auto& audio = Config::get().audio;
+        if (!AudioManager::get().start(audio.distanceScaler, Config::get().vr, audio.multiBackgroundVolume / 100.0f)) {
             return false;
         }
         try {
@@ -715,16 +718,6 @@ namespace chim {
         // 3. Stop the audio thread's voice and wait until it reports this stop carried out, because
         //    playingId() alone can read 0 before an earlier play() was applied.
         const auto             deadline = std::chrono::steady_clock::now() + argTimeout;
-        // Share a single timeout across all microphone holds, rolling back only this take.
-        if (channel == 0) {
-            for (std::size_t i = 1; i < queueCount(); ++i) {
-                const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-                if (remaining.count() <= 0 || !get(i).holdForMicrophone(argTakeId, remaining, argCurrent)) {
-                    releaseMicrophone(argTakeId);
-                    return false;
-                }
-            }
-        }
         std::deque<QueuedLine> skipped;
         bool                   workerRunning = false;
         {
@@ -737,6 +730,7 @@ namespace chim {
             }
             cancelFiller();
             microphoneHolder = argTakeId;
+            AudioManager::get().setMicrophoneHeld(true);
             ++currentMicrophoneEpoch;
             ++stopGeneration;
             skipped.swap(queue);
@@ -820,18 +814,13 @@ namespace chim {
     }
 
     void SpeakerManager::releaseMicrophone(std::uint64_t argTakeId) {
-        // Fan out before taking a queue lock. No queue holds a sibling lock.
-        if (channel == 0) {
-            for (std::size_t i = 1; i < queueCount(); ++i) {
-                get(i).releaseMicrophone(argTakeId);
-            }
-        }
         // A new epoch here as well, so a line announced during the hold but fetched after it stays silent.
         std::lock_guard lock(mutex);
         if (argTakeId == 0 || microphoneHolder != argTakeId) {
             return;
         }
         microphoneHolder = 0;
+        AudioManager::get().setMicrophoneHeld(false);
         ++currentMicrophoneEpoch;
         spdlog::info("speech_hold_ended take={}", argTakeId);
     }
