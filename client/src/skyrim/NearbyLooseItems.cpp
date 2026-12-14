@@ -86,7 +86,7 @@ namespace chim {
             RE::bhkPickData pick{};
             pick.rayInput.from = RE::hkVector4(eye * scale);
             pick.rayInput.to = RE::hkVector4((eye + span) * scale);
-            pick.rayInput.filterInfo = filter;
+            pick.rayInput.filterInfo.filter = filter;
             if (!world.PickObject(pick) || !pick.rayOutput.HasHit() || !std::isfinite(pick.rayOutput.hitFraction)
                 || pick.rayOutput.hitFraction < 0.0f || pick.rayOutput.hitFraction > 1.0f) {
                 return false;
@@ -154,14 +154,14 @@ namespace chim {
         if (!world || !controller) {
             return std::nullopt;
         }
-        std::uint32_t actorFilter = 0;
+        RE::CFilter actorFilter{};
         controller->GetCollisionFilterInfo(actorFilter);
-        const auto systemGroup = actorFilter & HAVOK_SYSTEM_GROUP_MASK;
+        const auto systemGroup = actorFilter.filter & HAVOK_SYSTEM_GROUP_MASK;
         const auto scale = RE::bhkWorld::GetWorldScale();
         if (!systemGroup || !std::isfinite(scale) || scale <= 0.0f) {
             return std::nullopt;
         }
-        const auto filter = static_cast<std::uint32_t>(RE::COL_LAYER::kItemPicker) | systemGroup;
+        const auto filter = static_cast<std::uint32_t>(RE::COL_LAYER::kItemPick) | systemGroup;
         const auto unknown = std::numeric_limits<float>::quiet_NaN();
         RE::NiPoint3 eye{unknown, unknown, unknown}, direction{unknown, unknown, unknown};
         listener->GetEyeVector(eye, direction, false);

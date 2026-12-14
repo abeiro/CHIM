@@ -49,7 +49,13 @@ own target list. Follow uses the existing nearby follow scan. Inspect uses
 the existing nearby actor scan, measured from that actor. The spoken plan
 does not carry the chosen target. Each line is spoken through the existing speech path. The
 plan's text is the line. An `audio_file` name is used when the plan includes
-one. Addressing the player ends the scripted dialogue.
+one. Any line may address the player; the next line follows it.
+
+An earlier rule, "Addressing the player ends the scripted dialogue", was wrong
+and is gone from the server and the DLL. The user may explicitly want several
+NPCs to talk to them, so ending the scene there was arbitrary. The Director
+decides how long the scene is. Only the player cuts it short, by speaking or
+starting something else.
 
 Only a delivered line is reported to the server as complete. Its response lists
 the eligible action messages in dispatch order. Playback fetches each message by

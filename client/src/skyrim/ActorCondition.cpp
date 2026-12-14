@@ -106,7 +106,7 @@ namespace chim {
             return true;
         }
         const auto* main = RE::Main::GetSingleton();
-        return main && main->threadID != 0 && main->threadID == ::GetCurrentThreadId();
+        return main && main->GetMainRuntimeData().threadID != 0 && main->GetMainRuntimeData().threadID == ::GetCurrentThreadId();
     }
 
     std::optional<ConditionValue> ActorCondition::readValue(RE::Actor* argActor, RE::ActorValue argValue) {

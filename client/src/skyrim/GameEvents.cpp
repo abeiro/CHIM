@@ -40,7 +40,6 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -66,6 +65,7 @@
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
 #include "features/interact/InteractActions.h"
+#include "features/interact/InventoryGrab.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/factions/FactionExport.h"
 #include "features/locations/LocationExport.h"
@@ -211,6 +211,8 @@ namespace chim {
             // Reanimations that began or ended are noticed here; it returns at once between its checks.
             Reanimations::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            // An item sent from the inventory to the player's hands is grabbed once the game runs again.
+            InventoryGrab::get().onPlayerUpdate();
             // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
             ComeCloser::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
@@ -227,8 +229,6 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
-            // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
-            CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
             // An Ask-first action waiting for its reply, a free screen or the player's answer is shown or ended here.
@@ -428,7 +428,7 @@ namespace chim {
             if (actor) {
                 NpcRegistration::activateManually(actor);
             } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
-                RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC to activate it.", nullptr, false);
             }
         }
 
@@ -440,7 +440,7 @@ namespace chim {
             auto* ui = RE::UI::GetSingleton();
             if (!actor || actor->IsPlayerRef()) {
                 if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
-                    RE::DebugNotification("CHIM: look at an NPC to reset it.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC to reset it.", nullptr, false);
                 }
                 return;
             }
@@ -449,7 +449,7 @@ namespace chim {
                 spdlog::info("companion_orders_reset actor={:08X} slots=0 other_released={} orders=unavailable", actor->GetFormID(), bglReleased);
                 const std::string name = actor->GetDisplayFullName();
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
-                RE::DebugNotification(notice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             }
         }
 
@@ -486,7 +486,7 @@ namespace chim {
                     mic.toggleMute();
                 } else if (mic.start(true)) {
                     mic.refreshSettings("vr_gesture");
-                    RE::DebugNotification("CHIM: Open mic requested for this session.");
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: Open mic requested for this session.");
                 }
             } else if (action == "CHIM_ActivateNPC") {
                 activateCrosshairActor();
@@ -494,13 +494,13 @@ namespace chim {
                 InteractPower::get().onKey();
             } else if (action == "CHIM_Soulgaze") {
                 if (!Config::key(Hotkey::Soulgaze)) {
-                    RE::DebugNotification("CHIM: bind Soulgaze in Controls first.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: bind Soulgaze in Controls first.", nullptr, false);
                 } else if (PushToTalk::gameInForeground()) {
                     SoulgazeKey::describe();
                 }
             } else if (action == "CHIM_RepeatLast") {
                 if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
-                    RE::DebugNotification("CHIM: No completed line available or voice busy.");
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: No completed line available or voice busy.");
                 }
             } else if (action == "CHIM_HUD") {
                 StatusHudView::toggleFromMenu();
@@ -1048,7 +1048,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1104,7 +1103,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1418,6 +1416,24 @@ namespace chim {
         }
         spdlog::info("interact_key_registered key={} input={}", Config::key(Hotkey::Interact), input != nullptr);
 
+        // [Inventory] GrabKey: inside the inventory, puts one of the selected item in the player's hands. The press
+        // is only matched here; the game-thread task checks that the inventory is open and does the rest.
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto grabKey = static_cast<std::uint32_t>(Config::get().inventoryGrabKey);
+                if (grabKey == 0) {
+                    return;
+                }
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == grabKey) {
+                        InventoryGrab::get().onKey();
+                    }
+                }
+            }));
+        }
+        spdlog::info("inventory_grab_key_registered key={} input={}", Config::get().inventoryGrabKey, input != nullptr);
+
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         if (input && !Config::get().vr) {
@@ -1503,8 +1519,10 @@ namespace chim {
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
-                    // A letter note closed to show its letter opens again with that text.
+                    // Without BookMenuPatch, a letter note closed to show its letter opens again with that text.
                     BglLetterNotes::get().onBookMenuClosed();
+                } else if (!argEvent.opening && argEvent.menuName == RE::InventoryMenu::MENU_NAME) {
+                    BglLetterNotes::showDropped(BglLetterNotes::INVENTORY_CLOSED);
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
@@ -1742,6 +1760,10 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
+                // Letters already on the ground near the player are fixed too, so they are looked for.
+                BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
             if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;

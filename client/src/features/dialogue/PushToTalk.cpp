@@ -131,7 +131,7 @@ namespace chim {
         if (const auto* tasks = listener.empty() ? nullptr : SKSE::GetTaskInterface()) {
             GameTask::add(tasks, [this, takeId, text = "CHIM: Speaking privately to " + listener + "."]() {
                 if (isCurrent(takeId)) {
-                    RE::DebugNotification(text.c_str(), nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
                 }
             });
         }
@@ -215,7 +215,7 @@ namespace chim {
             return;
         }
         const auto* main = RE::Main::GetSingleton();
-        if (argPress && !allowsBackgroundTalk() && main && !main->gameActive) {
+        if (argPress && !allowsBackgroundTalk() && main && !main->GetRuntimeData().gameActive) {
             return;
         }
         const auto previousTake = cancelTake("new_take", 0, false, argPress);
@@ -241,7 +241,7 @@ namespace chim {
             // Pinned, and limited to the group conversation's members like a typed line.
             target = DialogueRequests::prepareTarget(problem, true, true, true);
             if (!target) {
-                RE::DebugNotification(("CHIM: " + problem).c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
                 return;
             }
             DialogueRequests::cancelRepliesForMicrophone();
@@ -285,7 +285,7 @@ namespace chim {
             return false;
         }
         const auto* main = RE::Main::GetSingleton();
-        if (main && !main->gameActive) {
+        if (main && !main->GetRuntimeData().gameActive) {
             return false;
         }
         const auto previousTake = cancelTake("open_mic", 0, false);
@@ -326,7 +326,7 @@ namespace chim {
         }
         wakeUp.notify_all();
         if (Config::get().vr && Config::get().vrShowTarget) {
-            RE::DebugNotification(("CHIM: " + target->listenerLabel()).c_str());
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + target->listenerLabel()).c_str());
         }
         spdlog::info("push_to_talk_pressed take={} listener={:08X} reason={} source=open_mic utterance={}", takeId, target->listenerId, target->reason,
             argUtterance);
@@ -660,7 +660,7 @@ namespace chim {
                             auto name = argTake.assistant ? std::string("Assistant") : argTake.target.listenerLabel();
                             GameTask::add(SKSE::GetTaskInterface(), [this, id = argTake.id, name = std::move(name)]() {
                                 if (isCurrent(id) && !name.empty()) {
-                                    RE::DebugNotification(("CHIM: " + name).c_str());
+                                    RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + name).c_str());
                                 }
                             });
                         }
@@ -849,14 +849,14 @@ namespace chim {
             SpeakerManager::get().releaseMicrophone(completed->take.id);
         }
         if (!message.empty() && isCurrent(takeId)) {
-            RE::DebugNotification(message.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
         }
         if (!active && !completed) {
             return;
         }
 
         const auto* main = RE::Main::GetSingleton();
-        const bool  focusLost = (openMic || !allowsBackgroundTalk()) && (!gameInForeground() || (main && !main->gameActive));
+        const bool  focusLost = (openMic || !allowsBackgroundTalk()) && (!gameInForeground() || (main && !main->GetRuntimeData().gameActive));
         if (focusLost || inputBlocked()) {
             cancel(focusLost ? "focus_lost" : "menu");
             return;
@@ -871,7 +871,7 @@ namespace chim {
         const auto& take = completed->take;
         applyLoudness(take);
         if (!DialogueRequests::sendPlayerLine(completed->text, take.target, take.id)) {
-            RE::DebugNotification(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + take.target.listenerName + " can no longer hear you; nothing was sent.").c_str(), nullptr, false);
         }
     }
 
@@ -967,7 +967,7 @@ namespace chim {
         }
         // A known tie must never turn into a command for whoever happens to stand closest.
         if (completed->ambiguous) {
-            RE::DebugNotification("CHIM: Who did you mean? Look at them and say it again.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Who did you mean? Look at them and say it again.", nullptr, false);
             return;
         }
         const auto target = DialogueRequests::resolveSpeechTarget(take.target, completed->candidates, completed->selected);
@@ -975,7 +975,7 @@ namespace chim {
             applyLoudness(take);
         }
         if (!target || !DialogueRequests::sendPlayerLine(completed->line.text, *target, take.id)) {
-            RE::DebugNotification("CHIM: Nobody is close enough to hear you.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Nobody is close enough to hear you.", nullptr, false);
         }
     }
 

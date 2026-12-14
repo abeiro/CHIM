@@ -507,6 +507,28 @@ namespace chim {
             argGift.moves.size(), given.unnamedItems, argGift.truncated || given.truncated || dropped > 0);
     }
 
+    void ItemEvents::reportGiven(RE::Actor& argNpc, RE::FormID argBase, const std::string& argName, std::int32_t argCount) {
+        // The same fact and witnesses as a gift given in the GiftMenu.
+        const auto epoch = LoadEpoch::current();
+        if (!LoadEpoch::isReady(epoch)) {
+            return;
+        }
+        Window given;
+        given.partnerFormId = argNpc.GetFormID();
+        given.readyEpoch = epoch;
+        // Held item names may be longer than the server accepts here.
+        addTransfer(given, true, argBase, Text::limit(argName, MAX_NAME_LENGTH), argCount);
+        if (given.batches.empty()) {
+            return;
+        }
+        NpcRegistration::registerActor(&argNpc);
+        given.party = ContextEvents::party();
+        std::size_t sent = 0;
+        std::size_t dropped = 0;
+        queueTransfers(given, ContextEvents::currentGametm(), sent, dropped);
+        spdlog::info("item_given_reported receiver={:08X} item={:08X} facts={}", given.partnerFormId, argBase, sent);
+    }
+
     void ItemEvents::rejectLocked(const char* argReason) {
         // The first reason is kept; the window then ignores everything until it closes.
         if (window.state == WindowState::None || window.state == WindowState::Rejected) {

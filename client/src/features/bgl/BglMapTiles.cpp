@@ -276,7 +276,7 @@ namespace chim {
         }
         report();
         if (!argQuiet) {
-            RE::DebugNotification(("CHIM map: " + progress.message).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM map: " + progress.message).c_str(), nullptr, false);
         }
     }
 

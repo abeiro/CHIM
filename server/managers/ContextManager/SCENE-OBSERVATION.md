@@ -52,7 +52,8 @@ only when true.
   that of the observation, else that of the line that opened the exchange.
 - A plugin comment is written with the full prompt, so the scene appears in
   its usual sections.
-- Bored, companion and event comments get one scene block of at most
+- A bored line carries the whole dialogue prompt, scene included.
+- Its Director request, and companion and event comments, get one scene block of at most
   `PromptManager::MAX_SCENE_CHARACTERS` characters: world, the speaker right
   now, the player, up to 8 actors, the party and creatures. No skills, spells,
   full inventory, lore or actions.

@@ -300,7 +300,7 @@ namespace chim {
         progress.message = std::format("{} {} stored, {} failed, {} without a sample.", argMessage, progress.stored, progress.failed, progress.missing);
         report();
         spdlog::info("voice_export_finished stored={} failed={} missing={} message={}", progress.stored, progress.failed, progress.missing, argMessage);
-        RE::DebugNotification(("CHIM voices: " + progress.message).c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(("CHIM voices: " + progress.message).c_str(), nullptr, false);
     }
 
     void VoiceExport::report() {

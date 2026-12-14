@@ -205,7 +205,7 @@ namespace chim {
             DialogueRequests::noteEventComment("dragon_soul");
         } else if (stat == "Locks Picked") {
             // The lock is the lockpicking menu's target, still set when the statistic counts the pick.
-            auto* target = RE::LockpickingMenu::GetTargetReference();
+            const auto target = RE::LockpickingMenu::GetTargetReference();
             const auto name = target ? Text::from(target->GetDisplayFullName()) : std::string();
             const auto* owner = target ? target->GetOwner() : nullptr;
             auto* cell = target ? target->GetParentCell() : nullptr;

@@ -7,8 +7,8 @@
 #include "audio/WavData.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
+#include "features/assistant/ConsoleCommand.h"
 #include "features/connection/ServerHandshake.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/speech/SpeakerManager.h"
 #include "net/ApiClient.h"
@@ -104,7 +104,7 @@ namespace chim {
                 return;
             }
             GameTask::add(tasks, [text = std::move(argText)]() {
-                RE::DebugNotification(("CHIM: " + text).c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + text).c_str(), nullptr, false);
                 ChatView::setStatus(text);
             });
         }
@@ -289,7 +289,7 @@ namespace chim {
                     }
                     for (const auto& command : console) {
                         // The console compiler reports no result; the log records each command handed to it.
-                        const bool run = CheatConsole::execute(command);
+                        const bool run = ConsoleCommand::execute(command);
                         spdlog::info("assistant_console_run command={} run={}", command, run);
                     }
                 });
@@ -337,7 +337,7 @@ namespace chim {
             const auto console = argPayload.find("console");
             if (console != argPayload.end() && console->is_array() && ServerHandshake::get().assistantConsole()) {
                 for (const auto& entry : *console) {
-                    const auto command = entry.is_string() ? CheatConsole::consoleLine(entry.get<std::string>()) : std::nullopt;
+                    const auto command = entry.is_string() ? ConsoleCommand::consoleLine(entry.get<std::string>()) : std::nullopt;
                     if (command && argReply.console.size() < MAX_CONSOLE_COMMANDS) {
                         argReply.console.push_back(*command);
                     }

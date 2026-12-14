@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Chim\Tests\Plugins;
 
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Core\Entities\System\Npc;
@@ -12,6 +13,7 @@ use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\HostContext;
 use Chim\Tests\Plugins\Support\FixtureLog;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
+use DateTimeImmutable;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
@@ -142,6 +144,23 @@ final class PluginDataTest extends TestCase
         // An event type no enabled plugin declares is refused, as the game's own would be.
         $this->expectException(InvalidArgumentException::class);
         $core->recordEvent('omen_seen', [$lydia], ['witness'], ['text' => 'A comet.']);
+    }
+
+    public function testAFollowerProfileAndThePartyReadEachOther(): void
+    {
+        $lydia = $this->addNpc('Lydia');
+        $core = $this->context()->core();
+        Playthrough::recordSave(self::PLAYTHROUGH, 100, 50);
+        // The game's newest event saw Lydia in the party. get() asks party() whether she follows, and party()
+        // names its members: each must stop at the other.
+        ContextEvent::record(self::PLAYTHROUGH, 'time.skip', 90, 0, null, [], null,
+            [['character_id' => $lydia, 'rid' => '0001A694']], ['cause' => 'wait', 'hours' => 1, 'interrupted' => false], [], null, null,
+            new DateTimeImmutable());
+
+        self::assertSame([['characterId' => $lydia, 'name' => 'Lydia', 'rid' => '0001A694', 'order' => null]], $core->party());
+        $profile = $core->npcs()->get($lydia);
+        self::assertSame('Lydia', $profile['name'] ?? null);
+        self::assertTrue($profile['isFollower'] ?? null);
     }
 
     public function testServicesNeedNoPermission(): void

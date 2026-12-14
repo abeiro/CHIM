@@ -686,7 +686,7 @@ namespace chim {
         descriptor.revision = takeRevision();
         registry.insert_or_assign(id, Entry{descriptor, LoadEpoch::current()});
         spdlog::info("plugin_action_registered action={} handler={:08X} epoch={} rev={}", id, descriptor.owner, LoadEpoch::current(), descriptor.revision);
-        return REGISTERED;
+        return RESULT_REGISTERED;
     }
 
     bool InteractActions::unregisterAction(RE::TESForm* argHandler, const std::string& argActionId) {

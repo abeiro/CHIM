@@ -114,7 +114,7 @@ namespace chim {
         if (!session || !recorded) {
             spdlog::info("narrator_book_refused reason=not_recorded");
             // The press happens in the book menu, so the reason is a short notice; requestBook gives its own.
-            RE::DebugNotification("CHIM: This book is not recorded yet. Close it, open it again and wait a moment.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: This book is not recorded yet. Close it, open it again and wait a moment.", nullptr, false);
             return true;
         }
         if (NarratorDialogue::requestBook(*session, rid)) {
@@ -149,9 +149,9 @@ namespace chim {
         }
         const bool fromWorld = RE::BookMenu::GetTargetReference() != nullptr;
         // The name the player sees: a letter note carries its letter's title, not the book's own name.
-        const auto title = BglLetterNotes::openBookTitle(*book);
-        // A letter note first opens with the note's own text and closes to reopen with the letter; only
-        // the reopened one is reported, with the letter's text.
+        auto title = BglLetterNotes::openBookTitle(*book);
+        // A letter is reported with its own title and text. Without BookMenuPatch its note first opens with
+        // the note's own text and closes to reopen with the letter; only the reopened one is reported.
         std::string letterBody;
         const auto  opening = BglLetterNotes::get().onBookOpened(*book, title, letterBody);
         if (opening == BglLetterNotes::Opening::REPLACING) {
@@ -176,7 +176,7 @@ namespace chim {
                 details["teaches_spell"] = Text::from(spell->GetName());
             }
         } else if (book->TeachesSkill()) {
-            details["teaches_skill"] = std::to_string(book->GetSkill());
+            details["teaches_skill"] = std::to_string(std::to_underlying(book->GetSkill()));
         }
         nlohmann::json body = {{"type", "book.read"}, {"playthrough_id", SaveState::playthroughId()}, {"gamets", SaveState::currentGamets()},
             {"gametm", ContextEvents::currentGametm()}, {"read_from", fromWorld ? "world" : "inventory"}, {"party", ContextEvents::party()},

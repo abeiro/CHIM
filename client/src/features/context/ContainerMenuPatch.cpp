@@ -3,6 +3,7 @@
 #include "features/context/ContainerMenuPatch.h"
 
 #include "core/LoadEpoch.h"
+#include "skyrim/CodePatch.h"
 
 #include <array>
 #include <atomic>
@@ -47,8 +48,6 @@ namespace chim {
         // It leaves the stack untouched, so the thunk returns straight into OpenMenu.
         constexpr std::uint8_t STUB_PREFIX[] = {0x44, 0x8B, 0xC5, 0xFF, 0x25, 0x00, 0x00, 0x00, 0x00};
         constexpr std::size_t  STUB_SIZE = sizeof(STUB_PREFIX) + sizeof(std::uint64_t);
-        // The stub, the 14-byte branch write_call adds for it and one for each transfer call site.
-        constexpr std::size_t TRAMPOLINE_SIZE = 128;
         // ContainerMenu TransferItem (51141): (menu, entry, count, take-from-partner flag), returning a
         // byte its callers test. Its first bytes, as decoded from 1.6.1170.0.
         constexpr std::uint64_t TRANSFER_ITEM_ID = 51141;
@@ -104,23 +103,6 @@ namespace chim {
         std::size_t                                                 receiptCount = 0;
         std::uint32_t                                               receiptsOverwritten = 0;
 
-        // True when argSize bytes at argAddress lie inside the executable's code segment and equal argBytes.
-        bool codeMatches(std::uintptr_t argAddress, const std::uint8_t* argBytes, std::size_t argSize) {
-            const auto text = REL::Module::get().segment(REL::Segment::textx);
-            if (argAddress < text.address() || argAddress + argSize > text.address() + text.size()) {
-                return false;
-            }
-            return std::memcmp(reinterpret_cast<const void*>(argAddress), argBytes, argSize) == 0;
-        }
-
-        // True when argCallSite holds a 5-byte relative call whose target is argExpected.
-        bool callsTarget(std::uintptr_t argCallSite, std::uintptr_t argExpected) {
-            std::int32_t displacement = 0;
-            std::memcpy(&displacement, reinterpret_cast<const void*>(argCallSite + 1), sizeof(displacement));
-            const auto target = argCallSite + 5 + static_cast<std::intptr_t>(displacement);
-            return *reinterpret_cast<const std::uint8_t*>(argCallSite) == 0xE8 && target == argExpected;
-        }
-
         // Stores one receipt; a full list overwrites its oldest and counts it, so the next claim fails
         // instead of choosing among receipts it can no longer see. It runs inside the engine's menu-open
         // call, so it never logs, calls the engine or throws.
@@ -172,7 +154,7 @@ namespace chim {
         // Checks the transfer function and all three call sites, then patches all three or none.
         bool installTransferCalls(SKSE::Trampoline& argTrampoline) {
             const auto transferItem = REL::ID(TRANSFER_ITEM_ID).address();
-            if (!codeMatches(transferItem, TRANSFER_ITEM_BYTES, sizeof(TRANSFER_ITEM_BYTES))) {
+            if (!CodePatch::codeMatches(transferItem, TRANSFER_ITEM_BYTES, sizeof(TRANSFER_ITEM_BYTES))) {
                 spdlog::warn("item_events_patch_skipped reason=transfer_item_bytes_differ");
                 return false;
             }
@@ -180,7 +162,7 @@ namespace chim {
             for (std::size_t index = 0; index < TRANSFER_SITE_COUNT; ++index) {
                 const auto& site = TRANSFER_SITES[index];
                 const auto  start = REL::ID(site.callerId).address() + site.bytesOffset;
-                if (!codeMatches(start, site.bytes, site.size) || !callsTarget(start + site.callOffset, transferItem)) {
+                if (!CodePatch::codeMatches(start, site.bytes, site.size) || !CodePatch::callsTarget(start + site.callOffset, transferItem)) {
                     spdlog::warn("item_events_patch_skipped reason=transfer_site_differs site={}", site.name);
                     return false;
                 }
@@ -216,14 +198,13 @@ namespace chim {
         }
         const auto openMenu = REL::ID(OPEN_MENU_ID).address();
         const auto createHandle = REL::ID(CREATE_HANDLE_ID).address();
-        if (!codeMatches(openMenu, OPEN_MENU_BYTES, sizeof(OPEN_MENU_BYTES)) || !codeMatches(createHandle, CREATE_HANDLE_BYTES, sizeof(CREATE_HANDLE_BYTES)) ||
-            !callsTarget(openMenu + OPEN_MENU_CALL_OFFSET, createHandle)) {
+        if (!CodePatch::codeMatches(openMenu, OPEN_MENU_BYTES, sizeof(OPEN_MENU_BYTES)) || !CodePatch::codeMatches(createHandle, CREATE_HANDLE_BYTES, sizeof(CREATE_HANDLE_BYTES)) ||
+            !CodePatch::callsTarget(openMenu + OPEN_MENU_CALL_OFFSET, createHandle)) {
             spdlog::warn("item_events_patch_skipped reason=open_menu_bytes_differ");
             return false;
         }
 
         // The stub lives in trampoline memory near the executable, so the 5-byte call can reach it.
-        SKSE::AllocTrampoline(TRAMPOLINE_SIZE);
         auto& trampoline = SKSE::GetTrampoline();
         if (trampoline.free_size() < STUB_SIZE + 14) {
             spdlog::warn("item_events_patch_skipped reason=trampoline_space free={}", trampoline.free_size());

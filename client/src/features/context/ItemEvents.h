@@ -91,6 +91,10 @@ namespace chim {
         // used, and only for the player and the open exchange's partner.
         void onEquip(const RE::TESEquipEvent& argEvent);
 
+        // Game thread. Queues "the player gave argCount argName to argNpc" for an item that changed hands outside any
+        // menu, such as a held item the NPC took. Call it only after the item was seen in the NPC's inventory.
+        static void reportGiven(RE::Actor& argNpc, RE::FormID argBase, const std::string& argName, std::int32_t argCount);
+
     private:
         // How far an exchange window got.
         enum class WindowState { None, Waiting, Binding, Bound, Rejected };

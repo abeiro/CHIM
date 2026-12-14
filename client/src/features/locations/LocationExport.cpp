@@ -490,7 +490,7 @@ namespace chim {
             automatic, argMessage);
         // An automatic export that a load stopped ends without a notification: the player did not start it.
         if (!quietFinish) {
-            RE::DebugNotification(("CHIM locations: " + progress.message).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM locations: " + progress.message).c_str(), nullptr, false);
         }
         automatic = false;
         quietFinish = false;

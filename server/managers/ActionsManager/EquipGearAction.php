@@ -35,9 +35,15 @@ final class EquipGearAction
     /** Single-step reply field. Two-step mode fills the same field from item. */
     public const ITEM_FIELD = 'action_item';
 
-    /** The equip clause when this direct line offers an inventory form. */
-    /** Two-step first call: it sees no base FormIDs, so it names the item; the second call maps the name. */
-    public const TWO_STEP_ACTION_ITEM = 'equip_gear: the exact item name from your inventory.';
+    /** The result key with the other pieces of a set, after the first one. Left out for a single piece. */
+    public const ALSO_FIELD = 'also';
+
+    /** The most pieces one equip_gear may put on. The game refuses a longer list. */
+    public const MAX_PIECES = 10;
+
+    /** Two-step first call: it sees no base FormIDs, so it names the items; the second call maps the names. */
+    public const TWO_STEP_ACTION_ITEM = 'equip_gear: the exact item name from your inventory, never one marked (equipped); '
+        . 'for several pieces, such as getting dressed, all their names separated by commas.';
 
     public const ACTION_ITEM_ONLY = 'When action is equip_gear, one exact offered base FormID, as 0x and eight '
         . 'hexadecimal digits or eight hexadecimal digits. Otherwise omit it.';
@@ -92,9 +98,11 @@ final class EquipGearAction
      * base_rid or a worn row is ambiguous. A stack of identical copies is one form:
      * the game equips one of them. A row the game marked as food, drink or potion
      * (consume_kind) is not gear and is never offered. A name never becomes a form.
+     * A piece of clothing or armor keeps the body slots the game sent (wear_slots), which is also how a game
+     * says that it can put on several pieces for one action.
      *
      * @param array<string, mixed>|null $inventory Canonical listener inventory after the plugin fence.
-     * @return list<array{base_rid: string, base_plugin: string}>
+     * @return list<array{base_rid: string, base_plugin: string, wear_slots?: int}>
      */
     public static function offeredForms(?array $inventory): array
     {
@@ -111,12 +119,16 @@ final class EquipGearAction
                 continue;
             }
             $count = $item['count'] ?? null;
+            if (is_int($item['wear_slots'] ?? null)) {
+                $form['wear_slots'] = $item['wear_slots'];
+            }
             $seen[$rid] = $form + ['ambiguous' => !is_int($count) || $count < 1 || ($item['equipped'] ?? null) !== false];
         }
         $offered = [];
         foreach ($seen as $form) {
             if ($form['ambiguous'] === false) {
-                $offered[] = ['base_rid' => $form['base_rid'], 'base_plugin' => $form['base_plugin']];
+                unset($form['ambiguous']);
+                $offered[] = $form;
             }
         }
 
@@ -173,13 +185,56 @@ final class EquipGearAction
     }
 
     /**
-     * Builds the dialogue.action object from a form the fenced inventory offered.
+     * Returns the offered pieces a comma separated list of base FormIDs names, in its order.
      *
-     * @return array{equip_gear: array{base_rid: string, base_plugin: string}}
+     * One FormID works as match() does. More than one piece is kept only for clothing and armor whose body slots
+     * the game sent, and a piece that shares a slot with an earlier one is left out, because putting it on would
+     * take that one off. A FormID nothing offered is left out too. An older game sends no slots, so it gets the
+     * first piece only. Anything in the list that is not a FormID drops the whole list.
+     *
+     * @param list<array{base_rid: string, base_plugin: string, wear_slots?: int}> $forms
+     * @return list<array{base_rid: string, base_plugin: string}>
      */
-    public static function result(string $baseRid, string $basePlugin): array
+    public static function matchSet(mixed $recommendation, array $forms): array
     {
-        return [self::RESULT_FIELD => ['base_rid' => $baseRid, 'base_plugin' => $basePlugin]];
+        if (!is_string($recommendation)) {
+            return [];
+        }
+        $slots = array_column($forms, 'wear_slots', 'base_rid');
+        $pieces = [];
+        $covered = 0;
+        foreach (explode(',', $recommendation) as $part) {
+            if (self::baseRidIn($part) === null) {
+                return [];
+            }
+            $piece = self::match($part, $forms);
+            if ($piece === null) {
+                continue;
+            }
+            $mask = $slots[$piece['base_rid']] ?? 0;
+            if ($pieces !== [] && ($covered === 0 || $mask === 0 || ($covered & $mask) !== 0)) {
+                continue;
+            }
+            $pieces[] = $piece;
+            $covered |= $mask;
+            if (count($pieces) === self::MAX_PIECES) {
+                break;
+            }
+        }
+
+        return $pieces;
+    }
+
+    /**
+     * Builds the dialogue.action object from forms the fenced inventory offered: the first piece, then the others.
+     *
+     * @param list<array{base_rid: string, base_plugin: string}> $also
+     * @return array{equip_gear: array{base_rid: string, base_plugin: string, also?: list<array{base_rid: string, base_plugin: string}>}}
+     */
+    public static function result(string $baseRid, string $basePlugin, array $also = []): array
+    {
+        return [self::RESULT_FIELD => ['base_rid' => $baseRid, 'base_plugin' => $basePlugin]
+            + ($also === [] ? [] : [self::ALSO_FIELD => $also])];
     }
 
     /**
@@ -232,7 +287,7 @@ final class EquipGearAction
         $sameItem = ($model['action_item'] ?? null) === ($reply['action_item'] ?? null);
         if (($model['action'] ?? null) !== self::ACTION || !$sameItem
             || self::hasRejectedArgument($model) || self::hasRejectedArgument($reply)
-            || self::match($model['action_item'] ?? null, $forms) === null) {
+            || self::matchSet($model['action_item'] ?? null, $forms) === []) {
             $reply['action'] = '';
         }
 
@@ -263,6 +318,10 @@ final class EquipGearAction
             $arguments = is_array($row['arguments'] ?? null) ? $row['arguments'] : [];
             $arguments['item'] = 'One of these exact base FormIDs, as 0x and eight hexadecimal digits '
                 . 'or eight hexadecimal digits: ' . $list . '. Never an item name.';
+            if (array_column($forms, 'wear_slots') !== []) {
+                $arguments['item'] .= ' To put on several pieces, such as getting dressed, write the FormID of every piece '
+                    . 'of that outfit separated by commas, at most ' . self::MAX_PIECES . '.';
+            }
             $row['arguments'] = $arguments;
             $rows[$index] = $row;
         }

@@ -83,7 +83,7 @@ namespace chim {
                 return RpcOutcome::failure("bad_params", "text (1-160 characters) and an optional boolean chat are required.");
             }
             const auto& line = text.get_ref<const std::string&>();
-            RE::DebugNotification(line.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
             if (chat.get<bool>()) {
                 ChatView::addLine({}, line, "system");
             }
@@ -124,13 +124,13 @@ namespace chim {
             const auto fromName = from.value("name", nlohmann::json(""));
             auto*      writer = delivery == "hand" ? PluginRpc::actorOf(from.value("actor", nlohmann::json())) : nullptr;
             auto*      player = RE::PlayerCharacter::GetSingleton();
-            const bool near = writer && player && !writer->IsPlayerRef() && !writer->IsDead() && writer->Is3DLoaded() &&
+            const bool isNear = writer && player && !writer->IsPlayerRef() && !writer->IsDead() && writer->Is3DLoaded() &&
                 writer->GetParentCell() == player->GetParentCell() &&
                 writer->GetPosition().GetSquaredDistance(player->GetPosition()) <= LETTER_HAND_DISTANCE * LETTER_HAND_DISTANCE;
-            if (near && Papyrus::questAssetGive(note, 1, titleText)) {
+            if (isNear && Papyrus::questAssetGive(note, 1, titleText)) {
                 const auto name = fromName.is_string() && !fromName.get_ref<const std::string&>().empty() ?
                     Text::limit(fromName.get<std::string>(), 80) : Text::from(writer->GetDisplayFullName());
-                RE::DebugNotification((name + " handed you a letter.").c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage((name + " handed you a letter.").c_str(), nullptr, false);
                 spdlog::info("plugin_letter plugin={} request_id={} delivery=hand", argPush.pluginId, argPush.requestId);
                 return accepted();
             }

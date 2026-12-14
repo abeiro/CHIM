@@ -42,6 +42,7 @@ use Chim\Core\DbManager\Dao\QuestAuthoringDAO;
 use Chim\Core\DbManager\Dao\VanillaQuestDecisionDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
+use Chim\Core\DbManager\Dao\RumorScanDAO;
 use Chim\Core\DbManager\Dao\OghmaUpdateDAO;
 use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\InteractCompositionDAO;
@@ -142,6 +143,7 @@ final class Database
         QuestMilestoneDAO::class,
         OghmaUpdateDAO::class,
         OghmaGameplayDAO::class,
+        RumorScanDAO::class,
         OghmaUpdateRuleDAO::class,
         InteractCompositionDAO::class,
         InteractRunDAO::class,

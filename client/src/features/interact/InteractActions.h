@@ -35,7 +35,7 @@ namespace chim {
         static constexpr std::int32_t ITEM_FORBIDDEN = 2;
 
         // RegisterInteractAction results. Positive values are success. The Papyrus script lists the same numbers.
-        static constexpr std::int32_t REGISTERED = 1;
+        static constexpr std::int32_t RESULT_REGISTERED = 1;
         static constexpr std::int32_t UPDATED = 2;
         static constexpr std::int32_t INVALID_HANDLER = -1;
         static constexpr std::int32_t INVALID_ID = -2;

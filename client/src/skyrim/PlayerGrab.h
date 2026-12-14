@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <nlohmann/json.hpp>
+
 #include <array>
 #include <optional>
 #include <string>
@@ -56,6 +58,20 @@ namespace chim {
 
         // Game thread. True while the player still holds argRef in a hand or with the grab key.
         static bool holds(const RE::TESObjectREFR* argRef);
+
+        // Game thread, SE/AE only. Starts the engine's grab-key hold on argRef, as if the player had held the
+        // grab key while aiming at it: the crosshair's grab pick is pointed at argRef, then the engine's own
+        // start-grab function runs, so everything after that is vanilla. True when the engine then holds
+        // argRef. Always false on VR, where hands belong to HIGGS.
+        static bool startGrabKey(RE::TESObjectREFR& argRef);
+
+        // Game thread. What the player holds as {name, owner}, for the prompt, or null when nothing named is held.
+        // An actor (a dragged body) is not reported. owner is the NPC the object belongs to: its own owner, or the
+        // cell's when taking it would be stealing. Left out when there is none, it is a faction or it is the player.
+        static nlohmann::json describeHeld();
+
+        // Game thread. True when a physics body is found on argRef's model, where startGrabKey looks for it.
+        static bool hasBody(const RE::TESObjectREFR& argRef);
 
         // The hand label for actions, scenes and logs: "flat", "left" or "right".
         static const char* handName(Hand argHand);

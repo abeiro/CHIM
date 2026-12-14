@@ -25,7 +25,7 @@ final class DirectorSpokenLine
     /** The most recent history lines the prompt carries. */
     public const MAX_HISTORY_LINES = 12;
     /** The profile fields the companion's own short lines use. */
-    public const PROFILE_FIELDS = ['prompt_head', 'short_description', 'bio', 'personality', 'speech_style', 'custom'];
+    public const PROFILE_FIELDS = ['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'];
 
     /**
      * Builds the messages for the companion's dialogue model.

@@ -132,7 +132,7 @@ namespace chim {
                     // NPC visibly wears, so a non-playable piece counts when it covers a vanilla clothing slot.
                     // Body add-ons and effect meshes that mods attach as non-playable armor use the free slots
                     // (44 and up) and stay out.
-                    return (static_cast<std::uint32_t>(armor->GetSlotMask()) & CLOTHING_SLOTS) != 0;
+                    return (armor->GetSlotMask().underlying() & CLOTHING_SLOTS) != 0;
                 }
                 case RE::FormType::Weapon: {
                     const auto* weapon = argForm.As<RE::TESObjectWEAP>();

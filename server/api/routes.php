@@ -203,6 +203,11 @@ if ($route === 'books/read' && $method === 'POST') {
     return;
 }
 
+if ($route === 'books/letter-page' && $method === 'POST') {
+    require __DIR__ . '/v1/books/letter-page.php';
+    return;
+}
+
 if (in_array($route, ['locations/batch', 'locations/upsert'], true) && $method === 'POST') {
     require __DIR__ . '/v1/locations/save.php';
     return;
@@ -364,6 +369,7 @@ if (in_array(
         'context/event',
         'context/pickup-policy',
         'books/read',
+        'books/letter-page',
         'locations/batch',
         'locations/upsert',
         'locations/place',

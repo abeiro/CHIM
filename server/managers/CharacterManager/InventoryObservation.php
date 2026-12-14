@@ -40,6 +40,9 @@ final class InventoryObservation
     // The largest item count or gold amount: the game keeps both as 32-bit signed integers.
     public const MAX_AMOUNT = 2147483647;
 
+    // The largest wear_slots value: the game's 32 biped slots, one bit each.
+    private const MAX_WEAR_SLOTS = 0xFFFFFFFF;
+
     // The flags every size of a canonical snapshot is measured with.
     private const JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_LINE_TERMINATORS;
 
@@ -57,11 +60,13 @@ final class InventoryObservation
      * still fits; an invalid or unaffordable pair is left out and never
      * refuses the snapshot. consume_kind is kept only beside a kept pair,
      * and only when it is food, drink, or potion. Any other kind is left out.
+     * wear_slots, the body slots a piece of clothing or armor covers, is kept
+     * only beside a kept pair and only as a 32-bit mask with at least one bit.
      * item_kind (book or note) is kept last, with the bytes still left, on any
      * item; it is plain item data for the prompt, not part of the identity.
      *
      * @param string $field The request field that holds the snapshot, for error messages.
-     * @return array{owner_rid: string, items: list<array{name: string, count: int, equipped: bool, base_rid?: string, base_plugin?: string, consume_kind?: string, item_kind?: string}>, gold: int|null, truncated: bool}
+     * @return array{owner_rid: string, items: list<array{name: string, count: int, equipped: bool, base_rid?: string, base_plugin?: string, consume_kind?: string, wear_slots?: int, item_kind?: string}>, gold: int|null, truncated: bool}
      * @throws InvalidArgumentException When the snapshot is not an object, a field is missing or invalid, or it is too large.
      */
     public static function canonical(mixed $inventory, string $field): array
@@ -131,6 +136,21 @@ final class InventoryObservation
             }
         }
 
+        // The body slots of clothing and armor, for equip_gear only, use the bytes left after that.
+        foreach ($items as $index => $item) {
+            $current = $canonical['items'][$index];
+            $slots = is_array($item) ? ($item['wear_slots'] ?? null) : null;
+            if (!is_int($slots) || $slots < 1 || $slots > self::MAX_WEAR_SLOTS || !isset($current['base_rid'])) {
+                continue;
+            }
+            $marked = $current + ['wear_slots' => $slots];
+            $extraBytes = strlen(json_encode($marked, self::JSON_FLAGS)) - strlen(json_encode($current, self::JSON_FLAGS));
+            if ($bytes + $extraBytes <= self::MAX_JSON_BYTES) {
+                $bytes += $extraBytes;
+                $canonical['items'][$index] = $marked;
+            }
+        }
+
         // An optional book or note kind, for the prompt, uses only the bytes still left. Unlike the identity
         // fields it is plain item data: it is stored and rendered with the item.
         foreach ($items as $index => $item) {
@@ -179,6 +199,8 @@ final class InventoryObservation
      * base_rid, base_plugin and consume_kind only when it is exactly the item
      * the game sent at the same position; an item a plugin added, edited
      * or moved loses them, because the game never read that identity for it.
+     * wear_slots stays while name, count, equipped and the slots are the sent
+     * ones, also on a worn item whose identity EquipGearAction already removed.
      *
      * @param array<string, mixed>|null $sent The canonical snapshot of the request as the game sent it.
      * @param string|null $ownerBefore owner() of the request as the game sent it.
@@ -202,6 +224,11 @@ final class InventoryObservation
                     $changed['items'][$index]['base_plugin'],
                     $changed['items'][$index]['consume_kind']
                 );
+                foreach (['name', 'count', 'equipped', 'wear_slots'] as $field) {
+                    if (($sent['items'][$index][$field] ?? null) !== ($item[$field] ?? null)) {
+                        unset($changed['items'][$index]['wear_slots']);
+                    }
+                }
             }
         }
 

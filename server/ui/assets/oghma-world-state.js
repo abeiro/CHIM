@@ -24,10 +24,13 @@ ChimUi.page('oghma-world-state', ctx => {
     let data = null;
     const str = value => typeof value === 'string' || typeof value === 'number' ? String(value) : '';
     const day = gamets => Number.isSafeInteger(gamets) ? `Day ${Math.floor(gamets / GAME_DAY).toLocaleString()}` : '';
-    const plain = text => str(text).replaceAll('{{player}}', 'you');
+    // "the player", capitalised at the start of a sentence, so third-person facts read correctly.
+    const playerLabel = before => /(^|[.!?])\s*$/.test(before) ? 'The player' : 'the player';
+    const plain = text => str(text).split('{{player}}').reduce((out, part) => out + playerLabel(out) + part);
     const playerText = text => {
         const parts = str(text).split('{{player}}');
-        return parts.flatMap((part, index) => index === 0 ? [part] : [h('em', {class: 'oghma-ws-player', text: 'you'}), part]);
+        return parts.flatMap((part, index) => index === 0 ? [part]
+            : [h('em', {class: 'oghma-ws-player', text: playerLabel(parts[index - 1])}), part]);
     };
 
     // Header line: the war's state badge, the furthest main quest step and holds per side.

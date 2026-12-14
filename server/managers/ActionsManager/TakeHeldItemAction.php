@@ -101,19 +101,15 @@ final class TakeHeldItemAction
     }
 
     /**
-     * The private fact the NPC reads on a line where the player holds an item.
+     * Tells the NPC how to take the item, on a line that offers the action. The turn itself says what the player holds
+     * (PlayerHeldObject).
      *
      * @param array{rid: string, name: string} $held
      */
-    public static function fact(array $held, bool $offered): string
+    public static function hint(array $held): string
     {
-        $fact = 'Right now the player is holding ' . $held['name'] . ' in their hands, in front of you.';
-        if ($offered) {
-            $fact .= ' If the player gives or offers it to you, or asks you to take it, and you accept, choose the action '
-                . self::ACTION . '.';
-        }
-
-        return $fact;
+        return 'If the player gives or offers you ' . $held['name'] . ', which the player is holding, or asks you to take it,'
+            . ' and you accept, choose the action ' . self::ACTION . '.';
     }
 
     /**

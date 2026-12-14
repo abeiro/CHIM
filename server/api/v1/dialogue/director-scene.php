@@ -6,7 +6,9 @@
  * The single-actor Director instruction and scene notes stay on their own
  * routes. This route does not dispatch actions or claim a receipt. The
  * planning prompt labels a donor selector and mode only for a speaker whose
- * own frozen catalog already contains that group's modes. Each speaker's audio
+ * own frozen catalog already contains that group's modes. The Director model
+ * only says who does what; DirectorScenePerformance has each NPC write its own
+ * line with its own dialogue model and context. Each speaker's audio
  * is chosen with the NPC voice dialogue already uses, and only that cache file
  * name is stored on the line. The game reads the plan from the queued message
  * after the 202. A spoken line is completed on dialogue/director-scene/line.
@@ -27,10 +29,12 @@ use Chim\Drivers\Llm\LLMWrapper;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Drivers\Llm\Response\DirectorSceneParser;
 use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
 use Chim\Lib\RequestBody;
 use Chim\Managers\ActionsManager\ActionOfferCapture;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\DirectorSceneSpeech;
 use Chim\Managers\ActionsManager\RentRoomAction;
@@ -334,15 +338,29 @@ try {
             array_values($actionIds),
             $typedSpeakers
         ));
+        $playerName = PlayerName::forDisplay();
+        $playerLine = 'The player is ' . json_encode($playerName === '' ? 'unnamed' : $playerName, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
+            . '; that name in the direction means the player. ';
         $sceneMessages = [
             [
                 'role' => 'system',
-                'content' => 'You write the spoken lines of one Skyrim scene for the frozen cast. '
-                    . 'The user text is off-stage direction and is never spoken by the player. '
-                    . 'Use only the speaker ids in the cast. Do not invent actors. '
-                    . 'No biography, memory, or inventory is provided; do not state another actor\'s private knowledge. '
-                    . 'Each line has speaker, listener, and text. listener is another speaker id or "player". '
-                    . 'A line whose listener is player ends the scene. At most five lines and three actions. '
+                'content' => 'You are the director of one Skyrim scene. You set the scene and tell each NPC what to do; you never '
+                    . 'write dialogue. The user text is what the player wants to happen: off-stage direction that nobody in the scene said or heard. '
+                    . 'Break it into beats in their natural order, one per line, so that the scene happens in front of the player instead of being '
+                    . 'reported. Whoever the direction is about acts it out in person: if it says that someone is hurt and asks for help, that NPC '
+                    . 'complains and asks, and another NPC reacts afterwards. Never have one NPC relay what another should say. '
+                    . 'Each line has speaker, listener, and instruction. speaker is one id from the cast. listener is who the NPC talks to: another '
+                    . 'speaker id, or "player" when the direction has the NPC ask, tell or offer the player something. '
+                    . 'Every line is something said aloud to someone else, never to the speaker itself. A purely physical act, such as sitting '
+                    . 'down, is never a line: use a listed action after that NPC\'s own line, or leave it out. '
+                    . 'instruction is a short note to that NPC in the third person, in English: what the NPC wants, feels and has to get across now, '
+                    . 'with the facts of the direction the line needs. No quotes and no ready-made words: the NPC, who knows its own '
+                    . 'character and memories, finds the words. '
+                    . 'Example for "Bryn is cold and asks the player to light a fire, Olaf offers to fetch wood": first Bryn to player, '
+                    . '"Bryn is shivering, complains about the cold and asks the player to light a fire."; then Olaf to player, '
+                    . '"Olaf sees Bryn shivering and offers to go and fetch firewood." '
+                    . 'Use as few lines as the direction needs, at most five, and at most three actions. Do not invent actors or important facts, '
+                    . 'and never decide what the player says or does. ' . $playerLine
                     . 'An action uses that speaker\'s own line number in after_line and one action id from that speaker\'s list. '
                     . $parameterRule
                     . 'An empty actions array is valid. '
@@ -393,7 +411,15 @@ try {
                 $plan['actions'] = [];
             }
         }
-        if ($cancelledDuringCall || !$current()) {
+        // The Director only set the scene. Each NPC now plays its part with its own model, profile, memories and history.
+        $castNames = array_column($cast, 'name');
+        $plan = DirectorScenePerformance::perform(
+            $plan,
+            static fn (array $line, array $said): ?array => directorSceneReply($input, $line, $said, $castNames, $request->requestId, $cancelWhen),
+            $playerName,
+            $cancelWhen
+        );
+        if ($plan === null || $cancelledDuringCall || !$current()) {
             return;
         }
         $plan = DirectorSceneSpeech::attach($plan, static function (array $line) use ($request): ?array {
@@ -421,7 +447,7 @@ try {
             // Each line of the published plan is one reply of its speaker.
             foreach ($plan['lines'] as $line) {
                 (new DialogueTurnHooks(TurnKind::DIRECTOR, $playthrough, $input['gamets'], $line['speaker_character_id'], $line['speaker_name'], $chainId))
-                    ->completed($request->requestId, $line['text'], $line['listener_character_id']);
+                    ->completed($request->requestId, $line['text'], $line['listener_character_id'], $line[DirectorScenePerformance::DELIVERY]);
             }
         }
     } finally {

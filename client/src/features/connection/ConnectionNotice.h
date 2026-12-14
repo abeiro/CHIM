@@ -1,6 +1,6 @@
 // Tells the player when the plugin cannot reach the CHIM server: the WebSocket fails to connect or
 // drops, or HTTP API requests find the server down. The text is shown as an on-screen notice
-// (RE::DebugNotification) and as a system line in the chat window. Changes are shown once: one
+// (RE::SendHUDMessage::ShowHUDMessage) and as a system line in the chat window. Changes are shown once: one
 // notice when the link goes down and one when it is back. A reminder follows the loading screen of
 // a new game or loaded save, and opening the chat checks the connection again and reports it.
 

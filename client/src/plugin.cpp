@@ -5,6 +5,7 @@
 #include "core/BuildInfo.h"
 #include "core/Config.h"
 #include "core/Log.h"
+#include "skyrim/CodePatch.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/VanillaDialogue.h"
@@ -44,7 +45,8 @@
 // functions and starts the server socket, then returns without waiting for the network. Returns
 // false only when the log cannot be opened.
 SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
-    SKSE::Init(argSkse);
+    // chim::Log owns chim.log. CommonLibSSE-NG would otherwise open its own CHIM.log, the same file.
+    SKSE::Init(argSkse, {.log = false});
 
     if (!chim::Log::open()) {
         return false;
@@ -63,8 +65,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     }
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
-    // The ContainerMenu patches are written while no game thread runs game code yet.
+    // Patches of the game's code share one trampoline and are written while no game thread runs game code yet.
+    chim::CodePatch::allocateTrampoline();
     chim::ItemEvents::get().install();
+    chim::BglLetterNotes::get().installReading();
     // The dialogue menu's choice callback is wrapped before any menu exists (player voice for menu choices).
     chim::MenuVoice::get().install();
     // Plugin sync keeps the load interface to ask SKSE which SKSE plugins are loaded.
