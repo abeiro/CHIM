@@ -88,7 +88,7 @@ namespace chim {
         VrWrist::cancel();
         const auto listenerId = addressed;
         addressed = 0;
-        if (listenerId == 0 || !VanillaVoiceMute::endHold(listenerId) || SpeakerManager::get().activeSpeaker() == listenerId) {
+        if (listenerId == 0 || !VanillaVoiceMute::endHold(listenerId) || SpeakerManager::isSpeaking(listenerId)) {
             return;
         }
         VanillaVoiceMute::unmute(listenerId);

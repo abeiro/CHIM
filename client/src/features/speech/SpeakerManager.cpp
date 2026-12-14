@@ -787,6 +787,16 @@ namespace chim {
         return preparedSpeaker;
     }
 
+    bool SpeakerManager::isSpeaking(RE::FormID argActorId) {
+        // Check one queue at a time so cleanup never nests queue locks.
+        for (std::size_t i = 0; i < queueCount(); ++i) {
+            if (get(i).activeSpeaker() == argActorId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool SpeakerManager::hasLineFor(RE::FormID argActorId) {
         if (channel == 0) {
             for (std::size_t i = 1; i < queueCount(); ++i) {

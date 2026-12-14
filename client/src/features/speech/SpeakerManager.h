@@ -275,6 +275,8 @@ namespace chim {
         // Any thread. The actor whose line is being prepared or spoken, or 0 when none is.
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
+        // Includes a speaker preparing to play on any channel.
+        static bool isSpeaking(RE::FormID argActorId);
 
         // Name only the owner of the exact playing voice, never the next prepared line.
         RE::FormID audibleSpeaker(std::uint64_t argVoice);

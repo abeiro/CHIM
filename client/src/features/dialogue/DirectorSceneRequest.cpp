@@ -1096,6 +1096,7 @@ namespace chim {
         }
         if (!previousOwner.empty()) {
             DirectorSceneActions::disarm(previousOwner);
+            RoomRental::get().releaseScenes(previousOwner);
         }
         DirectorSceneActions::arm(*plan, argMessageId, scene.connection);
         if (!current(scene) || !DirectorScenePlayback::get(scene.channel).admit(std::move(*plan), scene.fence)) {

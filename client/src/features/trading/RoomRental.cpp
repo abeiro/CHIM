@@ -597,14 +597,12 @@ namespace chim {
         if (ServerHandshake::get().rentRoomGeneration() != argGeneration || !LoadEpoch::matches(argSession)) {
             return false;
         }
-        std::vector<Frozen> kept;
-        for (auto& row : sceneCaptures) {
-            if (row.chainId == argChainId && row.innkeeperId != frozen->innkeeperId) {
-                kept.push_back(std::move(row));
-            }
-        }
-        kept.push_back(std::move(*frozen));
-        sceneCaptures = std::move(kept);
+        // A cast can still be rejected after we gather its offers. Keep other casts intact.
+        const auto now = Clock::now();
+        std::erase_if(sceneCaptures, [&](const Frozen& row) {
+            return row.expires <= now || (row.chainId == argChainId && row.innkeeperId == frozen->innkeeperId);
+        });
+        sceneCaptures.push_back(std::move(*frozen));
         const auto& stored = sceneCaptures.back();
         spdlog::info("rent_room_scene_captured chain_id={} innkeeper={:08X} bed={:08X} owner={:08X}", argChainId, stored.innkeeperId, stored.bedId,
             stored.ownerId);
