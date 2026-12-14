@@ -68,6 +68,7 @@ try {
     if (($wire['multichat'] ?? false) === true) {
         $input['conversation_id'] = requestUuid($wire['conversation_id'] ?? null, 'conversation_id');
         $input['multichat'] = true;
+        $input['generations'] = ($wire['generations'] ?? null) === 1 ? 1 : 2;
     }
     $seats = ($wire['seat_orders'] ?? null) === 1;
     $sleep = $sleepOffer;
@@ -152,6 +153,7 @@ try {
             }
             return $cancelledDuringCall;
         };
+        $release = DialogueRechat::acquireGeneration($input, $cancelWhen);
         // JEV only: the two-step chat fallback connector is never asked for a Director order.
         $resolver = ActionResolver::forJevDecisions();
         // Follow and Wait are withheld separately while each one's own hold is still running. Release and Sit stay.
@@ -271,6 +273,9 @@ try {
                 ->completed($request->requestId, $line['speech']['text']);
         }
     } finally {
+        if (isset($release)) {
+            $release();
+        }
         // Completed, delivered and already cancelled messages keep their existing state.
         foreach ([$messageId, $lineMessageId ?? null] as $pendingId) {
             if ($pendingId !== null && QueuedMessage::findById($pendingId)?->getStatus() === MessageStatus::Pending) {

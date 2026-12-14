@@ -5,6 +5,7 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
@@ -338,6 +339,11 @@ namespace chim {
             nlohmann::json body = {{"type", type}, {"chain_id", comment->chain},
                 {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                 {"gamets", comment->gamets}, {"gametm", comment->gametm}};
+            if (ConversationRegistry::enabled()) {
+                body["multichat"] = true;
+                body["conversation_id"] = Uuid::random();
+                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            }
             if (comment->roster.empty()) {
                 body["speaker_rid"] = comment->rid;
                 body["speaker_character_id"] = comment->character;

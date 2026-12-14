@@ -496,6 +496,15 @@ namespace chim {
         if (!isCurrent(argGroup.originEpoch)) {
             refusal = "game_replaced";
         }
+        // Narration follows the primary chain on both dynamic workers. Read it before taking the queue lock.
+        std::uint64_t primaryEpoch = 0;
+        if (!refusal && channel == AudioManager::EXTRA_VOICE) {
+            std::lock_guard lock(get().mutex);
+            if (get().readingChain != entries.front().line.chainId) {
+                refusal = "turn_changed";
+            }
+            primaryEpoch = get().readingEpoch.load();
+        }
         if (!refusal) {
             std::lock_guard lock(mutex);
             if (microphoneHolder != 0 || (argGroup.microphoneEpoch && *argGroup.microphoneEpoch !=
@@ -505,14 +514,15 @@ namespace chim {
                 refusal = "not_running";
             } else if (queue.size() + partCount > MAX_QUEUED_LINES) {
                 refusal = "queue_full";
-            } else if (readingChain != entries.front().line.chainId) {
+            } else if (channel == AudioManager::EXTRA_VOICE ? get().readingEpoch.load() != primaryEpoch :
+                readingChain != entries.front().line.chainId) {
                 // Grouping is decided before any Rechat callback. A group for a chain the player has
                 // already left is not queued, so a late fetch cannot start it.
                 refusal = "turn_changed";
             } else {
                 cancelFiller();
                 state->generation = stopGeneration.load();
-                const auto epoch = readingEpoch.load();
+                const auto epoch = channel == AudioManager::EXTRA_VOICE ? primaryEpoch : readingEpoch.load();
                 for (auto& entry : entries) {
                     entry.line.groupTurnBound = true;
                     entry.line.groupReadingEpoch = epoch;
@@ -1140,7 +1150,7 @@ namespace chim {
             }
         }
         const auto groupOrigin = argLine.groupReadingEpoch;
-        if ((argLine.groupTurnBound && readingEpoch.load() != groupOrigin) || (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent())) {
+        if ((argLine.groupTurnBound && get().readingEpoch.load() != groupOrigin) || (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent())) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
@@ -1162,7 +1172,7 @@ namespace chim {
                 return !heard;
             }
             return (argLine.readingPassage && readingEpoch.load() != readingOrigin) ||
-                (argLine.groupTurnBound && readingEpoch.load() != groupOrigin) ||
+                (argLine.groupTurnBound && get().readingEpoch.load() != groupOrigin) ||
                 (argLine.playbackCurrent && !argLine.playbackCurrent());
         };
         const auto& audio = Config::get().audio;
@@ -1246,7 +1256,7 @@ namespace chim {
         auto subtitleDispatched = std::make_shared<std::atomic<bool>>(false);
         if (!runOnGameThread([this, began, deliveryGain, subtitleDispatched, line = argLine, readingOrigin, groupOrigin, argGeneration]() {
                 if (stopGeneration.load() == argGeneration && (!line.readingPassage || readingEpoch.load() == readingOrigin) &&
-                    (!line.groupTurnBound || readingEpoch.load() == groupOrigin) &&
+                    (!line.groupTurnBound || get().readingEpoch.load() == groupOrigin) &&
                     (!line.playbackCurrent || line.playbackCurrent()) && (!line.beforePresentation || line.beforePresentation())) {
                     // Sample live delivery on the game thread. Private narration and player playback keep their own gain.
                     if (ConversationRegistry::enabled() && line.speakerId != SpeechLine::PLAYER_ID && line.speakerId != SpeechLine::NARRATOR_ID) {

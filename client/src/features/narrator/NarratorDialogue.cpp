@@ -24,6 +24,8 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "core/Config.h"
+#include "features/dialogue/ConversationRegistry.h"
+#include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "skyrim/GameEvents.h"
 
@@ -3872,6 +3874,11 @@ namespace chim {
         // 3. Reserve the exact offered NPCs first, then, for an enabled narrator, freeze it and claim the pending
         //    reply under the occurrence, so a cancel, manual turn or load discards a late notice as for a generate.
         // 4. Post once with that same set; settleQuest handles the answer.
+        if (ConversationRegistry::enabled()) {
+            argBody["multichat"] = true;
+            argBody["conversation_id"] = Uuid::random();
+            argBody["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+        }
         const auto occurrence = field(argBody, "chain_id");
         const auto skip = [&occurrence](const char* argReason) {
             spdlog::info("quest_comment_skipped chain_id={} reason={}", occurrence, argReason);

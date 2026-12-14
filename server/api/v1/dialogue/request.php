@@ -1557,10 +1557,21 @@ function dialogueSession(array $input): array
         }
     }
 
-    return [
+    $session = [
         'playthrough_id' => requestUuid($input['playthrough_id'] ?? null, 'playthrough_id'),
         'session_id' => requestUuid($input['session_id'] ?? null, 'session_id'),
     ];
+    // One-off spoken comments carry their own ID. Private narrator turns use their checkpoint instead.
+    if (($input['multichat'] ?? false) === true && in_array($input['type'] ?? null, [
+        'dialogue.companion_comment', 'dialogue.npc_bored', 'dialogue.event_comment', 'dialogue.quest_comment',
+        'dialogue.plugin_turn_request', 'dialogue.plugin_turn',
+    ], true)) {
+        $session['conversation_id'] = requestUuid($input['conversation_id'] ?? null, 'conversation_id');
+        $session['multichat'] = true;
+        $session['generations'] = ($input['generations'] ?? null) === 1 ? 1 : 2;
+    }
+
+    return $session;
 }
 
 /**
@@ -2492,7 +2503,10 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
             // For an overheard conversation these hold the lines heard; otherwise where they are and what just happened.
             'recently_witnessed' => eventCommentRecentLines($input['playthrough_id'], $top[0]['character_id']),
         ];
+        $release = null;
         try {
+            $deadline = hrtime(true) + 2_500_000_000;
+            $release = DialogueRechat::acquireGeneration($input, static fn (): bool => hrtime(true) >= $deadline);
             $result = TypedChoice::forJevConnector($connectorId)->choose(new ChoiceQuestion(
                 purpose: 'event_comment.speaker',
                 instruction: $overheard
@@ -2511,6 +2525,8 @@ function eventCommentAsk(ConfigManager $config, array $input): ?Closure
         } catch (Throwable $exception) {
             Logger::log(Logger::WARN, 'DialogueApi', 'Event comment decision failed (' . $exception::class . ').');
             return null;
+        } finally {
+            $release?->__invoke();
         }
         if ($result->source !== ChoiceResult::SOURCE_MODEL) {
             return null;
@@ -2833,10 +2849,15 @@ function processCompanionComment(
             meta: ['purpose' => $bored ? 'npc_bored' : ($plugin !== null ? 'plugin_turn' : ($eventFact !== null ? 'event_comment' : 'companion_comment')), 'request_id' => $request->requestId],
         );
         // Read one complete line. Partial provider updates are never sent to the game.
-        $response = LLMWrapper::forDialogue($llmId)->run($llmRequest,
-            static function () use ($expires, $cancelWhen): bool {
-                return new DateTimeImmutable('now', new DateTimeZone('UTC')) < $expires && !($cancelWhen !== null && $cancelWhen());
-            });
+        $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
+        try {
+            $response = LLMWrapper::forDialogue($llmId)->run($llmRequest,
+                static function () use ($expires, $cancelWhen): bool {
+                    return new DateTimeImmutable('now', new DateTimeZone('UTC')) < $expires && !($cancelWhen !== null && $cancelWhen());
+                });
+        } finally {
+            $release?->__invoke();
+        }
         // The emotion and listener a plugin forced for this line (API 1.10) replace the model's own.
         $forced = $plugin !== null ? $pluginForced : $turnHooks->forcedReplyFields();
         $data = is_array($response?->data) ? $forced + $response->data : null;
@@ -2897,6 +2918,7 @@ function processCompanionComment(
                 'session_id' => $input['session_id'],
                 'origin_request_id' => $request->requestId,
                 'chain_id' => $input['chain_id'],
+                ...conversationEcho($input),
                 'result' => [
                     'kind' => 'companion_comment',
                     'speaker_rid' => $input['speaker_rid'],
@@ -3072,6 +3094,9 @@ function acceptQuestComment(array $wire): void
 {
     $received = hrtime(true);
     $fields = array_map('strval', array_keys($wire));
+    if (($wire['multichat'] ?? false) === true) {
+        $fields = array_values(array_diff($fields, ['conversation_id', 'generations', 'multichat']));
+    }
     sort($fields);
     if ($fields !== ['candidates', 'chain_id', 'gametm', 'gamets', 'narrator', 'objective', 'playthrough_id', 'session_id', 'state', 'type']
         || !in_array($wire['state'], NarratorQuestComments::STATES, true) || !is_array($wire['objective'])
@@ -3284,7 +3309,12 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
             meta: ['purpose' => 'quest_comment', 'request_id' => $request->requestId],
         );
         // Read one complete line; partial provider updates are never sent to the game.
-        $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
+        $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
+        try {
+            $response = LLMWrapper::forDialogue($model['connector_id'])->run($llmRequest, static fn (StreamResult $update): bool => !$cancelWhen());
+        } finally {
+            $release?->__invoke();
+        }
         $data = $response?->data;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
         $body = preg_replace('/[.!?。！？…"”’»）)]+\z/u', '', $text);
@@ -3328,6 +3358,7 @@ function processQuestComment(array $input, MessageRequest $request, int $id, int
                 'session_id' => $input['session_id'],
                 'origin_request_id' => $request->requestId,
                 'chain_id' => $input['chain_id'],
+                ...conversationEcho($input),
                 'result' => [
                     'kind' => 'companion_comment',
                     'speaker_rid' => $input['speaker_rid'],
@@ -3862,7 +3893,10 @@ function processDialogue(
 
         return false;
     };
+    $release = null;
     try {
+        // Hold one slot across this turn's decisions and reply. Never wait inside the dialogue admission lock.
+        $release = DialogueRechat::acquireGeneration($input, replyCancelledCheck($messages, $request, $input, $messageIds));
         if ($playerSpeechId !== null) {
             if ($respeech === null || $originalEventId === null || $bookContext !== null
                 || $listener === null || !$listener->isResolved() || characterId($listener) === null
@@ -6212,7 +6246,6 @@ function processDialogue(
 
             return $pendingPlayerSpeech === null ? $wait : min($wait ?? 0.002, 0.002);
         };
-        $release = DialogueRechat::acquireGeneration($input, replyCancelledCheck($messages, $request, $input, $messageIds));
         try {
             DialogueStageTiming::mark('llm_sent');
             if ($backupConnectorId === null) {
@@ -6278,6 +6311,7 @@ function processDialogue(
         } finally {
             if ($release !== null) {
                 $release();
+                $release = null;
             }
         }
         DialogueStageTiming::mark('llm_done');
@@ -7316,6 +7350,7 @@ function processDialogue(
             ? 'Unexpected dialogue failure: ' . PrivateReplyAudit::errorMessage($exception)
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
+        $release?->__invoke();
         // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
         $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);

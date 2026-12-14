@@ -62,7 +62,7 @@ namespace chim {
         // API worker: ties a combat_bark result to its outstanding request and hands it the playback
         // witness. False, leaving argLine untouched, when the result is not this request's own line or
         // the request is no longer current; the caller then reports the line skipped.
-        bool bind(SpeechLine& argLine, const nlohmann::json& argResult);
+        bool bind(SpeechLine& argLine, const nlohmann::json& argResult, const std::string& argConversation);
 
         // Any thread: retires the outstanding bark, stops its own line and cancels it on the server.
         // Meant for player input and lifecycle edges; a choice waiting for its recheck is dropped too.
@@ -91,7 +91,7 @@ namespace chim {
         struct Request {
             Selection selection;
             std::size_t slot = 0;
-            std::string partnerChain;
+            std::string conversation;
             std::chrono::steady_clock::time_point nextRecheck{}; // Game thread only.
             std::string chainId;
             std::int64_t gamets = 0;
@@ -125,7 +125,8 @@ namespace chim {
         void watch(const std::shared_ptr<Request>& argRequest, RE::PlayerCharacter& argPlayer, std::chrono::steady_clock::time_point argNow);
 
         // Queues dialogue.combat_bark for argSelection; each fighter owns a separate slot.
-        void send(const Selection& argSelection, std::size_t argSlot, const std::string& argChain, const std::string& argPartner);
+        void send(const Selection& argSelection, std::size_t argSlot, const std::string& argChain, const std::string& argPartner,
+        const std::string& argConversation);
 
         // Any thread: true while argRequest still owns the slot, in the same load, input generation,
         // server connection and combat bark capability generation, and its line has started or it is

@@ -574,6 +574,7 @@ namespace chim {
             if (const auto id = conversationFor(argSession, *player); !id.empty()) {
                 body["conversation_id"] = id;
                 body["multichat"] = true;
+                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
             }
         }
         DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
@@ -732,6 +733,7 @@ namespace chim {
                 return false;
             }
             body["multichat"] = true;
+            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
             body["conversation_id"] = id;
         }
         if (orders.supportsSit()) {

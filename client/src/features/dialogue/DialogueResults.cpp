@@ -2143,8 +2143,11 @@ namespace chim {
             spdlog::info("dialogue_message_dropped message_id={} reason=other_session session_id={}", argMessageId, sessionId);
             return;
         }
-        // Even a non-Rechat answer can be in flight when the player changes place.
-        if (const auto id = text(*payload, "conversation_id"); !id.empty() && ConversationRegistry::enabled()) {
+        // A player reply can arrive after a place change. Barks and comments bind their own pending chain below.
+        const auto content = payload->find("result");
+        const auto owner = content != payload->end() && content->is_object() ? text(*content, "kind") : std::string{};
+        if (const auto id = text(*payload, "conversation_id"); !id.empty() && ConversationRegistry::enabled() &&
+            owner != "combat_bark" && owner != "companion_comment") {
             std::lock_guard lock(ConversationRegistry::identityMutex);
             if (sessionId != ConversationRegistry::playerSession || id != ConversationRegistry::playerId) {
                 spdlog::info("dialogue_message_dropped message_id={} reason=retired_conversation", argMessageId);
@@ -2441,7 +2444,7 @@ namespace chim {
         if (kind == "combat_bark") {
             line->utteranceId = "message-" + std::to_string(argMessageId);
             const auto report = line->onEnded;
-            if (!CombatBark::get().bind(*line, result)) {
+            if (!CombatBark::get().bind(*line, result, text(*payload, "conversation_id"))) {
                 if (report) {
                     report(SpeechOutcome::SKIPPED);
                 }

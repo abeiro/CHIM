@@ -89,9 +89,10 @@ namespace chim {
                 // Link only this pair. Either request can reach the server first.
                 const auto first = Uuid::random();
                 const auto second = chosen.size() == 2 ? Uuid::random() : std::string{};
-                send(chosen.front(), 0, first, second);
+                const auto conversation = ConversationRegistry::enabled() ? Uuid::random() : std::string{};
+                send(chosen.front(), 0, first, second, conversation);
                 if (!second.empty()) {
-                    send(chosen.back(), 1, second, first);
+                    send(chosen.back(), 1, second, first, conversation);
                 }
             }
             return;
@@ -225,11 +226,12 @@ namespace chim {
     // Reserve the actor's slot before posting so a fast answer can bind immediately.
     // Any answer but 202, and a request the queue refuses, free it again; a 202 keeps it until its line
     // ends, it is retired, or REQUEST_LIFETIME passes without its line starting.
-    void CombatBark::send(const Selection& argSelection, std::size_t argSlot, const std::string& argChain, const std::string& argPartner) {
+    void CombatBark::send(const Selection& argSelection, std::size_t argSlot, const std::string& argChain, const std::string& argPartner,
+        const std::string& argConversation) {
         const auto request = std::make_shared<Request>();
         request->selection = argSelection;
         request->chainId = argChain;
-        request->partnerChain = argPartner;
+        request->conversation = argConversation;
         request->slot = argSlot;
         request->gamets = SaveState::currentGamets();
         request->gametm = ContextEvents::currentGametm();
@@ -246,8 +248,8 @@ namespace chim {
             {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
             {"gamets", request->gamets}, {"gametm", request->gametm}, {"speaker_rid", argSelection.rid},
             {"speaker_character_id", argSelection.characterId}};
-        if (ConversationRegistry::enabled()) {
-            body["conversation_id"] = argPartner.empty() ? argChain : std::min(argChain, argPartner);
+        if (!argConversation.empty()) {
+            body["conversation_id"] = argConversation;
             body["multichat"] = true;
             body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
         }
@@ -275,7 +277,7 @@ namespace chim {
     // The actor handle is the one chosen in the look, which SpeakerManager compares with the speaker it
     // resolves before every game-thread touch. Text, subtitle and audio path are left as they came, so a
     // text-only bark is still shown as a timed subtitle.
-    bool CombatBark::bind(SpeechLine& argLine, const nlohmann::json& argResult) {
+    bool CombatBark::bind(SpeechLine& argLine, const nlohmann::json& argResult, const std::string& argConversation) {
         auto request = pending[0].load();
         if (!request || request->chainId != argLine.chainId) {
             request = pending[1].load();
@@ -283,7 +285,7 @@ namespace chim {
         const auto kind = argResult.find("kind");
         const auto character = argResult.find("speaker_character_id");
         if (!request || !current(request) || kind == argResult.end() || !kind->is_string() || *kind != RESULT_KIND ||
-            argLine.chainId != request->chainId || argLine.originEpoch != request->selection.session.localEpoch ||
+            argLine.chainId != request->chainId || argConversation != request->conversation || argLine.originEpoch != request->selection.session.localEpoch ||
             argLine.speakerId != request->selection.formId || ReferenceResolver::toRid(argLine.speakerId) != request->selection.rid ||
             character == argResult.end() || !character->is_number_integer() || *character != request->selection.characterId ||
             request->claimed.exchange(true)) {
