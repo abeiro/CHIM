@@ -83,7 +83,9 @@ namespace chim {
             found = slots.end();
         }
         if (found != slots.end()) {
-            if (found->second.phase == Phase::Clearing || found->second.phase == Phase::Issuing || found->second.purpose != argRequest.purpose) {
+            // An action asked for by the reply outranks the conversation hold it interrupts.
+            const bool yields = found->second.purpose == Purpose::Converse;
+            if (found->second.phase == Phase::Clearing || found->second.phase == Phase::Issuing || (found->second.purpose != argRequest.purpose && !yields)) {
                 spdlog::info("approach_refused actor={:08X} purpose={} reason=held", argRequest.actorId, static_cast<int>(argRequest.purpose));
                 return Grant::Rejected;
             }

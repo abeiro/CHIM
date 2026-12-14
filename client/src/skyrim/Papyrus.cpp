@@ -883,6 +883,21 @@ namespace chim {
         return true;
     }
 
+    bool Papyrus::holdForConversation(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken) {
+        // The helper issues the offset only when beginApproachIssue still accepts argToken.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argPlayer || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argPlayer), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "HoldForConversation", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=HoldForConversation", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     bool Papyrus::openInventoryMenu(RE::Actor* argNpc, std::int32_t argKind, const std::string& argToken) {
         // The helper accepts the token and only then calls the donor menu. False means that call will not happen.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
