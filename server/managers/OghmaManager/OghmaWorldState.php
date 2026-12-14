@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Describes the active playthrough's world state for the Oghma World State view: who holds each Civil War hold,
+ * Describes the active playthrough's world state for the World State panel of Dynamic Oghma: who holds each Civil War hold,
  * how the war, the main quest, the DLC stories and the guilds stand, and which notable people are dead.
  *
  * Read only, and built from what Quest Oghma already records: the playthrough's milestones (core_game_milestone)
