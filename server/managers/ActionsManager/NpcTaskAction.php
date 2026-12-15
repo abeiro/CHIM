@@ -240,6 +240,8 @@ final class NpcTaskAction
     /**
      * Checks a commitment text: trimmed, inner white space collapsed, 1 to TEXT_MAX_LENGTH characters of valid
      * UTF-8 with no control or format characters and no angle brackets. Null when it is not usable.
+     *
+     * A leading "create_task:" is removed first: models copy that label from the action_item rule.
      */
     public static function cleanText(mixed $text): ?string
     {
@@ -247,6 +249,7 @@ final class NpcTaskAction
             return null;
         }
         $clean = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        $clean = trim(preg_replace('/\A' . self::CREATE . '\s*:/i', '', $clean) ?? '');
         $length = mb_strlen($clean, 'UTF-8');
         if ($length < 3 || $length > self::TEXT_MAX_LENGTH || preg_match('/[\p{C}<>]/u', $clean) !== 0
             || in_array(strtolower($clean), [self::CREATE, self::RESOLVE, 'none', 'talk'], true)) {
