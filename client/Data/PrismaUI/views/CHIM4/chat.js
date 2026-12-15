@@ -220,7 +220,7 @@
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
- * Page version 42: the target includes "multichat" (saved) and "multichatAtStartup". A "multichat" command
+ * Page version 42: the target includes the saved "multichat" setting. A "multichat" command
  * sends "enabled" and "opening". chim4ChatSetMultichat returns the saved choice and whether the write succeeded.
  * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
  * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box.
@@ -230,10 +230,8 @@
 
     var multichatButton = document.getElementById('chat-multichat');
     var multichatState = document.getElementById('chat-multichat-state');
-    var multichatStartup = document.getElementById('chat-multichat-startup');
-    var multichatAtStartup;
     // An older HTML file lacks the switch. Leave the page incompatible so it never takes keyboard focus.
-    if (!multichatButton || !multichatState || !multichatStartup) {
+    if (!multichatButton || !multichatState) {
         return;
     }
 
@@ -1828,9 +1826,6 @@
         multichatButton.setAttribute('aria-pressed', known ? String(enabled) : 'mixed');
         var label = enabled ? 'ON' : 'OFF';
         multichatState.textContent = known ? label : '\u2026';
-        multichatStartup.hidden = !known || multichatAtStartup === enabled;
-        var startupLabel = multichatAtStartup ? 'On at launch' : 'Off at launch';
-        multichatStartup.textContent = multichatStartup.hidden ? '' : startupLabel;
     }
 
     // Keep the last confirmed choice visible until the plugin reports the result.
@@ -2862,7 +2857,6 @@
         setHypnosisArmed(false);
         showHypnosis(data.hypnosis);
         showMode();
-        multichatAtStartup = data.multichatAtStartup;
         showMultichat(data.multichat);
         showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {

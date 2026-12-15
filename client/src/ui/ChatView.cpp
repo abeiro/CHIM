@@ -1206,7 +1206,7 @@ namespace chim {
                              {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
                              {"portrait", soulgazeListener && portraitProblem.empty()}, {"portraitReason", portraitProblem}}},
             // Read the saved MCM choice on each opening. Speech workers keep the startup setting.
-            {"multichat", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)}, {"multichatAtStartup", Config::get().audio.multichat},
+            {"multichat", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The

@@ -98,7 +98,7 @@ namespace chim {
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
         // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        // Version 42 adds the saved Multichat switch and its startup value.
+        // Version 42 adds the saved Multichat switch.
         static constexpr auto PAGE_VERSION = "42";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
