@@ -108,10 +108,8 @@ final class OghmaManager implements OghmaManagerInterface
             throw $error;
         }
 
-        // An NPC with an article of its own also reads with its own name (articles list the people who know them by
-        // name) and that article's reader tags (its holds and factions). They join the tags stored on the NPC.
-        $about = OghmaSubject::about($characterId);
-        $npcTags = OghmaRules::npcTags(implode(',', array_filter([(string) $knowledgeTags, ...$about['tags']], static fn (string $tag): bool => trim($tag) !== '')));
+        $about = self::readerOf($characterId, $knowledgeTags);
+        $npcTags = $about['tags'];
 
         $index = OghmaArticle::searchIndex();
         // The current location is always a candidate while Oghma is on. Tags and caps still decide.
@@ -181,6 +179,22 @@ final class OghmaManager implements OghmaManagerInterface
         }
 
         return $result;
+    }
+
+    /**
+     * Returns the topics of the NPC's own articles and every tag it reads Oghma with.
+     *
+     * An NPC with an article of its own also reads with its own name (articles list the people who know them by
+     * name) and that article's reader tags (its holds and factions). They join the tags stored on the NPC.
+     *
+     * @return array{topics: list<string>, tags: list<string>}
+     */
+    public static function readerOf(int $characterId, ?string $knowledgeTags): array
+    {
+        $about = OghmaSubject::about($characterId);
+        $tags = OghmaRules::npcTags(implode(',', array_filter([(string) $knowledgeTags, ...$about['tags']], static fn (string $tag): bool => trim($tag) !== '')));
+
+        return ['topics' => $about['topics'], 'tags' => $tags];
     }
 
     /**

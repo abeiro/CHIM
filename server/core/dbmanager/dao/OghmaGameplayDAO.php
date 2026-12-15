@@ -788,6 +788,42 @@ final class OghmaGameplayDAO
     }
 
     /**
+     * Returns, per topic, the newest thing an NPC with these tags gained from play in the active playthrough: a knows
+     * edge naming one of the tags, or (with $facts) a live fact whose audience, its spread and renew steps included,
+     * names one of them or common. $legendaryLore keeps an expired legendary rumor, as prompts do.
+     *
+     * @param list<string> $tags
+     * @return array<string, array{kind: string, gamets: int}>
+     */
+    public static function gainsFor(array $tags, bool $facts, int $nowGamets, bool $legendaryLore): array
+    {
+        $overlaps = static fn (string $column): string => "string_to_array(replace(COALESCE({$column}, ''), ' ', ''), ',') && CAST(:audience AS text[])";
+        $live = self::liveSql('u', ':now') . ($legendaryLore ? " OR u.provenance ->> 'severity' = 'legendary'" : '');
+        $rows = self::connection()->fetchAllAssociative(
+            'SELECT DISTINCT ON (u.topic) u.topic, u.gameplay_kind, u.gamets '
+            . 'FROM core_oghma_update u JOIN core_playthrough p ON p.playthrough_id = u.playthrough_id AND p.active '
+            // A knows edge is never tagged common (validTag()), so the audience list serves both.
+            . "WHERE u.status = 'active' AND ((u.gameplay_kind = 'knows' AND " . $overlaps("concat_ws(',', u.basic_tags, u.advanced_tags)")
+            . ") OR (:facts AND u.gameplay_kind = 'fact' AND ({$live}) AND (" . $overlaps('u.audience_tags')
+            . " OR EXISTS (SELECT 1 FROM core_oghma_update s WHERE s.parent_update_id = u.update_id AND s.gameplay_kind IN ('spread', 'renew') "
+            . "AND s.status = 'active' AND " . $overlaps('s.audience_tags') . ')))) '
+            . 'ORDER BY u.topic, u.gamets DESC, u.update_id DESC',
+            [
+                'audience' => '{' . implode(',', array_values(array_unique([...$tags, 'common']))) . '}',
+                'facts' => $facts,
+                'now' => $nowGamets,
+            ],
+            ['facts' => ParameterType::BOOLEAN]
+        );
+        $gains = [];
+        foreach ($rows as $row) {
+            $gains[(string) $row['topic']] = ['kind' => (string) $row['gameplay_kind'], 'gamets' => (int) $row['gamets']];
+        }
+
+        return $gains;
+    }
+
+    /**
      * Returns the SQL condition "this fact has not expired by $now": no lifetime, or its expiry or its latest renewal's
      * (by $now) is still ahead. $now is an SQL expression, such as a bound parameter.
      */
