@@ -298,6 +298,7 @@ add_commonlibsse_plugin(
 		src/skyrim/VisibleGear.cpp src/skyrim/VisibleGear.h
 		src/features/dialogue/SceneObservation.cpp src/features/dialogue/SceneObservation.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
+		src/features/voices/VoiceArchiveIndex.cpp src/features/voices/VoiceArchiveIndex.h
 		src/features/factions/FactionExport.cpp src/features/factions/FactionExport.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
 		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h

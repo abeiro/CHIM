@@ -6,8 +6,9 @@
  * The body is {"type": "tts.voice_sample", "voice_id", "format", "audio",
  * "source_path"?, "reference_text"?}: the audio is the game file, base64
  * encoded. TTSWrapper converts it to WAV and keeps it under the voice name.
- * "keep_existing": true (the DLL's upload on NPC registration) never replaces
- * a stored sample; the answer is then "tts.voice_sample.kept".
+ * "keep_existing": true (the DLL's upload on NPC registration) replaces only
+ * an automatic sample with a lower "auto_score"; otherwise the answer is
+ * "tts.voice_sample.kept".
  */
 declare(strict_types=1);
 
@@ -52,7 +53,18 @@ try {
     if (isset($input['keep_existing']) && !is_bool($input['keep_existing'])) {
         throw new InvalidArgumentException('The field "keep_existing" must be true or false.');
     }
-    $stored = TTSWrapper::storeVoiceSample($input['voice_id'], $audio, $input['format'], $details, keepExisting: $input['keep_existing'] ?? false);
+    $autoScore = $input['auto_score'] ?? 0;
+    if ((!is_int($autoScore) && !is_float($autoScore)) || $autoScore < -100 || $autoScore > 1000) {
+        throw new InvalidArgumentException('The field "auto_score" must be a number from -100 to 1000.');
+    }
+    $stored = TTSWrapper::storeVoiceSample(
+        $input['voice_id'],
+        $audio,
+        $input['format'],
+        $details,
+        keepExisting: $input['keep_existing'] ?? false,
+        autoScore: (float) $autoScore
+    );
     unset($stored['path']);
     $type = ($stored['kept'] ?? false) ? 'tts.voice_sample.kept' : 'tts.voice_sample.stored';
     sendJsonResponse(200, ['type' => $type] + $stored);
