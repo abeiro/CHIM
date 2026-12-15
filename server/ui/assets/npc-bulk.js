@@ -76,29 +76,30 @@
             <p class="npc-rel-dialog-note">Change many NPCs at once. Each change is previewed first and applies only to the NPCs listed there.</p>
             <fieldset class="npc-bulk-operations">
                 <legend>Operation</legend>
-                <label><input type="radio" name="npc-bulk-operation" value="switch_profile" checked> <span class="npc-glyph" aria-hidden="true">🔀</span> Switch profile</label>
-                <label><input type="radio" name="npc-bulk-operation" value="unlock"> <span class="npc-glyph" aria-hidden="true">🔓</span> Unlock all locked NPCs</label>
-                <label><input type="radio" name="npc-bulk-operation" value="delete_unlocked"> <span class="npc-glyph" aria-hidden="true">❌</span> Delete all unlocked NPCs</label>
+                <label class="npc-bulk-option"><input type="radio" name="npc-bulk-operation" value="switch_profile" checked><span>Switch profile</span></label>
+                <label class="npc-bulk-option"><input type="radio" name="npc-bulk-operation" value="unlock"><span>Unlock all locked NPCs</span></label>
+                <label class="npc-bulk-option npc-bulk-option-danger"><input type="radio" name="npc-bulk-operation" value="delete_unlocked"><span>Delete all unlocked NPCs</span></label>
             </fieldset>
             <div class="npc-bulk-switch" data-npc-bulk-switch>
-                <label for="npc-bulk-from">From profile</label>
-                <select id="npc-bulk-from" data-npc-bulk-from disabled><option>Loading profiles…</option></select>
-                <label for="npc-bulk-to">To profile</label>
-                <select id="npc-bulk-to" data-npc-bulk-to disabled><option>Loading profiles…</option></select>
+                <label>From profile<select id="npc-bulk-from" data-npc-bulk-from disabled><option>Loading profiles…</option></select></label>
+                <span class="npc-bulk-arrow" aria-hidden="true">→</span>
+                <label>To profile<select id="npc-bulk-to" data-npc-bulk-to disabled><option>Loading profiles…</option></select></label>
                 <label class="npc-rel-dialog-check"><input type="checkbox" data-npc-bulk-locked> <span>Also move locked NPCs</span></label>
             </div>
-            <p class="npc-rel-dialog-note" data-npc-bulk-help></p>
+            <p class="npc-bulk-help" data-npc-bulk-help></p>
             <section class="npc-bulk-review" data-npc-bulk-review aria-labelledby="npc-bulk-review-title" hidden>
                 <h4 id="npc-bulk-review-title" tabindex="-1" data-npc-bulk-review-title></h4>
                 <ul class="npc-bulk-names" data-npc-bulk-names></ul>
-                <label for="npc-bulk-word" data-npc-bulk-word-label></label>
-                <input id="npc-bulk-word" type="text" autocomplete="off" spellcheck="false" data-npc-bulk-word>
+                <div class="npc-bulk-confirm">
+                    <label for="npc-bulk-word" data-npc-bulk-word-label></label>
+                    <input id="npc-bulk-word" type="text" autocomplete="off" spellcheck="false" data-npc-bulk-word>
+                </div>
             </section>
             <p class="npc-rel-build-status" data-npc-bulk-status role="status" aria-live="polite"></p>
             <p class="npc-rel-dialog-error" data-npc-bulk-error role="alert" tabindex="-1" hidden></p>
             <div class="npc-rel-dialog-actions">
                 <button type="button" class="npc-rel-cancel" data-npc-bulk-close>Close</button>
-                <button type="button" class="npc-rel-save" data-npc-bulk-preview>Preview</button>
+                <button type="button" class="npc-rel-secondary" data-npc-bulk-preview>Preview</button>
                 <button type="button" class="npc-rel-save" data-npc-bulk-apply hidden disabled>Apply</button>
             </div>`;
         document.body.append(dialog);
@@ -151,6 +152,7 @@
         box.apply.hidden = !reviewed || reviewed.count === 0;
         box.apply.textContent = spec.word;
         box.apply.classList.toggle('npc-bulk-danger', name === 'delete_unlocked');
+        box.help.classList.toggle('is-danger', name === 'delete_unlocked');
         box.apply.disabled = box.busy || !reviewed || reviewed.count === 0 || box.word.value.trim() !== spec.word;
         box.word.disabled = box.busy;
         box.operations.forEach((input) => { input.disabled = box.busy; });
