@@ -239,8 +239,6 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS = 'oghma.gameplay.knows.party_days';
     public const OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY = 'oghma.gameplay.knows.relationship_affinity';
     public const OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS = 'oghma.gameplay.knows.bgl_counts';
-    public const OGHMA_GAMEPLAY_KNOWS_HEARD_OF = 'oghma.gameplay.knows.heard_of';
-    public const OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE = 'oghma.gameplay.knows.heard_of_per_line';
     public const OGHMA_GAMEPLAY_KNOWS_MAX_NAMES = 'oghma.gameplay.knows.max_names_per_level';
     public const OGHMA_GAMEPLAY_FACTS_DEATHS = 'oghma.gameplay.facts.deaths';
     public const OGHMA_GAMEPLAY_FACTS_MURDER = 'oghma.gameplay.facts.crime_murder';
@@ -659,6 +657,9 @@ final class ConfigManager
         'memory.embedding.dimensions',
         'memory.embedding.enabled',
         'MEMORY_EMBEDDING_DIMENSIONS',
+        // Removed: a common word such as "stranger" matched an NPC's name, so listeners learned of NPCs nobody named.
+        'oghma.gameplay.knows.heard_of',
+        'oghma.gameplay.knows.heard_of_per_line',
     ];
     public const VISION_CONNECTOR_ID = 'vision.connector_id';
     // Use Soul Gaze stays off until this server switch is turned on. The game flag alone does not offer it.
@@ -1461,15 +1462,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Background Life conversations between two NPCs count as talking.",
         ],
-        self::OGHMA_GAMEPLAY_KNOWS_HEARD_OF => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Naming an NPC with an article in a spoken line lets the listener and the NPCs nearby hear of that NPC (the basic level of its article).",
-        ],
-        self::OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE => [
-            'unit' => 'count',
-            'type' => 'int', 'range' => [0, 10], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Most NPC names in one line that let the listeners hear of them; 0 none.",
-        ],
         self::OGHMA_GAMEPLAY_KNOWS_MAX_NAMES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [8, 256], 'default' => 64, 'scopes' => self::GLOBAL_ONLY,
@@ -1772,7 +1764,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_LORE_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "A spoken line that names a place or a lore article lets the listener and the NPCs nearby learn its basic level, when they could not read it already. People are covered by Hear of NPCs named in a line.",
+            'description' => "A spoken line that names a place or a lore article lets the listener and the NPCs nearby learn its basic level, when they could not read it already.",
         ],
         self::OGHMA_GAMEPLAY_LORE_PER_LINE => [
             'unit' => 'count',
