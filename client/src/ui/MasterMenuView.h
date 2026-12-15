@@ -1,7 +1,8 @@
 // The CHIM menu, a PrismaUI web view (Data/PrismaUI/views/CHIM4/master_menu.html) laid out like the
 // original CHIM master menu. The title of the chat or of the Utilities window opens it, and so does
-// [Menu] ToggleKey when set. It hands over to the other CHIM windows and displays, shows the Recent
-// Context switch, and runs nothing itself. Everything PrismaUI-specific stays in src/ui.
+// [Menu] ToggleKey when set. A tap of that key while looking at an NPC opens the NPC wheel instead: a
+// focused ring of that NPC's actions. It hands over to the other CHIM windows and displays, shows the
+// Recent Context switch, and runs nothing itself. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -28,7 +29,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "16";
+        static constexpr auto PAGE_VERSION = "17";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
@@ -62,6 +63,10 @@ namespace chim {
         // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
         static void toggleFromKey();
 
+        // A key held at least this long (seconds) opens the full menu even while looking at an NPC; a
+        // shorter tap on an NPC opens the NPC wheel when the key is released.
+        static constexpr float NPC_TAP_SECONDS = 0.3f;
+
         // The Make this an NPC power (game thread): opens the menu as openFromWindow() does, on its Make this an NPC
         // section for the item under the crosshair.
         static void openForObjectNpc();
@@ -76,11 +81,20 @@ namespace chim {
         static void onTitleClosed();
 
     private:
+        // [Menu] ToggleKey press, hold and release (game thread). A press with an NPC under the crosshair
+        // waits: a release before NPC_TAP_SECONDS opens the NPC wheel, a longer hold opens the full menu
+        // at once. Any other press toggles the full menu as before. VR reports presses only.
+        static void onMenuKey(bool argDown, bool argUp, float argHeldSeconds);
+
+        // Opens the menu on the NPC wheel of argActorId, as openFromWindow() does.
+        static void openForNpc(RE::FormID argActorId);
+
         // The page was loaded or reloaded (game thread): closes an open menu and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
-        // "close" | another window or display, "opening"}. argOriginEpoch is
+        // "close" | another window or display, "opening"}, or from the NPC wheel {"action": "npcTab",
+        // "tab", "opening"} and {"action": "npcActivate", "opening"}. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
         // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
@@ -89,7 +103,7 @@ namespace chim {
         static void close();
 
         // Tells the page its opening, whether the Recent Context and the Info HUD are on, the plugin version for the
-        // footer, and the item Make this an NPC would turn into an NPC.
+        // footer, the item Make this an NPC would turn into an NPC, and the NPC the wheel is for.
         static void sendState();
         static void checkConnection();
         static void sendConnection(std::string_view argNotice = {});
@@ -135,6 +149,10 @@ namespace chim {
         static inline std::string objectNpcItem;
         static inline std::string objectNpcReason;
         static inline bool objectNpcOpen = false;
+        // NPC wheel: the NPC under the crosshair when the key went down, while its tap is still undecided,
+        // and the NPC the open wheel is for. 0 for none. Game thread only.
+        static inline RE::FormID tapNpcId = 0;
+        static inline RE::FormID npcWheelId = 0;
         // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
         static inline std::atomic<std::uint64_t> handoffTicket = 0;
         // True only while a settled button handoff calls its child, so releaseFocus() answers for it.

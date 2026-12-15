@@ -5,6 +5,7 @@
 #include "features/npcs/CharacterCreator.h"
 #include "features/npcs/CharacterAssets.h"
 
+#include "core/AgentRegistry.h"
 #include "core/BuildInfo.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
@@ -28,7 +29,9 @@
 #include "features/rpc/RpcDispatcher.h"
 #include "features/narrator/NarratorCheckpoint.h"
 #include "features/narrator/NarratorObject.h"
+#include "features/npcs/NpcRegistration.h"
 #include "features/npcs/ObjectNpcs.h"
+#include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
 
 #ifndef UNICODE
@@ -40,6 +43,8 @@
 #include "ui/PrismaUI_API.h"
 
 #include <nlohmann/json.hpp>
+#include <algorithm>
+#include <array>
 #include <format>
 #include <thread>
 #include <optional>
@@ -71,6 +76,8 @@ namespace chim {
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
         // The NPC under the crosshair when the menu opened, for Configure NPC; 0 for nobody.
         RE::FormID configureNpcId = 0;
+        // NPC editor tabs the wheel may open; anything else from the page is refused.
+        constexpr std::array<std::string_view, 6> NPC_WHEEL_TABS = {"roleplay", "relationships", "history", "schedules", "info", "actions"};
         // Game-thread only. Never send the one-use approval back to the HTML page.
         std::jthread packWorker;
         bool scanning = false;
@@ -112,9 +119,9 @@ namespace chim {
     void MasterMenuView::init() {
         // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
         // without a key, since the MCM can bind [Menu] ToggleKey while the game runs.
-        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+        ViewSupport::listenForKeyEdges([](std::uint32_t argKey, bool argDown, bool argUp, float argHeldSeconds) {
             if (const auto toggleKey = Config::key(Hotkey::MenuToggle); toggleKey != 0 && argKey == toggleKey) {
-                toggleFromKey();
+                onMenuKey(argDown, argUp, argHeldSeconds);
             }
         });
         prisma = UiHost::request();
@@ -212,6 +219,47 @@ namespace chim {
         openFromWindow();
     }
 
+    void MasterMenuView::onMenuKey(bool argDown, bool argUp, float argHeldSeconds) {
+        // The NPC is noted at the press: once a view has focus the crosshair pick is gone. VR sends no
+        // release, so it always toggles the full menu.
+        if (argDown) {
+            tapNpcId = 0;
+            if (!isOpen && !Config::get().vr) {
+                if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton())) {
+                    if (const auto* actor = aimed->As<RE::Actor>(); actor && !actor->IsPlayerRef() && !actor->IsDeleted()) {
+                        tapNpcId = actor->GetFormID();
+                    }
+                }
+            }
+            if (tapNpcId == 0) {
+                toggleFromKey();
+            }
+            return;
+        }
+        // Still a tap: wait for the release, or for the hold to pass the threshold.
+        if (tapNpcId == 0 || (!argUp && argHeldSeconds < NPC_TAP_SECONDS)) {
+            return;
+        }
+        const auto actorId = std::exchange(tapNpcId, 0);
+        if (argUp && argHeldSeconds < NPC_TAP_SECONDS) {
+            openForNpc(actorId);
+        } else {
+            openFromWindow();
+        }
+    }
+
+    void MasterMenuView::openForNpc(RE::FormID argActorId) {
+        // The page opens on the wheel for this opening only; close() forgets the NPC again.
+        if (isOpen) {
+            return;
+        }
+        npcWheelId = argActorId;
+        openFromWindow();
+        if (!isOpen) {
+            npcWheelId = 0;
+        }
+    }
+
     void MasterMenuView::openFromWindow() {
         // From a title, the caller gave up its own focus a moment ago, so the keyboard is free; from the
         // key, nothing had it. The game pauses while the menu is open, as with the chat. Any early return
@@ -259,8 +307,8 @@ namespace chim {
         objectNpcTarget.reset();
         objectNpcItem.clear();
         objectNpcReason.clear();
-        configureNpcId = 0;
-        if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton())) {
+        configureNpcId = npcWheelId;
+        if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton()); aimed && configureNpcId == 0) {
             if (const auto* actor = aimed->As<RE::Actor>(); actor && !actor->IsPlayerRef()) {
                 configureNpcId = actor->GetFormID();
             }
@@ -360,6 +408,7 @@ namespace chim {
     void MasterMenuView::onGameEnding() {
         // No child is opened when its game ends; closing also retires the opening receipt.
         handoffTicket.fetch_add(1);
+        tapNpcId = 0;
         if (isOpen) {
             close();
         }
@@ -380,6 +429,7 @@ namespace chim {
         ++openingSequence;
         objectNpcOpen = false;
         objectNpcTarget.reset();
+        npcWheelId = 0;
     }
 
     // Send active diagnostics separately from the addresses saved for the next start.
@@ -431,6 +481,21 @@ namespace chim {
         // the one the CHIM MCM shows: the SKSE plugin version and the commit it was built from.
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
         const auto version = std::format("{} ({})", plugin ? plugin->GetVersion().string(".") : std::string("unknown"), BuildInfo::BUILD_COMMIT);
+        // The NPC wheel's card: what the game shows of the NPC, and whether the server manages it in this
+        // load (only then does it have a record to edit). null opens the full menu.
+        nlohmann::json npc = nullptr;
+        if (auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr; actor && !actor->IsDeleted()) {
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(actor->GetFormID()));
+            const bool managed = session && agent && agent->state == Agent::State::MANAGED && agent->sessionId == session->sessionId;
+            const auto* race = actor->GetRace();
+            const auto* location = actor->GetCurrentLocation();
+            npc = {{"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
+                {"race", race ? Text::limit(Text::from(race->GetFullName()), 64) : std::string()},
+                {"location", location ? Text::limit(Text::from(location->GetFullName()), 96) : std::string()},
+                {"managed", managed}, {"active", managed && agent->active}, {"follower", actor->IsPlayerTeammate()},
+                {"dead", actor->IsDead()}, {"portrait", UiHost::portraitFor({}, actor->GetHandle().native_handle())}};
+        }
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
             {"infoHudVisible", StatusHudView::isEnabled()},
@@ -438,7 +503,7 @@ namespace chim {
             {"server", !ServerSocket::get().clientId().empty()},
             // Make this an NPC: the item's name, or why there is none, and whether the page opens on that section.
             {"objectNpc", {{"item", objectNpcItem}, {"reason", objectNpcTarget ? std::string() : objectNpcReason}, {"open", objectNpcOpen}}},
-            {"version", version}}
+            {"npc", npc}, {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
     }
@@ -658,6 +723,23 @@ namespace chim {
         } else if (action == "configureNpc") {
             // The NPC editor, on the NPC noted when the menu opened, else the one last spoken to.
             handOff("npc_editor", [actorId = configureNpcId]() { ConfigManagerView::openNpcEditorFromKey(actorId); });
+        } else if (action == "npcTab") {
+            // The NPC wheel: CHIM Settings opens on one tab of the wheel's NPC editor. The tab is checked here.
+            const auto tab = readText("tab");
+            if (npcWheelId == 0 || std::find(NPC_WHEEL_TABS.begin(), NPC_WHEEL_TABS.end(), tab) == NPC_WHEEL_TABS.end()) {
+                spdlog::warn("master_menu_command_ignored reason=bad_npc_tab");
+                return;
+            }
+            handOff("npc_editor", [actorId = npcWheelId, tab]() { ConfigManagerView::openNpcEditorFromKey(actorId, tab); });
+        } else if (action == "npcActivate") {
+            // The NPC wheel's Activate: the same manual activation as [Npcs] ActivateKey; the menu closes.
+            auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr;
+            close();
+            if (!actor || actor->IsDeleted()) {
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: that NPC is no longer here.", nullptr, false);
+                return;
+            }
+            NpcRegistration::activateManually(actor);
         } else if (action == "settings") {
             handOff("settings", []() { ConfigManagerView::openFromMenu(); });
         } else if (action == "objectNpcCreate") {
