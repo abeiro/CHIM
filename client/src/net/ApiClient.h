@@ -150,6 +150,12 @@ namespace chim {
         // Sends a short JSON request independently of the ordered dialogue queue.
         ApiResponse postSpeechTarget(const std::string& argBody, std::stop_token argStop) const;
 
+        // Sends one voice sample (POST /api/v1/tts/voice-sample) outside the ordered queue, so dialogue
+        // never waits while the server converts it. Blocks up to VOICE_SAMPLE_TIMEOUT_SECONDS; call it
+        // from a worker thread. argStop cancels it as for postWav().
+        ApiResponse postVoiceSample(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int VOICE_SAMPLE_TIMEOUT_SECONDS = 30;
+
         // Sends a vanilla quest decision request (POST /api/v1/quests/vanilla-decide) outside the ordered
         // queue, because the server may wait seconds for its decision model. Blocks up to 8 s; call it
         // from a worker thread. argStop cancels it as for postWav().

@@ -3,7 +3,8 @@
 Voice samples let TTS providers that clone a voice from a WAV sample
 (PocketTTS through audio.cpp) speak with the game's own voices. The DLL's
 voice export (the **Utilities** window in game, key Numpad 2) sends one
-sample per voice type; the server converts it and keeps it in
+sample per voice type, and the DLL also sends one by itself the first time an
+NPC of a voice type without a sample registers; the server converts it and keeps it in
 `cache/voices/<voice>.wav`, with `<voice>.json` beside it saying where it
 came from. The code is `TTSWrapper::storeVoiceSample()`, `VoiceSampleCache`
 and `VoiceSampleConverter` (see [`drivers/tts/PLAN.md`](../../../drivers/tts/PLAN.md)).
@@ -28,6 +29,7 @@ and `VoiceSampleConverter` (see [`drivers/tts/PLAN.md`](../../../drivers/tts/PLA
 | `audio` | yes | The game file, base64 encoded, up to 4 MiB before encoding. |
 | `source_path` | no | The game path of the file, up to 512 bytes. Kept for information. |
 | `reference_text` | no | What is said in the sample, up to 2000 bytes. Kept for providers that want a transcript. |
+| `keep_existing` | no | `true` keeps a sample the voice already has instead of replacing it. The DLL sets it when it uploads a sample on its own after an NPC registers. |
 
 The audio is decoded with ffmpeg (which must be installed on the server) into
 24 kHz 16-bit mono WAV, cut to its first 15 seconds, so it also fits inline in a
@@ -39,6 +41,7 @@ did not change and its replacement happen as one step.
 Responses:
 
 - `200 {"type":"tts.voice_sample.stored","voice_id":"femalenord","bytes":480044,"duration_seconds":10.0,"replaced":false}`
+- `200 {"type":"tts.voice_sample.kept","voice_id":"femalenord","replaced":false,"kept":true}`: with `keep_existing`, the voice already had a sample and it was left as it was.
 - `400 {"error":...}`: malformed request, unknown format, or a file that is not what its format says.
 - `503 {"error":...}`: the server could not convert or store it (ffmpeg missing or failing, disk error).
 
