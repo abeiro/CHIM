@@ -523,7 +523,7 @@ try {
         ? $castSpellBinding : null;
     $castSpellOffer = $castSpellOrigin === null ? null : ($castSpellOfferSnapshot ?? null);
     $serverPolicy = ($input['conversation_settings'] ?? false) === true;
-    unset($input['conversation_settings'], $input['turn_policy'], $input['background_socket']);
+    unset($input['conversation_settings'], $input['turn_policy'], $input['background_socket'], $input['turn_decision']);
     $rechatMode = $input['rechat_mode'] ?? null;
     // The game may ask for any Rechat order but Decision (game), which only the server setting names.
     if ($rechatMode !== null && !in_array($rechatMode, DialogueRechat::REQUESTED_MODES, true)) {
@@ -1099,7 +1099,7 @@ try {
         MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
     }
     // Only negotiated roots use the new global policy. Freeze the cap and ordering once per exchange.
-    unset($input['conversation_settings'], $input['turn_policy'], $input['background_socket']);
+    unset($input['conversation_settings'], $input['turn_policy'], $input['background_socket'], $input['turn_decision']);
     if ($serverPolicy && isset($input['rechat_mode'])) {
         $policy = (new ConfigManager())->getMany('conversations.enabled', 'conversations.max_turns', 'conversations.next_speaker');
         if (!$policy['conversations.enabled']) {
@@ -3792,7 +3792,11 @@ function acceptRechat(array $wire): void
         // An older marked parent still requires its settled speaker. A fresh follow-up in that chain uses ordinary receipts.
         $legacyParent = DialogueRechatChoice::isUsed($root)
             && (DialogueRequest::findByRequestId($input['parent_request_id'])?->getRequestPayload()[DialogueRechatChoice::FIELD] ?? null) === true;
-        $next = $legacyParent ? DialogueRechatChoice::approved($input, $root) : DialogueRechat::next($input, $root);
+        $chosen = ($root['request_payload']['turn_policy'] ?? null) === 'jev';
+        $next = $legacyParent || $chosen ? DialogueRechatChoice::approved($input, $root) : DialogueRechat::next($input, $root);
+        if ($chosen && $next !== null) {
+            $input['turn_decision'] = $next['choice'];
+        }
         if ($next === null || $next['actor']->rid !== $rid->value || $next['actor']->stableId !== $characterId) {
             return null;
         }
@@ -5612,7 +5616,12 @@ function processDialogue(
         if (!DialogueRechat::backgroundCurrent($input)) {
             throw new GenerationCancelled('Nearby conversation ended before the scene cue.');
         }
-        if ($sceneLane !== null && $prompt !== []) {
+        if (isset($input['turn_decision']) && $prompt !== []) {
+            $timing = $input['turn_decision']['timing'] ?? 'wait';
+            if (is_string($input['turn_decision']['cue'] ?? null)) {
+                array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($input['turn_decision']['cue'])]);
+            }
+        } elseif ($sceneLane !== null && $prompt !== [] && $input['type'] !== 'dialogue.background') {
             $sceneCue = sceneToneCue(
                 $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
                 $rechat !== null && isset($input['multichat']) ? implode(' ', $rechat['lines']) : null, $timing

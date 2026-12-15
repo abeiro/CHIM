@@ -74,8 +74,9 @@ try {
     } else {
         $handler = DialogueSpokenHandler::createDefault();
         $receipt['session_id'] = is_string($input['session_id'] ?? null) ? $input['session_id'] : null;
+        $reserved = null;
         $response = Playthrough::withActivePlaythrough($receipt['playthrough_id'], static function () use (
-            $handler, $input, $receipt, $quests, $questReceipt, $completionReport, &$questEvidence
+            $handler, $input, $receipt, $quests, $questReceipt, $completionReport, &$questEvidence, &$reserved
         ): array {
             $queued = QueuedMessage::findById($receipt['message_id']);
             $payload = $queued?->getPayload();
@@ -256,6 +257,11 @@ try {
                     // Every sealed part was a direction. Nothing was spoken for a successor to answer.
                     DialogueRechat::close($receipt);
                 } elseif ($state === DialogueRechat::REPLY_PLAYED && !DialogueRechat::isLastTurn($root, $segment['rechat']['ordinal'] ?? null)) {
+                    if (($root['request_payload']['turn_policy'] ?? null) === 'jev') {
+                        $reserved = DialogueRechatChoice::reserveTurn($receipt, $root, $reply);
+
+                        return [$result, null, false];
+                    }
                     $next = DialogueRechat::next($parent, $root, $reply);
                     if ($next === null) {
                         // The reply's last line found nobody to answer it, such as a follow-up spoken to the player.
@@ -278,6 +284,19 @@ try {
         ]), null]) + [2 => false];
         $status = $result->status;
         $body = $result->body;
+        if ($reserved !== null && $status === 200) {
+            // Never hold the dialogue lock over a connector request. Cancellation and load changes win.
+            $decision = DialogueRechatChoice::decide($receipt, $reserved);
+            $settled = Playthrough::withActivePlaythrough($receipt['playthrough_id'], static function () use (
+                $receipt, $reserved, $decision
+            ) {
+                return DialogueRechatChoice::settle($receipt, $reserved, $decision['rid'], $decision);
+            }, serializeDialogue: true);
+            $actor = $settled['result'] ?? null;
+            if ($actor !== null) {
+                $nextActor = ['rid' => $actor->rid, 'character_id' => $actor->stableId];
+            }
+        }
         if ($nextActor !== null) {
             $body['rechat_next'] = $nextActor;
         }

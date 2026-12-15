@@ -183,7 +183,7 @@ final class DialogueRechat
      * Reserve one model call across dynamic and scripted conversations, outside the short dialogue transaction.
      * The caller releases in finally. Disconnecting also releases the session lock after a worker exits.
      */
-    public static function acquireGeneration(array $input, Closure $cancelled, bool $playerPriority = false): ?Closure {
+    public static function acquireGeneration(array $input, Closure $cancelled, bool $playerPriority = false, bool $wait = true): ?Closure {
         if (!isset($input['multichat'], $input['conversation_id'])) {
             return null;
         }
@@ -215,6 +215,10 @@ final class DialogueRechat
                     throw $error;
                 }
                 $release();
+            }
+            // A receipt must not block the ordered game transport behind a busy model slot.
+            if (!$wait) {
+                return null;
             }
             usleep(isset($input['background_socket']) ? 150000 : 50000);
         } while (hrtime(true) < $deadline);
@@ -375,8 +379,15 @@ final class DialogueRechat
         $mode = $root['request_payload']['rechat_mode'];
         $order = $mode === 'tight' ? [] : self::turnOrder($hearers,
             DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), self::distances($root));
+        $candidates = self::candidates($mode, $reply['target'], $address, $parent->getSpeakerRid(), $order);
+        if (isset($root['request_payload']['turn_policy'])) {
+            // The deterministic fallback uses actual delivered speech, never queued or cancelled requests.
+            $spoken = DialogueRequest::lastSpokenBy(array_values($hearers), $input['playthrough_id']);
+            $fallback = [$address, ...self::turnOrder($hearers, $spoken, [])];
+            $candidates = $root['request_payload']['turn_policy'] === 'system' ? [...$candidates, ...$fallback] : $fallback;
+        }
         $actors = [];
-        foreach (self::candidates($mode, $reply['target'], $address, $parent->getSpeakerRid(), $order) as $rid) {
+        foreach ($candidates as $rid) {
             if (count($actors) >= $limit) {
                 break;
             }
