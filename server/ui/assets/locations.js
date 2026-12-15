@@ -153,11 +153,20 @@ ChimUi.page('locations', ctx => {
         const game = Number.isInteger(item.map_icon) ? icons.gameIconHtml(item.map_icon, 22, kind.label) : null;
         return `<span class="locations-icon" title="${escape(kind.label)}">${game ?? icons.svgHtml(kind)}</span>`;
     };
+    // Where a location sits, so same-named places read apart (as NPCs are told it): the interior of a same-named
+    // place, or the place it is in. A parent that is the hold says nothing the Hold column does not.
+    const whereText = item => {
+        const parent = item.parent;
+        if (!parent || (item.hold && item.hold.location_id === parent.location_id)) return '';
+        return parent.name.trim().toLowerCase() === item.name.trim().toLowerCase() ? 'Inside ' + parent.name : 'In ' + parent.name;
+    };
     const paintList = () => {
         const focused = document.activeElement?.closest?.('[data-location-id]')?.dataset.locationId;
         el.list.innerHTML = list.items.map(item => {
             const cleared = item.cleared === null ? '—' : (item.cleared ? 'Yes' : 'No');
-            const renamed = item.kind === 'game' && item.game_name !== item.name ? `<small class="locations-muted">Game name: ${escape(item.game_name)}</small>` : '';
+            const where = whereText(item);
+            const renamed = (where ? `<small class="locations-muted">${escape(where)}</small>` : '')
+                + (item.kind === 'game' && item.game_name !== item.name ? `<small class="locations-muted">Game name: ${escape(item.game_name)}</small>` : '');
             return `<tr><td>${iconHtml(item)}<button type="button" class="location-open" data-location-id="${escape(item.location_id)}">${escape(item.name)}</button>${badges(item)}${renamed}</td>`
                 + `<td><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span></td>`
                 + `<td>${escape(item.hold ? item.hold.name : '—')}</td><td>${escape(tagsText(item.tags))}</td><td>${escape(cleared)}</td></tr>`;

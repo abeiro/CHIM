@@ -822,6 +822,9 @@ final class ContextManager
     {
         $catalog = self::catalogLocation($request);
         $locationName = $catalog === null ? ($request->location['name'] ?? null) : $catalog['name'];
+        if (is_string($locationName) && trim($locationName) !== '' && $request->locationId !== null) {
+            $locationName = self::withParentPlace($request->locationId, $locationName);
+        }
         $world = $this->world->describe($request->gamets, $locationName, $request->crosshairTarget, self::withVicinity($request, self::withCatalogHold($request)), $request->nearbyItemObservation);
         // The description written on the Locations page for where the scene is: the location's, else the custom place the player stands at.
         $world['locationAbout'] = $catalog['description'] ?? self::vicinityDescription($world);
@@ -1624,6 +1627,30 @@ final class ContextManager
         }
 
         return ['name' => $override['name'] ?? ($request->location['name'] ?? null), 'description' => $override['description'], 'hidden' => false];
+    }
+
+    /**
+     * Names the place a location belongs to, so NPCs can tell same-named places apart: "Abandoned Shack (inside)"
+     * for the interior of a same-named place, "Dragonsreach, in Whiterun" for a place inside another one.
+     *
+     * The hold has its own line, so a location whose parent is its hold keeps its name; so does one whose parent is
+     * hidden from prompts. A lookup failure keeps the name: the catalog is optional.
+     */
+    private static function withParentPlace(int $locationId, string $name): string
+    {
+        try {
+            $row = Location::findRow($locationId);
+            $parentId = $row['parent_location_id'] ?? null;
+            $parent = $parentId === null || $parentId === $row['hold_location_id'] ? null : Location::findRow($parentId);
+        } catch (\Throwable $exception) {
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading the location parent', $exception);
+            return $name;
+        }
+        if ($parent === null || $parent['hidden'] || trim($parent['name']) === '') {
+            return $name;
+        }
+
+        return mb_strtolower(trim($parent['name'])) === mb_strtolower(trim($name)) ? $name . ' (inside)' : $name . ', in ' . trim($parent['name']);
     }
 
     /**

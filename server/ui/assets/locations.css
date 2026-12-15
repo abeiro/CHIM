@@ -59,6 +59,8 @@ body .locations-page .table-container .location-open:hover { color: rgb(242, 124
 .locations-page .table-container tbody tr:hover td { background: rgba(242, 124, 17, 0.05); }
 .locations-page .table-container tr[aria-current="true"] td { background: rgba(242, 124, 17, 0.12); }
 .locations-page .locations-muted { display: block; color: #999; font-size: 0.75rem; }
+/* Under the name, past the 22px icon and its 8px gap. */
+.locations-page .table-container td:first-child .locations-muted { margin-left: 30px; }
 /* The location's map icon (place-icons.js) before its name; the name and badges wrap beside it. */
 .locations-page .locations-icon { display: inline-block; margin-right: 8px; vertical-align: middle; line-height: 0; }
 .locations-page .locations-icon svg, .locations-page .locations-icon img { display: block; }
