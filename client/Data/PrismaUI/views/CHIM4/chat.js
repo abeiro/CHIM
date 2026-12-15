@@ -220,6 +220,8 @@
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
+ * Page version 42: the target includes "multichat" (saved) and "multichatAtStartup". A "multichat" command
+ * sends "enabled" and "opening". chim4ChatSetMultichat returns the saved choice and whether the write succeeded.
  * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
  * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box.
  */
@@ -234,7 +236,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 41;
+    window.chim4ChatVersion = 42;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -597,6 +599,10 @@
     // Why no Soulgaze action is offered in this opening, or '' when one is.
     var soulgazeUnavailable = SOULGAZE_UNAVAILABLE;
 
+    var multichatButton = document.getElementById('chat-multichat');
+    var multichatState = document.getElementById('chat-multichat-state');
+    var multichatStartup = document.getElementById('chat-multichat-startup');
+    var multichatAtStartup;
     var vanillaButton = document.getElementById('chat-vanilla-dialogue');
     var vanillaStateChip = document.getElementById('chat-vanilla-dialogue-state');
     // The per-save Vanilla Dialogue switch as the plugin reported it; null while unknown or while a change waits.
@@ -1809,6 +1815,45 @@
         showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Soulgaze did not reach CHIM. Press Soulgaze to try again.');
     }
 
+    // The switch shows what the next launch will read, including changes made in the MCM.
+    function showMultichat(enabled) {
+        var known = typeof enabled === 'boolean';
+        multichatButton.disabled = !known;
+        multichatButton.classList.toggle('is-pending', !known);
+        multichatButton.classList.toggle('is-on', enabled === true);
+        multichatButton.classList.toggle('is-off', enabled === false);
+        multichatButton.setAttribute('aria-pressed', known ? String(enabled) : 'mixed');
+        var label = enabled ? 'ON' : 'OFF';
+        multichatState.textContent = known ? label : '\u2026';
+        multichatStartup.hidden = !known || multichatAtStartup === enabled;
+        var startupLabel = multichatAtStartup ? 'On at launch' : 'Off at launch';
+        multichatStartup.textContent = multichatStartup.hidden ? '' : startupLabel;
+    }
+
+    // Keep the last confirmed choice visible until the plugin reports the result.
+    multichatButton.addEventListener('click', function () {
+        if (multichatButton.disabled) {
+            return;
+        }
+        multichatButton.disabled = true;
+        var enabled = multichatButton.getAttribute('aria-pressed') === 'false';
+        if (sendCommand({action: 'multichat', enabled: enabled, opening: opening}) !== 'sent') {
+            multichatButton.disabled = false;
+            showStatus('Multichat did not reach CHIM. Try again.');
+        }
+    });
+
+    window.chim4ChatSetMultichat = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showMultichat(data.enabled);
+        if (!data.saved) {
+            showStatus('Could not save Multichat to chim.ini.');
+        }
+    };
+
     // Native owns the Vanilla Dialogue value, so anything but a boolean leaves the button pending and disabled.
     function showVanillaDialogue(enabled) {
         vanillaEnabled = enabled === true || enabled === false ? enabled : null;
@@ -2815,6 +2860,8 @@
         setHypnosisArmed(false);
         showHypnosis(data.hypnosis);
         showMode();
+        multichatAtStartup = data.multichatAtStartup;
+        showMultichat(data.multichat);
         showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);

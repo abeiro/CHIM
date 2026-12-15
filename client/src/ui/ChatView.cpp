@@ -4,6 +4,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/Papyrus.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -57,6 +58,8 @@
 
 namespace chim {
     namespace {
+        constexpr auto MULTICHAT_SETTING = "Audio.Multichat";
+
         // The chat modes the server last listed for the LLM Model control, [{key, name, icon, color}], at most
         // ChatView::MAX_MODEL_MODES. Game thread only.
         nlohmann::json modelModes = nlohmann::json::array();
@@ -1202,6 +1205,8 @@ namespace chim {
                              {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
                              {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
                              {"portrait", soulgazeListener && portraitProblem.empty()}, {"portraitReason", portraitProblem}}},
+            // Read the saved MCM choice on each opening. Speech workers keep the startup setting.
+            {"multichat", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)}, {"multichatAtStartup", Config::get().audio.multichat},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
@@ -1382,6 +1387,13 @@ namespace chim {
             MasterMenuView::openAfterHandoff();
         } else if (action == "soulgaze") {
             onSoulgaze(readText("kind"), token, argOriginEpoch);
+        } else if (action == "multichat") {
+            // Use the same INI writer and saved flag as the MCM. Report the stored value even on a failed write.
+            const auto enabled = command.find("enabled");
+            const bool saved = enabled != command.end() && enabled->is_boolean() &&
+                Papyrus::setConfigFlag(nullptr, MULTICHAT_SETTING, enabled->get<bool>());
+            callPage(SET_MULTICHAT_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                {"enabled", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)}, {"saved", saved}}.dump());
         } else if (action == "vanillaDialogue") {
             const auto enabled = command.find("enabled");
             onVanillaDialogue(enabled != command.end() ? *enabled : nlohmann::json());

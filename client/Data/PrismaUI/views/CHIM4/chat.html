@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!--
-    CHIM 4 chat window (page version 40). While the game has the keyboard only the Recent Context viewer shows, at the
+    CHIM 4 chat window (page version 42). While the game has the keyboard only the Recent Context viewer shows, at the
     bottom left. Opening the chat shows the focused window: the composer in the centre, with the conversation (the
     same Recent Context, moved into the window by chat.js), the choices for your next line (Speech mode, Mode and Mood)
     beside the message box, and one quiet row of actions under it. Two drawers hold everything else and open from the
@@ -437,7 +437,15 @@
                                     </div>
                                 </div>
                             </div>
+                            <div>
+                                <button id="chat-multichat" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" aria-describedby="chat-multichat-startup chat-multichat-help" disabled>
+                                    <span>Multichat</span>
+                                    <span id="chat-multichat-state" class="capture-background-chat-state">&#8230;</span>
+                                </button>
+                                <span class="profile-menu-hint" id="chat-multichat-startup" hidden></span>
+                                <div class="profile-menu-hint" id="chat-multichat-help">Applies after you restart the game</div>
                             </div>
+                        </div>
                     </details>
                     <details class="chat-fold" data-fold="context" open>
                         <summary><span class="chatbox-control-label">Context</span></summary>
