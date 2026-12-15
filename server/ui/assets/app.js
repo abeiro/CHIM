@@ -4752,6 +4752,7 @@ ${escapeHtml(value)}</textarea>`;
             return;
         }
         let item = {};
+        let catalogTags = npcResume?.catalogTags ?? [];
         let profileSettings = null;
         let connectorSetup = null;
         const isProfileRule = entity.name === 'npc-profile-rule';
@@ -4776,6 +4777,7 @@ ${escapeHtml(value)}</textarea>`;
                     request(path), entity.name === 'profile' ? request(`${path}/settings`) : null,
                 ]);
                 item = record.item;
+                catalogTags = record.catalog_tags ?? catalogTags;
                 profileSettings = settings;
             } catch (error) {
                 if (token !== pageToken) return;
@@ -4942,7 +4944,7 @@ ${escapeHtml(value)}</textarea>`;
         if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
         // In the dialog, a successful Generate biography or profile restore reads this NPC again in place instead of reloading the page.
         // The schema's voice filter catalogue gives Voice Filter the donor's preset select.
-        const npcEditor = entity.name === 'npc' ? window.ChimNpcEditor?.mount(page, { item, mode, reload: inNpcDialog ? (notice) => reloadNpc(notice) : null, voiceFilters: entity.voice_filter?.options ?? null,
+        const npcEditor = entity.name === 'npc' ? window.ChimNpcEditor?.mount(page, { item, mode, catalogTags, reload: inNpcDialog ? (notice) => reloadNpc(notice) : null, voiceFilters: entity.voice_filter?.options ?? null,
             // Read and moved only after this render finished (from a click), so the declarations below exist by then.
             metadataHost: { base: () => npcMetadataBase(), rebase: (next) => npcMetadataRebase(next) } }) : null;
         // The dialog is named by this editor's heading, also when the editor redraws itself (resumeNpc, reloadNpc).
@@ -5118,7 +5120,7 @@ ${escapeHtml(value)}</textarea>`;
         const resumeNpc = (fresh, drafts, notice) => {
             const keep = npcRecordDirty;
             npcRecordDirty = () => false;
-            renderForm(entity, recordKey, { item: fresh, drafts, notice });
+            renderForm(entity, recordKey, { item: fresh, drafts, notice, catalogTags });
             if (token === pageToken) npcRecordDirty = keep;
         };
         // Reads this NPC again into the same host; only offered while nothing is unsaved. A closed or replaced editor ignores it.

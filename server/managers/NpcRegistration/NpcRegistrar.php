@@ -220,7 +220,7 @@ final class NpcRegistrar
         }
         NpcFactions::store($registration['character_id'], $factions);
         // A new NPC has no voice yet, so the same fill rule stores it on creation too.
-        Npc::fillMissingVoice($registration['character_id'], $request->voiceId, $request->voiceTypeRid?->value);
+        Npc::fillMissingVoice($registration['character_id'], $request->voiceId);
         if ($request->isObject) {
             $this->markObject($registration['character_id'], $registration['created'], $request);
         }
@@ -312,7 +312,7 @@ final class NpcRegistrar
                 $template?->baseId
             );
         }
-        Npc::fillMissingVoice($registration['character_id'], $request->voiceId, $request->voiceTypeRid?->value);
+        Npc::fillMissingVoice($registration['character_id'], $request->voiceId);
         if ($request->isObject) {
             $this->markObject($registration['character_id'], $registration['created'], $request);
         }

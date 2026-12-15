@@ -26,7 +26,7 @@
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Extra Oghma tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -48,7 +48,7 @@
         canonical_name:'The character\'s name, as it appears in Skyrim.',
         lock_profile:'Stops biography imports and templates from changing this NPC.',
         base:'A short description such as "Nord, male". Generate biography reads it.',
-        oghma_knowledge_tags:'Extra comma-separated tags, on top of the ones the Oghma catalog gives this NPC by itself (its name, hold and factions).',
+        oghma_knowledge_tags:'Separate tags with commas. Editing these tags leaves automatic catalog tags in place.',
         voiceid:'Voice ID for TTS.',
         voicefilter:'Audio effect applied to everything this NPC says. Presets are fixed and cannot be edited.',
         dynamic_profile:'Yes updates the picked profile fields of this NPC from what it lived and keeps a short "recent developments" note in its prompt; the Backstory is never changed. Inherit follows "Dynamic profile for NPCs" of its Profile, then NPC defaults, then Global (off unless set).',
@@ -223,7 +223,7 @@
     };
     // metadataHost (Edit NPC): base() is the metadata Save would send expected_metadata from, rebase() moves it to a newer
     // record read that differs only in a key written apart from Save (Background Life On/Off).
-    const mount = (page,{item = null,mode = 'edit',reload = null,voiceFilters = null,metadataHost = null} = {}) => {
+    const mount = (page,{item = null,mode = 'edit',catalogTags = [],reload = null,voiceFilters = null,metadataHost = null} = {}) => {
         const form = page.querySelector('#record-form');
         if (!form || form.querySelector('[data-npc-editor-panel]')) return null;
         const controls = new Map(), panels = new Map(), buttons = new Map();
@@ -1867,13 +1867,24 @@
         const knowledgeTags = controls.get('oghma_knowledge_tags');
         const shell = page.closest('.shell');
         if (knowledgeTags && shell?.dataset.apiBase && shell?.dataset.uiBase) {
+            if (catalogTags.length) {
+                const automatic = document.createElement('div');
+                automatic.className = 'npc-catalog-tags';
+                automatic.append('Automatic Oghma catalog tags');
+                for (const tag of catalogTags) {
+                    const chip = document.createElement('span');
+                    chip.textContent = tag;
+                    automatic.append(chip);
+                }
+                knowledgeTags.control.closest('label').before(automatic);
+            }
             const preview = document.createElement('button'); preview.type = 'button'; preview.className = 'secondary'; preview.textContent = 'Preview Oghma knowledge'; preview.dataset.npcKnowledgePreview = '';
             knowledgeTags.control.closest('label').after(preview);
             let opened = false;
             preview.addEventListener('click',() => {
                 if (opened || !page.isConnected) return;
                 opened = true;
-                const tags = knowledgeTags.control.value;
+                const tags = [knowledgeTags.control.value,...catalogTags].filter(Boolean).join(', ');
                 const dialog = document.createElement('dialog'); dialog.className = 'npc-knowledge-dialog'; dialog.setAttribute('aria-labelledby','npc-knowledge-title');
                 dialog.innerHTML = '<header class="npc-knowledge-head"><h2 id="npc-knowledge-title">Oghma knowledge preview</h2><button type="button" data-close>Close</button></header><p>Uses the tags currently shown in the editor. This previews tag access; dialogue also depends on settings, context and prompt limits. Closing keeps your edits.</p><details><summary>Tags used</summary><pre data-tags></pre></details><form><label>Search accessible topic or text<input name="q" maxlength="128"></label><label>Category<select name="category"><option value="">All categories</option></select></label><button type="submit">Search</button></form><p role="status"></p><div data-rows></div><nav aria-label="Knowledge preview pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav>';
                 page.append(dialog); dialog.showModal(); dialog.querySelector('[data-close]').focus();
@@ -1913,6 +1924,7 @@
                             throw new Error('The server returned an invalid knowledge preview.');
                         }
                         if (next > 0 && next >= result.total && !corrected) return load(Math.max(0,Math.floor((result.total-1)/25)*25),true);
+                        dialog.querySelector('[data-tags]').textContent = result.effective_tags.join(', ') || 'No explicit tags';
                         offset = next; total = result.total;
                         const category = search.elements.namedItem('category'); category.replaceChildren();
                         for (const value of ['',...new Set([...result.categories,...(filters.category ? [filters.category] : [])])]) {

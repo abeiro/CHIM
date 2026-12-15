@@ -326,12 +326,8 @@ game.
 `npc.add` accepts two optional fields in `npc`, named by the DLL:
 `voice_id` (the voice type editor ID, lowercased and trimmed by the server
 too, at most 128 characters) and `voice_type_rid` (the voice type FormID).
-No migration: `voice_id` goes to the existing `core_npc.voiceid` column and
-`voice_type_rid` to `core_npc.metadata` (`{"voice_type_rid": "00013AE6"}`).
-Both follow the fill rule of the other fields: `Npc::fillMissingVoice()`
-runs after every managed registration, new or repeated, and only sets empty
-values. The metadata write is a read-modify-write under a row lock, so other
-metadata keys are kept.
+`Npc::fillMissingVoice()` fills an empty `core_npc.voiceid` on new or repeated
+registration. The load-order-dependent `voice_type_rid` is diagnostic only.
 
 The dialogue API uses the stored `voice_id` as the TTS voice of the NPC's
 replies. The player is not registered here; its voice is the
@@ -363,8 +359,7 @@ and independent of activation.
   changes an NPC that is already active, so it keeps its first reason.
 - Storage, no migration: `core_npc.metadata.active` (true) and
   `core_npc.metadata.activation_reason`, written by
-  `NpcDAO::activate()` with the same row-locked read-modify-write as
-  `voice_type_rid`. Inactive NPCs store nothing. Because the whole
+  `NpcDAO::activate()` under a row lock. Inactive NPCs store nothing. Because the whole
   `core_npc` row is copied to `core_npc_history` at each save, a load
   restores the activation of that save (one timeline, see SaveState).
 - Exception to decision 4 (fill only): `manual` turns a registered but

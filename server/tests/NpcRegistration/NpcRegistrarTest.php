@@ -127,7 +127,7 @@ final class NpcRegistrarTest extends TestCase
     }
 
     /**
-     * A new NPC stores the voice name and voice type rid sent with it.
+     * A new NPC stores the stable voice name without the runtime FormID.
      */
     public function testStoresVoiceOfNewActor(): void
     {
@@ -135,7 +135,7 @@ final class NpcRegistrarTest extends TestCase
 
         $npc = Npc::findByCharacterId($result->characterId);
         $this->assertSame('femaleeventoned', $npc->getVoiceId());
-        $this->assertSame(['voice_type_rid' => '00013AE6', 'active' => true, 'activation_reason' => 'policy'], $npc->getMetadata());
+        $this->assertSame(['active' => true, 'activation_reason' => 'policy'], $npc->getMetadata());
         $this->assertSame('femaleeventoned', Npc::findVoiceId($result->characterId));
     }
 
@@ -154,13 +154,13 @@ final class NpcRegistrarTest extends TestCase
         $this->assertSame(1, $this->countRows('core_npc'));
         $this->assertSame('femaleeventoned', Npc::findVoiceId($first->characterId));
         $this->assertSame(
-            ['active' => true, 'activation_reason' => 'policy', 'voice_type_rid' => '00013AE6'],
+            ['active' => true, 'activation_reason' => 'policy'],
             $this->storedMetadata($first->characterId)
         );
     }
 
     /**
-     * Filling the voice type keeps the other metadata keys already stored.
+     * Receiving only the voice type keeps the other metadata keys already stored.
      */
     public function testVoiceTypeKeepsOtherMetadata(): void
     {
@@ -170,7 +170,7 @@ final class NpcRegistrarTest extends TestCase
         $this->register(['voice_type_rid' => '00013AE6']);
 
         $this->assertSame(
-            ['source' => 'import', 'voice_type_rid' => '00013AE6', 'active' => true, 'activation_reason' => 'policy'],
+            ['source' => 'import', 'active' => true, 'activation_reason' => 'policy'],
             $this->storedMetadata($first->characterId)
         );
     }
