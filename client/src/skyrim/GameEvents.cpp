@@ -260,6 +260,7 @@ namespace chim {
             Subtitles::pollTimedSubtitles();
             VrWrist::poll();
             ConfirmationView::pollVrPrompt();
+            PluginSync::get().pollCompatibilityNotice();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
@@ -1386,7 +1387,7 @@ namespace chim {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
                 // Normally idle. If the engine dispatches input off-thread, queue at most one
                 // desktop task. VR already runs CHIM game tasks on this same input batch.
-                if (!UiHost::openingPending() && (!LoadEpoch::ready() || !StatusHudView::isEnabled())) {
+                if (!UiHost::openingPending() && (!LoadEpoch::ready() || (!StatusHudView::isEnabled() && !PluginSync::get().noticePending()))) {
                     return;
                 }
                 static std::atomic<bool> queued{false};
@@ -1405,6 +1406,7 @@ namespace chim {
                 const auto poll = []() {
                     UiHost::pollOpening();
                     if (LoadEpoch::ready()) {
+                        PluginSync::get().pollCompatibilityNotice();
                         StatusHudView::poll();
                     }
                     queued = false;

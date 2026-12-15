@@ -6,6 +6,7 @@
 #include "core/LoadEpoch.h"
 #include "features/connection/ServerHandshake.h"
 #include "net/ServerSocket.h"
+#include "features/plugins/PluginSync.h"
 #include "ui/ChatView.h"
 
 namespace chim {
@@ -150,8 +151,7 @@ namespace chim {
     }
 
     void ConnectionNotice::showLocked(const std::string& argText) {
-        // The HUD notification and the chat page are engine and UI work, so they run as a game task.
-        // The chat line matters because the HUD is hidden while the chat has focus.
+        // The dialog and chat history both belong to the current game thread.
         if (!hudReady) {
             return;
         }
@@ -169,8 +169,8 @@ namespace chim {
         spdlog::info("server_link_notice text=\"{}\"", argText);
         // A notice still queued when its game ends is not written into the next game's Recent Context.
         GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
-            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
             if (epoch == LoadEpoch::current()) {
+                PluginSync::get().setConnectionWarning(argText == LINK_RESTORED ? std::string{} : argText);
                 ChatView::addLine({}, argText, "system");
             }
         });

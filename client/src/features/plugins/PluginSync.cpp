@@ -920,7 +920,9 @@ namespace chim {
                         }
                     } else {
                         const auto line = takeNotice(plugin.id, text);
-                        if (!line.empty() && details.size() < MAX_DETAIL_LINES) {
+                        if (!line.empty() && (state == "enabled" || state == "user_disabled")) {
+                            spdlog::info("plugin_sync_notice text=\"{}\"", line);
+                        } else if (!line.empty() && details.size() < MAX_DETAIL_LINES) {
                             details.push_back(line);
                         } else if (!line.empty()) {
                             ++hidden;
@@ -970,12 +972,50 @@ namespace chim {
         }
 
         std::vector<std::string> lines;
-        lines.push_back(std::move(summary));
+        if (argSyncFailed || failed || incompatible) {
+            lines.push_back(std::move(summary));
+        } else {
+            // Successful sync and pending counts belong in the log only.
+            spdlog::info("plugin_sync_notice text=\"{}\"", summary);
+            return;
+        }
         lines.insert(lines.end(), details.begin(), details.end());
         if (hidden > 0) {
             lines.push_back(std::format("CHIM: {} more plugin message{} - see Settings > Server Plugins", hidden, hidden == 1 ? "" : "s"));
         }
         showLines(std::move(lines));
+    }
+
+    void PluginSync::setConnectionWarning(const std::string& argMessage) {
+        // A failure can precede the first handshake. Recovery withdraws only our own dialog.
+        if (argMessage.empty()) {
+            connectionWarning.clear();
+            warningEpoch = 0;
+            ConfirmationView::close(0, ConfirmationView::Kind::CONNECTION);
+        } else if (warningEpoch != LoadEpoch::current()) {
+            // Chat checks may repeat the text, but only a new load or outage can pause again.
+            warningEpoch = LoadEpoch::current();
+            connectionWarning = argMessage;
+            compatibilityPending = true;
+        }
+    }
+
+    void PluginSync::pollCompatibilityNotice() {
+        // Wait for menus, other dialogs and their pauses before consuming any queued warning.
+        if (!compatibilityPending || !LoadEpoch::ready() || ConfirmationView::compatibilityBlocked()) {
+            return;
+        }
+        compatibilityPending = false;
+        const auto checkNext = []() { PluginSync::get().queueCompatibilityNotice(); };
+        if (!connectionWarning.empty() && warningEpoch == LoadEpoch::current()) {
+            const auto message = std::exchange(connectionWarning, {});
+            if (!ConfirmationView::openCompatibility(message, ConfirmationView::Kind::CONNECTION, checkNext)) {
+                RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
+                checkNext();
+            }
+            return;
+        }
+        queueCompatibilityNotice();
     }
 
     void PluginSync::queueCompatibilityNotice() {
@@ -993,7 +1033,8 @@ namespace chim {
             return;
         }
         GameTask::add(tasks, [this]() {
-            if (ConfirmationView::showingCompatibility()) {
+            if (ConfirmationView::compatibilityBlocked()) {
+                compatibilityPending = true;
                 return;
             }
             const auto generation = ServerHandshake::get().connectionGeneration();
@@ -1038,7 +1079,7 @@ namespace chim {
             }
             const auto checkNext = []() { PluginSync::get().queueCompatibilityNotice(); };
             if (!message.empty() && !ConfirmationView::openCompatibility(message, kind, checkNext)) {
-                // Busy or unavailable view: leave other dialogs alone and use the game's HUD.
+                // An unavailable confirmation view falls back to the game's HUD.
                 std::istringstream lines(message);
                 for (std::string line; std::getline(lines, line);) {
                     if (!line.empty()) {

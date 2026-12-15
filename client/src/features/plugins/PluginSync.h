@@ -89,6 +89,13 @@ namespace chim {
         // Called after load setup too, since a new game can start after the loading screen closes.
         void queueCompatibilityNotice();
 
+        // Game thread: an empty warning withdraws only the connection dialog.
+        void setConnectionWarning(const std::string& argMessage);
+
+        // Retry once the previous dialog or game menu has relinquished the screen.
+        void pollCompatibilityNotice();
+        bool noticePending() const { return compatibilityPending.load(); }
+
         // The cached GetPluginStatus code of argId: 0 when unknown, else the sync.md state code.
         int statusCode(const std::string& argId) const;
 
@@ -212,6 +219,10 @@ namespace chim {
         std::map<std::string, std::string> installedVersions;
         bool                    installedLoaded = false;
         bool                    hudReady = false;
+        // Game thread only, except the input fallback reads the pending flag.
+        std::atomic<bool> compatibilityPending{false};
+        std::string connectionWarning;
+        std::uint64_t warningEpoch = 0;
         // Under mutex: track the release and plugin results independently.
         std::string versionWarning;
         bool protocolMismatch = false;
