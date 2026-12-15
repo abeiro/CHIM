@@ -270,7 +270,9 @@
         let defaultProfileId = null, voiceInfo, observed = null;
         const tabs = document.createElement('div');
         tabs.className = 'npc-editor-tabs'; tabs.setAttribute('role','tablist'); tabs.setAttribute('aria-label','NPC editor categories');
-        form.before(summary,tabs);
+        // The tabs and the header proxies (My tags, the Favorite star) share one row above the form.
+        const nav = document.createElement('div'); nav.className = 'npc-editor-nav'; nav.append(tabs);
+        form.before(summary,nav);
         form.classList.add('npc-editor-form');
         const footer = form.querySelector('.form-actions');
         footer?.classList.add('npc-editor-actions');
@@ -279,7 +281,7 @@
         for (const [key,title,glyph] of categories) {
             const button = document.createElement('button'), icon = document.createElement('span');
             icon.className = 'npc-editor-tab-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent = glyph;
-            button.type = 'button'; button.className = 'npc-editor-tab';
+            button.type = 'button'; button.className = 'npc-editor-tab chim-btn-ghost';
             // The title and its dirty marker share one label, so eight tabs can stack the icon above whole words.
             const text = document.createElement('span'); text.className = 'npc-editor-tab-label'; text.append(title); if (glyph) button.append(icon); button.append(text); button.id = 'npc-editor-tab-'+key; button.dataset.npcEditorTab = key;
             button.setAttribute('role','tab'); button.setAttribute('aria-controls','npc-editor-panel-'+key); tabs.append(button); buttons.set(key,button);
@@ -450,7 +452,7 @@
             found.control.closest('label').after(note);
             found.control.setAttribute('aria-describedby',[found.control.getAttribute('aria-describedby'),note.id].filter(Boolean).join(' '));
         }
-        // Donor header row: "Tags:" and the Favorite star, above the tabs. Both are proxies: the record's own tags and
+        // Donor header row: "Tags:" and the Favorite star, beside the tabs. Both are proxies: the record's own tags and
         // npc_favorite controls stay the submitted ones, so Save, the draft check and the leave guard are unchanged.
         const headerProxies = new Map();
         const meta = document.createElement('div'); meta.className = 'npc-editor-meta';
@@ -503,7 +505,7 @@
                 star.setAttribute('aria-pressed',String(usable && favorite.box.checked));
             });
         }
-        if (meta.childElementCount) tabs.before(meta);
+        if (meta.childElementCount) nav.append(meta);
         // Voice Filter: the donor's preset select over the server's catalogue (schema voice_filter.options). It writes
         // the existing voicefilter field: None clears it (or keeps a stored "none"). A stored value that is not a
         // catalogue ID keeps its text box, as the server reads an unknown value as none.
