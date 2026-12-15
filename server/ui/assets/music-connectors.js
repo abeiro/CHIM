@@ -1,4 +1,4 @@
-// Saved music services share one global selection. Testing a record never changes the selection.
+// One fixed preset per music service, listed like the STT services. Testing a preset never changes the music in use.
 (async () => {
     'use strict';
     const root = document.querySelector('.connectors-musiccfg');
@@ -9,24 +9,19 @@
     const models = JSON.parse(form.dataset.models);
     const list = find('#connector-list');
     const status = find('[data-music-status]');
+    const draft = find('.cw-draft');
+    const submit = form.querySelector('[type=submit]');
     const test = find('[data-test]');
-    const remove = find('[data-delete]');
     const params = new URLSearchParams(location.search);
-    const query = params.get('q') || '';
-    const offset = Math.max(0, Number.parseInt(params.get('offset'), 10) || 0);
-    const page = values => root.dataset.uiBase + '/configuration?' + new URLSearchParams({tab:'musiccfg', q:query, offset, ...values});
+    const uiBase = root.dataset.uiBase;
+    const page = values => uiBase + '/configuration?' + new URLSearchParams({tab:'musiccfg', ...values});
     const api = root.dataset.apiBase;
     const path = '/music-connector';
+    const ORDER = ['eleven','suno','minimax','ace'];
+    const NAMES = {eleven:'ElevenLabs Music', suno:'Suno', minimax:'MiniMax Music', ace:'ACE-Step'};
     let pending = false;
     let dirty = false;
     let audioUrl = '';
-    const link = (text, href, className = '') => {
-        const a = document.createElement('a');
-        a.textContent = text;
-        a.href = href;
-        a.className = className;
-        return a;
-    };
     const request = async (route, method = 'GET', values) => {
         const response = await fetch(api + route, {
             method, cache:'no-store', headers:{Accept:'application/json','Content-Type':'application/json'},
@@ -39,7 +34,6 @@
     };
     const serviceFields = model => {
         const driver = fields.driver.value;
-        find('label[for="music-service"]').dataset.musicIcon = driver;
         const local = driver === 'ace';
         fields.model.replaceChildren(...models[driver].map(id => new Option(id === 'server-default' ? 'Server default' : id,id)));
         if (models[driver].includes(model)) fields.model.value = model;
@@ -47,98 +41,162 @@
         fields.url.disabled = !local;
         find('[data-origin]').hidden = !local;
         fields.duration.disabled = driver === 'minimax';
-        fields.duration.hidden = fields.duration.disabled;
+        fields.duration.closest('.field-block').hidden = fields.duration.disabled;
         fields.duration.max = driver === 'eleven' ? '120' : '180';
-        find('[data-duration]').textContent = fields.duration.disabled ? 'MiniMax chooses the length.' : '10–' + fields.duration.max + ' seconds';
+        find('[data-duration]').textContent = '10–' + fields.duration.max + ' seconds';
         find('[data-key]').textContent = {eleven:'ElevenLabs',suno:'SunoAPI.org',minimax:'fal.ai',ace:'ACE-Step · optional for anonymous servers'}[driver];
     };
     const refresh = () => {
         find('[data-conversion]').hidden = fields.conversion.value !== 'eleven';
+        draft.dataset.state = dirty ? 'dirty' : 'clean';
+        draft.textContent = dirty ? 'Unsaved changes.' : 'No unsaved changes.';
         test.disabled = pending || dirty;
-        remove.disabled = pending;
-        form.querySelector('[type=submit]').disabled = pending;
+        submit.disabled = pending || !dirty;
     };
+    // Setup / Test tabs, as on the STT page.
+    const tabs = [...form.querySelectorAll('[role=tab]')];
+    const showTab = tab => {
+        for (const other of tabs) {
+            const selected = other === tab;
+            other.setAttribute('aria-selected', String(selected));
+            other.tabIndex = selected ? 0 : -1;
+            find('#' + other.getAttribute('aria-controls')).hidden = !selected;
+        }
+    };
+    tabs.forEach(tab => tab.addEventListener('click', () => showTab(tab)));
     window.addEventListener('beforeunload', event => {
         if (dirty || pending) { event.preventDefault(); event.returnValue = ''; }
     });
     try {
         const [rows, selection] = await Promise.all([
-            request(path + '?' + new URLSearchParams({limit:50,offset,q:query})),
+            request(path + '?' + new URLSearchParams({limit:50,offset:0})),
             request('/config/music.connector_id'),
         ]);
         const active = selection.item.value;
-        const id = params.get('new') === '1' ? 0 : Number(params.get('record') || rows.items[0]?.id || 0);
-        const selected = active ? (rows.items.find(row => row.id === active) || (await request(path + '/' + active)).item) : null;
-        if (selected) find('[data-active-summary]').dataset.musicIcon = selected.driver;
-        find('[data-active-summary]').replaceChildren(selected ? 'In use · ' + selected.service + ' · ' : 'Music off · ',
-            link('Change in Global Settings',root.dataset.uiBase + '/configuration?tab=settings&settings_tab=global-connectors'));
-        list.replaceChildren();
-        for (const row of rows.items) {
+        // A service's preset: the one in use first, then the lowest ID.
+        const presets = new Map();
+        for (const row of [...rows.items].sort((a,b) => (b.id === active) - (a.id === active) || a.id - b.id)) {
+            if (!presets.has(row.driver)) presets.set(row.driver,row);
+        }
+        const services = ORDER.filter(driver => presets.has(driver));
+        const requested = Number(params.get('record'));
+        const id = rows.items.some(row => row.id === requested) ? requested : (presets.get(services[0]) || {}).id || 0;
+
+        const box = document.createElement('div');
+        box.className = 'cp-presets';
+        box.setAttribute('role','region');
+        box.setAttribute('aria-labelledby','cp-title');
+        const title = document.createElement('h2');
+        title.className = 'group-title cp-title';
+        title.id = 'cp-title';
+        title.textContent = 'Services';
+        const lead = document.createElement('p');
+        lead.className = 'cp-lead';
+        lead.textContent = 'One preset per service. Choose a service to change it.';
+        const ul = document.createElement('ul');
+        ul.className = 'list-wrap cp-list';
+        ul.setAttribute('aria-label','Music services');
+        for (const driver of services) {
+            const row = presets.get(driver);
+            const li = document.createElement('li');
             const card = document.createElement('div');
-            card.className = 'conn-card' + (row.id === id ? ' active' : '');
-            const sub = document.createElement('div');
-            sub.className = 'conn-sub';
-            sub.textContent = [row.label !== row.service ? row.label : '', row.model].filter(Boolean).join(' · ');
-            const state = document.createElement('div');
-            state.className = 'conn-sub music-key-status';
-            state.dataset.status = row.key_status.startsWith('Check') ? 'missing' : row.key_status === 'Global key linked' ? 'linked' : 'local';
-            state.textContent = row.key_status;
-            const name = link(row.service,page({record:row.id}),'conn-link conn-name');
-            name.dataset.musicIcon = row.driver;
+            card.className = 'conn-card cp-card' + (row.id === id ? ' active' : '');
+            const head = document.createElement('div');
+            head.className = 'conn-head';
+            const name = document.createElement('a');
+            name.className = 'conn-link conn-name';
+            name.href = page({record:row.id});
+            name.textContent = NAMES[driver] || row.service;
             if (row.id === id) name.setAttribute('aria-current','page');
-            card.append(name,sub,state);
-            list.append(card);
-        }
-        if (!rows.items.length) list.textContent = query ? 'No matching music connectors.' : 'No music connectors saved.';
-        const foot = find('[data-list-foot]');
-        if (offset) foot.append(link('Previous',page({offset:Math.max(0,offset-50)})), ' ');
-        if (offset + rows.items.length < rows.total) foot.append(link('Next',page({offset:offset+50})));
-        const current = id ? (await request(path + '/' + id)).item : null;
-        if (current) {
-            for (const key of ['label','driver','url','style','conversion','duration']) {
-                if (current[key] !== null) fields[key].value = current[key];
+            head.append(name);
+            if (row.id === active) {
+                const inUse = document.createElement('span');
+                inUse.className = 'cp-status';
+                inUse.dataset.status = 'connected';
+                inUse.textContent = 'In use';
+                head.append(inUse);
+            } else if (row.key_status === 'Global key linked') {
+                const key = document.createElement('span');
+                key.className = 'cp-status';
+                key.dataset.status = 'key';
+                key.title = 'The server reports a usable global API key for this service.';
+                key.textContent = 'API key';
+                head.append(key);
             }
+            const icon = document.createElement('span');
+            icon.className = 'conn-badge cw-list-icon';
+            icon.setAttribute('role','img');
+            icon.setAttribute('aria-label','Service: ' + name.textContent);
+            const art = new Image(56,56);
+            art.alt = '';
+            art.src = uiBase + '/assets/connector-icon-' + ({eleven:'elevenlabs'}[driver] || driver) + '.png';
+            icon.append(art);
+            head.append(icon);
+            card.append(head);
+            // The whole card opens the preset, as on the STT page.
+            card.addEventListener('click', event => { if (event.target !== name) name.click(); });
+            li.append(card);
+            ul.append(li);
         }
-        serviceFields(current?.model);
-        if (current) find('[data-key]').textContent += ' · ' + current.key_status;
+        box.append(title,lead);
+        if (services.length) box.append(ul);
+        else {
+            const none = document.createElement('p');
+            none.className = 'cp-note';
+            none.setAttribute('role','alert');
+            none.textContent = 'No music presets found. Run the server database migrations to add them.';
+            box.append(none);
+        }
+        list.replaceWith(box);
+
+        const current = id ? (await request(path + '/' + id)).item : null;
+        if (!current) return;
+        for (const key of ['label','driver','url','style','conversion','duration']) {
+            if (current[key] !== null) fields[key].value = current[key];
+        }
+        serviceFields(current.model);
+        find('[data-key]').textContent += ' · ' + current.key_status;
+        find('[data-music-title]').textContent = NAMES[current.driver] || current.service;
+        const usage = find('[data-music-usage]');
+        const settings = document.createElement('a');
+        settings.href = uiBase + '/configuration?tab=settings&settings_tab=global-connectors';
+        settings.textContent = 'Global Settings';
+        usage.replaceChildren(current.id === active ? 'In use for bard songs · change in ' : 'Not in use · choose it in ', settings);
+        if (current.id !== active) usage.style.color = '#9fb1c9';
+        usage.hidden = false;
+        find('[data-preview-voice]').hidden = current.conversion !== 'eleven';
         form.hidden = false;
-        form.querySelector('[type=submit]').textContent = id ? 'Save' : 'Create';
-        remove.hidden = !id || id === active;
-        find('[data-audition]').hidden = !id;
-        find('[data-preview-voice]').hidden = current?.conversion !== 'eleven';
-        fields.driver.addEventListener('change', () => serviceFields());
-        form.addEventListener('input', () => {
+        form.addEventListener('input', event => {
+            if (event.target.matches('[data-no-dirty]')) return;
             dirty = true;
-            status.textContent = 'Save changes before testing.';
+            status.textContent = '';
             refresh();
         });
         refresh();
-        // Keep the draft after any failed write. Destructive actions require a separate confirmation.
-        const save = async deleting => {
-            if (pending || (deleting && !confirm('Delete this saved music connector?'))) return;
+        // Keep the draft after a failed write.
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (pending || !dirty) return;
             pending = true;
             refresh();
             const values = {
-                label:fields.label.value.trim(), driver:fields.driver.value, model:fields.model.value,
-                style:fields.style.value.trim(), conversion:fields.conversion.value,
+                model:fields.model.value, style:fields.style.value.trim(), conversion:fields.conversion.value,
                 url:fields.url.disabled ? null : fields.url.value.trim().replace(/\/+$/, ''),
                 duration:fields.duration.disabled ? null : fields.duration.valueAsNumber,
             };
             try {
-                const result = await request(path + (id ? '/' + id : ''),deleting ? 'DELETE' : id ? 'PATCH' : 'POST',deleting ? undefined : values);
+                await request(path + '/' + id,'PATCH',values);
                 dirty = false;
                 pending = false;
-                location.assign(deleting ? page({offset:0}) : page({record:result.item.id}));
+                location.assign(page({record:id}));
             } catch (error) {
                 pending = false;
                 status.textContent = error.message;
                 refresh();
             }
-        };
-        form.addEventListener('submit', event => { event.preventDefault(); save(false); });
-        remove.addEventListener('click', () => save(true));
+        });
         test.addEventListener('click', async () => {
-            if (pending || dirty || !id) return;
+            if (pending || dirty) return;
             const voice = current.conversion === 'eleven' ? find('#music-voice').value.trim() : '';
             if (current.conversion === 'eleven' && !/^[A-Za-z0-9_-]{1,128}$/.test(voice)) {
                 status.textContent = 'Enter an authorised ElevenLabs voice ID to test conversion.';
@@ -150,7 +208,7 @@
             audio.pause();
             audio.hidden = true;
             if (audioUrl) URL.revokeObjectURL(audioUrl);
-            status.textContent = 'Generating a sample with the saved connector…';
+            status.textContent = 'Generating a sample with the saved preset…';
             try {
                 const response = await fetch(api.replace(/\/edit$/, '') + '/music/connector-test', {
                     method:'POST', headers:{'Content-Type':'application/json','X-Chim-Request':'music-test'},
@@ -172,6 +230,7 @@
         });
     } catch (error) {
         status.textContent = error.message;
+        form.hidden = false;
     } finally {
         list.setAttribute('aria-busy','false');
     }
