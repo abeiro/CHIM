@@ -684,7 +684,6 @@ namespace chim {
             } else {
                 dropped.swap(queue);
             }
-            replayPending = false;
             ++currentMicrophoneEpoch;
             if (argAllChannels || !processingBackground) {
                 ++stopGeneration;
@@ -708,7 +707,6 @@ namespace chim {
         std::deque<QueuedLine> dropped;
         {
             std::lock_guard lock(mutex);
-            replayPending = false;
             ++dropGeneration;
             std::deque<QueuedLine> kept;
             for (auto& entry : queue) {
@@ -795,43 +793,6 @@ namespace chim {
         }
     }
 
-    bool SpeakerManager::repeatLast() {
-        if (channel == 0) {
-            for (std::size_t i = 1; i < voiceSlots(); ++i) {
-                if (get(i).activeSpeaker() || get(i).busyForCompanionComment()) {
-                    return false;
-                }
-            }
-        }
-        std::lock_guard lock(mutex);
-        if (!replayClip || !LoadEpoch::isReady(replayEpoch) || replayConnection != ServerSocket::get().connectionEpoch()
-            || !running || microphoneHolder || preparedLine || speaking || !queue.empty()) {
-            return false;
-        }
-        if (ConversationRegistry::enabled() && ServerHandshake::get().conversations().gap > 0) {
-            // The input callback cannot sleep. The worker rechecks the idle slot after waiting.
-            if (replayPending || AudioManager::get(channel).playingId()) {
-                return false;
-            }
-            replayPending = true;
-            wakeUp.notify_one();
-            return true;
-        }
-        const auto id = AudioManager::get(channel).play(replayClip, Config::get().audio.volume / 100.0f, false, true);
-        if (id) {
-            replayId = id;
-        }
-        return id != 0;
-    }
-
-    void SpeakerManager::clearReplay() {
-        std::lock_guard lock(mutex);
-        replayPending = false;
-        replayClip.reset();
-        AudioManager::get(channel).stopIfCurrent(replayId);
-        replayId = 0;
-    }
-
     // Generation is checked by its owner; this covers everything already in speech.
     bool SpeakerManager::busyForCompanionComment() {
         if (channel == 0) {
@@ -906,7 +867,6 @@ namespace chim {
                 return false;
             }
             cancelFiller();
-            replayPending = false;
             microphoneHolder = argTakeId;
             AudioManager::get().setMicrophoneHeld(true);
             ++currentMicrophoneEpoch;
@@ -1022,31 +982,7 @@ namespace chim {
             std::uint64_t generation;
             {
                 std::unique_lock lock(mutex);
-                wakeUp.wait(lock, [this]() { return !queue.empty() || replayPending; });
-                if (replayPending && queue.empty()) {
-                    const auto origin = stopGeneration.load();
-                    const auto cancelled = [&]() {
-                        return !replayPending || !queue.empty() || microphoneHolder || stopGeneration.load() != origin ||
-                            !LoadEpoch::isReady(replayEpoch) || replayConnection != ServerSocket::get().connectionEpoch();
-                    };
-                    lock.unlock();
-                    SpeechStart start;
-                    const bool ready = start.wait(false, false, [&]() {
-                        std::lock_guard check(mutex);
-                        return cancelled();
-                    });
-                    lock.lock();
-                    auto& audio = AudioManager::get(channel);
-                    const auto id = ready && !cancelled() ? audio.play(replayClip, Config::get().audio.volume / 100.0f, false, true) : 0;
-                    if (id) {
-                        replayId = id;
-                    }
-                    replayPending = false;
-                    lock.unlock();
-                    start.submitted(audio, id);
-                    continue;
-                }
-                replayPending = false;
+                wakeUp.wait(lock, [this]() { return !queue.empty(); });
                 entry = std::move(queue.front());
                 queue.pop_front();
                 processingOrdinaryLine = !entry.line.commentCurrent;
@@ -1315,7 +1251,6 @@ namespace chim {
         // tick, so a line downloaded across a stop never makes a sound.
         PreparedSpeaker prepared(mutex, preparedSpeaker, preparedLine, lineSerials, argLine.speakerId);
         const auto      lineSerial = prepared.serial();
-        const auto connection = ServerSocket::get().connectionEpoch();
         std::uint64_t readingOrigin = 0;
         if (argLine.readingPassage) {
             bool current = false;
@@ -1538,9 +1473,6 @@ namespace chim {
 
         const bool isHeadVoice = argLine.speakerId == SpeechLine::NARRATOR_ID || argLine.speakerId == SpeechLine::PLAYER_ID;
         const bool moveMouth = argLine.speakerId != SpeechLine::NARRATOR_ID;
-        const bool replayable = channel == 0 && Config::get().vr && connection && !isHeadVoice && argLine.messageId > 0 &&
-            !argLine.fillerTicket && !argLine.bardSong && !argLine.gameLine && !argLine.readingPassage && wav &&
-            wav->fileBytes().size() <= 16 * 1024 * 1024;
         float      volume = audio.volume / 100.0f * argLine.volumeBoost * deliveryGain->load();
         if (isHeadVoice) {
             volume *= audio.headVoiceVolume / 100.0f;
@@ -1606,8 +1538,8 @@ namespace chim {
                     lastFiller = argLine.text;
                     fillerCooldowns[argLine.speakerId] = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 }
-                lineId = player.play(wav, volume, replayable || argLine.bardSong || trackRechat || trackScene ||
-                    trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof, false, argLine.backgroundConversation);
+                lineId = player.play(wav, volume, argLine.bardSong || trackRechat || trackScene ||
+                    trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof, argLine.backgroundConversation);
                 speakerVoice = lineId;
                 aborted = (argLine.bardSong || argLine.backgroundConversation) && !lineId;
             }
@@ -1654,7 +1586,7 @@ namespace chim {
         bool       paused = false;
         // Preserve an intentional audio tail cut. At default timing the observed line gets a completion grace interval.
         const bool fullPlayback = argLine.fillerTicket || argLine.bardSong || argLine.readingPassage || argLine.commentCurrent || trackRechat || trackScene || trackPresentation || argOutputProof ||
-            ((trackRelationship || replayable) && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
+            (trackRelationship && audio.postClip <= static_cast<float>(TRAILING_SECONDS));
         bool textFallback = !lineId;
         double playbackSeconds = textFallback ? estimateSeconds(argLine.text) : (fullPlayback ? duration : speakingSeconds);
         // Set once the audio thread has started this line's voice. The check is inside the loop the
@@ -1834,15 +1766,6 @@ namespace chim {
         });
         if (!fullPlayback && lineId && player.playingId() == lineId) {
             player.stop();
-        }
-        if (replayable && !aborted && !textFallback && lineId && player.outputCompletedId() == lineId) {
-            std::lock_guard lock(mutex);
-            if (LoadEpoch::isReady(originEpoch) && connection == ServerSocket::get().connectionEpoch()
-                && stopGeneration.load() == argGeneration && interruptedLine.load() != lineSerial) {
-                replayClip = wav;
-                replayEpoch = originEpoch;
-                replayConnection = connection;
-            }
         }
         spdlog::info("speech_line_ended {} aborted={}", playbackIds(argLine), aborted);
         const bool outputCompleted = (trackRechat || trackScene) && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;

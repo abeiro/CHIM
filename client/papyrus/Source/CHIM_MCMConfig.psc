@@ -91,7 +91,6 @@ event OnGameReload()
 		RegisterGesture("CHIM_HUD", "CHIM HUD")
 		RegisterGesture("CHIM_Narrator", "CHIM Narrator")
 		RegisterGesture("CHIM_HaltAIActions", "CHIM Halt AI Actions")
-		RegisterGesture("CHIM_RepeatLast", "CHIM Repeat Last")
 		RegisterGesture("CHIM_Soulgaze", "CHIM Describe Scene")
 	endif
 endEvent

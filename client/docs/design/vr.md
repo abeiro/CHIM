@@ -137,7 +137,7 @@ The microphone test stays local. Recognition shows the last known open mic confi
 ## Optional quick actions
 
 Install the contents of the client optional Spell Wheel VR folder as a separate mod alongside
-Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F24.
+Spell Wheel VR. Keep the game focused and enable menu orbs. The preset reserves F13 through F23.
 Check other mods for conflicts. An explicit CHIM binding takes priority over the corresponding orb.
 Select Voice Chat twice to record and send. Cancel Reply discards a recording. Halt requires confirmation.
 Remove the separate preset and restart to disable it. VRIK is independent.
@@ -258,7 +258,7 @@ Bind Soulgaze in Controls and keep the game window visible and focused. With Sou
 Gestures on, tap to store the current location, double-tap for a portrait, or hold
 for an NPC comment. With gestures off, a press asks for a comment. The VRIK action
 **CHIM Describe Scene** also asks for a comment. Open Chat from Spell Wheel VR to
-use the existing capture buttons. The preset already uses every key from F13 to F24.
+use the existing capture buttons. The preset already uses every key from F13 to F23.
 Unbinding Soulgaze disables these actions.
 
 Scene and location requests send one image of Skyrim VR's own single-eye mirror
@@ -280,11 +280,3 @@ descriptions stay protected. VR does not display a live portrait texture.
 
 Without the renderer, desktop retains window capture and VR declines the portrait.
 A failed render never switches to a screenshot mid-request.
-
-## Repeat Last
-
-Choose CHIM Repeat Last on the wheel or assign the gesture in VRIK. Only a completed NPC
-voice message up to 16 MiB is retained in memory. Busy voice playback takes priority.
-Replay is local audio only. It sends no message and repeats no animation or action.
-Loading a game, starting another or disconnecting clears the clip. Verify with an
-action-bearing line, then interrupt a second line and check the previous clip still plays.
