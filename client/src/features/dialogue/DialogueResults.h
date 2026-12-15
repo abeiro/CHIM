@@ -106,6 +106,8 @@ namespace chim {
         static void releaseOlderReplies(std::uint64_t argTicket);
 
     private:
+        // Poll one occupied conversation slot on the game thread.
+        static void pollExchange(std::size_t argChannel);
         // Tells the server how a reply ended (spoken, interrupted or skipped), so its context marks the
         // NPC line spoken or drops it. Called on the speaker's worker thread.
         // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced

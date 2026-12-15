@@ -572,7 +572,10 @@ namespace chim {
         std::string responder;
         std::string priorSpeaker;
         unsigned ordinal = 0;
+        // A reply may borrow the spare voice. Its exchange keeps the same home channel throughout.
+        std::size_t channel = 0;
         std::size_t turnChannel = 0;
+        std::shared_ptr<std::atomic_bool> active = std::make_shared<std::atomic_bool>(true);
         // Follow-ups allowed after the first reply; 0 means no limit.
         unsigned maxTurns = 2;
         std::int64_t gamets = 0;
@@ -621,15 +624,23 @@ namespace chim {
         using RechatExchange = ConversationRegistry::Exchange;
         std::mutex rechatMutex;
         std::condition_variable rechatReady;
-        std::optional<RechatExchange> exchange;
+        using ExchangeSlot = std::shared_ptr<RechatExchange>;
+        std::array<ExchangeSlot, AudioManager::EXTRA_VOICE> exchanges;
+
+        // Look up receipts under rechatMutex by chain, never by the currently audible channel.
+        ExchangeSlot findExchange(const std::string& argChain) {
+            for (const auto& exchange : exchanges) {
+                if (exchange && exchange->chain == argChain) {
+                    return exchange;
+                }
+            }
+            return {};
+        }
         // True while the exchange holds an object NPC, so the frequent unload and container events skip rechatMutex
         // otherwise. Written under rechatMutex; read without it by onObjectChanged.
         std::atomic_bool rechatHasObject{false};
         std::atomic_bool rechatSamplePending{false};
-        // Counts resetRechat() calls. A plain Rechat line keeps the value it was matched under and is not started
-        // once it changes. Written under rechatMutex; read without it by the speaker.
-        std::atomic<std::uint64_t> rechatResets{0};
-        // The chains of the last exchanges a reset ended, oldest first. A reply of one that arrives after the
+        // An ended chain remains fenced so a late reply after a
         // reset is reported skipped instead of playing as an ordinary line. Guarded by rechatMutex.
         struct EndedRechatChain {
             std::string chain;
@@ -651,6 +662,7 @@ namespace chim {
         // and the reply is tracked like any root.
         void adoptRetargetedRoot(const nlohmann::json& argResult, const std::string& argSpeaker, unsigned argIndex, const std::string& argChain,
             const std::string& argSessionId, std::uint64_t argOriginEpoch) {
+            const auto exchange = findExchange(argChain);
             if (!exchange || argIndex != 0 || exchange->ordinal != 0 || argSpeaker.empty() || exchange->responder == argSpeaker ||
                 exchange->chain != argChain || exchange->session.sessionId != argSessionId || exchange->session.localEpoch != argOriginEpoch) {
                 return;
@@ -795,7 +807,7 @@ namespace chim {
         // chain. Reset clears every stored offer instead, including after a normal end has already dropped
         // the exchange. A normal speech end does not call this: the sleep or toast action can still arrive.
         // A direct companion offer and a direct toast offer are left stored.
-        void dropRechatActionOffers() {
+        void dropRechatActionOffers(const ExchangeSlot& exchange) {
             if (exchange && !exchange->chain.empty()) {
                 CompanionOrders::get().withdrawRechatSleep(exchange->chain);
                 Toast::get().withdrawRechat(exchange->chain);
@@ -810,7 +822,7 @@ namespace chim {
         }
 
         // A server response can still arrive after local cancellation or abandonment.
-        void rememberEndedExchange() {
+        void rememberEndedExchange(const ExchangeSlot& exchange) {
             if (exchange && !exchange->chain.empty()) {
                 endedRechatChains.push_back({exchange->chain, exchange->session.sessionId});
                 const auto limit = exchange->conversationId.empty() ? LEGACY_ENDED_CHAINS : MULTICHAT_ENDED_CHAINS;
@@ -822,13 +834,19 @@ namespace chim {
 
         // Called only while holding rechatMutex. Ends the exchange and wakes waiters. It does not touch
         // engine objects or Rechat sleep offers. Callers that invalidate the chain drop those first.
-        void clearRechat() {
+        void clearRechat(const ExchangeSlot& exchange) {
             if (exchange && exchange->line) {
                 exchange->line->phase = RechatLine::Phase::Failed;
             }
-            exchange.reset();
-            rechatHasObject = false;
-            rechatNarratorWaiting = false;
+            if (exchange && exchanges[exchange->channel] == exchange) {
+                exchange->active->store(false);
+                rememberEndedExchange(exchange);
+                if (exchange->channel == 0) {
+                    rechatHasObject = false;
+                    rechatNarratorWaiting = false;
+                }
+                exchanges[exchange->channel].reset();
+            }
             rechatReady.notify_all();
         }
 
@@ -845,7 +863,7 @@ namespace chim {
         }
 
         // Best-effort closure of only this exchange, even when ordinary root speech is still queued.
-        void closeServerRechat() {
+        void closeServerRechat(const ExchangeSlot& exchange) {
             if (!exchange || !LoadEpoch::matches(exchange->session)) {
                 return;
             }
@@ -861,6 +879,7 @@ namespace chim {
 
         // Under rechatMutex, only the live final segment of the immediately preceding turn can yield.
         std::shared_ptr<RechatLine> handoffParent(const RechatLine& argLine) {
+            const auto exchange = findExchange(argLine.chain);
             if (!exchange || exchange->chain != argLine.chain || exchange->ordinal != argLine.ordinal || !LoadEpoch::matches(exchange->session)) {
                 return {};
             }
@@ -890,6 +909,7 @@ namespace chim {
         // sample for the line already admitted; it does not send another start receipt.
         bool checkRechatOutput(const std::shared_ptr<RechatLine>& argLine) {
             std::unique_lock lock(rechatMutex);
+            const auto exchange = findExchange(argLine->chain);
             if (exchange && exchange->line == argLine && exchange->chain == argLine->chain && exchange->ordinal == argLine->ordinal &&
                 LoadEpoch::matches(exchange->session)) {
                 if (argLine->phase != RechatLine::Phase::Playing) {
@@ -952,13 +972,13 @@ namespace chim {
 
         // Called only while holding rechatMutex. Takes the server's next speaker for the turn after argParent, or
         // ends the exchange when it is not an NPC of the audience (or, in a group conversation, of the group).
-        void takeRechatNext(const nlohmann::json& argNext, const std::shared_ptr<RechatLine>& argParent) {
+        void takeRechatNext(const ExchangeSlot& exchange, const nlohmann::json& argNext, const std::shared_ptr<RechatLine>& argParent) {
             const auto rid = text(argNext, "rid");
             const auto actor = exchange->audience.find(rid);
             const auto id = argNext.find("character_id");
             if (actor == exchange->audience.end() || id == argNext.end() || *id != actor->second.characterId) {
                 // No usable next speaker. Admitted sleep offers stay until taken or expiry.
-                clearRechat();
+                clearRechat(exchange);
                 return;
             }
             // A group conversation lets only its captured members answer, whoever else heard.
@@ -966,8 +986,8 @@ namespace chim {
                 spdlog::info("rechat_next_refused reason=not_in_group rid={} ordinal={} {}", rid, argParent->ordinal + 1,
                     turnIds(argParent->request, argParent->chain, exchange->session.sessionId));
                 // The named speaker is outside the group, so the chain has no next turn. Offers stay.
-                closeServerRechat();
-                clearRechat();
+                closeServerRechat(exchange);
+                clearRechat(exchange);
                 return;
             }
             spdlog::info("rechat_next_received rid={} ordinal={} {}", rid, argParent->ordinal + 1,
@@ -982,7 +1002,7 @@ namespace chim {
         // place), samples kept fresh to the end, the turn's request and the next index of the turn, so no line was
         // skipped, lost or cut. Its hearers narrow those of the turn. Once the known last line counts, pollRechat is
         // asked to check the whole reply on the game thread and report it. Anything else ends the exchange here.
-        void attestRechatOutput(const std::shared_ptr<RechatLine>& argLine, std::int64_t argMessageId) {
+        void attestRechatOutput(const ExchangeSlot& exchange, const std::shared_ptr<RechatLine>& argLine, std::int64_t argMessageId) {
             const auto proof = argLine->output ? argLine->output->load() : SpeechOutputProof::NONE;
             const bool fresh = argLine->phase == RechatLine::Phase::Playing && RechatClock::now() - argLine->sampled < RECHAT_WAIT;
             const bool sameTurn = exchange->provenSegments == 0 || argLine->request == exchange->turnRequest;
@@ -991,9 +1011,9 @@ namespace chim {
                     static_cast<int>(proof), fresh, sameTurn, argLine->segmentIndex ? static_cast<std::int64_t>(*argLine->segmentIndex) : -1,
                     exchange->provenSegments, turnIds(argLine->request, argLine->chain, argLine->session.sessionId));
                 // Unproven output is an unsafe break. The chain's sleep offers are no longer valid.
-                dropRechatActionOffers();
-                closeServerRechat();
-                clearRechat();
+                dropRechatActionOffers(exchange);
+                closeServerRechat(exchange);
+                clearRechat(exchange);
                 return;
             }
             if (exchange->provenSegments == 0) {
@@ -1020,7 +1040,7 @@ namespace chim {
         // the check waits for the next input poll without queueing a task of its own, since a task queued while paused can
         // run again on the same task drain; anything else ends the exchange. The request is withdrawn before transport
         // when newer input reset the turn while it was queued, and the answer is checked against the same turn.
-        void reportRechatCompletion() {
+        void reportRechatCompletion(const ExchangeSlot& exchange) {
             auto* ui = RE::UI::GetSingleton();
             if (ui && ui->GameIsPaused()) {
                 return;
@@ -1060,9 +1080,9 @@ namespace chim {
                 spdlog::info("rechat_ended reason={} ordinal={} {}", failure, line->ordinal,
                     turnIds(line->request, line->chain, line->session.sessionId));
                 // A changed turn, a missing speaker, no hearers, or sneaking breaks the live turn.
-                dropRechatActionOffers();
-                closeServerRechat();
-                clearRechat();
+                dropRechatActionOffers(exchange);
+                closeServerRechat(exchange);
+                clearRechat(exchange);
                 return;
             }
             const auto& session = exchange->session;
@@ -1077,9 +1097,10 @@ namespace chim {
             spdlog::info("rechat_completion_sent message_id={} ordinal={} lines={} hearers={} {}", messageId, line->ordinal, line->segmentCount,
                 hearers.size(), turnIds(line->request, line->chain, session.sessionId));
             const auto stillCurrent = [line, epoch = session.localEpoch, sessionId = session.sessionId]() {
-                return exchange && exchange->session.localEpoch == epoch && exchange->session.sessionId == sessionId &&
-                    exchange->chain == line->chain && exchange->ordinal == line->ordinal && exchange->turnRequest == line->request &&
-                    !exchange->line && !exchange->pendingParent;
+                const auto current = findExchange(line->chain);
+                return current && current->session.localEpoch == epoch && current->session.sessionId == sessionId &&
+                    current->chain == line->chain && current->ordinal == line->ordinal && current->turnRequest == line->request &&
+                    !current->line && !current->pendingParent;
             };
             const auto canSend = [stillCurrent]() {
                 std::lock_guard guard(rechatMutex);
@@ -1090,20 +1111,21 @@ namespace chim {
                     if (!stillCurrent()) {
                         return;
                     }
+                    const auto live = findExchange(line->chain);
                     const auto next = response.withdrawn || response.status != 200 ? response.body.end() : response.body.find("rechat_next");
                     if (next == response.body.end() || !next->is_object()) {
                         spdlog::info("rechat_ended reason=no_next_speaker status={} ordinal={} {}", response.status, line->ordinal,
                             turnIds(line->request, line->chain, line->session.sessionId));
                         // The server ended the chain. Admitted sleep offers stay until taken or expiry.
-                        closeServerRechat();
-                        clearRechat();
+                        closeServerRechat(live);
+                        clearRechat(live);
                         return;
                     }
-                    takeRechatNext(*next, line);
+                    takeRechatNext(live, *next, line);
                 }, session.localEpoch, canSend)) {
                 // The completion report never left, so the turn cannot be trusted to continue.
-                dropRechatActionOffers();
-                clearRechat();
+                dropRechatActionOffers(exchange);
+                clearRechat(exchange);
             }
         }
 
@@ -1203,7 +1225,7 @@ namespace chim {
         // only; it never ends the exchange. The turn counts as proven once every line, from index 0 to the known
         // last, ended in order with audio or subtitle output of the turn's request; any gap, unknown count or
         // missing output settles it unproven, so its follow-up continues as ordinary without a roll.
-        void noteTurnOutput(const std::shared_ptr<RechatLine>& argLine) {
+        void noteTurnOutput(const ExchangeSlot& exchange, const std::shared_ptr<RechatLine>& argLine) {
             if (argLine->ordinal != exchange->ordinal || exchange->turnProof) {
                 return;
             }
@@ -1227,6 +1249,7 @@ namespace chim {
         // argSession: the same root chain, request line, ordinal and speaker (one shared line), with the follow-up
         // argResponder chose for it, so an offered or parked turn continues only as it was frozen.
         bool narratorTurnCurrent(const LoadSession& argSession, const std::shared_ptr<RechatLine>& argParent, const std::string& argResponder) {
+            const auto& exchange = exchanges.front();
             return exchange && exchange->session == argSession && LoadEpoch::matches(exchange->session) && exchange->chain == argParent->chain &&
                 exchange->pendingParent == argParent && exchange->pendingResponder == argResponder && exchange->ordinal == argParent->ordinal;
         }
@@ -1237,6 +1260,7 @@ namespace chim {
         // work, a cancel, a new load, a changed turn or the deadline ends the exchange. Returns true only when the
         // follow-up may be sent now.
         bool settleNarratorHold(std::unique_lock<std::mutex>& argLock, RechatClock::time_point argNow) {
+            const auto& exchange = exchanges.front();
             const auto hold = *exchange->narratorHold;
             const auto session = exchange->session;
             argLock.unlock();
@@ -1261,10 +1285,10 @@ namespace chim {
                     hold.parent->ordinal, hold.sequence, turnIds(hold.parent->request, hold.parent->chain, hold.parent->session.sessionId));
                 // A timeout never sent the follow-up, so admitted offers stay. Invalidation and a changed turn do not.
                 if (!timeout) {
-                    dropRechatActionOffers();
+                    dropRechatActionOffers(exchange);
                 }
-                closeServerRechat();
-                clearRechat();
+                closeServerRechat(exchange);
+                clearRechat(exchange);
                 return false;
             }
             spdlog::info("rechat_resumed_after_narrator ordinal={} sequence={}", hold.parent->ordinal, hold.sequence);
@@ -1281,6 +1305,7 @@ namespace chim {
         // input poll, at most RECHAT_WAIT, then is skipped. A taken line parks the follow-up (see settleNarratorHold);
         // a stale offer ends its exchange, while one whose exchange was replaced leaves the new exchange alone.
         bool gateNarratorTurn(std::unique_lock<std::mutex>& argLock, RechatClock::time_point argNow) {
+            const auto& exchange = exchanges.front();
             if (exchange->narratorHold) {
                 if (exchange->narratorHold->offering) {
                     return false;
@@ -1341,9 +1366,9 @@ namespace chim {
             if (!narratorTurnCurrent(session, parent, responder)) {
                 spdlog::info("rechat_ended reason=turn_changed ordinal={} sequence={} taken={} {}", parent->ordinal, sequence, taken,
                     turnIds(parent->request, parent->chain, parent->session.sessionId));
-                dropRechatActionOffers();
-                closeServerRechat();
-                clearRechat();
+                dropRechatActionOffers(exchange);
+                closeServerRechat(exchange);
+                clearRechat(exchange);
                 return false;
             }
             if (!taken) {
@@ -1394,6 +1419,7 @@ namespace chim {
             }
             const auto index = ordinal->get<unsigned>();
             std::lock_guard lock(rechatMutex);
+            const auto exchange = findExchange(argChain);
             adoptRetargetedRoot(argResult, speaker, index, argChain, argSessionId, argOriginEpoch);
             bool matches = false;
             if (exchange && exchange->narrationV2Generation) {
@@ -1449,6 +1475,7 @@ namespace chim {
             const bool complete = argResult.outcome == SpeechGroupOutcome::OUTPUT_COMPLETED ||
                 argResult.outcome == SpeechGroupOutcome::TEXT_COMPLETED;
             std::unique_lock lock(rechatMutex);
+            const auto exchange = findExchange(argPlayback->chain);
             if (!LoadEpoch::matches(argPlayback->session)) {
                 return true;
             }
@@ -1494,33 +1521,34 @@ namespace chim {
                     return;
                 }
                 // The group was not proven, so the chain's sleep offers are dropped with the exchange.
-                dropRechatActionOffers();
-                closeServerRechat();
-                clearRechat();
+                dropRechatActionOffers(exchange);
+                closeServerRechat(exchange);
+                clearRechat(exchange);
             };
             const bool queued = ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [argPlayback, canAdvance](const ApiResponse& response) {
                 std::lock_guard guard(rechatMutex);
                 // A later segment of this same turn may already be the active line. The server admitted the
                 // whole turn, so that alone is not a reason to drop the answer.
-                if (!exchange || exchange->chain != argPlayback->chain || exchange->ordinal != argPlayback->ordinal) {
+                const auto live = findExchange(argPlayback->chain);
+                if (!live || live->chain != argPlayback->chain || live->ordinal != argPlayback->ordinal) {
                     return;
                 }
                 if (response.withdrawn || response.status != 200) {
-                    if (!exchange->line || exchange->line == argPlayback) {
+                    if (!live->line || live->line == argPlayback) {
                         // A withdrawn or rejected spoken receipt breaks the turn. Admitted offers end with it.
-                        dropRechatActionOffers();
-                        clearRechat();
+                        dropRechatActionOffers(live);
+                        clearRechat(live);
                     }
                     return;
                 }
-                if (!canAdvance || exchange->isLastTurn(argPlayback->ordinal) || argPlayback->completion || argPlayback->directionOnlyReply) {
+                if (!canAdvance || live->isLastTurn(argPlayback->ordinal) || argPlayback->completion || argPlayback->directionOnlyReply) {
                     return;
                 }
                 const auto next = response.body.find("rechat_next");
                 if (next == response.body.end() || !next->is_object()) {
                     return;
                 }
-                takeRechatNext(*next, argPlayback);
+                takeRechatNext(live, *next, argPlayback);
             }, session.localEpoch);
             if (!queued) {
                 spdlog::info("rechat_group_receipt_skipped message_id={} reason=queue_full {}", argMessageId,
@@ -1553,12 +1581,12 @@ namespace chim {
             if (exchange->isLastTurn(argPlayback->ordinal)) {
                 if (argPlayback->lastSegment) {
                     // The last turn finished. Its sleep action can still arrive, so the offers stay.
-                    clearRechat();
+                    clearRechat(exchange);
                 }
             } else if (argPlayback->completion && !argPlayback->directionOnlyReply) {
-                attestRechatOutput(argPlayback, argMessageId);
+                attestRechatOutput(exchange, argPlayback, argMessageId);
             } else {
-                noteTurnOutput(argPlayback);
+                noteTurnOutput(exchange, argPlayback);
             }
             return true;
         }
@@ -1574,6 +1602,7 @@ namespace chim {
     // Keep the current cast and any pending responder out of an automatic pair.
     bool DialogueResults::reservedForPlayer(const std::string& argRid) {
         std::lock_guard lock(rechatMutex);
+        const auto& exchange = exchanges.front();
         return exchange && (exchange->responder == argRid || exchange->pendingResponder == argRid || exchange->roster.contains(argRid));
     }
 
@@ -1586,19 +1615,23 @@ namespace chim {
         // No live actor work is performed when the socket or a new input invalidates the exchange.
         {
             std::lock_guard lock(rechatMutex);
-            if (argCloseServer) {
-                closeServerRechat();
+            for (const auto& exchange : exchanges) {
+                if (!exchange || (argPlayerOnly && exchange->channel != 0)) {
+                    continue;
+                }
+                if (argCloseServer) {
+                    closeServerRechat(exchange);
+                }
+                dropRechatActionOffers(exchange);
+                clearRechat(exchange);
             }
-            // New input, a new root, cancellation, disconnect and load all come through here.
-            // Clear every stored offer: a normal end has already dropped the exchange and kept them.
+            // Offers can outlive normal speech. Only player exchanges can hold them.
             CompanionOrders::get().clearRechatSleepOffers();
             Toast::get().clearRechatOffers();
-            rememberEndedExchange();
-            clearRechat();
-            ++rechatResets;
         }
-        // Outside rechatMutex: the speaker reports each dropped line, and that report takes rechatMutex.
-        SpeakerManager::get().dropEndedRechatLines();
+        for (std::size_t channel = 0; channel < SpeakerManager::voiceSlots(); ++channel) {
+            SpeakerManager::get(channel).dropEndedRechatLines();
+        }
     }
 
     void DialogueResults::onPlayerCellChanged() {
@@ -1610,6 +1643,7 @@ namespace chim {
         std::string chain;
         {
             std::lock_guard lock(rechatMutex);
+            const auto& exchange = exchanges.front();
             if (!exchange || exchange->place == 0 || place == 0 || exchange->place == place) {
                 return;
             }
@@ -1635,6 +1669,7 @@ namespace chim {
         std::string sessionId;
         {
             std::lock_guard lock(rechatMutex);
+            const auto& exchange = exchanges.front();
             if (!exchange) {
                 return;
             }
@@ -1659,6 +1694,7 @@ namespace chim {
             GameTask::add(tasks, [reference, memberRid, exact, chain, sessionId]() {
                 {
                     std::lock_guard lock(rechatMutex);
+                    const auto& exchange = exchanges.front();
                     if (!exchange || exchange->chain != chain || exchange->session.sessionId != sessionId) {
                         return;
                     }
@@ -1831,7 +1867,7 @@ namespace chim {
                 return argEnded.chain == fresh.chain && argEnded.sessionId == fresh.session.sessionId;
             });
             rechatHasObject = std::ranges::any_of(fresh.audience, [](const auto& argMember) { return argMember.second.object; });
-            exchange = std::move(fresh);
+            exchanges.front() = std::make_shared<RechatExchange>(std::move(fresh));
         }
     }
 
@@ -1854,35 +1890,43 @@ namespace chim {
     // Close a stalled root without clearing unrelated scenes or a narrator's live checkpoint.
     bool ConversationRegistry::releaseIdleExchange(const std::string& argConversation) {
         std::lock_guard lock(rechatMutex);
+        const auto& exchange = exchanges.front();
         if (!exchange || exchange->conversationId != argConversation) {
             return true;
         }
         if (exchange->line || exchange->completedLine || exchange->pendingParent || exchange->narratorHold) {
             return false;
         }
-        dropRechatActionOffers();
-        closeServerRechat();
-        rememberEndedExchange();
-        clearRechat();
+        dropRechatActionOffers(exchange);
+        closeServerRechat(exchange);
+        clearRechat(exchange);
         return true;
     }
 
     void DialogueResults::pollRechat() {
+        for (std::size_t channel = 0; channel < exchanges.size(); ++channel) {
+            pollExchange(channel);
+        }
+    }
+
+    // The narrator gate may unlock while polling the player's exchange. Recheck each slot independently.
+    void DialogueResults::pollExchange(std::size_t argChannel) {
         std::unique_lock lock(rechatMutex);
+        const auto& exchange = exchanges[argChannel];
         const auto now = RechatClock::now();
         if (!exchange) {
             return;
         }
         if (!LoadEpoch::matches(exchange->session)) {
             // The load changed under this exchange. Its sleep offers belong to the previous game.
-            dropRechatActionOffers();
-            closeServerRechat();
-            clearRechat();
+            dropRechatActionOffers(exchange);
+            closeServerRechat(exchange);
+            clearRechat(exchange);
             return;
         }
         sampleRechat(*exchange, now);
         if (exchange->completedLine) {
-            reportRechatCompletion();
+            reportRechatCompletion(exchange);
             return;
         }
         if (!exchange->pendingParent) {
@@ -1890,10 +1934,12 @@ namespace chim {
         }
         // With a random narrator armed, the follow-up first waits for its turn's output proof and is offered once to a
         // private narrator line, which may park it (see gateNarratorTurn); the lock may be released meanwhile.
-        if (!gateNarratorTurn(lock, now)) {
-            return;
+        if (argChannel == 0) {
+            if (!gateNarratorTurn(lock, now)) {
+                return;
+            }
+            rechatNarratorWaiting = false;
         }
-        rechatNarratorWaiting = false;
         const auto parent = std::move(exchange->pendingParent);
         const auto responder = currentRechatVoice(*exchange, exchange->pendingResponder);
         const auto speaker = currentRechatVoice(*exchange, parent->speaker);
@@ -1907,10 +1953,10 @@ namespace chim {
             DirectorSceneRequest::reservedForScene(exchange->pendingResponder);
         if (paused || unsafeFollowUp || exchange->isLastTurn(parent->ordinal)) {
             if (unsafeFollowUp) {
-                dropRechatActionOffers();
+                dropRechatActionOffers(exchange);
             }
-            closeServerRechat();
-            clearRechat();
+            closeServerRechat(exchange);
+            clearRechat(exchange);
             return;
         }
         // In a group conversation the responder must still be the member captured with the chain: one who
@@ -1922,9 +1968,9 @@ namespace chim {
             spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={} {}", exchange->pendingResponder, parent->ordinal,
                 turnIds(parent->request, parent->chain, parent->session.sessionId));
             // The responder left the captured group. The chain's sleep offers are dropped with it.
-            dropRechatActionOffers();
-            closeServerRechat();
-            clearRechat();
+            dropRechatActionOffers(exchange);
+            closeServerRechat(exchange);
+            clearRechat(exchange);
             return;
         }
         // A player who starts sneaking mid-exchange ends it here: no further dialogue.rechat is sent.
@@ -1933,11 +1979,11 @@ namespace chim {
             spdlog::info("rechat_ended reason=player_sneaking ordinal={} {}", parent->ordinal,
                 turnIds(parent->request, parent->chain, parent->session.sessionId));
             // Sneaking stops the exchange. Drop the offers now, including when a line is still playing.
-            dropRechatActionOffers();
-            closeServerRechat();
+            dropRechatActionOffers(exchange);
+            closeServerRechat(exchange);
             exchange->stopped = true;
             if (!exchange->line) {
-                clearRechat();
+                clearRechat(exchange);
             }
             return;
         }
@@ -2068,14 +2114,15 @@ namespace chim {
                     // This continuation was not admitted. Earlier admitted parents on the chain stay.
                     CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
                     Toast::get().withdrawRechat(chain, parentRequest);
-                    if (exchange && exchange->chain == chain) {
-                        clearRechat();
+                    const auto live = findExchange(chain);
+                    if (live && live->chain == chain) {
+                        clearRechat(live);
                     }
                 }
             }, epoch, {}, std::move(prepareNarration))) {
             CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
             Toast::get().withdrawRechat(chain, parentRequest);
-            clearRechat();
+            clearRechat(exchange);
         }
     }
 
@@ -2224,11 +2271,12 @@ namespace chim {
                     const auto* tasks = SKSE::GetTaskInterface();
                     if (!tasks) {
                         std::lock_guard lock(rechatMutex);
+                        const auto exchange = findExchange(chainId);
                         if (exchange && exchange->chain == chainId && exchange->ordinal == playback->ordinal && !exchange->line) {
                             // The refused result cannot be reported. The turn is unsafe, so its offers are dropped.
-                            dropRechatActionOffers();
-                            closeServerRechat();
-                            clearRechat();
+                            dropRechatActionOffers(exchange);
+                            closeServerRechat(exchange);
+                            clearRechat(exchange);
                         }
                         return;
                     }
@@ -2241,11 +2289,12 @@ namespace chim {
                             {"status", "skipped"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()}};
                         ApiClient::get().post(SPOKEN_PATH, std::move(body), nullptr, argOriginEpoch);
                         std::lock_guard lock(rechatMutex);
+                        const auto exchange = findExchange(chainId);
                         if (exchange && exchange->chain == chainId && exchange->ordinal == playback->ordinal &&
                             exchange->session.sessionId == sessionId && !exchange->line) {
-                            dropRechatActionOffers();
-                            closeServerRechat();
-                            clearRechat();
+                            dropRechatActionOffers(exchange);
+                            closeServerRechat(exchange);
+                            clearRechat(exchange);
                         }
                     });
                 };
@@ -2302,6 +2351,7 @@ namespace chim {
                     group.rechatCheck = [playback]() { return checkRechatOutput(playback); };
                     group.rechatBetweenParts = [playback]() {
                         std::lock_guard lock(rechatMutex);
+                        const auto exchange = findExchange(playback->chain);
                         if (exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing) {
                             playback->betweenParts = true;
                         }
@@ -2309,6 +2359,7 @@ namespace chim {
                     group.rechatActors = [playback]() {
                         requestRechatSample();
                         std::lock_guard lock(rechatMutex);
+                        const auto exchange = findExchange(playback->chain);
                         return exchange && exchange->line == playback && playback->phase == RechatLine::Phase::Playing &&
                             RechatClock::now() - playback->sampled < RECHAT_PLAYBACK_FRESH && LoadEpoch::matches(exchange->session);
                     };
@@ -2353,6 +2404,7 @@ namespace chim {
                 std::size_t groupChannel = 0;
                 if (rechat.match == RechatMatch::Matched) {
                     std::lock_guard lock(rechatMutex);
+                    const auto exchange = findExchange(chainId);
                     if (exchange && exchange->chain == chainId) {
                         groupChannel = exchange->turnChannel;
                     }
@@ -2564,14 +2616,14 @@ namespace chim {
             if (ordinal != rechat->end() && ordinal->is_number_integer() && *ordinal >= 0) {
                 const auto index = ordinal->get<unsigned>();
                 std::lock_guard lock(rechatMutex);
+                const auto exchange = findExchange(line->chainId);
                 adoptRetargetedRoot(result, speaker, index, line->chainId, sessionId, argOriginEpoch);
                 const bool matches = exchange && exchange->chain == line->chainId && exchange->session.sessionId == sessionId &&
                     exchange->session.localEpoch == argOriginEpoch && exchange->ordinal == index && exchange->responder == speaker &&
                     speakerCharacter != result.end() && *speakerCharacter == exchange->audience.at(speaker).characterId &&
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
                 if (matches) {
-                    const auto resets = rechatResets.load();
-                    line->rechatTurnCurrent = [resets]() { return rechatResets.load() == resets; };
+                    line->rechatTurnCurrent = [active = exchange->active]() { return active->load(); };
                     playback = std::make_shared<RechatLine>();
                     playback->session = exchange->session;
                     playback->chain = line->chainId;
@@ -2609,7 +2661,8 @@ namespace chim {
                                 line->waitForOverlap = [playback](int earlyMs) { waitForOverlap(*playback, earlyMs); };
                             }
                             if (playback->emergency || line->waitForOverlap) {
-                                exchange->turnChannel = exchange->turnChannel ? 0 : AudioManager::EXTRA_VOICE;
+                                exchange->turnChannel = exchange->turnChannel == AudioManager::EXTRA_VOICE
+                                    ? exchange->channel : AudioManager::EXTRA_VOICE;
                             }
                         }
                     }
@@ -2637,6 +2690,7 @@ namespace chim {
                     line->rechatActorsCurrent = [playback]() {
                         requestRechatSample();
                         std::lock_guard lock(rechatMutex);
+                        const auto exchange = findExchange(playback->chain);
                         if (playback->handedOff) {
                             return exchange && exchange->chain == playback->chain && LoadEpoch::matches(playback->session);
                         }
@@ -2648,6 +2702,7 @@ namespace chim {
                 // and prepare the next turn while this line still plays.
                 line->onRechatStarted = [playback, argMessageId]() {
                     std::lock_guard lock(rechatMutex);
+                    const auto exchange = findExchange(playback->chain);
                     if (!exchange || exchange->line != playback || playback->phase != RechatLine::Phase::Playing ||
                         playback->reported || !LoadEpoch::matches(exchange->session)) {
                         return;
@@ -2664,33 +2719,35 @@ namespace chim {
                         body["rechat_hearers"].size(), turnIds(playback->request, playback->chain, session.sessionId));
                     if (!ApiClient::get().post(SPOKEN_PATH, std::move(body), [playback](const ApiResponse& response) {
                             std::lock_guard guard(rechatMutex);
-                            if (!exchange || exchange->chain != playback->chain || exchange->ordinal != playback->ordinal) {
+                            const auto live = findExchange(playback->chain);
+                            if (!live || live->chain != playback->chain || live->ordinal != playback->ordinal) {
                                 return;
                             }
                             if (response.withdrawn || response.status != 200) {
                                 // The start receipt was withdrawn or rejected, so this turn's offers are dropped.
-                                dropRechatActionOffers();
-                                clearRechat();
+                                dropRechatActionOffers(live);
+                                clearRechat(live);
                                 return;
                             }
-                            // The last follow-up is still playing; its onEnded closes the exchange. A reply whose next
+                            // The last follow-up is still playing; its onEnded closes the live. A reply whose next
                             // speaker the server chooses after it was played waits for its completion report instead.
-                            if (exchange->isLastTurn(playback->ordinal) || playback->completion) {
+                            if (live->isLastTurn(playback->ordinal) || playback->completion) {
                                 return;
                             }
                             const auto next = response.body.find("rechat_next");
                             if (next == response.body.end() || !next->is_object()) {
                                 return;
                             }
-                            takeRechatNext(*next, playback);
+                            takeRechatNext(live, *next, playback);
                         }, session.localEpoch)) {
-                        dropRechatActionOffers();
-                        clearRechat();
+                        dropRechatActionOffers(exchange);
+                        clearRechat(exchange);
                     }
                 };
                 const auto ordinary = line->onEnded;
                 line->onEnded = [playback, ordinary, argMessageId, relationship](SpeechOutcome outcome) {
                     std::lock_guard lock(rechatMutex);
+                    const auto exchange = findExchange(playback->chain);
                     const bool played = outcome == SpeechOutcome::SPOKEN || outcome == SpeechOutcome::OUTPUT_COMPLETED;
                     // Early receipts start the next Rechat turn. End only the background scheduling hold here.
                     if (playback->reported && ConversationRegistry::enabled() && LoadEpoch::matches(playback->session)) {
@@ -2709,9 +2766,9 @@ namespace chim {
                     if (!playback->reported || !played) {
                         if (exchange && exchange->chain == playback->chain) {
                             // Interrupted or skipped after the line was accepted. The turn's offers are dropped.
-                            dropRechatActionOffers();
-                            closeServerRechat();
-                            clearRechat();
+                            dropRechatActionOffers(exchange);
+                            closeServerRechat(exchange);
+                            clearRechat(exchange);
                         }
                         ordinary(outcome);
                         return;
@@ -2722,12 +2779,12 @@ namespace chim {
                         if (exchange->isLastTurn(playback->ordinal)) {
                             if (playback->lastSegment) {
                                 // The last turn played out. Admitted sleep offers stay until taken or expiry.
-                                clearRechat();
+                                clearRechat(exchange);
                             }
                         } else if (playback->completion) {
-                            attestRechatOutput(playback, argMessageId);
+                            attestRechatOutput(exchange, playback, argMessageId);
                         } else {
-                            noteTurnOutput(playback);
+                            noteTurnOutput(exchange, playback);
                         }
                     }
                     if (relationship && outcome == SpeechOutcome::OUTPUT_COMPLETED) {
