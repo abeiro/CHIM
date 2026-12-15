@@ -159,7 +159,6 @@ namespace chim {
         std::string playerSession;
         std::string playerId;
 
-        using Pair = std::pair<RE::FormID, RE::FormID>;
         struct Approach {
             std::uint32_t handle = 0;
             Clock::time_point arrived{};
@@ -170,7 +169,7 @@ namespace chim {
             Clock::time_point nextSample{};
             std::map<RE::FormID, Approach> approaches;
             std::string approachId;
-            std::map<Pair, Clock::time_point> cooldowns;
+            std::array<ConversationRegistry::Conversation, 2> background;
             std::map<RE::FormID, Clock::time_point> stationary;
             Clock::time_point nextStart{};
             std::uint64_t epoch = 0;
@@ -593,7 +592,7 @@ namespace chim {
             return;
         }
         auto& player = playerConversation;
-        auto& [nextSample, approaches, approachId, cooldowns, stationary, nextStart, epoch, previousCount] = sampling;
+        auto& [nextSample, approaches, approachId, background, stationary, nextStart, epoch, previousCount] = sampling;
         const auto now = Clock::now();
         if (now < nextSample) {
             return;
@@ -608,17 +607,38 @@ namespace chim {
             return;
         }
         // Recheck the frozen pair before input or combat can suppress recruitment.
-        DirectorSceneRequest::checkAmbient([&](const auto& first, const auto& second) {
-            const auto resolve = [&](const auto& member) -> RE::Actor* {
-                auto* actor = RE::TESForm::LookupByID<RE::Actor>(member.formId);
-                const auto current = groupCandidate(actor, *session);
-                return current && current->handle.native_handle() == member.nativeHandle &&
-                    current->characterId == member.characterId && current->rid == member.rid ? actor : nullptr;
-            };
-            const auto* a = resolve(first);
-            const auto* b = resolve(second);
-            return a && b && !listener->IsDead() && a->GetPosition().GetDistance(b->GetPosition()) <= std::min(groupRange(), 425.0f);
-        });
+        const auto policy = ServerHandshake::get().conversations();
+        const bool quiet = (policy.sneaking && listener->IsSneaking()) || (policy.combat && listener->IsInCombat());
+        std::vector<RE::FormID> reserved;
+        std::size_t freeChannel = 0;
+        for (std::size_t channel = 1; channel <= background.size(); ++channel) {
+            auto& group = background[channel - 1];
+            const bool allowed = policy.enabled && channel < SpeakerManager::queueCount() && !quiet && !listener->IsDead();
+            if (!group.id.empty()) {
+                const bool current = allowed && group.localEpoch == session->localEpoch &&
+                    std::ranges::all_of(group.group, [&](const Member& member) {
+                        auto actor = member.handle.get();
+                        if (!actor || actor->IsInCombat() || !samePlace(*actor)) {
+                            return false;
+                        }
+                        const auto live = groupCandidate(actor.get(), *session);
+                        return live && live->characterId == member.characterId && live->registration == member.registration &&
+                            !DirectorSceneRequest::reservedForScene(member.rid);
+                    });
+                if (maintainBackground(group, channel, current)) {
+                    for (const auto& member : group.group) {
+                        reserved.push_back(member.formId);
+                    }
+                    continue;
+                }
+                spdlog::info("background_ended conversation_id={} delay={}", group.id, policy.delay);
+                group = {};
+                nextStart = now + std::chrono::seconds(policy.delay);
+            }
+            if (allowed && !freeChannel) {
+                freeChannel = channel;
+            }
+        }
         if (listener->IsInCombat() || listener->IsDead() || PushToTalk::get().busyForCombatBark()) {
             return;
         }
@@ -645,7 +665,6 @@ namespace chim {
         const auto enter = std::min(350.0f, groupRange() * 0.55f);
         const bool recruiting = !player.group.empty() && player.reservedUntil > now && player.group.size() < memberLimit();
         if (epoch != session->localEpoch) {
-            cooldowns.clear();
             stationary.clear();
             approaches.clear();
             previousCount = 0;
@@ -653,17 +672,8 @@ namespace chim {
             nextStart = now + std::chrono::seconds(6);
             spdlog::info("multichat_ready channels={}", SpeakerManager::queueCount());
         }
-        std::vector<RE::FormID> reserved;
-        const bool available = ServerHandshake::get().conversations().enabled && DirectorSceneRequest::availableForPair(reserved, epoch, nextStart);
-        const auto cooldown = std::chrono::seconds(static_cast<int>(Config::get().audio.multiPairCooldown));
-        // Measure from the last active sample of the pair, including generation and playback.
-        for (auto& [pair, until] : cooldowns) {
-            if (std::ranges::find(reserved, pair.first) != reserved.end() && std::ranges::find(reserved, pair.second) != reserved.end()) {
-                until = now + cooldown;
-            }
-        }
-        std::erase_if(cooldowns, [now](const auto& item) { return item.second <= now; });
-        if (!recruiting && (!available || cooldowns.size() >= 128)) {
+        const bool available = freeChannel != 0;
+        if (!recruiting && !available) {
             stationary.clear();
             return;
         }
@@ -716,11 +726,11 @@ namespace chim {
                     }
                 }
             }
-            if (moving || !available || candidates.size() >= 12 || cooldowns.size() >= 128) {
+            if (moving || !available || candidates.size() >= 12) {
                 continue;
             }
             auto member = groupCandidate(actor.get(), *session);
-            if (!member || DialogueResults::reservedForPlayer(member->rid) || SpeakerManager::get().hasLineFor(id)) {
+            if (!member || DirectorSceneRequest::reservedForScene(member->rid) || DialogueResults::reservedForPlayer(member->rid) || SpeakerManager::get().hasLineFor(id)) {
                 continue;
             }
             const auto prior = stationary.find(id);
@@ -742,20 +752,24 @@ namespace chim {
             const auto& a = candidates[i];
             for (std::size_t j = i + 1; j < candidates.size(); ++j) {
                 const auto& b = candidates[j];
-                const Pair pair = std::minmax(a.formId, b.formId);
                 const auto first = a.handle.get();
                 const auto second = b.handle.get();
-                if (!first || !second || cooldowns.contains(pair) || first->IsHostileToActor(second.get()) ||
+                if (!first || !second || first->IsHostileToActor(second.get()) ||
                     first->GetPosition().GetDistance(second->GetPosition()) > std::min(groupRange(), 425.0f)) {
                     continue;
                 }
                 nextStart = now + std::chrono::seconds(2);
-                const std::vector<DirectorSceneRequest::MomentActor> cast{
-                    {a.formId, a.handle.native_handle(), a.rid, a.characterId},
-                    {b.formId, b.handle.native_handle(), b.rid, b.characterId}};
-                if (DirectorSceneRequest::sendMoment({}, cast, *session, true)) {
-                    cooldowns[pair] = now + cooldown;
-                    spdlog::info("multichat_pair first={} second={}", a.rid, b.rid);
+                auto& group = background[freeChannel - 1];
+                group.id = Uuid::random();
+                group.rootChain = Uuid::random();
+                group.localEpoch = session->localEpoch;
+                group.sessionId = session->sessionId;
+                group.group = {a, b};
+                for (auto& member : group.group) {
+                    member.joined = ++groupJoins;
+                }
+                if (!startBackground(*session, group, freeChannel)) {
+                    group = {};
                 }
                 return;
             }

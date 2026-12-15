@@ -8,6 +8,8 @@ namespace Chim\Managers\ContextManager;
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
 use RuntimeException;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
@@ -190,7 +192,7 @@ final class DialogueRechat
         // Only a player conversation can use slot one when there are two. A one-slot configuration serializes all turns.
         $first = $playerPriority ? 1 : $limit;
         // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
-        $deadline = hrtime(true) + (isset($input['ambient']) ? 600_000_000_000 : 60_000_000_000);
+        $deadline = hrtime(true) + (60_000_000_000);
         do {
             if ($cancelled()) {
                 throw new GenerationCancelled('Conversation ended while waiting to speak.');
@@ -204,7 +206,7 @@ final class DialogueRechat
                 };
                 // Check after admission, with the prompt ready. Never hold a slot while the player is speaking.
                 try {
-                    if (!isset($input['ambient'], $input['session_id'])
+                    if (!isset($input['background_socket'], $input['session_id'])
                         || !DialogueRequest::playerTurnBusy($input['playthrough_id'], $input['session_id'])) {
                         return $release;
                     }
@@ -214,10 +216,28 @@ final class DialogueRechat
                 }
                 $release();
             }
-            usleep(isset($input['ambient']) ? 150000 : 50000);
+            usleep(isset($input['background_socket']) ? 150000 : 50000);
         } while (hrtime(true) < $deadline);
 
         throw new RuntimeException('Timed out waiting for a conversation generation slot.');
+    }
+
+    /** Check the original load and socket outside the dialogue lock, before spending or publishing. */
+    public static function backgroundCurrent(array $input): bool {
+        if (!isset($input['background_socket'])) {
+            return true;
+        }
+        if (self::root($input) === null) {
+            return false;
+        }
+        try {
+            $game = GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php');
+            $reply = $game->exchange('game.socket.current', [], 150, $input['background_socket']);
+
+            return ($reply['result']['current'] ?? false) === true;
+        } catch (GameRpcException) {
+            return false;
+        }
     }
 
     /** Matches the exact chain and refuses stale client sessions. */
@@ -257,17 +277,14 @@ final class DialogueRechat
         }
     }
 
-    /**
-     * Tells whether a live exchange of this playthrough holds the floor, so no unprompted line may start between its turns.
-     *
-     * The scheduler's one rule for every unprompted speaker (comments, bored lines, director moments): while the open
-     * exchange's next speaker is still being chosen or asked, nobody else takes a turn. Besides its own end, the player's
-     * next line, a cancel, a load or the game leaving the place ends it. Call it under the dialogue lock, just before admission.
-     */
+    /** Only the player's own exchange takes the floor from unrelated comments and greetings. */
     public static function holdsFloor(string $playthroughId, DateTimeImmutable $now): bool
     {
         DialogueRequest::pruneRechat($now->modify('-' . self::FLOOR_HOLD_SECONDS . ' seconds'));
         foreach (DialogueRequest::openRechatChains($playthroughId) as $chain) {
+            if (isset(DialogueRequest::openRechat($chain)['request_payload']['background_socket'])) {
+                continue;
+            }
             $latest = DialogueRequest::latestInChain($chain);
             if ($latest !== null && $now->getTimestamp() - $latest->getTimestamp() < self::FLOOR_HOLD_SECONDS) {
                 return true;

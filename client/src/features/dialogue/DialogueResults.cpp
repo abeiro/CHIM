@@ -574,6 +574,7 @@ namespace chim {
         unsigned ordinal = 0;
         // A reply may borrow the spare voice. Its exchange keeps the same home channel throughout.
         std::size_t channel = 0;
+        RechatClock::time_point expires = RechatClock::now() + std::chrono::seconds(90);
         std::size_t turnChannel = 0;
         std::shared_ptr<std::atomic_bool> active = std::make_shared<std::atomic_bool>(true);
         // Follow-ups allowed after the first reply; 0 means no limit.
@@ -1065,7 +1066,7 @@ namespace chim {
                 for (const auto& rid : exchange->turnHearers) {
                     const auto member = exchange->roster.find(rid);
                     if (!exchange->roster.empty() &&
-                        (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
+                        (member == exchange->roster.end() || (!exchange->channel && !DialogueRequests::isGroupMember(member->first, member->second)))) {
                         continue;
                     }
                     if (canHear(speaker, currentRechatVoice(*exchange, rid)) && !DirectorSceneRequest::reservedForScene(rid)) {
@@ -1180,7 +1181,7 @@ namespace chim {
             // change, stops its queued line here, before anything plays or is reported as spoken.
             if (starting && line.ordinal > 0 && !argExchange.roster.empty()) {
                 const auto member = argExchange.roster.find(line.speaker);
-                if (member == argExchange.roster.end() || !DialogueRequests::isGroupMember(member->first, member->second)) {
+                if (member == argExchange.roster.end() || (!argExchange.channel && !DialogueRequests::isGroupMember(member->first, member->second))) {
                     spdlog::info("rechat_sample result=failed reason=group_member_left rid={} ordinal={}", line.speaker, line.ordinal);
                     line.phase = RechatLine::Phase::Failed;
                     rechatReady.notify_all();
@@ -1903,6 +1904,74 @@ namespace chim {
         return true;
     }
 
+    // Reserve the channel before transport. A refusal can release only the exact chain that asked.
+    bool ConversationRegistry::startBackground(const LoadSession& argSession, const Conversation& argGroup, std::size_t argChannel) {
+        const auto policy = ServerHandshake::get().conversations();
+        if (!policy.enabled || !argChannel || argChannel >= exchanges.size() || argChannel >= SpeakerManager::queueCount() ||
+            !LoadEpoch::matches(argSession) || argGroup.group.size() < 2) {
+            return false;
+        }
+        auto exchange = std::make_shared<RechatExchange>();
+        exchange->channel = argChannel;
+        exchange->turnChannel = argChannel;
+        exchange->session = argSession;
+        exchange->chain = argGroup.rootChain;
+        exchange->conversationId = argGroup.id;
+        exchange->responder = argGroup.group.front().rid;
+        exchange->maxTurns = static_cast<unsigned>(policy.maxTurns);
+        exchange->gamets = SaveState::currentGamets();
+        exchange->gametm = ContextEvents::currentGametm();
+        exchange->place = playerPlace();
+        auto members = nlohmann::json::array();
+        for (const auto& member : argGroup.group) {
+            exchange->audience.emplace(member.rid, RechatActor{member.formId, member.handle, member.characterId, member.registration});
+            exchange->roster.emplace(member.rid, member.joined);
+            members.push_back({{"rid", member.rid}, {"character_id", member.characterId}});
+        }
+        nlohmann::json body = {{"type", "dialogue.background"}, {"playthrough_id", argSession.playthroughId},
+            {"session_id", argSession.sessionId}, {"chain_id", exchange->chain}, {"conversation_id", argGroup.id},
+            {"gamets", exchange->gamets}, {"gametm", exchange->gametm}, {"members", std::move(members)}, {"opener", exchange->responder}};
+        std::lock_guard lock(rechatMutex);
+        if (exchanges[argChannel] || !LoadEpoch::matches(argSession)) {
+            return false;
+        }
+        exchanges[argChannel] = exchange;
+        const auto accepted = [chain = exchange->chain](const ApiResponse& argResponse) {
+            if (argResponse.status != 202 || argResponse.withdrawn) {
+                std::lock_guard guard(rechatMutex);
+                const auto current = findExchange(chain);
+                if (current) {
+                    spdlog::info("background_refused chain={} status={}", chain, argResponse.status);
+                    closeServerRechat(current);
+                    clearRechat(current);
+                }
+            }
+        };
+        if (!ApiClient::get().post(DialogueRequests::REQUEST_PATH, std::move(body), accepted, argSession.localEpoch,
+                [active = exchange->active]() { return active->load(); })) {
+            clearRechat(exchange);
+            return false;
+        }
+        spdlog::info("background_open channel={} chain={} conversation_id={}", argChannel, exchange->chain, argGroup.id);
+        return true;
+    }
+
+    // The game thread owns the roster. A reply callback can already have ended this exchange.
+    bool ConversationRegistry::maintainBackground(const Conversation& argGroup, std::size_t argChannel, bool argEligible) {
+        std::lock_guard lock(rechatMutex);
+        const auto& exchange = exchanges.at(argChannel);
+        if (!exchange || exchange->chain != argGroup.rootChain) {
+            return false;
+        }
+        if (!argEligible || !LoadEpoch::matches(exchange->session) || exchange->place != playerPlace() ||
+            (RechatClock::now() >= exchange->expires && !exchange->line)) {
+            closeServerRechat(exchange);
+            clearRechat(exchange);
+            return false;
+        }
+        return true;
+    }
+
     void DialogueResults::pollRechat() {
         for (std::size_t channel = 0; channel < exchanges.size(); ++channel) {
             pollExchange(channel);
@@ -1964,7 +2033,7 @@ namespace chim {
         // counts from the next line only, so a departure narrows who may answer and the exchange ends here.
         const auto member = exchange->roster.find(exchange->pendingResponder);
         if (!exchange->roster.empty() &&
-            (member == exchange->roster.end() || !DialogueRequests::isGroupMember(member->first, member->second))) {
+            (member == exchange->roster.end() || (!exchange->channel && !DialogueRequests::isGroupMember(member->first, member->second)))) {
             spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={} {}", exchange->pendingResponder, parent->ordinal,
                 turnIds(parent->request, parent->chain, parent->session.sessionId));
             // The responder left the captured group. The chain's sleep offers are dropped with it.
@@ -1992,6 +2061,7 @@ namespace chim {
         exchange->responder = std::move(exchange->pendingResponder);
         exchange->priorSpeaker = parent->speaker;
         ++exchange->ordinal;
+        exchange->expires = now + std::chrono::seconds(90);
         exchange->provenSegments = 0;
         exchange->turnProof.reset();
         exchange->narratorSettleSince.reset();
@@ -2024,7 +2094,7 @@ namespace chim {
         if (auto scene = responderActor ? SceneObservation::forUnpromptedLine({responderActor}) : nlohmann::json(); !scene.is_null()) {
             body[SceneObservation::FIELD] = std::move(scene);
         }
-        auto relationship = RelationshipCheckpoint::requestContext(exchange->session, chain);
+        auto relationship = argChannel ? nlohmann::json() : RelationshipCheckpoint::requestContext(exchange->session, chain);
         if (!relationship.is_null()) {
             body["relationship_context"] = std::move(relationship);
         }
@@ -2064,7 +2134,7 @@ namespace chim {
         bool sleepOffered = false;
         bool toastOffered = false;
         std::optional<std::uint64_t> actionGeneration;
-        if (ActorCondition::onMainThread() && responderActor) {
+        if (!argChannel && ActorCondition::onMainThread() && responderActor) {
             offerBardPerformance(body, *responderActor);
             actionGeneration = ServerHandshake::get().actionReceiptsGeneration();
             if (actionGeneration) {
@@ -2119,7 +2189,7 @@ namespace chim {
                         clearRechat(live);
                     }
                 }
-            }, epoch, {}, std::move(prepareNarration))) {
+            }, epoch, [active = exchange->active]() { return active->load(); }, std::move(prepareNarration))) {
             CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
             Toast::get().withdrawRechat(chain, parentRequest);
             clearRechat(exchange);

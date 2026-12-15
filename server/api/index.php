@@ -804,7 +804,8 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             }
             unset($autoChat);
         }
-        $privateRechat = ($decoded->type ?? null) === 'dialogue.rechat';
+        $background = ($decoded->type ?? null) === 'dialogue.background';
+        $privateRechat = $background || ($decoded->type ?? null) === 'dialogue.rechat';
         // An idle NPC's bored line has the companion comment's fixed fields and stays private in the same way, as does a
         // quest comment, which also names the objective and up to 16 nearby NPCs.
         $privateCompanionComment = in_array($decoded->type ?? null, ['dialogue.companion_comment', 'dialogue.npc_bored', 'dialogue.event_comment', 'dialogue.quest_comment', 'dialogue.plugin_turn_request', 'dialogue.plugin_turn', NpcGreetingDialogue::TYPE], true);
@@ -832,7 +833,13 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             ]));
             $body = json_encode($decoded, JSON_THROW_ON_ERROR);
         }
-        if ($privateRechat) {
+        if ($background) {
+            if (strlen($body) > 2048 || array_diff(array_keys((array) $decoded), [
+                'type', 'playthrough_id', 'session_id', 'chain_id', 'conversation_id', 'gamets', 'gametm', 'members', 'opener',
+            ])) {
+                throw new InvalidArgumentException('Invalid nearby conversation.');
+            }
+        } elseif ($privateRechat) {
             // Preserve ordinary API access checks while keeping child input out of request filters.
             $decoded = (object) array_intersect_key((array) $decoded, array_flip([
                 'type', 'playthrough_id', 'session_id', 'chain_id', 'parent_request_id',

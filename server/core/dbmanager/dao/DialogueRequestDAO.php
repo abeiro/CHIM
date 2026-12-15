@@ -183,6 +183,7 @@ final class DialogueRequestDAO
                             FROM core_dialogue_request ORDER BY id DESC LIMIT 256) r
              WHERE r.conversation_id IS NOT NULL AND r.request_type IN ('dialogue.request', 'dialogue.rechat')
              AND r.request_payload->>'multichat' = 'true'
+             AND r.request_payload->>'background_socket' IS NULL
              AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
              AND ((r.status = 'pending' AND r.created_at > statement_timestamp() - interval '90 seconds') OR EXISTS (
                  SELECT 1 FROM core_message_queue q
