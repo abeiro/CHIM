@@ -61,7 +61,7 @@ final class BglPositionRefreshTest extends TestCase
         ];
 
         self::assertNull(BglPositionRefresh::refusal($page));
-        self::assertSame('forbidden', BglPositionRefresh::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost']));
+        self::assertNotSame('forbidden', BglPositionRefresh::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost']));
         self::assertSame('invalid_origin', BglPositionRefresh::refusal($local));
         self::assertSame('invalid_origin', BglPositionRefresh::refusal(['HTTP_X_CHIM_REQUEST' => 'bgl-run'] + $page));
         self::assertSame('invalid_origin', BglPositionRefresh::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page));

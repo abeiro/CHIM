@@ -1,6 +1,6 @@
-# McpAdapter: an MCP endpoint for an AI agent on this machine
+# McpAdapter: an MCP endpoint for an AI agent
 
-`POST /api/v1/mcp` lets an AI agent that runs on the player's own machine read
+`POST /api/v1/mcp` lets an AI agent read
 the playthrough the server follows (memories, recorded events, NPC diaries and
 letters, NPC biographies and knowledge additions) and, when the player allows
 it, make a small set of edits. It speaks the Model Context Protocol and only
@@ -34,7 +34,7 @@ cannot change it.
 
 ## Connect an agent
 
-Give the agent the URL of this server as it is reached **from this machine**,
+Give the agent the URL of this server as it is reached from the agent's machine,
 with the transport called "HTTP" or "Streamable HTTP":
 
 ```
@@ -60,11 +60,10 @@ curl -s http://localhost/api/v1/mcp -H 'Content-Type: application/json' \
 
 ## Who may call it
 
-- Only what [`lib/LocalAccess.php`](../../lib/LocalAccess.php) allows: a caller
-  on this machine (loopback address, `localhost` or a loopback address as the
-  host name, no forwarding header), or a user the web server itself logged in.
-  The address must be a loopback one: the machine's LAN or WSL address is
-  refused with `403 forbidden`, although the edit API answers there.
+- Any caller that reaches the server, from any machine, while the endpoint is
+  switched on ([`lib/LocalAccess.php`](../../lib/LocalAccess.php) no longer
+  restricts by address). Keep it off, or protect the server in the web server,
+  if the network is not trusted.
 - A web page of another site is refused (`403 invalid_origin`): a request that
   carries an `Origin` must carry this server's own, and `Sec-Fetch-Site` must
   be `same-origin` or `none`. An agent that is not a browser sends neither.

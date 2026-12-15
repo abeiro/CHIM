@@ -20,6 +20,7 @@ authored additions are preserved. See the [edit API contract](../../api/v1/editi
 | `OghmaNarratorKnowledge.php` | `knowledgeFor(?string $knowledgeTags, ?int $profileId, ?string $locationName, ?string $playerText = null)`: the same lookup for a named private narrator, which has no NPC; see [Named narrators](#named-narrators). Called by `NarratorCheckpoints` for an ordinary narrator's own turns. |
 | `OghmaTopicRouter.php` | One optional provider call for an eligible unmatched explicit lore question; see [Lore question routing](#lore-question-routing). |
 | `OghmaRules.php` | Pure retrieval rules: access, merging, topic order, bounds. |
+| `NpcOghmaMap.php` | The NPC editor's Oghma map: every article one NPC can read, grouped by what opened it; see [NPC Oghma map](#npc-oghma-map). |
 | `OghmaImporter.php` | Reads and checks the catalog package, additions exports and legacy files, then calls the entities. |
 | `OghmaUpdateRules.php` | Reads the pinned dynamic Oghma rule package: the watch set and the appends each quest milestone makes; see [Dynamic Oghma](#dynamic-oghma). |
 | `OghmaGameplayRules.php`, `OghmaGameplaySettings.php` | Gameplay Dynamic Oghma: hold tags and neighbours, fact templates, rumor steps, name matching and the `oghma.gameplay.*` settings; see [Gameplay Dynamic Oghma](#gameplay-dynamic-oghma). |
@@ -350,6 +351,30 @@ retrieval and calls without a dialogue request ID create no records.
 The local or web-server-authenticated GET `/api/v1/edit/oghma-audit` returns
 `items` and `has_more`, newest first. It accepts `limit` (1–50), `offset`
 (0–1,000), and optional exact `filter[outcome]` and `filter[request_id]`.
+
+## NPC Oghma map
+
+The NPC editor's **Oghma map** tab draws every article one NPC can read in the
+active playthrough as a spider web: the NPC in the middle, then the groups of
+what opened each article, then their categories, then the articles. It reads
+like a prompt does (`OghmaManager::readerOf()` for the tags, the authored
+additions and active appends, `OghmaRules::selectArticle()` for the level),
+but over the whole catalog, so it runs only when the tab is opened. The NPC's
+own article is left out, as in prompts.
+
+Groups, in order: **Learned in play** (a level only a gameplay knows edge
+opened, or an article read only through a gameplay fact), **Knows personally**
+(the NPC's own name tag), a hold, a faction, another stored tag, **Knows all**
+and **Common knowledge**, which is counted but listed only on request.
+Whatever the NPC gained from play (`OghmaGameplayDAO::gainsFor()`: a knows
+edge naming it, or a live fact whose audience reaches it) is marked, and
+brighter when it is at most `NpcOghmaMap::RECENT_DAYS` (7) game days old. A
+gain is never hidden among common knowledge.
+
+The local or web-server-authenticated GET
+`/api/v1/edit/npc/{character_id}/oghma-map` returns the groups and the
+articles outside common knowledge; `?common=1` lists common knowledge too, and
+`?topic=` returns one article as the NPC reads it, worded as in a prompt.
 
 ## Setup and commands
 
@@ -738,9 +763,6 @@ witnesses saw, and news spreading through the holds. Its rows live in
 - **Relationship.** A settled relationship change between two NPCs with
   |affinity| ≥ `relationship_affinity`, or any type but neutral, makes it
   advanced.
-- **Heard of.** A line that names an NPC with an article (its name or a unique
-  alias of four letters or more, as whole words) gives the listener and the
-  NPCs nearby that NPC's basic level, at most `heard_of_per_line` names.
 - **Deaths.** `killed` / `died` of an NPC with an article writes "<victim> was
   killed by <killer> at <place>." on the victim's article, "<killer> killed
   <victim> at <place>." on the killer's and a place line on the place's
@@ -949,7 +971,7 @@ written again.
 worker, the death watch and gameplay rows in prompts), `shadow` (off; records
 but keeps everything out of prompts), `knows.enabled`, `knows.talk_days` (3),
 `knows.party_days` (3), `knows.relationship_affinity` (50), `knows.bgl_counts`,
-`knows.heard_of`, `knows.heard_of_per_line` (3), `knows.max_names_per_level`
+`knows.max_names_per_level`
 (64), `facts.deaths`, `facts.crime_murder`, `facts.crime_assault`,
 `facts.crime_theft`, `facts.crime_pickpocket`, `facts.place_articles`,
 `facts.max_per_article_day` (3), `rumors.enabled`, `rumors.hold_days` (1),

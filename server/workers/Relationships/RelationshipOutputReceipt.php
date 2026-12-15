@@ -1,6 +1,6 @@
 <?php
 
-/** Validates the versioned full-audio receipt before checking the existing delivery record. */
+/** Validates the versioned full-output receipt (audio or subtitle) before checking the existing delivery record. */
 declare(strict_types=1);
 
 namespace Chim\Workers\Relationships;
@@ -9,6 +9,12 @@ final readonly class RelationshipOutputReceipt
 {
     private const UUID = '/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/';
 
+    /** The line's audio played to the end. */
+    public const AUDIO = 'audio_completed';
+
+    /** The line had no audio, or its audio failed, and its whole subtitle was shown. */
+    public const SUBTITLE = 'subtitle_completed';
+
     /** Only a complete relationship output envelope can create a receipt. */
     private function __construct(
         public string $playthroughId,
@@ -16,7 +22,8 @@ final readonly class RelationshipOutputReceipt
         public string $requestId,
         public ?string $chainId,
         public int $messageId,
-        public string $grant
+        public string $grant,
+        public string $outcome
     ) {
     }
 
@@ -27,7 +34,7 @@ final readonly class RelationshipOutputReceipt
         if (($body['type'] ?? null) !== 'dialogue.spoken' || ($body['status'] ?? null) !== 'spoken'
             || array_key_exists('player_presentation', $body)
             || !is_array($proof) || count($proof) !== 3
-            || ($proof['version'] ?? null) !== 1 || ($proof['outcome'] ?? null) !== 'audio_completed'
+            || ($proof['version'] ?? null) !== 1 || !in_array($proof['outcome'] ?? null, [self::AUDIO, self::SUBTITLE], true)
             || !is_int($body['message_id'] ?? null) || $body['message_id'] < 1
             || !self::isUuid($body['playthrough_id'] ?? null) || !self::isUuid($body['session_id'] ?? null)
             || !self::isUuid($proof['grant'] ?? null)
@@ -43,7 +50,8 @@ final readonly class RelationshipOutputReceipt
             $body['request_id'],
             $body['chain_id'] ?? null,
             $body['message_id'],
-            $proof['grant']
+            $proof['grant'],
+            $proof['outcome']
         );
     }
 

@@ -43,7 +43,7 @@ final class PromptTemplateEndpoint
         'not_found' => [404, 'There is no prompt template with this ID.'],
         'method_not_allowed' => [405, 'This method is not allowed here.'],
         'read_only' => [405, 'This template accepts no addition.'],
-        'forbidden' => [403, 'Additions can be seen and changed only from this machine or by a logged-in administrator.'],
+        'forbidden' => [403, 'The server refused this request.'],
         'invalid_origin' => [403, 'The request must come from the Prompts Manager page.'],
         'unsupported_media_type' => [415, 'The request must be JSON.'],
         'length_required' => [411, 'Content-Length is required.'],

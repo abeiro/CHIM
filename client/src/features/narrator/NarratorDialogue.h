@@ -114,7 +114,9 @@ namespace chim {
         // A hit posts the line through the pending reply with trigger {"kind":"bored","occurrence_id"} equal to
         // its operation_id and returns empty; any later refusal or failure ends that occurrence. Returns the
         // occurrence for at most one NPC only when the narrator is disabled, ineligible or the roll missed.
-        static std::optional<IdleCandidate> pollIdle(bool argQuiet);
+        // argWorldBlocker names the world check that failed (empty when argQuiet); when no idle moment came for
+        // five minutes, an idle_wait log line says how long each check held the quiet interval back.
+        static std::optional<IdleCandidate> pollIdle(bool argQuiet, std::string_view argWorldBlocker = {});
         // Game thread, for a confirmed conversation turn of argSession numbered argSequence from 1, which the
         // caller has already validated; argRechat says the ordinary rechat could continue there. Every turn
         // offered here counts towards the random cooldown; unoffered turns do not. Rolls the selected narrator's

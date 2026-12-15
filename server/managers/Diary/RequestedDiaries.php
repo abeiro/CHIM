@@ -20,6 +20,7 @@ namespace Chim\Managers\Diary;
 
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcDynamicBiography;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RequestedDiary;
 use Chim\Drivers\Llm\Exception\DriverConfigurationException;
@@ -402,6 +403,9 @@ final class RequestedDiaries
             throw new DomainException('unknown_character');
         }
         $profile = ['name' => $subject['name'], ...$npc->getPromptProfileTexts()];
+        // A diary looks back on what the NPC lived, so its stored Recent developments (the dynamic-biography worker's
+        // text) is kept even when the dialogue prompt hides it because the Dynamic profile flag is off now.
+        $profile['recent_developments'] ??= NpcDynamicBiography::textOf($npc->getExtendedData());
 
         return 'Character profile for the diarist (current prompt profile): '
             . json_encode($profile, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);

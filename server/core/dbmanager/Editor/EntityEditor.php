@@ -40,7 +40,8 @@
  * posts raw extended_data. Absent means off. It is never taken from a profile
  * or a global setting, and it cannot be searched, filtered or ordered on. An NPC card
  * list (npc_order=cards) also includes portrait_race, a nullable stored actor
- * race for default artwork. It is read once for the page and is absent from
+ * race for default artwork, and actor_gender, the stored actor gender when every
+ * linked actor agrees. Both are read once for the page and are absent from
  * ordinary lists and single-record reads. An NPC's
  * voice filter is set by an NPC write with voicefilter (or, in a PATCH, its
  * older name voice_filter_preset), a VoiceFilterCatalog ID stored only in the
@@ -2114,19 +2115,39 @@ final class EntityEditor
     /**
      * Gives global selectors existing connector records without credential copies.
      *
-     * Each decision setting also gets its own list, Jev connectors only, in the same id/label/model
+     * Each decision setting also gets its own list, Jev connectors only, in the same picker
      * shape. decision_only on the general list uses the same rule, including the seeded jev-router alias.
-     * The URL is read to apply that rule and is not returned.
+     * Only the service identifier is shared for artwork. Endpoints stay out of the choices.
      */
     public function globalConnectorChoices(): array
     {
         $connection = $this->entityManager->getConnection();
         $llm = [];
         $jev = [];
-        foreach ($connection->fetchAllAssociative('SELECT id, label, model, url FROM core_llm_connector ORDER BY label, id') as $row) {
+        foreach ($connection->fetchAllAssociative('SELECT id, label, model, driver, url FROM core_llm_connector ORDER BY label, id') as $row) {
             $parts = parse_url(trim((string) ($row['url'] ?? '')));
             $decisionOnly = LLMWrapper::isDecisionOnly(is_string($row['model'] ?? null) ? $row['model'] : null, is_array($parts) ? $parts : []);
             $choice = ['id' => $row['id'], 'label' => $row['label'], 'model' => $row['model'], 'decision_only' => $decisionOnly];
+            // Compatible drivers share a protocol, but their local artwork follows the configured service.
+            $host = strtolower($parts['host'] ?? '');
+            $choice['icon'] = match ($host) {
+                'localhost', '127.0.0.1' => match ($parts['port'] ?? null) {
+                    1234 => 'dwemerdistro',
+                    5001 => 'koboldcpp',
+                    default => 'custom',
+                },
+                'api.openai.com' => 'openai',
+                'openrouter.ai' => 'openrouter',
+                'api.groq.com' => 'groq',
+                'generativelanguage.googleapis.com' => 'google',
+                'api.nano-gpt.com' => 'nanogpt',
+                'ploofy.ai' => 'ploofy',
+                default => match ($row['driver']) {
+                    'openrouterjson' => 'openrouter',
+                    'openaijson' => 'custom',
+                    default => $row['driver'],
+                },
+            };
             $llm[] = $choice;
             if ($decisionOnly) {
                 $jev[] = $choice;
@@ -2142,7 +2163,13 @@ final class EntityEditor
             $row['label'] = $service === $row['label'] ? $service : $service . ' · ' . $row['label'];
             $choices['music.connector_id'][] = $row;
         }
-        $choices['stt.connector_id'] = $connection->fetchAllAssociative('SELECT id, label FROM core_stt_connector ORDER BY label, id');
+        $choices['stt.connector_id'] = [];
+        foreach ($connection->fetchAllAssociative('SELECT id, label, driver, url FROM core_stt_connector ORDER BY label, id') as $row) {
+            // Match the speech editor's two presets without exposing the endpoint.
+            $parakeet = $row['driver'] === 'openai' && preg_match('~:8022/|parakeet~i', (string) $row['url']);
+            $choices['stt.connector_id'][] = ['id' => $row['id'], 'label' => $row['label'],
+                'icon' => $parakeet ? 'parakeet' : $row['driver']];
+        }
         // The driver tells the Player page which provider settings apply to the chosen connector; no URL or key is sent.
         $choices['player.tts_connector_id'] = $connection->fetchAllAssociative('SELECT id, label, driver FROM core_tts_connector ORDER BY label, id');
 
@@ -3426,9 +3453,10 @@ final class EntityEditor
     }
 
     /**
-     * Adds portrait_race to one NPC card page from a single actor query.
+     * Adds portrait_race and actor_gender to one NPC card page from a single actor query.
      *
-     * Only the character ids already on the page are read. Missing actors stay null.
+     * Only the character ids already on the page are read. Missing actors stay null, and so does a gender the
+     * linked actors disagree on.
      *
      * @param list<array<string, mixed>> $items
      * @return list<array<string, mixed>>
@@ -3440,16 +3468,23 @@ final class EntityEditor
         }
         $ids = array_map(static fn (array $item): int => (int) $item['character_id'], $items);
         $rows = $this->entityManager->getConnection()->fetchAllAssociative(
-            'SELECT DISTINCT character_id, race FROM core_npc_actor WHERE character_id IN (:ids)',
+            'SELECT DISTINCT character_id, race, gender FROM core_npc_actor WHERE character_id IN (:ids)',
             ['ids' => $ids],
             ['ids' => ArrayParameterType::INTEGER]
         );
         $races = [];
+        $genders = [];
         foreach ($rows as $row) {
             $races[(int) $row['character_id']][] = $row['race'];
+            $gender = is_string($row['gender']) ? mb_strtolower(trim($row['gender']), 'UTF-8') : '';
+            if ($gender !== '') {
+                $genders[(int) $row['character_id']][$gender] = true;
+            }
         }
         foreach ($items as &$item) {
-            $item['portrait_race'] = $this->agreedPortraitRace($races[(int) $item['character_id']] ?? []);
+            $id = (int) $item['character_id'];
+            $item['portrait_race'] = $this->agreedPortraitRace($races[$id] ?? []);
+            $item['actor_gender'] = count($genders[$id] ?? []) === 1 ? (string) array_key_first($genders[$id]) : null;
         }
         unset($item);
 

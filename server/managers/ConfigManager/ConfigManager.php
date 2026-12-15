@@ -239,8 +239,6 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS = 'oghma.gameplay.knows.party_days';
     public const OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY = 'oghma.gameplay.knows.relationship_affinity';
     public const OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS = 'oghma.gameplay.knows.bgl_counts';
-    public const OGHMA_GAMEPLAY_KNOWS_HEARD_OF = 'oghma.gameplay.knows.heard_of';
-    public const OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE = 'oghma.gameplay.knows.heard_of_per_line';
     public const OGHMA_GAMEPLAY_KNOWS_MAX_NAMES = 'oghma.gameplay.knows.max_names_per_level';
     public const OGHMA_GAMEPLAY_FACTS_DEATHS = 'oghma.gameplay.facts.deaths';
     public const OGHMA_GAMEPLAY_FACTS_MURDER = 'oghma.gameplay.facts.crime_murder';
@@ -662,6 +660,10 @@ final class ConfigManager
         'MEMORY_EMBEDDING_DIMENSIONS',
         // Merged into the Quest journal section (quest_journal). Version20270119090000 removes the stored values.
         'context.include.active_quests',
+        // Removed: a common word such as "stranger" matched an NPC's name, so listeners learned of NPCs nobody named.
+        'oghma.gameplay.knows.heard_of',
+        'oghma.gameplay.knows.heard_of_per_line',
+
     ];
     public const VISION_CONNECTOR_ID = 'vision.connector_id';
     // Use Soul Gaze stays off until this server switch is turned on. The game flag alone does not offer it.
@@ -693,7 +695,7 @@ final class ConfigManager
     public const BGL_SCHEDULE = 'bgl.schedule';
     public const BGL_CONTROL = 'bgl.control';
     public const BGL_RELATION = 'bgl.relation';
-    // Per NPC only. Unset stays on, so a daily companion keeps the letters it could already write.
+    // Per NPC only. Unset stays on: any roster NPC may write.
     public const BGL_LETTERS = 'bgl.letters';
     // Per NPC only. Donor background_life_commands, but unset stays on so a run that already travels or trades still does.
     public const BGL_AUTO_ACTIONS = 'bgl.auto_actions';
@@ -848,6 +850,11 @@ final class ConfigManager
     // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
+    // Standing Auto Diary for every playthrough: the NPC, then its profile, then NPC Defaults, then Global, Off by default.
+    // On lets the NPC write the automatic diaries a per-playthrough grant would allow (after a wait in the party, and
+    // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
+    // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
+    public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
 
@@ -1464,15 +1471,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Background Life conversations between two NPCs count as talking.",
         ],
-        self::OGHMA_GAMEPLAY_KNOWS_HEARD_OF => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Naming an NPC with an article in a spoken line lets the listener and the NPCs nearby hear of that NPC (the basic level of its article).",
-        ],
-        self::OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE => [
-            'unit' => 'count',
-            'type' => 'int', 'range' => [0, 10], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Most NPC names in one line that let the listeners hear of them; 0 none.",
-        ],
         self::OGHMA_GAMEPLAY_KNOWS_MAX_NAMES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [8, 256], 'default' => 64, 'scopes' => self::GLOBAL_ONLY,
@@ -1775,7 +1773,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_LORE_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "A spoken line that names a place or a lore article lets the listener and the NPCs nearby learn its basic level, when they could not read it already. People are covered by Hear of NPCs named in a line.",
+            'description' => "A spoken line that names a place or a lore article lets the listener and the NPCs nearby learn its basic level, when they could not read it already.",
         ],
         self::OGHMA_GAMEPLAY_LORE_PER_LINE => [
             'unit' => 'count',
@@ -2031,7 +2029,7 @@ final class ConfigManager
         ],
         self::BGL_SCHEDULE => [
             'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Standard: a run every 8 game hours with actions. Daily: once a game day, thoughts and letters only.',
+            'description' => 'Standard: a run every 8 game hours with actions, and at most one letter a game day. Daily: once a game day, thoughts and letters only.',
         ],
         self::BGL_CONTROL => [
             'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
@@ -2039,12 +2037,12 @@ final class ConfigManager
         ],
         self::BGL_RELATION => [
             'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, carry out their orders and may write to the player. Detached NPCs never write.',
+            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, and carry out their orders. Any NPC with Send Letters on may write to the player.',
         ],
         // NPC scope only, like enrollment. A profile or global value cannot turn letters on or off for every NPC.
         self::BGL_LETTERS => [
             'type' => 'bool', 'default' => true, 'scopes' => [self::SCOPE_NPC],
-            'description' => 'Lets this NPC write letters to the player while it is a daily companion. On when unset, so a daily companion keeps writing. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
+            'description' => 'Lets this NPC write letters to the player, whatever its schedule and relation. On when unset. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
         ],
         // NPC scope only. A profile or global value cannot turn new travel and trades on or off for every NPC.
         self::BGL_AUTO_ACTIONS => [
@@ -2558,6 +2556,10 @@ final class ConfigManager
             'unit' => 'seconds',
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
+        ],
+        self::DIARY_AUTO_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Auto Diary: after a finished wait (in your party) or a wait or sleep it is near, the NPC writes an automatic diary entry through its profile's Diary Connector, in every playthrough, without allowing it on each NPC page. The NPC's own value comes first, then its profile, then NPC Defaults, then Global. Off by default. An NPC set to Off writes only where you allowed it on its page.",
         ],
         self::DIARY_PROMPT => [
             'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],

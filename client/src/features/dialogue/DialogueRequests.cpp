@@ -292,6 +292,12 @@ namespace chim {
             return actor.get();
         }
 
+        // The NPC under the crosshair when CHIM Chat last opened, and the load it opened in; game thread only.
+        // Typed lines of that opening go to them. Cleared by a Scene drawer choice or an opening on nobody.
+        RE::ActorHandle chatOpenTarget;
+        RE::FormID      chatOpenTargetId = 0;
+        std::uint64_t   chatOpenTargetEpoch = 0;
+
         // Recheck the exact registered actor on the game thread and retain the original cell.
         bool journalFollowerCurrent(const JournalTurn& turn, RE::PlayerCharacter& player, float maxDistance) {
             const auto actor = turn.follower.get();
@@ -521,6 +527,29 @@ namespace chim {
             }
             groupSelected = true;
             return true;
+        }
+
+        // The NPC the chat opened on while they can answer within hearing, or null. A group conversation they are
+        // not in takes them only as a deliberate address would (argJoin joins them), never one the player removed.
+        RE::Actor* chatOpenActor(const LoadSession& argSession, bool argJoin) {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || chatOpenTargetId == 0 || chatOpenTargetEpoch != argSession.localEpoch || !LoadEpoch::matches(argSession)) {
+                return nullptr;
+            }
+            const auto actor = chatOpenTarget.get();
+            if (!actor || actor->GetFormID() != chatOpenTargetId || !canAnswer(actor.get()) ||
+                !(distanceToPlayer(actor.get()) <= DialogueRequests::hearingRange())) {
+                return nullptr;
+            }
+            const auto& group = currentGroup(argSession, *player);
+            if (group.empty() || std::ranges::any_of(group, [&actor](const GroupMember& argMember) { return argMember.handle.get().get() == actor.get(); })) {
+                return actor.get();
+            }
+            auto candidate = playerConversation.excluded.contains(chatOpenTargetId) ? std::nullopt : groupCandidate(actor.get(), argSession);
+            if (!candidate || (argJoin && !joinAddressed(*candidate, argSession))) {
+                return nullptr;
+            }
+            return actor.get();
         }
 
         // The joining of argActor in the group conversation of argSession, or 0 when it is not an eligible
@@ -850,6 +879,9 @@ namespace chim {
         if (auto named = namedListener(argText, *argSession)) {
             const auto actor = named->handle.get();
             return actor && joinAddressed(*named, *argSession) && sendTo(actor.get(), "chosen", argText, "standard", *argSession);
+        }
+        if (auto* opened = chatOpenActor(*argSession, true)) {
+            return sendTo(opened, "crosshair", argText, "standard", *argSession);
         }
         const char* reason = "nearest";
         auto*       listener = chooseListener(reason, true);
@@ -3500,15 +3532,33 @@ namespace chim {
         if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection())) {
             return object->name;
         }
+        const auto  session = LoadEpoch::sessionOf(LoadEpoch::ready());
         const char* reason = nullptr;
-        auto*       listener = chooseListener(reason, true);
+        auto*       listener = session ? chatOpenActor(*session, false) : nullptr;
+        if (!listener) {
+            listener = chooseListener(reason, true);
+        }
         if (listener) {
             argActorHandle = listener->GetHandle().native_handle();
             return Text::from(listener->GetDisplayFullName());
         }
-        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         const auto object = session ? nearestObject(*session) : std::nullopt;
         return object ? object->name : std::string();
+    }
+
+    void DialogueRequests::noteChatOpening() {
+        chatOpenTarget = {};
+        chatOpenTargetId = 0;
+        chatOpenTargetEpoch = 0;
+        const auto target = Crosshair::target(RE::CrosshairPickData::GetSingleton());
+        auto*      actor = target ? target->As<RE::Actor>() : nullptr;
+        if (!canAnswer(actor) || !(distanceToPlayer(actor) <= hearingRange())) {
+            return;
+        }
+        chatOpenTarget = actor->GetHandle();
+        chatOpenTargetId = actor->GetFormID();
+        chatOpenTargetEpoch = LoadEpoch::current();
+        spdlog::info("chat_opened_on listener={:08X}", chatOpenTargetId);
     }
 
     void DialogueRequests::releaseVoiceFocus(RE::FormID argActor) {
@@ -3629,6 +3679,10 @@ namespace chim {
     }
 
     bool DialogueRequests::chooseTarget(const std::string& argRid, std::string& argProblem) {
+        // A choice in the Scene drawer replaces the NPC the chat opened on.
+        chatOpenTarget = {};
+        chatOpenTargetId = 0;
+        chatOpenTargetEpoch = 0;
         if (argRid.empty()) {
             chosenTarget = {};
             chosenTargetId = 0;

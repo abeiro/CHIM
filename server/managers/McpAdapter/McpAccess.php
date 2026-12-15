@@ -3,9 +3,8 @@
 /**
  * Decides whether a request may reach the MCP endpoint at all, before its body is read.
  *
- * The endpoint is off by default and answers only this machine (or a user the
- * web server logged in), so it is stricter than the edit API it translates to.
- * Nothing a client sends can widen these rules.
+ * The endpoint is off by default. When it is on it answers any caller that reaches the server, from any
+ * machine (LocalAccess is open), and refuses web pages of other sites.
  */
 declare(strict_types=1);
 

@@ -205,7 +205,6 @@ final class GameplayOghmaBatch
                         $this->talk($speaker, $listener, $event);
                     }
                 }
-                $this->heardOf($event, $speakers);
                 $this->loreHeard($event, $speakers);
             } elseif ($type === 'bgl.conversation' && $this->settings->bglCounts) {
                 $speakers = $this->npcsWithRole($event, ['speaker']);
@@ -462,38 +461,6 @@ final class GameplayOghmaBatch
                     $this->knowEachOther($a, $b, OghmaValues::LEVEL_ADVANCED, $event['gamets'], $event['gametm'], $event['id'],
                         ['rule' => 'party', 'days' => $days]);
                 }
-            }
-        }
-    }
-
-    /**
-     * Gives the listener and the NPCs nearby the basic level of each NPC with an article the line names.
-     *
-     * @param array<string, mixed> $event
-     * @param list<int> $speakers
-     */
-    private function heardOf(array $event, array $speakers): void
-    {
-        $text = $event['payload']['text'] ?? null;
-        if (!is_string($text) || $this->settings->heardOfPerLine <= 0) {
-            return;
-        }
-        $named = OghmaGameplayRules::namedPeople($text, $this->personNames(), $this->settings->heardOfPerLine);
-        if ($named === []) {
-            return;
-        }
-        $hearers = array_diff($this->npcsWithRole($event, ['listener', 'present']), $speakers);
-        foreach ($named as $topic) {
-            if (!$this->topicTracked($topic)) {
-                continue;
-            }
-            foreach ($hearers as $hearer) {
-                $topics = $this->npcs[$hearer]['topics'] ?? [];
-                $tag = OghmaGameplayRules::nameTag($topics);
-                if ($tag === null || in_array($topic, $topics, true) || !$this->settings->learns($hearer)) {
-                    continue;
-                }
-                $this->addKnows($topic, OghmaValues::LEVEL_BASIC, $tag, $event['gamets'], $event['gametm'], $event['id'], ['rule' => 'heard_of']);
             }
         }
     }

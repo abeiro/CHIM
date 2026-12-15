@@ -39,7 +39,7 @@ final class LocationEditorAccessTest extends TestCase
         $this->assertNull(LocationEditor::refusal($page, 'PATCH'));
         $this->assertSame('invalid_origin', LocationEditor::refusal($local, 'PATCH'));
         $this->assertSame('invalid_origin', LocationEditor::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'PATCH'));
-        $this->assertSame('forbidden', LocationEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => '192.168.1.10:8081',
+        $this->assertNotSame('forbidden', LocationEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => '192.168.1.10:8081',
             'HTTP_ORIGIN' => 'http://192.168.1.10:8081'] + $page, 'PATCH'));
     }
 }

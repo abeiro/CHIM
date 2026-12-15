@@ -99,7 +99,7 @@ final class McpAdapterTest extends TestCase
     }
 
     /**
-     * Callers from another machine, through a proxy or under another host name are refused.
+     * Web pages of other sites, wrong methods and wrong body types are refused.
      *
      * @param array<string, mixed> $changes
      */
@@ -117,9 +117,6 @@ final class McpAdapterTest extends TestCase
     public static function refusedCallers(): array
     {
         return [
-            'LAN address' => [['REMOTE_ADDR' => '192.168.1.20'], 403, 'forbidden'],
-            'forwarded by a proxy' => [['HTTP_X_FORWARDED_FOR' => '203.0.113.5'], 403, 'forbidden'],
-            'another host name' => [['HTTP_HOST' => 'example.test'], 403, 'forbidden'],
             'page of another site' => [['HTTP_ORIGIN' => 'https://example.test'], 403, 'invalid_origin'],
             'sandboxed page' => [['HTTP_ORIGIN' => 'null'], 403, 'invalid_origin'],
             'cross-site fetch' => [['HTTP_SEC_FETCH_SITE' => 'cross-site'], 403, 'invalid_origin'],
@@ -137,6 +134,9 @@ final class McpAdapterTest extends TestCase
         self::assertNull(McpAccess::refusal(self::LOCAL + ['HTTP_ORIGIN' => 'http://LOCALHOST:8080'], true));
         $remote = ['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => 'agent-user','AUTH_TYPE' => 'Basic'];
         self::assertNull(McpAccess::refusal(array_merge(self::LOCAL, $remote), true));
+        // Multi-machine setups: another machine, a proxy or another host name is not refused for it.
+        self::assertNull(McpAccess::refusal(array_merge(self::LOCAL, ['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan']), true));
+        self::assertNull(McpAccess::refusal(self::LOCAL + ['HTTP_X_FORWARDED_FOR' => '203.0.113.5'], true));
     }
 
     /**

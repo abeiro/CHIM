@@ -13,7 +13,7 @@
  *   200  {"type": "bgl.game.roster", "playthrough_id", "session_id",
  *         "npcs": [BglGameRoster::npc() rows], "truncated": bool}
  *   400  {"error": "bad_request"}
- *   403  {"error": "forbidden"}            from anywhere but this machine or a logged-in user
+ *   403  {"error": "forbidden"}            (no longer sent: LocalAccess is open)
  *   405  {"error": "method_not_allowed"}   Allow: POST
  *   409  {"error": "inactive_session"}     the load is not (or no longer) the one the server follows
  *   503  {"error": "unavailable"}

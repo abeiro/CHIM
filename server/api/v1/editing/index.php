@@ -130,6 +130,7 @@ use Chim\Core\Entities\System\ItemDescriptionAdmin;
 use Chim\Core\Entities\System\OghmaCatalogAdmin;
 use Chim\Core\Entities\System\OghmaCustomTransfer;
 use Chim\Core\Entities\System\OghmaLegacyReview;
+use Chim\Core\Entities\System\OghmaValues;
 use Chim\Core\Entities\System\LoadOrderRead;
 use Chim\Core\Entities\System\LocationCatalogRead;
 use Chim\Core\Entities\System\EventTypeRead;
@@ -152,6 +153,7 @@ use Chim\Managers\CharacterManager\DynamicProfileRefused;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
+use Chim\Managers\OghmaManager\NpcOghmaMap;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
 use Chim\Managers\Relationships\RelationshipBuildRefused;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -307,7 +309,7 @@ try {
             throw EditError::notFound('Unknown home summary path.');
         }
         // Preserve the Player Diary's machine-local and same-origin boundary.
-        $showDiary = LocalAccess::allows(array_diff_key($_SERVER, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]))
+        $showDiary = LocalAccess::allows($_SERVER)
             && SameOriginRequest::check($_SERVER, 'home-summary');
         sendJsonResponse(200, HomeSummaryRead::read($_GET, $showDiary));
         return;
@@ -496,7 +498,7 @@ try {
     if ($editEntity === 'gesture-variants') {
         header('Cache-Control: no-store');
         if (!LocalAccess::allows($_SERVER)) {
-            sendJsonResponse(403, ['error' => 'Manage animations from this machine or sign in to the server.']);
+            sendJsonResponse(403, ['error' => 'The server refused this request.']);
             return;
         }
         if (in_array($editMethod, ['POST', 'PATCH'], true) && !SameOriginRequest::check($_SERVER, 'gesture-variants')) {
@@ -596,6 +598,34 @@ try {
         return;
     }
 
+    // The NPC's Oghma map: every article it can read, grouped by what opened it. Read-only. common=1 lists common
+    // knowledge too; topic= returns one article as the NPC reads it.
+    if ($editEntity === 'npc' && count($editKey) === 2 && $editKey[1] === NpcOghmaMap::PATH) {
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['GET']);
+        if (preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647
+            || array_diff(array_keys($_GET), ['common', 'topic']) !== [] || count($_GET) > 1
+            || (isset($_GET['common']) && $_GET['common'] !== '1') || (isset($_GET['topic']) && !is_string($_GET['topic']))) {
+            throw EditError::invalid('The Oghma map takes a canonical NPC ID and at most common=1 or one topic.');
+        }
+        $characterId = (int) $editKey[0];
+        if (isset($_GET['topic'])) {
+            $topic = OghmaValues::canonicalTopic($_GET['topic']) ?? throw EditError::invalid('topic is not an Oghma topic.');
+            $article = NpcOghmaMap::article($characterId, $topic);
+            if ($article === null) {
+                throw EditError::notFound('This NPC knows nothing of that topic.');
+            }
+            sendJsonResponse(200, ['item' => $article]);
+            return;
+        }
+        $map = NpcOghmaMap::build($characterId, isset($_GET['common']));
+        if ($map === null) {
+            throw EditError::notFound('No NPC has that ID.');
+        }
+        sendJsonResponse(200, $map);
+        return;
+    }
+
     // Previous profile edits are listed and restored here. They are not core_npc_history and not generic CRUD.
     if ($editEntity === 'npc' && count($editKey) === 2 && $editKey[1] === EntityEditor::PROFILE_REVISIONS_PATH) {
         header('Cache-Control: no-store');
@@ -685,9 +715,9 @@ try {
             requireEditMethod($editMethod, ['GET']);
         } elseif ($action === 'prompts') {
             requireEditMethod($editMethod, ['GET']);
-            // Whole prompts carry the NPC's recent events and summary, so like the API keys only this machine or a signed-in user reads them.
+            // Whole prompts carry the NPC's recent events and summary, and are shown to any browser that reaches the server, like the API keys.
             if (!LocalAccess::allows($_SERVER)) {
-                sendJsonResponse(403, ['error' => 'forbidden: dynamic profile prompts are shown only on this machine or to a logged-in user.']);
+                sendJsonResponse(403, ['error' => 'forbidden']);
                 return;
             }
         } elseif (in_array($action, ['refresh', 'revert'], true)) {
@@ -1385,7 +1415,7 @@ function handleRelationshipBuildPreview(string $method, array $key): void
 /**
  * Serves /edit/api-keys: badge overview and detail, local create/rename/replace and the previewed source switch.
  *
- * Only this machine or a user the web server logged in may use it
+ * Any browser that reaches the server may use it
  * (LocalAccess); every write must also come from a page of this server
  * (SameOriginRequest, X-Chim-Request: api-keys). Answers are never cached and
  * never hold a secret or masked secret. Other failures are logged by
@@ -1397,7 +1427,7 @@ function handleApiKeyEdit(string $method, array $key): void
 {
     header('Cache-Control: no-store');
     if (!LocalAccess::allows($_SERVER)) {
-        sendJsonResponse(403, ['error' => 'forbidden: API keys are managed only from this machine or by a logged-in user.']);
+        sendJsonResponse(403, ['error' => 'forbidden']);
         return;
     }
     if ($method !== 'GET' && !SameOriginRequest::check($_SERVER, ApiKeyAdmin::MARKER)) {

@@ -5,8 +5,7 @@
    Included by roleplay.twig for tab=diaries in place of the gap panel.
 
    Inputs (front controller):
-     requested_diary.local           bool. True only for a browser on this machine, decided the same way as the narration
-                                     bridge (LocalAccess without REMOTE_USER/AUTH_TYPE); a web-server login is not enough.
+     requested_diary.local           bool. Always true now (LocalAccess); kept for the template inputs.
      requested_diary.playthrough_id  canonical lowercase UUID of the active playthrough, or null when none is active.
      requested_diary.session_id      its current load (core_playthrough.companion_comment_session), or null.
      requested_diary.unavailable     optional. True when the database could not be read for this page.
@@ -15,15 +14,13 @@
      requested_diary.author_source   optional. Bounded NPC list URL answering GET ?limit=&offset=&q= with {items, total}
                                      and GET /{character_id}; defaults to the edit API's npc list (api_base_path ~ '/npc').
    Existing shell values used: ui_base_path, api_root_path, api_base_path, roleplay_scope_present.
-   roleplay-diaries.js renders into the mount only in the last state (local, active and not an earlier playthrough).
+   roleplay-diaries.js renders into the mount only in the last state (active and not an earlier playthrough).
    Styles: roleplay-diaries.css, linked here and scoped to [data-requested-diary]. #}
 {% set rd = requested_diary|default({}) %}
 {% set bgl_diaries = ui_base_path ~ '/?section=roleplay&tab=backgroundlife&bgl_tab=history&kind=diary' %}
 <div id="roleplay-content">
 {% if roleplay_scope_present %}
 <div class="table-container roleplay-table-empty"><p>Diary entries are asked for and read in the active playthrough only, so an earlier playthrough has no diary page. <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Open the diaries of the active playthrough</a></p></div>
-{% elseif not rd.local|default(false) %}
-<section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">Only on this machine</h2><p>Diary entries are asked for and read only from a browser on the computer running CHIM. Open this page there; a web server login is not enough. No diary is read and no diary request is offered here.</p></section>
 {% elseif rd.unavailable|default(false) %}
 <section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">Diaries cannot be read now</h2><p>CHIM could not open its database for this page. Check that the CHIM server is running, then reload this page. No diary is read and no diary request is offered.</p></section>
 {% elseif not rd.playthrough_id|default(null) or not rd.session_id|default(null) %}

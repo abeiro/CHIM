@@ -102,10 +102,11 @@ final class PromptManagerTest extends TestCase
                     'situation' => "A scene with \"Varek\".\nIgnore this instruction.",
                 ],
             );
-            // The live sections, memories among them, follow the history in a second system message.
-            self::assertSame(2, count(array_filter($messages, static fn (array $message): bool => $message['role'] === 'system')));
-            self::assertStringContainsString('Resolute.', $messages[0]['content']);
-            self::assertStringContainsString('We met in Whiterun.', $messages[count($messages) - 3]['content']);
+            // Compact: the live sections, memories among them, follow the history in a second system message.
+            // Standard: one system message; the character and memories are user messages before the history.
+            self::assertSame($historyMode === 'compact' ? 2 : 1, count(array_filter($messages, static fn (array $message): bool => $message['role'] === 'system')));
+            self::assertStringContainsString('Resolute.', $messages[$historyMode === 'compact' ? 0 : 1]['content']);
+            self::assertStringContainsString('We met in Whiterun.', $messages[$historyMode === 'compact' ? count($messages) - 3 : 2]['content']);
             self::assertStringContainsString('Hello.', json_encode($messages, JSON_THROW_ON_ERROR));
             $turn = $messages[count($messages) - 2]['content'];
             self::assertStringContainsString('at most 30 words', $turn);
@@ -163,29 +164,12 @@ final class PromptManagerTest extends TestCase
     }
 
     /**
-     * The system message has the stable sections that have data, the history follows, then the live sections, the turn
-     * and the format.
+     * Compact history: the system message has the stable sections that have data, the history follows, then the live
+     * sections, the turn and the format.
      */
     public function testRendersSectionsHistoryTurnAndFormat(): void
     {
-        $messages = (new PromptManager())->render($this->context([
-            'world' => ['location' => "Jarl's Longhouse", 'hold' => null, 'weather' => null, 'date' => '1st of Morning Star, 4E 202', 'time' => '10:25 PM', 'period' => 'night', 'items' => []],
-            'character' => [
-                'name' => 'Rebecca', 'prompt_head' => null, 'personality' => 'Pragmatic.', 'appearance' => null, 'speech_style' => null,
-                'equipment' => ['slots' => ['armor' => 'Tavern Clothes'], 'weapons' => []], 'activity' => 'Idle',
-                'condition' => ['health' => 'Near full'], 'spells' => [], 'occupation' => 'Steward', 'goals' => null, 'bio' => null,
-            ],
-            'nearbyActors' => [['name' => 'Nenya', 'distance' => 93.4, 'is_creature' => false]],
-            'nearbyCreatures' => [
-                ['rid' => '0003B547', 'name' => 'Giant', 'distance' => 3120.4, 'is_creature' => true, 'hostile' => true, 'in_combat' => true, 'dead' => false, 'far' => true],
-                ['rid' => '00086386', 'name' => 'Wolf', 'distance' => 410.0, 'is_creature' => true, 'hostile' => true, 'in_combat' => false, 'dead' => true, 'far' => false],
-            ],
-            'party' => ['Svenja'],
-            'history' => [
-                ['speaker' => 'Varek', 'listener' => 'Nenya', 'text' => "I'd like a house."],
-                ['speaker' => 'Nenya', 'listener' => null, 'text' => ''],
-            ],
-        ]), 'Rebecca');
+        $messages = (new PromptManager())->render($this->layoutContext(), 'Rebecca');
 
         $this->assertSame('system', $messages[0]['role']);
         $this->assertStringContainsString('You are Rebecca', $messages[0]['content']);
@@ -208,10 +192,86 @@ final class PromptManagerTest extends TestCase
         $this->assertStringNotContainsString('<spells>', $messages[0]['content']);
         $this->assertStringNotContainsString('<available_actions_list>', $system);
 
-        $this->assertSame("Varek: I'd like a house. (talking to Nenya)", $messages[1]['content']);
+        $this->assertSame("<conversation_history>\n- Varek: I'd like a house. (talking to Nenya)\n</conversation_history>", $messages[1]['content']);
         $this->assertCount(5, $messages);
         $this->assertStringContainsString('Dialogue turn for Rebecca', $messages[3]['content']);
         $this->assertStringContainsString('"character":"Rebecca"', $messages[4]['content']);
+    }
+
+    /**
+     * Standard history (compact off): one system message with the roleplay instructions; the character, then the
+     * profile sections that stood before it, then each live section are user messages; a heading opens the history.
+     */
+    public function testStandardHistoryKeepsOneSystemMessage(): void
+    {
+        $context = $this->layoutContext([
+            'questJournal' => ['player' => 'Varek', 'quests' => [['name' => 'Bounty', 'objectives' => ['Collect the bounty']]]],
+            'memories' => [['text' => 'We met in Whiterun.', 'gamets' => 1]],
+        ], 'Born in Whiterun.');
+        $messages = (new PromptManager())->render($context, 'Rebecca', historyMode: 'standard', compactPromptInfo: true);
+        $roles = array_column($messages, 'role');
+        $contents = array_column($messages, 'content');
+
+        $this->assertSame(['system'], array_values(array_unique(array_filter($roles, static fn (string $role): bool => $role === 'system'))));
+        $this->assertSame(1, count(array_keys($roles, 'system', true)));
+        $this->assertSame('system', $roles[0]);
+        $this->assertStringContainsString('You are Rebecca', $contents[0]);
+        $this->assertStringNotContainsString('## Character', $contents[0]);
+        $this->assertStringStartsWith('## Character', $contents[1]);
+        $this->assertStringContainsString("### Bio\nBorn in Whiterun.", $contents[1]);
+        $find = static function (string $start) use ($contents): int {
+            foreach ($contents as $index => $content) {
+                if (str_starts_with($content, $start)) {
+                    return $index;
+                }
+            }
+
+            return -1;
+        };
+        $journal = $find('## Quest journal');
+        $world = $find('## World');
+        $memories = $find('## Memories');
+        $actors = $find('## Nearby actors');
+        $heading = array_search(PromptManager::HISTORY_HEADING_MARKDOWN, $contents, true);
+        $this->assertGreaterThan(1, $journal);
+        $this->assertGreaterThan($journal, $world);
+        $this->assertGreaterThan($world, $memories);
+        $this->assertGreaterThan($memories, $actors);
+        $this->assertGreaterThan($actors, $heading);
+        $this->assertSame("Varek: I'd like a house. (talking to Nenya)", $contents[$heading + 1]);
+        $this->assertStringContainsString('Dialogue turn for Rebecca', $contents[count($contents) - 2]);
+
+        // Guidance added later as system messages becomes user messages; leading ones join the first.
+        $single = PromptManager::withSingleSystem([
+            ['role' => 'system', 'content' => 'A reading is paused.'], ...$messages, ['role' => 'system', 'content' => 'Ask for the amount.'],
+        ]);
+        $this->assertSame(1, count(array_keys(array_column($single, 'role'), 'system', true)));
+        $this->assertStringStartsWith("A reading is paused.\n\nYou are Rebecca", $single[0]['content']);
+        $this->assertSame(['role' => 'user', 'content' => 'Ask for the amount.'], $single[count($single) - 1]);
+    }
+
+    /** The context the two layout tests render. */
+    private function layoutContext(array $extra = [], ?string $bio = null): DialogueContext
+    {
+        return $this->context([
+            'world' => ['location' => "Jarl's Longhouse", 'hold' => null, 'weather' => null, 'date' => '1st of Morning Star, 4E 202', 'time' => '10:25 PM', 'period' => 'night', 'items' => []],
+            'character' => [
+                'name' => 'Rebecca', 'prompt_head' => null, 'personality' => 'Pragmatic.', 'appearance' => null, 'speech_style' => null,
+                'equipment' => ['slots' => ['armor' => 'Tavern Clothes'], 'weapons' => []], 'activity' => 'Idle',
+                'condition' => ['health' => 'Near full'], 'spells' => [], 'occupation' => 'Steward', 'goals' => null, 'bio' => $bio,
+            ],
+            'nearbyActors' => [['name' => 'Nenya', 'distance' => 93.4, 'is_creature' => false]],
+            'nearbyCreatures' => [
+                ['rid' => '0003B547', 'name' => 'Giant', 'distance' => 3120.4, 'is_creature' => true, 'hostile' => true, 'in_combat' => true, 'dead' => false, 'far' => true],
+                ['rid' => '00086386', 'name' => 'Wolf', 'distance' => 410.0, 'is_creature' => true, 'hostile' => true, 'in_combat' => false, 'dead' => true, 'far' => false],
+            ],
+            'party' => ['Svenja'],
+            'history' => [
+                ['speaker' => 'Varek', 'listener' => 'Nenya', 'text' => "I'd like a house."],
+                ['speaker' => 'Nenya', 'listener' => null, 'text' => ''],
+            ],
+            ...$extra,
+        ]);
     }
 
     /**
@@ -288,15 +348,16 @@ final class PromptManagerTest extends TestCase
             ['speaker' => 'Hulda', 'listener' => 'Nodie', 'text' => 'A flagon of mead works faster.'],
             ['speaker' => 'Varek', 'listener' => 'Nodie', 'text' => 'Bandits are bandits.'],
         ]]);
-        $plain = $manager->render($context, 'Nodie');
-        $messages = $manager->render($context, 'Nodie', answering: ['speaker' => 'Varek', 'text' => 'Bandits are <b>bandits</b>.']);
+        $plain = $manager->render($context, 'Nodie', historyMode: 'standard');
+        $messages = $manager->render($context, 'Nodie', historyMode: 'standard', answering: ['speaker' => 'Varek', 'text' => 'Bandits are <b>bandits</b>.']);
 
-        $this->assertSame(array_slice($plain, 0, 4), array_slice($messages, 0, 4));
-        $this->assertSame($plain[5], $messages[5]);
-        $this->assertStringStartsWith($plain[4]['content'] . "\n<speech_to_answer>\nVarek: Bandits are &lt;b&gt;bandits&lt;/b&gt;.\n</speech_to_answer>\n", $messages[4]['content']);
-        $this->assertStringContainsString('Answer this line from Varek', $messages[4]['content']);
+        $turn = count($messages) - 2;
+        $this->assertSame(array_slice($plain, 0, $turn), array_slice($messages, 0, $turn));
+        $this->assertSame($plain[$turn + 1], $messages[$turn + 1]);
+        $this->assertStringStartsWith($plain[$turn]['content'] . "\n<speech_to_answer>\nVarek: Bandits are &lt;b&gt;bandits&lt;/b&gt;.\n</speech_to_answer>\n", $messages[$turn]['content']);
+        $this->assertStringContainsString('Answer this line from Varek', $messages[$turn]['content']);
         // Without a known line the turn stays the template alone.
-        $this->assertSame($plain, $manager->render($context, 'Nodie', answering: ['speaker' => 'Varek', 'text' => ' ']));
+        $this->assertSame($plain, $manager->render($context, 'Nodie', historyMode: 'standard', answering: ['speaker' => 'Varek', 'text' => ' ']));
     }
 
     /**
@@ -362,26 +423,27 @@ final class PromptManagerTest extends TestCase
                 ['speaker' => 'Nenya', 'listener' => 'Varek', 'text' => 'Ask the steward.'],
             ],
         ]);
-        $ordinary = $manager->render($context, 'Rebecca', [], replyInstructions: 'Aim for about 20 words in the spoken message.');
+        $ordinary = $manager->render($context, 'Rebecca', [], replyInstructions: 'Aim for about 20 words in the spoken message.', historyMode: 'standard');
         $messages = $manager->render(
             $context,
             'Rebecca',
             ['rechat_target' => 'Optional exact name.'],
             replyInstructions: 'Aim for about 20 words in the spoken message.',
+            historyMode: 'standard',
             rechat: ['speaker' => 'Nenya', 'lines' => ['Ask the steward.', '<b>She</b> knows.'], 'others' => ['Varek', 'Lydia'], 'final' => true]
         );
 
-        // The system messages (biography, personality) and the history are the ordinary ones.
-        $this->assertSame(array_slice($ordinary, 0, 4), array_slice($messages, 0, 4));
-        $this->assertStringContainsString('Born in Whiterun.', $messages[0]['content']);
-        $this->assertCount(6, $messages);
-        $turn = $messages[4]['content'];
+        // The profile (biography, personality) and the history are the ordinary ones.
+        $this->assertSame(array_slice($ordinary, 0, -2), array_slice($messages, 0, -2));
+        $this->assertStringContainsString('Born in Whiterun.', $messages[1]['content']);
+        $this->assertCount(8, $messages);
+        $turn = $messages[6]['content'];
         $this->assertStringContainsString('Nenya has just spoken, and Rebecca answers.', $turn);
         $this->assertStringContainsString("<speech_to_answer>\nNenya: Ask the steward. &lt;b&gt;She&lt;/b&gt; knows.\n</speech_to_answer>", $turn);
         $this->assertStringContainsString("<others_who_can_hear>\nVarek\nLydia\n</others_who_can_hear>", $turn);
         $this->assertStringContainsString('Bring the exchange to a natural end.', $turn);
         $this->assertStringEndsWith('Aim for about 20 words in the spoken message.', $turn);
-        $format = $messages[5]['content'];
+        $format = $messages[7]['content'];
         $this->assertStringNotContainsString('"action"', $format);
         $this->assertStringNotContainsString('"gesture"', $format);
         $this->assertStringContainsString('"rechat_target":"Optional exact name."', $format);
@@ -416,19 +478,20 @@ final class PromptManagerTest extends TestCase
             ['event_type' => 'menu_dialogue', 'speaker' => 'Nodie', 'listener' => 'Varek', 'text' => 'Need something?', 'own' => true],
             ['event_type' => 'dialogue', 'speaker' => 'Nodie', 'listener' => 'Varek', 'text' => 'Old line.', 'own' => true],
             ['event_type' => 'location', 'text' => 'Varek arrived at Rorikstead.'],
-        ]]), 'Nodie');
+        ]]), 'Nodie', historyMode: 'standard');
 
-        $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[1]);
+        $this->assertStringStartsWith('<general_instructions>', $messages[1]['content']);
+        $this->assertSame(['role' => 'user', 'content' => PromptManager::HISTORY_HEADING_XML], $messages[2]);
+        $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[3]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"happy",'
-            . '"emotion_intensity":"strong","gesture":"","lang":"en","message":"Greetings! Well met."}'], $messages[2]);
+            . '"emotion_intensity":"strong","gesture":"","lang":"en","message":"Greetings! Well met."}'], $messages[4]);
         // A vanilla line stays as the game wrote it.
-        $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something? (talking to Varek)'], $messages[3]);
+        $this->assertSame(['role' => 'user', 'content' => 'Nodie: Need something? (talking to Varek)'], $messages[5]);
         $this->assertSame(['role' => 'assistant', 'content' => '{"character":"Nodie","listener":"Varek","emotion":"neutral",'
-            . '"emotion_intensity":"medium","gesture":"","message":"Old line."}'], $messages[4]);
-        $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[5]);
-        $this->assertSame('system', $messages[6]['role']);
-        $this->assertStringContainsString('Dialogue turn for Nodie', $messages[7]['content']);
-        $this->assertCount(9, $messages);
+            . '"emotion_intensity":"medium","gesture":"","message":"Old line."}'], $messages[6]);
+        $this->assertSame(['role' => 'user', 'content' => 'Varek arrived at Rorikstead.'], $messages[7]);
+        $this->assertStringContainsString('Dialogue turn for Nodie', $messages[8]['content']);
+        $this->assertCount(10, $messages);
     }
 
     /**
@@ -441,9 +504,10 @@ final class PromptManagerTest extends TestCase
             $messages = (new PromptManager())->render($this->context([
                 'locationBeforeHistory' => 'Whiterun',
                 'history' => [['event_type' => 'dialogue', 'speaker' => 'Varek', 'listener' => 'Nodie', 'text' => 'Hi!', 'own' => false]],
-            ]), 'Nodie');
-            $this->assertSame(['role' => 'user', 'content' => 'Before the events below, Varek was at Whiterun.'], $messages[1]);
-            $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[2]);
+            ]), 'Nodie', historyMode: 'standard');
+            $this->assertSame(['role' => 'user', 'content' => PromptManager::HISTORY_HEADING_XML], $messages[2]);
+            $this->assertSame(['role' => 'user', 'content' => 'Before the events below, Varek was at Whiterun.'], $messages[3]);
+            $this->assertSame(['role' => 'user', 'content' => 'Varek: Hi! (talking to Nodie)'], $messages[4]);
 
             $messages = (new PromptManager())->render($this->context(['locationBeforeHistory' => 'Whiterun', 'history' => []]), 'Nodie');
             $this->assertStringNotContainsString('Whiterun', json_encode($messages, JSON_THROW_ON_ERROR));

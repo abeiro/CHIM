@@ -189,6 +189,60 @@ final class WaitDiaryNearbyTest extends TestCase
     }
 
     /**
+     * The requested diary reads the player's own lines to the NPC and keeps stored Recent developments; automatic ones do not read player lines.
+     */
+    public function testRequestedDiaryIncludesPlayerInputAndRecentDevelopments(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET dynamic_profile = 0, extended_data = CAST(? AS JSONB) WHERE character_id = ?",
+            [json_encode(['dynamic_biography' => ['text' => 'Lydia now trusts Varek with her life.']], JSON_THROW_ON_ERROR), $lydia]
+        );
+        $reply = $this->line($lydia, 'I will keep watch.', 1000);
+        $record = fn (array $payload, int $gamets): int => (int) ContextEvent::record(
+            WorkerDatabase::PLAYTHROUGH, 'dialogue', $gamets, 0, 'spoken',
+            [['player' => true, 'role' => 'speaker'], ['character_id' => $lydia, 'role' => 'listener']], null, [],
+            $payload, ['speech_confirmation' => 'confirmed', 'reason' => 'player_input'], null, null, new DateTimeImmutable()
+        )->getId();
+        $said = $record(['text' => 'Let us rest here.', 'speaker_name' => 'Varek', 'input_mode' => 'voice'], 1001);
+        $record(['text' => 'Translated line.', 'speaker_name' => 'Varek', 'input_mode' => 'standard',
+            'translation' => ['provider' => 'x', 'text' => 'y']], 1002);
+
+        self::assertSame([$reply], array_column(RequestedDiary::readSources(WorkerDatabase::PLAYTHROUGH, $lydia), 'event_id'));
+        $preview = (new RequestedDiaries())->preview($this->diarySubject($lydia));
+        self::assertSame([$reply, $said], array_column($preview['sources'], 'event_id'));
+        $lines = array_column($preview['sources'], 'context_line');
+        self::assertStringContainsString('Speaker: the player (named "Varek")', $lines[1]);
+        self::assertStringContainsString('The diarist ("Lydia") is the listener', $lines[1]);
+        self::assertStringContainsString('"recent_developments":"Lydia now trusts Varek with her life."', $preview['profile_context']);
+    }
+
+    /**
+     * Loading a save drops a requested diary asked for after that save, and its memory, even when its lines are older.
+     */
+    public function testLoadDropsRequestedDiariesStartedAfterTheSave(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $line = $this->line($lydia, 'I will keep watch.', 90);
+        $connection = $this->database->connection;
+        $connection->executeStatement(
+            "UPDATE core_save_point SET created_at = CLOCK_TIMESTAMP() - INTERVAL '1 minute' WHERE playthrough_id = ? AND gamets = 100",
+            [WorkerDatabase::PLAYTHROUGH]
+        );
+        $before = $this->requestedEntry($lydia, 'Written before the save.', 90, 0, $line);
+        $connection->executeStatement("UPDATE core_npc_diary SET started_at = CLOCK_TIMESTAMP() - INTERVAL '2 minutes' WHERE id = ?", [$before]);
+        $after = $this->requestedEntry($lydia, 'Written after the save.', 90, 0, $line);
+        $this->database->addMemory(90, 'Kept memory.', [$lydia], $lydia, (string) $before);
+        $this->database->addMemory(90, 'Dropped memory.', [$lydia], $lydia, (string) $after);
+
+        $connection->executeStatement("UPDATE core_memory SET source_type = 'npc_diary'");
+        Playthrough::restoreLoad(WorkerDatabase::PLAYTHROUGH, 100, null, 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa9');
+
+        self::assertSame([$before], array_map('intval', $connection->fetchFirstColumn("SELECT id FROM core_npc_diary WHERE source = 'requested'")));
+        self::assertSame([(string) $before], $connection->fetchFirstColumn("SELECT source_key FROM core_memory WHERE source_type = 'npc_diary'"));
+    }
+
+    /**
      * The previewed current profile is sent before history, and the roleplay/format instruction is the final user message.
      */
     public function testRequestedDiaryPromptIncludesProfileAndEndsWithInstruction(): void
@@ -284,6 +338,67 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertSame('after_wait', $this->provenance($faendal));
         self::assertSame(2, $this->requests);
         self::assertSame(1, $this->database->count('core_npc_diary', 'character_id = ?', [$lydia]));
+    }
+
+    /**
+     * A profile's Auto Diary lets its NPCs write without a grant; an NPC set to Off writes only with its own grant.
+     */
+    public function testProfileAutoDiaryStandsInForAGrantUnlessTheNpcTurnsItOff(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $camilla = $this->author('Camilla', '00000022');
+        $faendal = $this->author('Faendal', '00000023');
+        foreach ([$lydia, $camilla, $faendal] as $characterId) {
+            $this->line($characterId, 'We waited together.');
+        }
+        $this->database->connection->executeStatement(
+            "UPDATE core_profiles SET metadata = '{\"settings\": {\"diary.auto.enabled\": true}}'::jsonb"
+        );
+        $this->database->connection->executeStatement(
+            "UPDATE core_npc SET metadata = '{\"settings\": {\"diary.auto.enabled\": false}}'::jsonb WHERE character_id IN (?, ?)",
+            [$camilla, $faendal]
+        );
+        $preview = $this->preview($lydia, DiaryConsentScope::PartyWait);
+        self::assertFalse($preview['granted']);
+        self::assertTrue($preview['auto_diary']);
+        self::assertFalse($this->preview($camilla, DiaryConsentScope::PartyWait)['auto_diary']);
+        $grant = $this->grant($faendal, DiaryConsentScope::PartyWait);
+        $this->backdateGrants();
+        $eventId = $this->storeSkip('wait', [
+            ['character_id' => $lydia, 'rid' => '00000021'],
+            ['character_id' => $camilla, 'rid' => '00000022'],
+            ['character_id' => $faendal, 'rid' => '00000023'],
+        ], null);
+
+        $result = $this->diaries()->runJob($eventId);
+
+        ksort($result['authors']);
+        self::assertSame([$lydia => 'written', $camilla => 'no_consent', $faendal => 'written'], $result['authors']);
+        self::assertSame(2, $this->requests);
+        self::assertSame($grant, $this->consentUsed($faendal));
+        $settingConsent = $this->consentUsed($lydia);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $settingConsent);
+        self::assertSame(0, $this->database->count('core_wait_diary_consent', 'character_id = ?', [$lydia]));
+    }
+
+    /**
+     * Turning Auto Diary off during the call cancels the entry the setting allowed.
+     */
+    public function testTurningAutoDiaryOffDuringTheCallKeepsNoEntry(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $this->line($lydia, 'We waited together.');
+        $connection = $this->database->connection;
+        $connection->executeStatement("UPDATE core_profiles SET metadata = '{\"settings\": {\"diary.auto.enabled\": true}}'::jsonb");
+        $eventId = $this->storeSkip('wait', [['character_id' => $lydia, 'rid' => '00000021']], null);
+
+        $result = $this->diaries(static function () use ($connection): void {
+            usleep(300000);
+            $connection->executeStatement("UPDATE core_profiles SET metadata = '{}'::jsonb");
+        })->runJob($eventId);
+
+        self::assertSame([$lydia => 'cancelled'], $result['authors']);
+        self::assertSame('failed', $this->diaryRowStatus($lydia));
     }
 
     /**

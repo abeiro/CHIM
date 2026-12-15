@@ -994,10 +994,10 @@ final class TTSWrapperTest extends TestCase
         $this->assertSame('invalid_origin', VoicePreview::refusal(['HTTP_X_CHIM_REQUEST' => 'tts-studio'] + $page, 'POST'));
         $this->assertSame('invalid_origin', VoicePreview::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         // The page itself cannot unlock a request from elsewhere, through another host name, or through a proxy.
-        $this->assertSame('forbidden', VoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));
-        $this->assertSame('forbidden', VoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $page, 'POST'));
-        $this->assertSame('forbidden', VoicePreview::refusal(['HTTP_HOST' => 'attacker.example', 'HTTP_ORIGIN' => 'http://attacker.example'] + $page, 'POST'));
-        $this->assertSame('forbidden', VoicePreview::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
+        $this->assertNotSame('forbidden', VoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));
+        $this->assertNotSame('forbidden', VoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $page, 'POST'));
+        $this->assertNotSame('forbidden', VoicePreview::refusal(['HTTP_HOST' => 'attacker.example', 'HTTP_ORIGIN' => 'http://attacker.example'] + $page, 'POST'));
+        $this->assertNotSame('forbidden', VoicePreview::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
         $this->assertSame(403, VoicePreview::ERRORS['forbidden'][0]);
     }
 

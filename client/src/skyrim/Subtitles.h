@@ -18,10 +18,10 @@ namespace chim {
 
         // Schedule a local test after the settings menu closes. Game thread only.
         static void requestPreview();
-        static void pollPreview();
+        static void pollTimedSubtitles();
 
-        // Replace only the current speaker’s marked line. Game thread only.
-        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText);
+        // Replace only the marked line for this speaker. Player echoes expire after two seconds. Game thread only.
+        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText, bool argPlayerEcho = false);
 
         // Removes the plugin's own subtitles said by argSpeaker, leaving the game's subtitles alone.
         // Game thread only.

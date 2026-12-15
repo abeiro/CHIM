@@ -2,8 +2,12 @@
 
 Relationship checkpoints are immutable. Their opaque tokens are scoped to a
 playthrough and identify the exact applied state regardless of game time.
-The matched native client qualifies full audio and echoes the accepted evidence
-before the worker can evaluate it. A later settled exchange applies the offer.
+The matched native client qualifies full output and echoes the accepted evidence
+before the worker can evaluate it. Full output is `audio_completed` (the line's
+audio played to its end) or `subtitle_completed` (the line had no audio, for
+example without TTS, and its whole subtitle was shown); a reply is eligible with
+or without TTS audio, except one split into inline narration parts, which still
+needs its own audio. A later settled exchange applies the offer.
 `relationships.update_chance` (default 100) admits only that percent of
 acknowledged exchanges to the worker queue, chosen from a hash of the grant and
 exchange IDs; the rest are acknowledged without evaluation.

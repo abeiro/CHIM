@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
-    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
+    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
     // One line at the top of each tab whose contents do not wait for the header Save: they save with their own buttons
     // or act at once. General, Roleplay and Info are the record form, which Save stores.
     const tabSaveNotes = {
@@ -26,7 +26,7 @@
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma Tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -48,7 +48,7 @@
         canonical_name:'The character\'s name, as it appears in Skyrim.',
         lock_profile:'Stops biography imports and templates from changing this NPC.',
         base:'A short description such as "Nord, male". Generate biography reads it.',
-        oghma_knowledge_tags:'Comma-separated tags that decide which Oghma knowledge this NPC can use.',
+        oghma_knowledge_tags:'Extra comma-separated tags, on top of the ones the Oghma catalog gives this NPC by itself (its name, hold and factions).',
         voiceid:'Voice ID for TTS.',
         voicefilter:'Audio effect applied to everything this NPC says. Presets are fixed and cannot be edited.',
         dynamic_profile:'Yes updates the picked profile fields of this NPC from what it lived and keeps a short "recent developments" note in its prompt; the Backstory is never changed. Inherit follows "Dynamic profile for NPCs" of its Profile, then NPC defaults, then Global (off unless set).',
@@ -105,7 +105,7 @@
         inactive_playthrough:'The active playthrough changed, so no letter was queued. The status below was read again.',
         not_on_roster:'This NPC is not on the Background Life roster, so no letter was queued.',
         no_game_time:'The playthrough has no game time yet, so no letter was queued. Play a little and try again.',
-        may_not_write:'Only a daily companion writes letters, so no letter was queued.',
+        may_not_write:'Letters is Off for this NPC, so no letter was queued.',
         invalid_origin:'This request must be sent from this page. No letter was queued.',
         forbidden:'Send Letter works only from a browser on the server\'s computer. No letter was queued.',
         bad_request:'The request was not accepted (bad request). No letter was queued.',
@@ -168,7 +168,7 @@
     const BGL_INCEPTION_MAX = 500;
     // General > Auto Diary Wait: this NPC's standing wait-diary consent in the loaded game (api/v1/diary/wait-consent,
     // managers/Diary/WAIT.md). ui/public/index.php gives the NPC page's script tag the active playthrough and its load
-    // session for a browser on this machine only: data-diary-state local-active | remote | inactive | unavailable, with
+    // session: data-diary-state local-active | remote | inactive | unavailable, with
     // data-diary-playthrough-id and data-diary-session-id when local-active. Read once, while this script is the current one.
     const WAIT_DIARY_CONTEXT = (() => {
         const data = document.currentScript?.dataset ?? {};
@@ -183,7 +183,7 @@
     // The diary routes' same-origin marker (RequestedDiaries::MARKER); a grant or revoke is never retried on its own.
     const WAIT_DIARY_MARKER = 'requested-diary', WAIT_DIARY_WAIT_MS = 20000;
     const WAIT_DIARY_CONTEXT_TEXT = {
-        remote:'Auto Diary Wait can be read and changed only on the NPC page, in a browser on the computer running CHIM.',
+        remote:'Auto Diary Wait is not available on this page.',
         inactive:'No game is loaded, so Auto Diary Wait cannot be read or changed. Load a save, then reload this page.',
         unavailable:'The server could not read the loaded game, so Auto Diary Wait cannot be read now. Reload the page to try again.',
         missing:'This page did not receive the loaded game, so Auto Diary Wait cannot be read. Reload the page.',
@@ -192,7 +192,7 @@
     const WAIT_DIARY_ERRORS = {
         network:'No answer from the CHIM server.',
         invalid:'The server sent an answer this page cannot read.',
-        forbidden:'Wait diaries answer only a browser on the computer running CHIM.',
+        forbidden:'The server refused the wait diary request.',
         invalid_origin:'Wait diaries accept requests only from this server\'s own pages. Reload the page.',
         invalid_input:'The server did not accept this request. Reload the page and try again.',
         length_required:'The server did not accept this request. Reload the page and try again.',
@@ -257,20 +257,42 @@
         // The entity's generic description is replaced by the notes beside each field.
         pageHeading?.classList.add('npc-editor-heading');
         pageHeading?.querySelector('p.muted')?.remove();
-        // Donor title: "Edit NPC". The name stays in the accessible name (it also names the dialog), not on screen,
-        // since the NPC Name field shows it; the character ID is in the Info tab.
+        // The title names the NPC under a small "Edit NPC" line, so every tab shows whose record is open; the
+        // heading also names the dialog. The character ID is in the Info tab.
         const showTitle = () => {
             if (!heading) return;
             if (!saved && mode === 'create') { heading.textContent = 'Create NPC'; return; }
             if (!saved) return;
-            const name = document.createElement('span'); name.className = 'visually-hidden'; name.textContent = ': '+literal(saved.canonical_name);
-            heading.replaceChildren(mode === 'view' ? 'View NPC' : 'Edit NPC',name);
+            const eyebrow = document.createElement('span'); eyebrow.className = 'npc-editor-eyebrow'; eyebrow.textContent = mode === 'view' ? 'View NPC' : 'Edit NPC';
+            const gap = document.createElement('span'); gap.className = 'visually-hidden'; gap.textContent = ': ';
+            const name = document.createElement('span'); name.className = 'npc-editor-name'; name.textContent = literal(saved.canonical_name);
+            heading.replaceChildren(eyebrow,gap,name);
         };
         showTitle();
+        // The NPC's portrait beside the title: the Soulgaze picture chosen for it, else the art on its card in the list
+        // under the dialog, else the default art. A picture that does not load (gallery files are served to this
+        // machine only) falls back to the default art.
+        if (heading && saved) {
+            const bases = (page.closest('.shell') ?? document.querySelector('.shell[data-api-root]'))?.dataset ?? {};
+            const fallback = (bases.uiBase ?? '') + '/assets/npc-default.png';
+            const cardArt = page.ownerDocument.querySelector(`.npc-card[data-character-id="${CSS.escape(String(saved.character_id))}"] img.npc-race-art`);
+            let source = cardArt?.getAttribute('src') || fallback;
+            if (typeof saved.portrait_image_id === 'string' && /^[0-9a-f-]{36}$/.test(saved.portrait_image_id) && bases.apiRoot) {
+                source = bases.apiRoot + '/gallery/file/' + saved.portrait_image_id;
+            }
+            const portrait = document.createElement('img');
+            portrait.className = 'npc-editor-portrait'; portrait.alt = ''; portrait.width = 52; portrait.height = 52; portrait.decoding = 'async';
+            portrait.addEventListener('error',() => { if (!portrait.src.endsWith('/npc-default.png')) portrait.src = fallback; },{once:true});
+            portrait.src = source;
+            const titleRow = document.createElement('div'); titleRow.className = 'npc-editor-title';
+            heading.before(titleRow); titleRow.append(portrait,heading);
+        }
         let defaultProfileId = null, voiceInfo, observed = null;
         const tabs = document.createElement('div');
         tabs.className = 'npc-editor-tabs'; tabs.setAttribute('role','tablist'); tabs.setAttribute('aria-label','NPC editor categories');
-        form.before(summary,tabs);
+        // The tab row above the form; it holds My tags and the Favorite star only when the header cannot.
+        const nav = document.createElement('div'); nav.className = 'npc-editor-nav'; nav.append(tabs);
+        form.before(summary,nav);
         form.classList.add('npc-editor-form');
         const footer = form.querySelector('.form-actions');
         footer?.classList.add('npc-editor-actions');
@@ -279,7 +301,7 @@
         for (const [key,title,glyph] of categories) {
             const button = document.createElement('button'), icon = document.createElement('span');
             icon.className = 'npc-editor-tab-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent = glyph;
-            button.type = 'button'; button.className = 'npc-editor-tab';
+            button.type = 'button'; button.className = 'npc-editor-tab chim-btn-ghost chim-btn-sm';
             // The title and its dirty marker share one label, so eight tabs can stack the icon above whole words.
             const text = document.createElement('span'); text.className = 'npc-editor-tab-label'; text.append(title); if (glyph) button.append(icon); button.append(text); button.id = 'npc-editor-tab-'+key; button.dataset.npcEditorTab = key;
             button.setAttribute('role','tab'); button.setAttribute('aria-controls','npc-editor-panel-'+key); tabs.append(button); buttons.set(key,button);
@@ -450,7 +472,7 @@
             found.control.closest('label').after(note);
             found.control.setAttribute('aria-describedby',[found.control.getAttribute('aria-describedby'),note.id].filter(Boolean).join(' '));
         }
-        // Donor header row: "Tags:" and the Favorite star, above the tabs. Both are proxies: the record's own tags and
+        // Donor header row: "Tags:" and the Favorite star, in the header beside Save. Both are proxies: the record's own tags and
         // npc_favorite controls stay the submitted ones, so Save, the draft check and the leave guard are unchanged.
         const headerProxies = new Map();
         const meta = document.createElement('div'); meta.className = 'npc-editor-meta';
@@ -459,7 +481,7 @@
         if (tagsControl && !/[\r\n]/.test(tagsControl.value)) {
             const tagsLabel = document.createElement('label'); tagsLabel.className = 'npc-meta-tags'; tagsLabel.htmlFor = 'npc-meta-tags'; tagsLabel.textContent = 'My tags:';
             // Not the Oghma Tags in General: these are the user's own labels for the record.
-            const tagsInput = document.createElement('input'); tagsInput.type = 'text'; tagsInput.id = 'npc-meta-tags'; tagsInput.placeholder = 'your own labels, not Oghma tags';
+            const tagsInput = document.createElement('input'); tagsInput.type = 'text'; tagsInput.id = 'npc-meta-tags'; tagsInput.placeholder = 'your own labels, not Oghma';
             tagsInput.autocomplete = 'off'; tagsInput.spellcheck = false; tagsInput.dataset.npcTagsProxy = '';
             tagsInput.title = 'Your own labels for this NPC; stored with the record.';
             tagsInput.value = tagsControl.value;
@@ -503,7 +525,11 @@
                 star.setAttribute('aria-pressed',String(usable && favorite.box.checked));
             });
         }
-        if (meta.childElementCount) tabs.before(meta);
+        // My tags and the star sit in the header beside Save, so the tab row keeps its whole width.
+        if (meta.childElementCount) {
+            if (pageHeading && footer?.parentElement === pageHeading) footer.before(meta);
+            else nav.append(meta);
+        }
         // Voice Filter: the donor's preset select over the server's catalogue (schema voice_filter.options). It writes
         // the existing voicefilter field: None clears it (or keeps a stored "none"). A stored value that is not a
         // catalogue ID keeps its text box, as the server reads an unknown value as none.
@@ -670,6 +696,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const cleanupKey = 'dialogue.inline_narration.strip_npc_marks';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
+        const autoDiaryKey = 'diary.auto.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1207,6 +1234,18 @@
                         || generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (after) after.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Auto Diary (diary.auto.enabled): this NPC's standing choice for every playthrough over its profile, NPC Defaults
+            // and Global, Off by default. On writes the automatic diaries without the per-playthrough Allow below it; Off keeps
+            // only what those grants allow. Placed before Auto Greeting, so it follows the Auto Diary rows when they are shown.
+            toggle({key:autoDiaryKey,name:'Auto Diary (all playthroughs)',icon:'\u{1F4D9}',uid:'npc-auto-diary-setting',cellClass:'npc-auto-diary-setting-cell',optional:true,
+                attrs:{cell:'npcAutoDiarySetting',status:'npcAutoDiarySettingStatus',choice:'npcAutoDiarySettingChoice'},
+                hint:'Writes an automatic diary entry after waits and sleeps through its profile\'s Diary Connector, in every playthrough, without allowing it below.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global',
+                offNote:'Writes only where you allowed it below for the loaded game, even when its profile is On.',
+                place: cell => {
+                    const before = generalPanel.querySelector(':scope > [data-npc-auto-greeting]') ?? generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             // Auto Greeting (donor salutation_after_a_while): after Auto Diary Wait and before Prompt Head, as in the donor.
             // The Auto Diary rows are placed after Middle Term Memory, so they fall between the two. Profile and NPC scopes
@@ -2124,6 +2163,19 @@
             note.textContent = saved ? 'Not available in this editor.' : 'Create the NPC first.';
             panels.get('plans').append(note);
         }
+        // The Oghma map: read-only, outside the record form like Schedules, and read only once the tab is first shown.
+        let oghmaMap = null;
+        if (saved && mode !== 'create' && shell?.dataset.apiBase && window.ChimNpcOghmaMap) {
+            const group = document.createElement('div'); group.id = 'npc-editor-oghma-map-extra';
+            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma map');
+            (extras.get('plans') || extras.get('relationships') || form).after(group); extras.set('oghma-map',group);
+            buttons.get('oghma-map').setAttribute('aria-controls',panels.get('oghma-map').id+' '+group.id);
+            oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase});
+        } else {
+            const note = document.createElement('p'); note.className = 'muted';
+            note.textContent = saved ? 'Not available in this editor.' : 'Create the NPC first.';
+            panels.get('oghma-map').append(note);
+        }
         const apiRoot = shell?.dataset.apiRoot, uiBase = shell?.dataset.uiBase;
         const characterId = saved && Number.isSafeInteger(saved.character_id) && saved.character_id > 0 ? saved.character_id : null;
         const make = (tag,attrs = {},...children) => {
@@ -2239,7 +2291,9 @@
                 const previewOf = data => about(data) && typeof data.name === 'string'
                     && (data.connector_label === null || typeof data.connector_label === 'string') && (data.connector_host === null || typeof data.connector_host === 'string')
                     && typeof data.consent_fingerprint === 'string' && /^[0-9a-f]{64}$/.test(data.consent_fingerprint) && typeof data.granted === 'boolean'
-                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted} : null;
+                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted,
+                        // auto_diary: the Auto Diary setting (diary.auto.enabled, as saved) lets it write without a grant. Older servers omit it.
+                        auto:data.auto_diary === true} : null;
                 // Why turning On cannot start now ('' when it can). Turning Off needs only a read that shows On.
                 const onHold = () => {
                     if (busy) return 'Wait for the current request to finish.';
@@ -2264,14 +2318,15 @@
                         ? {text:onText+' Saving '+changeText(changed)+' withdraws it; allow it again after Save.',kind:'warn'}
                         : {text:onText,kind:''};
                     const hold = editable && !busy && !confirming ? onHold() : '';
-                    return {text:[spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
+                    const auto = read.auto ? 'Auto Diary (all playthroughs) is On as saved, so this NPC writes through '+connectorText(read)+' anyway.' : '';
+                    return {text:[auto || spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
                 };
                 // The word on the toggle. When the consent cannot be read it names why (no game loaded, reload needed,
                 // another computer) instead of a bare "Unknown"; the line under it gives the full reason.
                 const blockedWord = () => {
                     if (reloadNeeded) return 'Reload page';
                     if (contextState === 'inactive') return 'No game loaded';
-                    if (contextState === 'remote') return 'CHIM PC only';
+                    if (contextState === 'remote') return 'Unavailable';
                     return 'Not read';
                 };
                 const toggleWord = (on,off) => {
@@ -3880,8 +3935,7 @@
                 let reason = '';
                 if (known && !ruling && !enrollReading) {
                     if (letters.override.present && !letters.override.valid) reason = 'The stored bgl.letters value is not On or Off, so it is ignored.';
-                    else if (on && capable === false) reason = 'Letters On, but only a daily companion writes letters, so this NPC writes none.';
-                    else if (!on && capable === true) reason = 'Letters Off: this daily companion writes no letters.';
+                    else if (!on && capable === true) reason = 'Letters Off: this NPC writes no letters.';
                 }
                 lettersReason.textContent = reason;
             };
@@ -4040,12 +4094,12 @@
             };
             // Letters rule: letters is this NPC's bgl.letters as the last settings read or write gave it (undefined
             // unread, null unusable); lettersSupported once any read defined it (only then is the toggle offered). capable: a
-            // daily companion by the same read's effective bgl.schedule and bgl.relation (BglLifeWorker::mayWrite), null unknown.
+            // any NPC once its schedule and relation are read (BglLifeWorker::mayWrite: every roster NPC may write), null unknown.
             let letters, lettersSupported = false, capable = null, ruling = false;
             const capableOf = response => {
                 const of = key => Array.isArray(response?.settings) ? response.settings.find(setting => setting?.key === key)?.effective?.value : undefined;
                 const schedule = of('bgl.schedule'), relation = of('bgl.relation');
-                return typeof schedule === 'string' && typeof relation === 'string' ? schedule === 'daily' && relation === 'companion' : null;
+                return typeof schedule === 'string' && typeof relation === 'string' ? true : null;
             };
             // Hourly Tracking rule: hourly is this NPC's bgl.track.hourly as the last settings read or write gave it (undefined
             // unread, null unusable); hourlySupported once any read defined it; tracking while its PATCH is out. trackAges: the
@@ -4232,7 +4286,7 @@
                     hint = 'A letter is still queued. It cannot be written while Send Letters is Off.';
                 else if (roster && uuid(activePlaythrough) && roster.letter_pending !== true) {
                     if (roster.letter_consent === false) hint = 'Send Letters is Off for this NPC.';
-                    else if (roster.may_write === false) hint = 'Only a daily companion writes letters, so Send Letter is off.';
+                    else if (roster.may_write === false) hint = 'This NPC cannot write letters now, so Send Letter is off.';
                     else if (roster.may_write !== true) hint = 'This server does not say whether this NPC may write, so Send Letter is off.';
                 } else if (roster && !uuid(activePlaythrough) && activePlaythrough !== null) hint = 'Background Life did not say which playthrough it read, so Send Letter is off.';
                 sayLetter(hint,hint ? 'hint' : '');
@@ -4254,9 +4308,9 @@
                 value('location').textContent = npc?.place || (npc?.seen ? 'Unknown place' : 'No tracked location');
                 const latest = entries[0];
                 value('activity').textContent = latest && typeof latest.text === 'string' && latest.text ? latest.text : 'No activity recorded';
-                // Letters on an older server: its may_write (a daily companion), derived from bgl.schedule and bgl.relation.
+                // Letters on an older server: its may_write (any NPC on this server, daily companions on older ones), derived from bgl.schedule and bgl.relation.
                 // Shown only until a settings read defines the Letters rule (older servers keep this word).
-                if (!lettersSupported) lettersText.textContent = !npc ? '—' : npc.may_write === true ? 'Allowed' : npc.may_write === false ? 'Daily companions only' : 'Unknown';
+                if (!lettersSupported) lettersText.textContent = !npc ? '—' : npc.may_write === true ? 'Allowed' : npc.may_write === false ? 'Not allowed' : 'Unknown';
                 pending.hidden = !(npc && typeof npc.inception === 'string' && npc.inception);
                 pending.textContent = pending.hidden ? '' : 'Thought waiting for the next run: “'+npc.inception+'”';
                 events.replaceChildren(...entries.map(entry => {
@@ -4649,7 +4703,7 @@
                 if (typeof roster.letter_consent !== 'boolean') return {text:' The roster does not report this rule, so Send Letter may not follow it yet.',kind:'warn'};
                 if (roster.letter_consent !== value) return {text:' But the active playthrough\'s roster still reads it '+(roster.letter_consent ? 'On' : 'Off')+'. Use Refresh to read it again.',kind:'warn'};
                 if (!value && roster.letter_pending === true) return {text:' A letter is still queued. It cannot be written while Send Letters is Off.',kind:'warn'};
-                if (value && roster.may_write === false) return {text:' Send Letter stays off: only a daily companion writes letters.',kind:'done'};
+                if (value && roster.may_write === false) return {text:' Send Letter stays off: this NPC cannot write letters now.',kind:'done'};
                 return {text:'',kind:'done'};
             };
             const savedLetters = value => value ? 'Saved: Letters is On for this NPC.' : 'Saved: Letters is Off for this NPC.';
@@ -5041,7 +5095,7 @@
                 const refusal = answer => {
                     const error = answer.data?.error;
                     if (error === 'invalid_origin') return 'This server takes this change only from its own pages.';
-                    if (answer.status === 403) return 'This server refused the request (it takes edits only from this computer).';
+                    if (answer.status === 403) return 'This server refused the request.';
                     if (error === 'no_game_time') return 'This playthrough has no game time yet, so the event has no moment to go at. Play a little and try again.';
                     if (error === 'referenced') return 'A diary, memory or other saved record still points at this event, so it cannot be deleted.';
                     if (answer.status === 404 || error === 'not_found') return 'The playthrough or an NPC was not found.';
@@ -6042,7 +6096,7 @@
                 const each = action => { for (const part of Object.values(live)) action(part); };
                 if (!liveOk) {
                     const why = characterId === null ? 'This NPC has no character ID, so nothing is read from the game.'
-                        : GAME.state === 'remote' ? 'Readings from the game are shown only in a browser on the computer running CHIM.'
+                        : GAME.state === 'remote' ? 'Readings from the game are not available.'
                         : GAME.state === 'inactive' ? 'No game is loaded, so nothing is read from the game. Load a save, then reload this page.'
                         : 'This page did not receive the loaded game, so nothing is read from the game. Reload the page.';
                     each(part => { part.status.textContent = why; });
@@ -6224,6 +6278,7 @@
             if (key === 'plans') plans?.show?.();
             if (key === 'background-life') backgroundLife?.show();
             if (key === 'history') recentHistory?.show();
+            if (key === 'oghma-map') oghmaMap?.show();
             try { window.localStorage.setItem('chim-npc-editor-tab',key); } catch {}
             if (focus) buttons.get(key).focus();
         };
@@ -6309,7 +6364,7 @@
         const profileText = id => {
             if (id === null || id === undefined || id === '') return defaultProfileId
                 ? 'None · uses the legacy fallback profile ('+(profileName(defaultProfileId) || 'name not loaded')+') until the settings migration, then Global'
-                : 'None · uses Global';
+                : 'Global';
             const loaded = pickerSelect()?.querySelector('option:not([value=""]):not([data-current-pinned])');
             return profileName(id) || 'Selected profile'+(loaded ? ' · name not on loaded profile pages' : '');
         };

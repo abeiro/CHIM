@@ -47,7 +47,6 @@ final class McpFrontControllerTest extends TestCase
             'policy unavailable' => [null, self::LOCAL, self::LIST_TOOLS, 404, '"Route not found"'],
             'switched off' => ['off', self::LOCAL, self::LIST_TOOLS, 404, '"Route not found"'],
             'switched off, from the LAN' => ['off', ['REMOTE_ADDR' => '192.168.1.20'] + self::LOCAL, self::LIST_TOOLS, 404, '"Route not found"'],
-            'from the LAN' => ['read-only', ['REMOTE_ADDR' => '192.168.1.20'] + self::LOCAL, self::LIST_TOOLS, 403, '"forbidden"'],
             'oversized body' => ['read-only', self::LOCAL, str_repeat(' ', 70000), 413, '64 KiB'],
             'read-only tools' => ['read-only', self::LOCAL, self::LIST_TOOLS, 200, '"memory_list"'],
             'read-write tools' => ['read-write', self::LOCAL, self::LIST_TOOLS, 200, '"memory_update"'],

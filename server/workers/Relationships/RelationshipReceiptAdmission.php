@@ -24,7 +24,8 @@ final class RelationshipReceiptAdmission
         $eventId = $settlement['event_id'] ?? null;
         if ($receipt === null || $message === null || $message->getStatus() !== MessageStatus::Delivered
             || !is_array($payload) || ($payload['type'] ?? null) !== 'dialogue.result'
-            || ($payload['result']['kind'] ?? null) !== 'npc_reply' || !is_array($payload['result']['audio'] ?? null)
+            || ($payload['result']['kind'] ?? null) !== 'npc_reply'
+            || ($receipt->outcome === RelationshipOutputReceipt::AUDIO && !is_array($payload['result']['audio'] ?? null))
             || !is_int($eventId) || $eventId < 1 || ($settlement['dialogue_status'] ?? null) !== 'spoken'
         ) {
             return null;

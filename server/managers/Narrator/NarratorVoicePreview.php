@@ -32,7 +32,7 @@ final class NarratorVoicePreview
     public const MAX_BODY_BYTES = 4096;
 
     public const ERRORS = [
-        'forbidden' => [403, 'Narrator voice preview only answers this machine (localhost) or a user the web server has logged in.'],
+        'forbidden' => [403, 'The server refused this request.'],
         'invalid_origin' => [403, 'Narrator voice preview only accepts requests from this server\'s own page.'],
         'length_required' => [411, 'Content-Length is required.'],
         'too_large' => [413, 'The request is too large.'],
@@ -61,10 +61,8 @@ final class NarratorVoicePreview
     /**
      * Returns why a preview request is refused, or null when it may go on.
      *
-     * Access follows NPC voice preview. LocalAccess allows a user the web
-     * server logged in, using the REMOTE_USER and AUTH_TYPE it set, or a
-     * direct request from this machine. A client header cannot supply either
-     * value. A POST must also carry the preview marker and come from a page
+     * Access follows NPC voice preview. LocalAccess allows any browser that
+     * reaches the server. A POST must also carry the preview marker and come from a page
      * of this server.
      *
      * @param array<string, mixed> $server

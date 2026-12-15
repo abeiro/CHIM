@@ -35,7 +35,6 @@ final class OghmaGameplaySettings
         public readonly int $partyDays,
         public readonly int $relationshipAffinity,
         public readonly bool $bglCounts,
-        public readonly int $heardOfPerLine,
         public readonly int $maxNamesPerLevel,
         public readonly bool $deaths,
         public readonly array $crimes,
@@ -75,7 +74,6 @@ final class OghmaGameplaySettings
             $int(ConfigManager::OGHMA_GAMEPLAY_KNOWS_PARTY_DAYS),
             $int(ConfigManager::OGHMA_GAMEPLAY_KNOWS_RELATIONSHIP_AFFINITY),
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_KNOWS_BGL_COUNTS),
-            $config->isOn(ConfigManager::OGHMA_GAMEPLAY_KNOWS_HEARD_OF) ? $int(ConfigManager::OGHMA_GAMEPLAY_KNOWS_HEARD_OF_PER_LINE) : 0,
             $int(ConfigManager::OGHMA_GAMEPLAY_KNOWS_MAX_NAMES),
             $config->isOn(ConfigManager::OGHMA_GAMEPLAY_FACTS_DEATHS),
             [
