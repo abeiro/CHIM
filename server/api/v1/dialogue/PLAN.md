@@ -2832,7 +2832,8 @@ the history, and the short text is only a hint of tone or direction. Both
 leads are editable in the Prompts Manager (`player_auto_chat` and
 `player_auto_chat_continue`); the JSON answer rules after them are fixed. The
 choice is made on the server, so it applies to the Auto Chat mode and to a
-`**` line alike.
+`**` line alike. A `**` typed alone in the chat is sent as the instruction `...`, so
+it always gets the continuation prompt.
 
 On success the field is removed, `dialogue.text` is replaced, and
 `dialogue.auto_chat_instruction` keeps the typed instruction in the stored
