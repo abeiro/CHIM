@@ -27,6 +27,12 @@ final class SceneDescription
     public const MAX_SIDE = 1280;
     public const MAX_TEXT_BYTES = 1024;
     private const MAX_RESPONSE_BYTES = 32768;
+    // Room for a model that reasons before it answers; was 150, which a reasoning model used up thinking.
+    private const MAX_TOKENS = 1024;
+    private const CHAT_TIMEOUT_SECONDS = 20;
+    // OpenRouter's reasoning settings: off, or the least a model that must reason allows; never returned.
+    private const NO_REASONING = ['enabled' => false, 'exclude' => true];
+    private const LEAST_REASONING = ['effort' => 'minimal', 'exclude' => true];
 
     /** Checks the image type and decoded dimensions before any provider receives it. */
     public static function validateImage(string $jpeg): void
@@ -124,7 +130,7 @@ final class SceneDescription
         try {
             $description = match ($driver) {
                 'llamacpp' => self::llamaCpp($url, $key, $jpeg, $text),
-                default => self::chatCompletions($url, $model, $key, $jpeg, $text),
+                default => self::chatCompletions($driver, $url, $model, $key, $jpeg, $text),
             };
         } catch (\Throwable $error) {
             // The provider's facts (HTTP status, its error, the finish reason, an excerpt) go into the log row.
@@ -155,15 +161,46 @@ final class SceneDescription
     /**
      * An OpenAI-compatible chat-completions call with the image as a data URI.
      */
-    private static function chatCompletions(string $url, string $model, ?string $key, string $jpeg, string $text): string
+    private static function chatCompletions(string $driver, string $url, string $model, ?string $key, string $jpeg, string $text): string
     {
         $headers = ['Content-Type: application/json'];
         if ($key !== null) {
             $headers[] = 'Authorization: Bearer ' . $key;
         }
-        $payload = json_encode([
+        $request = self::chatBody($driver, $model, $jpeg, $text);
+        try {
+            $body = self::post($url, $headers, json_encode($request, JSON_THROW_ON_ERROR), self::CHAT_TIMEOUT_SECONDS);
+        } catch (VisionProviderException $error) {
+            // Some models cannot stop reasoning (GLM: "Reasoning is mandatory for this endpoint"):
+            // ask once more with the least reasoning they allow instead.
+            if (!isset($request['reasoning']) || ($error->details()['http_status'] ?? null) !== 400
+                || stripos((string) ($error->details()['provider_error'] ?? ''), 'reasoning') === false) {
+                throw $error;
+            }
+            $request['reasoning'] = self::LEAST_REASONING;
+            $body = self::post($url, $headers, json_encode($request, JSON_THROW_ON_ERROR), self::CHAT_TIMEOUT_SECONDS);
+        }
+        $response = self::decode($body);
+        $choice = is_array($response['choices'][0] ?? null) ? $response['choices'][0] : [];
+
+        return self::usable($choice['message']['content'] ?? null, $body, $response, $choice['finish_reason'] ?? null);
+    }
+
+    /**
+     * The chat-completions request body.
+     *
+     * OpenRouter is asked not to reason: a description needs no reasoning, and a reasoning model
+     * (GLM, DeepSeek) otherwise spends the whole token budget thinking and returns no text
+     * (finish_reason=length). The budget still leaves room for a model that cannot stop reasoning;
+     * the answer itself stays bounded by MAX_TEXT_BYTES.
+     *
+     * @return array<string, mixed>
+     */
+    private static function chatBody(string $driver, string $model, string $jpeg, string $text): array
+    {
+        $body = [
             'model' => $model,
-            'max_tokens' => 150,
+            'max_tokens' => self::MAX_TOKENS,
             'messages' => [[
                 'role' => 'user',
                 'content' => [
@@ -171,12 +208,12 @@ final class SceneDescription
                     ['type' => 'image_url', 'image_url' => ['url' => 'data:image/jpeg;base64,' . base64_encode($jpeg)]],
                 ],
             ]],
-        ], JSON_THROW_ON_ERROR);
-        $body = self::post($url, $headers, $payload, 12);
-        $response = self::decode($body);
-        $choice = is_array($response['choices'][0] ?? null) ? $response['choices'][0] : [];
+        ];
+        if ($driver === 'openrouter') {
+            $body['reasoning'] = self::NO_REASONING;
+        }
 
-        return self::usable($choice['message']['content'] ?? null, $body, $response, $choice['finish_reason'] ?? null);
+        return $body;
     }
 
     /**

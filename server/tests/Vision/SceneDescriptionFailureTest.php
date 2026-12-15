@@ -77,6 +77,15 @@ final class SceneDescriptionFailureTest extends TestCase
         self::assertSame('<html>Bad gateway</html>', $error->details()['response_excerpt']);
     }
 
+    public function testOpenRouterIsAskedNotToReasonWithRoomToAnswer(): void
+    {
+        $body = $this->call('chatBody', 'openrouter', 'z-ai/glm-5.3-flash', "\xff\xd8\xff\xd9", 'Describe.');
+
+        self::assertSame(['enabled' => false, 'exclude' => true], $body['reasoning']);
+        self::assertGreaterThanOrEqual(1024, $body['max_tokens']);
+        self::assertArrayNotHasKey('reasoning', $this->call('chatBody', 'openai', 'gpt-4o-mini', "\xff\xd8\xff\xd9", 'Describe.'));
+    }
+
     public function testUsableTextIsReturnedTrimmed(): void
     {
         self::assertSame('Freckles, grey skin', $this->call('usable', "  Freckles, grey skin \n"));
