@@ -1092,10 +1092,9 @@ window.ChimSettings = (() => {
         const range = Number.isFinite(minimum) && Number.isFinite(maximum) ? ` Allowed: ${minimum} to ${maximum} seconds.` : '';
         return 'An attempt is one automatic diary request for one NPC, written or not. Diaries you request yourself are not affected.' + range;
     };
-    // Dynamic biography fields: a fixed list edited as labelled checkboxes. The row's hidden value control carries the
-    // picked names as JSON in this order, so drafts, Save All and presets read it like any other array setting.
+    // Fixed tag lists use catalog order for drafts, Save All and presets.
     const bioFieldChoices = [['personality','Personality'],['occupation','Occupation'],['speechstyle','Speech Style'],['goals','Goals'],['core','Core'],['appearance','Appearance']];
-    // Game event comments: the events a nearby NPC may comment on, edited the same way as the biography fields.
+    // The tenth selectable event is followed by a separately configured interjection in the rules table.
     const eventCommentChoices = [['mighty_kill','Dragon or far stronger foe felled'],['shout_learned','Shout learned'],['dragon_soul','Dragon soul'],
         ['level_up','Level up'],['bleedout','Bleedout'],['woke_up','Waking up'],['fast_travel_arrival','Fast travel or carriage arrival'],
         ['location_entered','Entering a named place'],['lockpick','Lockpicking'],
@@ -1256,6 +1255,7 @@ window.ChimSettings = (() => {
         return `Includes ${shown} of ${keys.length} sections when available.` + (unknown.length
             ? ` Saved but not offered by this server: ${unknown.map(String).join(', ')}; removed on the next save of this row.` : '');
     };
+    const isTagList = (entry) => ['name_list','spell_name_list','emotion_list','event_type_list','dynamic_biography_field_list','event_comment_type_list'].includes(entry.type);
     const isFieldList = (entry) => entry.type === 'dynamic_biography_field_list' || entry.type === 'event_comment_type_list' || isSectionList(entry);
     // A field-list box is ticked for a listed key, except a section box, which is ticked while the section is shown.
     const fieldListKeys = (entry) => isSectionList(entry) ? sectionKeys(entry) : fieldChoices(entry).map(([key]) => key);
@@ -1295,13 +1295,15 @@ window.ChimSettings = (() => {
         }
         if (choices?.[entry.key]) return choices[entry.key];
         // The two-step chat fallback lists chat connectors only: a JEV connector is never asked as chat.
-        if (entry.key === 'llm.action_fallback_connector_id' || entry.key === 'llm.dialogue_fallback_connector_id') return (Array.isArray(choices?.llm) ? choices.llm : []).filter((item) => item?.decision_only !== true && !jevModel(item?.model));
+        if (['llm.action_fallback_connector_id','llm.dialogue_fallback_connector_id','diary.connector_id'].includes(entry.key)) return (Array.isArray(choices?.llm) ? choices.llm : []).filter((item) => item?.decision_only !== true && !jevModel(item?.model));
         if (llmChoiceKeys.has(entry.key)) return choices?.llm;
         if (entry.key === 'tts.npc_connector_id') return choices?.['player.tts_connector_id'];
         return undefined;
     };
     // The empty choice of a global connector route means "no global value": the route's own fallback applies.
     const emptyChoices = {
+        'vision.connector_id':'Off',
+        'diary.connector_id':'Use large background model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
@@ -1327,28 +1329,6 @@ window.ChimSettings = (() => {
         'speech.open_mic.margin_db':'Automatic',
         'speech.open_mic.noise_floor_dbfs':'Not calibrated',
         'speech.open_mic.speech_level_dbfs':'Not calibrated',
-    };
-    // Numbers edited with a native slider paired with a compact number field (HerikaServer ui/core/tmpl/metadata_json_editor.php
-    // .range-pair), each following the other. A deliberate edit stays in [min, max]; the server keeps its wider range, so an
-    // older saved value outside the track is shown as saved and written back unchanged until the slider or field is edited.
-    // Unset rests the thumb at max with the field blank and stays distinct from an explicit value: only an edit or Reset/Use
-    // Global changes it. Unlike the donor's metaClamp, typing is never clamped: an out-of-range or blank entry is flagged and refused at save.
-    const sliderSettings = {
-        'conversations.variation':{min:0,max:50,unit:'%',field:'percent',text:(n) => n + '%',spoken:(n) => n + ' percent'},
-        'conversations.overlap':{min:0,max:100,unit:'%',field:'percent',text:(n) => n + '%',spoken:(n) => n + ' percent'},
-    };
-    // A typed slider value: a whole number in [min, max], or the reason it is refused. Blank is never read as 0.
-    const sliderTyped = (slider, field) => {
-        const text = field.value.trim();
-        if (!field.validity.badInput && /^\d+$/.test(text) && Number(text) >= slider.min && Number(text) <= slider.max) return {number:Number(text)};
-        return {error:`Enter a whole number from ${slider.min} to ${slider.max}${slider.unit}.`};
-    };
-    // Where the thumb sits and what the row's hidden slider_stored marker holds: '' (the slider's own value), 'unset', or a saved value off the track.
-    const sliderState = (slider, value) => {
-        if (value === null || value === undefined) return {position:slider.max,stored:'unset'};
-        const number = Number(value);
-        if (Number.isInteger(number) && number >= slider.min && number <= slider.max) return {position:number,stored:''};
-        return {position:Number.isFinite(number) ? Math.min(slider.max,Math.max(slider.min,Math.round(number))) : slider.max,stored:JSON.stringify(value)};
     };
     // Row icons from HerikaServer 47eaae92 ui/global_settings.php icon_for_field(): the donor icon of each chim setting
     // that has a donor counterpart, then the donor's own keyword fallbacks, applied to the chim key.
@@ -1725,7 +1705,7 @@ window.ChimSettings = (() => {
     // Two stored switches shown as one choice. Each option is the explicit [first, second] pair it saves; the readers
     // let the first switch win. The effective choice is shown without changing a mixed or inherited stored pair.
     // The raw keys keep their own revisions, presets,
-    // import and export; a choice made here saves both through PATCH /config or PATCH /…/settings in one request.
+    // import and export. Only history timestamps support a combined write.
     const settingPairs = [
         {id:'context.history_timestamps',label:'History timestamps',keys:['context.exact_timestamps','context.rough_timestamps'],
             description:'Time labels in conversation history: Relative adds rough labels such as “About an hour ago”, Exact adds in-game dates and times. The oldest labels are dropped when space runs out.',
@@ -1738,7 +1718,7 @@ window.ChimSettings = (() => {
     ];
     // What applies for two switch values: the pair's own chooser, else the first switch wins, then the second, else the first option.
     const pairChoice = (pair, first, second) => pair.options[pair.choose ? pair.choose(first,second) : first === true ? 2 : second === true ? 1 : 0];
-    // A state is {key: {present, value}}; only both set to one option's pair, or both unset, saves through the pair route.
+    // Canonical pairs have both keys set to one option, or both unset.
     const pairCanonical = (pair, state) => {
         const [first, second] = pair.keys.map((key) => state[key]);
         if (first.present !== second.present) return false;
@@ -1909,7 +1889,7 @@ window.ChimSettings = (() => {
             const schema = entry.json_schema || {};
             if (value === null || value === undefined) return choices ? (emptyChoices[entry.key] || 'Not selected') : (blankNumbers[entry.key] || 'Not set');
             if (typeof value === 'boolean') return value ? 'On' : 'Off';
-            if (sliderSettings[entry.key] && typeof value === 'number') return sliderSettings[entry.key].text(value);
+            if (entry.unit === 'percent' && typeof value === 'number') return value + '%';
             if (choices) return zeroOff.has(entry.key) && Number(value) === 0 ? 'Off' : choiceLabel(jevKeys.has(entry.key) ? llmCatalog : choices,value);
             if (schema.enum) {
                 const index = schema.enum.indexOf(value);
@@ -1943,20 +1923,6 @@ window.ChimSettings = (() => {
                 ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)))}</select>`;
             if (schema.enum) return `<select ${attributes}>${schema.enum.map((item,index) => `<option value="${escape(item)}"${item === value ? ' selected' : ''}>${escape(schema.enumNames?.[index] || item)}</option>`).join('')}</select>`;
             if (schema.type === 'boolean') return `<input type="checkbox" ${attributes} value="true"${value === true ? ' checked' : ''}>`;
-            const slider = sliderSettings[entry.key];
-            if (slider) {
-                const state = sliderState(slider,value);
-                const typed = state.stored === 'unset' ? '' : state.stored === '' ? String(state.position) : String(value);
-                // The slider keeps the row label and announces its state through aria-valuetext; the field has its own name and
-                // reads the note (unset, kept older value or why a typed entry is refused) as its description. The note itself
-                // is hidden from the reading order so it is not read twice. The field is a value part: disabled while a profile inherits.
-                return `<input ${attributes} type="range" min="${slider.min}" max="${slider.max}" step="1" value="${state.position}" data-slider>`
-                    + `<span class="setting-slider-field"><input type="number" id="${id}-number" min="${slider.min}" max="${slider.max}" step="1" inputmode="numeric" placeholder="—" value="${escape(typed)}"`
-                    + ` aria-label="${escape(settingLabel(entry.key))} in ${slider.field}, ${slider.min} to ${slider.max}" aria-describedby="${id}-note ${describedBy}" data-value-part data-slider-number>`
-                    + `<span class="setting-slider-unit" aria-hidden="true">${slider.unit}</span></span>`
-                    + `<input type="hidden" name="slider_stored" value="${escape(state.stored)}">`
-                    + `<output class="setting-slider-value" id="${id}-note" for="${id} ${id}-number" data-slider-value aria-hidden="true"></output>`;
-            }
             if (['integer','number'].includes(schema.type)) return `<input ${attributes} type="number"${blankNumbers[entry.key] ? ` placeholder="${escape(blankNumbers[entry.key])}"` : ''} step="${schema.type === 'integer' ? '1' : 'any'}"${schema.minimum !== undefined && schema.minimum !== null ? ` min="${schema.minimum}"` : ''}${schema.maximum !== undefined && schema.maximum !== null ? ` max="${schema.maximum}"` : ''} value="${escape(value)}">`;
             if (isSectionList(entry)) {
                 const omitted = Array.isArray(value) ? value : [];
@@ -1979,21 +1945,18 @@ window.ChimSettings = (() => {
                 const rules = value && typeof value === 'object' ? value : {};
                 const cell = (event, field, own, fallback, label, max) => `<input type="number" min="0" max="${max}" step="1" data-value-part`
                     + ` data-rule-event="${escape(event)}" data-rule-field="${field}" placeholder="${escape(String(fallback))}"`
-                    + ` aria-label="${escape(label)}" value="${Number.isInteger(own) ? own : ''}" style="width:6.5rem">`;
+                    + ` aria-label="${escape(label)}" value="${Number.isInteger(own) ? own : ''}">`;
                 return `<input type="hidden" ${attributes} value="${escape(ruleJson(entry,rules))}">`
                     + `<table class="setting-rule-table" aria-describedby="${describedBy}" data-rule-table><thead><tr><th scope="col">Event</th>`
-                    + '<th scope="col">Chance (%)</th><th scope="col">Cooldown (s)</th></tr></thead><tbody>'
-                    + Object.entries(ruleDefaults(entry)).map(([event,row]) => `<tr><th scope="row" style="font-weight:normal">${escape(row.label)}</th>`
+                    + '<th scope="col">How often</th><th scope="col">Wait after</th></tr></thead><tbody>'
+                    + Object.entries(ruleDefaults(entry)).map(([event,row]) => `<tr><th scope="row" data-event-title>${escape(row.label)}</th>`
                         + `<td>${cell(event,'chance',rules[event]?.chance,row.chance,row.label + ' chance, blank for ' + row.chance,100)}</td>`
                         + `<td>${cell(event,'cooldown_seconds',rules[event]?.cooldown_seconds,row.cooldown_seconds,row.label + ' cooldown in seconds, blank for ' + row.cooldown_seconds,86400)}</td></tr>`).join('')
                     + '</tbody></table>';
             }
-            if (isFieldList(entry)) {
-                const picked = Array.isArray(value) ? value : [];
-                return `<input type="hidden" ${attributes} value="${escape(fieldListJson(entry,picked))}">`
-                    + `<span class="setting-field-list" role="group" aria-label="${escape(settingLabel(entry.key))}" aria-describedby="${describedBy}" data-field-list style="display:inline-flex;flex-wrap:wrap;gap:.25rem .9rem;align-items:center">`
-                    + fieldChoices(entry).map(([key,title]) => `<label style="display:inline-flex;align-items:center;gap:.3rem;margin:0;width:auto;font-weight:normal"><input type="checkbox" data-value-part value="${key}"${picked.includes(key) ? ' checked' : ''}> ${escape(title)}</label>`).join('')
-                    + '</span>';
+            if (isTagList(entry)) {
+                const items = isFieldList(entry) ? fieldListJson(entry,value) : JSON.stringify(value ?? []);
+                return `<input type="hidden" ${attributes} value="${escape(items)}">`;
             }
             if (schema.type === 'array' || entry.type === 'multiline_text') return `<textarea ${attributes} rows="4">${escape(schema.type === 'array' ? JSON.stringify(value,null,2) : value)}</textarea>`;
             return `<input ${attributes} value="${escape(value)}">`;
@@ -2011,53 +1974,24 @@ window.ChimSettings = (() => {
             }
         };
         // Places a value in a row's control without making it a draft by itself.
-        // A slider row's note under the pair: its unset meaning, a saved value off the track, or why a typed entry is refused.
-        // The field shows the number itself, so a plain valid value leaves the note empty.
-        const paintSlider = (form, entry) => {
-            const slider = sliderSettings[entry.key], control = form.elements.value, stored = form.elements.slider_stored.value;
-            const position = Number(control.value), output = form.querySelector('[data-slider-value]');
-            const field = form.querySelector('[data-slider-number]'), refused = field.getAttribute('aria-invalid') === 'true';
-            let shown = '', spoken;
-            if (refused) {
-                shown = sliderTyped(slider,field).error + ' Not saved until fixed.';
-                spoken = slider.spoken(position) + '. The typed value is not valid';
-            } else if (stored === 'unset') {
-                shown = 'Not set · ' + blankNumbers[entry.key];
-                spoken = 'Not set, ' + blankNumbers[entry.key] + (form.elements.mode.value === 'override' ? '. Move the slider or type a value to choose one' : '');
-            } else if (stored !== '') {
-                const saved = JSON.parse(stored);
-                shown = `Saved ${slider.text(saved)} is kept (${saved > slider.max ? 'over ' + slider.text(slider.max) : 'off the slider'}) until you edit it.`;
-                spoken = `Saved value ${slider.spoken(saved)}, outside the slider's ${slider.min} to ${slider.max} range. Editing replaces it`;
-            } else {
-                spoken = slider.spoken(position);
-            }
-            output.textContent = shown;
-            output.classList.toggle('is-unset',stored === 'unset' && !refused);
-            output.classList.toggle('is-legacy',stored !== '' && stored !== 'unset' && !refused);
-            output.classList.toggle('is-invalid',refused);
-            control.setAttribute('aria-valuetext',spoken);
-        };
         const setControl = (form, entry, value) => {
             const control = form.elements.value;
-            if (sliderSettings[entry.key]) {
-                const state = sliderState(sliderSettings[entry.key],value), field = form.querySelector('[data-slider-number]');
-                control.value = String(state.position);
-                form.elements.slider_stored.value = state.stored;
-                field.value = state.stored === 'unset' ? '' : state.stored === '' ? String(state.position) : String(value);
-                field.removeAttribute('aria-invalid');
-                paintSlider(form,entry);
-                return;
-            }
+            control.dispatchEvent(new Event('settings-reset'));
             if (isRuleTable(entry)) {
                 const rules = value && typeof value === 'object' ? value : {};
                 for (const part of form.querySelectorAll('[data-value-part]')) {
+                    part.dispatchEvent(new Event('settings-reset'));
                     const own = rules[part.dataset.ruleEvent]?.[part.dataset.ruleField];
                     part.value = Number.isInteger(own) ? String(own) : '';
                 }
                 control.value = ruleJson(entry,rules);
                 return;
             }
-            if (isFieldList(entry)) {
+            if (isTagList(entry)) {
+                control.value = isFieldList(entry) ? fieldListJson(entry,value) : JSON.stringify(value ?? []);
+                return;
+            }
+            if (isSectionList(entry)) {
                 for (const box of form.querySelectorAll('[data-value-part]')) box.checked = fieldListTicked(entry,value,box.value);
                 control.value = fieldListJson(entry,value);
                 refreshSectionCards(form,entry,value);
@@ -2096,7 +2030,11 @@ window.ChimSettings = (() => {
             let saved = initiallyDirty ? null : snapshot();
             let pending = false;
             let uncertain = false;
-            const changed = () => pending || uncertain || snapshot() !== saved;
+            // A custom wait can be invalid while its sparse stored field is still blank.
+            const hasRuleTable = form.hasAttribute('data-key') && form.querySelector('[data-rule-table]') !== null;
+            const invalidNumber = () => hasRuleTable && form.elements.mode?.value !== 'inherit'
+                && form.querySelector('.sc-amount[aria-invalid=true], [data-rule-field]:invalid');
+            const changed = () => pending || uncertain || snapshot() !== saved || Boolean(invalidNumber());
             const status = form.querySelector('[data-status]');
             const refresh = () => {
                 // Global rows edit directly; a profile row's value is only editable while it overrides.
@@ -2104,11 +2042,17 @@ window.ChimSettings = (() => {
                 for (const control of controls) control.disabled = pending || (inherit && isValue(control));
                 form.classList.toggle('is-dirty', changed());
                 view(pending);
+                form.refreshControls?.();
                 syncSaveAll();
             };
             const write = async () => {
                 if (pending || uncertain) return false;
                 if (!changed()) return true;
+                const invalid = invalidNumber() || form.querySelector('.sc-amount:invalid');
+                if (invalid && form.elements.mode?.value !== 'inherit') {
+                    status.textContent = invalid.validationMessage || 'Correct the custom wait or reset the event before saving.';
+                    return false;
+                }
                 pending = true;
                 refresh();
                 status.textContent = 'Saving…';
@@ -2121,12 +2065,12 @@ window.ChimSettings = (() => {
                     return true;
                 } catch (error) {
                     uncertain = !error.status || error.status >= 500;
-                    status.textContent = uncertain ? `${error.settingsPartial ? 'One imported value was saved. ' : ''}Save outcome unknown. Copy your draft, then reload to check saved values. No automatic retry.`
+                    status.textContent = uncertain ? `${error.settingsPartial ? 'One value was saved. ' : ''}Save outcome unknown. Copy your draft, then reload to check saved values. No automatic retry.`
                         // A revision conflict: someone saved this value after the page read it, so nothing was written.
                         : error.status === 409 ? error.settingsPartial
-                            ? 'One imported value was saved. Another changed elsewhere after the page was read. Copy the remaining draft, then reload.'
+                            ? 'One value was saved. Another changed elsewhere after the page was read. Copy the remaining draft, then reload.'
                             : 'Not saved: this value changed elsewhere after the page was read. Your draft is kept; copy it, then reload to see the saved value.'
-                        : `${error.settingsPartial ? 'One imported value was saved. ' : ''}${error.message} Your draft is kept.`;
+                        : `${error.settingsPartial ? 'One value was saved. ' : ''}${error.message} Your draft is kept.`;
                     return false;
                 } finally {
                     pending = false;
@@ -2136,8 +2080,10 @@ window.ChimSettings = (() => {
             };
             const draft = {changed,write,saving:() => pending,uncertain:() => uncertain,snapshot,form,refresh};
             drafts.push(draft);
-            form.addEventListener('input',refresh);
-            form.addEventListener('change',refresh);
+            // A display unit or an unfinished tag is not a separate saved preference.
+            const onEdit = event => { if (controls.includes(event.target)) refresh(); };
+            form.addEventListener('input',onEdit);
+            form.addEventListener('change',onEdit);
             // Enter never writes one row on its own; Save All is the only write path.
             form.addEventListener('submit', (event) => event.preventDefault());
             refresh();
@@ -2160,7 +2106,7 @@ window.ChimSettings = (() => {
             const check = entry.json_schema.type === 'boolean' && !choices && !entry.json_schema.enum;
             const jev = Boolean(choices) && jevKeys.has(entry.key);
             const actions = global
-                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset</button>`
+                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset to default</button>`
                 : `<button type="button" class="setting-action" data-inherit aria-label="${rowWords.clearLabel(label)}">${rowWords.clear}</button>`
                     + `<button type="button" class="setting-action" data-override aria-label="${rowWords.setLabel(label)}">${rowWords.set}</button>`;
             // Donor shapes: a Global row is a ui/global_settings.php .provider-card (title | control | help); a profile row is
@@ -2171,7 +2117,7 @@ window.ChimSettings = (() => {
                 ${providerTitle(entry.key,`<label class="setting-label" for="${id}">${label}</label>`)}
                 <div class="setting-control${global ? ' provider-body' : ''}">
                     ${global ? '' : '<span class="setting-inherited" data-inherited></span>'}
-                    <span class="setting-value${check ? ' is-check' : ''}${sliderSettings[entry.key] ? ' is-slider' : ''}" data-value>${input(entry,value,choices,id,`${jev ? id + '-jev ' : ''}${id}-desc ${id}-status`)}</span>
+                    <span class="setting-value${check ? ' is-check' : ''}" data-value>${input(entry,value,choices,id,`${jev ? id + '-jev ' : ''}${id}-desc ${id}-status`)}</span>
                     <span class="setting-tag" data-tag title="${global ? 'Saved Global value' : rowWords.tagTitle}">${global ? 'Global' : rowWords.tag}</span>
                     <span class="setting-actions" data-actions>${actions}</span>
                 </div>
@@ -2193,7 +2139,7 @@ window.ChimSettings = (() => {
             const present = parts.some((part) => part.override.present);
             const invalid = parts.some((part) => part.override.present && part.override.valid === false);
             const actions = global
-                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset</button>`
+                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset to default</button>`
                 : `<button type="button" class="setting-action" data-inherit aria-label="${rowWords.clearLabel(label)}">${rowWords.clear}</button>`
                     + `<button type="button" class="setting-action" data-override aria-label="${rowWords.setLabel(label)}">${rowWords.set}</button>`;
             const findKeys = [entry.key,...pair.keys,...pair.keys.map(settingLabel)].join(' ');
@@ -2397,6 +2343,14 @@ window.ChimSettings = (() => {
             box.addEventListener('focusin', () => { if (shown.length && !dismissed) setOpen(true); });
             return box;
         };
+        // Search and reset must land on the visible editor, even for a hidden JSON value or segmented choice.
+        const focusControl = (row, target) => {
+            if (!target?.getClientRects().length || target.disabled) {
+                target = [...row.querySelectorAll('input,select,textarea,button')].find(field =>
+                    !field.disabled && field.tabIndex >= 0 && field.getClientRects().length);
+            }
+            target?.focus({preventScroll:true});
+        };
         // Brings a found row into view, opens a closed card around it, marks it briefly and focuses its control.
         // The mark is removed after a short time, also when reduced motion shows it without animation.
         let foundRow = null, foundTimer = 0;
@@ -2418,13 +2372,13 @@ window.ChimSettings = (() => {
             row.classList.add('is-found');
             foundRow = row;
             foundTimer = setTimeout(() => { row.classList.remove('is-found'); }, 2400);
-            (target || row).focus({preventScroll:true});
+            focusControl(row,target);
         };
         // Finder items for the editable rows of this page: a row with a labelled control, in page order.
         const findableRows = (sectionOf, noteOf) => [...container.querySelectorAll('.setting-row:not(.is-readonly)')].flatMap((row) => {
             const label = row.querySelector('label.setting-label[for]');
             const target = label && document.getElementById(label.htmlFor);
-            const control = target?.type === 'hidden' ? row.querySelector('[data-value-part]') : target;
+            const control = target?.type === 'hidden' ? row.querySelector('[data-value-part],.sc-add') : target;
             if (!control) return [];
             // A paired row is also found by both raw keys and their former labels.
             return [{label:label.textContent.trim(),key:row.dataset.findKeys || row.dataset.key || row.dataset.slot || row.dataset.connector || '',
@@ -2543,9 +2497,7 @@ window.ChimSettings = (() => {
         };
         // Raw key → the state its paired row shows, so a Settings Preset reads the pair's draft per key.
         const pairDrafts = new Map();
-        // One paired row. A choice, Reset or Inherit is an explicit change of both keys and saves them in one request
-        // with each key's saved state or revision as its guard. A raw state staged by Import keeps the single-key
-        // routes, writing only the keys it changed. Nothing is written until Save All.
+        // Save All keeps each key's guard. Imported raw values use the individual setting routes.
         const wirePair = (entry, global, profileId, inheritedOf, {ownSources = ['profile'], nextLevel = 'Global or the built-in default', copy = true} = {}) => {
             const {pair, parts} = entry;
             const form = container.querySelector('#' + rowId(global,entry.key)).closest('form');
@@ -2594,7 +2546,7 @@ window.ChimSettings = (() => {
                 pairNote.hidden = canonical;
                 pairNote.textContent = canonical ? '' : 'Mixed: ' + describe(state) + '. ' + choiceIn(state)[1] + ' applies. '
                     + (via === 'raw' && draft?.changed() ? 'Save All saves each setting on its own, as staged. ' : '')
-                    + 'Choose an option to save both together.';
+                    + 'Choose an option to update both settings.';
             };
             const stage = (next, how, remember = true) => {
                 state = next;
@@ -2615,7 +2567,7 @@ window.ChimSettings = (() => {
                 tag.hidden = !override;
                 for (const button of [reset,inheritButton,overrideButton]) if (button) button.disabled = pending;
                 paintNote();
-                if (global) { reset.hidden = !override; note.hidden = !override; return; }
+                if (global) { reset.disabled = pending || !override; note.hidden = !override; return; }
                 valueWrap.hidden = !override;
                 inheritButton.hidden = !override;
                 overrideButton.hidden = override;
@@ -2632,7 +2584,7 @@ window.ChimSettings = (() => {
                 if (override || form.classList.contains('is-dirty')) form.dataset.listed = 'true';
             };
             if (global) {
-                reset.addEventListener('click', () => { stage(unset(),'pair'); control.focus(); });
+                reset.addEventListener('click', () => { stage(unset(),'pair'); focusControl(form,control); });
             } else {
                 // Override starts from what this record saves, else from the choice it inherits now; Inherit clears both keys.
                 overrideButton.addEventListener('click', () => {
@@ -2640,7 +2592,7 @@ window.ChimSettings = (() => {
                     else if (parts.some((part) => part.override.present)) stage(savedState(),'raw');
                     else stage(fromOption(choiceIn(unset())),'pair');
                     retained = null;
-                    control.focus();
+                    focusControl(form,control);
                 });
                 inheritButton.addEventListener('click', () => {
                     retained = {state,via};
@@ -2667,12 +2619,16 @@ window.ChimSettings = (() => {
                     return saved ? !sameState(saved,target[part.key]) : via === 'pair' || importedKeys.has(part.key);
                 });
                 if (!changed.length) return;
-                if (via === 'pair' && pairCanonical(pair,target)) {
+                const quest = pair.id === 'quest.vanilla.mode';
+                if (!quest && via === 'pair' && pairCanonical(pair,target)) {
                     const changes = Object.fromEntries(parts.map((part) => [part.key,{...target[part.key],expected:guard(part)}]));
                     const result = await api(path,{changes});
                     if (disposed) return;
                     for (const part of parts) adoptPart(part,result,target[part.key],global,profileId,ownSources,false);
                 } else {
+                    // Quest switches only support individual writes. Set Watch only before enabling,
+                    // or turn the feature off first, so an interrupted change cannot switch it to Live.
+                    if (quest && choiceIn(target)[0] === 'watch') changed.reverse();
                     let savedCount = 0;
                     try {
                         for (const part of changed) {
@@ -2693,15 +2649,79 @@ window.ChimSettings = (() => {
                 stage(savedState(),'raw');
             },false,view);
         };
+        // Ten event switches edit the selectable list. Overheard dialogue has its own boolean.
+        // Neither operation rewrites sparse chance or wait overrides.
+        const wireEvents = form => {
+            const types = container.querySelector('[data-key="dialogue.event_comments.types"]');
+            const remarks = container.querySelector('[data-key="dialogue.interjections.enabled"]');
+            const rows = [...form.querySelectorAll('tbody tr')].map(row => {
+                const [chance, wait] = row.querySelectorAll('[data-rule-field]');
+                const event = chance.dataset.ruleEvent;
+                const title = row.querySelector('[data-event-title]');
+                const owner = event === 'overheard_conversation' ? remarks : types;
+                const toggle = document.createElement('input');
+                toggle.type = 'checkbox';
+                toggle.setAttribute('aria-label', title.textContent);
+                toggle.setAttribute('role', 'switch');
+                title.prepend(toggle);
+                toggle.addEventListener('change', () => {
+                    const field = owner.elements.value;
+                    if (owner === remarks) ChimSettingControls.edit(field,toggle.checked);
+                    else {
+                        const items = new Set(JSON.parse(field.value));
+                        if (toggle.checked) items.add(event);
+                        else items.delete(event);
+                        ChimSettingControls.edit(field,JSON.stringify(eventCommentChoices.map(([key]) => key).filter(key => items.has(key))));
+                    }
+                });
+                const paint = [chance,wait].map(input => ChimSettingControls.enhance(input, {
+                    key:input.dataset.ruleField, label:input.getAttribute('aria-label'),
+                    unit:input === chance ? 'percent' : 'seconds', fallback:Number(input.placeholder),
+                }));
+                const reset = document.createElement('button');
+                reset.type = 'button';
+                reset.className = 'btn-linklike sc-reset';
+                reset.textContent = 'Reset to default';
+                reset.setAttribute('aria-label','Reset chance and wait for ' + title.textContent);
+                reset.addEventListener('click', () => {
+                    wait.dispatchEvent(new Event('settings-reset'));
+                    chance.value = '';
+                    wait.disabled = false;
+                    ChimSettingControls.edit(wait,'');
+                    toggle.focus();
+                });
+                title.append(reset);
+                return () => {
+                    toggle.checked = owner === remarks ? owner.elements.value.checked : JSON.parse(owner.elements.value.value).includes(event);
+                    toggle.disabled = owner.elements.value.disabled || form.elements.value.disabled;
+                    row.classList.toggle('sc-off', !toggle.checked);
+                    for (const input of [chance,wait]) input.disabled = !toggle.checked || form.elements.value.disabled;
+                    for (const refresh of paint) refresh();
+                    const invalid = row.querySelector('.sc-amount[aria-invalid=true]');
+                    reset.disabled = form.elements.value.disabled || (!chance.value && !wait.value && !invalid && !chance.validity.badInput);
+                };
+            });
+            form.refreshControls = () => rows.forEach(refresh => refresh());
+            for (const owner of [types,remarks]) {
+                const refresh = owner.refreshControls;
+                owner.refreshControls = () => { refresh?.(); form.refreshControls(); };
+            }
+            form.refreshControls();
+        };
         const wireSettings = (entries, global, profileId, inheritedOf = () => null, {ownSources = ['profile'], nextLevel = 'Global or the built-in default', copy = true, onSaved} = {}) => {
             for (const entry of entries) {
-                if (entry.pair) { wirePair(entry,global,profileId,inheritedOf,{ownSources,nextLevel,copy}); continue; }
+                if (entry.pair) {
+                    wirePair(entry,global,profileId,inheritedOf,{ownSources,nextLevel,copy});
+                    const select = container.querySelector('#' + rowId(global,entry.key));
+                    select.form.refreshControls = ChimSettingControls.enhance(select, {choice:true, label:entry.pair.label});
+                    continue;
+                }
                 const form = container.querySelector('#' + rowId(global,entry.key)).closest('form');
                 const choices = rowChoices.get(rowId(global,entry.key)) ?? null;
                 const byEmpty = inheritsByEmpty(entry,choices,global);
                 const mode = form.elements.mode, control = form.elements.value;
                 // A field-list row is focused at its first checkbox; ticking one rewrites the hidden value before the draft reads it.
-                const fieldList = isFieldList(entry), ruleTable = isRuleTable(entry);
+                const fieldList = isSectionList(entry), ruleTable = isRuleTable(entry);
                 const focusTarget = fieldList || ruleTable ? form.querySelector('[data-value-part]') : control;
                 if (ruleTable) {
                     // Typed numbers go into the hidden value as they are; the server refuses one out of range on save.
@@ -2718,39 +2738,6 @@ window.ChimSettings = (() => {
                     };
                     for (const part of parts) { part.addEventListener('input',pick); part.addEventListener('change',pick); }
                 }
-                // A slider edit makes the thumb's own value the draft. Unset or a saved off-track value stays as it is until then.
-                const slider = sliderSettings[entry.key], sliderStored = slider ? form.elements.slider_stored : null;
-                const sliderField = slider ? form.querySelector('[data-slider-number]') : null;
-                if (slider) {
-                    // Moving the slider writes its value into the field and clears any refused entry there.
-                    const choose = () => {
-                        sliderStored.value = '';
-                        sliderField.value = control.value;
-                        sliderField.removeAttribute('aria-invalid');
-                    };
-                    control.addEventListener('input',choose);
-                    control.addEventListener('change',choose);
-                    // Typing moves the thumb only for a whole number in range. Anything else, blank included, stays as typed
-                    // (no clamping mid-entry), is flagged, and is refused at save; the thumb keeps its last valid place.
-                    sliderField.addEventListener('input', () => {
-                        sliderStored.value = '';
-                        const typed = sliderTyped(slider,sliderField);
-                        if (typed.error) sliderField.setAttribute('aria-invalid','true');
-                        else { sliderField.removeAttribute('aria-invalid'); control.value = String(typed.number); }
-                    });
-                    // The browser fires no input event for a key toward an end the thumb already sits at, so that key still
-                    // chooses the end explicitly (0 stays reachable); clicking the thumb of an unset slider chooses its value.
-                    const commit = () => control.dispatchEvent(new Event('input',{bubbles:true}));
-                    control.addEventListener('keydown', (event) => {
-                        const chosen = sliderStored.value === '' && sliderField.getAttribute('aria-invalid') !== 'true';
-                        if (control.disabled || chosen || event.altKey || event.ctrlKey || event.metaKey) return;
-                        const position = Number(control.value);
-                        const atMin = position <= slider.min && ['ArrowLeft','ArrowDown','PageDown','Home'].includes(event.key);
-                        const atMax = position >= slider.max && ['ArrowRight','ArrowUp','PageUp','End'].includes(event.key);
-                        if (atMin || atMax) { event.preventDefault(); commit(); }
-                    });
-                    control.addEventListener('click', () => { if (!control.disabled && sliderStored.value === 'unset') commit(); });
-                }
                 const find = (selector) => form.querySelector(selector);
                 const tag = find('[data-tag]'), valueWrap = find('[data-value]'), inherited = find('[data-inherited]');
                 const reset = find('[data-reset]'), inheritButton = find('[data-inherit]'), overrideButton = find('[data-override]');
@@ -2762,11 +2749,10 @@ window.ChimSettings = (() => {
                     : byEmpty ? null : entry.effective.value;
                 const view = (pending) => {
                     const override = mode.value === 'override';
-                    if (slider) paintSlider(form,entry);
                     form.classList.toggle('is-override',override);
                     tag.hidden = !override;
                     for (const button of [reset,inheritButton,overrideButton]) if (button) button.disabled = pending;
-                    if (global) { reset.hidden = !override; note.hidden = !override; return; }
+                    if (global) { reset.disabled = pending || !override; note.hidden = !override; return; }
                     valueWrap.hidden = !override;
                     inheritButton.hidden = !override;
                     overrideButton.hidden = override;
@@ -2798,7 +2784,7 @@ window.ChimSettings = (() => {
                 if (global) {
                     // Editing a global value sets it; a connector route's empty choice is the same as Reset.
                     const follow = (event) => {
-                        if (event.target !== control && !((fieldList || ruleTable || slider) && event.target.hasAttribute?.('data-value-part'))) return;
+                        if (event.target !== control && !((fieldList || ruleTable) && event.target.hasAttribute?.('data-value-part'))) return;
                         mode.value = byEmpty && control.value === '' ? 'inherit' : 'override';
                     };
                     form.addEventListener('input',follow);
@@ -2807,7 +2793,7 @@ window.ChimSettings = (() => {
                         mode.value = 'inherit';
                         setControl(form,entry,inheritedDisplay());
                         draft.refresh();
-                        focusTarget.focus();
+                        focusControl(form,focusTarget);
                     });
                     // Import fills the draft through the row, so checkboxes and empty routes keep their meaning.
                     form.chimSetDraft = (present, value) => {
@@ -2820,7 +2806,7 @@ window.ChimSettings = (() => {
                         mode.value = 'override';
                         if (!retained) setControl(form,entry,restoreValue());
                         draft.refresh();
-                        focusTarget.focus();
+                        focusControl(form,focusTarget);
                     });
                     // Inherit clears only this profile's key; Global and other profiles are untouched.
                     inheritButton.addEventListener('click', () => {
@@ -2838,15 +2824,6 @@ window.ChimSettings = (() => {
                         !window.confirm('Enable Auto Drive?\n\nCHIM can move NPCs and interrupt AI packages, quests and other mods. NPCs may leave expected locations. Make a separate save before enabling this experimental feature.')) {
                         throw Object.assign(new Error('Auto Drive was not enabled.'), {status:400});
                     }
-                    // A refused typed entry and an unchosen slider are refused like a blank number; a saved off-track value is sent
-                    // back as saved, never clamped.
-                    if (present && slider && sliderField.getAttribute('aria-invalid') === 'true') {
-                        throw Object.assign(new Error(`${sliderTyped(slider,sliderField).error} Or choose ${global ? 'Reset' : rowWords.clear}.`), {status:400});
-                    }
-                    if (present && slider && sliderStored.value === 'unset') {
-                        throw Object.assign(new Error(`Move the slider or type a value, or choose ${global ? 'Reset' : rowWords.clear}.`), {status:400});
-                    }
-                    if (present && slider && sliderStored.value !== '') value = sliderStored.value;
                     if (present && control.type !== 'checkbox' && ['boolean','integer','number','array','object'].includes(entry.json_schema.type)) {
                         try { value = JSON.parse(value); }
                         catch { throw Object.assign(new Error(blankNumbers[entry.key] && value === '' ? `Enter a number, or choose ${global ? 'Reset' : 'Inherit'}.` : 'Enter a valid value.'), {status:400}); }
@@ -2857,12 +2834,27 @@ window.ChimSettings = (() => {
                     const result = await api(global ? '/config/' + encodeURIComponent(entry.key) : `/profile/${profileId}/settings/${encodeURIComponent(entry.key)}`, {present,value,expected:global ? {present:entry.override.present,value:entry.override.value} : entry.override.revision});
                     if (disposed) return;
                     // Match PHP trim() for the two name list types. All other values must come back as sent.
-                    const expected = present && ['name_list','spell_name_list'].includes(entry.type) && Array.isArray(value)
+                    let expected = present && ['name_list','spell_name_list'].includes(entry.type) && Array.isArray(value)
                         ? value.map((item) => typeof item === 'string'
                             ? item.replace(/^[\x00\x09\x0a\x0b\x0d\x20]+|[\x00\x09\x0a\x0b\x0d\x20]+$/g,'')
                             : item)
                         // PHP stores an empty rule object as an empty list.
                         : present && isRuleTable(entry) && value && typeof value === 'object' && !Object.keys(value).length ? [] : value;
+                    // The pronunciation editor also accepts rules with implicit enabled flags and comma-separated scopes.
+                    if (present && entry.type === 'pronunciation' && Array.isArray(value)) {
+                        expected = value.map(rule => {
+                            const stored = {source:rule.source.trim().replace(/\s+/gu,' '), spoken:rule.spoken.trim(), enabled:rule.enabled ?? true};
+                            for (const scope of ['npc_names','races','oghma_tags']) {
+                                const items = Array.isArray(rule[scope]) ? rule[scope] : (rule[scope] || '').split(',');
+                                const unique = new Map();
+                                for (const text of items.map(item => item.trim()).filter(Boolean)) {
+                                    unique.set(text.toLowerCase(),scope === 'oghma_tags' ? text.replace(/[A-Z]/g,c => c.toLowerCase()) : text);
+                                }
+                                if (unique.size) stored[scope] = [...unique.values()];
+                            }
+                            return stored;
+                        });
+                    }
                     const matches = global ? [] : result?.settings?.filter?.((item) => item?.key === entry.key);
                     const updated = global
                         ? {effective:result?.item,override:{present:result?.item?.source === 'global',value:result?.item?.value}}
@@ -2891,6 +2883,15 @@ window.ChimSettings = (() => {
                     else if (expected !== value) setControl(form,entry,entry.override.value);
                     onSaved?.(entry);
                 },entry.override.valid === false,view);
+                // Bind the extra controls after the draft snapshot. Only the original fields take part in it.
+                if (!ruleTable && !fieldList && !choices) {
+                    const sharedRange = ['biography.dynamic.min_events','biography.dynamic.max_events'].includes(entry.key);
+                    form.refreshControls = ChimSettingControls.enhance(control, {
+                        key:entry.key, label:settingLabel(entry.key), unit:entry.unit, control:sharedRange ? 'number' : entry.control,
+                        schema:entry.json_schema, choice:Boolean(entry.json_schema.enum),
+                        tags:isTagList(entry), choices:isFieldList(entry) ? fieldChoices(entry) : [],
+                    });
+                }
                 if (!global && copy) bindSettingCopy(form,entry,profileId);
             }
         };
@@ -3152,6 +3153,7 @@ window.ChimSettings = (() => {
                     .sort((a,b) => a.label.localeCompare(b.label) || a.id - b.id),
                 total:Array.isArray(ittChoices) ? ittChoices.length : Number.isSafeInteger(ittList?.total) ? ittList.total : ittRows.length,
             } : null;
+            if (itt) data.choices = {...data.choices, 'vision.connector_id':itt.items};
             // The protected record that held NPC Defaults: the values it still keeps. A kept value applies to NPCs whose
             // own settings and profile leave a setting unset, before Global, so each is shown on the Global row it
             // overrides. Nothing is copied or removed unless the user stages it and saves. The record's historical
@@ -3288,6 +3290,12 @@ window.ChimSettings = (() => {
                         </div>`).join('')}
                 </div>`;
             wireSettings(ordinary,true);
+            const events = container.querySelector('form[data-key="dialogue.event_comments.rules"]');
+            if (events) wireEvents(events);
+            // The update threshold and read cap can cross. Each still has its own exact field and save guard.
+            const threshold = container.querySelector('[data-key="biography.dynamic.min_events"] [name=value]');
+            const cap = container.querySelector('[data-key="biography.dynamic.max_events"] [name=value]');
+            if (threshold && cap) ChimSettingControls.range(threshold,cap);
             wireSettings(moved,true);
             const movedCard = container.querySelector('[data-relocated]');
             for (const form of movedCard?.querySelectorAll('form[data-key]') ?? []) form.dataset.settingsHome = relocated[form.dataset.key][1];
@@ -3884,6 +3892,10 @@ window.ChimSettings = (() => {
             });
             for (const form of container.querySelectorAll('[data-connector]')) {
                 const field = form.dataset.connector;
+                const input = form.elements.value;
+                const label = form.querySelector('.setting-label').textContent;
+                input.after(ChimSettingControls.reset(input,label,'',() => input.value !== ''));
+                form.refreshControls = () => input.dispatchEvent(new Event('settings-refresh'));
                 bind(form,async () => {
                     const chosen = form.elements.value.value === '' ? null : Number(form.elements.value.value);
                     const body = {[field]:chosen};

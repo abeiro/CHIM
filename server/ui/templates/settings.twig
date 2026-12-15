@@ -9,6 +9,8 @@
 {% extends 'herika-shell.twig' %}
 {% block title %}{{ settings_page == 'profiles' ? 'Profiles' : 'Settings' }} · CHIM{% endblock %}
 {% block styles %}
+<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings-controls.css">
+
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings.css">
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/music-icons.css">
 {% endblock %}
@@ -28,6 +30,8 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<script src="{{ ui_base_path|e }}/assets/settings-controls.js"></script>
+
 <script src="{{ ui_base_path|e }}/assets/settings-transfer.js"></script>
 <script src="{{ ui_base_path|e }}/assets/profile-rules.js"></script>
 <script src="{{ ui_base_path|e }}/assets/settings-connectors.js"></script>
