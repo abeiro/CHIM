@@ -256,9 +256,11 @@ final class PlayerGhostwrite
     /** True when the instruction has fewer than SHORT_INSTRUCTION_WORDS words and is written as a continuation. */
     public static function isShortInstruction(string $instruction): bool
     {
-        $words = preg_split('/[\s\p{Z}]+/u', trim($instruction), -1, PREG_SPLIT_NO_EMPTY);
+        // A word is a run of letters or digits (with inner apostrophes), so punctuation such as "..." also separates
+        // words: "nigromantes...mala" is two words.
+        $words = preg_match_all('/[\p{L}\p{N}\p{M}]+(?:[\'’][\p{L}\p{N}\p{M}]+)*/u', $instruction);
 
-        return is_array($words) && count($words) < self::SHORT_INSTRUCTION_WORDS;
+        return is_int($words) && $words < self::SHORT_INSTRUCTION_WORDS;
     }
 
     /** Returns the fixed instructions after the editable lead for a short instruction. */

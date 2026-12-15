@@ -168,6 +168,10 @@ final class PlayerGhostwriteTest extends TestCase
         yield 'four words' => ['  tell  me   more please ', true];
         yield 'four words with a non-breaking space' => ["sigue\u{00A0}con la historia", true];
         yield 'five words' => ['ask her about the weather', false];
+        yield 'four words with a typo' => ['debemos de tner cuidado', true];
+        yield 'punctuation only' => ['... ?!', true];
+        yield 'words joined by an ellipsis' => ['draugr y nigromantes...mala combnacion', false];
+        yield 'apostrophes stay inside a word' => ["don't you think l'ombra", true];
         yield 'long instruction' => ['ask him whether the dragon was seen near Whiterun', false];
     }
 
