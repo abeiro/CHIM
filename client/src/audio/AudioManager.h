@@ -53,7 +53,8 @@ namespace chim {
 
         // Starts argWav from the beginning at argVolume (1 = normal), replacing only this slot.
         // Returns an ID to compare with playingId().
-        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false, bool argOnlyIdle = false);
+        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false, bool argOnlyIdle = false,
+            bool argBackground = false);
         // Withdraw only a replay still owning the requested voice.
         void stopIfCurrent(std::uint64_t argId);
 
@@ -107,6 +108,7 @@ namespace chim {
             bool                           paused = false;
             bool                           trackOutput = false;
             float                          volume = 1.0f;
+            bool                           background = false;
             AudioPlacement                 placement;
             bool                           placementChanged = false;
         };

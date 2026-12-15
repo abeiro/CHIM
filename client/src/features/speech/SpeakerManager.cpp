@@ -1383,7 +1383,7 @@ namespace chim {
         SpeechStart start;
         const bool continuation = (argGroup && argGroup->audioSpeaker == argLine.speakerId) || (!argLine.requestId.empty() &&
             previousRequest == argLine.requestId && previousSpeaker == argLine.speakerId);
-        const bool priority = !argLine.commentCurrent && !argLine.fillerTicket &&
+        const bool priority = !argLine.backgroundConversation && !argLine.commentCurrent && !argLine.fillerTicket &&
             (channel == 0 || (channel == AudioManager::EXTRA_VOICE && !argLine.playbackCurrent));
         const auto cancelled = [&]() {
             return stoppedByInput() || !isCurrent(argLine.originEpoch) ||
@@ -1569,7 +1569,7 @@ namespace chim {
                     fillerCooldowns[argLine.speakerId] = std::chrono::steady_clock::now() + std::chrono::seconds(30);
                 }
                 lineId = player.play(wav, volume, replayable || argLine.bardSong || trackRechat || trackScene ||
-                    trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
+                    trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof, false, argLine.backgroundConversation);
                 speakerVoice = lineId;
                 aborted = argLine.bardSong && !lineId;
             }

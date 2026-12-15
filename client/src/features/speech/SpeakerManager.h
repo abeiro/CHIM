@@ -82,6 +82,8 @@ namespace chim {
         std::function<void()> commentStarted;
         // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
         bool rechatChild = false;
+        // Stays true when a nearby turn borrows the shared overlap voice.
+        bool backgroundConversation = false;
         // Checks the Rechat exchange just before the line starts; true tracks the line.
         std::function<bool()> checkRechatOutput;
         std::function<bool()> rechatActorsCurrent;

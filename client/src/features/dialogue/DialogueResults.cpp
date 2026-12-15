@@ -1890,7 +1890,7 @@ namespace chim {
 
     void DialogueResults::onInputPoll() {
         // Existing input-poll callback, accepting an empty batch when delivered. No engine work off-main.
-        if (rechatMode() == "off" || !ActorCondition::onMainThread()) {
+        if (!ActorCondition::onMainThread()) {
             return;
         }
         pollRechat();
@@ -2003,7 +2003,7 @@ namespace chim {
         if (!exchange) {
             return;
         }
-        if (!LoadEpoch::matches(exchange->session)) {
+        if (!LoadEpoch::matches(exchange->session) || !ServerHandshake::get().conversations().enabled) {
             // The load changed under this exchange. Its sleep offers belong to the previous game.
             dropRechatActionOffers(exchange);
             closeServerRechat(exchange);
@@ -2782,6 +2782,8 @@ namespace chim {
                         }
                     }
                     turnChannel = exchange->turnChannel;
+                    line->backgroundConversation = exchange->channel != 0;
+                    line->hideSubtitle = line->backgroundConversation;
                     // Every tracked line records its output; the speaker only stores the proof, so playback is unchanged.
                     playback->output = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
                     if (rechat->value("completion", nlohmann::json()) == true) {
@@ -2796,7 +2798,7 @@ namespace chim {
                 }
             }
             if (playback) {
-                line->rechatChild = playback->ordinal > 0;
+                line->rechatChild = line->backgroundConversation || playback->ordinal > 0;
                 line->rechatOutputProof = playback->output;
                 line->checkRechatOutput = [playback]() { return checkRechatOutput(playback); };
                 // Keep the final voiced segment fresh while a Multichat reply can overlap it. Ordinary input
@@ -2825,7 +2827,7 @@ namespace chim {
                     playback->reported = true;
                     const auto session = exchange->session;
                     auto body = playback->receipt;
-                    if (ConversationRegistry::enabled()) {
+                    if (ConversationRegistry::enabled() && !exchange->channel) {
                         body["multichat_playing"] = true;
                     }
                     body.update({{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId}, {"session_id", session.sessionId},
@@ -2844,13 +2846,20 @@ namespace chim {
                                 clearRechat(live);
                                 return;
                             }
-                            // The last follow-up is still playing; its onEnded closes the live. A reply whose next
+                            // The last follow-up is still playing. Its onEnded closes the exchange. A reply whose next
                             // speaker the server chooses after it was played waits for its completion report instead.
                             if (live->isLastTurn(playback->ordinal) || playback->completion) {
                                 return;
                             }
                             const auto next = response.body.find("rechat_next");
                             if (next == response.body.end() || !next->is_object()) {
+                                // Let an audible final line finish before starting the global idle delay.
+                                if (playback->lastSegment && live->channel) {
+                                    live->stopped = true;
+                                    if (!live->line) {
+                                        clearRechat(live);
+                                    }
+                                }
                                 return;
                             }
                             takeRechatNext(live, *next, playback);
