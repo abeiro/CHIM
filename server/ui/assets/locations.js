@@ -145,11 +145,13 @@ ChimUi.page('locations', ctx => {
     };
     const badges = item => (item.overridden ? ' <span class="locations-badge locations-badge-override" title="Has overrides from this page">Edited</span>' : '')
         + (item.hidden ? ' <span class="locations-badge locations-badge-hidden" title="Left out of prompts">Hidden</span>' : '');
-    // The game's own map icon when the location has a map marker that sent one, else the icon its types give.
+    // The game's own map icon (drawn from the player's map.swf) when the location's map marker has one, else
+    // CHIM's glyph for that icon type, else the glyph its location types give.
     const iconHtml = item => {
         const icons = window.ChimPlaceIcons;
         const kind = (Number.isInteger(item.map_icon) && icons.kindOfMarker(item.map_icon)) || icons.kindOf(item.tags.map(tag => tag.toLowerCase()));
-        return `<span class="locations-icon" title="${escape(kind.label)}">${icons.svgHtml(kind)}</span>`;
+        const game = Number.isInteger(item.map_icon) ? icons.gameIconHtml(item.map_icon, 22, kind.label) : null;
+        return `<span class="locations-icon" title="${escape(kind.label)}">${game ?? icons.svgHtml(kind)}</span>`;
     };
     const paintList = () => {
         const focused = document.activeElement?.closest?.('[data-location-id]')?.dataset.locationId;
@@ -745,6 +747,7 @@ ChimUi.page('locations', ctx => {
     list.offset = Number.isSafeInteger(startOffset) && startOffset >= 0 && startOffset % PAGE === 0 ? startOffset : 0;
     paintControls(); paintScope();
     loadList(list.offset);
+    window.ChimPlaceIcons.loadGame(root.dataset.apiRoot || '').then(found => { if (found && !disposed && list.items.length) paintList(); });
     if (isId(startId)) select(startId);
     return () => { disposed = true; list.sequence++; detailSequence++; list.controller?.abort(); detailController?.abort(); };
 }, {root: '.locations-page', legacyRedirect: {

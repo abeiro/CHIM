@@ -300,6 +300,7 @@ add_commonlibsse_plugin(
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
 		src/features/factions/FactionExport.cpp src/features/factions/FactionExport.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
+		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h

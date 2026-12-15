@@ -313,6 +313,7 @@
             },
             places: Array.isArray(mapData.places) ? mapData.places : [],
             terrain: Array.isArray(mapData.terrain) ? mapData.terrain : [],
+            apiRoot: root.dataset.apiRoot,
             tileUrl: name => root.dataset.apiRoot + '/bgl/map-tile/' + encodeURIComponent(state.mapId) + '/' + encodeURIComponent(name),
             onSelect: (next, refreshOnly) => { if (refreshOnly) renderPanel(); else select(next, true); },
         });

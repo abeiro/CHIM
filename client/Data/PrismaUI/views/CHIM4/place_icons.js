@@ -3,7 +3,9 @@
    marker table are the server's (server/ui/assets/place-icons.js), so a place reads the same in game and on the
    server's Background Life and Locations pages; keep the two in step.
    window.ChimPlaceIcons.kindOfMarker(type) returns the kind of a map icon, or null; draw(context, x, y, r, kind)
-   draws it and returns false when this browser cannot draw path data (the map then keeps its plain dot). */
+   draws it and returns false when this browser cannot draw path data (the map then keeps its plain dot).
+   setGame(icons, onLoaded) takes the game's own icons ({type: svg}, converted by the server from this game's
+   map.swf) and drawGame(context, x, y, r, type) draws one, returning false until it has loaded. */
 (function () {
     'use strict';
     var FAMILIES = {settled: '#f1c86d', sacred: '#ece3c8', military: '#a9bfd4', work: '#cfa66b', hostile: '#e88a5c', dungeon: '#d9675a',
@@ -69,5 +71,29 @@
         return true;
     }
 
-    window.ChimPlaceIcons = {kindOfMarker: kindOfMarker, draw: draw};
+    // The game's own icons by marker type, as images of the server's SVGs.
+    var game = {};
+    function setGame(icons, onLoaded) {
+        game = {};
+        var type;
+        for (type in icons) {
+            if (Object.prototype.hasOwnProperty.call(icons, type) && /^\d+$/.test(type) && typeof icons[type] === 'string'
+                && icons[type].indexOf('<svg') === 0) {
+                game[type] = new Image();
+                game[type].onload = onLoaded;
+                game[type].src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(icons[type]);
+            }
+        }
+    }
+
+    // The icon about 2.4 radii tall, centred on the place, as the game's own map draws it.
+    function drawGame(context, x, y, r, argType) {
+        var image = game[argType];
+        if (!image || !image.complete || !image.naturalWidth || !image.naturalHeight) { return false; }
+        var height = r * 2.4, width = height * image.naturalWidth / image.naturalHeight;
+        context.drawImage(image, x - width / 2, y - height / 2, width, height);
+        return true;
+    }
+
+    window.ChimPlaceIcons = {kindOfMarker: kindOfMarker, draw: draw, setGame: setGame, drawGame: drawGame};
 })();

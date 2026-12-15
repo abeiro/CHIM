@@ -370,6 +370,27 @@ complete export) or null. The game asks after its manifest for the session was
 accepted and runs the export on its own when `needs_sync` is true; the page
 shows the same state above the list.
 
+## Map icons
+
+Each map marker's `map_icon` (its `ExtraMapMarker` type) picks the icon the
+Locations page and both Background Life maps draw. The art is the game's own,
+taken from the player's game and never shipped with CHIM:
+
+- Once per session, after the load order is accepted, the DLL (`MapIconSync`)
+  reads `interface/map.swf`, and SkyUI's `interface/skyui/mapmarkerart.swf` when
+  the load order has it, through the game's archives and loose files.
+- It posts `{"type": "locations.map_icons", "sig"}` to
+  `POST /api/v1/locations/map-icons`, where `sig` is a 64-bit FNV-1a of the two
+  files. When the server does not know that signature (`"known": false`), it
+  posts again with `map_swf` and `marker_art` in base64.
+- `MapIcons` converts each marker type's sprite (`DwemerMarker`, or SkyUI's
+  `MapMarkerArt` frame `type + 1`) to an SVG of solid-colour paths and caches
+  them in `cache/map-icons/icons.json`.
+- `GET /api/v1/locations/map-icons` serves them to this machine only
+  (`LocalAccess`). The DLL passes the same SVGs to the in-game map.
+- Until the icons exist, and for a marker type the file lacks, pages draw CHIM's
+  own glyph (`place-icons.js`).
+
 ## Where a position is
 
 `LocationManager::vicinity()` turns an outdoor position into

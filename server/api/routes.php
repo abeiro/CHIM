@@ -213,6 +213,12 @@ if (in_array($route, ['locations/batch', 'locations/upsert'], true) && $method =
     return;
 }
 
+// The game's map icons: the game POSTs, the UI pages GET (map-icons.php checks LocalAccess for GET).
+if ($route === 'locations/map-icons' && in_array($method, ['GET', 'POST'], true)) {
+    require __DIR__ . '/v1/locations/map-icons.php';
+    return;
+}
+
 if ($route === 'locations/sync-status' && $method === 'GET') {
     require __DIR__ . '/v1/locations/sync-status.php';
     return;

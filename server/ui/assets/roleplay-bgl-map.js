@@ -12,7 +12,7 @@
    the hold tints, as on the in-game map; without them the map is drawn from the catalog alone.
    Each map says its cell bounds, tile levels and whether it has holds (GET /bgl/maps); a map without holds is drawn
    untinted, under a faint cell grid when it has no terrain, and its breadcrumb starts at the map.
-   window.ChimBglMap.create(host, {map, maps, onMap, places, terrain, tileUrl, onSelect}) returns {setNpcs, select, focusNpc, openPlace, setFilter,
+   window.ChimBglMap.create(host, {map, maps, onMap, places, terrain, tileUrl, apiRoot, onSelect}) returns {setNpcs, select, focusNpc, openPlace, setFilter,
    destroy}. places are bgl/map rows; npcs are {id, name, state, x, y, locationId, doing} with x and y null when
    the NPC is not on this map. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place', ...} or null. */
 (() => {
@@ -40,10 +40,20 @@
     // Skyrim's cells, for a page that gives no map.
     const SKYRIM_MAP = {id: 'skyrim', name: 'Skyrim', cells: {x0: -96, y0: -96, x1: 95, y1: 95}, levels: [32, 16, 8, 4], regions: 'holds'};
     // Place icons: chim's own glyphs, shared with the Locations page (place-icons.js).
-    const {FAMILIES, KINDS, kindOf, kindOfMarker} = window.ChimPlaceIcons;
+    const {FAMILIES, KINDS, kindOf, kindOfMarker, gameImage} = window.ChimPlaceIcons;
     const GLYPHS = new Map(KINDS.map(kind => [kind, new Path2D(kind.path)]));
-    // Draws a place's icon: a dark disc ringed in its family colour, the glyph inside.
-    const drawIcon = (context, x, y, r, kind, highlight) => {
+    // Draws a place's icon: the game's own map icon when the place's map marker has one (drawn from the player's
+    // map.swf), else a dark disc ringed in its family colour with CHIM's glyph inside.
+    const drawIcon = (context, x, y, r, kind, highlight, mapIcon = null) => {
+        const image = Number.isInteger(mapIcon) ? gameImage(mapIcon) : null;
+        if (image) {
+            const height = r * 2.4, width = height * image.naturalWidth / image.naturalHeight;
+            context.save();
+            if (highlight) { context.beginPath(); context.arc(x, y, r + 2, 0, Math.PI * 2); context.lineWidth = 2; context.strokeStyle = '#fff'; context.stroke(); }
+            context.drawImage(image, x - width / 2, y - height / 2, width, height);
+            context.restore();
+            return;
+        }
         const colour = FAMILIES[kind.family];
         context.save();
         context.beginPath(); context.arc(x, y, r, 0, Math.PI * 2);
@@ -692,7 +702,7 @@
                 const size = city ? 11 : townLike ? 9.5 : z >= marks.placeNames ? 9 : 7.5;
                 const iconBox = [sx - size - 1, sy - size - 1, sx + size + 1, sy + size + 1];
                 if (rank === 2 && collides(iconBox)) continue;
-                drawIcon(ctx, sx, sy, size, p.kind, selected && selected.kind === 'place' && selected.id === p.id);
+                drawIcon(ctx, sx, sy, size, p.kind, selected && selected.kind === 'place' && selected.id === p.id, p.map_icon);
                 taken.push(iconBox);
                 if (city || (townLike && z >= ZOOM.townNames) || z >= marks.placeNames) {
                     placeLabel(p.name, sx + size + 5, sy, {font: font(city ? 13 : 11, city ? 600 : 500), colour: city || townLike ? '#f1c86d' : '#e2d8bf'});
@@ -728,7 +738,7 @@
                 const spot = layout.spots.get(b.id);
                 if (!spot || !shown(b)) continue;
                 const [sx, sy] = toScreen(spot.x, spot.y), isSelected = Boolean(selected && selected.kind === 'place' && selected.id === b.id);
-                drawIcon(ctx, sx, sy, 10, b.kind, isSelected);
+                drawIcon(ctx, sx, sy, 10, b.kind, isSelected, b.map_icon);
                 taken.push([sx - 11, sy - 11, sx + 11, sy + 11]);
                 drawn.push({b, sx, sy, isSelected});
                 hits.push({kind: 'building', place: b, x: sx, y: sy, r: 12});
@@ -746,6 +756,10 @@
                 hint.textContent = townId !== null ? 'Click a building to see who is there.' : `Scroll or pinch to zoom, drag to pan. Click a ${withHolds ? 'hold, ' : ''}town or NPC.`;
             });
         };
+
+        // The game's own map icons arrive after the first frame; the map is drawn again with them.
+        let destroyed = false;
+        if (options.apiRoot) window.ChimPlaceIcons.loadGame(options.apiRoot).then(found => { if (found && !destroyed) draw(); });
 
         // ---- Breadcrumb
         const renderCrumbs = () => {
@@ -956,7 +970,7 @@
             },
             isHold: id => { const p = byId.get(id); return Boolean(p && isHold(p)); },
             holdAt: (x, y) => { const h = land.holdAt(x, y); return h ? h.id : null; },
-            destroy() { observer.disconnect(); cancelAnimationFrame(animation); cancelAnimationFrame(frame); },
+            destroy() { destroyed = true; observer.disconnect(); cancelAnimationFrame(animation); cancelAnimationFrame(frame); },
         };
     };
 

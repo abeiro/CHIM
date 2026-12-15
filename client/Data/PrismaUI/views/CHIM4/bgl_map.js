@@ -818,9 +818,12 @@
                 if (marker.kind === 'capital') { r = 5; } else if (marker.kind === 'town') { r = 3.5; }
                 // An undiscovered place is drawn dimmed, with its name in the place colour.
                 if (!marker.discovered) { context.globalAlpha = UNDISCOVERED_ALPHA; }
-                // The game's map icon as a symbol; a marker without one, or a browser that cannot draw it, keeps the dot.
+                // The game's own map icon, else CHIM's glyph for it; a marker without one, or a browser that cannot
+                // draw either, keeps the dot.
                 var iconR = marker.kind === 'capital' ? 8 : (marker.kind === 'town' ? 6.5 : 5.5);
-                if (marker.icon && window.ChimPlaceIcons.draw(context, at.x, at.y, iconR, marker.icon)) {
+                if (marker.iconType !== null && window.ChimPlaceIcons && window.ChimPlaceIcons.drawGame(context, at.x, at.y, iconR, marker.iconType)) {
+                    r = iconR;
+                } else if (marker.icon && window.ChimPlaceIcons.draw(context, at.x, at.y, iconR, marker.icon)) {
                     r = iconR;
                 } else {
                     dot(at.x, at.y, r, marker.kind === 'place' ? palette.place : palette.gold);
@@ -1483,7 +1486,8 @@
             }
             markers = allPlaces.markers.filter(here).map(function (marker) {
                 var icon = window.ChimPlaceIcons && typeof marker.icon === 'number' ? window.ChimPlaceIcons.kindOfMarker(marker.icon) : null;
-                return {name: marker.name, kind: marker.kind, icon: icon, discovered: marker.discovered, point: project(marker.x, marker.y)};
+                return {name: marker.name, kind: marker.kind, icon: icon, iconType: typeof marker.icon === 'number' ? marker.icon : null,
+                    discovered: marker.discovered, point: project(marker.x, marker.y)};
             }).filter(function (marker) {
                 return marker.point.x >= 0 && marker.point.x <= MAP.width && marker.point.y >= 0 && marker.point.y <= MAP.height;
             }).sort(function (a, b) {
@@ -1732,6 +1736,11 @@
             },
             // The game's local maps from native code, already checked by background_life.js: [{town, src, nw, ne,
             // sw, w, h, day, date}] and the game's {day, date} now. An image already loaded for the same file is kept.
+            // The game's own map icons ({type: svg}); each one is drawn as soon as it has loaded.
+            setMapIcons: function (icons) {
+                if (window.ChimPlaceIcons) { window.ChimPlaceIcons.setGame(icons, redraw); }
+                redraw();
+            },
             setLocalMaps: function (maps, now) {
                 var next = {};
                 maps.forEach(function (entry) {

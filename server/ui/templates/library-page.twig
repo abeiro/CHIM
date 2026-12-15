@@ -18,7 +18,7 @@
 #}
 {% extends 'herika-shell.twig' %}
 {% block content %}
-<div class="herika-embed-main chim-library-page {{ library_page_class|default('') }}" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-ui-base="{{ ui_base_path|e }}">
+<div class="herika-embed-main chim-library-page {{ library_page_class|default('') }}" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
     {% block library_toast %}<div id="toast" class="toast-notification" role="status" aria-live="polite"><span class="message"></span></div>{% endblock %}
 
     <div class="page-header chim-page-head">

@@ -70,6 +70,7 @@
 #include "features/bgl/BglPlaces.h"
 #include "features/factions/FactionExport.h"
 #include "features/locations/LocationExport.h"
+#include "features/locations/MapIconSync.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/CharacterCreator.h"
@@ -992,6 +993,7 @@ namespace chim {
                     ReferenceResolver::sendLoadOrder([epoch = LoadEpoch::ready()]() {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
+                        MapIconSync::get().onManifestAccepted(epoch);
                     });
                     // The Recent Context starts with the save's latest lines.
                     if (session) {

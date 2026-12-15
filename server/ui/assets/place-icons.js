@@ -6,6 +6,10 @@
  *                                         kind wins (an inn is an inn before it is a house); the last kind otherwise
  *   ChimPlaceIcons.kindOfMarker(type)    the kind of the game's map icon (ExtraMapMarker MARKER_TYPE, 0-65), or null
  *   ChimPlaceIcons.svgHtml(kind, size)   the icon as inline SVG markup: a dark disc ringed in the family colour
+ *   ChimPlaceIcons.loadGame(apiRoot)     fetches the game's own map icons (GET locations/map-icons), once; resolves
+ *                                         true when there are some. They exist after the game sent its map.swf.
+ *   ChimPlaceIcons.gameIconHtml(type, size, title)   the game's icon of a marker type as an <img>, or null
+ *   ChimPlaceIcons.gameImage(type)       the game's icon as a loaded Image for a canvas, or null
  *
  * The colour says the family: settled places gold, sacred ivory, military steel, work tan, hostile camps orange,
  * dungeons red, Dwarven teal, dragons violet, water blue, wilds green.
@@ -67,5 +71,37 @@
             + `<path transform="translate(${offset.toFixed(3)} ${offset.toFixed(3)}) scale(${scale.toFixed(4)})" d="${kind.path}" ${glyph}/></svg>`;
     };
 
-    window.ChimPlaceIcons = Object.freeze({FAMILIES, KINDS, kindOf, kindOfMarker, svgHtml});
+    // The game's own icons by marker type: {url, image}. They are drawn from the player's map.swf, never shipped.
+    const game = new Map();
+    let loading = null;
+    const loadGame = apiRoot => {
+        loading ??= fetch(apiRoot + '/locations/map-icons', {credentials: 'same-origin', headers: {Accept: 'application/json'}})
+            .then(response => (response.ok ? response.json() : null))
+            .then(answer => {
+                if (!answer || !answer.known || !answer.icons || typeof answer.icons !== 'object') return false;
+                const loads = [];
+                for (const [type, svg] of Object.entries(answer.icons)) {
+                    if (!/^\d+$/.test(type) || typeof svg !== 'string' || !svg.startsWith('<svg')) continue;
+                    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), image = new Image();
+                    image.decoding = 'async';
+                    loads.push(new Promise(done => { image.onload = image.onerror = done; }));
+                    image.src = url;
+                    game.set(Number(type), {url, image});
+                }
+                return Promise.all(loads).then(() => game.size > 0);
+            })
+            .catch(() => false);
+        return loading;
+    };
+    const escapeAttr = value => String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    const gameIconHtml = (type, size = 22, title = '') => {
+        const icon = game.get(type);
+        return icon ? `<img class="place-icon place-icon-game" src="${escapeAttr(icon.url)}" width="${size}" height="${size}" alt="" title="${escapeAttr(title)}">` : null;
+    };
+    const gameImage = type => {
+        const image = game.get(type)?.image;
+        return image && image.complete && image.naturalWidth > 0 ? image : null;
+    };
+
+    window.ChimPlaceIcons = Object.freeze({FAMILIES, KINDS, kindOf, kindOfMarker, svgHtml, loadGame, gameIconHtml, gameImage});
 })();
