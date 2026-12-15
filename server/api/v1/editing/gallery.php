@@ -34,6 +34,7 @@ use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\VisionDescription;
 use Chim\Drivers\Itt\ImagePreparation;
 use Chim\Drivers\Itt\SceneDescription;
+use Chim\Drivers\Itt\VisionProviderException;
 use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Lib\RequestBody;
@@ -232,6 +233,8 @@ function galleryAppearance(array $item, int $characterId): void
         $text = SceneDescription::describe($connector, $jpeg, $instruction);
     } catch (InvalidArgumentException) {
         throw EditError::unavailable('The vision connector is incomplete.');
+    } catch (VisionProviderException $error) {
+        throw EditError::unavailable('The vision provider could not describe the picture: ' . $error->reason() . '.');
     } catch (Throwable) {
         throw EditError::unavailable('The vision provider could not describe the picture.');
     }
@@ -268,6 +271,9 @@ function galleryTraits(array $item, string $bytes): ?string
         $answer = SceneDescription::describe($connector, $jpeg, GalleryTools::TRAITS_INSTRUCTION);
     } catch (InvalidArgumentException) {
         throw EditError::unavailable('The vision connector is incomplete.');
+    } catch (VisionProviderException $error) {
+        // The call, with the provider's status, error and an excerpt of its answer, is in the vision log.
+        throw EditError::unavailable('The vision provider could not read the traits (' . $error->reason() . '); nothing was sent to the image tool.');
     } catch (Throwable) {
         throw EditError::unavailable('The vision provider could not read the traits; nothing was sent to the image tool.');
     }
