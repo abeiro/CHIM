@@ -6,7 +6,8 @@
  * The installation provisions the fixed directory /var/log/chim-diagnostics.
  * The operator provisions it (see install.txt). This class never creates that
  * directory, never accepts a path, and never throws: a missing or unwritable
- * directory skips the event and the caller continues.
+ * directory skips the event and the caller continues. The environment variable
+ * CHIM_DIAGNOSTICS=off skips every event; the test bootstrap sets it.
  *
  * Reader interface (not implemented here): read only `events.jsonl` and
  * `events.jsonl.1` through `events.jsonl.3`. Each line is one JSON object with
@@ -410,6 +411,10 @@ final class DiagnosticEvents
     {
         if (self::$fixture) {
             return self::$fixtureDirectory !== null && is_dir(self::$fixtureDirectory) ? self::$fixtureDirectory : null;
+        }
+        // The test run sets CHIM_DIAGNOSTICS=off so its fake failures never reach the installed journal.
+        if (getenv('CHIM_DIAGNOSTICS') === 'off') {
+            return null;
         }
         $resolved = realpath(self::DIRECTORY);
 

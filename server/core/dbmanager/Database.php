@@ -51,6 +51,7 @@ use Chim\Core\DbManager\Dao\IttConnectorDAO;
 use Chim\Core\DbManager\Dao\LlmConnectorDAO;
 use Chim\Core\DbManager\Dao\LlmRequestLogDAO;
 use Chim\Core\DbManager\Dao\LocationDAO;
+use Chim\Core\DbManager\Dao\MediaRequestLogDAO;
 use Chim\Core\DbManager\Dao\LocationCatalogReadDAO;
 use Chim\Core\DbManager\Dao\EventTypeReadDAO;
 use Chim\Core\DbManager\Dao\HomeSummaryReadDAO;
@@ -150,6 +151,7 @@ final class Database
         IttConnectorDAO::class,
         LlmConnectorDAO::class,
         LlmRequestLogDAO::class,
+        MediaRequestLogDAO::class,
         LocationDAO::class,
         LocationCatalogReadDAO::class,
         EventTypeReadDAO::class,

@@ -68,6 +68,14 @@ final class Logger
     }
 
     /**
+     * Returns the ID of the request being handled, or null when none is set.
+     */
+    public static function requestId(): ?string
+    {
+        return self::$requestId;
+    }
+
+    /**
      * Runs an operation during which log() writes nothing, then restores logging, also on an exception.
      *
      * For callers that reuse code whose log lines may hold user-entered values (such as endpoints)

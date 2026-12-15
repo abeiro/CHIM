@@ -6,8 +6,10 @@ declare(strict_types=1);
 namespace Chim\Drivers\Itt;
 
 use Chim\Managers\PromptManager\PromptWording;
+use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\System\ApiBadge;
 use Chim\Core\Entities\System\IttConnector;
+use Chim\Core\Entities\System\MediaRequestLog;
 use Chim\Lib\Logger;
 use Chim\Lib\SharedKeyUnavailableException;
 use InvalidArgumentException;
@@ -108,7 +110,8 @@ final class SceneDescription
         . 'Do not name uncertain people or objects.';
 
     /**
-     * Sends one request and returns only short scene text. No provider payload is logged.
+     * Sends one request and returns only short scene text. No provider payload is written to the text logs;
+     * the instruction and the description are kept in the speech, transcription and vision log.
      *
      * $instruction replaces the scene instruction; null keeps the one a key-press observation uses.
      */
@@ -125,9 +128,13 @@ final class SceneDescription
             };
         } catch (\Throwable $error) {
             self::logCall($connector, $driver, $model, strlen($jpeg), $started, 'failed');
+            MediaRequestLog::record(AbstractMediaRequestLog::KIND_VISION, $started, $connector->getId(), $driver, $model,
+                $text, null, ['image_bytes' => strlen($jpeg)], $error);
             throw $error;
         }
         self::logCall($connector, $driver, $model, strlen($jpeg), $started, 'ok chars=' . mb_strlen($description));
+        MediaRequestLog::record(AbstractMediaRequestLog::KIND_VISION, $started, $connector->getId(), $driver, $model,
+            $text, $description, ['image_bytes' => strlen($jpeg)]);
 
         return $description;
     }
