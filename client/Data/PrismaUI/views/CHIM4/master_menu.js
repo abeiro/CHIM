@@ -31,11 +31,12 @@
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   {"action": "objectNpcCreate", "opening", "name", "bio"}  Make this an NPC's button: the item under the crosshair
- *                                       when the menu opened becomes an NPC; the menu closes once it is queued
+ *   {"action": "objectNpcCreate", "opening", "item", "name", "bio"}  Make this an NPC's button: the item at list
+ *                                       position item (a whole number) becomes an NPC; the menu closes once it is queued
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
- *     "objectNpc": {"item", "reason", "open"}, "npc"}: the item's name, or why there is none, and whether the menu opens on
- *     the Make this an NPC section (the power). npc is null for the full menu, or the NPC whose wheel opens:
+ *     "objectNpc": {"items", "reason", "open"}, "npc"}: the names of the items Make this an NPC offers (the aimed one
+ *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
+ *     npc is null for the full menu, or the NPC whose wheel opens:
  *     {"name", "race", "location", "managed", "active", "follower", "dead", "portrait"}; managed means the server
  *     has a record of them to edit in this load, active that CHIM drives them.
  *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
@@ -47,7 +48,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 17;
+    window.chim4MasterMenuVersion = 18;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -69,20 +70,37 @@
     var menuGroup = document.querySelector('#master-modal .modal-content > .settings-group');
     var objectPanel = document.getElementById('object-npc-panel');
     var objectItem = document.getElementById('object-npc-item');
+    var objectItemField = document.getElementById('object-npc-item-field');
+    var objectMissing = document.getElementById('object-npc-missing');
     var objectName = document.getElementById('object-npc-name');
     var objectBio = document.getElementById('object-npc-bio');
     var objectCreate = document.getElementById('object-npc-create');
-    var objectState = {item: '', reason: ''};
+    var objectState = {items: [], reason: ''};
+    // Most items the list shows, as the plugin sends at most this many.
+    var MAX_OBJECT_ITEMS = 24;
+
+    // Fills the item list for a new opening; the first entry (the aimed item, else the nearest) is chosen.
+    function fillObjectItems() {
+        objectItem.textContent = '';
+        objectState.items.forEach(function (name, index) {
+            var option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = name;
+            objectItem.appendChild(option);
+        });
+    }
 
     // Shows the Make this an NPC section, or the menu's buttons again.
     function showObjectNpc(open) {
         objectPanel.hidden = !open;
         menuGroup.hidden = open;
         if (open) {
-            objectItem.textContent = objectState.item || objectState.reason;
-            objectItem.classList.toggle('is-missing', !objectState.item);
-            objectCreate.disabled = !objectState.item;
-            (objectState.item ? objectName : document.getElementById('object-npc-back')).focus();
+            var any = objectState.items.length > 0;
+            objectItemField.hidden = !any;
+            objectMissing.hidden = any;
+            objectMissing.textContent = any ? '' : objectState.reason;
+            objectCreate.disabled = !any;
+            (any ? objectName : document.getElementById('object-npc-back')).focus();
         } else {
             document.getElementById('object-npc-button').focus();
         }
@@ -417,13 +435,18 @@
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
             || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean' || typeof data.server !== 'boolean'
-            || typeof data.version !== 'string' || !data.objectNpc || typeof data.objectNpc.item !== 'string'
+            || typeof data.version !== 'string' || !data.objectNpc || !Array.isArray(data.objectNpc.items)
+            || data.objectNpc.items.length > MAX_OBJECT_ITEMS
+            || !data.objectNpc.items.every(function (name) { return typeof name === 'string'; })
             || typeof data.objectNpc.reason !== 'string' || typeof data.objectNpc.open !== 'boolean') {
             return;
         }
         var npc = readWheelNpc(data.npc);
-        objectState = {item: data.objectNpc.item.slice(0, 128), reason: data.objectNpc.reason.slice(0, 200)};
         if (isNewerOpening(data.opening, opening)) {
+            // The list belongs to one opening: a later state of the same opening keeps the player's choice.
+            objectState = {items: data.objectNpc.items.map(function (name) { return name.slice(0, 128); }),
+                reason: data.objectNpc.reason.slice(0, 200)};
+            fillObjectItems();
             closeCreator();
             opening = data.opening;
             startup.hidden = true;
@@ -449,7 +472,8 @@
     document.getElementById('object-npc-button').addEventListener('click', function () { showObjectNpc(true); });
     document.getElementById('object-npc-back').addEventListener('click', function () { showObjectNpc(false); });
     objectCreate.addEventListener('click', function () {
-        if (handedOver || !objectState.item) {
+        var index = Number(objectItem.value);
+        if (handedOver || objectState.items.length === 0 || !(index >= 0 && index < objectState.items.length)) {
             return;
         }
         if (objectName.value.trim() === '') {
@@ -459,7 +483,7 @@
         if (typeof window.chim4MasterMenuCommand !== 'function' || opening === '') {
             return;
         }
-        window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening,
+        window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
             name: objectName.value.trim(), bio: objectBio.value.trim()}));
     });
 
