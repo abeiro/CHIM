@@ -143,6 +143,8 @@ namespace chim {
         // The Settings window's CHIM MCM tab reads and writes the MCM's settings through the same natives,
         // so both menus share the allowlists, the checks and when a change applies.
         friend class ConfigManagerView;
+        // Chat shares the MCM's saved Multichat flag without changing the running speech workers.
+        friend class ChatView;
         // The title screen uses the same validated connection settings as the in-game editor.
         friend class MasterMenuView;
 
