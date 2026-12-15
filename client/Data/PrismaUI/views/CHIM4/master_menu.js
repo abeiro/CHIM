@@ -108,6 +108,7 @@
     var wheel = document.getElementById('npc-wheel');
     var wheelRing = document.getElementById('npc-wheel-ring');
     var wheelSector = document.getElementById('npc-wheel-sector');
+    var wheelSectorEdge = document.getElementById('npc-wheel-sector-edge');
     var wheelSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
     var wheelActivate = document.getElementById('npc-wheel-activate');
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
@@ -159,8 +160,11 @@
         var end = ringPoint(183, wheelIndex + 0.47);
         var endIn = ringPoint(117, wheelIndex + 0.47);
         var startIn = ringPoint(117, wheelIndex - 0.47);
-        wheelSector.setAttribute('d', 'M' + start + ' A183 183 0 0 1 ' + end + ' L' + endIn + ' A117 117 0 0 0 ' + startIn + 'Z');
-        wheelSector.classList.toggle('is-disabled', slotDisabled(slot));
+        var sector = 'M' + start + ' A183 183 0 0 1 ' + end + ' L' + endIn + ' A117 117 0 0 0 ' + startIn + 'Z';
+        [wheelSector, wheelSectorEdge].forEach(function (path) {
+            path.setAttribute('d', sector);
+            path.classList.toggle('is-disabled', slotDisabled(slot));
+        });
         document.getElementById('npc-wheel-title').textContent = slot.textContent.trim();
         var name = wheelNpc ? wheelNpc.name : '';
         document.getElementById('npc-wheel-help').textContent = slotDisabled(slot)

@@ -162,14 +162,12 @@
 .npc-wheel-band { fill: none; stroke: var(--chim-surface-strong, rgba(6, 7, 9, 0.95)); stroke-opacity: 0.85; stroke-width: 66; }
 .npc-wheel-edge { fill: none; stroke: var(--chim-frame, #acb0b6); stroke-opacity: 0.7; stroke-width: 1; }
 #npc-wheel-ticks line { stroke: var(--chim-frame, #acb0b6); stroke-opacity: 0.45; stroke-width: 1; }
-.npc-wheel-sector {
-    fill: var(--chim-accent, #dfbe86);
-    fill-opacity: 0.16;
-    stroke: var(--chim-accent, #dfbe86);
-    stroke-opacity: 0.9;
-    stroke-width: 1.2;
-}
-.npc-wheel-sector.is-disabled { fill: var(--chim-text-dim, #75746f); stroke: var(--chim-text-dim, #75746f); }
+/* The game's UI renderer ignores fill-opacity, so the soft fill and the bright edge are two paths, each with
+   plain opacity: a full-strength fill would hide the selected slot's label, which has the same accent colour. */
+.npc-wheel-sector { fill: var(--chim-accent, #dfbe86); stroke: none; opacity: 0.18; }
+.npc-wheel-sector-edge { fill: none; stroke: var(--chim-accent, #dfbe86); stroke-width: 1.2; opacity: 0.9; }
+.npc-wheel-sector.is-disabled { fill: var(--chim-text-dim, #75746f); }
+.npc-wheel-sector-edge.is-disabled { stroke: var(--chim-text-dim, #75746f); }
 
 /* Each slot is centred on its point of the ring by master_menu.js. */
 #npc-wheel .npc-slot {
