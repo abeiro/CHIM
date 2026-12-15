@@ -173,6 +173,12 @@ namespace chim {
             return argActor->GetPosition();
         }
 
+        // Check both ways another plugin can take control of the mouth.
+        bool mouthBusy(const SpeechLine& argLine) {
+            return argLine.speakerId != SpeechLine::NARRATOR_ID &&
+                (MouthBusy::isBusy(argLine.speakerId) || NpcOverrides::get().isBusy(argLine.speakerId));
+        }
+
         // One short reservation per start. No scheduler lock is held during game tasks or audio work.
         class SpeechStart {
         public:
@@ -182,11 +188,18 @@ namespace chim {
 
             // A failed actor check, cancellation or exception must release the slot without adding a gap.
             ~SpeechStart() {
+                release();
+            }
+
+            // Let another channel start while this actor is unavailable.
+            void release() {
                 if (waiting || reserved) {
                     std::lock_guard lock(startMutex);
                     std::erase(waiters, this);
+                    waiting = false;
                     if (reserved) {
                         starting = false;
+                        reserved = false;
                     }
                 }
             }
@@ -659,6 +672,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             dropped.swap(queue);
+            replayPending = false;
             ++currentMicrophoneEpoch;
             ++stopGeneration;
             AudioManager::get(channel).stop();
@@ -680,6 +694,7 @@ namespace chim {
         std::deque<QueuedLine> dropped;
         {
             std::lock_guard lock(mutex);
+            replayPending = false;
             ++dropGeneration;
             std::deque<QueuedLine> kept;
             for (auto& entry : queue) {
@@ -877,6 +892,7 @@ namespace chim {
                 return false;
             }
             cancelFiller();
+            replayPending = false;
             microphoneHolder = argTakeId;
             AudioManager::get().setMicrophoneHeld(true);
             ++currentMicrophoneEpoch;
@@ -1358,15 +1374,6 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        // Another mod may be using the speaker's mouth (CHIM_API.SetMouthBusy or a "busy" override). The line
-        // waits, before Rechat checks its exchange, and is skipped when the mouth is still busy after
-        // [Audio] MouthBusyWaitSeconds or a stop arrives meanwhile.
-        if (!waitForFreeMouth(argLine, stoppedByInput)) {
-            spdlog::info("speech_line_skipped reason=mouth_busy utterance_id={} speaker={:08X} {}", argLine.utteranceId, argLine.speakerId,
-                playbackIds(argLine));
-            report(argLine, SpeechOutcome::SKIPPED);
-            return;
-        }
         // A reply cannot claim the shared start while waiting for the end of its parent's line.
         if (argLine.waitForOverlap) {
             argLine.waitForOverlap(SpeechStart::overlap());
@@ -1376,12 +1383,30 @@ namespace chim {
             previousRequest == argLine.requestId && previousSpeaker == argLine.speakerId);
         const bool priority = !argLine.commentCurrent && !argLine.fillerTicket &&
             (channel == 0 || (channel == AudioManager::EXTRA_VOICE && !argLine.playbackCurrent));
-        if (wav && !continuation && !start.wait(priority, argLine.emergency, [&]() {
-                return stoppedByInput() || !isCurrent(argLine.originEpoch) ||
-                    (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent());
-            })) {
-            report(argLine, SpeechOutcome::SKIPPED);
-            return;
+        const auto cancelled = [&]() {
+            return stoppedByInput() || !isCurrent(argLine.originEpoch) ||
+                (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent());
+        };
+        // A plugin can claim or mute the actor during the gap. Wait for the mouth outside the start slot.
+        while (true) {
+            if (!waitForFreeMouth(argLine, stoppedByInput)) {
+                spdlog::info("speech_line_skipped reason=mouth_busy utterance_id={} speaker={:08X} {}", argLine.utteranceId, argLine.speakerId,
+                    playbackIds(argLine));
+                report(argLine, SpeechOutcome::SKIPPED);
+                return;
+            }
+            if (!wav || continuation || !ConversationRegistry::enabled()) {
+                break;
+            }
+            if (!start.wait(priority, argLine.emergency, cancelled) ||
+                (argLine.speakerId != SpeechLine::NARRATOR_ID && NpcOverrides::get().isMuted(argLine.speakerId))) {
+                report(argLine, SpeechOutcome::SKIPPED);
+                return;
+            }
+            if (!mouthBusy(argLine)) {
+                break;
+            }
+            start.release();
         }
         // Rechat follows the line whether it plays audio or timed subtitles.
         const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
@@ -1830,8 +1855,7 @@ namespace chim {
 
     bool SpeakerManager::waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
         // A busy-mouth mark and a plugin's "busy" override hold the line the same way.
-        const auto busy = [&argLine]() { return MouthBusy::isBusy(argLine.speakerId) || NpcOverrides::get().isBusy(argLine.speakerId); };
-        if (argLine.speakerId == SpeechLine::NARRATOR_ID || !busy()) {
+        if (!mouthBusy(argLine)) {
             return true;
         }
         if (argLine.fillerTicket) {
@@ -1841,7 +1865,7 @@ namespace chim {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(static_cast<std::int64_t>(seconds * 1000.0f));
         spdlog::info("speech_line_waiting reason=mouth_busy utterance_id={} speaker={:08X} wait_seconds={}", argLine.utteranceId,
             argLine.speakerId, seconds);
-        while (busy()) {
+        while (mouthBusy(argLine)) {
             bool stopped = false;
             {
                 std::lock_guard lock(mutex);
