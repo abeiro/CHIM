@@ -293,7 +293,14 @@
     border: 1px solid var(--chim-accent, #dfbe86);
     cursor: pointer;
 }
-#npc-wheel .npc-wheel-activate:hover, #npc-wheel .npc-wheel-activate:focus { background: var(--chim-primary-fill-hover, rgba(173, 131, 61, .55)); outline: 1px solid var(--chim-focus, #fff); }
+#npc-wheel .npc-wheel-activate:hover, #npc-wheel .npc-wheel-activate:focus { background: var(--chim-primary-fill-hover, rgba(173, 131, 61, .55)); }
+
+/* The lit sector and the button colours show the choice, so the host's navigation box and the browser's focus
+   ring are not drawn inside the wheel. The ID outranks theme/default.css's [data-ml-focused] rule. */
+#npc-wheel [data-ml-focused], #npc-wheel button:focus, #npc-wheel button:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
 
 /* What the selected slot does, then the keys. */
 .npc-wheel-caption {
