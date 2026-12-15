@@ -31,6 +31,7 @@
 #include "features/narrator/NarratorObject.h"
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/ObjectNpcs.h"
+#include "features/vision/AutoPortraits.h"
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/Crosshair.h"
 
@@ -490,11 +491,16 @@ namespace chim {
             const bool managed = session && agent && agent->state == Agent::State::MANAGED && agent->sessionId == session->sessionId;
             const auto* race = actor->GetRace();
             const auto* location = actor->GetCurrentLocation();
+            // The live picture of this session when there is one, else the stored portrait (or the race art) from the server.
+            const auto image = AutoPortraits::get().imageFor(ReferenceResolver::toRid(actor->GetFormID()));
+            const auto raceName = race ? Text::from(race->GetFormEditorID()) : std::string();
             npc = {{"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
                 {"race", race ? Text::limit(Text::from(race->GetFullName()), 64) : std::string()},
                 {"location", location ? Text::limit(Text::from(location->GetFullName()), 96) : std::string()},
                 {"managed", managed}, {"active", managed && agent->active}, {"follower", actor->IsPlayerTeammate()},
-                {"dead", actor->IsDead()}, {"portrait", UiHost::portraitFor({}, actor->GetHandle().native_handle())}};
+                {"dead", actor->IsDead()}, {"portrait", UiHost::portraitFor(image, actor->GetHandle().native_handle())},
+                {"portraitUrl", BrowserView::portraitUrl({{"portrait_image_id", image}}, raceName)},
+                {"canRefresh", managed && AutoPortraits::available()}};
         }
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
@@ -740,6 +746,15 @@ namespace chim {
                 return;
             }
             NpcRegistration::activateManually(actor);
+        } else if (action == "npcPortrait") {
+            // The NPC wheel's New portrait: the menu closes and the headshot is taken once the game runs again.
+            auto* actor = npcWheelId != 0 ? RE::TESForm::LookupByID<RE::Actor>(npcWheelId) : nullptr;
+            close();
+            if (!actor || actor->IsDeleted() || !AutoPortraits::available()) {
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: a new portrait needs Phantasm and the NPC nearby.", nullptr, false);
+                return;
+            }
+            AutoPortraits::get().requestRefresh(ReferenceResolver::toRid(actor->GetFormID()));
         } else if (action == "settings") {
             handOff("settings", []() { ConfigManagerView::openFromMenu(); });
         } else if (action == "objectNpcCreate") {

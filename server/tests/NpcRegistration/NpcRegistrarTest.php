@@ -87,6 +87,7 @@ final class NpcRegistrarTest extends TestCase
                 'activation' => 'auto',
                 'active' => true,
                 'activation_reason' => 'policy',
+                'portrait_image_id' => null,
             ],
         ]], $this->notifier->pushed);
         $actor = NpcActor::find('skyrim.esm', '0001A694');

@@ -293,6 +293,19 @@
     border: 1px solid var(--chim-accent, #dfbe86);
     cursor: pointer;
 }
+#npc-wheel .npc-wheel-refresh {
+    margin-top: 0.6vh;
+    padding: 0.15em 0.8em;
+    font: inherit;
+    font-size: clamp(10px, 1.25vh, 15px);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--chim-text-muted, #a9a7a0);
+    background: none;
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    cursor: pointer;
+}
+#npc-wheel .npc-wheel-refresh:hover, #npc-wheel .npc-wheel-refresh:focus { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); }
 #npc-wheel .npc-wheel-activate:hover, #npc-wheel .npc-wheel-activate:focus { background: var(--chim-primary-fill-hover, rgba(173, 131, 61, .55)); }
 
 /* The lit sector and the button colours show the choice, so the host's navigation box and the browser's focus

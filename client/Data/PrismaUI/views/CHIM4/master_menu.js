@@ -28,6 +28,7 @@
  *                                       tab of the wheel NPC's editor ("roleplay", "relationships", "history",
  *                                       "schedules", "info" or "actions")
  *   {"action": "npcActivate", "opening"}  the NPC wheel's Activate: the wheel NPC is made AI-driven
+ *   {"action": "npcPortrait", "opening"}  the NPC wheel's New portrait: the menu closes and a new headshot is taken
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
@@ -36,8 +37,10 @@
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
  *     "objectNpc": {"item", "reason", "open"}, "npc"}: the item's name, or why there is none, and whether the menu opens on
  *     the Make this an NPC section (the power). npc is null for the full menu, or the NPC whose wheel opens:
- *     {"name", "race", "location", "managed", "active", "follower", "dead", "portrait"}; managed means the server
- *     has a record of them to edit in this load, active that CHIM drives them.
+ *     {"name", "race", "location", "managed", "active", "follower", "dead", "portrait", "portraitUrl", "canRefresh"};
+ *     managed means the server has a record of them to edit in this load, active that CHIM drives them. portrait is
+ *     this session's live picture, portraitUrl the stored portrait (or race art) on the server, and canRefresh says
+ *     whether New portrait can take a headshot.
  *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
  *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
  *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
@@ -47,7 +50,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 17;
+    window.chim4MasterMenuVersion = 18;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -107,6 +110,7 @@
     var wheelSector = document.getElementById('npc-wheel-sector');
     var wheelSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
     var wheelActivate = document.getElementById('npc-wheel-activate');
+    var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
         talk: 'Open the chat to talk with {name}.',
         interact: 'Give, show, use or describe an action on {name}.',
@@ -197,9 +201,12 @@
             chips.appendChild(item);
         });
         wheelActivate.hidden = npc.active || npc.dead;
+        wheelRefresh.hidden = !npc.canRefresh;
         var portrait = document.getElementById('npc-wheel-portrait');
         portrait.removeAttribute('src');
-        if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, ''); }
+        // A stored portrait that cannot load leaves the silhouette, never a broken picture.
+        portrait.onerror = function () { portrait.onerror = null; portrait.removeAttribute('src'); };
+        if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
         wheelSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
         selectSlot(0);
     }
@@ -210,7 +217,8 @@
         var text = function (value, length) { return typeof value === 'string' ? value.slice(0, length) : ''; };
         return {name: text(npc.name, 128), race: text(npc.race, 64), location: text(npc.location, 96),
             managed: npc.managed === true, active: npc.active === true, follower: npc.follower === true,
-            dead: npc.dead === true, portrait: text(npc.portrait, 256)};
+            dead: npc.dead === true, portrait: text(npc.portrait, 256),
+            portraitUrl: /^http:\/\/[^\s"'<>]+$/.test(npc.portraitUrl) ? text(npc.portraitUrl, 512) : '', canRefresh: npc.canRefresh === true};
     }
 
     wheelSlots.forEach(function (slot, i) {
@@ -240,6 +248,11 @@
         if (handedOver) { return; }
         handedOver = true;
         sendCommand('npcActivate');
+    });
+    wheelRefresh.addEventListener('click', function () {
+        if (handedOver) { return; }
+        handedOver = true;
+        sendCommand('npcPortrait');
     });
     // The full menu, in the same opening; Configure NPC there still means this NPC.
     document.getElementById('npc-wheel-menu').addEventListener('click', function () {
