@@ -311,14 +311,7 @@ namespace chim {
         struct Apartment {
             ~Apartment() { winrt::uninit_apartment(); }
         } apartment;
-        static const auto sky = [] {
-            try {
-                return portraitSky();
-            } catch (const winrt::hresult_error&) {
-                spdlog::warn("portrait_sky_unavailable");
-                return std::string{};
-            }
-        }();
+        static const auto sky = portraitSky();
 
         // Blend before both the live preview and the JPEG. The renderer premultiplies in linear light.
         auto* pixels = reinterpret_cast<BYTE*>(argRgba.data());
@@ -329,7 +322,7 @@ namespace chim {
                 auto* pixel = pixels + (y * argWidth + x) * 4;
                 const auto alpha = pixel[3];
                 visible |= alpha != 0;
-                if (alpha < 255 && !sky.empty()) {
+                if (alpha < 255) {
                     const auto* background = stars + ((y * SKY_SIDE / argHeight) * SKY_SIDE + x * SKY_SIDE / argWidth) * 4;
                     for (int channel = 0; channel < 3; ++channel) {
                         if (!alpha) {

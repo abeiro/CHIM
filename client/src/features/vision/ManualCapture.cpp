@@ -22,20 +22,34 @@
 #include <Windows.h>
 #include <Phantasm_API.h>
 #include <condition_variable>
+#include <mutex>
+#include <unordered_set>
 #include <thread>
 #include <vector>
 
 namespace chim {
     namespace {
         namespace ph = PHANTASM_API;
+        constexpr int PORTRAIT_TURN_DEGREES = 15;
+        constexpr unsigned FACE_AIM_VERSION = 10100;
 
         // Resolve after plugin load. A missing or older renderer leaves the desktop path available.
         const ph::Interface1* actorRenderer() {
             const auto module = GetModuleHandleW(L"Phantasm.dll");
             const auto getApi = module ? reinterpret_cast<ph::RequestPluginAPIFn>(GetProcAddress(module, "RequestPluginAPI")) : nullptr;
             auto* api = getApi ? static_cast<const ph::Interface1*>(getApi(ph::kInterface1)) : nullptr;
-            if (!api || api->size < offsetof(ph::Interface1, RequestStillHinted) + sizeof(api->RequestStillHinted) ||
-                api->interfaceVersion != ph::kInterface1 || api->pluginVersion < 200 ||
+            if (!api || api->size < offsetof(ph::Interface1, pluginVersion) + sizeof(api->pluginVersion) ||
+                api->interfaceVersion != ph::kInterface1) {
+                return nullptr;
+            }
+            if (api->pluginVersion < FACE_AIM_VERSION) {
+                static std::once_flag warning;
+                std::call_once(warning, [] {
+                    spdlog::warn("portrait_renderer_too_old required=1.1 fallback={}", REL::Module::IsVR() ? "unavailable" : "window");
+                });
+                return nullptr;
+            }
+            if (api->size < offsetof(ph::Interface1, RequestStillHinted) + sizeof(api->RequestStillHinted) ||
                 !api->RegisterClient || !api->RequestStillHinted || !api->CancelStill) {
                 return nullptr;
             }
@@ -54,6 +68,8 @@ namespace chim {
             unsigned height = 0;
         };
         ActorShot shot;
+        // Game thread only. The still result does not say which animation the renderer found.
+        std::unordered_set<RE::FormID> reportedPortraitRaces;
 
         // Game thread. Copy borrowed pixels only for the original live actor and request.
         void receiveStill(const ph::Still* argStill, void*) {
@@ -67,6 +83,9 @@ namespace chim {
                 (!REL::Module::IsVR() || Crosshair::target(RE::CrosshairPickData::GetSingleton()).get() == actor.get()) &&
                 argStill->rgba && argStill->width && argStill->height && argStill->width <= 768 && argStill->height <= 1024) {
                 try {
+                    if (const auto* race = actor->GetRace(); race && reportedPortraitRaces.insert(race->GetFormID()).second) {
+                        spdlog::info("portrait_pose race={:08X} preferred=standing fallback=current_if_idle_missing", race->GetFormID());
+                    }
                     shot.width = argStill->width;
                     shot.height = argStill->height;
                     shot.rgba.assign(reinterpret_cast<const char*>(argStill->rgba), shot.width * shot.height * 4);
@@ -99,17 +118,18 @@ namespace chim {
             if (!client && argApi.RegisterClient("chim", [](const ph::Event*, void*) {}, nullptr, &client) != ph::Result::Ok) {
                 return std::nullopt;
             }
+            // Portrait plays a standing idle when available and removes speech, expression, blink and gaze
+            // from the drawn copy. A positive orbit around the level head points the nose to the viewer's left.
+            const auto angle = "aim=face;pitch=0;turn=" + std::to_string(PORTRAIT_TURN_DEGREES);
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
             for (int attempt = 0; attempt < 2 && !argStop.stop_requested(); ++attempt) {
                 std::unique_lock lock(shot.mutex);
                 shot.handle = argHandle;
                 shot.actor = argActor;
                 shot.rgba.clear();
-                // Match the rendered head's forward and up axes. The still has its own neutral gaze, so neither
-                // live look-at nor actor rotation needs to be changed or restored on cancellation.
-                const auto* hints = attempt == 0 ? "aim=face;turn=0;pitch=0" : "aim=face;turn=0;pitch=0;zoom=0.5";
+                const auto hints = attempt == 0 ? angle : angle + ";zoom=0.5";
                 const auto result = argApi.RequestStillHinted(client, argActor, 768, 1024, ph::Framing::Portrait,
-                    hints, receiveStill, nullptr, &shot.request);
+                    hints.c_str(), receiveStill, nullptr, &shot.request);
                 if (result != ph::Result::Ok) {
                     return std::nullopt;
                 }
@@ -131,9 +151,6 @@ namespace chim {
                 const auto top = crownRow(rgba, width, height);
                 if (attempt == 0 && top > height / 4) {
                     spdlog::info("portrait_reframe actor={:08X} top={} height={}", argActor, top, height);
-                    if (argApi.pluginVersion < 10100) {
-                        return std::nullopt;
-                    }
                     continue;
                 }
                 if (attempt != 0) {
@@ -376,7 +393,8 @@ namespace chim {
             stop = std::stop_source{};
             token = stop.get_token();
         }
-        spdlog::info("npc_headshot_started rid={} refresh={}", ReferenceResolver::toRid(formId), argRefresh);
+        spdlog::info("npc_headshot_started rid={} refresh={} sitting={} moving={} talking={}", ReferenceResolver::toRid(formId),
+            argRefresh, argActor.AsActorState()->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSitting, argActor.IsMoving(), argActor.IsTalking());
         try {
             const bool preview = UiHost::supportsPortraits();
             std::thread([this, renderer, formId, handle, headers, token, tasks, origin = *session, preview, argDone = std::move(argDone)] {

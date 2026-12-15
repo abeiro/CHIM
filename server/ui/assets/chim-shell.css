@@ -55,4 +55,4 @@ a { color: #f2a45f; }
 .npc-card .npc-portrait { object-fit: cover; object-position: center 20%; }
 /* Older headshots have no alpha. Let the same section of the header show through their matte. */
 .npc-right:has(> .npc-portrait) { background: #111 url('navbarback.png') 88.57% center / auto 100% no-repeat; }
-.npc-card .npc-portrait:not([src*="/assets/"]) { filter: url(#portrait-matte); }
+.npc-card .npc-portrait.saved-headshot { filter: url(#portrait-matte); }
