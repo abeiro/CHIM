@@ -4477,7 +4477,7 @@ ${escapeHtml(value)}</textarea>`;
             const schema = definition.json_schema || {};
             const [label, help] = playerVoiceText[definition.key] ?? [definition.key, definition.description || ''];
             const row = {
-                key: definition.key, label, help, schema, providerRow, item, declaredDefault: definition.default ?? null, busy: false,
+                key: definition.key, unit: definition.unit, label, help, schema, providerRow, item, declaredDefault: definition.default ?? null, busy: false,
                 saved: { present: item.source === 'global', value: item.value ?? null },
                 group: providerRow ? 'provider' : playerMainVoiceKeys.includes(definition.key) ? 'main' : 'more',
                 id: `player-voice-${definition.key.replace(/[^a-z0-9]+/gi, '-')}`,
@@ -4509,7 +4509,7 @@ ${escapeHtml(value)}</textarea>`;
             const attributes = `id="${row.id}" name="value" aria-describedby="${described}"`;
             const current = savedText(row);
             if (row.kind === 'bool') {
-                return `<label class="checkbox player-voice-switch"><input ${attributes} type="checkbox"${current === 'true' ? ' checked' : ''}> On</label>`;
+                return `<input ${attributes} type="checkbox"${current === 'true' ? ' checked' : ''}>`;
             }
             if (row.kind === 'select') {
                 // A saved value missing from the choices stays shown, so it is never replaced silently.
@@ -4537,7 +4537,7 @@ ${escapeHtml(value)}</textarea>`;
                 <div class="player-voice-actions">
                     <button type="submit" class="save-button" hidden>Save</button>
                     <button type="button" class="secondary" data-undo hidden>Undo</button>
-                    ${row.blankDefault ? '' : `<button type="button" class="player-link-button" data-reset hidden aria-label="Reset ${escapeHtml(row.label)} to the default">Reset</button>`}
+                    <button type="button" class="player-link-button" data-reset hidden aria-label="Reset ${escapeHtml(row.label)} to the default">Reset to default</button>
                 </div>
                 <p class="player-voice-status" role="status" data-status></p>
             </form>`;
@@ -4599,7 +4599,10 @@ ${escapeHtml(value)}</textarea>`;
             row.save.hidden = !dirty && !row.busy;
             row.save.disabled = row.busy || !dirty;
             row.undo.hidden = !dirty || row.busy;
-            if (row.reset) row.reset.hidden = dirty || row.busy || row.mode !== 'override';
+            row.reset.hidden = false;
+            row.reset.disabled = row.busy || !wanted(row);
+            row.reset.classList.toggle('sc-changed', wanted(row));
+            row.refresh();
             row.form.classList.toggle('is-changed', dirty);
             const unsaved = rows.filter((candidate) => candidate.control && candidate.group !== 'main' && changed(candidate)).length;
             if (moreCount) moreCount.textContent = unsaved ? ` · ${unsaved} unsaved` : '';
@@ -4662,6 +4665,9 @@ ${escapeHtml(value)}</textarea>`;
                 if (!row.busy) setStatus(row, '');
                 paint(row);
             };
+            row.refresh = ChimSettingControls.enhance(row.control, {
+                key:row.key, label:row.label, unit:row.unit, choice:row.kind === 'select' && row.key !== connectorKey,
+            });
             row.control.addEventListener('input', edited);
             row.control.addEventListener('change', edited);
             row.undo.addEventListener('click', () => {

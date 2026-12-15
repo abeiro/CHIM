@@ -589,6 +589,7 @@ window.ChimSettingsConnectors = (() => {
             // A drafted mode that was just deleted stays chosen until changed; the server reads a missing mode as Standard.
             if (current && !keys.includes(current)) control.add(new Option('Deleted mode (uses Standard)',current));
             control.value = current;
+            control.dispatchEvent(new Event('settings-options'));
         };
         const setModeStatus = (text, problem = false) => { modeMessage = text; modeProblem = problem; };
         // Reads the list again after a failed write, so the rows show what is stored.

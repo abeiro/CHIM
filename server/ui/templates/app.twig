@@ -2,6 +2,8 @@
 {% extends player_page ? 'herika-shell.twig' : 'shell.twig' %}
 {% block title %}{% if player_page %}Player · CHIM{% elseif config_tab == 'npc' %}CHIM NPCs · CHIM{% else %}{{ parent() }}{% endif %}{% endblock %}
 {% block styles %}
+{% if player_page %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings-controls.css">{% endif %}
+
 {% if player_page %}{# shell.twig primitives app.js renders on Player and on any #entity/ hash; chim-shell.css is left out: its body, navbar and .content rules belong to the other shell. #}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/app.css">
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/voice-preview.css">
@@ -51,6 +53,8 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
+{% if player_page %}<script src="{{ ui_base_path|e }}/assets/settings-controls.js"></script>{% endif %}
+
 <script src="{{ ui_base_path|e }}/assets/voice-preview.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-favorites.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-bulk.js"></script>
