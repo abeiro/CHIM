@@ -119,7 +119,6 @@ namespace chim {
         // Wait for an authorized overlap window before competing for a voice start.
         std::function<void(int)> waitForOverlap;
         bool emergency = false;
-        bool continuesReply = false;
         // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
         // before or during a microphone hold is skipped, even when it is fetched after the hold.
         std::optional<std::uint64_t> microphoneEpoch;
@@ -366,8 +365,8 @@ namespace chim {
         // Speaks one line from start to end (worker thread). A group part passes argOutputProof, which is
         // set before the line's report when its audio or subtitle proved delivered. argPrefetch, when set, holds
         // the line's audio download that the prefetch thread already started.
-        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr,
-            const std::shared_ptr<AudioPrefetch>& argPrefetch = nullptr);
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, GroupState* argGroup, std::atomic<SpeechOutputProof>* argOutputProof,
+            const std::shared_ptr<AudioPrefetch>& argPrefetch);
         void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
 
         // Returns why argGroup may not be queued, or nullptr when every part is an ordinary line.

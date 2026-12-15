@@ -349,6 +349,8 @@ namespace chim {
     struct SpeakerManager::GroupState {
         // Stop generation when the group was queued, written and read under SpeakerManager::mutex.
         std::uint64_t                                 generation = 0;
+        // Only this group's speaker worker reads or updates the last audible part.
+        std::optional<RE::FormID>                     audioSpeaker;
         std::mutex                                    mutex;
         std::vector<std::optional<SpeechOutcome>>     outcomes;
         std::vector<SpeechOutputProof>                proofs;
@@ -586,7 +588,6 @@ namespace chim {
         for (std::size_t index = 0; index < partCount; ++index) {
             auto proof = std::make_shared<std::atomic<SpeechOutputProof>>(SpeechOutputProof::NONE);
             auto line = std::move(argGroup.parts[index]);
-            line.continuesReply = index > 0 && entries.back().line.speakerId == line.speakerId;
             line.microphoneEpoch = argGroup.microphoneEpoch;
             line.originEpoch = argGroup.originEpoch;
             // The group's Rechat check is copied only after groupRefusal accepted every part. A first
@@ -1041,7 +1042,7 @@ namespace chim {
                 } else if (line.narrator) {
                     speakNarrator(line, generation);
                 } else {
-                    speak(line, generation, entry.proof.get(), entry.prefetch);
+                    speak(line, generation, entry.group.get(), entry.proof.get(), entry.prefetch);
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("speech_line_failed utterance_id={} error={} {}", line.utteranceId, argError.what(), playbackIds(line));
@@ -1281,8 +1282,8 @@ namespace chim {
                                   : SpeechOutcome::INTERRUPTED);
     }
 
-    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof,
-        const std::shared_ptr<AudioPrefetch>& argPrefetch) {
+    void SpeakerManager::speak(const SpeechLine& argLine, std::uint64_t argGeneration, GroupState* argGroup,
+        std::atomic<SpeechOutputProof>* argOutputProof, const std::shared_ptr<AudioPrefetch>& argPrefetch) {
         // 1. Download the audio, or take the download the prefetch thread made while the line before played
         //    (a failed download falls back to timed subtitles, as before).
         // 2. Begin on the game thread: subtitle and expression; skip the line if the speaker is gone.
@@ -1379,7 +1380,7 @@ namespace chim {
             argLine.waitForOverlap(SpeechStart::overlap());
         }
         SpeechStart start;
-        const bool continuation = argLine.continuesReply || (!argLine.requestId.empty() &&
+        const bool continuation = (argGroup && argGroup->audioSpeaker == argLine.speakerId) || (!argLine.requestId.empty() &&
             previousRequest == argLine.requestId && previousSpeaker == argLine.speakerId);
         const bool priority = !argLine.commentCurrent && !argLine.fillerTicket &&
             (channel == 0 || (channel == AudioManager::EXTRA_VOICE && !argLine.playbackCurrent));
@@ -1573,7 +1574,10 @@ namespace chim {
             }
         }
         start.submitted(player, lineId);
-        if (lineId && ConversationRegistry::enabled()) {
+        if (lineId && ConversationRegistry::enabled() && (player.playingId() == lineId || player.completedId() == lineId)) {
+            if (argGroup) {
+                argGroup->audioSpeaker = argLine.speakerId;
+            }
             previousRequest = argLine.requestId;
             previousSpeaker = argLine.speakerId;
         }
