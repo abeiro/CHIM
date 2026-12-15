@@ -307,7 +307,7 @@ try {
             throw EditError::notFound('Unknown home summary path.');
         }
         // Preserve the Player Diary's machine-local and same-origin boundary.
-        $showDiary = LocalAccess::allows(array_diff_key($_SERVER, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]))
+        $showDiary = LocalAccess::allows($_SERVER)
             && SameOriginRequest::check($_SERVER, 'home-summary');
         sendJsonResponse(200, HomeSummaryRead::read($_GET, $showDiary));
         return;
@@ -496,7 +496,7 @@ try {
     if ($editEntity === 'gesture-variants') {
         header('Cache-Control: no-store');
         if (!LocalAccess::allows($_SERVER)) {
-            sendJsonResponse(403, ['error' => 'Manage animations from this machine or sign in to the server.']);
+            sendJsonResponse(403, ['error' => 'The server refused this request.']);
             return;
         }
         if (in_array($editMethod, ['POST', 'PATCH'], true) && !SameOriginRequest::check($_SERVER, 'gesture-variants')) {
@@ -685,9 +685,9 @@ try {
             requireEditMethod($editMethod, ['GET']);
         } elseif ($action === 'prompts') {
             requireEditMethod($editMethod, ['GET']);
-            // Whole prompts carry the NPC's recent events and summary, so like the API keys only this machine or a signed-in user reads them.
+            // Whole prompts carry the NPC's recent events and summary, and are shown to any browser that reaches the server, like the API keys.
             if (!LocalAccess::allows($_SERVER)) {
-                sendJsonResponse(403, ['error' => 'forbidden: dynamic profile prompts are shown only on this machine or to a logged-in user.']);
+                sendJsonResponse(403, ['error' => 'forbidden']);
                 return;
             }
         } elseif (in_array($action, ['refresh', 'revert'], true)) {
@@ -1385,7 +1385,7 @@ function handleRelationshipBuildPreview(string $method, array $key): void
 /**
  * Serves /edit/api-keys: badge overview and detail, local create/rename/replace and the previewed source switch.
  *
- * Only this machine or a user the web server logged in may use it
+ * Any browser that reaches the server may use it
  * (LocalAccess); every write must also come from a page of this server
  * (SameOriginRequest, X-Chim-Request: api-keys). Answers are never cached and
  * never hold a secret or masked secret. Other failures are logged by
@@ -1397,7 +1397,7 @@ function handleApiKeyEdit(string $method, array $key): void
 {
     header('Cache-Control: no-store');
     if (!LocalAccess::allows($_SERVER)) {
-        sendJsonResponse(403, ['error' => 'forbidden: API keys are managed only from this machine or by a logged-in user.']);
+        sendJsonResponse(403, ['error' => 'forbidden']);
         return;
     }
     if ($method !== 'GET' && !SameOriginRequest::check($_SERVER, ApiKeyAdmin::MARKER)) {

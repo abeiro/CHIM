@@ -1,13 +1,12 @@
 <?php
 
 /**
- * Pairs local browser sessions with game connections for live narration, in memory only.
+ * Pairs browser sessions with game connections for live narration, in memory only.
  *
  * notify-server is meant to own one instance. Nothing here reads requests or sockets, so this
  * manager trusts its caller for the following, and is only safe if every point holds:
- * - openBrowserSession() is only called after a strict "this machine only" check of the browser
- *   request: loopback peer, loopback Host, no forwarding header, and a web server login does NOT
- *   count. LocalAccess::allows() lets logged-in remote users through, so it is not enough.
+ * - openBrowserSession() is called for any browser that reaches the server (the game PC and the
+ *   server may be different machines); only the PHP-to-notify-server hop is on loopback.
  * - A WebSocket that reaches the relay is never trusted for being connected: public and proxied
  *   connections arrive there too. The relay does not tell this manager about connections at all,
  *   so an unpaired socket holds no state here and cannot use up any limit.
@@ -80,7 +79,7 @@ final class LocalNarrationPairing
     }
 
     /**
-     * Creates a browser session and returns its secret; call it only for a request from this machine.
+     * Creates a browser session and returns its secret; for any browser that reaches the server.
      */
     public function openBrowserSession(): string
     {

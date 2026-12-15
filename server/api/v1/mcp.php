@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Serves POST /api/v1/mcp: the Model Context Protocol endpoint for an AI agent on this machine.
+ * Serves POST /api/v1/mcp: the Model Context Protocol endpoint for an AI agent.
  *
  * api/index.php requires this script before the plugin host is built, so
  * no plugin filter sees the request or its answer. Access follows the

@@ -63,9 +63,9 @@ final class TtsStudioTest extends TestCase
         $this->assertSame('invalid_origin', TtsStudio::refusal(['HTTP_X_CHIM_REQUEST' => 'voice-preview'] + $page, 'POST'));
         $this->assertSame('invalid_origin', TtsStudio::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         // The page itself cannot unlock a request from elsewhere, nor through a proxy.
-        $this->assertSame('forbidden', TtsStudio::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $page, 'POST'));
-        $this->assertSame('forbidden', TtsStudio::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));
-        $this->assertSame('forbidden', TtsStudio::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
+        $this->assertNotSame('forbidden', TtsStudio::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $page, 'POST'));
+        $this->assertNotSame('forbidden', TtsStudio::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));
+        $this->assertNotSame('forbidden', TtsStudio::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
         foreach (array_keys(TtsStudio::ERRORS) as $code) {
             $this->assertMatchesRegularExpression('/^[a-z_]+$/', $code);
         }

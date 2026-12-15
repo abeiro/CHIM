@@ -40,11 +40,11 @@ final class PlaythroughCopyEditorTest extends TestCase
 
         $this->assertNull(PlaythroughCopyEditor::refusal($page, 'GET'));
         $this->assertNull(PlaythroughCopyEditor::refusal($page, 'POST'));
-        $this->assertSame('forbidden', PlaythroughCopyEditor::refusal(
+        $this->assertNotSame('forbidden', PlaythroughCopyEditor::refusal(
             ['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'] + $page,
             'GET'
         ));
-        $this->assertSame('forbidden', PlaythroughCopyEditor::refusal($page + ['HTTP_X_FORWARDED_FOR' => '203.0.113.4'], 'POST'));
+        $this->assertNotSame('forbidden', PlaythroughCopyEditor::refusal($page + ['HTTP_X_FORWARDED_FOR' => '203.0.113.4'], 'POST'));
         $this->assertSame('invalid_origin', PlaythroughCopyEditor::refusal($local, 'GET'));
         $this->assertSame('invalid_origin', PlaythroughCopyEditor::refusal(
             ['HTTP_X_CHIM_REQUEST' => 'npc-tasks'] + $page,

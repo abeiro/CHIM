@@ -107,8 +107,7 @@ notify-server allows these methods in `RPC_METHODS` in `bin/notify-server.php`. 
 `GET /api/v1/quests/active` shows the UI the player's tracked Skyrim quests
 and their displayed objectives, asked live from the game
 (`managers/ContextManager/ActiveQuestsRead.php`). It is answered before any
-plugin hook, only for this machine or a logged-in user (`LocalAccess`,
-otherwise `403`), takes no query parameters (`400`) and is never cached.
+plugin hook, for any browser that reaches the server, takes no query parameters (`400`) and is never cached.
 
 The scope is the active playthrough and the load session last recorded on it
 (`core_playthrough.companion_comment_session`), read once without a lock. One
@@ -153,8 +152,7 @@ objectives are used instead.
 `GET /api/v1/player-summary?playthrough_id=<uuid>` shows the Settings Player
 page the current load's name, inventory, condition and skills
 (`managers/ContextManager/PlayerSummaryRead.php`). It is answered before any
-plugin hook, only for a browser on this machine (`LocalAccess` with a
-web-server login ignored, otherwise `403`), takes that one query (`400` for
+plugin hook, for any browser that reaches the server, takes that one query (`400` for
 anything else, including a non-canonical id) and is never cached.
 
 The requested id must be the active playthrough. Its load session is
@@ -186,8 +184,7 @@ on this call, and this route does not reuse the stored snapshot.
 `POST /api/v1/npc-info` reads one active managed NPC's level, scale, condition
 and skills from the game, and spells when that game sends them
 (`managers/ContextManager/NpcInfoRead.php`). It is
-answered before any plugin hook. Only a browser on this machine may use it
-(`LocalAccess` with a web-server login ignored, otherwise `403`). The body
+answered before any plugin hook, for any browser that reaches the server. The body
 must be JSON from a page of this server (`X-Chim-Request: npc-info`,
 otherwise `403 invalid_origin`) and must be exactly `playthrough_id`,
 `session_id` and `character_id`. Anything else, including a plugin, refid,

@@ -55,7 +55,7 @@ require_once __DIR__ . '/../../../vendor/autoload.php';
 function handleLocationEdit(string $method, array $key): void
 {
     header('Cache-Control: no-store');
-    // Reads answer anyone; only a change is kept for this machine or a logged-in user.
+    // Reads and changes answer any browser; a change also needs SameOriginRequest.
     if ($method !== 'GET' && !LocalAccess::allows($_SERVER)) {
         sendJsonResponse(403, ['error' => 'forbidden']);
         return;

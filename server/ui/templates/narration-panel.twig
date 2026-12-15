@@ -6,12 +6,11 @@
     narration.bridge_url          Explicit same-origin path of the local narration bridge
                                   (api/v1/narrator/web). Only when the server passes it does the
                                   page show the live bridge; the script still refuses it unless it
-                                  is same origin, on a loopback host, with that exact path ending.
+                                  is same origin, with that exact path ending (any host).
                                   Without it the page never makes a request.
-    narration.unavailable_reason  'no_session' | 'unresolved' | 'not_local' (fixed wording; unknown
-                                  values use the default text). 'not_local' means the page was not
-                                  opened by a browser on the server's own machine at localhost,
-                                  so the bridge is not offered at all.
+    narration.unavailable_reason  'no_session' | 'unresolved' (fixed wording; unknown
+                                  values use the default text). The bridge is offered to a browser
+                                  on any machine that reaches the server.
     narration.profiles[]          Existing profiles: id, name, llm, tts (display labels only).
                                   With the bridge, profile names are shown only when this is
                                   passed; otherwise the stored profile ID is kept and edited as
@@ -48,7 +47,7 @@
     {%- if nar_bridge %} data-narration-bridge="{{ nar_bridge_url|e('html_attr') }}"{% endif %}>
     <header class="page-header chim-page-head narration-head">
         <h1 class="chim-page-head-title narration-head-title">Live game pairing</h1>
-        <p class="chim-page-head-note narration-head-note">Advanced and optional; localhost only. Pair with a running game to review in-game settings (welcome, book reading, random, bored and quest comments, prompt texts) and approve each edit in CHIM Chat.</p>
+        <p class="chim-page-head-note narration-head-note">Advanced and optional. Pair with a running game to review in-game settings (welcome, book reading, random, bored and quest comments, prompt texts) and approve each edit in CHIM Chat.</p>
     </header>
 
 {% set nar_editor = false %}
@@ -66,14 +65,6 @@
     </section>
     <div id="narration-view" data-narration-profiles="{{ nar_profile_meta|json_encode|e('html_attr') }}"></div>
     <p id="narration-live" class="visually-hidden" role="status" aria-live="polite"></p>
-{% elseif (nar.unavailable_reason ?? '') is same as('not_local') %}
-    {# The access check failed: say what pairing needs, not that a game snapshot is missing. No bridge, no requests. #}
-    <section class="connector-card narration-state is-unavailable narration-not-local" aria-labelledby="narration-state-title">
-        <h2 id="narration-state-title" class="connector-title">Pairing needs this computer</h2>
-        <p class="narration-status"><span class="narration-tag is-warn"><span class="narration-dot" aria-hidden="true"></span>Localhost only</span> Live game pairing works only in a browser on the computer that runs the server, opened at localhost (for example http://localhost or http://127.0.0.1).</p>
-        <p class="hint">This page was opened from another address or device, so the live bridge is not offered here. A web server sign-in is not enough, and a proxy in front of the server also counts as another address.</p>
-        <p class="hint">You do not need pairing to create and edit narrators, preview their saved voices or see which narrator the last load selected: <a href="{{ ui_base_path|e }}/configuration?tab=narration">Back to Narrators</a>.</p>
-    </section>
 {% else %}
     {% set reason = nar.unavailable_reason ?? '' %}
     <section class="connector-card narration-state is-unavailable" aria-labelledby="narration-state-title">

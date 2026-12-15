@@ -4,7 +4,7 @@
  * Answers GET /api/v1/quests/active: the player's tracked Skyrim quests and displayed objectives, read live from the game.
  *
  * Answered before the plugin host is built, so no request or response
- * filter sees it. Only this machine or a user the web server logged in may
+ * filter sees it. Any browser that reaches the server may
  * use it (LocalAccess), it takes no query parameters, and no answer may be
  * cached. Nothing stored is used: without a valid live answer for the
  * current load there are no quests at all (ActiveQuestsRead).
@@ -12,7 +12,7 @@
  *   200  {"checked_at": "2026-11-23T10:15:00Z", "complete": true|false, "quests": [{"plugin", "form_id", "name", "objectives": [...]}]}
  *        quests may be empty either way: complete, no tracked quest shows an objective; partial, the game listed none it found
  *   400  {"error": "bad_request"}             query parameters were sent
- *   403  {"error": "forbidden"}               not this machine and no login
+ *   403  {"error": "forbidden"}               (no longer sent: LocalAccess is open)
  *   405  {"error": "method_not_allowed"}      not a GET
  *   503  {"error": "unavailable", "code": ...} no live answer; code is one of ActiveQuestsRead's reasons, or server_error
  */

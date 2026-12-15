@@ -12,7 +12,7 @@
  *      another filter for that preview only; nothing is saved.
  *
  * Both are answered only for a user the web server logged in or a browser on
- * this machine (LocalAccess), and a POST must also come from the UI page (see
+ * any browser (LocalAccess is open), and a POST must also come from the UI page (see
  * SameOriginRequest); api/index.php checks this before any plugin sees the
  * request, and this script again (VoicePreview::refusal()). Each POST is a
  * new, possibly paid, provider call. Failures answer {"error", "code"} with

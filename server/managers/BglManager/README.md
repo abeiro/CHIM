@@ -133,8 +133,7 @@ modes, what Background Life has it do now (`state`: `travel`, `stay` or
 map position, its last run and whether a Run now is pending, plus its actor
 references, so the game can read its live position. No thought, letter or
 inception text is sent. Nothing is written. Answered from `api/index.php`
-before the plugin host, like `npc-rules`, and only to this machine or a
-logged-in user (`LocalAccess`).
+before the plugin host, like `npc-rules`, and to any browser that reaches the server.
 
 ```json
 {"type": "bgl.game.roster", "playthrough_id": "<uuid>", "session_id": "<uuid>"}
@@ -657,7 +656,7 @@ custom places, not hidden), and, on a map with `regions: holds`, every hold even
 without a position: `{id, name, tags, parent, hold, x, y, own}`. `own` is false
 when the place took its parent's position (`position_source` parent). `map` is
 the registry entry. `terrain` lists the map's tiles as `[level, x, y, name]`,
-only for this machine or a logged-in user (`LocalAccess`). The roster's
+for any browser that reaches the server. The roster's
 `location_id` pins an NPC at its building's door in a town, and its
 `map.map_id` says which map draws its position (null when none does).
 
@@ -687,8 +686,7 @@ php bin/bgl-map-import.php [--map <id>] "<MO2 overwrite>/PrismaUI/views/CHIM4/ca
 Only files named `<level>.<x>.<y>.<sig16>.jpg` (level 32, 16, 8 or 4), at most
 256 KB, that start like a JPEG are kept. A newer tile of the same place and
 level replaces the older one. `GET /api/v1/bgl/map-tile/<map id>/<name>` (or
-the older `/bgl/map-tile/<name>` for Skyrim) serves one tile to this machine or
-a logged-in user only (403 otherwise, 404 for any other name).
+the older `/bgl/map-tile/<name>` for Skyrim) serves one tile to any browser that reaches the server (404 for any other name).
 
 ## Economy (simulated)
 

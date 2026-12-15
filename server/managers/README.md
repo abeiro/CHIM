@@ -35,7 +35,7 @@ Current managers include:
 | [`RumorManager`](./RumorManager/) | Gives the dialogue the live Dynamic Oghma rumors that have reached an NPC (witnesses, spread steps, hand-written rumors); see [`OghmaManager`](./OghmaManager/README.md#rumors-severity-and-the-rumor-judge). |
 | [`ActionsManager`](./ActionsManager/README.md) | Lists the book actions the prompt offers an NPC; `CompanionOrders` adds the Follow, Wait and Release orders, and `ConfirmedTrading` the one-item sale, when the game offered them for the line. |
 | [`PromptManager`](./PromptManager/) | Writes a `DialogueContext` as LLM messages from editable templates. |
-| [`McpAdapter`](./McpAdapter/README.md) | Serves `/api/v1/mcp`: lets an AI agent on this machine read and, when allowed, edit the current playthrough by turning MCP tool calls into edit API routes. Off by default. |
+| [`McpAdapter`](./McpAdapter/README.md) | Serves `/api/v1/mcp`: lets an AI agent read and, when allowed, edit the current playthrough by turning MCP tool calls into edit API routes. Off by default. |
 | [`ConfigManager`](./ConfigManager/) | Stores and validates global behaviour settings. |
 | [`DecisionManager`](./DecisionManager/README.md) | Asks a cheap model to pick one of a closed list of options (`TypedChoice`), with a probability per option and the caller's fallback when the model gives no usable answer. |
 | [`PluginManager`](./PluginManager/) | Loads server plugins from `plugins/`, runs their hooks and manages their lifecycle. |

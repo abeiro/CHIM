@@ -15,7 +15,7 @@
  *   503  server failure
  *
  * GET /api/v1/locations/map-icons, for the UI pages: the same icons, or {"known": false} before the game sent any.
- * They are game pictures, so they are only served to this machine or a logged-in user (LocalAccess).
+ * They are game pictures, served to any browser that reaches the server.
  */
 declare(strict_types=1);
 

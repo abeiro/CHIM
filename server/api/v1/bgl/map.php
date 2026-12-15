@@ -9,7 +9,7 @@
  * units and whether that position is its own. map describes the map (BglMapRegistry): name, cell bounds, tile
  * levels and regions. The roster and the entries stay on GET /bgl/journal, which the page reads beside this one.
  * terrain lists the map's terrain tiles built from the player's game (BglMapTiles) as [level, x, y, name], each
- * served by GET /bgl/map-tile/<map id>/<name> to this machine or a logged-in user; it is empty for anyone else and
+ * served by GET /bgl/map-tile/<map id>/<name> to any browser that reaches the server and
  * before any tile arrived. Nothing is written.
  *
  * Like the journal, it needs no login, so the UI works from another address of this machine (such as the WSL IP).

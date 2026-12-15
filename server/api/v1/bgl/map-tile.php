@@ -5,7 +5,7 @@
  *
  * GET /api/v1/bgl/map-tile/<map id>/<level>.<x>.<y>.<sig16>.jpg; the older form without a map id serves Skyrim's.
  * The tiles arrive from the game (POST /bgl/map-tiles) or bin/bgl-map-import.php (BglMapTiles); GET /bgl/map lists
- * them. They are game pictures, so they are only served to this machine or a logged-in user (LocalAccess), never
+ * them. They are game pictures, served to any browser that reaches the server, never
  * to anyone else who can reach the server.
  *
  *   200  image/jpeg

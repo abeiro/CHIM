@@ -7,7 +7,7 @@
  *   data-state           local-active | remote | unavailable | inactive
  *   data-playthrough-id  the active playthrough (local-active only)
  *   data-session-id      its current load session (local-active only)
- * A browser that is not on this machine gets no playthrough or session, and the panel only explains why.
+ * Any browser that reaches the server gets the playthrough and session (multi-machine setups are supported).
  *
  * app.js calls window.ChimPlayerDiary.mount(container, { playthroughId, apiRoot, uiBase }) for the playthrough it
  * shows, and unmount() when it leaves the record. The full panel appears only when that playthrough is the active one
@@ -38,7 +38,7 @@
     const ERROR_TEXT = {
         network: 'The CHIM server could not be reached.',
         invalid: 'The server sent an answer this page cannot read.',
-        forbidden: 'The Player diary only answers a browser on the computer running CHIM.',
+        forbidden: 'The server refused the Player diary request.',
         invalid_origin: 'The Player diary only accepts requests from this server\'s own pages. Reload the page.',
         invalid_input: 'The server did not accept this request. Reload the page and try again.',
         length_required: 'The server did not accept this request. Reload the page and try again.',
@@ -648,8 +648,8 @@
         if (!container) return;
         const id = `player-diary-${++mounts}`;
         if (context.state === 'remote') {
-            container.innerHTML = noteHtml(id, 'Only on this machine.',
-                'Open this page in a browser on the computer running CHIM.');
+            container.innerHTML = noteHtml(id, 'Diary unavailable.',
+                'Reload this page. If it persists, check the CHIM server.');
             return;
         }
         if (context.state === 'unavailable') {

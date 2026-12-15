@@ -260,7 +260,7 @@ if (implode('/', $narratorWebSegments) === 'narrator/web') {
 
 // Requested NPC diaries are answered before the plugin host is built too:
 // no plugin sees the source lines, an entry or the answer, and the leaf
-// runs its own strictly local access, origin and body checks (RequestedDiaries).
+// runs its own origin and body checks (RequestedDiaries).
 if ($route === 'diary' || str_starts_with($route, 'diary/')) {
     require __DIR__ . '/v1/diary/index.php';
     return;
@@ -431,7 +431,7 @@ if ($route === 'bgl/npc-rules') {
 }
 
 // The game's Background Life page reads the roster of its current load. Answered
-// here like the rules write: no plugin sees the roster, only this machine may
+// here like the rules write: no plugin sees the roster, any browser may
 // read it, and a save or load during the read refuses the answer.
 if ($route === 'bgl/game-roster') {
     require __DIR__ . '/v1/bgl/game-roster.php';
@@ -440,7 +440,7 @@ if ($route === 'bgl/game-roster') {
 }
 
 // The same page queues a Run now and reads one NPC's History. Answered here like
-// the roster read: no plugin sees them, only this machine may call them, and
+// the roster read: no plugin sees them, any browser may call them, and
 // the load is checked under the active-playthrough lock or before and after the read.
 if ($route === 'bgl/game-run') {
     require __DIR__ . '/v1/bgl/game-run.php';

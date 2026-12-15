@@ -214,7 +214,7 @@ the short text is stored.
 - **Limits.** Types are read from the bytes (JPEG, PNG, WebP, MP4), never from a name. Pictures up to 20 MB,
   videos up to 100 MB, uploads up to 7 MB (the PHP body limit; the page re-encodes larger pictures to JPEG
   first). The whole gallery is capped by `vision.gallery.max_megabytes` (2048); a full gallery refuses new files.
-- **Serving.** `GET /api/v1/gallery/file/<image_id>` serves a file to this machine only (`LocalAccess`), with
+- **Serving.** `GET /api/v1/gallery/file/<image_id>` serves a file to any browser that reaches the server, with
   the stored type, `nosniff` and single-range support.
 - **Editing** (`/api/v1/edit/gallery`, see `api/v1/editing/gallery.php`): list and filter, upload, edit the
   description, delete (clears the portraits that used it), Use as NPC portrait (`core_npc.portrait_image_id`,

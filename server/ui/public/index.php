@@ -227,9 +227,10 @@ $editorPage = ['template' => 'app.twig', 'loader' => 'npcDiary'];
 // The data a page reads while it renders, by name. Each gets the request and the route facts the page was chosen
 // with, and returns the template variables it sets plus no_store when its result must not be cached. A loader that
 // does not apply to this URL (another tab of the same page) returns no variables.
-$localBrowser = static fn (): bool => \Chim\Lib\LocalAccess::allows(array_diff_key($_SERVER, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]));
+// $localBrowser is always true (LocalAccess): every page works from any machine that reaches the server.
+$localBrowser = static fn (): bool => \Chim\Lib\LocalAccess::allows($_SERVER);
 $dataLoaders = [
-    // CHIM Diaries: offered only to a browser on this machine (as the narration bridge) and only for the active
+    // CHIM Diaries: offered to any browser, only for the active
     // playthrough's current load; an earlier playthrough (any ?playthrough=) never opens the database here.
     'requestedDiary' => static function (ServerRequestInterface $request, array $route) use ($localBrowser): array {
         if ($route['roleplay_tab'] !== 'diaries' || $route['roleplay_scope_present']) {
@@ -251,8 +252,7 @@ $dataLoaders = [
         }
         return ['vars' => ['requested_diary' => $requestedDiary]];
     },
-    // Player diary (Settings › Player): the active playthrough and its load session are given only to a browser on
-    // this machine, decided exactly as for CHIM Diaries above; any other browser gets neither and no database read.
+    // Player diary (Settings › Player): the active playthrough and its load session, as for CHIM Diaries above.
     // player_name is the configured fallback for that same Player page (PlayerName::configured()).
     'playerDiary' => static function () use ($localBrowser): array {
         $playerDiary = ['state' => 'remote'];
@@ -272,7 +272,7 @@ $dataLoaders = [
         }
         return ['vars' => ['player_diary' => $playerDiary, 'player_name' => $playerName]];
     },
-    // Keep cache metadata local and read it only when the cache tab is open.
+    // Read cache metadata only when the cache tab is open.
     'audioCache' => static function (ServerRequestInterface $request, array $route) use ($localBrowser): array {
         if ($route['control_tab'] !== 'cache') {
             return [];
@@ -285,7 +285,7 @@ $dataLoaders = [
         }
         return ['vars' => ['audio_cache' => $audioCache], 'no_store' => true];
     },
-    // The NPC editor needs the current load only for local automatic-diary consent.
+    // The NPC editor needs the current load only for automatic-diary consent.
     'npcDiary' => static function (ServerRequestInterface $request, array $route) use ($localBrowser): array {
         if ($route['route_entity'] !== 'npc' && $route['config_tab'] !== 'npc') {
             return [];
@@ -399,16 +399,12 @@ $dataLoaders = [
         'prompt_catalog' => (new \Chim\Managers\PromptManager\PromptTemplateCatalog())->catalog(),
     ]],
     // Narrators: 'pairing' only for ?view=pairing; anything else is the directory/entity page. The bridge is offered
-    // only on the pairing page, to a browser on this machine; a web server login is never enough. Any other browser
-    // gets the reason (not_local) instead of the bridge, so the page never offers it there.
-    'narrationBridge' => static function (ServerRequestInterface $request) use ($localBrowser, $apiRootPath): array {
+    // on the pairing page to any browser that reaches the server.
+    'narrationBridge' => static function (ServerRequestInterface $request) use ($apiRootPath): array {
         if (($request->getQueryParams()['view'] ?? null) !== 'pairing') {
             return [];
         }
-        $narration = ['unavailable_reason' => 'not_local'];
-        if ($localBrowser()) {
-            $narration = ['bridge_url' => $apiRootPath . '/narrator/web'];
-        }
+        $narration = ['bridge_url' => $apiRootPath . '/narrator/web'];
         return ['vars' => ['narrators_view' => 'pairing', 'narration' => $narration]];
     },
 ];

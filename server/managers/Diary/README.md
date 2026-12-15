@@ -1,8 +1,8 @@
 # Diary: requested NPC diary entries
 
-`RequestedDiaries` lets the player on this machine ask one NPC to write a
+`RequestedDiaries` lets the player ask one NPC to write a
 diary entry about played dialogue involving that NPC, and read those entries
-back. It is the explicit, local Roleplay diary slice only. Automatic diaries,
+back. It is the explicit Roleplay diary slice only. Automatic diaries,
 player and narrator diaries, in-game books and audio are not part of it. The
 one prompt use is the dialogue route's: an NPC whose assigned named profile
 turns on `diary.latest_context.enabled` gets its own newest entry, cut to 1,200
@@ -13,9 +13,8 @@ dialogue").
 ## Routes
 
 `api/v1/diary/index.php`. Every route is `POST` with a JSON object of at most
-512 bytes. It needs a strictly local request (`LocalAccess` with
-`REMOTE_USER` and `AUTH_TYPE` removed, so a remote user the web server logged
-in is refused) and `SameOriginRequest` with `X-Chim-Request: requested-diary`.
+512 bytes. It answers any browser that reaches the server (the game and the server may
+be on different machines) and needs `SameOriginRequest` with `X-Chim-Request: requested-diary`.
 `api/index.php` must answer it before the plugin host is built, so no
 plugin sees the lines or the entries.
 

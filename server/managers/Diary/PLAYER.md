@@ -194,8 +194,7 @@ A reply is refused (`provider_failed`, nothing stored) when it:
 
 Handled by `api/v1/diary/player.php`. `api/index.php` answers these routes
 before the plugin host is built. Every route is `POST` with a JSON object
-of at most 512 bytes. It needs a strictly local request (`LocalAccess`
-without `REMOTE_USER`/`AUTH_TYPE`) and `SameOriginRequest` with
+of at most 512 bytes. It answers any browser that reaches the server and needs `SameOriginRequest` with
 `X-Chim-Request: player-diary`. Refusals answer `{"error", "code"}` with
 fixed text.
 
