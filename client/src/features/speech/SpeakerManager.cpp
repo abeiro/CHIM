@@ -529,7 +529,9 @@ namespace chim {
             std::unique_lock lock(mutex);
             // Both dynamic slots receive messages marked on the primary queue, even when a hold failed on one slot.
             const auto epoch = channel == AudioManager::EXTRA_VOICE ? get().microphoneEpoch() : currentMicrophoneEpoch.load();
-            heldBack = microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != epoch);
+            // A microphone hold belongs to player speech. Nearby replies keep their own chain fence.
+            heldBack = !argLine.backgroundConversation &&
+                (microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != epoch));
             if (!heldBack) {
                 if (!running || queue.size() >= MAX_QUEUED_LINES || (argLine.commentCurrent && (processingOrdinaryLine || !queue.empty()))) {
                     spdlog::warn("speech_line_refused reason={} utterance_id={} {}", running ? "queue_full" : "not_running", argLine.utteranceId,
@@ -659,7 +661,7 @@ namespace chim {
     void SpeakerManager::stopAll(bool argAllChannels) {
         // Load and disconnect stop every queue. Player input also owns the extra dynamic voice.
         if (!channel && !argAllChannels && extraVoiceAvailable()) {
-            get(AudioManager::EXTRA_VOICE).stopAll();
+            get(AudioManager::EXTRA_VOICE).stopAll(false);
         }
         if (channel == 0 && argAllChannels) {
             for (std::size_t i = 1; i < voiceSlots(); ++i) {
@@ -673,11 +675,21 @@ namespace chim {
         std::deque<QueuedLine> dropped;
         {
             std::lock_guard lock(mutex);
-            dropped.swap(queue);
+            if (!argAllChannels && channel == AudioManager::EXTRA_VOICE) {
+                std::deque<QueuedLine> kept;
+                for (auto& entry : queue) {
+                    (entry.line.backgroundConversation ? kept : dropped).push_back(std::move(entry));
+                }
+                queue.swap(kept);
+            } else {
+                dropped.swap(queue);
+            }
             replayPending = false;
             ++currentMicrophoneEpoch;
-            ++stopGeneration;
-            AudioManager::get(channel).stop();
+            if (argAllChannels || !processingBackground) {
+                ++stopGeneration;
+                AudioManager::get(channel).stop();
+            }
         }
         for (const auto& entry : dropped) {
             if (entry.group) {
@@ -700,7 +712,7 @@ namespace chim {
             ++dropGeneration;
             std::deque<QueuedLine> kept;
             for (auto& entry : queue) {
-                (entry.line.commentCurrent ? kept : dropped).push_back(std::move(entry));
+                ((entry.line.commentCurrent || entry.line.backgroundConversation) ? kept : dropped).push_back(std::move(entry));
             }
             queue.swap(kept);
         }
@@ -898,9 +910,15 @@ namespace chim {
             microphoneHolder = argTakeId;
             AudioManager::get().setMicrophoneHeld(true);
             ++currentMicrophoneEpoch;
-            ++stopGeneration;
-            skipped.swap(queue);
-            workerRunning = running;
+            std::deque<QueuedLine> kept;
+            for (auto& entry : queue) {
+                (entry.line.backgroundConversation ? kept : skipped).push_back(std::move(entry));
+            }
+            queue.swap(kept);
+            if (!processingBackground) {
+                ++stopGeneration;
+            }
+            workerRunning = running && !processingBackground;
         }
         for (const auto& entry : skipped) {
             report(entry.line, SpeechOutcome::SKIPPED);
@@ -980,7 +998,8 @@ namespace chim {
     }
 
     void SpeakerManager::releaseMicrophone(std::uint64_t argTakeId) {
-        if (!channel && extraVoiceAvailable()) {
+        // A live limit change must not strand a take on the spare worker.
+        if (!channel) {
             get(AudioManager::EXTRA_VOICE).releaseMicrophone(argTakeId);
         }
         // A new epoch here as well, so a line announced during the hold but fetched after it stays silent.
@@ -1031,6 +1050,7 @@ namespace chim {
                 entry = std::move(queue.front());
                 queue.pop_front();
                 processingOrdinaryLine = !entry.line.commentCurrent;
+                processingBackground = entry.line.backgroundConversation;
                 takenDropGeneration = dropGeneration.load();
                 generation = entry.group ? entry.group->generation : stopGeneration.load();
             }
@@ -1064,6 +1084,7 @@ namespace chim {
                     playerFinished = std::chrono::steady_clock::now();
                 }
                 processingOrdinaryLine = false;
+                processingBackground = false;
                 fillerWake.notify_one();
             }
         }
@@ -1318,7 +1339,7 @@ namespace chim {
         // dropWaitingLines() ran after this line was taken. A line not yet heard is dropped with the rest.
         // One being heard is finished: the turn, exchange and scene that the cancel retired no longer end it.
         bool       heard = false;
-        const auto dropped = [&]() { return !argLine.commentCurrent && dropGeneration.load() != takenDropGeneration; };
+        const auto dropped = [&]() { return !argLine.commentCurrent && !argLine.backgroundConversation && dropGeneration.load() != takenDropGeneration; };
         const auto stoppedByInput = [&]() {
             // stopSpeaker() names this line when a plugin interrupts its speaker.
             if (argLine.fillerTicket && (fillerGeneration != argLine.fillerTicket || !isCurrent(argLine.originEpoch) ||
@@ -1389,6 +1410,12 @@ namespace chim {
             return stoppedByInput() || !isCurrent(argLine.originEpoch) ||
                 (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent());
         };
+        bool trackRechat = false;
+        // Nearby dialogue has no visible subtitle fallback. Never attest speech nobody could hear.
+        if (argLine.backgroundConversation && !wav) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         // A plugin can claim or mute the actor during the gap. Wait for the mouth outside the start slot.
         while (true) {
             if (!waitForFreeMouth(argLine, stoppedByInput)) {
@@ -1397,21 +1424,32 @@ namespace chim {
                 report(argLine, SpeechOutcome::SKIPPED);
                 return;
             }
-            if (!wav || continuation || !ConversationRegistry::enabled()) {
+            if (wav && !continuation && ConversationRegistry::enabled()) {
+                if (!start.wait(priority, argLine.emergency, cancelled) ||
+                    (argLine.speakerId != SpeechLine::NARRATOR_ID && NpcOverrides::get().isMuted(argLine.speakerId))) {
+                    report(argLine, SpeechOutcome::SKIPPED);
+                    return;
+                }
+                if (mouthBusy(argLine)) {
+                    start.release();
+                    continue;
+                }
+            }
+            if (!argLine.checkRechatOutput) {
                 break;
             }
-            if (!start.wait(priority, argLine.emergency, cancelled) ||
-                (argLine.speakerId != SpeechLine::NARRATOR_ID && NpcOverrides::get().isMuted(argLine.speakerId))) {
+            if (const auto tracked = argLine.checkRechatOutput()) {
+                trackRechat = *tracked;
+                break;
+            }
+            // Chat paused a nearby line. Let the player win the next start, then check the cast again.
+            start.release();
+            if (cancelled()) {
                 report(argLine, SpeechOutcome::SKIPPED);
                 return;
             }
-            if (!mouthBusy(argLine)) {
-                break;
-            }
-            start.release();
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
         }
-        // Rechat follows the line whether it plays audio or timed subtitles.
-        const bool trackRechat = argLine.checkRechatOutput && argLine.checkRechatOutput();
         const bool trackScene = static_cast<bool>(argLine.playbackCurrent);
         const bool trackPresentation = static_cast<bool>(argLine.onPresentation);
         // A follow-up stops when it fails to qualify. A root, grouped or not, still plays; its exchange
@@ -1424,7 +1462,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             // A plain Rechat line whose exchange ended while it downloaded or waited never starts.
-            stopped = stoppedByInput() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch) ||
+            stopped = stoppedByInput() || (microphoneHolder && !argLine.backgroundConversation) || !isCurrent(argLine.originEpoch) ||
                 (argLine.rechatTurnCurrent && !argLine.rechatTurnCurrent());
             speaking = !stopped;
             heard = !stopped;
@@ -1571,7 +1609,7 @@ namespace chim {
                 lineId = player.play(wav, volume, replayable || argLine.bardSong || trackRechat || trackScene ||
                     trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof, false, argLine.backgroundConversation);
                 speakerVoice = lineId;
-                aborted = argLine.bardSong && !lineId;
+                aborted = (argLine.bardSong || argLine.backgroundConversation) && !lineId;
             }
         }
         start.submitted(player, lineId);
@@ -1815,7 +1853,8 @@ namespace chim {
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput() || (argLine.bardSong && (!lineId || player.outputCompletedId() != lineId))) {
             outcome = *subtitleDispatched || (lineId && player.outputStartedId() == lineId) ? SpeechOutcome::INTERRUPTED : SpeechOutcome::SKIPPED;
-        } else if (argLine.commentCurrent && argLine.hideSubtitle && (!lineId || player.outputCompletedId() != lineId)) {
+        } else if ((argLine.backgroundConversation || (argLine.commentCurrent && argLine.hideSubtitle)) &&
+            (!lineId || player.outputCompletedId() != lineId)) {
             outcome = SpeechOutcome::SKIPPED;
         } else if (textFallback && !*subtitleDispatched) {
             outcome = SpeechOutcome::SKIPPED;

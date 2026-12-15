@@ -143,8 +143,6 @@ namespace chim {
         // The Settings window's CHIM MCM tab reads and writes the MCM's settings through the same natives,
         // so both menus share the allowlists, the checks and when a change applies.
         friend class ConfigManagerView;
-        // Chat shares the MCM's saved Multichat flag without changing the running speech workers.
-        friend class ChatView;
         // The title screen uses the same validated connection settings as the in-game editor.
         friend class MasterMenuView;
 
@@ -315,11 +313,7 @@ namespace chim {
         // UNKNOWN_SETTING_NUMBER for any other name.
         static float getConfigNumberDefault(RE::StaticFunctionTag*, std::string argSetting);
 
-        // CHIM_Functions.setConfigText(setting, value): Dialogue.RechatMode (Off, Tight, Conversational,
-        // Group or Random) applies at once and is saved; Connection.ApiUrl (http) and Connection.SocketUrl
-        // (http or ws; empty makes it from ApiUrl) are saved for the next start. Returns 2 when applied
-        // and saved, 3 when applied but not saved, 1 when saved for the next start, 0 when chim.ini could
-        // not be written, -1 when refused, -2 for an https or wss address, which this build cannot use.
+        // Save a validated connection address. Negative results indicate invalid addresses.
         static std::int32_t setConfigText(RE::StaticFunctionTag*, std::string argSetting, std::string argValue);
 
         // CHIM_Functions.getConfigTextDefault(setting): the built-in value of an editable text setting.

@@ -75,8 +75,12 @@ try {
         $handler = DialogueSpokenHandler::createDefault();
         $receipt['session_id'] = is_string($input['session_id'] ?? null) ? $input['session_id'] : null;
         $reserved = null;
+        // The socket check cannot hold the dialogue lock. Bind the answer back to this exact open root below.
+        $candidate = DialogueRechat::root($receipt);
+        $verifiedRoot = isset($candidate['request_payload']['background_socket'])
+            && DialogueRechat::backgroundCurrent($candidate['request_payload']) ? $candidate['request_id'] : null;
         $response = Playthrough::withActivePlaythrough($receipt['playthrough_id'], static function () use (
-            $handler, $input, $receipt, $quests, $questReceipt, $completionReport, &$questEvidence, &$reserved
+            $handler, $input, $receipt, $quests, $questReceipt, $completionReport, $verifiedRoot, &$questEvidence, &$reserved
         ): array {
             $queued = QueuedMessage::findById($receipt['message_id']);
             $payload = $queued?->getPayload();
@@ -123,6 +127,10 @@ try {
                     DialogueRechat::audience($input['rechat_hearers']),
                     DialogueRechat::persistedAudience($receipt['request_id']) ?? []
                 );
+            }
+            $background = isset($payload['result']['rechat']) && str_starts_with((string) $queued->getRequestScope(), 'cast:');
+            if ($background && ($segment === null || $verifiedRoot !== $root['request_id'])) {
+                return [new DialogueSpokenResult(200, ['type' => DialogueSpokenHandler::RECORDED, 'applied' => false]), null];
             }
             if ($completionReport) {
                 // A finished-playback report is never a start receipt: it records nothing and is no quest or
@@ -210,7 +218,7 @@ try {
                 && $queued->getRequestScope() === 'player:' . $payload['conversation_id']
                 && ($queued->getRequestPayload()['multichat'] ?? null) === true;
             $result = $narration === null
-                ? $handler->handle($input, $hearers, $playbackSession, $playing)
+                ? $handler->handle($input, $hearers, $playbackSession, $playing, $background)
                 : $handler->settleInlineNarration(
                     $receipt,
                     $narration['full'],
@@ -240,6 +248,10 @@ try {
                 if ($proof !== null) {
                     $result = new DialogueSpokenResult(200, $result->body + ['relationship_evidence' => $proof]);
                 }
+            }
+            if ($background && ($result->body['applied'] ?? false) && $receipt['status'] === PlaybackStatus::Skipped) {
+                // The client abandons this reply on a failed output. Later segments cannot become witnesses.
+                DialogueRechat::retireBackground($root);
             }
             $nextActor = null;
             if ($segment !== null && ($result->body['applied'] ?? false) && !$advanceRechat) {

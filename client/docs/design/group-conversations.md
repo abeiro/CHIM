@@ -1,14 +1,12 @@
 # Group conversations
 
-With [Multichat](multi-conversation.md) enabled, choose up to six NPCs. A clear
+With [Conversations](multi-conversation.md), choose up to six NPCs. A clear
 address or a sustained approach can add a member. Returning actors get a new
 joining number. Proximity alone gives no order authority. Changing exterior cells
 within the same worldspace preserves eligible members. The full hearing range
-controls exits. The following three-person and cell-reset rules describe the default mode.
+controls exits. A legacy connection keeps the three-member picker.
 
-By default the player can choose up to three nearby NPCs in the chat to talk to as a group. Typed and push-to-talk
-lines then go to one of them, and only they take the follow-up turns of [Bounded Rechat](bounded-rechat.md).
-Everyone nearby still hears and remembers the lines as before. Nothing is saved and no setting is added.
+Typed and push-to-talk lines go to a member. Only eligible members who heard the qualifying line can answer.
 
 ## Giving several companions orders
 
@@ -56,11 +54,8 @@ While a group is chosen:
   member of the same joining when the transcript is ready; removed, dropped, chosen again or a group that
   ended means nothing is sent and the player is told the NPC can no longer hear them. A line pinned without
   a group is likewise not sent if a group chosen meanwhile leaves that NPC out. It is never given to another NPC.
-- With Rechat on, follow-ups are taken only by members captured with that line. Members added later
-  join from the next line. A member removed in the chat or dropped while a line's follow-ups run is
-  out of that line's follow-ups for good, even if chosen again at once: each joining is numbered, and
-  the line keeps the numbers it captured. The Rechat mode, `RechatMaxTurns` (0 still means no limit),
-  the turn order and the cancellation rules are unchanged, and there is still no time limit.
+- Each turn freezes its membership. A newly joined NPC can answer only after
+  witnessing a qualifying turn. Rejoining does not restore an earlier turn.
 - `conversation_id` is unchanged: every line of the conversation keeps the same ID, and each line
   starts a new `chain_id`.
 
@@ -92,7 +87,7 @@ optional `rechat_roster`:
 ```
 
 - A group starting Rechat sends two or three distinct `{rid, character_id}` pairs by default,
-  up to six with Multichat. Each must be in `rechat_audience` with the same ID, including the NPC
+  up to six on a negotiated connection. Each must be in `rechat_audience` with the same ID, including the NPC
   answering the line (`routing.listener_rid`). A chosen member that is resting, asleep or otherwise not
   in the audience is left out. With fewer than two members left, the line carries no Rechat fields.
 - `rechat_audience` stays the managed NPCs who can hear, members or not. `actors.present` and the

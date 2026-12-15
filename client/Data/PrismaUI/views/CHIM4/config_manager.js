@@ -876,7 +876,7 @@
             line.parentNode.classList.toggle('error', mcm.status === 'error');
             line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
                 : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.'
-                : 'Changes save automatically. Keys and Rechat apply immediately. Restart Skyrim for other changes.';
+                : 'Changes save automatically. Key changes apply immediately. Restart the game for other changes.';
             if (active) { window.chimAnnounce('settings', opening + ':mcm:' + mcm.status, line.textContent, mcm.status === 'error'); }
             byId('editor-reload').disabled = !!saving || view.status === 'loading';
             byId('save-notice').hidden = canSave;
@@ -2436,7 +2436,7 @@
     // The options of CHIM's page in SkyUI's Mod Configuration Menu (papyrus/Source/CHIM_MCMConfig.psc),
     // with the same pages, labels, ranges and help. The plugin reads and writes each value through the
     // natives the MCM calls, so a change here is checked, saved and applied exactly as one made there:
-    // keys and the Rechat mode apply at once, the rest from the next time the game starts. Each change
+    // keys apply at once, the rest from the next time the game starts. Each change
     // is sent as soon as it is made; there is no Save button, as in the MCM.
 
     // The MCM's pages in its order. Each row: kind ("key", "flag", "number", "menu", "address"),
@@ -2462,21 +2462,6 @@
         ]},
         {id: 'voice', label: 'Voice & Audio', columns: [
             {title: 'Playback', rows: [
-                {kind: 'flag', label: 'Multichat (Experimental)', setting: 'Audio.Multichat', help: 'Restart to apply.'},
-                {kind: 'number', label: 'Group members', setting: 'Audio.MultiMembers', min: 1, max: 6, step: 1, decimals: 0, unit: '', zero: '', help: 'Maximum NPCs in your conversation.'},
-                {kind: 'number', label: 'Order recipients', setting: 'Audio.MultiOrders', min: 1, max: 5, step: 1, decimals: 0, unit: '', zero: '', help: 'Maximum companions in one order.'},
-                {kind: 'number', label: 'Dynamic overlap', setting: 'Audio.MultiOverlap', min: 0, max: 100, step: 1, decimals: 0, unit: '%', zero: '', help: 'Chance to offer an early start in dynamic dialogue.'},
-                {kind: 'number', label: 'Maximum overlap', setting: 'Audio.MultiOverlapMs', min: 0, max: 400, step: 1, decimals: 0, unit: ' ms', zero: '', help: 'Maximum early start for a dynamic line.'},
-                {kind: 'number', label: 'Conversations', setting: 'Audio.MultiConversations', min: 1, max: 3, step: 1, decimals: 0, unit: '', zero: '', help: 'Includes your own conversation.'},
-                {kind: 'number', label: 'Simultaneous voices', setting: 'Audio.MultiVoices', min: 1, max: 4, step: 1, decimals: 0, unit: '', zero: '', help: 'Total voices, including short reactions.'},
-                {kind: 'number', label: 'Concurrent generations', setting: 'Audio.MultiGenerations', min: 1, max: 2, step: 1, decimals: 0, unit: '', zero: '', help: 'Limit simultaneous dialogue requests.'},
-                {kind: 'number', label: 'Background volume', setting: 'Audio.MultiBackgroundVolume', min: 1, max: 60, step: 1, decimals: 0, unit: '%', zero: '', help: 'Other voices while you speak or listen to your group.'},
-                {kind: 'number', label: 'Minimum idle lines', setting: 'Audio.MultiMinLines', min: 4, max: 8, step: 1, decimals: 0, unit: '', zero: '', help: 'Fewest lines in a nearby conversation.'},
-                {kind: 'number', label: 'Maximum idle lines', setting: 'Audio.MultiMaxLines', min: 4, max: 8, step: 1, decimals: 0, unit: '', zero: '', help: 'Most lines in a nearby conversation. The minimum cannot exceed this limit.'},
-                {kind: 'number', label: 'Pair cooldown', setting: 'Audio.MultiPairCooldown', min: 1, max: 900, step: 1, decimals: 0, unit: ' s', zero: '', help: 'Seconds before the same pair may start again.'},
-                {kind: 'number', label: 'Next conversation delay', setting: 'Audio.MultiNextDelay', min: 0, max: 900, step: 1, decimals: 0, unit: ' s', zero: '', help: 'Seconds after a nearby conversation ends before another may start.'},
-                {kind: 'number', label: 'Line start gap', setting: 'Audio.MultiStartGap', min: 0, max: 3, step: 0.1, decimals: 1, unit: ' s', zero: '', help: 'Minimum seconds between two lines starting.'},
-                {kind: 'number', label: 'Timing variation', setting: 'Audio.MultiTimingVariation', min: 0, max: 50, step: 1, decimals: 0, unit: '%', zero: '', help: 'Random variation applied to overlap length and line start gaps.'},
                 {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
                 {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
@@ -2489,11 +2474,6 @@
             ]}
         ]},
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
-            {title: 'Rechat', rows: [
-                {kind: 'menu', label: 'Rechat', setting: 'Dialogue.RechatMode', help: 'Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first.'},
-                {kind: 'number', label: 'Max Follow-ups', setting: 'Dialogue.RechatMaxTurns', min: 0, max: 20, step: 1, decimals: 0, unit: '', zero: 'Unlimited', help: 'NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load.'},
-                {kind: 'flag', label: 'Stop While Sneaking', setting: 'Dialogue.RechatOffWhileSneaking', help: 'No follow-up is requested while you sneak.'}
-            ]},
             {title: 'HUD', rows: [
                 {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
                 {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
@@ -2520,8 +2500,6 @@
             ]}
         ]}
     ];
-    // Rechat modes as the MCM's menu lists them; the plugin accepts these names in any case.
-    var RECHAT_MODES = ['Off', 'Tight', 'Conversational', 'Group', 'Random'];
     // Longest the Send All Factions row follows the export, as the MCM's wait, in milliseconds; and
     // how often it asks for the progress.
     var MCM_FACTION_WAIT = 300000;
@@ -2677,9 +2655,6 @@
         if (row.kind === 'key') {
             return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
         }
-        if (row.kind === 'menu') {
-            return row.help + ' Applies at once, like the chat\'s Rechat control, and is saved to chim.ini\'s ' + row.setting + '. Default: Off.';
-        }
         if (row.kind === 'address') {
             return row.help + ' Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini\'s ' + row.setting
                 + '; the connection keeps its current address until the game restarts. Default restores the built-in address.';
@@ -2750,24 +2725,6 @@
             line.appendChild(shownValue);
             defaultValue = stored.default;
             line.appendChild(mcmButton('Default', '', function () { setMcm('setNumber', row, defaultValue); }, !(defaultValue >= 0) || defaultValue === stored.value));
-        } else if (row.kind === 'menu') {
-            stored = values.texts[row.setting];
-            var select = el('select');
-            RECHAT_MODES.forEach(function (mode) {
-                var option = el('option', '', mode);
-                option.value = mode;
-                select.appendChild(option);
-            });
-            var indexOf = function (text) {
-                var index = RECHAT_MODES.map(function (mode) { return mode.toLowerCase(); }).indexOf(String(text).toLowerCase());
-                return index < 0 ? 0 : index;
-            };
-            select.value = RECHAT_MODES[indexOf(stored.value)];
-            select.setAttribute('data-fid', 'mcm|' + row.setting);
-            select.addEventListener('change', function () { setMcm('setText', row, select.value); });
-            line.appendChild(select);
-            line.appendChild(mcmButton('Default', '', function () { setMcm('setText', row, RECHAT_MODES[indexOf(stored.default)]); },
-                indexOf(stored.default) === indexOf(stored.value)));
         } else if (row.kind === 'address') {
             stored = values.texts[row.setting];
             var input = el('input');
@@ -2915,11 +2872,6 @@
             if (code < 0) { return {text: 'chim.dll refused this value for ' + (row ? row.label : result.setting) + '. Check chim.log.', kind: 'error'}; }
             return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
-        if (result.setting === 'Dialogue.RechatMode') {
-            if (code < 0) { return {text: 'chim.dll refused this mode. Check chim.log.', kind: 'error'}; }
-            return code === 3 ? {text: 'The mode works now, but chim.ini could not be saved, so it lasts only until you quit.', kind: 'error'}
-                : {text: 'Applies now. Saved to chim.ini.', kind: 'ok'};
-        }
         if (code === -2) { return {text: 'https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).', kind: 'error'}; }
         if (code < 0) { return {text: 'This is not an address chim.dll can use. Type it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.', kind: 'error'}; }
         return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: 'Saved. Restart the game to connect to the new address.', kind: 'ok'};
@@ -3019,7 +2971,6 @@
                 var section = el('section', 'settings-section');
                 section.appendChild(el('h2', '', card.title));
                 card.rows.forEach(function (row) {
-                    if (row.kind === 'number' && row.setting.indexOf('Audio.Multi') === 0 && !mcm.values.flags['Audio.Multichat'].value) return;
                     if (row.kind === 'status') {
                         mcmStatusRows(section);
                     } else if (row.kind === 'factions') {

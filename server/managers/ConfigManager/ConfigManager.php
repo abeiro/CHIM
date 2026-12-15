@@ -50,13 +50,6 @@ final class ConfigManager
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
-    // Automatic director (managers/DialogueManager/DirectorMoments.php): quiet moments may start short NPC scenes.
-    public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
-    public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
-    public const DIRECTOR_AUTO_MIN_GAP_SECONDS = 'director.auto.min_gap_seconds';
-    public const DIRECTOR_AUTO_MAX_PER_HOUR = 'director.auto.max_per_hour';
-    public const DIRECTOR_AUTO_MAX_JUDGEMENTS_PER_HOUR = 'director.auto.max_judgements_per_hour';
-    public const DIRECTOR_AUTO_QUIET_SECONDS = 'director.auto.quiet_seconds';
     // Interact (managers/InteractManager): the power, the free-text planner, its reach, plan size, NPC reaction and rate.
     public const INTERACT_ENABLED = 'interact.enabled';
     public const INTERACT_FREETEXT = 'interact.freetext';
@@ -586,6 +579,12 @@ final class ConfigManager
         'minime.action_trigger',
     ];
     public const RETIRED_SETTING_KEYS = [
+        'director.auto.enabled',
+        'director.auto.chance',
+        'director.auto.min_gap_seconds',
+        'director.auto.max_per_hour',
+        'director.auto.max_judgements_per_hour',
+        'director.auto.quiet_seconds',
         // Director Mode is always on; nothing read this switch.
         'director.enabled',
         'biography.generation.enabled',
@@ -945,30 +944,6 @@ final class ConfigManager
         self::LLM_DIRECTOR => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Model that interprets Director instructions. Requires an explicit selection.',
-        ],
-        self::DIRECTOR_AUTO_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets quiet moments start short scenes between nearby NPCs. Requires a Director model and a Decisions model.',
-        ],
-        self::DIRECTOR_AUTO_CHANCE => [
-            'type' => 'int', 'range' => [0, 100], 'default' => 25, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chance in percent that a quiet moment asks the Decisions model whether to start a scene. 0 disables automatic scenes.',
-        ],
-        self::DIRECTOR_AUTO_MIN_GAP_SECONDS => [
-            'type' => 'int', 'range' => [60, 3600], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Least real time, in seconds, between two automatic scenes.',
-        ],
-        self::DIRECTOR_AUTO_MAX_PER_HOUR => [
-            'type' => 'int', 'range' => [0, 30], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Most automatic scenes in any hour of real time. 0 starts none.',
-        ],
-        self::DIRECTOR_AUTO_MAX_JUDGEMENTS_PER_HOUR => [
-            'type' => 'int', 'range' => [0, 120], 'default' => 12, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Most Decisions model calls the automatic director makes in any hour of real time. 0 asks the model never.',
-        ],
-        self::DIRECTOR_AUTO_QUIET_SECONDS => [
-            'type' => 'int', 'range' => [0, 600], 'default' => 60, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Seconds after the last line or Director request of the player before an automatic scene may start.',
         ],
         self::INTERACT_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,

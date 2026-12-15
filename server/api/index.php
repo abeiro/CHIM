@@ -11,6 +11,7 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Drivers\Itt\SceneDescription;
 use Chim\Drivers\Stt\SpeechWav;
@@ -30,6 +31,7 @@ use Chim\Managers\CharacterManager\FactionObservation;
 use Chim\Managers\WorldManager\NearbyItemObservation;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\DialogueRechatChoice;
 use Chim\Managers\ContextManager\JournalObservation;
 use Chim\Managers\ContextManager\NearbyActorFactions;
@@ -1529,6 +1531,13 @@ if ($route === 'dialogue/settings') {
     try {
         $legacy = null;
         if ($method === 'POST') {
+            // Only a direct, local game client or an authenticated game connection can import settings.
+            // Browser requests cannot claim the one-time migration, even from a local page.
+            if (!LocalAccess::allows($_SERVER) || isset($_SERVER['HTTP_ORIGIN']) || isset($_SERVER['HTTP_SEC_FETCH_SITE'])
+                || strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+                sendJsonResponse(403, ['error' => 'Conversation settings import unavailable.']);
+                return;
+            }
             $body = RequestBody::read();
             $input = is_string($body) && strlen($body) <= 1024 ? json_decode($body, false, 4, JSON_THROW_ON_ERROR) : null;
             if (!$input instanceof stdClass || array_keys((array) $input) !== ['legacy'] || !$input->legacy instanceof stdClass) {
@@ -1537,7 +1546,11 @@ if ($route === 'dialogue/settings') {
             $legacy = (array) $input->legacy;
         }
         Database::boot();
-        sendJsonResponse(200, ['type' => 'dialogue.settings'] + (new ConfigManager())->conversationSettings($legacy));
+        $settings = (new ConfigManager())->conversationSettings($legacy);
+        if ($legacy !== null) {
+            DialogueRechat::retireDisconnected();
+        }
+        sendJsonResponse(200, ['type' => 'dialogue.settings'] + $settings);
     } catch (InvalidArgumentException | JsonException $error) {
         sendJsonResponse(400, ['error' => 'Invalid conversation settings.']);
     } catch (Throwable $error) {

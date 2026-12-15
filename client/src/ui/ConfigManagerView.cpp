@@ -69,17 +69,12 @@ namespace chim {
         constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
             "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
-        constexpr std::array<std::string_view, 8> MCM_FLAGS = {"Audio.Multichat", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
-            "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
-        constexpr std::array<std::string_view, 24> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
-            "Audio.MultiMembers", "Audio.MultiOrders",
-            "Audio.MultiOverlap", "Audio.MultiOverlapMs",
-            "Audio.MultiConversations", "Audio.MultiVoices", "Audio.MultiGenerations",
-            "Audio.MultiBackgroundVolume", "Audio.MultiMinLines", "Audio.MultiMaxLines",
-            "Audio.MultiPairCooldown", "Audio.MultiNextDelay", "Audio.MultiStartGap", "Audio.MultiTimingVariation",
-            "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
+        constexpr std::array<std::string_view, 6> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+            "LipSync.BetterFacialAnimations", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
+        constexpr std::array<std::string_view, 9> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours"};
-        constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};
+        constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};
         // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
         constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
         constexpr std::size_t  MAX_MCM_TEXT_LENGTH = 512;

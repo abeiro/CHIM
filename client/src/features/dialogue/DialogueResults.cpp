@@ -62,10 +62,6 @@
 
 namespace chim {
     namespace {
-        // The Rechat modes the chat may choose, in the order its control steps through them; the same
-        // values [Dialogue] RechatMode accepts and the server's dialogue.request takes (off sends none).
-        constexpr std::array<std::string_view, 5> RECHAT_MODES = {"off", "tight", "conversational", "group", "random"};
-
         // Actions anchored to a closing reply each ignore completions from other lines.
         void noteSharedReplyPlayback(std::int64_t argMessageId, const std::string& argRequestId, const std::string& argChainId,
             const std::string& argSessionId, std::uint64_t argOriginEpoch, RE::FormID argSpeakerId, bool argSpoken) {
@@ -576,6 +572,7 @@ namespace chim {
         std::size_t channel = 0;
         RechatClock::time_point expires = RechatClock::now() + std::chrono::seconds(90);
         std::size_t turnChannel = 0;
+        bool menuPaused = false;
         std::shared_ptr<std::atomic_bool> active = std::make_shared<std::atomic_bool>(true);
         // Follow-ups allowed after the first reply; 0 means no limit.
         unsigned maxTurns = 2;
@@ -618,6 +615,15 @@ namespace chim {
         // True for the follow-up after which no further turn is asked for.
         bool isLastTurn(unsigned argOrdinal) const {
             return stopped || (maxTurns != 0 && argOrdinal >= maxTurns);
+        }
+
+        // A settings change can reach the server before the next game refresh. Both playback paths
+        // use the same admission limit, even if the first reply arrives in several parts.
+        void readRootLimit(const nlohmann::json& argRechat) {
+            const auto cap = argRechat.find("max_turns");
+            if (cap != argRechat.end() && cap->is_number_integer() && *cap >= 0 && *cap <= 1000) {
+                maxTurns = cap->get<unsigned>();
+            }
         }
     };
 
@@ -908,7 +914,7 @@ namespace chim {
         // The speaker waits briefly for a real input-poll sample just before the line starts.
         // A grouped segment calls this again before each later part. That call only refreshes the
         // sample for the line already admitted; it does not send another start receipt.
-        bool checkRechatOutput(const std::shared_ptr<RechatLine>& argLine) {
+        std::optional<bool> checkRechatOutput(const std::shared_ptr<RechatLine>& argLine) {
             std::unique_lock lock(rechatMutex);
             const auto exchange = findExchange(argLine->chain);
             if (exchange && exchange->line == argLine && exchange->chain == argLine->chain && exchange->ordinal == argLine->ordinal &&
@@ -934,6 +940,13 @@ namespace chim {
                 argLine->betweenParts = false;
                 return true;
             }
+            if (exchange && exchange->menuPaused) {
+                if (RechatClock::now() >= exchange->expires) {
+                    return false;
+                }
+                requestRechatSample();
+                return std::nullopt;
+            }
             // Never interrupt the parent before this reply has won the shared start slot.
             std::shared_ptr<RechatLine> previous;
             if (argLine->emergency || argLine->earlyMs) {
@@ -951,10 +964,20 @@ namespace chim {
             exchange->line = argLine;
             argLine->phase = RechatLine::Phase::Starting;
             requestRechatSample();
-            if (!rechatReady.wait_for(lock, RECHAT_WAIT, [&]() { return argLine->phase != RechatLine::Phase::Starting; })) {
+            if (!rechatReady.wait_for(lock, RECHAT_WAIT, [&]() {
+                    return argLine->phase != RechatLine::Phase::Starting || exchange->menuPaused;
+                })) {
                 argLine->phase = RechatLine::Phase::Failed;
                 spdlog::info("rechat_line_untracked reason=no_poll ordinal={}", argLine->ordinal);
                 return false;
+            }
+            // Chat opened between winning the audio slot and getting a game-thread sample.
+            if (exchange->menuPaused && argLine->phase == RechatLine::Phase::Starting && exchange->line == argLine) {
+                if (previous) {
+                    previous->handedOff = false;
+                }
+                exchange->line = std::move(previous);
+                return std::nullopt;
             }
             if (argLine->phase != RechatLine::Phase::Playing) {
                 spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
@@ -1205,12 +1228,20 @@ namespace chim {
                 }
             }
             std::erase_if(line.hearers, [&](const std::string& rid) {
+                if (argExchange.channel && !stillJoined(argExchange, rid)) {
+                    return true;
+                }
                 const char* failure = hearingFailure(speaker, currentRechatVoice(argExchange, rid));
                 if (failure && starting) {
                     spdlog::info("rechat_hearer_dropped rid={} reason={}", rid, failure);
                 }
                 return failure != nullptr;
             });
+            if (argExchange.channel && line.hearers.empty()) {
+                line.phase = RechatLine::Phase::Failed;
+                rechatReady.notify_all();
+                return;
+            }
             if (line.narrationReceipts) {
                 line.qualifiedHearers.clear();
                 line.qualifiedHearers.reserve(line.hearers.size());
@@ -1454,6 +1485,9 @@ namespace chim {
                 }
                 return result;
             }
+            if (index == 0) {
+                exchange->readRootLimit(*rechat);
+            }
             auto playback = std::make_shared<RechatLine>();
             playback->session = exchange->session;
             playback->rootGamets = exchange->gamets;
@@ -1553,6 +1587,7 @@ namespace chim {
                 if (response.withdrawn || response.status != 200) {
                     if (!live->line || live->line == argPlayback) {
                         // A withdrawn or rejected spoken receipt breaks the turn. Admitted offers end with it.
+                        closeServerRechat(live);
                         dropRechatActionOffers(live);
                         clearRechat(live);
                     }
@@ -1731,10 +1766,6 @@ namespace chim {
     std::string_view DialogueResults::rechatMode() {
         // The new protocol lets the server choose the order and decline further turns.
         return ServerHandshake::get().conversations().enabled ? "random" : "off";
-    }
-
-    bool DialogueResults::setRechatMode(const std::string& argMode) {
-        return false;
     }
 
     std::uint64_t DialogueResults::holdOlderReplies() {
@@ -2010,6 +2041,19 @@ namespace chim {
             clearRechat(exchange);
             return;
         }
+        // Opening Chat pauses the game before a target is known. Keep unrelated voices and their
+        // pending turns alive. Revalidate the cast after unpausing, before starting any new audio.
+        if (argChannel) {
+            auto* ui = RE::UI::GetSingleton();
+            exchange->menuPaused = ui && ui->GameIsPaused();
+            if (exchange->menuPaused) {
+                if (exchange->line) {
+                    exchange->line->sampled = now;
+                    rechatReady.notify_all();
+                }
+                return;
+            }
+        }
         sampleRechat(*exchange, now);
         if (exchange->completedLine) {
             reportRechatCompletion(exchange);
@@ -2225,12 +2269,14 @@ namespace chim {
                     Toast::get().withdrawRechat(chain, parentRequest);
                     const auto live = findExchange(chain);
                     if (live && live->chain == chain) {
+                        closeServerRechat(live);
                         clearRechat(live);
                     }
                 }
             }, epoch, [active = exchange->active]() { return active->load(); }, std::move(prepareNarration))) {
             CompanionOrders::get().withdrawRechatSleep(chain, parentRequest);
             Toast::get().withdrawRechat(chain, parentRequest);
+            closeServerRechat(exchange);
             clearRechat(exchange);
         }
     }
@@ -2463,7 +2509,7 @@ namespace chim {
                     playback->directionOnlyReply = !parsed.hasNpc && playback->segmentIndex && *playback->segmentIndex == 0 &&
                         playback->segmentCount == 1;
                     group.rechatFollowUp = playback->ordinal > 0;
-                    group.rechatCheck = [playback]() { return checkRechatOutput(playback); };
+                    group.rechatCheck = [playback]() { return checkRechatOutput(playback).value_or(false); };
                     group.rechatBetweenParts = [playback]() {
                         std::lock_guard lock(rechatMutex);
                         const auto exchange = findExchange(playback->chain);
@@ -2738,6 +2784,9 @@ namespace chim {
                     speakerCharacter != result.end() && *speakerCharacter == exchange->audience.at(speaker).characterId &&
                     (index == 0 || exchange->priorSpeaker == priorSpeaker);
                 if (matches) {
+                    if (index == 0) {
+                        exchange->readRootLimit(*rechat);
+                    }
                     line->rechatTurnCurrent = [active = exchange->active]() { return active->load(); };
                     playback = std::make_shared<RechatLine>();
                     playback->session = exchange->session;
@@ -2842,6 +2891,7 @@ namespace chim {
                             }
                             if (response.withdrawn || response.status != 200) {
                                 // The start receipt was withdrawn or rejected, so this turn's offers are dropped.
+                                closeServerRechat(live);
                                 dropRechatActionOffers(live);
                                 clearRechat(live);
                                 return;
@@ -2865,6 +2915,7 @@ namespace chim {
                             takeRechatNext(live, *next, playback);
                         }, session.localEpoch)) {
                         dropRechatActionOffers(exchange);
+                        closeServerRechat(exchange);
                         clearRechat(exchange);
                     }
                 };
@@ -2920,7 +2971,7 @@ namespace chim {
         line->utteranceId = "message-" + std::to_string(argMessageId);
         // Requests travel in order on the API worker, so a fetch answered after the confirming cancel
         // or request never returns an interrupted reply; only fetches answered before it are dropped.
-        if (repliesReleased.load() < repliesHeld.load()) {
+        if (!line->backgroundConversation && repliesReleased.load() < repliesHeld.load()) {
             spdlog::info("dialogue_result_dropped message_id={} reason=cancel_unconfirmed", argMessageId);
             if (line->onEnded) {
                 line->onEnded(SpeechOutcome::SKIPPED);
@@ -2938,8 +2989,8 @@ namespace chim {
         // A sale offer the same way, never from a Rechat follow-up line.
         auto trade = !isPlayerLine && kind == "npc_reply" && !line->rechatChild
             ? ConfirmedTrading::get().takeReplyOffer(result, *line, sessionId) : std::nullopt;
-        // The NPC's answer ends the wait shown in the chat.
-        if (!isPlayerLine) {
+        // Nearby speech does not answer a pending player request.
+        if (!isPlayerLine && !line->backgroundConversation) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 GameTask::add(tasks, [argOriginEpoch, sessionId]() {
                     if (LoadEpoch::matches(argOriginEpoch, sessionId)) {

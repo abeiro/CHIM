@@ -47,28 +47,12 @@ namespace chim {
             std::int64_t  characterId = 0;
         };
 
-        // The microphone hold can stop a shared-queue scene before its addressee is transcribed.
-        struct HeldCast {
-            std::string conversationId;
-            std::uint64_t connection = 0;
-            std::vector<MomentActor> members;
-        };
-        static HeldCast captureSharedCast(const LoadSession& argSession);
-
-        // Game thread. Queues the automatic scene the server offered as argMomentId (DirectorMoment) for exactly
-        // argRoster, in the offered order: moment_id instead of text, and no action offers. One actor is allowed.
-        // Refused, with a log line only, while another scene request is still being planned.
-        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession,
-            bool argAmbient = false);
-        // Game thread. End idle scenes as soon as either member leaves earshot, even while planning.
-        static void checkAmbient(const std::function<bool(const MomentActor&, const MomentActor&)>& argAudible);
-        // Snapshot reservations and apply the latest ambient retirement to this load's start gate.
-        static bool availableForPair(std::vector<RE::FormID>& argReserved, std::uint64_t argEpoch,
-            std::chrono::steady_clock::time_point& argNextStart);
+        // A plugin can refer to its stored direction and actors by moment ID.
+        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession);
+        // Includes pending explicit and plugin requests.
+        static bool channelReserved(std::size_t argChannel);
         // Only the exact chain that reserved this actor can present its voice.
         static bool reservedForScene(const std::string& argRid, const std::string& argExceptChain = {});
-        // On a direct address, retire only the script that owns this exact actor. Return its original conversation ID.
-        static std::string joinCast(const MomentActor& argMember, const LoadSession& argSession, std::vector<MomentActor>& argCast);
 
         // API worker. The fetched dialogue.director.scene payload for argMessageId.
         static void onPlan(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);

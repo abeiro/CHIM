@@ -222,9 +222,6 @@ namespace chim {
             const auto sceneSleep = capabilities->find("director_scene_sleep");
             result.directorSceneSleep = sceneSleep != capabilities->end() && sceneSleep->is_boolean() &&
                 sceneSleep->get<bool>();
-            // The automatic director's quiet moments are their own boolean; they also need director_scene.
-            const auto moment = capabilities->find("director_moment");
-            result.directorMoment = moment != capabilities->end() && moment->is_boolean() && moment->get<bool>();
             // Only a server that can return a reply's narration as its own parts may be asked for them.
             // Per-part receipts are a separate boolean, so a parts-only server is not asked to echo them.
             const auto narration = capabilities->find("inline_narration_parts");
@@ -1027,7 +1024,15 @@ namespace chim {
                 }
             }
         }
-        if (!ApiClient::get().post(path, {{"legacy", std::move(legacy)}}, receive)) {
+        // A remote server may allow reading its policy without granting a settings import.
+        const auto imported = [receive](const ApiResponse& response) {
+            if (response.status == 403 && ApiClient::get().get("/api/v1/dialogue/settings", receive)) {
+                spdlog::warn("conversation_settings_import denied=true");
+                return;
+            }
+            receive(response);
+        };
+        if (!ApiClient::get().post(path, {{"legacy", std::move(legacy)}}, imported)) {
             spdlog::warn("config_read_failed section=conversations reason=queue");
         }
     }
@@ -1056,14 +1061,6 @@ namespace chim {
         return generation;
     }
 
-    std::optional<std::uint64_t> ServerHandshake::directorMomentGeneration() const {
-        // Same connection rule as a Director scene; an offered moment is played as one, so both must be on.
-        std::lock_guard lock(stateMutex);
-        if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorScene || !current.directorMoment) {
-            return std::nullopt;
-        }
-        return generation;
-    }
 
     std::optional<std::uint64_t> ServerHandshake::inlineNarrationPartsGeneration() const {
         // The same rule as actorPowerObservationGeneration(), for the inline_narration_parts capability.
@@ -1488,7 +1485,6 @@ namespace chim {
             && logged.nearbyActorFactions == argResult.nearbyActorFactions && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.directorSceneSleep == argResult.directorSceneSleep
-            && logged.directorMoment == argResult.directorMoment
             && logged.inlineNarrationParts == argResult.inlineNarrationParts
             && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts
             && logged.inspectSurroundings == argResult.inspectSurroundings

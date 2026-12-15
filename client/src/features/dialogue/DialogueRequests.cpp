@@ -623,7 +623,8 @@ namespace chim {
         std::size_t freeChannel = 0;
         for (std::size_t channel = 1; channel <= background.size(); ++channel) {
             auto& group = background[channel - 1];
-            const bool allowed = policy.enabled && channel < SpeakerManager::queueCount() && !quiet && !listener->IsDead();
+            const bool allowed = policy.enabled && channel < SpeakerManager::queueCount() && !quiet && !listener->IsDead() &&
+                !DirectorSceneRequest::channelReserved(channel);
             if (!group.id.empty()) {
                 std::erase_if(group.group, [&](const Member& member) {
                     const auto actor = member.handle.get();
@@ -634,6 +635,24 @@ namespace chim {
                         return true;
                     }
                     return false;
+                });
+                // A pair on opposite sides of the player can leave mutual hearing before either leaves the room.
+                const auto withinReach = [&](const Member& member) {
+                    const auto actor = member.handle.get();
+                    return actor && std::ranges::any_of(group.group, [&](const Member& other) {
+                        const auto peer = other.handle.get();
+                        return peer && other.formId != member.formId &&
+                            actor->GetPosition().GetDistance(peer->GetPosition()) <= groupRange();
+                    });
+                };
+                std::vector<RE::FormID> isolated;
+                for (const auto& member : group.group) {
+                    if (!withinReach(member)) {
+                        isolated.push_back(member.formId);
+                    }
+                }
+                std::erase_if(group.group, [&](const Member& member) {
+                    return std::ranges::find(isolated, member.formId) != isolated.end();
                 });
                 const bool current = allowed && group.localEpoch == session->localEpoch && group.group.size() >= 2 &&
                     group.connection == ServerSocket::get().connectionEpoch();
@@ -1683,6 +1702,19 @@ namespace chim {
 
         const std::string_view inputMode(argInputMode);
         const bool directPlayerLine = inputMode == "standard" || inputMode == "voice";
+        // Only a deliberate target can bring a nearby group into the player's conversation.
+        if (ConversationRegistry::enabled() && ActorCondition::onMainThread() && std::ranges::any_of(sampling.background,
+                [listenerRef](const auto& group) {
+                    return std::ranges::find(group.group, listenerRef, &GroupMember::formId) != group.group.end();
+                })) {
+            const auto target = groupCandidate(argListener, argSession);
+            if (!directPlayerLine || argOpenMic || argPluginTurn || !target ||
+                (std::string_view(argReason) != "crosshair" && std::string_view(argReason) != "chosen") ||
+                !joinAddressed(*target, argSession)) {
+                tellPlayer("Address this NPC by name to join their conversation.");
+                return false;
+            }
+        }
         // An add-bounty comment may carry a fresh guard offer. A pay comment and every other observation do not.
         const bool freshGuardOffer = argFreshGuardOffer && inputMode == DialogueActions::RESULT_INPUT_MODE;
         const bool guardLine = directPlayerLine || freshGuardOffer;

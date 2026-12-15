@@ -19,6 +19,7 @@ use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
 use Chim\Managers\ContextManager\DialogueCancelHandler;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\DialogueCancelResult;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Lib\Logger;
@@ -123,7 +124,11 @@ try {
                 if ($root['request_payload']['session_id'] !== ($input['session_id'] ?? null)) {
                     return new DialogueCancelResult(409, ['error' => 'stale_rechat_session']);
                 }
-                DialogueRequest::setRechatOpen($root['request_id'], false);
+                if (isset($root['request_payload']['background_socket'])) {
+                    DialogueRechat::retireBackground($root);
+                } else {
+                    DialogueRequest::setRechatOpen($root['request_id'], false);
+                }
             }
         }
         if ($rechatOnly) {

@@ -87,15 +87,8 @@ namespace chim {
         // worldspace is one place, so walking across a cell border in the wild keeps the conversation going.
         static void onPlayerCellChanged();
 
-        // The Rechat mode in use: "off", "tight", "conversational", "group" or "random". It is [Dialogue]
-        // RechatMode until the player picks another one in the chat; that choice lasts until the game is closed.
-        // Every mode but off is sent as the root line's rechat_mode; the server orders the follow-ups (group:
-        // the other hearers first) and turns random into tight, conversational or group once per exchange.
+        // Send the legacy ordering hint only when the server has enabled exchange admission.
         static std::string_view rechatMode();
-        // Game thread, from the chat's Rechat Mode control: uses argMode (one of rechatMode()'s values)
-        // from the next line on and ends the current follow-up exchange, as a new line
-        // does. Returns false, changing nothing, for any other value.
-        static bool setRechatMode(const std::string& argMode);
 
         // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server
         // accepted it, because the server then cancelled every older undelivered player reply.
@@ -138,8 +131,5 @@ namespace chim {
         // Tickets handed out by holdOlderReplies() and the highest one confirmed; the fence is up while they differ.
         static inline std::atomic<std::uint64_t> repliesHeld{0};
         static inline std::atomic<std::uint64_t> repliesReleased{0};
-        // The player's Rechat choice in the chat: -1 while [Dialogue] RechatMode applies, otherwise the
-        // index of the chosen mode in RECHAT_MODES (DialogueResults.cpp). Read on several threads.
-        static inline std::atomic<int> rechatChoice{-1};
     };
 }

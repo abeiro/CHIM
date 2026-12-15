@@ -7,12 +7,14 @@ namespace Chim\Managers\ContextManager;
 
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
 use RuntimeException;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
 use Chim\Managers\ReferenceResolver\RuntimeId;
@@ -242,6 +244,49 @@ final class DialogueRechat
         } catch (GameRpcException) {
             return false;
         }
+    }
+
+    /** A broken connection can lose the game's cancel. Check the previous sockets outside the dialogue lock. */
+    public static function retireDisconnected(): void {
+        $active = Playthrough::findActiveSession();
+        if ($active === null) {
+            return;
+        }
+        $playthrough = $active['playthrough_id'];
+        foreach (DialogueRequest::openRechatChains($playthrough) as $chain) {
+            $root = DialogueRequest::openRechat($chain);
+            $socket = $root['request_payload']['background_socket'] ?? null;
+            if (!is_string($socket)) {
+                continue;
+            }
+            try {
+                $game = GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php');
+                $check = $game->exchange('game.socket.current', [], 150, $socket);
+            } catch (GameRpcException) {
+                // A transient broker error is not evidence that a different socket is current.
+                continue;
+            }
+            if (($check['result']['current'] ?? null) !== false) {
+                continue;
+            }
+            Playthrough::withActivePlaythrough($playthrough, static function () use ($root, $chain): void {
+                if ((DialogueRequest::openRechat($chain)['request_id'] ?? null) === $root['request_id']) {
+                    self::retireBackground($root);
+                }
+            }, serializeDialogue: true);
+        }
+    }
+
+    /** Only under the dialogue lock. A discarded cast cannot confirm even a previously fetched segment. */
+    public static function retireBackground(array $root): void {
+        if (!isset($root['request_payload']['background_socket'])) {
+            return;
+        }
+        DialogueRequest::setRechatOpen($root['request_id'], false);
+        MessageHandler::createDefault()->cancelInScopes(
+            [self::scope($root['request_payload'], true)], DialogueRequest::findRequestIdsByChain($root['chain_id'])
+        );
+        ContextManager::createDefault()->cancelPendingDialogueForChain($root['chain_id']);
     }
 
     /** Matches the exact chain and refuses stale client sessions. */

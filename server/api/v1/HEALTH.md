@@ -286,15 +286,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   sends those flags only when this value is `true`. A missing value, `false`,
   `1`, `"true"` or any non-boolean leaves the flags off. Direct-line and
   single-actor Director sleep stay on `sleep_orders` and `action_receipts`.
-- `server.capabilities.director_moment`: the JSON literal `true` on a server
-  that answers `dialogue.director.moment` on
-  `POST /api/v1/dialogue/director-moment` and admits a
-  `dialogue.director.scene` that carries `moment_id` in place of `text` (see
-  [Dialogue API, "Automatic director"](./dialogue/PLAN.md#automatic-director)).
-  The game reports quiet moments only when this value is `true`. The
-  capability says the routes exist; whether automatic scenes run is the
-  server's `director.auto.enabled` setting, and a moment answered while it is
-  off is a `skipped` answer with reason `off`.
+- `server.capabilities.conversation_settings` enables the conversation settings
+  snapshot and the nearby NPC opener. Without it, new clients disable follow-ups
+  and automatic conversations. Requested scenes remain separate.
 - `server.capabilities.dialogue_target_equipment`: `true` on a server whose
   dialogue route reads `dialogue_target_equipment` (the addressed NPC's own
   equipped items) from a direct player turn, validates it against that turn

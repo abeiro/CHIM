@@ -158,14 +158,6 @@ namespace chim {
         // Explicit values only. Imported once by a compatible server, never used for local decisions.
         std::map<std::string, std::string> legacyConversation;
 
-        // [Dialogue] RechatMode: off, tight, conversational, group or random.
-        std::string rechatMode = "off";
-        // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
-        float rechatMaxTurns = 2.0f;
-        // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
-        bool rechatOffWhileSneaking = true;
-        // [Dialogue] CancelOnPlayerCombat: entering combat finishes the sentence being spoken and drops the rest.
-        bool cancelOnPlayerCombat = true;
         // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
         // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
         std::string playerMood = "neutral";
@@ -178,21 +170,6 @@ namespace chim {
             bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
             bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
             float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
-            bool  multichat = false;        // Independent Director conversations, selected on restart.
-            float multiMembers = 6.0f;
-            float multiOrders = 5.0f;
-            float multiOverlap = 10.0f;
-            float multiOverlapMs = 400.0f;
-            float multiConversations = 2.0f;
-            float multiVoices = 4.0f;
-            float multiGenerations = 2.0f;
-            float multiBackgroundVolume = 40.0f;
-            float multiMinLines = 4.0f;
-            float multiMaxLines = 8.0f;
-            float multiPairCooldown = 120.0f;
-            float multiNextDelay = 180.0f;
-            float multiStartGap = 1.0f;
-            float multiTimingVariation = 20.0f;
             bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
