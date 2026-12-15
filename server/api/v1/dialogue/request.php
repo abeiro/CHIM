@@ -6027,7 +6027,9 @@ function processDialogue(
             if ($goldRequest !== null) {
                 $payload['result'][TakeGoldFromPlayerAction::RESULT_FIELD] = $goldRequest;
             }
-            if ($relationshipOrigin !== null && $audio !== null) {
+            // A line shown only as a subtitle is still heard by the player: without TTS it carries the origin too.
+            // A line split into inline narration parts carries it only with its own audio, as before.
+            if ($relationshipOrigin !== null && ($audio !== null || $presentation === null)) {
                 $payload['relationship_origin'] = $relationshipOrigin;
                 if ($relationship->seen !== []) {
                     $payload['relationship_acknowledged'] = $relationship->seen;

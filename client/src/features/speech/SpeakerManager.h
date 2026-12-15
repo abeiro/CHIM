@@ -137,8 +137,13 @@ namespace chim {
         // Remaining audible time for a dynamic reply, updated from actual device progress.
         std::shared_ptr<std::atomic<int>> remainingMs;
         std::shared_ptr<std::atomic_bool> interruptedByReply;
-        // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
-        std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
+        // Opt-in NPC proof of observed full output. It does not change the legacy outcome. It stays
+        // RELATIONSHIP_OUTPUT_NONE, or becomes AUDIO when the audio played to its end, or SUBTITLE when the
+        // line had no playable audio and its whole subtitle was shown.
+        static constexpr int RELATIONSHIP_OUTPUT_NONE = 0;
+        static constexpr int RELATIONSHIP_OUTPUT_AUDIO = 1;
+        static constexpr int RELATIONSHIP_OUTPUT_SUBTITLE = 2;
+        std::shared_ptr<std::atomic<int>> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
 
