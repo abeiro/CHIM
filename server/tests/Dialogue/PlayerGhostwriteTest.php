@@ -164,14 +164,13 @@ final class PlayerGhostwriteTest extends TestCase
     /** @return iterable<string, array{string, bool}> */
     public static function instructionLengths(): iterable
     {
-        yield 'one word' => ['ok', true];
-        yield 'four words' => ['  tell  me   more please ', true];
-        yield 'four words with a non-breaking space' => ["sigue\u{00A0}con la historia", true];
-        yield 'five words' => ['ask her about the weather', false];
-        yield 'four words with a typo' => ['debemos de tner cuidado', true];
-        yield 'punctuation only' => ['... ?!', true];
-        yield 'words joined by an ellipsis' => ['draugr y nigromantes...mala combnacion', false];
-        yield 'apostrophes stay inside a word' => ["don't you think l'ombra", true];
+        yield 'two characters' => ['ok', true];
+        yield 'five characters with surrounding spaces' => ['  sigue  ', false];
+        yield 'four characters' => ['vale', true];
+        yield 'multibyte characters count once' => ["\u{00A0}sí, ", true];
+        yield 'ellipsis only' => ['...', true];
+        yield 'five characters' => ['hola!', false];
+        yield 'short sentence' => ['debemos de tner cuidado', false];
         yield 'long instruction' => ['ask him whether the dragon was seen near Whiterun', false];
     }
 
