@@ -851,14 +851,15 @@ namespace chim {
                     voice.text = text;
                     voice.audioPath = file;
                     voice.rechatTurnCurrent = argLine.rechatTurnCurrent;
-                    // Delayed seat or sleep outcomes must not revive a stale command.
                     voice.playbackCurrent = [this, session = offer.session, generation = offer.generation, ticket = command.fence,
-                        until = Clock::now() + std::chrono::seconds(6), turn = argLine.rechatTurnCurrent]() {
-                        return Clock::now() < until && fence.load() == ticket && (!turn || turn()) &&
-                            LoadEpoch::matches(session) && ServerHandshake::get().groupOrdersGeneration() == generation;
+                        turn = argLine.rechatTurnCurrent]() {
+                        return fence.load() == ticket && (!turn || turn()) && LoadEpoch::matches(session) &&
+                            ServerHandshake::get().groupOrdersGeneration() == generation;
                     };
-                    receipt->onGroupApplied = [voice = std::move(voice), used = std::make_shared<std::atomic_bool>(false)]() mutable {
-                        if (!used->exchange(true) && voice.playbackCurrent()) {
+                    // Reject late order outcomes at admission. Waiting for a line gap must not expire a queued reply.
+                    receipt->onGroupApplied = [voice = std::move(voice), used = std::make_shared<std::atomic_bool>(false),
+                        until = Clock::now() + std::chrono::seconds(6)]() mutable {
+                        if (!used->exchange(true) && Clock::now() < until && voice.playbackCurrent()) {
                             SpeakerManager::get(AudioManager::EXTRA_VOICE).say(std::move(voice));
                         }
                     };

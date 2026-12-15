@@ -116,6 +116,10 @@ namespace chim {
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
         bool        extraBark = false;
+        // Wait for an authorized overlap window before competing for a voice start.
+        std::function<void(int)> waitForOverlap;
+        bool emergency = false;
+        bool continuesReply = false;
         // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
         // before or during a microphone hold is skipped, even when it is fetched after the hold.
         std::optional<std::uint64_t> microphoneEpoch;
@@ -349,6 +353,10 @@ namespace chim {
         explicit SpeakerManager(std::size_t argChannel) : channel(argChannel) {}
         const std::size_t channel;
 
+        // Owned by this queue's worker. Adjacent segments can belong to one streamed reply.
+        std::string previousRequest;
+        RE::FormID previousSpeaker = 0;
+
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
 
@@ -452,6 +460,7 @@ namespace chim {
         std::uint64_t replayEpoch = 0;
         std::uint64_t replayConnection = 0;
         std::uint64_t replayId = 0;
+        bool replayPending = false;
         std::uint64_t           lineSerials = 0;
         // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
         std::atomic<std::uint64_t> interruptedLine{0};

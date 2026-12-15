@@ -86,6 +86,9 @@ namespace chim {
             {"Audio.MultiMinLines", "Audio", "MultiMinLines", 4.0f, 8.0f, 1.0f},
             {"Audio.MultiMaxLines", "Audio", "MultiMaxLines", 4.0f, 8.0f, 1.0f},
             {"Audio.MultiPairCooldown", "Audio", "MultiPairCooldown", 1.0f, 900.0f, 1.0f},
+            {"Audio.MultiNextDelay", "Audio", "MultiNextDelay", 0.0f, 900.0f, 1.0f},
+            {"Audio.MultiStartGap", "Audio", "MultiStartGap", 0.0f, 3.0f, 0.1f},
+            {"Audio.MultiTimingVariation", "Audio", "MultiTimingVariation", 0.0f, 50.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
             {"LipSync.Intensity", "LipSync", "Intensity", 0.0f, 5.0f, 0.01f},
@@ -514,6 +517,12 @@ namespace chim {
                 number(key, value, "Audio.MultiMaxLines", config.audio.multiMaxLines);
             } else if (section == "audio" && key == "multipaircooldown") {
                 number(key, value, "Audio.MultiPairCooldown", config.audio.multiPairCooldown);
+            } else if (section == "audio" && key == "multinextdelay") {
+                number(key, value, "Audio.MultiNextDelay", config.audio.multiNextDelay);
+            } else if (section == "audio" && key == "multistartgap") {
+                number(key, value, "Audio.MultiStartGap", config.audio.multiStartGap);
+            } else if (section == "audio" && key == "multitimingvariation") {
+                number(key, value, "Audio.MultiTimingVariation", config.audio.multiTimingVariation);
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
             } else if (section == "audio" && key == "preclip") {
