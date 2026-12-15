@@ -78,14 +78,16 @@
 .npc-editor-tabs [role="tab"]:hover { color:#fff !important; }
 .npc-editor-tabs [aria-selected="true"], .npc-editor-tabs [aria-selected="true"]:hover { color:#fff !important; background:none !important; box-shadow:inset 0 -2px 0 #f27c11; }
 .npc-editor-tabs [role="tab"]:focus-visible { outline:2px solid #f27c11; outline-offset:-2px; }
-.npc-editor-tab-icon { font-weight:400; line-height:1; }
+.npc-editor-tab-icon { font-weight:400; line-height:1; transition:filter .15s ease, opacity .15s ease; }
+/* Emoji icons stay grey and dim until their tab is hovered or selected, so the row reads as one flat strip. */
+.npc-editor-tabs [role="tab"]:not([aria-selected="true"]):not(:hover) .npc-editor-tab-icon { filter:grayscale(1); opacity:.6; }
 .npc-editor-nav > .npc-editor-meta { flex:none; flex-wrap:nowrap; margin:0 0 6px; padding:0; border:0; }
 /* A row too narrow for nine labelled tabs drops the icons and tightens the padding before it has to scroll. */
 @container (max-width: 1060px) {
     .npc-editor-tab-icon { display:none; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .npc-editor-tabs [role="tab"] { transition:none; }
+    .npc-editor-tabs [role="tab"], .npc-editor-tab-icon { transition:none; }
 }
 /* Donor field labels: bold orange on the editor's own field labels only; hints keep their muted colour. */
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label { color:#e6e6e6; font-weight:600; font-size:.85rem; margin:.9rem 0 .3rem; }
@@ -882,8 +884,11 @@
 .npc-tab-section-head h3 { margin:0; color:#f2bd7f; font-size:15px; font-weight:600; }
 .npc-tab-section-head p { margin:3px 0 0; color:#aaa; font-size:.82rem; }
 .npc-unavailable-note { margin:0; color:#b9b9b9; font-size:.85rem; overflow-wrap:anywhere; }
-.npc-tab-links { margin:8px 0 0; padding-left:18px; font-size:.85rem; }
-.npc-tab-links li + li { margin-top:4px; }
+/* Links to other pages sit as one row of small flat buttons, like the panel Refresh buttons. */
+.npc-tab-links { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 0; padding:0; list-style:none; }
+.npc-tab-links a { display:inline-block; padding:4px 10px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e6e6e6; font-size:.8rem; font-weight:500; line-height:1.3; text-decoration:none; }
+.npc-tab-links a:hover { border-color:rgba(242, 124, 17, .55); background:#333; color:#fff; }
+.npc-tab-links a:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
 [data-npc-editor-panel] button.npc-unavailable[aria-disabled="true"] { opacity:.5 !important; cursor:not-allowed !important; }
 /* Actions: the donor's Visit and Teleport cards. */
 .npc-action-note { margin:.9rem 0 10px; color:#aaa; font-size:.86rem; }
