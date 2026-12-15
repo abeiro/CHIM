@@ -4113,7 +4113,6 @@ ${escapeHtml(value)}</textarea>`;
             'dialogue.roleplay_guidance': 'Shared roleplay guidance',
             'dialogue.reply_language': 'Reply language',
             'dialogue.reply_language_from_voice': 'Use voice connector language when Automatic',
-            'dialogue.reply_word_target': 'Reply word target',
             'dialogue.connector.rotate': 'Rotate chat models',
             'dialogue.inline_narration.mode': 'NPC stage directions',
             'dialogue.inline_narration.strip_npc_marks': 'Clean up NPC emotes',
@@ -4123,7 +4122,7 @@ ${escapeHtml(value)}</textarea>`;
             'context.max_tokens': 'Approximate history token budget',
         };
         // Reply word target keeps its stored value but is not edited in any UI.
-        const ordinarySettings = settings.filter((entry) => !isRoute(entry.key) && entry.key !== 'dialogue.reply_word_target');
+        const ordinarySettings = settings.filter((entry) => !isRoute(entry.key));
         const groups = [...new Set(ordinarySettings.map((entry) => entry.group))];
         // Paired switches present here with their override state are edited as one choice row at the first key's place.
         const pairs = settingPairs.map((pair) => ({ ...pair, parts: pair.keys.map((key) => ordinarySettings.find((entry) => entry.key === key)) }))

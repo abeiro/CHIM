@@ -13,7 +13,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | Group | Settings |
 | --- | --- |
 | `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset`, `player.elevenlabs.*` |
-| `director` | `director.enabled` and `llm.director_connector_id` are global. Director Mode starts off and requires its own explicit model. The switch also gates Director scene notes, which need no model. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
+| `director` | `llm.director_connector_id` is global. Director Mode is always on and requires its own explicit model. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
 | `dialogue` | `dialogue.reply_language`, `dialogue.reply_word_target`, `dialogue.emotions`, `dialogue.rechat.*` |
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
 | `memory` | `memory.compact_scene_history`, `memory.compact_scene_history.limit`, `memory.gap_memories.limit`, `memory.summary.enabled`, `memory.middle_term.*`, `memory.recall.enabled`, `memory.recall.limit` |
@@ -224,7 +224,7 @@ profile override, the global value applies.
   voice codes map to these: XTTS `zh-cn` to `zh`, OmniVoice `pt-br` to `pt`,
   and Inworld's regional codes (such as `it-IT`, `pt-BR` or `ko-KR`) to their
   base code.
-- `dialogue.reply_word_target` accepts 0 to 200 words. The default is 0.
+- `dialogue.reply_word_target` is unpublished and no longer read: replies have no extra word target. It stays defined so a stored value (0 to 200) is still readable.
   Set an explicit 0 to turn off an inherited target.
 
 These settings guide ordinary NPC replies and automatic Rechat. Voice-based

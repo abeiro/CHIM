@@ -68,7 +68,6 @@ final class NpcViewRead
                 'Middle-term Memory' => ConfigManager::MIDDLE_TERM_ENABLED,
                 'Oghma Knowledge' => ConfigManager::OGHMA_ENABLED,
                 'Reply Language' => ConfigManager::DIALOGUE_REPLY_LANGUAGE,
-                'Reply Word Target' => ConfigManager::DIALOGUE_REPLY_WORD_TARGET,
             ] as $label => $key) {
                 $value = $config->getForCharacter($key, $characterId);
                 $settings[$label] = is_bool($value) ? ($value ? 'On' : 'Off') : (string) $value;

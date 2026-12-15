@@ -50,7 +50,6 @@ final class ConfigManager
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
-    public const DIRECTOR_ENABLED = 'director.enabled';
     // Automatic director (managers/DialogueManager/DirectorMoments.php): quiet moments may start short NPC scenes.
     public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
     public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
@@ -587,6 +586,8 @@ final class ConfigManager
         'minime.action_trigger',
     ];
     public const RETIRED_SETTING_KEYS = [
+        // Director Mode is always on; nothing read this switch.
+        'director.enabled',
         'biography.generation.enabled',
         'biography.auto_lock.enabled',
         'dialogue.connector.compatibility',
@@ -938,10 +939,6 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
         ],
-        self::DIRECTOR_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Director Mode is always on; no runtime reads this any more. Kept so a stored value stays readable.',
-        ],
         self::LLM_DIRECTOR => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Model that interprets Director instructions. Requires an explicit selection.',
@@ -1161,8 +1158,8 @@ final class ConfigManager
             'description' => 'When Reply language is Automatic, ask the NPC to use the selected voice connector’s configured language if supported.',
         ],
         self::DIALOGUE_REPLY_WORD_TARGET => [
-            'type' => 'int', 'range' => [0, 200], 'default' => 0, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Approximate words in each NPC reply. Set to 0 for no additional target.',
+            'type' => 'int', 'range' => [0, 200], 'default' => 0, 'scopes' => self::EVERY_SCOPE, 'published' => false,
+            'description' => 'No longer read: NPC replies have no extra word target. Kept so a stored value stays readable.',
         ],
         self::DIALOGUE_ROLEPLAY_GUIDANCE => [
             'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],

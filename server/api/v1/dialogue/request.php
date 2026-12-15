@@ -4642,9 +4642,10 @@ function processDialogue(
             $spokenLanguage = $bookContext === null && $npcId !== null
                 ? NpcVoice::replyLanguage($config, $npcId, $ttsConnectorId, $replyLanguage)
                 : $replyLanguage;
+            // Ordinary replies have no word target of their own; the answer format and the model set their length.
             $replyInstructions = PromptManager::replyInstructions(
                 $spokenLanguage,
-                $config->explain(ConfigManager::DIALOGUE_REPLY_WORD_TARGET, $npcId)['value'],
+                0,
                 $config->explain(ConfigManager::DIALOGUE_EMOTIONS, $npcId)['value']
             );
             // Only ordinary NPC speech and Rechat may ask for a sound from the speaking NPC.

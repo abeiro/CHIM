@@ -491,7 +491,6 @@ window.ChimSettings = (() => {
         'dialogue.roleplay_guidance':['prompt-rechat','Dialogue'],
         'dialogue.reply_language':['prompt-rechat','Dialogue'],
         'dialogue.reply_language_from_voice':['prompt-rechat','Dialogue'],
-        'dialogue.reply_word_target':['prompt-rechat','Dialogue'],
         'dialogue.emotions':['prompt-rechat','Dialogue'],
         'diary.latest_context.enabled':['prompt-rechat','Dialogue'],
         // Global, named profile and NPC; never NPC Defaults, the legacy fallback profile or compat entries.
@@ -1080,7 +1079,7 @@ window.ChimSettings = (() => {
         'context.include.power_awareness':'⚔️','context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
         'context.record.ignored_spells':'🪄','context.prompt_excluded_locations':'📍','context.prompt_excluded_items':'📦','context.history_excluded_event_types':'🔍',
         'memory.middle_term.llm_connector_id':'🧠','llm.decisions_connector_id':'⚖️','scene.classifier.connector_id':'🎭','llm.director_connector_id':'🎬',
-        'director.enabled':'🎬','bgl.llm_connector_id':'⏱️','oghma.routing_connector_id':'📖','llm.character_connector_id':'👥',
+        'bgl.llm_connector_id':'⏱️','oghma.routing_connector_id':'📖','llm.character_connector_id':'👥',
         // Not a donor setting: the Edit NPC toggle's icon.
         'dialogue.private_thoughts.enabled':'💭',
         // Connector rows: the donor Profiles connector icons (core_profiles.php $connectorGroups).
@@ -1120,7 +1119,6 @@ window.ChimSettings = (() => {
         'llm.background.large_connector_id': 'Large model',
         'llm.decisions_connector_id': 'Decisions connector (JEV)',
         'llm.character_connector_id': 'Default model',
-        'director.enabled': 'Director mode',
         'llm.director_connector_id': 'Director chat model',
         'director.auto.enabled': 'Automatic director',
         'director.auto.chance': 'Automatic scene chance (%)',
@@ -1132,7 +1130,6 @@ window.ChimSettings = (() => {
         'llm.player_auto_chat_connector_id': 'Auto Chat model',
         'dialogue.reply_language': 'Reply language',
         'dialogue.reply_language_from_voice': 'Use voice connector language when Automatic',
-        'dialogue.reply_word_target': 'Reply word target',
         'dialogue.roleplay_guidance': 'Prompt head',
         'dialogue.emotions': 'Reply emotions',
         'diary.latest_context.enabled': 'Include Latest Diary Entry',
@@ -1439,8 +1436,8 @@ window.ChimSettings = (() => {
     // list these keys; they get no row anywhere, so no draft or Save All touches them. Presets and transfers keep the raw list.
     const retiredSettings = new Set(['minime.timeout_ms']);
     // Kept in storage and read by the server, but never edited here: the legacy fallback connectors (Default background,
-    // Characters & World) and the Reply word target. No row, draft, kept-exception card or Save All touches them.
-    const unlistedSettings = new Set(['llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target']);
+    // Characters & World). No row, draft, kept-exception card or Save All touches them.
+    const unlistedSettings = new Set(['llm.background.default_connector_id','llm.character_connector_id']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // The reviewed section of a setting; an unlisted key falls back to the section of its first key segment.
     const settingTab = (entry) => {
@@ -2848,7 +2845,7 @@ window.ChimSettings = (() => {
                 // Size models: each is its own choice. Nothing is chosen for them automatically; Large stays empty until picked.
                 ['Size',['llm.background.small_connector_id','llm.background.large_connector_id']],
                 ['Characters & World',['llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id']],
-                ['Director Mode',['director.enabled','llm.director_connector_id','director.auto.enabled','director.auto.chance','director.auto.min_gap_seconds','director.auto.max_per_hour','director.auto.max_judgements_per_hour','director.auto.quiet_seconds']],
+                ['Director Mode',['llm.director_connector_id','director.auto.enabled','director.auto.chance','director.auto.min_gap_seconds','director.auto.max_per_hour','director.auto.max_judgements_per_hour','director.auto.quiet_seconds']],
             ];
             const taskKeys = taskRoutes.flatMap(([,keys]) => keys);
             const mode = byKey.get('llm.conversation_mode');
@@ -2955,7 +2952,7 @@ window.ChimSettings = (() => {
             if (mode) wireSettings([mode],true);
             // The saved route's readiness sits with the row's description.
             for (const entry of taskEntries) {
-                if (entry.key === 'director.enabled' || entry.key.startsWith('director.auto.')) continue;
+                if (entry.key.startsWith('director.auto.')) continue;
                 container.querySelector(`[data-key="${entry.key}"] .setting-help`).insertAdjacentHTML('afterbegin',
                     `<p class="setting-summary" data-summary="${entry.key}">${escape(statusText(routing?.background?.[entry.key]))}</p>`);
             }
