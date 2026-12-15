@@ -37,7 +37,7 @@ final class MediaRequestLog
         ?Throwable $error = null
     ): void {
         try {
-            MediaRequestLogDAO::add(new AbstractMediaRequestLog(
+            MediaRequestLogDAO::add(
                 new DateTimeImmutable(),
                 (int) round((microtime(true) - $started) * 1000),
                 $kind,
@@ -50,7 +50,7 @@ final class MediaRequestLog
                 $outputText,
                 $details,
                 $error?->getMessage()
-            ));
+            );
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'MediaRequestLog', "Could not record the {$kind} call: " . $exception->getMessage());
         }

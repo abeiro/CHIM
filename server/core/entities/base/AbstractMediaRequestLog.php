@@ -1,11 +1,12 @@
 <?php
 
 /**
- * Records one speech, transcription or vision call: the text sent, the text that came back and how it ended.
+ * Maps one speech, transcription or vision call: the text sent, the text that came back and how it ended.
  *
  * "input_text" is the line spoken (TTS) or the instruction given with the image (vision);
  * "output_text" is the transcript (STT) or the scene description (vision). Audio and images
  * are never stored, only their sizes in "details". API keys are never stored.
+ * Rows are written by MediaRequestLogDAO with plain SQL; this mapping lets the edit API list and read them.
  */
 declare(strict_types=1);
 
@@ -67,45 +68,4 @@ class AbstractMediaRequestLog
 
     #[ORM\Column(name: 'error_message', type: 'text', nullable: true)]
     protected ?string $errorMessage;
-
-    /**
-     * Creates the record of a call that has already ended.
-     *
-     * @param array<string, mixed> $details Voice, language, sizes, HTTP status and other facts of the call.
-     */
-    public function __construct(
-        DateTimeImmutable $createdAt,
-        int $durationMs,
-        string $kind,
-        string $status,
-        ?string $correlationId,
-        ?int $connectorId,
-        string $driver,
-        string $model,
-        ?string $inputText,
-        ?string $outputText,
-        array $details,
-        ?string $errorMessage
-    ) {
-        $this->createdAt = $createdAt;
-        $this->durationMs = $durationMs;
-        $this->kind = $kind;
-        $this->status = $status;
-        $this->correlationId = $correlationId;
-        $this->connectorId = $connectorId;
-        $this->driver = $driver;
-        $this->model = $model;
-        $this->inputText = $inputText;
-        $this->outputText = $outputText;
-        $this->details = $details;
-        $this->errorMessage = $errorMessage;
-    }
-
-    /**
-     * Returns the database ID, or null before the record is stored.
-     */
-    public function getId(): ?int
-    {
-        return $this->id;
-    }
 }

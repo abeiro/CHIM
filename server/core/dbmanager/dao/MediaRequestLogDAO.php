@@ -1,23 +1,26 @@
 <?php
 
 /**
- * Provides the Doctrine persistence bridge for the log of speech, transcription and vision calls.
+ * Writes and prunes the log of speech, transcription and vision calls.
+ *
+ * Rows are inserted with plain SQL, not through the entity manager: a failed
+ * insert must never close the manager that the rest of the request still uses.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
-use Chim\Core\Entities\Base\AbstractMediaRequestLog;
+use Chim\Core\DbManager\Types\PreciseDateTimeType;
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
-use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
 
 class MediaRequestLogDAO
 {
     private static ?self $instance = null;
 
-    private function __construct(private EntityManagerInterface $entityManager)
+    private function __construct(private readonly EntityManagerInterface $entityManager)
     {
     }
 
@@ -30,15 +33,38 @@ class MediaRequestLogDAO
     }
 
     /**
-     * Stores a new log entry and assigns its ID.
+     * Stores one call that has ended.
+     *
+     * @param array<string, mixed> $details
      */
-    public static function add(AbstractMediaRequestLog $entry): void
-    {
-        $entityManager = self::getInstance()->manager();
-        $entityManager->persist($entry);
-        $entityManager->flush();
-        // The entry is never read back in this request; detaching keeps long workers from holding every one.
-        $entityManager->detach($entry);
+    public static function add(
+        DateTimeImmutable $createdAt,
+        int $durationMs,
+        string $kind,
+        string $status,
+        ?string $correlationId,
+        ?int $connectorId,
+        string $driver,
+        string $model,
+        ?string $inputText,
+        ?string $outputText,
+        array $details,
+        ?string $errorMessage
+    ): void {
+        self::connection()->insert('core_media_request_log', [
+            'created_at' => $createdAt,
+            'duration_ms' => $durationMs,
+            'kind' => $kind,
+            'status' => $status,
+            'correlation_id' => $correlationId,
+            'connector_id' => $connectorId,
+            'driver' => $driver,
+            'model' => $model,
+            'input_text' => $inputText,
+            'output_text' => $outputText,
+            'details' => $details,
+            'error_message' => $errorMessage,
+        ], ['created_at' => PreciseDateTimeType::NAME, 'details' => Types::JSON]);
     }
 
     /**
@@ -46,30 +72,18 @@ class MediaRequestLogDAO
      */
     public static function pruneBefore(DateTimeImmutable $cutoff, int $limit = 1000): int
     {
-        return (int) self::getInstance()->manager()->getConnection()->executeStatement(
+        return (int) self::connection()->executeStatement(
             'DELETE FROM core_media_request_log WHERE id IN (SELECT id FROM core_media_request_log'
             . ' WHERE created_at < :cutoff ORDER BY created_at LIMIT ' . max(1, min(10000, $limit)) . ')',
             ['cutoff' => $cutoff],
-            ['cutoff' => Types::DATETIMETZ_IMMUTABLE]
+            ['cutoff' => PreciseDateTimeType::NAME]
         );
     }
 
-    /**
-     * Returns an open EntityManager, reopening it on the same connection after a failed flush elsewhere.
-     */
-    private function manager(): EntityManagerInterface
+    private static function connection(): Connection
     {
-        if (!$this->entityManager->isOpen()) {
-            $this->entityManager = new EntityManager($this->entityManager->getConnection(), $this->entityManager->getConfiguration());
-        }
-
-        return $this->entityManager;
-    }
-
-    private static function getInstance(): self
-    {
-        return self::$instance ?? throw new \LogicException(
+        return (self::$instance ?? throw new \LogicException(
             'Database::boot() must be called before writing the media request log.'
-        );
+        ))->entityManager->getConnection();
     }
 }
