@@ -23,6 +23,7 @@ use Chim\Core\Entities\Base\AbstractLlmRequestLog;
 use Chim\Core\Entities\Base\AbstractLocation;
 use Chim\Core\Entities\Base\AbstractLocationMarker;
 use Chim\Core\Entities\Base\AbstractLocationState;
+use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\Base\AbstractMemory;
 use Chim\Core\Entities\Base\AbstractNpc;
 use Chim\Core\Entities\Base\AbstractNpcActor;
@@ -314,6 +315,12 @@ final class EntityCatalog
             'description' => 'Every request sent to a language model, with its response, usage and cost.',
             'writable' => false,
             'references' => ['connector_id' => 'llm-connector', 'replay_of_id' => 'llm-request-log'],
+        ],
+        'media-request-log' => [
+            'class' => AbstractMediaRequestLog::class,
+            'label' => 'Speech, transcription and vision log',
+            'description' => 'Every speech (TTS), transcription (STT) and vision call, with the text sent and the text that came back.',
+            'writable' => false,
         ],
         'reply-rating' => [
             'class' => AbstractReplyRating::class,
