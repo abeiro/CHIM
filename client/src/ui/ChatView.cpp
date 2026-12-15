@@ -1136,6 +1136,8 @@ namespace chim {
             clear = cuePage.clear();
         }
         clear.dispatch();
+        // Only a real opening notes who is looked at; the chat's own refreshes keep that choice.
+        DialogueRequests::noteChatOpening();
         prepareOpening();
         if (!api(prisma)->Focus(view, true, false)) {
             close();
