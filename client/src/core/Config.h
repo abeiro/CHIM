@@ -179,13 +179,16 @@ namespace chim {
             float multiOrders = 5.0f;
             float multiOverlap = 10.0f;
             float multiOverlapMs = 400.0f;
-            float multiConversations = 3.0f;
+            float multiConversations = 2.0f;
             float multiVoices = 4.0f;
             float multiGenerations = 2.0f;
             float multiBackgroundVolume = 40.0f;
             float multiMinLines = 4.0f;
             float multiMaxLines = 8.0f;
             float multiPairCooldown = 120.0f;
+            float multiNextDelay = 180.0f;
+            float multiStartGap = 1.0f;
+            float multiTimingVariation = 20.0f;
             bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)

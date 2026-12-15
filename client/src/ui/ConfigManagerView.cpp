@@ -70,12 +70,12 @@ namespace chim {
             "Interact.Key", "Npcs.EditKey"};
         constexpr std::array<std::string_view, 8> MCM_FLAGS = {"Audio.Multichat", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
-        constexpr std::array<std::string_view, 21> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+        constexpr std::array<std::string_view, 24> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
             "Audio.MultiMembers", "Audio.MultiOrders",
             "Audio.MultiOverlap", "Audio.MultiOverlapMs",
             "Audio.MultiConversations", "Audio.MultiVoices", "Audio.MultiGenerations",
             "Audio.MultiBackgroundVolume", "Audio.MultiMinLines", "Audio.MultiMaxLines",
-            "Audio.MultiPairCooldown",
+            "Audio.MultiPairCooldown", "Audio.MultiNextDelay", "Audio.MultiStartGap", "Audio.MultiTimingVariation",
             "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours"};
         constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};

@@ -11,16 +11,31 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
 | Key | Default | Range | Meaning |
 |---|---|---|---|
 | Multichat | 0 | 0–1 | Opt in |
-| MultiConversations | 3 | 1–3 | One player conversation and up to two independent casts |
+| MultiConversations | 2 | 1–3 | Your conversation plus one nearby conversation by default |
 | MultiVoices | 4 | 1–4 | Simultaneous voices across casts, replies and moments |
 | MultiGenerations | 2 | 1–2 | Concurrent conversation generations |
 | MultiBackgroundVolume | 40 | 1–60 | Percent gain during player conversation speech or microphone capture |
 | MultiMinLines, MultiMaxLines | 4, 8 | 4–8 | Automatic scene length in lines |
 | MultiPairCooldown | 120 | 1–900 | Seconds before a pair can repeat |
+| MultiNextDelay | 180 | 0–900 | Seconds after any automatic pair ends before another can start |
+| MultiStartGap | 1.0 | 0–3 | Seconds between spoken line starts across all channels |
+| MultiTimingVariation | 20 | 0–50 | Percent variation in line gaps and authorized overlap lengths |
 | MultiMembers | 6 | 1–6 | NPCs in the player group |
 | MultiOrders | 5 | 1–5 | Recipients within the native order slots |
 | MultiOverlap | 10 | 0–100 | Percent eligibility for dynamic overlap |
 | MultiOverlapMs | 400 | 0–400 | Maximum overlap at the end of a dynamic line |
+
+The first automatic pair waits at least six seconds after load. Once an
+automatic pair finishes or is retired, all pairs wait for MultiNextDelay.
+The same two actors must also satisfy their separate pair cooldown.
+Existing explicit settings take precedence over defaults.
+
+At 20% variation, a one-second gap ranges from 0.8 to 1.2 seconds and
+a 400 ms overlap ranges from 320 to 400 ms. Set variation to zero for
+fixed timing. The delay between conversations stays fixed. When both
+are ready, player replies take priority over background speech. An
+emergency may bypass a remaining gap longer than one second. Adjacent
+parts of one speaker's reply continue without a new gap.
 
 ## Delivery sequence and ownership
 
