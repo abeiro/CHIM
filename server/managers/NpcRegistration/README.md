@@ -12,8 +12,12 @@ rewritten. `GET /api/v1/edit/npc/{character_id}/biography-application` reads the
 template revision and field report used at creation; it never reapplies it.
 
 When no template matches, registration checks the [stock biography catalog](../../data/npc_biographies.md).
-An exact reviewed placement and base can fill missing fields once. An explicit
-race conflict skips the profile. Stock applications use `core_npc_biography_import`.
+The original placement and base IDs win even after plugin or race overrides.
+Elderly actors use the reviewed base race. Otherwise a unique, non-generic
+canonical name can match within a race family. Runtime and template actors
+cannot use this fallback. As with the command-line import, only NULL fields
+are filled once. The import ledger records `imported_by_name` or
+`imported_with_race_override` and any race difference.
 Biography autofill leaves matched and previously imported stock profiles alone.
 
 ## 1. Request

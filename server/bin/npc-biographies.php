@@ -8,8 +8,8 @@
  *
  * "verify" checks the identity map without the database. "import" loads
  * data/npc_biographies.sql into its own database session, checks its digest,
- * and reports for every mapped row whose actor is registered what it would do;
- * it is a dry run unless --apply is given. Only NULL columns, including Oghma
+ * and reports matching placements, name candidates and rejected matches.
+ * It is a dry run unless --apply is given. Only NULL columns, including Oghma
  * tags and stock relationship text, are filled with --fill-null. The editor stores a cleared field
  * as NULL; a stored value, an empty one included, is always kept. Each NPC is
  * imported at most once, so running it again never refills a field. All rows

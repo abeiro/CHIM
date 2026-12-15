@@ -34,8 +34,7 @@ final class NpcBiographyGenerationDAO
     private const NO_STOCK_SQL = "NOT EXISTS (SELECT 1 FROM core_npc_biography_import i
             WHERE i.character_id = n.character_id AND i.catalog_digest = '" . NpcBiographyImport::CATALOG_DIGEST . "')
         AND NOT EXISTS (SELECT 1 FROM core_npc_actor a JOIN core_npc_biography_stock b
-            USING (plugin, refid, base_plugin, base_formid) WHERE a.character_id = n.character_id
-            AND (NULLIF(trim(a.race), '') IS NULL OR lower(trim(a.race)) = lower(b.race)))";
+            USING (plugin, refid, base_plugin, base_formid) WHERE a.character_id = n.character_id)";
 
     private static ?EntityManagerInterface $entityManager = null;
 
