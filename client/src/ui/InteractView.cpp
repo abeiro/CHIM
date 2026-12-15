@@ -652,9 +652,9 @@ namespace chim {
             return false;
         }
         api(prisma)->Show(view);
-        // Not paused: a handler the player starts has to be able to run, and the registry's wait is
-        // wall-clock time. The captured handle, not a later crosshair, is what a choice may use.
-        if (!api(prisma)->Focus(view, false, false)) {
+        // Paused while the player chooses; setPaused lets the game run once an attempt starts. The captured
+        // handle, not a later crosshair, is what a choice may use.
+        if (!api(prisma)->Focus(view, true, false)) {
             retire("focus_refused");
             spdlog::warn("interact_not_opened reason=focus_refused");
             return false;
@@ -729,6 +729,13 @@ namespace chim {
             model["message"] = "This target has actions, but none can be used from Interact.";
         }
         return pushModel(model);
+    }
+
+    void InteractView::setPaused(bool argPaused) {
+        // A view that already holds the focus takes the new pause flag in place, without a focus event.
+        if (prisma && view && api(prisma)->HasFocus(view) && !api(prisma)->Focus(view, argPaused, false)) {
+            spdlog::warn("interact_pause_switch_failed paused={}", argPaused);
+        }
     }
 
     void InteractView::showAwaiting() {
@@ -910,6 +917,7 @@ namespace chim {
         attemptId = begun.requestId;
         attemptKind = AttemptKind::PluginAction;
         phase = Phase::Awaiting;
+        setPaused(false);
         spdlog::info("interact_started action={} request={} begin={}", chosen->id, attemptId, beginName(begun.code));
         showAwaiting();
     }
@@ -934,6 +942,7 @@ namespace chim {
         attemptId = begun.requestId;
         attemptKind = AttemptKind::Composition;
         phase = Phase::Awaiting;
+        setPaused(false);
         spdlog::info("interact_started action={} composition={} rev={} request={}", argOffer.id, argOffer.compositionId, argOffer.compositionRevision,
             attemptId);
         showAwaiting();
@@ -1157,6 +1166,7 @@ namespace chim {
         attemptKind = AttemptKind::Plan;
         selectedActionId.clear();
         phase = Phase::Awaiting;
+        setPaused(false);
         spdlog::info("interact_plan_requested request={} view={}", attemptId, viewRequestId);
         nlohmann::json model = {{"v", 1}, {"requestId", viewRequestId}, {"state", "awaiting"}, {"message", "Calculating…"}};
         if (!targetLabel.empty()) {
@@ -1176,6 +1186,7 @@ namespace chim {
             attemptId.clear();
             attemptKind = AttemptKind::None;
             phase = Phase::Choosing;
+            setPaused(true);
             showChoosing(false, message.c_str());
             return;
         }

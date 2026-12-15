@@ -136,6 +136,10 @@ namespace chim {
         // Shows the waiting line for the action the player chose.
         static void showAwaiting();
 
+        // Pauses the game while the player chooses, and lets it run once an attempt has started, so its handler
+        // and the registry's wall-clock wait can run. The view keeps the keyboard either way.
+        static void setPaused(bool argPaused);
+
         // Shows one finished outcome and remembers that this opening has its one result.
         static void showOutcome(const char* argStatus, const std::string& argMessage);
 
