@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     // Donor tab order and icons, with Info last; the icon is decorative, so each tab is still named by its title alone.
-    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
+    const categories = [['general','General','\u{1F9ED}'],['roleplay','Roleplay','\u{1F4D6}'],['relationships','Relationships','\u{1F91D}'],['actions','Actions','\u26A1'],['background-life','Background Life','\u{1F30D}'],['plans','Schedules','\u{1F4C5}'],['oghma-map','Oghma map','\u{1F578}\u{FE0F}'],['history','History','\u{1F4DC}'],['info','Info','\u{1F6E0}\u{FE0F}']];
     // One line at the top of each tab whose contents do not wait for the header Save: they save with their own buttons
     // or act at once. General, Roleplay and Info are the record form, which Save stores.
     const tabSaveNotes = {
@@ -2136,6 +2136,19 @@
             const note = document.createElement('p'); note.className = 'muted';
             note.textContent = saved ? 'Not available in this editor.' : 'Create the NPC first.';
             panels.get('plans').append(note);
+        }
+        // The Oghma map: read-only, outside the record form like Schedules, and read only once the tab is first shown.
+        let oghmaMap = null;
+        if (saved && mode !== 'create' && shell?.dataset.apiBase && window.ChimNpcOghmaMap) {
+            const group = document.createElement('div'); group.id = 'npc-editor-oghma-map-extra';
+            group.setAttribute('data-npc-editor-extra',''); group.setAttribute('role','group'); group.setAttribute('aria-label','Oghma map');
+            (extras.get('plans') || extras.get('relationships') || form).after(group); extras.set('oghma-map',group);
+            buttons.get('oghma-map').setAttribute('aria-controls',panels.get('oghma-map').id+' '+group.id);
+            oghmaMap = window.ChimNpcOghmaMap.mount(group,{characterId:saved.character_id,apiBase:shell.dataset.apiBase});
+        } else {
+            const note = document.createElement('p'); note.className = 'muted';
+            note.textContent = saved ? 'Not available in this editor.' : 'Create the NPC first.';
+            panels.get('oghma-map').append(note);
         }
         const apiRoot = shell?.dataset.apiRoot, uiBase = shell?.dataset.uiBase;
         const characterId = saved && Number.isSafeInteger(saved.character_id) && saved.character_id > 0 ? saved.character_id : null;
@@ -6239,6 +6252,7 @@
             if (key === 'plans') plans?.show?.();
             if (key === 'background-life') backgroundLife?.show();
             if (key === 'history') recentHistory?.show();
+            if (key === 'oghma-map') oghmaMap?.show();
             try { window.localStorage.setItem('chim-npc-editor-tab',key); } catch {}
             if (focus) buttons.get(key).focus();
         };

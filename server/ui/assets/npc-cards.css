@@ -1283,3 +1283,100 @@
 .npc-voice-preview[open] > summary { margin-bottom:6px; }
 .npc-voice-preview .voice-preview { margin:0; }
 .npc-voice-preview #voice-preview-heading { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0; }
+
+/* Oghma map tab (npc-oghma-map.js): a spider web of the articles one NPC can read, with a details and list column
+   beside it. Each group kind has a colour (--k); orange is kept for what the NPC learned in play. */
+.oghma-map .kind-hold { --k:#6f9bd1; }
+.oghma-map .kind-faction { --k:#a58bd6; }
+.oghma-map .kind-name { --k:#4fb3a9; }
+.oghma-map .kind-tag { --k:#8fae6b; }
+.oghma-map .kind-knowall { --k:#d07a9a; }
+.oghma-map .kind-common { --k:#7a828e; }
+.oghma-map .kind-play { --k:#f27c11; }
+.oghma-map-notices { margin:0 0 10px; padding:8px 10px 8px 26px; border:1px solid #5a4a2c; border-radius:6px; background:#2b2519; color:#e8d8b8; font-size:.84rem; }
+.oghma-map-notices li + li { margin-top:4px; }
+.oghma-map-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
+.oghma-map-search { flex:0 1 300px; }
+.oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; font-size:.85rem; color:#ddd; white-space:nowrap; cursor:pointer; }
+.oghma-map-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 16px; margin-top:10px; }
+.oghma-map-summary { margin:0; color:#ccc; font-size:.85rem; }
+.oghma-map-legend { display:inline-flex; flex-wrap:wrap; gap:4px 14px; font-size:.78rem; color:#aaa; }
+.oghma-map-key { display:inline-flex; align-items:center; gap:4px; }
+.oghma-map-key-gain { fill:#f27c11; stroke:#ffd9b0; stroke-width:1.5; }
+.oghma-map-key-halo { fill:none; stroke:#ff9738; stroke-width:1.5; opacity:.8; }
+.oghma-map-key-advanced { fill:#55606e; stroke:#f5f5f5; stroke-width:1.5; }
+.oghma-map-key-hub { fill:#2a3a4f; stroke:#6f9bd1; stroke-width:1.5; }
+.oghma-map-key-ring { fill:none; stroke:#f27c11; stroke-width:2; }
+.oghma-map-status { margin:4px 0 0; color:#b9b9b9; font-size:.84rem; }
+.oghma-map-status:empty { display:none; }
+.oghma-map-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 340px); gap:12px; margin-top:8px; }
+.oghma-map-stage { min-width:0; }
+.oghma-map-trail { display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; min-height:24px; margin-bottom:4px; font-size:.9rem; }
+.oghma-map-trail span.oghma-map-step { padding:0 6px; color:#eee; font-weight:700; }
+.oghma-map-sep { color:#666; }
+.oghma-map-web { display:block; width:100%; height:clamp(520px, calc(100vh - 300px), 720px); border:1px solid #333; border-radius:8px; background:#1b1b1b; }
+.oghma-map-ring { fill:none; stroke:#2c2c2c; }
+.oghma-map-node { cursor:pointer; outline:none; transition:opacity .15s; }
+.oghma-map-spoke { stroke:#333; stroke-width:1; pointer-events:none; transition:stroke .15s, opacity .15s; }
+.oghma-map-node.is-gain .oghma-map-spoke { stroke:rgba(242, 124, 17, .5); }
+.oghma-map-web.is-dense .oghma-map-node:not(.is-gain) .oghma-map-spoke { opacity:0; }
+.oghma-map-dot { fill:color-mix(in srgb, var(--k) 55%, #1b1b1b); stroke:#1b1b1b; stroke-width:1; transform-box:fill-box; transform-origin:center; transition:transform .15s; }
+.oghma-map-node.is-hub .oghma-map-dot { fill:color-mix(in srgb, var(--k) 35%, #1b1b1b); stroke:var(--k); stroke-width:2; }
+.oghma-map-node.is-article.is-gain .oghma-map-dot { fill:#f27c11; stroke:#ffd9b0; stroke-width:1.5; }
+.oghma-map-node.is-article.is-recent .oghma-map-dot { fill:#ff9738; }
+.oghma-map-node.is-advanced .oghma-map-dot { stroke:#f5f5f5; stroke-width:1.5; }
+.oghma-map-gain-ring { fill:none; stroke:#f27c11; stroke-width:2.5; pointer-events:none; }
+.oghma-map-halo { fill:none; stroke:#ff9738; stroke-width:2; pointer-events:none; transform-box:fill-box; transform-origin:center; animation:oghma-map-pulse 2.4s ease-out infinite; }
+.oghma-map-count { fill:#fff; font-size:13px; font-weight:700; pointer-events:none; }
+.oghma-map-label { fill:#c8c8c8; font-size:12px; pointer-events:none; opacity:0; paint-order:stroke; stroke:#1b1b1b; stroke-width:3px; transition:opacity .15s; }
+.oghma-map-node.is-labelled .oghma-map-label, .oghma-map-node.is-selected .oghma-map-label { opacity:1; }
+.oghma-map-node.is-hub .oghma-map-label { fill:#eee; font-size:14px; font-weight:700; }
+.oghma-map-node.is-article.is-gain .oghma-map-label { fill:#ffb866; font-weight:700; }
+/* Hover, focus or a hovered list row: the node grows, its spoke takes its colour and the rest of the web dims. */
+.oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-dot { transform:scale(1.3); }
+.oghma-map-node.is-hub:is(:hover, :focus-visible, .is-hot) .oghma-map-dot { transform:scale(1.12); }
+.oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-spoke { stroke:var(--k); stroke-width:2; opacity:1; }
+.oghma-map-node:is(:hover, :focus-visible, .is-hot) .oghma-map-label { opacity:1; fill:#fff; }
+.oghma-map-web:has(.oghma-map-node:is(:hover, .is-hot)) .oghma-map-node:not(:hover, .is-hot) { opacity:.35; }
+.oghma-map-node.is-selected .oghma-map-dot { stroke:#fff; stroke-width:3; }
+.oghma-map-centre-dot { fill:url(#oghma-map-core); stroke:var(--chim-accent, #f27c11); stroke-width:2.5; filter:drop-shadow(0 0 12px rgba(242, 124, 17, .45)); transition:stroke-width .15s; }
+.oghma-map-centre[role="button"] { cursor:pointer; outline:none; }
+.oghma-map-centre[role="button"]:is(:hover, :focus-visible) .oghma-map-centre-dot { stroke-width:4; }
+.oghma-map-centre-label { fill:#f5f1e8; font-size:13px; font-weight:700; pointer-events:none; }
+.oghma-map-back { fill:#f2bd7f; font-size:11px; font-weight:600; }
+/* A new level flies out from the middle, one node a moment after the other; filters and search redraw in place. */
+.oghma-map-web.is-entering .oghma-map-node { transform-box:view-box; transform-origin:500px 340px; animation:oghma-map-in .32s cubic-bezier(.2, .8, .2, 1) both; animation-delay:calc(var(--i) * 5ms); }
+.oghma-map-web.is-entering .oghma-map-centre { transform-box:view-box; transform-origin:500px 340px; animation:oghma-map-pop .2s ease-out both; }
+@keyframes oghma-map-in { from { transform:scale(.15); opacity:0; } }
+@keyframes oghma-map-pop { from { transform:scale(.85); } }
+@keyframes oghma-map-pulse { from { transform:scale(1); opacity:.9; } to { transform:scale(1.9); opacity:0; } }
+.oghma-map-more { margin:6px 0 0; color:#aaa; font-size:.8rem; }
+.oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(548px, calc(100vh - 272px), 748px); }
+.oghma-map-details { flex:none; max-height:45%; padding:10px 12px; border:1px solid #333; border-radius:8px; background:#1f1f1f; overflow:auto; }
+.oghma-map-details h4 { margin:0 0 4px; color:var(--k, #f2bd7f); font-size:1rem; }
+.oghma-map-details p { margin:0; font-size:.84rem; }
+.oghma-map-facts { color:#999; margin-bottom:8px !important; }
+.oghma-map-facts.is-gain { color:#ffb866; }
+.oghma-map-content { white-space:pre-wrap; color:#ddd; line-height:1.45; }
+.oghma-map-loading { color:#999; }
+.oghma-map-list-title { margin:2px 0 0; color:#ccc; font-size:.85rem; }
+.oghma-map-list-title:empty { display:none; }
+.oghma-map-list { position:relative; flex:1 1 auto; min-height:0; margin:0; padding:0; list-style:none; overflow:auto; border:1px solid #333; border-radius:8px; background:#1f1f1f; }
+.oghma-map-row { border-bottom:1px solid #2a2a2a; transition:background .12s; }
+.oghma-map-row-button { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; }
+.oghma-map-row.is-hot { background:#2a2a2a; }
+.oghma-map-row.is-selected { background:#2f2f2f; box-shadow:inset 3px 0 0 #f5f5f5; }
+.oghma-map-row.is-hub .oghma-map-row-name::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:50%; background:var(--k); vertical-align:1px; }
+.oghma-map-row.is-gain { background:rgba(242, 124, 17, .07); box-shadow:inset 3px 0 0 #f27c11; }
+.oghma-map-row.is-gain .oghma-map-row-name { color:#ffb866; }
+.oghma-map-row.is-recent .oghma-map-row-name { color:#ff9738; }
+.oghma-map-row-name { min-width:0; overflow-wrap:anywhere; font-weight:500; }
+.oghma-map-row-meta { flex:none; color:#888; font-size:.78rem; font-weight:400; }
+.oghma-map-empty { padding:10px; color:#999; font-size:.84rem; }
+@media (prefers-reduced-motion: reduce) {
+    .oghma-map-web *, .oghma-map-row { animation:none !important; transition:none !important; }
+}
+@media (forced-colors: active) {
+    .oghma-map-dot, .oghma-map-centre-dot { stroke:CanvasText; }
+    .oghma-map-node.is-gain .oghma-map-dot { fill:Highlight; }
+}

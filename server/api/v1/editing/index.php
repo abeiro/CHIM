@@ -130,6 +130,7 @@ use Chim\Core\Entities\System\ItemDescriptionAdmin;
 use Chim\Core\Entities\System\OghmaCatalogAdmin;
 use Chim\Core\Entities\System\OghmaCustomTransfer;
 use Chim\Core\Entities\System\OghmaLegacyReview;
+use Chim\Core\Entities\System\OghmaValues;
 use Chim\Core\Entities\System\LoadOrderRead;
 use Chim\Core\Entities\System\LocationCatalogRead;
 use Chim\Core\Entities\System\EventTypeRead;
@@ -152,6 +153,7 @@ use Chim\Managers\CharacterManager\DynamicProfileRefused;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
+use Chim\Managers\OghmaManager\NpcOghmaMap;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
 use Chim\Managers\Relationships\RelationshipBuildRefused;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -593,6 +595,34 @@ try {
             Logger::log(Logger::ERROR, 'EditApi', 'npc_profile_evolution_failed (' . $exception::class . ')');
             sendJsonResponse(502, ['error' => 'The evolution report could not be written. Nothing was stored.']);
         }
+        return;
+    }
+
+    // The NPC's Oghma map: every article it can read, grouped by what opened it. Read-only. common=1 lists common
+    // knowledge too; topic= returns one article as the NPC reads it.
+    if ($editEntity === 'npc' && count($editKey) === 2 && $editKey[1] === NpcOghmaMap::PATH) {
+        header('Cache-Control: no-store');
+        requireEditMethod($editMethod, ['GET']);
+        if (preg_match('/\A[1-9][0-9]{0,9}\z/', $editKey[0]) !== 1 || (int) $editKey[0] > 2147483647
+            || array_diff(array_keys($_GET), ['common', 'topic']) !== [] || count($_GET) > 1
+            || (isset($_GET['common']) && $_GET['common'] !== '1') || (isset($_GET['topic']) && !is_string($_GET['topic']))) {
+            throw EditError::invalid('The Oghma map takes a canonical NPC ID and at most common=1 or one topic.');
+        }
+        $characterId = (int) $editKey[0];
+        if (isset($_GET['topic'])) {
+            $topic = OghmaValues::canonicalTopic($_GET['topic']) ?? throw EditError::invalid('topic is not an Oghma topic.');
+            $article = NpcOghmaMap::article($characterId, $topic);
+            if ($article === null) {
+                throw EditError::notFound('This NPC knows nothing of that topic.');
+            }
+            sendJsonResponse(200, ['item' => $article]);
+            return;
+        }
+        $map = NpcOghmaMap::build($characterId, isset($_GET['common']));
+        if ($map === null) {
+            throw EditError::notFound('No NPC has that ID.');
+        }
+        sendJsonResponse(200, $map);
         return;
     }
 
