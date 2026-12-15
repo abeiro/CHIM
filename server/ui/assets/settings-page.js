@@ -22,7 +22,7 @@
     // Keep modifier clicks native so opening another tab leaves the original drafts intact.
     document.addEventListener('click', event => {
         const link = event.target.closest('a');
-        if (!link?.matches('[data-settings-destination], .config-navigation a, .chim-top-nav a')) return;
+        if (!link?.matches('[data-settings-destination], .config-navigation a, .chim-top-nav a, .chim-settings-nav a')) return;
         if (!editor || !link || event.defaultPrevented || event.button !== 0 ||
             event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
