@@ -3,19 +3,25 @@
 // speak with the game's own voices. Migrated from the previous CHIM plugin's sendAllVoices
 // (Plugin/Papyrus.cpp), and started from the Utilities window.
 // As the previous plugin did when an NPC was registered, it also sends the sample of each newly
-// registered NPC's voice type by itself, and, for a voice type without a sample file, captures one
-// from the first line of that voice heard in game. Those uploads never replace a stored sample.
+// registered NPC's voice type by itself: the bundled one, or else the voice type's best genuine line,
+// found among its loose and archived lines (VoiceArchiveIndex) and ranked by length, text and
+// emotion. A voice type without one waits for a genuine line heard in game. Those uploads replace
+// only a worse automatic sample on the server, never one from the export or TTS Studio.
 
 #pragma once
+
+#include "features/voices/VoiceArchiveIndex.h"
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace chim {
@@ -29,6 +35,21 @@ namespace chim {
         static constexpr std::size_t MAX_SAMPLE_BYTES = 4194304;
         // The longest transcript the server keeps with a sample.
         static constexpr std::size_t MAX_REFERENCE_TEXT_BYTES = 2000;
+        // Score of a bundled sample: chosen by hand, so no automatic line replaces it.
+        static constexpr float       BUNDLED_SCORE = 100.0f;
+        // Lines shorter than this make poor samples; longer than MAX_LINE_SECONDS the server cuts them (at 15 s).
+        static constexpr float       MIN_LINE_SECONDS = 3.0f;
+        static constexpr float       MAX_LINE_SECONDS = 14.5f;
+        // Length assumed for a heard line before its file is read.
+        static constexpr float       UNKNOWN_LINE_SECONDS = 6.0f;
+        static constexpr std::size_t MIN_LINE_WORDS = 5;
+        // A response acted with more than this percent of a non-neutral emotion counts as emotional.
+        static constexpr int         STRONG_EMOTION_PERCENT = 50;
+        // The longest lines of a voice type whose text is read, and how many per game-thread task (one, so no frame reads more than one line).
+        static constexpr std::size_t MAX_RANKED_LINES = 24;
+        static constexpr std::size_t RANK_BATCH = 1;
+        // A line sent without its text read scores below any genuine line, so a heard one replaces it.
+        static constexpr float       UNRANKED_SCORE_FACTOR = 0.25f;
 
         // What the Utilities window shows. Counts cover the current or last export.
         struct Progress {
@@ -60,9 +81,10 @@ namespace chim {
         // Returns the latest progress, such as for a window that just opened.
         const Progress& getProgress() const { return progress; }
 
-        // Any thread: an NPC of voice type argVoiceId (its key, as npc.add sends it) was registered.
-        // The first time a voice type is seen its sample is sent, keeping any sample the server holds.
-        void sendForNpc(const std::string& argVoiceId);
+        // Any thread: NPC argActorId of voice type argVoiceId (its key, as npc.add sends it) was
+        // registered. The first time a voice type is seen its sample is sent; the actor is used to read
+        // the text of the voice type's lines.
+        void sendForNpc(const std::string& argVoiceId, RE::FormID argActorId);
 
         // Any thread: argSpeakerId began dialogue line argInfoId. When the speaker's voice type is
         // waiting for a sample, the line's own voice file is sent as one.
@@ -83,12 +105,33 @@ namespace chim {
             std::string editorId;
         };
 
-        // One NPC voice sample to send: a known file, or a voice type folder still to be searched.
+        // What a voice line says and how, for ranking it as a sample.
+        struct LineFacts {
+            std::string text;
+            bool        strongEmotion = false;
+            // From a combat, detection, crime or breathing topic.
+            bool        bark = false;
+        };
+
+        // One NPC voice sample to send: a known file, or a voice type whose lines are still to be ranked.
         struct NpcSample {
-            Candidate       candidate;
-            VoiceTypeFolder folder;
-            // What the line says, for samples captured from dialogue.
-            std::string     referenceText;
+            Candidate                candidate;
+            VoiceTypeFolder          folder;
+            // An actor of the voice type, to read its lines' text with.
+            RE::FormID               actorId = 0;
+            std::optional<LineFacts> facts;
+            // Sent as auto_score; 0 for a heard line, scored once its length is read.
+            float                    score = 0.0f;
+        };
+
+        // One voice type's longest lines, ranked a few per game-thread task.
+        struct Ranking {
+            std::string              voiceId;
+            RE::FormID               actorId = 0;
+            std::vector<VoiceLine>   lines;
+            std::size_t              next = 0;
+            std::optional<NpcSample> best;
+            float                    bestScore = -1.0f;
         };
 
         VoiceExport() = default;
@@ -123,11 +166,25 @@ namespace chim {
         // upload each run on a short thread of their own, so the game never waits for either.
         void sendNextNpcSample();
 
-        // Game thread: reads the sample file and uploads it, keeping a sample the server already has.
-        void uploadNpcSample(Candidate argCandidate, std::string argReferenceText);
+        // Game thread: reads the sample file and uploads it with its score; the server keeps a better sample.
+        void uploadNpcSample(NpcSample argSample);
 
-        // Game thread: the folder search of argVoiceId found argCandidate, or nothing.
-        void onNpcFolderSearched(const std::string& argVoiceId, std::optional<Candidate> argCandidate);
+        // Game thread: ranks the next few lines of argRanking, then sends the best one.
+        void rankNextLines(std::shared_ptr<Ranking> argRanking);
+
+        // How good a line is as a voice sample (longer, calm, full sentences score higher), or below 0
+        // for one not worth sending. argSeconds is 0 when the length is not known yet.
+        static float scoreLine(float argSeconds, const LineFacts& argFacts);
+
+        // What response argResponse says and how, read from its topic's kind and the response itself.
+        static LineFacts factsOf(const RE::DialogueResponse& argResponse, const RE::TESTopic* argTopic);
+
+        // Game thread: the facts of response argResponse (from 1) of argInfo as argActor says it, or nothing.
+        static std::optional<LineFacts> readLine(RE::Actor* argActor, RE::TESTopicInfo* argInfo, std::size_t argResponse);
+
+        // The line form ID (inside its plugin) and response number in a voice file name
+        // ("..._000C88ED_1.fuz"), or nothing for a name the game would not build.
+        static std::optional<std::pair<RE::FormID, std::size_t>> parseLineName(const std::string& argPath);
 
         // Game thread: one NPC sample upload finished; a failed one may be tried again later.
         void onNpcUploaded(const std::string& argVoiceId, int argStatus, const std::string& argType, const std::string& argError);
@@ -143,7 +200,7 @@ namespace chim {
         bool                  stopRequested = false;
 
         // NPC samples, game thread only. A voice type is in npcVoicesHandled once it has been sent,
-        // kept or queued this game; one without a sample file waits in npcVoicesWaiting for a heard line.
+        // kept or queued this game; one without a genuine line waits in npcVoicesWaiting for a heard one.
         std::set<std::string>  npcVoicesHandled;
         std::set<std::string>  npcVoicesWaiting;
         std::deque<NpcSample>  npcQueue;

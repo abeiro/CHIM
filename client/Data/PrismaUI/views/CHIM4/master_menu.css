@@ -115,3 +115,251 @@
 .menu-version:empty {
     display: none;
 }
+
+/*
+ * NPC wheel: a full-screen ring of one NPC's actions, opened by a tap of the menu key while looking at
+ * them. The ring scales with the window height; master_menu.js places the slots and the lit sector.
+ * Colours come from the theme tokens, so a theme pack restyles it with the rest of CHIM.
+ */
+#npc-wheel[hidden] { display: none !important; }
+#npc-wheel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    background: radial-gradient(ellipse at 50% 46%, rgba(0, 0, 0, 0.18) 20%, rgba(0, 0, 0, 0.72) 75%);
+    color: var(--chim-text, #e9e5dc);
+    font-family: var(--chim-font-body, 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif);
+    user-select: none;
+    animation: npc-wheel-in 0.14s ease-out;
+}
+@keyframes npc-wheel-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+.npc-wheel-ring {
+    position: absolute;
+    left: 50%;
+    top: 44%;
+    width: min(64vh, 86vw);
+    height: min(64vh, 86vw);
+    transform: translate(-50%, -50%);
+    animation: npc-wheel-grow 0.16s ease-out;
+}
+@keyframes npc-wheel-grow {
+    from { transform: translate(-50%, -50%) scale(0.92); }
+    to { transform: translate(-50%, -50%) scale(1); }
+}
+.npc-wheel-art {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+.npc-wheel-band { fill: none; stroke: var(--chim-surface-strong, rgba(6, 7, 9, 0.95)); stroke-opacity: 0.85; stroke-width: 66; }
+.npc-wheel-edge { fill: none; stroke: var(--chim-frame, #acb0b6); stroke-opacity: 0.7; stroke-width: 1; }
+#npc-wheel-ticks line { stroke: var(--chim-frame, #acb0b6); stroke-opacity: 0.45; stroke-width: 1; }
+.npc-wheel-sector {
+    fill: var(--chim-accent, #dfbe86);
+    fill-opacity: 0.16;
+    stroke: var(--chim-accent, #dfbe86);
+    stroke-opacity: 0.9;
+    stroke-width: 1.2;
+}
+.npc-wheel-sector.is-disabled { fill: var(--chim-text-dim, #75746f); stroke: var(--chim-text-dim, #75746f); }
+
+/* Each slot is centred on its point of the ring by master_menu.js. */
+#npc-wheel .npc-slot {
+    position: absolute;
+    width: 24%;
+    margin: 0;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    background: none;
+    border: 0;
+    color: var(--chim-text-muted, #a9a7a0);
+    font-family: var(--chim-font-display, 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif);
+    font-size: clamp(11px, 1.75vh, 22px);
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    cursor: pointer;
+    outline: none;
+    transition: color 0.1s, transform 0.1s;
+}
+#npc-wheel .npc-slot svg {
+    display: block;
+    width: clamp(20px, 3.6vh, 42px);
+    height: clamp(20px, 3.6vh, 42px);
+    margin: 0 auto 0.25em;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+}
+#npc-wheel .npc-slot.is-selected {
+    color: var(--chim-accent, #dfbe86);
+    transform: translate(-50%, -50%) scale(1.08);
+    text-shadow: 0 0 10px currentColor;
+}
+#npc-wheel .npc-slot.is-selected svg { filter: drop-shadow(0 0 5px currentColor); }
+#npc-wheel .npc-slot[aria-disabled="true"] { color: var(--chim-text-dim, #75746f); cursor: default; }
+#npc-wheel .npc-slot[aria-disabled="true"].is-selected { color: var(--chim-text-muted, #a9a7a0); text-shadow: none; }
+#npc-wheel .npc-slot[aria-disabled="true"].is-selected svg { filter: none; }
+
+/* The card in the middle: portrait, name, what the game shows of them and CHIM's state. */
+.npc-wheel-core {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 58.5%;
+    height: 58.5%;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: var(--chim-surface-strong, rgba(6, 7, 9, 0.95));
+    border: 1px solid var(--chim-frame-bright, #d4d7db);
+    box-shadow: 0 0 0 0.5vh rgba(0, 0, 0, 0.45), inset 0 0 4vh rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 0 6%;
+    box-sizing: border-box;
+}
+.npc-wheel-portrait {
+    position: relative;
+    width: min(10.5vh, 14vw);
+    height: min(10.5vh, 14vw);
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1px solid var(--chim-frame, #acb0b6);
+    background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
+    margin-bottom: 0.6vh;
+    flex: none;
+}
+.npc-wheel-portrait svg, .npc-wheel-portrait img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
+.npc-wheel-portrait svg { fill: var(--chim-text-muted, #a9a7a0); opacity: 0.6; }
+.npc-wheel-portrait img { object-fit: cover; }
+.npc-wheel-portrait img:not([src]) { visibility: hidden; }
+#npc-wheel-name {
+    margin: 0;
+    font-family: var(--chim-font-display, 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif);
+    font-size: clamp(15px, 2.6vh, 32px);
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--chim-text-strong, #f6f2e9);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#npc-wheel-detail {
+    margin: 0.2vh 0 0;
+    font-size: clamp(10px, 1.4vh, 17px);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--chim-text-muted, #a9a7a0);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+#npc-wheel-chips { margin: 0.7vh 0 0; }
+#npc-wheel-chips span {
+    display: inline-block;
+    margin: 0 0.25em;
+    padding: 0.05em 0.5em;
+    font-size: clamp(9px, 1.2vh, 14px);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid currentColor;
+    color: var(--chim-text-muted, #a9a7a0);
+}
+#npc-wheel-chips .is-good { color: var(--chim-enabled, #a6caa4); }
+#npc-wheel-chips .is-gold { color: var(--chim-accent, #dfbe86); }
+#npc-wheel .npc-wheel-activate {
+    margin-top: 0.9vh;
+    padding: 0.35em 1.2em;
+    font: inherit;
+    font-size: clamp(11px, 1.5vh, 18px);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--chim-text-strong, #f6f2e9);
+    background: var(--chim-primary-fill, rgba(173, 131, 61, .33));
+    border: 1px solid var(--chim-accent, #dfbe86);
+    cursor: pointer;
+}
+#npc-wheel .npc-wheel-activate:hover, #npc-wheel .npc-wheel-activate:focus { background: var(--chim-primary-fill-hover, rgba(173, 131, 61, .55)); }
+
+/* The lit sector and the button colours show the choice, so the host's navigation box and the browser's focus
+   ring are not drawn inside the wheel. The ID outranks theme/default.css's [data-ml-focused] rule. */
+#npc-wheel [data-ml-focused], #npc-wheel button:focus, #npc-wheel button:focus-visible {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+/* What the selected slot does, then the keys. */
+.npc-wheel-caption {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(44% + min(32vh, 43vw) + 1.5vh);
+    text-align: center;
+    padding: 0 16px;
+}
+#npc-wheel-title {
+    display: block;
+    font-family: var(--chim-font-display, 'Bahnschrift SemiCondensed', 'Segoe UI', sans-serif);
+    font-size: clamp(14px, 2.2vh, 26px);
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--chim-accent, #dfbe86);
+}
+#npc-wheel-help { margin: 0.4vh 0 0; font-size: clamp(13px, 1.8vh, 21px); color: var(--chim-text, #e9e5dc); }
+.npc-wheel-rule {
+    position: absolute;
+    left: 50%;
+    bottom: 7.5vh;
+    width: min(60vw, 560px);
+    height: 1px;
+    transform: translateX(-50%);
+    background: var(--chim-frame, #acb0b6);
+    opacity: 0.5;
+}
+.npc-wheel-hints {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 2.6vh;
+    margin: 0;
+    text-align: center;
+    font-size: clamp(11px, 1.5vh, 18px);
+    letter-spacing: 0.06em;
+    color: var(--chim-text-muted, #a9a7a0);
+}
+.npc-wheel-hints > span, .npc-wheel-hints > button { margin: 0 1.1em; }
+.npc-wheel-hints kbd {
+    display: inline-block;
+    min-width: 1.4em;
+    margin-right: 0.4em;
+    padding: 0 0.35em;
+    border: 1px solid var(--chim-text-dim, #75746f);
+    border-radius: 3px;
+    color: var(--chim-text, #e9e5dc);
+    font-family: inherit;
+    text-align: center;
+}
+#npc-wheel-menu {
+    font: inherit;
+    letter-spacing: inherit;
+    color: var(--chim-text, #e9e5dc);
+    background: var(--chim-surface-raised, rgba(30, 32, 35, 0.88));
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    padding: 0.2em 0.8em;
+    cursor: pointer;
+}
+#npc-wheel-menu:hover, #npc-wheel-menu:focus { border-color: var(--chim-accent, #dfbe86); color: var(--chim-accent, #dfbe86); outline: none; }

@@ -14,7 +14,8 @@
     const log = Object.hasOwn(LOGS, params.get('log') ?? '') ? (params.get('log') ?? '') : '';
     const textParam = name => (params.get(name) ?? '').trim().slice(0, 200);
     // Filters the edit API accepts on this entity: exact status, exact request (correlation) ID and its text search.
-    const filters = {status: STATUSES.includes(params.get('status')) ? params.get('status') : '', q: textParam('q'), request: textParam('request')};
+    // The purpose filter applies to the language-model log only; the other logs have no purpose.
+    const filters = {status: STATUSES.includes(params.get('status')) ? params.get('status') : '', purpose: log ? '' : textParam('purpose'), q: textParam('q'), request: textParam('request')};
     const filtered = Object.values(filters).some(Boolean);
     const escape = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const build = (tab, values) => {
@@ -23,7 +24,7 @@
         return root.dataset.uiBase + '/?' + query;
     };
     const url = (values = {}) => build('requests', {limit:String(limit), log, ...filters, ...values});
-    const clearUrl = () => url({status:'', q:'', request:''});
+    const clearUrl = () => url({status:'', purpose:'', q:'', request:''});
     const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
     const api = async path => {
         const response = await fetch(root.dataset.apiBase + (log ? '/media-request-log' : '/llm-request-log') + path,{cache:'no-store',headers:{Accept:'application/json'}});
@@ -117,6 +118,7 @@
     const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-primary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter request logs">
             <label>Log<select name="log">${Object.entries(LOGS).map(([value, label]) => `<option value="${value}"${value === log ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+            ${log ? '' : `<label>Purpose<select name="purpose"><option value="">All</option>${filters.purpose ? `<option value="${escape(filters.purpose)}" selected>${escape(filters.purpose)}</option>` : ''}</select></label>`}
             <label>Status<select name="status"><option value="">All</option>${STATUSES.map(status => `<option value="${status}"${status === filters.status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>
             <label>Search<input type="search" name="q" maxlength="200" value="${escape(filters.q)}" placeholder="${log ? 'Model, driver, text or error' : 'Model, driver, purpose, error or reply'}"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" value="${escape(filters.request)}" spellcheck="false" autocomplete="off"></label>
@@ -128,16 +130,28 @@
         const form = content.querySelector('.control-filters');
         const submit = () => {
             const data = new FormData(form);
-            window.location.assign(url({log:String(data.get('log') ?? ''), status:String(data.get('status') ?? ''), q:String(data.get('q') ?? '').trim(), request:String(data.get('request') ?? '').trim()}));
+            window.location.assign(url({log:String(data.get('log') ?? ''), status:String(data.get('status') ?? ''), purpose:String(data.get('purpose') ?? ''), q:String(data.get('q') ?? '').trim(), request:String(data.get('request') ?? '').trim()}));
         };
         form.addEventListener('submit',event => { event.preventDefault(); submit(); });
         // Another log opens at once, keeping the filters typed so far.
         form.querySelector('[name="log"]').addEventListener('change',submit);
     };
+    // Fills the Purpose list with every recorded purpose. A failed read leaves only All (and any chosen purpose).
+    const loadPurposes = async () => {
+        const select = content.querySelector('select[name="purpose"]');
+        if (!select) return;
+        try {
+            const data = await api('/roleplay/purposes');
+            if (disposed || !Array.isArray(data.purposes)) return;
+            select.insertAdjacentHTML('beforeend', data.purposes.filter(purpose => typeof purpose === 'string' && purpose !== filters.purpose)
+                .map(purpose => `<option value="${escape(purpose)}">${escape(purpose)}</option>`).join(''));
+        } catch { /* The list is a convenience; filtering by a typed address still works. */ }
+    };
     const listQuery = () => {
         const query = new URLSearchParams({limit:String(limit),offset:String(offset),order:'-id'});
         if (log) query.set('filter[kind]', log);
         if (filters.status) query.set('filter[status]', filters.status);
+        if (filters.purpose) query.set('filter[purpose]', filters.purpose);
         if (filters.request) query.set('filter[correlation_id]', filters.request);
         if (filters.q) query.set('q', filters.q);
         return query;
@@ -172,6 +186,7 @@
     const start = async () => {
         content.innerHTML = `${toolbar()}<div class="control-results"><p role="status" class="meta-line">Loading requests…</p></div>`;
         bindFilters();
+        loadPurposes();
         try {
             const list = await api('?' + listQuery());
             if (disposed) return;

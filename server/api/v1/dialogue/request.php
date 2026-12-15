@@ -4459,7 +4459,9 @@ function processDialogue(
         }
         // One rule per offered action above, then a single closing rule for every other action.
         if ($itemRules !== []) {
-            $extraFields['action_item'] = implode(' ', $itemRules) . ' Omit it for any other action.';
+            // Each rule is labelled with its action name; models copied that label, and the rules, into the value.
+            $extraFields['action_item'] = implode(' ', $itemRules)
+                . ' Write only the value itself: never the action name in front of it and never these rules. Omit it for any other action.';
         }
         if ($scheduleOffer) {
             // An omission instruction scoped to a single item action contradicts the schedule argument.

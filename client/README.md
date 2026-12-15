@@ -32,6 +32,13 @@ focus repeats the footer help in the CHIM menu and Utilities. Escape closes to g
 shows or hides the Context Window during play. The Chat and Utilities shortcuts still open their
 own windows.
 
+A tap of `[Menu] ToggleKey` while looking at an NPC opens the NPC wheel instead: a ring of that
+NPC's actions (Talk, Interact, Profile, Bonds, Memory, Schedule, Voice and Travel) around a card with
+their name, portrait and CHIM state, plus Activate when CHIM does not drive them yet. The editor
+slots open CHIM Settings on that tab of the NPC's editor. Holding the key for 0.3 seconds or more
+always opens the full menu, and the wheel's All CHIM options button switches to it. VR keeps the
+full menu.
+
 - [Daily NPC schedules](docs/design/npc-schedule.md)
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).

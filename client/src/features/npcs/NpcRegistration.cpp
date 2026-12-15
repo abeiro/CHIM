@@ -707,7 +707,7 @@ namespace chim {
         }
         spdlog::info("npc_add_queued rid={} plugin={} name={} session_id={} request_id={}", rid, argAgent.plugin, argAgent.name, session->sessionId, requestId);
         // As the previous plugin did on registration: the server gets this voice type's sample, so cloning TTS speaks with it.
-        VoiceExport::get().sendForNpc(argAgent.voiceId);
+        VoiceExport::get().sendForNpc(argAgent.voiceId, ReferenceResolver::parseRid(argAgent.rid).value_or(0));
         return true;
     }
 }

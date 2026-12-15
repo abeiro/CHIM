@@ -28,13 +28,14 @@
  *     when that is no longer its current read. One of source and target is the NPC the editor
  *     shows; the other was offered by the last "npcs" read.
  * Native -> web:
- *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "canSave",
+ *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "tab", "canSave",
  *     "fenced", "data"}
  *     status is "loading", "ready", "error" or "closed"; data of "ready" is what the read named by
  *     "what" returned. canSave is false while the plugin cannot save. fenced is true while an earlier
  *     save of the record being read has an unknown outcome; only a read that ends well clears it.
  *     When the first state of a new opening is a read of one NPC ("what": "npc", the NPC editor key),
- *     the page opens that NPC's editor at once, and closing the editor closes the window.
+ *     the page opens that NPC's editor at once, and closing the editor closes the window. Its "tab" names
+ *     the editor tab to show first (the CHIM menu's NPC wheel); an unknown or empty one shows Roleplay.
  *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
@@ -65,7 +66,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 11;
+    window.chim4ConfigVersion = 12;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -2323,7 +2324,8 @@
             if (direct) {
                 page = 'npcs';
                 editorNpc = Number(state.id);
-                editorTab = 'roleplay';
+                editorTab = document.querySelector('.editor-tab[data-tab="' + (/^[a-z]+$/.test(state.tab) ? state.tab : '') + '"]')
+                    ? state.tab : 'roleplay';
                 editorSaved = false;
             } else {
                 byId('tab-globals').focus();
