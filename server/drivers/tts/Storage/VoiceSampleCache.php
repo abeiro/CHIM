@@ -131,6 +131,53 @@ final class VoiceSampleCache
     }
 
     /**
+     * Stores a sample sent automatically, scored $score, unless the voice has one that must stay, and returns its path.
+     *
+     * The comparison and the write happen under the lock every write takes,
+     * as for storeIfCurrent(). The score is stored with the details as
+     * "auto_score", so a later automatic sample can replace this one when it
+     * scores higher.
+     *
+     * @param array<string, scalar|null> $details Where the sample came from.
+     * @throws InvalidArgumentException When the voice name or the WAV data is not valid.
+     * @throws VoiceSampleConflictException When the current sample stays (see wouldReplace()).
+     * @throws TTSFileException When the files cannot be written.
+     */
+    public function storeIfBetter(string $voiceId, string $wav, float $score, array $details = []): string
+    {
+        $voiceId = self::normalizeVoiceId($voiceId);
+        $detailsJson = $this->detailsJson($voiceId, $wav, ['auto_score' => $score] + $details);
+
+        return $this->whileLocked(function () use ($voiceId, $wav, $score, $detailsJson): string {
+            if (!$this->wouldReplace($voiceId, $score)) {
+                throw new VoiceSampleConflictException($voiceId, $this->currentSha256($voiceId));
+            }
+
+            return $this->publish($voiceId, $wav, $detailsJson);
+        });
+    }
+
+    /**
+     * Tells whether an automatic sample scored $score would be stored: when the voice has no sample, or only an automatic one that scored lower.
+     *
+     * A sample without "auto_score" came from the voice export or TTS Studio and always stays.
+     *
+     * @throws InvalidArgumentException When the voice name is not valid.
+     */
+    public function wouldReplace(string $voiceId, float $score): bool
+    {
+        $voiceId = self::normalizeVoiceId($voiceId);
+        if (!is_file($this->getSamplePath($voiceId))) {
+            return true;
+        }
+        $detailsPath = $this->getDetailsPath($voiceId);
+        $details = is_file($detailsPath) ? json_decode((string) @file_get_contents($detailsPath, false, null, 0, 65536), true) : null;
+        $current = is_array($details) ? ($details['auto_score'] ?? null) : null;
+
+        return (is_int($current) || is_float($current)) && $score > $current;
+    }
+
+    /**
      * Returns the SHA-256 of the voice's sample file, or null when there is no file of that name.
      *
      * The file itself is hashed, not the details beside it, so the value is
