@@ -859,6 +859,32 @@ namespace chim {
             ApiClient::get().post(DialogueRequests::CANCEL_PATH, std::move(body), nullptr, current.session.localEpoch);
         }
 
+        // Under rechatMutex, only the live final segment of the immediately preceding turn can yield.
+        std::shared_ptr<RechatLine> handoffParent(const RechatLine& argLine) {
+            if (!exchange || exchange->chain != argLine.chain || exchange->ordinal != argLine.ordinal || !LoadEpoch::matches(exchange->session)) {
+                return {};
+            }
+            const auto& parent = exchange->line;
+            if (!parent || !parent->reported || !parent->lastSegment || !parent->remainingMs || parent->phase != RechatLine::Phase::Playing ||
+                parent->ordinal + 1 != argLine.ordinal || parent->speaker != argLine.priorSpeaker || parent->speaker == argLine.speaker) {
+                return {};
+            }
+            return parent;
+        }
+
+        // Leave other voices free while the parent plays. Only the speaker worker waits here.
+        void waitForOverlap(RechatLine& argLine, int argMilliseconds) {
+            std::unique_lock lock(rechatMutex);
+            argLine.earlyMs = argMilliseconds;
+            const auto deadline = RechatClock::now() + std::chrono::seconds(90);
+            while (const auto parent = handoffParent(argLine)) {
+                if (parent->remainingMs->load() <= argMilliseconds || RechatClock::now() >= deadline) {
+                    break;
+                }
+                rechatReady.wait_for(lock, std::chrono::milliseconds(10));
+            }
+        }
+
         // The speaker waits briefly for a real input-poll sample just before the line starts.
         // A grouped segment calls this again before each later part. That call only refreshes the
         // sample for the line already admitted; it does not send another start receipt.
@@ -887,24 +913,13 @@ namespace chim {
                 argLine->betweenParts = false;
                 return true;
             }
-            // Only this reply's worker waits. Cancellation and the parent's normal finish retain the lock between checks.
+            // Never interrupt the parent before this reply has won the shared start slot.
             std::shared_ptr<RechatLine> previous;
             if (argLine->emergency || argLine->earlyMs) {
-                const auto deadline = RechatClock::now() + std::chrono::seconds(90);
-                while (exchange && exchange->chain == argLine->chain && exchange->ordinal == argLine->ordinal && exchange->line &&
-                    LoadEpoch::matches(exchange->session) && RechatClock::now() < deadline) {
-                    const auto parent = exchange->line;
-                    if (!parent->reported || !parent->lastSegment || !parent->remainingMs || parent->phase != RechatLine::Phase::Playing ||
-                        parent->ordinal + 1 != argLine->ordinal || parent->speaker != argLine->priorSpeaker || parent->speaker == argLine->speaker) {
-                        break;
-                    }
-                    if (argLine->emergency || parent->remainingMs->load() <= argLine->earlyMs) {
-                        previous = parent;
-                        previous->handedOff = true;
-                        exchange->line.reset();
-                        break;
-                    }
-                    rechatReady.wait_for(lock, std::chrono::milliseconds(10));
+                const auto parent = handoffParent(*argLine);
+                if (parent && (argLine->emergency || parent->remainingMs->load() <= argLine->earlyMs)) {
+                    previous = std::move(exchange->line);
+                    previous->handedOff = true;
                 }
             }
             if (!exchange || exchange->chain != argLine->chain || exchange->ordinal != argLine->ordinal ||
@@ -2604,11 +2619,12 @@ namespace chim {
                             const auto timing = text(*rechat, "timing");
                             const auto& audio = Config::get().audio;
                             playback->emergency = timing == "interrupt";
-                            if (timing == "overlap" && std::hash<std::string>{}(line->requestId) % 100 <
-                                static_cast<unsigned>(audio.multiOverlap)) {
-                                playback->earlyMs = std::clamp(static_cast<int>(audio.multiOverlapMs), 0, 400);
+                            line->emergency = playback->emergency;
+                            if (timing == "overlap" && audio.multiOverlapMs > 0 &&
+                                std::hash<std::string>{}(line->requestId) % 100 < static_cast<unsigned>(audio.multiOverlap)) {
+                                line->waitForOverlap = [playback](int earlyMs) { waitForOverlap(*playback, earlyMs); };
                             }
-                            if (playback->emergency || playback->earlyMs) {
+                            if (playback->emergency || line->waitForOverlap) {
                                 exchange->turnChannel = exchange->turnChannel ? 0 : AudioManager::EXTRA_VOICE;
                             }
                         }

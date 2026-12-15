@@ -653,7 +653,7 @@ namespace chim {
             spdlog::info("multichat_ready channels={}", SpeakerManager::queueCount());
         }
         std::vector<RE::FormID> reserved;
-        const bool available = DirectorSceneRequest::availableForPair(reserved);
+        const bool available = DirectorSceneRequest::availableForPair(reserved, epoch, nextStart);
         const auto cooldown = std::chrono::seconds(static_cast<int>(Config::get().audio.multiPairCooldown));
         // Measure from the last active sample of the pair, including generation and playback.
         for (auto& [pair, until] : cooldowns) {

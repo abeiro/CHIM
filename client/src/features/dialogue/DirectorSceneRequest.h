@@ -9,6 +9,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -61,8 +62,9 @@ namespace chim {
             bool argAmbient = false);
         // Game thread. End idle scenes as soon as either member leaves earshot, even while planning.
         static void checkAmbient(const std::function<bool(const MomentActor&, const MomentActor&)>& argAudible);
-        // Snapshot actors claimed by pending or playing plans. False means no additional scene can start.
-        static bool availableForPair(std::vector<RE::FormID>& argReserved);
+        // Snapshot reservations and apply the latest ambient retirement to this load's start gate.
+        static bool availableForPair(std::vector<RE::FormID>& argReserved, std::uint64_t argEpoch,
+            std::chrono::steady_clock::time_point& argNextStart);
         // Only the exact chain that reserved this actor can present its voice.
         static bool reservedForScene(const std::string& argRid, const std::string& argExceptChain = {});
         // On a direct address, retire only the script that owns this exact actor. Return its original conversation ID.

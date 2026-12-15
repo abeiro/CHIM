@@ -78,6 +78,18 @@ namespace chim {
         std::mutex mutex;
         // Guarded by mutex. Slot zero retains legacy replacement semantics.
         std::unordered_map<std::string, PendingScene> scenes;
+        std::uint64_t ambientEpoch = 0;
+        std::chrono::steady_clock::time_point nextAmbientStart{};
+
+        // Record the actual release under the scene lock, even if no game-thread poll saw this pair.
+        void noteAmbientEnd(const PendingScene& argScene) {
+            if (argScene.ambient) {
+                ambientEpoch = argScene.session.localEpoch;
+                nextAmbientStart = std::chrono::steady_clock::now() +
+                    std::chrono::seconds(static_cast<int>(Config::get().audio.multiNextDelay));
+            }
+        }
+
         // Final actions may arrive after playback. Keep their tickets until the slot is reused.
         std::array<std::string, AudioManager::MAX_CHANNELS> actionOwners;
         std::array<std::optional<LineWait>, AudioManager::MAX_CHANNELS> waits;
@@ -865,6 +877,10 @@ namespace chim {
             {
                 std::lock_guard lock(mutex);
                 const auto now = std::chrono::steady_clock::now();
+                // A worker may have finished another pair since the poll took its snapshot.
+                if (scene.ambient && ambientEpoch == argSession.localEpoch && now < nextAmbientStart) {
+                    return false;
+                }
                 // Physical queue zero also owns the first server reservation when voices are serialized.
                 if (body.contains("multichat") && SpeakerManager::queueCount() > 1) {
                     std::array<bool, AudioManager::MAX_CHANNELS> occupied{};
@@ -915,6 +931,7 @@ namespace chim {
                         spdlog::info("director_scene_queued chain={}", chainId);
                         return;
                     }
+                    noteAmbientEnd(scenes.at(chainId));
                     scenes.erase(chainId);
                     rejected = true;
                     if (argResponse.status == 404) {
@@ -1175,9 +1192,13 @@ namespace chim {
     }
 
     // Collect occupied actors while checking whether a new pair fits the playback and generation limits.
-    bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved) {
+    bool DirectorSceneRequest::availableForPair(std::vector<RE::FormID>& argReserved, std::uint64_t argEpoch,
+        std::chrono::steady_clock::time_point& argNextStart) {
         expirePendingScenes();
         std::lock_guard lock(mutex);
+        if (ambientEpoch == argEpoch) {
+            argNextStart = std::max(argNextStart, nextAmbientStart);
+        }
         unsigned generating = 0;
         for (const auto& [chain, scene] : scenes) {
             if (!scene.channel) {
@@ -1371,6 +1392,7 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             if (auto* pending = findScene(argChainId)) {
+                noteAmbientEnd(*pending);
                 scene = std::move(*pending);
                 scenes.erase(argChainId);
             }
@@ -1428,6 +1450,7 @@ namespace chim {
         }
         std::lock_guard lock(mutex);
         if (const auto* scene = findScene(argChainId); scene && !scene->conversationId.empty()) {
+            noteAmbientEnd(*scene);
             scenes.erase(argChainId);
         }
     }
@@ -1437,6 +1460,9 @@ namespace chim {
         decltype(waits) cancelled;
         {
             std::lock_guard lock(mutex);
+            for (const auto& [chain, scene] : scenes) {
+                noteAmbientEnd(scene);
+            }
             scenes.clear();
             actionOwners = {};
             waits.swap(cancelled);

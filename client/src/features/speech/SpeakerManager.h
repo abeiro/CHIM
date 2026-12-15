@@ -116,6 +116,9 @@ namespace chim {
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
         bool        extraBark = false;
+        // Wait for an authorized overlap window before competing for a voice start.
+        std::function<void(int)> waitForOverlap;
+        bool emergency = false;
         // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
         // before or during a microphone hold is skipped, even when it is fetched after the hold.
         std::optional<std::uint64_t> microphoneEpoch;
@@ -349,6 +352,10 @@ namespace chim {
         explicit SpeakerManager(std::size_t argChannel) : channel(argChannel) {}
         const std::size_t channel;
 
+        // Owned by this queue's worker. Adjacent segments can belong to one streamed reply.
+        std::string previousRequest;
+        RE::FormID previousSpeaker = 0;
+
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
 
@@ -358,8 +365,8 @@ namespace chim {
         // Speaks one line from start to end (worker thread). A group part passes argOutputProof, which is
         // set before the line's report when its audio or subtitle proved delivered. argPrefetch, when set, holds
         // the line's audio download that the prefetch thread already started.
-        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr,
-            const std::shared_ptr<AudioPrefetch>& argPrefetch = nullptr);
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, GroupState* argGroup, std::atomic<SpeechOutputProof>* argOutputProof,
+            const std::shared_ptr<AudioPrefetch>& argPrefetch);
         void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
 
         // Returns why argGroup may not be queued, or nullptr when every part is an ordinary line.
@@ -452,6 +459,7 @@ namespace chim {
         std::uint64_t replayEpoch = 0;
         std::uint64_t replayConnection = 0;
         std::uint64_t replayId = 0;
+        bool replayPending = false;
         std::uint64_t           lineSerials = 0;
         // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
         std::atomic<std::uint64_t> interruptedLine{0};
