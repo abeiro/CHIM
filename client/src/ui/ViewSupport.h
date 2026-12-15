@@ -78,8 +78,11 @@ namespace chim {
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
                 for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && (button->IsDown() || button->IsHeld() || button->IsUp())) {
-                        onKey(button->GetIDCode(), button->IsDown(), button->IsUp(), button->HeldDuration());
+                    // A press and release in the same poll arrives as a release with no hold time, which IsUp() does
+                    // not count; it is still a release.
+                    const bool released = button && !button->IsDown() && button->Value() == 0.0f;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && (button->IsDown() || button->IsHeld() || released)) {
+                        onKey(button->GetIDCode(), button->IsDown(), released, button->HeldDuration());
                     }
                 }
                 return RE::BSEventNotifyControl::kContinue;
