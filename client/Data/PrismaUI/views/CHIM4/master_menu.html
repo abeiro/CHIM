@@ -178,7 +178,10 @@
                  menu's buttons until Back; the Make this an NPC power opens the menu here. -->
             <section id="object-npc-panel" class="settings-group object-npc-panel" aria-labelledby="object-npc-title" hidden>
                 <h2 id="object-npc-title" class="group-title">Item NPC</h2>
-                <p class="object-npc-item"><span class="object-npc-item-label">Item</span> <strong id="object-npc-item"></strong></p>
+                <label class="object-npc-field" id="object-npc-item-field">Item
+                    <select id="object-npc-item"></select>
+                </label>
+                <p class="object-npc-item is-missing" id="object-npc-missing" hidden></p>
                 <label class="object-npc-field">Name
                     <input id="object-npc-name" type="text" maxlength="120" autocomplete="off" spellcheck="false">
                 </label>
