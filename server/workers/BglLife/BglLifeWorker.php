@@ -19,11 +19,10 @@
  * context event of the NPC, so the NPC remembers it when the player comes
  * back; the diary entry goes to core_npc_diary (source background_life) and a letter to the player to
  * core_bgl_letter. Runs write thoughts and diary entries and may also write a
- * letter when the NPC's own bgl.letters setting is on: any standard NPC
- * (companion or detached), offered at most once a game day, or a daily
- * companion (bgl.relation = companion). That setting is per NPC and on when
- * unset. A daily detached NPC never writes, and an explicit off cancels a
- * letter that is still waiting.
+ * letter when the NPC's own bgl.letters setting is on, whatever its schedule
+ * and relation: a daily run is offered one every time, a standard run at most
+ * once a game day. That setting is per NPC and on when unset, and an explicit
+ * off cancels a letter that is still waiting.
  * An explicit letter request requires that letter. The row stays delivery
  * stored for the player (a null recipient). Courier handoff is separate:
  * one eligible letter per pass. bgl.letter.queue runs only while bgl.llm_enabled,
@@ -2057,14 +2056,15 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
-     * Tells whether this NPC may write a letter to the player: a standard NPC (companion or detached), or a daily companion.
+     * Tells whether this NPC may write a letter to the player: any roster NPC, whatever its schedule and relation.
      *
-     * Send Letters is a separate per-NPC switch. This stays the schedule and relation rule. A standard NPC is offered
-     * the letter at most once a game day (letterDue); writing one stays the model's choice unless a letter was requested.
+     * Send Letters (bgl.letters, per NPC) is the only switch. The schedule decides how often a letter is offered:
+     * a daily run every time, a standard run at most once a game day (letterDue). Writing one stays the model's
+     * choice unless a letter was requested.
      */
     public static function mayWrite(string $schedule, string $relation): bool
     {
-        return $schedule === 'standard' || ($schedule === 'daily' && $relation === 'companion');
+        return true;
     }
 
     /**

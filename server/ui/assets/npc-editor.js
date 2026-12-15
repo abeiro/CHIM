@@ -105,7 +105,7 @@
         inactive_playthrough:'The active playthrough changed, so no letter was queued. The status below was read again.',
         not_on_roster:'This NPC is not on the Background Life roster, so no letter was queued.',
         no_game_time:'The playthrough has no game time yet, so no letter was queued. Play a little and try again.',
-        may_not_write:'Only a standard NPC or a daily companion writes letters, so no letter was queued.',
+        may_not_write:'Letters is Off for this NPC, so no letter was queued.',
         invalid_origin:'This request must be sent from this page. No letter was queued.',
         forbidden:'Send Letter works only from a browser on the server\'s computer. No letter was queued.',
         bad_request:'The request was not accepted (bad request). No letter was queued.',
@@ -3896,7 +3896,6 @@
                 let reason = '';
                 if (known && !ruling && !enrollReading) {
                     if (letters.override.present && !letters.override.valid) reason = 'The stored bgl.letters value is not On or Off, so it is ignored.';
-                    else if (on && capable === false) reason = 'Letters On, but a daily NPC writes letters only as a companion, so this NPC writes none.';
                     else if (!on && capable === true) reason = 'Letters Off: this NPC writes no letters.';
                 }
                 lettersReason.textContent = reason;
@@ -4056,12 +4055,12 @@
             };
             // Letters rule: letters is this NPC's bgl.letters as the last settings read or write gave it (undefined
             // unread, null unusable); lettersSupported once any read defined it (only then is the toggle offered). capable: a
-            // standard NPC or daily companion by the same read's effective bgl.schedule and bgl.relation (BglLifeWorker::mayWrite), null unknown.
+            // any NPC once its schedule and relation are read (BglLifeWorker::mayWrite: every roster NPC may write), null unknown.
             let letters, lettersSupported = false, capable = null, ruling = false;
             const capableOf = response => {
                 const of = key => Array.isArray(response?.settings) ? response.settings.find(setting => setting?.key === key)?.effective?.value : undefined;
                 const schedule = of('bgl.schedule'), relation = of('bgl.relation');
-                return typeof schedule === 'string' && typeof relation === 'string' ? schedule === 'standard' || (schedule === 'daily' && relation === 'companion') : null;
+                return typeof schedule === 'string' && typeof relation === 'string' ? true : null;
             };
             // Hourly Tracking rule: hourly is this NPC's bgl.track.hourly as the last settings read or write gave it (undefined
             // unread, null unusable); hourlySupported once any read defined it; tracking while its PATCH is out. trackAges: the
@@ -4248,7 +4247,7 @@
                     hint = 'A letter is still queued. It cannot be written while Send Letters is Off.';
                 else if (roster && uuid(activePlaythrough) && roster.letter_pending !== true) {
                     if (roster.letter_consent === false) hint = 'Send Letters is Off for this NPC.';
-                    else if (roster.may_write === false) hint = 'A daily NPC writes letters only as a companion, so Send Letter is off.';
+                    else if (roster.may_write === false) hint = 'This NPC cannot write letters now, so Send Letter is off.';
                     else if (roster.may_write !== true) hint = 'This server does not say whether this NPC may write, so Send Letter is off.';
                 } else if (roster && !uuid(activePlaythrough) && activePlaythrough !== null) hint = 'Background Life did not say which playthrough it read, so Send Letter is off.';
                 sayLetter(hint,hint ? 'hint' : '');
@@ -4270,9 +4269,9 @@
                 value('location').textContent = npc?.place || (npc?.seen ? 'Unknown place' : 'No tracked location');
                 const latest = entries[0];
                 value('activity').textContent = latest && typeof latest.text === 'string' && latest.text ? latest.text : 'No activity recorded';
-                // Letters on an older server: its may_write (a standard NPC or daily companion), derived from bgl.schedule and bgl.relation.
+                // Letters on an older server: its may_write (any NPC on this server, daily companions on older ones), derived from bgl.schedule and bgl.relation.
                 // Shown only until a settings read defines the Letters rule (older servers keep this word).
-                if (!lettersSupported) lettersText.textContent = !npc ? '—' : npc.may_write === true ? 'Allowed' : npc.may_write === false ? 'Standard NPCs and daily companions only' : 'Unknown';
+                if (!lettersSupported) lettersText.textContent = !npc ? '—' : npc.may_write === true ? 'Allowed' : npc.may_write === false ? 'Not allowed' : 'Unknown';
                 pending.hidden = !(npc && typeof npc.inception === 'string' && npc.inception);
                 pending.textContent = pending.hidden ? '' : 'Thought waiting for the next run: “'+npc.inception+'”';
                 events.replaceChildren(...entries.map(entry => {
@@ -4665,7 +4664,7 @@
                 if (typeof roster.letter_consent !== 'boolean') return {text:' The roster does not report this rule, so Send Letter may not follow it yet.',kind:'warn'};
                 if (roster.letter_consent !== value) return {text:' But the active playthrough\'s roster still reads it '+(roster.letter_consent ? 'On' : 'Off')+'. Use Refresh to read it again.',kind:'warn'};
                 if (!value && roster.letter_pending === true) return {text:' A letter is still queued. It cannot be written while Send Letters is Off.',kind:'warn'};
-                if (value && roster.may_write === false) return {text:' Send Letter stays off: a daily NPC writes letters only as a companion.',kind:'done'};
+                if (value && roster.may_write === false) return {text:' Send Letter stays off: this NPC cannot write letters now.',kind:'done'};
                 return {text:'',kind:'done'};
             };
             const savedLetters = value => value ? 'Saved: Letters is On for this NPC.' : 'Saved: Letters is Off for this NPC.';
