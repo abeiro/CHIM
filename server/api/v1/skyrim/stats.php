@@ -11,7 +11,7 @@
  *   200  {"playthrough_id", "captured_at": ISO timestamp or null, "counters": object}
  *        counters is {} when this playthrough has no snapshot for the current load
  *   400  {"error": "bad_request"}
- *   403  {"error": "forbidden"}            GET from anywhere but this machine or a logged-in user
+ *   403  {"error": "forbidden"}            (no longer sent: LocalAccess is open)
  *   405  {"error": "method_not_allowed"}
  *   409  {"error": "inactive_playthrough"|"inactive_session"}
  *   503  {"error": "unavailable"}

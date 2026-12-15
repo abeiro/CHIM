@@ -556,6 +556,8 @@ window.ChimSettings = (() => {
         'biography.dynamic.min_interval_hours':['ai-memory','Dynamic profiles'],
         'biography.autofill.enabled':['ai-memory','First biographies'],
         'biography.autofill.min_lines':['ai-memory','First biographies'],
+        // Auto Diary: Global, each profile (Profiles) and each NPC (Edit NPC), so all NPCs of a profile can write without per-NPC grants.
+        'diary.auto.enabled':['ai-memory','NPC diaries'],
         'diary.cooldown_seconds':['ai-memory','NPC diaries'],
         'diary.prompt':['ai-memory','NPC diaries'],
         'quest.engine.enabled':['world','CHIM Quests'],
@@ -1347,6 +1349,7 @@ window.ChimSettings = (() => {
         // Connector rows: the donor Profiles connector icons (core_profiles.php $connectorGroups).
         'dialogue.connector.rotate':'🔁','tts_connector_id':'🔊','tts.npc_connector_id':'🔊',
         'diary_connector_id':'📓',
+        'diary.auto.enabled':'📙',
     };
     const iconFor = (key) => {
         if (donorIcons[key]) return donorIcons[key];
@@ -1427,6 +1430,7 @@ window.ChimSettings = (() => {
         'dialogue.unprompted.max_per_10_minutes': 'Unprompted lines per 10 minutes',
         'dialogue.combat_barks.cooldown_seconds': 'Combat shout wait',
         'dialogue.bored_event.chance': 'Idle chatter chance',
+        'diary.auto.enabled': 'Auto Diary',
         'diary.prompt': 'Automatic NPC diary prompt',
         'diary.cooldown_seconds': 'Time between diary entries',
         'dialogue.inline_narration.mode': 'NPC stage directions',
@@ -2198,10 +2202,11 @@ window.ChimSettings = (() => {
         const diaryGroupNote = () => {
             const link = (query, text) => `<a data-settings-destination href="${escape(uiBase)}/configuration?${escape(query)}">${escape(text)}</a>`;
             return `<div class="settings-note settings-diary-help" data-diary-help>
-                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry through the Diary Connector of its assigned profile. The Global cooldown below sets how often. Elsewhere:</p>
+                <p>After an uninterrupted wait, each party NPC you allowed may write one diary entry through the Diary Connector of its assigned profile. Auto Diary below allows it for every NPC at once, in every playthrough; each profile and each NPC can set its own value. The Global cooldown below sets how often. Elsewhere:</p>
                 <ul>
                     <li>Automatic NPC diary prompt, the Global wording and each named profile’s own, with a preview: ${link('tab=prompts&prompt=wait_npc_diary','Prompts Manager')}.</li>
                     <li>Allow per NPC and playthrough: ${link('tab=npc','NPCs')} → Edit NPC → General → Auto Diary Wait.</li>
+                    <li>Auto Diary for all NPCs of one profile: ${link('tab=profiles','Profiles')}.</li>
                     <li>Diary Connector, and Include Latest Diary Entry (named profiles only): ${link('tab=profiles','Profiles')}.</li>
                     <li>Player diary: ${link('tab=player','Player')}.</li>
                 </ul></div>`;

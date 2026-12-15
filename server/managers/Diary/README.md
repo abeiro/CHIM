@@ -1,8 +1,8 @@
 # Diary: requested NPC diary entries
 
-`RequestedDiaries` lets the player on this machine ask one NPC to write a
+`RequestedDiaries` lets the player ask one NPC to write a
 diary entry about played dialogue involving that NPC, and read those entries
-back. It is the explicit, local Roleplay diary slice only. Automatic diaries,
+back. It is the explicit Roleplay diary slice only. Automatic diaries,
 player and narrator diaries, in-game books and audio are not part of it. The
 one prompt use is the dialogue route's: an NPC whose assigned named profile
 turns on `diary.latest_context.enabled` gets its own newest entry, cut to 1,200
@@ -13,9 +13,8 @@ dialogue").
 ## Routes
 
 `api/v1/diary/index.php`. Every route is `POST` with a JSON object of at most
-512 bytes. It needs a strictly local request (`LocalAccess` with
-`REMOTE_USER` and `AUTH_TYPE` removed, so a remote user the web server logged
-in is refused) and `SameOriginRequest` with `X-Chim-Request: requested-diary`.
+512 bytes. It answers any browser that reaches the server (the game and the server may
+be on different machines) and needs `SameOriginRequest` with `X-Chim-Request: requested-diary`.
 `api/index.php` must answer it before the plugin host is built, so no
 plugin sees the lines or the entries.
 
@@ -52,13 +51,17 @@ still its current load (`core_playthrough.companion_comment_session`). Each
 line must be a `core_context_event` that is:
 
 - `event_type = 'dialogue'`, `dialogue_status = 'spoken'`;
-- `context_metadata.speech_confirmation = 'confirmed'` and `reason = 'played'`,
-  with a positive `message_id`;
+- `context_metadata.speech_confirmation = 'confirmed'` and either `reason = 'played'`,
+  with a positive `message_id`, or `reason = 'player_input'`: the player's own
+  typed or spoken line (`input_mode` `standard` or `voice`, never translated)
+  to one NPC, as the Player diary reads it;
 - involving this NPC as `speaker`, `listener` or `present`;
 - the preview labels the speaker, listener, this NPC's role, and the exact
   speech text; the same attribution accompanies the line sent to the provider.
 - the preview shows the diarist's current prompt profile; the same profile
-  context is included in the provider request.
+  context is included in the provider request. It keeps the stored Recent
+  developments (the dynamic-biography worker's text) even while the Dynamic
+  profile flag is off, which the dialogue prompt hides.
 - made only of known payload, metadata and participant keys, with no
   `visibility` other than `public`, and `source` absent or `companion_comment`.
   An older reply may carry `payload.translation`. The diary uses the original
@@ -77,6 +80,15 @@ as chronological, oldest first. The provider receives four messages in order:
 the existing system prompt, a user message with the current NPC prompt profile,
 a user message with these attributed historical lines, and a final user
 message with the roleplay and formatting instruction.
+
+## Loading a save
+
+An entry keeps the game time of its newest line, not of the moment it was
+asked for. Loading a save deletes entries after its game time like other
+history, and also every requested entry started after that save was made (the
+`core_save_point` recorded at exactly that game time), with the memories copied
+from it (`core_memory` source `npc_diary`). Without a save point at that game
+time only the game-time rule applies.
 
 ## Fingerprint, consent and repeats
 

@@ -447,7 +447,7 @@
             text = 'Could not check whether prompt wording can be changed.';
             tone = 'warn';
         } else if (!listAccess?.protected) {
-            text = '🔒 Prompt wording can be changed only on this machine or by a logged-in administrator.';
+            text = '🔒 The server refused prompt editing.';
         } else if (listAccess.store === 'missing') {
             text = 'Saving wording is off: this server’s database has no place for it yet. Run the database migrations.';
             tone = 'warn';
@@ -562,7 +562,7 @@
 
     /* Explains why editable wording cannot be changed from this request. */
     function lockedReason(access, override) {
-        if (!access.protected) return '🔒 Custom prompts can be seen and changed only on this machine or by a logged-in administrator. The prompt uses its default wording unless other wording is saved.';
+        if (!access.protected) return '🔒 The server refused access to custom prompts. The prompt uses its default wording unless other wording is saved.';
         if (access.store === 'missing') return 'This server’s database has no place for custom prompts yet; run the database migrations. The default wording is used.';
         if (access.store !== 'ready') return 'Custom prompts cannot be used with this server’s database right now. The default wording is used.';
         if (!override.etag) return 'The default wording cannot be read on this server, so no custom prompt can be saved.';

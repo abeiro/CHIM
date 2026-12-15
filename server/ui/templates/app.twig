@@ -63,7 +63,7 @@
 <script src="{{ ui_base_path|e }}/assets/npc-goals.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-plans.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-oghma-map.js"></script>
-{% if player_page %}{# Player diary: the playthrough and load session are present only for a local browser and an active game (ui/public/index.php). #}
+{% if player_page %}{# Player diary: the playthrough and load session are present only for an active game (ui/public/index.php). #}
 {% set pd = player_diary|default({}) %}
 <script src="{{ ui_base_path|e }}/assets/active-quests.js"></script>
 <script src="{{ ui_base_path|e }}/assets/player-books.js"></script>

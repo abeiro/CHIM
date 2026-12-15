@@ -8,7 +8,7 @@
  * (ExtraMapMarker MARKER_TYPE) is a sprite exported by name, such as DwemerMarker. SkyUI's map.swf has none and
  * draws its markers from MapMarkerArt instead, one frame per type (frame = type + 1). Each icon's first frame is
  * converted to one small SVG of solid-colour paths. The SVGs are cached in cache/map-icons and, being
- * the game's own pictures, are only served to this machine (GET /api/v1/locations/map-icons). Nothing of the
+ * the game's own pictures, are served to any browser that reaches the server (GET /api/v1/locations/map-icons). Nothing of the
  * game's art is shipped with CHIM; until the game has sent its file, pages draw CHIM's own glyphs.
  */
 declare(strict_types=1);

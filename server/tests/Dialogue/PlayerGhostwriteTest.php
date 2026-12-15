@@ -161,6 +161,31 @@ final class PlayerGhostwriteTest extends TestCase
         self::assertTrue(PlayerGhostwrite::allowsRespeech(null));
     }
 
+    /** @return iterable<string, array{string, bool}> */
+    public static function instructionLengths(): iterable
+    {
+        yield 'two characters' => ['ok', true];
+        yield 'five characters with surrounding spaces' => ['  sigue  ', false];
+        yield 'four characters' => ['vale', true];
+        yield 'multibyte characters count once' => ["\u{00A0}sí, ", true];
+        yield 'ellipsis only' => ['...', true];
+        yield 'accented edges are not cut' => ['¿à?', true];
+        yield 'accented edges with five characters' => ['¿qué?', false];
+        yield 'five characters' => ['hola!', false];
+        yield 'short sentence' => ['debemos de tner cuidado', false];
+        yield 'long instruction' => ['ask him whether the dragon was seen near Whiterun', false];
+    }
+
+    #[DataProvider('instructionLengths')]
+    public function testAShortInstructionUsesTheContinuationPrompt(string $instruction, bool $short): void
+    {
+        self::assertSame($short, PlayerGhostwrite::isShortInstruction($instruction));
+        $fixed = $short ? PlayerGhostwrite::continueInstructions() : PlayerGhostwrite::instructions();
+        // Without a database the shipped wording is used, so the prompt is the fixed text whole.
+        self::assertSame($fixed, PlayerGhostwrite::systemPrompt($instruction));
+        self::assertStringEndsWith('Return one JSON object containing only the string field text.', $fixed);
+    }
+
     public function testCleanLineKeepsOneSpokenLine(): void
     {
         self::assertSame('Fine weather today.', PlayerGhostwrite::cleanLine('"Fine weather today."', 'Varek'));

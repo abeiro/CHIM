@@ -30,7 +30,7 @@ final class ScheduleEditorTest extends TestCase
         ];
 
         $this->assertNull(ScheduleEditor::refusal($local, 'GET'));
-        $this->assertSame('forbidden', ScheduleEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'], 'GET'));
+        $this->assertNotSame('forbidden', ScheduleEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'], 'GET'));
         $this->assertSame('invalid_origin', ScheduleEditor::refusal($local, 'POST'));
         $this->assertNull(ScheduleEditor::refusal($page, 'PUT'));
         $this->assertSame('invalid_origin', ScheduleEditor::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'PUT'));

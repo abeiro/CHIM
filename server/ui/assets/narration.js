@@ -5,7 +5,7 @@
  * requests, stores nothing, and cannot apply an edit or change the narrator selected in game.
  *
  * Bridge mode (data-narration-state="bridge") is used only when the server passed an explicit
- * bridge URL, and only when that URL is this page's own origin, on a loopback host, ending in
+ * bridge URL, and only when that URL is this page's own origin (any host), ending in
  * /api/v1/narrator/web. Every request is a same-origin JSON POST made by a button press: open,
  * code, probe, snapshot, stage, status or close. Nothing polls, retries, re-sends or selects a
  * narrator. The session secret lives only in the bridge's HttpOnly cookie; the pairing code, the
@@ -194,17 +194,16 @@
         return {profiles, defaultProfileId: profiles ? data.default_profile_id : null};
     };
 
-    // The bridge URL must be this page's own origin on a loopback host, with the bridge's exact path ending.
+    // The bridge URL must be this page's own origin (any host: the browser may be on another machine), with the
+    // bridge's exact path ending.
     const readBridgeUrl = () => {
-        const host = window.location.hostname.toLowerCase();
-        const loopback = host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
         let url;
         try {
             url = new URL(root.dataset.narrationBridge || '', window.location.href);
         } catch {
             return null;
         }
-        if (!loopback || url.origin !== window.location.origin || url.username !== '' || url.password !== ''
+        if (url.origin !== window.location.origin || url.username !== '' || url.password !== ''
             || url.search !== '' || url.hash !== '' || !/\/api\/v1\/narrator\/web$/.test(url.pathname)) return null;
         return url.pathname;
     };
@@ -222,7 +221,7 @@
         if (!bridgeUrl || !bridgeCard) {
             // Inert: no request is ever made with an address this page will not trust.
             root.dataset.narrationState = 'unavailable';
-            bridgeCard?.replaceWith(unavailable('Live bridge unavailable', 'The server passed a bridge address this page will not use. The bridge works only from this computer, at this page’s own address. Nothing was sent. Use CHIM Chat in Skyrim to view or edit narrators.'));
+            bridgeCard?.replaceWith(unavailable('Live bridge unavailable', 'The server passed a bridge address this page will not use. The bridge works only at this page’s own address. Nothing was sent. Use CHIM Chat in Skyrim to view or edit narrators.'));
             view.remove();
             live?.remove();
             dialog.remove();
@@ -357,18 +356,18 @@
     };
 
     const ERRORS = {
-        network: 'The bridge could not be reached. Check that the CHIM server is running on this computer.',
+        network: 'The bridge could not be reached. Check that the CHIM server is running.',
         local_timeout: 'The bridge did not answer in time.',
         timeout: 'The game did not answer in time.',
         busy: 'The bridge is busy with another request. Try again in a moment.',
         not_paired: 'This page is not paired with the game.',
         no_session: 'This browser has no bridge session yet.',
         unknown_session: 'The bridge session ended.',
-        too_many_sessions: 'Too many editor sessions are open on this computer. End one and try again.',
+        too_many_sessions: 'Too many editor sessions are open. End one and try again.',
         already_paired: 'This browser session is already paired with the game.',
         relay_unavailable: 'The CHIM server relay is not running or did not answer.',
-        relay_not_local: 'The CHIM server relay is not set up on this computer.',
-        local_only: 'The bridge accepts requests only from this computer.',
+        relay_not_local: 'The CHIM server relay is not set up.',
+        local_only: 'The bridge refused this request.',
         same_origin_only: 'The bridge accepts requests only from this page’s own address.',
         bad_reply: 'The game sent an answer the bridge could not accept.',
         bad_request: 'The request was refused as malformed.',

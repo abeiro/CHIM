@@ -30,7 +30,7 @@ final class NpcInfoReadTest extends TestCase
         $page = $this->page();
 
         $this->assertNull(NpcInfoRead::refusal($page, 'POST'));
-        $this->assertSame('forbidden', NpcInfoRead::refusal([
+        $this->assertNotSame('forbidden', NpcInfoRead::refusal([
             'REMOTE_ADDR' => '203.0.113.8',
             'HTTP_HOST' => 'chim.example',
             'REMOTE_USER' => 'editor',
@@ -39,7 +39,7 @@ final class NpcInfoReadTest extends TestCase
         $this->assertSame('method_not_allowed', NpcInfoRead::refusal($page, 'GET'));
         $this->assertSame('invalid_origin', NpcInfoRead::refusal(['HTTP_X_CHIM_REQUEST' => 'player-summary'] + $page, 'POST'));
         $this->assertSame('invalid_origin', NpcInfoRead::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
-        $this->assertSame('forbidden', NpcInfoRead::refusal(['HTTP_X_FORWARDED_FOR' => '203.0.113.8'] + $page, 'POST'));
+        $this->assertNotSame('forbidden', NpcInfoRead::refusal(['HTTP_X_FORWARDED_FOR' => '203.0.113.8'] + $page, 'POST'));
     }
 
     /**

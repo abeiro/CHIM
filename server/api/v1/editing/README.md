@@ -649,11 +649,9 @@ middle-term connector for a plain-text report of how this NPC's saved
 biography and personality changed. `{character_id}` is the same canonical NPC
 ID as the list: digits, no sign and no leading zero, from 1 to 2147483647.
 The body is exactly `{}`. There is no query string. The request must come
-from this machine, or from a user the web server logged in
-(`LocalAccess`), and from a page of this server: `Content-Type:
+from a page of this server (any machine): `Content-Type:
 application/json`, `X-Chim-Request: npc-profile-evolution`, and `Origin` or
-`Referer` matching this server. Otherwise the answer is `403
-{"error":"forbidden"}` or `403 {"error":"invalid_origin"}`. The answer is
+`Referer` matching this server. Otherwise the answer is `403 {"error":"invalid_origin"}`. The answer is
 `no-store`.
 
 The read is the list above for that NPC only: at most 30 previous versions
@@ -1078,7 +1076,7 @@ generic column writes; they go through `OghmaCustom` (see
 
 The Settings > Narrators page's own leaf (`api/v1/editing/narrators.php`,
 `NarratorAuthoring`), routed ahead of the generic edit route. It is not an
-entity of the catalog. Access is LocalAccess; a POST also needs
+entity of the catalog. Any browser may use it; a POST needs
 `X-Chim-Request: narrators` from the page's own origin.
 
 - `GET` without a query lists playthroughs and a read-only
@@ -1157,8 +1155,7 @@ not writable by others and advertising `chim_badge_binding`).
 ### Routes
 
 All routes answer `Cache-Control: no-store`, take no query options (400) and
-only answer this machine or a user the web server logged in (`LocalAccess`;
-otherwise 403 `forbidden: ...`). Every `POST`/`PATCH` must also carry
+answer any client that reaches the server. Every `POST`/`PATCH` must also carry
 `X-Chim-Request: api-keys`, `Content-Type: application/json` and this
 server's Origin/Referer (`SameOriginRequest`; otherwise 403
 `{"error":"invalid_origin"}`). Bodies are JSON objects of at most 16 KiB;
@@ -1437,8 +1434,7 @@ routes, all `no-store`, with a canonical NPC ID and no query parameters:
   while their purpose is `worker.dynamic-biography` and their correlation is
   `npc:<id>:<call>`; a row deleted from the log reads as unavailable, and an
   old row stored without its text, as private NPC context, only says so. Like the
-  API keys, it answers only on this machine or to a logged-in user
-  (`LocalAccess`), else `403`.
+  API keys, it answers any client that reaches the server.
 - `POST /npc/{id}/biography/dynamic/refresh` with body `{}` queues an update
   (`core_npc_biography_request`), clears the NPC's retry delay and wakes the
   worker; it answers `202` with the new status. It respects the global switch,

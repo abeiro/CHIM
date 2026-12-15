@@ -57,7 +57,7 @@
     // The stats route answers fixed error tokens; any other text is shown as sent.
     const PROBLEMS = {
         unavailable: 'Saved Skyrim stats are unavailable right now.',
-        forbidden: 'Skyrim stats can only be read on this machine or when signed in.',
+        forbidden: 'The server refused the Skyrim stats request.',
         bad_request: 'The Skyrim stats request was refused.',
         method_not_allowed: 'The Skyrim stats request was refused.',
     };

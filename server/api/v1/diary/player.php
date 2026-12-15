@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Lets the player on this machine preview, request and read Player diary entries, and read and save the Player diary settings.
+ * Lets the player preview, request and read Player diary entries, and read and save the Player diary settings.
  *
  * Every route is POST with a JSON object (PlayerDiaries):
  *   /api/v1/player-diary/preview        {"playthrough_id", "session_id"}
@@ -21,8 +21,7 @@
  *
  * api/index.php requires this script before the plugin host is built, so
  * no plugin filter sees the sources, the entries or the answer. Every
- * route needs a strictly local request (LocalAccess without the web server
- * login a remote user may carry) and a page of this server
+ * route answers any browser that reaches the server and needs a page of this server
  * (SameOriginRequest with X-Chim-Request: player-diary), and declares a body
  * of at most 512 bytes; this is checked before the database is opened.
  * Closing the page does not stop a running request: the server finishes it
@@ -32,7 +31,7 @@
  *
  *   200  preview, entry (with "created"), entries, settings (save adds "changed")
  *   400  invalid_input, consent_required
- *   403  forbidden (not this machine), invalid_origin
+ *   403  invalid_origin
  *   404  unknown_route
  *   405  method_not_allowed
  *   409  disabled, no_loaded_game, no_diary_connector, connector_unusable, no_sources, stale_source,
@@ -68,7 +67,7 @@ const PLAYER_DIARY_ACTIONS = [
 const PLAYER_DIARY_ERRORS = [
     'method_not_allowed' => [405, 'Method not allowed. Use POST.'],
     'unknown_route' => [404, 'Unknown Player diary route.'],
-    'forbidden' => [403, 'The Player diary only answers a browser on this machine (localhost).'],
+    'forbidden' => [403, 'The server refused this request.'],
     'invalid_origin' => [403, 'The Player diary only accepts requests from this server\'s own pages.'],
     'length_required' => [411, 'Content-Length is required.'],
     'too_large' => [413, 'The request is too large.'],
@@ -115,8 +114,7 @@ function playerDiaryRefusal(array $server, string $route, string $method): ?stri
     if ($method !== 'POST') {
         return 'method_not_allowed';
     }
-    // A user the web server logged in may still be remote, so only this machine counts, as for NPC diaries.
-    if (!LocalAccess::allows(array_diff_key($server, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]))) {
+    if (!LocalAccess::allows($server)) {
         return 'forbidden';
     }
     if (!SameOriginRequest::check($server, PlayerDiaries::MARKER)) {

@@ -186,7 +186,7 @@
         if (error.status === 409 && error.code === 'built_in') return 'The built-in narrator cannot be retired.';
         if (error.status === 409) return 'This narrator changed somewhere else after you opened it.';
         if (error.status === 404) return 'This narrator or playthrough no longer exists.';
-        // forbidden: neither a web server login nor this machine. invalid_origin: the request did not come from this page's address.
+        // forbidden: the server refused the request. invalid_origin: the request did not come from this page's address.
         if (error.status === 403 && error.code === 'invalid_origin') return 'The server refused this request because it did not come from this page’s own address. Reload the page from the address bar, then try again.';
         if (error.status === 403) return 'This browser is not signed in. Sign in through the web server, or open Chim at localhost on the computer that runs the server.';
         if (error.status === 400 && error.code && !/^[a-z_]+$/.test(error.code)) return error.code;
@@ -1147,7 +1147,7 @@
         // Outside the form, so the voice preview is never submitted, saved or counted as an unsaved change.
         // A new narrator has no saved voice yet, so it says where the preview appears instead of showing a dead panel.
         const voiceLater = voice ? null : el('p', {class: 'hint narrators-voice-later', text: 'Voice preview appears here once this narrator is created: it plays the saved voice through its profile.'});
-        const foot = el('p', {class: 'narrators-foot'}, 'Optional: ', pairingLink('Live game pairing'), ' reviews these settings in a running game and approves each edit in CHIM Chat (localhost only).');
+        const foot = el('p', {class: 'narrators-foot'}, 'Optional: ', pairingLink('Live game pairing'), ' reviews these settings in a running game and approves each edit in CHIM Chat.');
         title.id = 'narrators-editor-h1';
 
         // Skyrim checkpoint: ticked when the editor opens, so a save reaches the last checkpoint Skyrim reported by default.

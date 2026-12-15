@@ -386,8 +386,7 @@ taken from the player's game and never shipped with CHIM:
 - `MapIcons` converts each marker type's sprite (`DwemerMarker`, or SkyUI's
   `MapMarkerArt` frame `type + 1`) to an SVG of solid-colour paths and caches
   them in `cache/map-icons/icons.json`.
-- `GET /api/v1/locations/map-icons` serves them to this machine only
-  (`LocalAccess`). The DLL passes the same SVGs to the in-game map.
+- `GET /api/v1/locations/map-icons` serves them to any browser that reaches the server. The DLL passes the same SVGs to the in-game map.
 - Until the icons exist, and for a marker type the file lacks, pages draw CHIM's
   own glyph (`place-icons.js`).
 

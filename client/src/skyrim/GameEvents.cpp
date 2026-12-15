@@ -166,11 +166,29 @@ namespace chim {
 
         // Game thread. The world part of an idle moment for the narrator's bored poll: the player is not in combat,
         // attacking, sneaking or in a scene, and no dialogue menu is open. The narrator adds its own speech checks.
-        bool playerIdle(RE::PlayerCharacter& argPlayer) {
+        // Returns an empty view when the world is idle, else the first check that failed, for the idle_wait log.
+        std::string_view playerIdleBlocker(RE::PlayerCharacter& argPlayer) {
             auto* ui = RE::UI::GetSingleton();
             const auto* state = argPlayer.AsActorState();
-            return ui && !ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) && state && state->GetAttackState() == RE::ATTACK_STATE_ENUM::kNone &&
-                !argPlayer.IsInCombat() && !argPlayer.IsSneaking() && !argPlayer.GetCurrentScene();
+            if (!ui || !state) {
+                return "no_ui";
+            }
+            if (ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME)) {
+                return "dialogue_menu";
+            }
+            if (state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone) {
+                return "attacking";
+            }
+            if (argPlayer.IsInCombat()) {
+                return "combat";
+            }
+            if (argPlayer.IsSneaking()) {
+                return "sneaking";
+            }
+            if (argPlayer.GetCurrentScene()) {
+                return "scene";
+            }
+            return CombatBark::get().ownsOutput() ? "combat_bark" : "";
         }
 
         // Shared by the native update and the VR input pump. Only the native hook calls the engine.
@@ -198,13 +216,12 @@ namespace chim {
             }
             // Before the comment and bark polls, so a bark asked for in this fight is queued behind the cancel.
             ConversationManners::onPlayerUpdate(*argPlayer);
-            // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
+            // Companion comments, post-combat comments and combat barks run without push-to-talk: a player who
+            // only types, or has no push-to-talk key, still hears the followers react to a fight.
             if (LoadEpoch::ready()) {
                 // Idle pairs must advance even when the player sends no input.
                 ConversationRegistry::poll();
-                DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
-            }
-            if (voicePolling.load() && LoadEpoch::ready()) {
+                DialogueRequests::pollCompanionComment(*argPlayer, true);
                 CombatBark::get().onPlayerUpdate(*argPlayer);
             }
             // Keep the journal witness fresh before a bound call, including when push-to-talk is off.
@@ -276,14 +293,15 @@ namespace chim {
             DialogueResults::pollNarratorWait();
             // A live combat bark owns the output, so neither poll below may claim the narrator lane until it is
             // released; the idle poll waits and its quiet time starts over.
-            const bool idle = playerIdle(*argPlayer) && !CombatBark::get().ownsOutput();
+            const auto worldBlocker = playerIdleBlocker(*argPlayer);
+            const bool idle = worldBlocker.empty();
             // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
             // claim the narrator lane; it returns at once when none is armed.
             QuestObjectiveComments::poll(idle);
             // The followers' copy of the tracked quests; it looks only every few seconds.
             QuestMemory::onPlayerUpdate(*argPlayer);
             // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
-            if (const auto candidate = NarratorDialogue::pollIdle(idle)) {
+            if (const auto candidate = NarratorDialogue::pollIdle(idle, worldBlocker)) {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
                 DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
             }

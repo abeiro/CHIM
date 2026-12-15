@@ -170,13 +170,14 @@ namespace chim {
             }
         }
 
-        // Sends the ordinary terminal receipt once, adding the exact full-output observation.
+        // Sends the ordinary terminal receipt once, adding the exact full-output observation: audio_completed when
+        // the audio played to its end, subtitle_completed when the line was shown whole as a subtitle without audio.
         // Latency durations stay off the body. A server that used to read optional timing must accept the omission.
         void postRelationshipOutput(RelationshipOutput proof, std::int64_t message, std::string request, std::string chain,
-            std::function<void()> onRecorded = {}) {
+            bool argAudio, std::function<void()> onRecorded = {}) {
             if (const auto* tasks = SKSE::GetTaskInterface()) {
                 GameTask::add(tasks, [proof = std::move(proof), message, request = std::move(request), chain = std::move(chain),
-                                         onRecorded = std::move(onRecorded)]() {
+                                         argAudio, onRecorded = std::move(onRecorded)]() {
                     const auto& session = proof.witness.session;
                     if (!LoadEpoch::matches(session)) {
                         return;
@@ -184,7 +185,8 @@ namespace chim {
                     nlohmann::json body = {{"type", "dialogue.spoken"}, {"playthrough_id", session.playthroughId},
                         {"session_id", session.sessionId}, {"message_id", message}, {"request_id", request}, {"chain_id", chain},
                         {"status", "spoken"}, {"gamets", SaveState::currentGamets()}, {"gametm", ContextEvents::currentGametm()},
-                        {"relationship_output", {{"version", 1}, {"outcome", "audio_completed"}, {"grant", proof.witness.grant}}}};
+                        {"relationship_output", {{"version", 1}, {"outcome", argAudio ? "audio_completed" : "subtitle_completed"},
+                            {"grant", proof.witness.grant}}}};
                     ApiClient::get().post(DialogueResults::SPOKEN_PATH, std::move(body), [proof, onRecorded](const ApiResponse& response) {
                         acknowledgeRelationshipOutput(proof, response);
                         if (onRecorded && !response.withdrawn && response.status == 200) {
@@ -2647,10 +2649,11 @@ namespace chim {
         const bool playerPresentation = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID &&
             result.contains("player_presentation") && result["player_presentation"].is_object();
         const auto load = LoadEpoch::sessionOf(argOriginEpoch);
-        const auto relationship = !isPlayerLine && kind == "npc_reply" && load && load->sessionId == sessionId && !line->audioPath.empty()
+        // A line without audio counts too: the player read it whole in the subtitle.
+        const auto relationship = !isPlayerLine && kind == "npc_reply" && load && load->sessionId == sessionId
             ? relationshipOutput(*payload, *load, line->requestId, line->chainId, argMessageId) : std::nullopt;
         if (relationship && !result.contains("rechat")) {
-            line->relationshipOutputCompleted = std::make_shared<std::atomic_bool>(false);
+            line->relationshipOutputCompleted = std::make_shared<std::atomic<int>>(SpeechLine::RELATIONSHIP_OUTPUT_NONE);
         }
         if (playerPresentation) {
             line->onPresentation = [argMessageId, requestId = line->requestId, chainId = line->chainId,
@@ -2680,8 +2683,10 @@ namespace chim {
                         VanillaQuestDialogue::get().onReplyPlayed(argMessageId, speakerId, argOriginEpoch, sessionId);
                     };
                 }
-                if (relationship && completed && completed->load() && argOutcome == SpeechOutcome::SPOKEN) {
-                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId, std::move(onRecorded));
+                const int output = completed ? completed->load() : SpeechLine::RELATIONSHIP_OUTPUT_NONE;
+                if (relationship && output != SpeechLine::RELATIONSHIP_OUTPUT_NONE && argOutcome == SpeechOutcome::SPOKEN) {
+                    postRelationshipOutput(*relationship, argMessageId, requestId, chainId,
+                        output == SpeechLine::RELATIONSHIP_OUTPUT_AUDIO, std::move(onRecorded));
                 } else {
                     reportSpoken(argMessageId, requestId, chainId, argOutcome, argOriginEpoch, sessionId, nullptr, false, std::nullopt,
                         std::move(onRecorded));
@@ -2966,7 +2971,10 @@ namespace chim {
                         }
                     }
                     if (relationship && outcome == SpeechOutcome::OUTPUT_COMPLETED) {
-                        postRelationshipOutput(*relationship, argMessageId, playback->request, playback->chain);
+                        postRelationshipOutput(*relationship, argMessageId, playback->request, playback->chain, true);
+                    } else if (relationship && outcome == SpeechOutcome::SPOKEN && playback->output &&
+                               playback->output->load() == SpeechOutputProof::SUBTITLE_COMPLETED) {
+                        postRelationshipOutput(*relationship, argMessageId, playback->request, playback->chain, false);
                     }
                 };
             }

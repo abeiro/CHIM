@@ -45,7 +45,7 @@
  * connector and the voice itself, skips the text hook, and keeps pronunciation.
  *
  * NPC preview, the Studio audition and the connector test are kept for a user
- * the web server logged in and for this machine (LocalAccess), as TTS Studio
+ * any browser (LocalAccess is open), as TTS Studio
  * is, and a POST must also come from the configuration page (refusal()). The
  * connector test sends the same voice-preview marker.
  *
@@ -90,7 +90,7 @@ final class VoicePreview
 
     // HTTP status and fixed wording of every failure; the message of a DomainException names one.
     public const ERRORS = [
-        'forbidden' => [403, 'Voice preview only answers this machine (localhost) or a user the web server has logged in.'],
+        'forbidden' => [403, 'The server refused this request.'],
         'invalid_origin' => [403, 'Voice preview only accepts requests from this server\'s own configuration page.'],
         'length_required' => [411, 'Content-Length is required.'],
         'too_large' => [413, 'The request is too large.'],

@@ -3,7 +3,7 @@
 /**
  * Serves one Soulgaze gallery picture or video: GET /api/v1/gallery/file/<image_id>[?download=1].
  *
- * Gallery files are frames of the player's own game, so they are only served to this machine or a logged-in user
+ * Gallery files are frames of the player's own game, and are served to any browser that reaches the server
  * (LocalAccess). The type is the one stored for the row, read from the bytes when the file was kept, and is never
  * sniffed. A single byte range is honoured so videos can be seeked.
  *

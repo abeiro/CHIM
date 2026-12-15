@@ -921,6 +921,7 @@ final class PlaythroughDAO
             ['playthrough' => $playthroughId, 'gamets' => $gamets]
         );
         $eventsDiscarded = $this->discardEventsAfter($playthroughId, $gamets);
+        $this->discardRequestedDiariesAfterSave($playthroughId, $gamets);
         $connection->executeStatement(
             "UPDATE core_context_event SET dialogue_status = 'cancelled', updated_at = NOW() "
             . "WHERE playthrough_id = :playthrough AND event_type = 'dialogue' AND dialogue_status = 'pending'",
@@ -1290,6 +1291,27 @@ final class PlaythroughDAO
         return (int) $this->connection()->executeStatement(
             'DELETE FROM core_context_event WHERE playthrough_id = :playthrough AND gamets > :gamets',
             ['playthrough' => $playthroughId, 'gamets' => $gamets]
+        );
+    }
+
+    /**
+     * Deletes requested NPC diaries started after the loaded save was made, and the memories copied from them.
+     *
+     * A requested diary carries the game time of its newest source line, not of the moment it was asked for,
+     * so asking for one after saving leaves an entry discardEventsAfter() keeps. The save point recorded at
+     * exactly $gamets tells when that save was made; an entry started later belongs to the discarded future.
+     * Nothing is deleted when no save point was recorded at $gamets.
+     */
+    private function discardRequestedDiariesAfterSave(string $playthroughId, int $gamets): void
+    {
+        $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets, 'requested' => 'requested', 'memory' => 'npc_diary'];
+        $this->connection()->executeStatement(
+            'WITH saved AS (SELECT MAX(created_at) AS at FROM core_save_point WHERE playthrough_id = :playthrough AND gamets = :gamets), '
+            . 'gone AS (DELETE FROM core_npc_diary d USING saved WHERE d.playthrough_id = :playthrough AND d.source = :requested '
+            . 'AND saved.at IS NOT NULL AND d.started_at > saved.at RETURNING d.id) '
+            . 'DELETE FROM core_memory m USING gone WHERE m.playthrough_id = :playthrough AND m.source_type = :memory '
+            . 'AND m.source_key = gone.id::text',
+            $scope
         );
     }
 

@@ -56,7 +56,7 @@ component you work on.
 - [`managers/LocationManager/README.md`](./managers/LocationManager/README.md): **LocationManager.** Location catalog by plugin + local FormID, markers, hierarchy, holds and global positions; the DLL's `locations/batch` and `locations/upsert` contract.
 - [`managers/LocationManager/PLAN.md`](./managers/LocationManager/PLAN.md): **LocationManager plan.** Stable location catalog built by the DLL export (nothing imported from the legacy table), load-order-independent references, curated and player rows, global map positions, DLL export from the Utilities window and future "near X" placement.
 - [`managers/MemoryManager/README.md`](./managers/MemoryManager/README.md): **MemoryManager.** Builds the prompt's memories section; recall via MiniMe or full-text search.
-- [`managers/McpAdapter/README.md`](./managers/McpAdapter/README.md): **McpAdapter.** The `/api/v1/mcp` endpoint for an AI agent on this machine, including administrator access, who may call it and the edit API route each tool uses.
+- [`managers/McpAdapter/README.md`](./managers/McpAdapter/README.md): **McpAdapter.** The `/api/v1/mcp` endpoint for an AI agent, including administrator access, who may call it and the edit API route each tool uses.
 - [`managers/AssistantManager/README.md`](./managers/AssistantManager/README.md): **AssistantManager.** The distro assistant: the chat bubble on every page and the in-game target, its tools (reads, direct changes, SQL and game actions), Core operations client and routes.
 - [`managers/MessageHandler/README.md`](./managers/MessageHandler/README.md): **MessageHandler.** Durable outbound message queue for the DLL: lifecycle, public API and notifications.
 - [`managers/MessageHandler/PLAN.md`](./managers/MessageHandler/PLAN.md): **MessageHandler plan.** Data model, states, request IDs, timestamp cancellation and status.
@@ -70,6 +70,26 @@ component you work on.
 - [`managers/SaveState/README.md`](./managers/SaveState/README.md): **SaveState contract.** What the DLL sends so NPC data follows saves and loads on one timeline.
 - [`managers/SaveState/PLAN.md`](./managers/SaveState/PLAN.md): **SaveState plan.** Save points, NPC history, restoring on load, retention and status.
 - [`managers/WorldManager/README.md`](./managers/WorldManager/README.md): **WorldManager.** Location, game date/time and crosshair item for the prompt; hold and weather pending.
+
+## Multi-machine setups: never limit a feature to this machine
+
+CHIM must work when the game PC and the CHIM server are different machines (a second PC, a VM, WSL
+reached by its LAN address). Every UI page and every route behind it must answer a browser on any
+machine that can reach the server.
+
+- Do not gate a feature on a loopback peer address, a `localhost`/`127.0.0.1`/`[::1]` Host header,
+  the absence of proxy headers, or "a browser on the computer running CHIM". Do not add UI text
+  such as "Only on this machine" or "localhost only".
+- `Chim\Lib\LocalAccess::allows()` always returns true on purpose. Do not restore an address check
+  in it or in a new helper, and do not strip `REMOTE_USER`/`AUTH_TYPE` to make a route "strictly
+  local". Such checks were removed on 2026-12-15 because they broke diaries, TTS Studio, previews,
+  editors and maps in two-machine setups.
+- Cross-site protection stays: keep `SameOriginRequest` and the `X-Chim-Request` markers. They work
+  from any address.
+- Whoever wants to keep a server off a network protects it in the web server (bind address,
+  firewall, login), not in CHIM code.
+- The only loopback-only hops allowed are server-internal ones between processes on the server
+  itself (PHP to notify-server's internal listener), never one a browser or the game makes.
 
 ## Plugin answer limits and the default profile
 

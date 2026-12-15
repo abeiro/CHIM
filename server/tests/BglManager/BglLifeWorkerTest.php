@@ -139,6 +139,44 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
+     * A standard NPC, even a detached one, may write a letter: offered once a game day, and Send Letters Off stops it.
+     */
+    public function testStandardNpcWritesAtMostOneLetterADay(): void
+    {
+        $this->setNpc($this->farengar, ['bgl.enabled' => false]);
+        $this->database->addLocation(9 * self::HOUR, 'Whiterun');
+        $completion = FakeTextCompletion::always(self::LETTER);
+        $worker = $this->worker($completion);
+
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        self::assertStringContainsString('Most days there is no letter.', $completion->promptText(0));
+        self::assertStringContainsString('Add it to the answer as "letter"', $completion->promptText(0));
+        self::assertSame(1, $this->database->count('core_bgl_letter', 'author_character_id = ' . $this->lydia));
+
+        // Same game day: no letter offered, and one written anyway is not stored.
+        $this->database->addLocation(17 * self::HOUR, 'Whiterun');
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        self::assertStringNotContainsString('Most days there is no letter.', $completion->promptText(1));
+        self::assertSame(1, $this->database->count('core_bgl_letter'));
+
+        // The next game day offers it again, unless Send Letters is Off.
+        $this->setNpc($this->lydia, ['bgl.letters' => false]);
+        Database::getEntityManager()->clear();
+        $worker = $this->worker($completion);
+        $this->database->addLocation(33 * self::HOUR, 'Whiterun');
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        self::assertStringNotContainsString('Most days there is no letter.', $completion->promptText(2));
+        self::assertSame(1, $this->database->count('core_bgl_letter'));
+        $this->setNpc($this->lydia, ['bgl.letters' => true]);
+        Database::getEntityManager()->clear();
+        $worker = $this->worker($completion);
+        $this->database->addLocation(41 * self::HOUR, 'Whiterun');
+        self::assertSame(1, $worker->run(new WorkerLimits(5, 60))->unitsDone);
+        self::assertStringContainsString('Most days there is no letter.', $completion->promptText(3));
+        self::assertSame(2, $this->database->count('core_bgl_letter'));
+    }
+
+    /**
      * A standard run stores the thought, a private bgl.thought event and the diary entry; the slot then runs no more.
      */
     public function testStandardRunStoresThoughtAndDiary(): void
@@ -697,9 +735,9 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
-     * A detached daily NPC never writes to the player, even one that has talked with the player.
+     * A detached daily NPC may write to the player too: Send Letters is the only switch.
      */
-    public function testDetachedNpcsWriteNoLetters(): void
+    public function testDetachedNpcsWriteLetters(): void
     {
         $this->setNpc($this->lydia, ['bgl.enabled' => false]);
         $this->database->addLine(10 * self::HOUR, $this->farengar, 'Welcome to Dragonsreach.');
@@ -707,10 +745,10 @@ final class BglLifeWorkerTest extends TestCase
         $completion = FakeTextCompletion::always(self::LETTER);
         $this->worker($completion)->run(new WorkerLimits(5, 60));
 
-        self::assertStringContainsString('Do not write a letter.', $completion->promptText(0));
+        self::assertStringContainsString('Most days there is no letter.', $completion->promptText(0));
         self::assertStringNotContainsString('new_orders', $completion->promptText(0));
         self::assertSame(1, $this->database->count('core_bgl_run', "mode = 'daily' AND status = 'done'"));
-        self::assertSame(0, $this->database->count('core_bgl_letter'));
+        self::assertSame(1, $this->database->count('core_bgl_letter', 'author_character_id = ' . $this->farengar));
     }
 
     /**
@@ -1194,34 +1232,29 @@ final class BglLifeWorkerTest extends TestCase
     }
 
     /**
-     * A detached NPC or a standard-schedule companion cannot queue a letter.
+     * Only Send Letters Off refuses a letter request: every schedule and relation may write.
      */
     public function testLetterRequestRefusesWhoMayNotWrite(): void
     {
         $this->database->addLocation(30 * self::HOUR, 'Whiterun');
         $manager = BglManager::createDefault();
-        $this->setNpc($this->lydia, ['bgl.relation' => 'companion']);
+        $this->setNpc($this->farengar, ['bgl.letters' => false]);
 
         try {
             $manager->requestLetter(self::PLAYTHROUGH, $this->farengar);
-            self::fail('A detached daily NPC must not queue a letter.');
-        } catch (DomainException $exception) {
-            self::assertSame('may_not_write', $exception->getMessage());
-        }
-        try {
-            $manager->requestLetter(self::PLAYTHROUGH, $this->lydia);
-            self::fail('A standard companion must not queue a letter.');
+            self::fail('An NPC with Send Letters Off must not queue a letter.');
         } catch (DomainException $exception) {
             self::assertSame('may_not_write', $exception->getMessage());
         }
         self::assertSame(0, $this->database->count('core_bgl_task'));
-        self::assertFalse(BglLifeWorker::mayWrite('standard', 'companion'));
-        self::assertFalse(BglLifeWorker::mayWrite('daily', 'detached'));
+        self::assertTrue(BglLifeWorker::mayWrite('standard', 'companion'));
+        self::assertTrue(BglLifeWorker::mayWrite('standard', 'detached'));
+        self::assertTrue(BglLifeWorker::mayWrite('daily', 'detached'));
         self::assertTrue(BglLifeWorker::mayWrite('daily', 'companion'));
     }
 
     /**
-     * A relation change after the request cancels it before any model call.
+     * Send Letters Off after the request cancels it before any model call; a relation change no longer does.
      */
     public function testLetterRequestCancelsWhenTheNpcMayNoLongerWrite(): void
     {
@@ -1229,7 +1262,7 @@ final class BglLifeWorkerTest extends TestCase
         $this->setNpc($this->farengar, ['bgl.enabled' => false]);
         $this->database->addLocation(30 * self::HOUR, 'Whiterun');
         BglManager::createDefault()->requestLetter(self::PLAYTHROUGH, $this->lydia);
-        $this->setNpc($this->lydia, ['bgl.relation' => 'detached']);
+        $this->setNpc($this->lydia, ['bgl.relation' => 'detached', 'bgl.letters' => false]);
         Database::getEntityManager()->clear();
         $completion = FakeTextCompletion::always(self::LETTER);
 
@@ -1495,11 +1528,7 @@ final class BglLifeWorkerTest extends TestCase
         self::assertSame(409, $notOnRoster['status'], $notOnRoster['output'] . $notOnRoster['stderr']);
         self::assertStringContainsString('not_on_roster', $notOnRoster['output']);
 
-        $this->setNpc($this->lydia, ['bgl.relation' => 'companion']);
-        $standard = $this->dispatchLetter($page + ['CONTENT_LENGTH' => (string) strlen($this->letterBody($this->lydia))], $this->letterBody($this->lydia), true, []);
-        self::assertSame(409, $standard['status'], $standard['output'] . $standard['stderr']);
-        self::assertStringContainsString('may_not_write', $standard['output']);
-
+        $this->setNpc($this->farengar, ['bgl.letters' => false]);
         $detached = $this->dispatchLetter($page + ['CONTENT_LENGTH' => (string) strlen($this->letterBody($this->farengar))], $this->letterBody($this->farengar), true, []);
         self::assertSame(409, $detached['status'], $detached['output']);
         self::assertStringContainsString('may_not_write', $detached['output']);

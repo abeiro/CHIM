@@ -230,8 +230,9 @@ exists) once each, all owned by the quest; the marker's (or seat's, or follow ta
 must hold none. A save from before FollowActor still scrubs the shorter list.
 
 The player update hook (the qualified 1.6.1170 or VR 1.4.15 `PlayerCharacter::Update` slot) must
-also install. It is now installed when push-to-talk or orders need it; push-to-talk, journal,
-companion comment and game call polling still run only when push-to-talk started, as before.
+also install. It is installed at data load in any case; only push-to-talk and open mic polling
+need push-to-talk to have started. Journal, companion and post-combat comment, combat bark and
+game call polling run whenever the hook is installed.
 
 ## One line, one order
 

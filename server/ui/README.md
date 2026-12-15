@@ -600,7 +600,7 @@ was set by Apply or differs from what the record showed when opened (typing in
 the field drops an earlier Apply), so a filter saved meanwhile
 elsewhere, or a stored value that is not a filter ID, is kept; an emptied
 field is sent as `null`, which clears the filter. The panel needs the same
-access as the preview API (this machine or a web server login).
+access as the preview API (any browser that reaches the server).
 See [`api/v1/tts/README.md`](../api/v1/tts/README.md).
 
 ### LLM routing

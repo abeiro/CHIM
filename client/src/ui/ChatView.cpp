@@ -457,7 +457,20 @@ namespace chim {
     }
 
     // The first loading-menu close establishes a baseline. Treat unknown menu opens as blocking.
+    // A passive overlay another mod keeps open over the world (GRIP_Overlay, for example) does not pause the
+    // game, show the cursor, take input or stop lower menus, so it is never counted: it would otherwise hold
+    // narrator speech, the bored minute and Director moments back for as long as it stays open.
     void ChatView::onNarratorMenu(std::string_view argName, bool argOpening) {
+        if (argOpening) {
+            auto* ui = RE::UI::GetSingleton();
+            const auto menu = ui ? ui->GetMenu(RE::BSFixedString(std::string(argName))) : nullptr;
+            using Flag = RE::UI_MENU_FLAGS;
+            if (menu && !menu->menuFlags.any(Flag::kPausesGame, Flag::kUsesCursor, Flag::kUsesMenuContext, Flag::kModal,
+                    Flag::kUpdateUsesCursor)) {
+                spdlog::info("narrator_menu_ignored name={} reason=passive_overlay flags={:#x}", argName, menu->menuFlags.underlying());
+                return;
+            }
+        }
         CueCall clear;
         std::uint64_t retired;
         {
@@ -489,6 +502,28 @@ namespace chim {
     std::uint64_t ChatView::narratorVoiceAdmission() {
         std::lock_guard lock(cuePage.mutex);
         return cuePage.voiceAllowed() && cuePage.admissionCurrent(cuePage.admission) ? cuePage.admission : 0;
+    }
+
+    std::string ChatView::narratorVoiceBlocker() {
+        // The same checks as narratorVoiceAdmission, named in order; every menu still counted as open is listed.
+        std::lock_guard lock(cuePage.mutex);
+        if (!cuePage.menusKnown) {
+            return "menus_unknown";
+        }
+        if (!cuePage.blockingMenus.empty()) {
+            std::string names;
+            for (const auto& name : cuePage.blockingMenus) {
+                names += (names.empty() ? "" : "+") + name;
+            }
+            return "menus:" + names;
+        }
+        if (!cuePage.available) {
+            return "page_unavailable";
+        }
+        if (cuePage.chatFocused) {
+            return "chat_focused";
+        }
+        return cuePage.admissionCurrent(cuePage.admission) ? std::string() : std::string("foreground");
     }
 
     bool ChatView::narratorVoiceAdmissionCurrent(std::uint64_t argGeneration) {

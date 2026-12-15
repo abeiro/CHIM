@@ -105,7 +105,7 @@
         inactive_playthrough:'The active playthrough changed, so no letter was queued. The status below was read again.',
         not_on_roster:'This NPC is not on the Background Life roster, so no letter was queued.',
         no_game_time:'The playthrough has no game time yet, so no letter was queued. Play a little and try again.',
-        may_not_write:'Only a daily companion writes letters, so no letter was queued.',
+        may_not_write:'Letters is Off for this NPC, so no letter was queued.',
         invalid_origin:'This request must be sent from this page. No letter was queued.',
         forbidden:'Send Letter works only from a browser on the server\'s computer. No letter was queued.',
         bad_request:'The request was not accepted (bad request). No letter was queued.',
@@ -168,7 +168,7 @@
     const BGL_INCEPTION_MAX = 500;
     // General > Auto Diary Wait: this NPC's standing wait-diary consent in the loaded game (api/v1/diary/wait-consent,
     // managers/Diary/WAIT.md). ui/public/index.php gives the NPC page's script tag the active playthrough and its load
-    // session for a browser on this machine only: data-diary-state local-active | remote | inactive | unavailable, with
+    // session: data-diary-state local-active | remote | inactive | unavailable, with
     // data-diary-playthrough-id and data-diary-session-id when local-active. Read once, while this script is the current one.
     const WAIT_DIARY_CONTEXT = (() => {
         const data = document.currentScript?.dataset ?? {};
@@ -183,7 +183,7 @@
     // The diary routes' same-origin marker (RequestedDiaries::MARKER); a grant or revoke is never retried on its own.
     const WAIT_DIARY_MARKER = 'requested-diary', WAIT_DIARY_WAIT_MS = 20000;
     const WAIT_DIARY_CONTEXT_TEXT = {
-        remote:'Auto Diary Wait can be read and changed only on the NPC page, in a browser on the computer running CHIM.',
+        remote:'Auto Diary Wait is not available on this page.',
         inactive:'No game is loaded, so Auto Diary Wait cannot be read or changed. Load a save, then reload this page.',
         unavailable:'The server could not read the loaded game, so Auto Diary Wait cannot be read now. Reload the page to try again.',
         missing:'This page did not receive the loaded game, so Auto Diary Wait cannot be read. Reload the page.',
@@ -192,7 +192,7 @@
     const WAIT_DIARY_ERRORS = {
         network:'No answer from the CHIM server.',
         invalid:'The server sent an answer this page cannot read.',
-        forbidden:'Wait diaries answer only a browser on the computer running CHIM.',
+        forbidden:'The server refused the wait diary request.',
         invalid_origin:'Wait diaries accept requests only from this server\'s own pages. Reload the page.',
         invalid_input:'The server did not accept this request. Reload the page and try again.',
         length_required:'The server did not accept this request. Reload the page and try again.',
@@ -696,6 +696,7 @@
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
         const cleanupKey = 'dialogue.inline_narration.strip_npc_marks';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
+        const autoDiaryKey = 'diary.auto.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
         // GET is not read yet, null when the read failed or had no usable entry, else {effective,override}.
         const settingToggles = [];
@@ -1233,6 +1234,18 @@
                         || generalPanel.querySelector(':scope > [data-npc-field="dynamic_profile"]');
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
                     if (after) after.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
+                }});
+            // Auto Diary (diary.auto.enabled): this NPC's standing choice for every playthrough over its profile, NPC Defaults
+            // and Global, Off by default. On writes the automatic diaries without the per-playthrough Allow below it; Off keeps
+            // only what those grants allow. Placed before Auto Greeting, so it follows the Auto Diary rows when they are shown.
+            toggle({key:autoDiaryKey,name:'Auto Diary (all playthroughs)',icon:'\u{1F4D9}',uid:'npc-auto-diary-setting',cellClass:'npc-auto-diary-setting-cell',optional:true,
+                attrs:{cell:'npcAutoDiarySetting',status:'npcAutoDiarySettingStatus',choice:'npcAutoDiarySettingChoice'},
+                hint:'Writes an automatic diary entry after waits and sleeps through its profile\'s Diary Connector, in every playthrough, without allowing it below.',
+                inheritHint:'Inherits from its profile, NPC defaults, then Global; Off by default.',follows:'its profile, then NPC defaults, then Global',
+                offNote:'Writes only where you allowed it below for the loaded game, even when its profile is On.',
+                place: cell => {
+                    const before = generalPanel.querySelector(':scope > [data-npc-auto-greeting]') ?? generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
+                    if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             // Auto Greeting (donor salutation_after_a_while): after Auto Diary Wait and before Prompt Head, as in the donor.
             // The Auto Diary rows are placed after Middle Term Memory, so they fall between the two. Profile and NPC scopes
@@ -2278,7 +2291,9 @@
                 const previewOf = data => about(data) && typeof data.name === 'string'
                     && (data.connector_label === null || typeof data.connector_label === 'string') && (data.connector_host === null || typeof data.connector_host === 'string')
                     && typeof data.consent_fingerprint === 'string' && /^[0-9a-f]{64}$/.test(data.consent_fingerprint) && typeof data.granted === 'boolean'
-                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted} : null;
+                    ? {name:data.name,label:data.connector_label,host:data.connector_host,fingerprint:data.consent_fingerprint,granted:data.granted,
+                        // auto_diary: the Auto Diary setting (diary.auto.enabled, as saved) lets it write without a grant. Older servers omit it.
+                        auto:data.auto_diary === true} : null;
                 // Why turning On cannot start now ('' when it can). Turning Off needs only a read that shows On.
                 const onHold = () => {
                     if (busy) return 'Wait for the current request to finish.';
@@ -2303,14 +2318,15 @@
                         ? {text:onText+' Saving '+changeText(changed)+' withdraws it; allow it again after Save.',kind:'warn'}
                         : {text:onText,kind:''};
                     const hold = editable && !busy && !confirming ? onHold() : '';
-                    return {text:[spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
+                    const auto = read.auto ? 'Auto Diary (all playthroughs) is On as saved, so this NPC writes through '+connectorText(read)+' anyway.' : '';
+                    return {text:[auto || spec.offText,hold].filter(Boolean).join(' '),kind:hold ? 'warn' : ''};
                 };
                 // The word on the toggle. When the consent cannot be read it names why (no game loaded, reload needed,
                 // another computer) instead of a bare "Unknown"; the line under it gives the full reason.
                 const blockedWord = () => {
                     if (reloadNeeded) return 'Reload page';
                     if (contextState === 'inactive') return 'No game loaded';
-                    if (contextState === 'remote') return 'CHIM PC only';
+                    if (contextState === 'remote') return 'Unavailable';
                     return 'Not read';
                 };
                 const toggleWord = (on,off) => {
@@ -3919,8 +3935,7 @@
                 let reason = '';
                 if (known && !ruling && !enrollReading) {
                     if (letters.override.present && !letters.override.valid) reason = 'The stored bgl.letters value is not On or Off, so it is ignored.';
-                    else if (on && capable === false) reason = 'Letters On, but only a daily companion writes letters, so this NPC writes none.';
-                    else if (!on && capable === true) reason = 'Letters Off: this daily companion writes no letters.';
+                    else if (!on && capable === true) reason = 'Letters Off: this NPC writes no letters.';
                 }
                 lettersReason.textContent = reason;
             };
@@ -4079,12 +4094,12 @@
             };
             // Letters rule: letters is this NPC's bgl.letters as the last settings read or write gave it (undefined
             // unread, null unusable); lettersSupported once any read defined it (only then is the toggle offered). capable: a
-            // daily companion by the same read's effective bgl.schedule and bgl.relation (BglLifeWorker::mayWrite), null unknown.
+            // any NPC once its schedule and relation are read (BglLifeWorker::mayWrite: every roster NPC may write), null unknown.
             let letters, lettersSupported = false, capable = null, ruling = false;
             const capableOf = response => {
                 const of = key => Array.isArray(response?.settings) ? response.settings.find(setting => setting?.key === key)?.effective?.value : undefined;
                 const schedule = of('bgl.schedule'), relation = of('bgl.relation');
-                return typeof schedule === 'string' && typeof relation === 'string' ? schedule === 'daily' && relation === 'companion' : null;
+                return typeof schedule === 'string' && typeof relation === 'string' ? true : null;
             };
             // Hourly Tracking rule: hourly is this NPC's bgl.track.hourly as the last settings read or write gave it (undefined
             // unread, null unusable); hourlySupported once any read defined it; tracking while its PATCH is out. trackAges: the
@@ -4271,7 +4286,7 @@
                     hint = 'A letter is still queued. It cannot be written while Send Letters is Off.';
                 else if (roster && uuid(activePlaythrough) && roster.letter_pending !== true) {
                     if (roster.letter_consent === false) hint = 'Send Letters is Off for this NPC.';
-                    else if (roster.may_write === false) hint = 'Only a daily companion writes letters, so Send Letter is off.';
+                    else if (roster.may_write === false) hint = 'This NPC cannot write letters now, so Send Letter is off.';
                     else if (roster.may_write !== true) hint = 'This server does not say whether this NPC may write, so Send Letter is off.';
                 } else if (roster && !uuid(activePlaythrough) && activePlaythrough !== null) hint = 'Background Life did not say which playthrough it read, so Send Letter is off.';
                 sayLetter(hint,hint ? 'hint' : '');
@@ -4293,9 +4308,9 @@
                 value('location').textContent = npc?.place || (npc?.seen ? 'Unknown place' : 'No tracked location');
                 const latest = entries[0];
                 value('activity').textContent = latest && typeof latest.text === 'string' && latest.text ? latest.text : 'No activity recorded';
-                // Letters on an older server: its may_write (a daily companion), derived from bgl.schedule and bgl.relation.
+                // Letters on an older server: its may_write (any NPC on this server, daily companions on older ones), derived from bgl.schedule and bgl.relation.
                 // Shown only until a settings read defines the Letters rule (older servers keep this word).
-                if (!lettersSupported) lettersText.textContent = !npc ? '—' : npc.may_write === true ? 'Allowed' : npc.may_write === false ? 'Daily companions only' : 'Unknown';
+                if (!lettersSupported) lettersText.textContent = !npc ? '—' : npc.may_write === true ? 'Allowed' : npc.may_write === false ? 'Not allowed' : 'Unknown';
                 pending.hidden = !(npc && typeof npc.inception === 'string' && npc.inception);
                 pending.textContent = pending.hidden ? '' : 'Thought waiting for the next run: “'+npc.inception+'”';
                 events.replaceChildren(...entries.map(entry => {
@@ -4688,7 +4703,7 @@
                 if (typeof roster.letter_consent !== 'boolean') return {text:' The roster does not report this rule, so Send Letter may not follow it yet.',kind:'warn'};
                 if (roster.letter_consent !== value) return {text:' But the active playthrough\'s roster still reads it '+(roster.letter_consent ? 'On' : 'Off')+'. Use Refresh to read it again.',kind:'warn'};
                 if (!value && roster.letter_pending === true) return {text:' A letter is still queued. It cannot be written while Send Letters is Off.',kind:'warn'};
-                if (value && roster.may_write === false) return {text:' Send Letter stays off: only a daily companion writes letters.',kind:'done'};
+                if (value && roster.may_write === false) return {text:' Send Letter stays off: this NPC cannot write letters now.',kind:'done'};
                 return {text:'',kind:'done'};
             };
             const savedLetters = value => value ? 'Saved: Letters is On for this NPC.' : 'Saved: Letters is Off for this NPC.';
@@ -5080,7 +5095,7 @@
                 const refusal = answer => {
                     const error = answer.data?.error;
                     if (error === 'invalid_origin') return 'This server takes this change only from its own pages.';
-                    if (answer.status === 403) return 'This server refused the request (it takes edits only from this computer).';
+                    if (answer.status === 403) return 'This server refused the request.';
                     if (error === 'no_game_time') return 'This playthrough has no game time yet, so the event has no moment to go at. Play a little and try again.';
                     if (error === 'referenced') return 'A diary, memory or other saved record still points at this event, so it cannot be deleted.';
                     if (answer.status === 404 || error === 'not_found') return 'The playthrough or an NPC was not found.';
@@ -6081,7 +6096,7 @@
                 const each = action => { for (const part of Object.values(live)) action(part); };
                 if (!liveOk) {
                     const why = characterId === null ? 'This NPC has no character ID, so nothing is read from the game.'
-                        : GAME.state === 'remote' ? 'Readings from the game are shown only in a browser on the computer running CHIM.'
+                        : GAME.state === 'remote' ? 'Readings from the game are not available.'
                         : GAME.state === 'inactive' ? 'No game is loaded, so nothing is read from the game. Load a save, then reload this page.'
                         : 'This page did not receive the loaded game, so nothing is read from the game. Reload the page.';
                     each(part => { part.status.textContent = why; });

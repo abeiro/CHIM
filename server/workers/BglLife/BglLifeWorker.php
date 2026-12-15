@@ -18,11 +18,11 @@
  * A run stores its thought in core_bgl_run and as a private bgl.thought
  * context event of the NPC, so the NPC remembers it when the player comes
  * back; the diary entry goes to core_npc_diary (source background_life) and a letter to the player to
- * core_bgl_letter. Standard runs write thoughts and diary entries, daily runs
- * may also write a letter, but only a companion NPC
- * (bgl.relation = companion) whose own bgl.letters setting is on may write
- * one. That setting is per NPC and on when unset. A detached NPC never
- * writes, and an explicit off cancels a letter that is still waiting.
+ * core_bgl_letter. Runs write thoughts and diary entries and may also write a
+ * letter when the NPC's own bgl.letters setting is on, whatever its schedule
+ * and relation: a daily run is offered one every time, a standard run at most
+ * once a game day. That setting is per NPC and on when unset, and an explicit
+ * off cancels a letter that is still waiting.
  * An explicit letter request requires that letter. The row stays delivery
  * stored for the player (a null recipient). Courier handoff is separate:
  * one eligible letter per pass. bgl.letter.queue runs only while bgl.llm_enabled,
@@ -928,6 +928,7 @@ final class BglLifeWorker implements WorkerInterface
             $relation = (string) $this->config->getForCharacter(ConfigManager::BGL_RELATION, $characterId);
             $lettersOn = $this->config->getForCharacter(ConfigManager::BGL_LETTERS, $characterId) === true;
             $mayWrite = self::mayWrite($schedule, $relation) && $lettersOn;
+            $lastLetter = $mayWrite ? BglLetter::findLastGametsBy($playthroughId, $characterId) : null;
             // Letters the player sent this NPC and it has not answered: any roster NPC with Send Letters on writes back.
             $unanswered = $lettersOn
                 ? BglLetter::findUnansweredFromPlayer($playthroughId, $characterId, $moment['gamets'], BglLetters::MAX_UNANSWERED) : [];
@@ -977,7 +978,9 @@ final class BglLifeWorker implements WorkerInterface
                 'unanswered' => $unanswered,
                 'may_reply' => $unanswered !== [],
                 'letter_required' => ($unit['letter_task_id'] ?? null) !== null && ($mayWrite || $unanswered !== []),
-                'last_letter' => $mayWrite ? BglLetter::findLastGametsBy($playthroughId, $characterId) : null,
+                'last_letter' => $lastLetter,
+                // A daily run may offer a letter every time. A standard run runs several times a game day: once a day at most.
+                'letter_offered' => $mayWrite && ($unit['mode'] === 'daily' || self::letterDue($lastLetter, (int) $moment['gamets'])),
                 'language' => (string) $this->config->getForCharacter(ConfigManager::DIALOGUE_REPLY_LANGUAGE, $characterId),
                 'actions_offered' => $economy || $drive,
                 // Buy and sell orders wait for a deal whenever the economy is on, even if this prompt offers no deal.
@@ -1147,7 +1150,9 @@ final class BglLifeWorker implements WorkerInterface
         // The capture decided the prompt. Read Send Letters again after the provider returns, before anything is stored.
         $produceLetter = $this->producesLetterNow($unit['character_id'], $input['may_reply']);
         try {
-            $result = self::parse($answer, $produceLetter, $input['name'], $input['companion'], array_column($input['orders'], 'id'),
+            // A letter the prompt did not offer (a standard NPC that already wrote today) is not stored.
+            $letterAsked = ($input['letter_offered'] ?? true) === true || $input['may_reply'] || ($input['letter_required'] ?? false) === true;
+            $result = self::parse($answer, $produceLetter && $letterAsked, $input['name'], $input['companion'], array_column($input['orders'], 'id'),
                 $input['economy'], $input['drive'], ($input['letter_required'] ?? false) === true && $produceLetter, array_keys($targets));
         } catch (InvalidArgumentException $exception) {
             Playthrough::withCurrentWorkerCapture($capture, function () use ($run, $exception, $unit, $input): void {
@@ -1828,11 +1833,14 @@ final class BglLifeWorker implements WorkerInterface
                 '{{shape}}' => '{"thought": "..."}',
             ];
         }
-        if ($mode === 'daily') {
-            $lastLetter = $input['last_letter'] === null ? "{$name} has not written to {$player} before."
+        // A daily run offers the optional letter every time; a standard run at most once a game day (letter_offered).
+        $letterRequired = ($input['letter_required'] ?? false) === true;
+        $letterOffered = ($input['letter_offered'] ?? $input['may_write'] ?? false) === true;
+        $letterRule = null;
+        if ($mode === 'daily' || $letterOffered || $letterRequired) {
+            $lastLetter = ($input['last_letter'] ?? null) === null ? "{$name} has not written to {$player} before."
                 : "The last letter was written on " . WorldManager::clock($input['last_letter'])['date'] . '.';
-            $letterRequired = ($input['letter_required'] ?? false) === true;
-            $letterRule = $input['may_write']
+            $letterRule = $input['may_write'] && ($letterOffered || $letterRequired)
                 ? trim(PromptWording::worker('background_life_letters', $this->template('letter'), $values + ['{{last_letter}}' => $lastLetter]))
                 : 'Do not write a letter.';
             if ($letterRequired) {
@@ -1845,10 +1853,12 @@ final class BglLifeWorker implements WorkerInterface
                     $letterRule .= " {$name} must write this letter now. Leaving it out is not allowed.";
                 }
             }
+        }
+        if ($mode === 'daily') {
             $values += [
                 // An answer to the player's letters replaces the daily letter: one letter per run.
                 '{{letter_rule}}' => $replyRule ?? $letterRule,
-                '{{shape}}' => $input['may_write'] || $letterRequired || $replyRule !== null
+                '{{shape}}' => ($input['may_write'] && $letterOffered) || $letterRequired || $replyRule !== null
                     ? '{"thought": "...", "diary": "...", "letter": {"title": "...", "body": "..."}}'
                     : '{"thought": "...", "diary": "..."}',
             ];
@@ -1875,9 +1885,10 @@ final class BglLifeWorker implements WorkerInterface
         $chain = $input['chain'] ?? null;
         $request = $chain === null ? trim(strtr($this->template($mode), $values))
             : trim(strtr($this->template('chain'), $values + ['{{outcome}}' => $chain['outcome']]));
-        // A standard run has no letter in its template: the reply is asked for after it.
-        if ($replyRule !== null && $mode !== 'daily' && $chain === null) {
-            $request .= "\n\n" . $replyRule . "\nAdd it to the answer as \"letter\": {\"title\": \"...\", \"body\": \"...\"}.";
+        // A standard run has no letter in its template: the reply, or else an offered letter, is asked for after it.
+        $standardLetter = $replyRule ?? ($input['may_write'] && ($letterOffered || $letterRequired) ? $letterRule : null);
+        if ($standardLetter !== null && $mode !== 'daily' && $chain === null) {
+            $request .= "\n\n" . $standardLetter . "\nAdd it to the answer as \"letter\": {\"title\": \"...\", \"body\": \"...\"}.";
         }
         if ($input['companion'] && $chain === null) {
             $request .= "\n\n" . trim(strtr($this->template('orders'), $values));
@@ -2045,13 +2056,24 @@ final class BglLifeWorker implements WorkerInterface
     }
 
     /**
-     * Tells whether this NPC may write a letter to the player: a daily companion, and nobody else.
+     * Tells whether this NPC may write a letter to the player: any roster NPC, whatever its schedule and relation.
      *
-     * Send Letters is a separate per-NPC switch. This stays the schedule and relation rule.
+     * Send Letters (bgl.letters, per NPC) is the only switch. The schedule decides how often a letter is offered:
+     * a daily run every time, a standard run at most once a game day (letterDue). Writing one stays the model's
+     * choice unless a letter was requested.
      */
     public static function mayWrite(string $schedule, string $relation): bool
     {
-        return $schedule === 'daily' && $relation === 'companion';
+        return true;
+    }
+
+    /**
+     * Tells whether a standard run may offer a letter: none written yet, or the last one on an earlier game day.
+     */
+    public static function letterDue(?int $lastLetterGamets, int $gamets): bool
+    {
+        return $lastLetterGamets === null
+            || intdiv($lastLetterGamets, WorldManager::GAMETS_PER_DAY) < intdiv($gamets, WorldManager::GAMETS_PER_DAY);
     }
 
     /**

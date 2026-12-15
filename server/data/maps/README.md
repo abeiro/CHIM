@@ -61,7 +61,7 @@ A manifest that is malformed, larger than 16 KB or out of range is skipped. At m
 
 Tiles are kept in `cache/bgl-map/<map id>/terrain/`; Skyrim's stay in `cache/bgl-map/terrain/`. Each is a JPEG named
 `<level>.<x>.<y>.<sig16>.jpg` after its south-west cell and a content signature, and a newer tile of the same place
-replaces the older one. They are served only to this machine or a logged-in user (`GET /api/v1/bgl/map-tile/<map id>/<name>`).
+replaces the older one. They are served to any browser that reaches the server (`GET /api/v1/bgl/map-tile/<map id>/<name>`).
 Tiles built while the server was unreachable can be copied in by hand:
 
 ```

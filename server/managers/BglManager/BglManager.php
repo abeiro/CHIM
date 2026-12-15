@@ -360,13 +360,13 @@ final class BglManager
     }
 
     /**
-     * Queues one letter from a daily companion whose Send Letters setting is on. The next bgl-life pass writes it; nothing is delivered in game.
+     * Queues one letter from a roster NPC whose Send Letters setting is on. The next bgl-life pass writes it; nothing is delivered in game.
      *
      * A second request while one is pending returns that task. A pending Run now is a different task and is left alone.
      * The letter stays delivery stored, with a null recipient, which means the player.
      *
      * @return array{task_id: int, created: bool}
-     * @throws DomainException not_on_roster, may_not_write when the NPC is not a daily companion or its Send Letters setting is off, or no_game_time.
+     * @throws DomainException not_on_roster, may_not_write when its Send Letters setting is off, or no_game_time.
      */
     public function requestLetter(string $playthroughId, int $characterId): array
     {
@@ -548,7 +548,7 @@ final class BglManager
                 'package' => self::packageOf($position),
                 'last_run' => $run === null ? null : WorldManager::clock($run['gamets']) + $run,
                 'run_pending' => in_array($id, $pending, true),
-                // Daily companion from schedule and relation. letter_consent is this NPC's bgl.letters, true when unset.
+                // Any roster NPC (BglLifeWorker::mayWrite). letter_consent is this NPC's bgl.letters, true when unset.
                 'may_write' => BglLifeWorker::mayWrite($npc['schedule'], $npc['relation']),
                 'letter_consent' => $this->config->getForCharacter(ConfigManager::BGL_LETTERS, $id) === true,
                 'letter_pending' => isset($pendingLetters[$id]),

@@ -356,13 +356,13 @@ final class NarratorVoicePreviewTest extends TestCase
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $page, 'POST'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_ORIGIN' => 'http://evil.example'] + $loggedInPage, 'POST'));
         $this->assertSame('invalid_origin', NarratorVoicePreview::refusal(['HTTP_SEC_FETCH_SITE' => 'cross-site'] + $loggedInPage, 'POST'));
-        $this->assertSame('forbidden', NarratorVoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));
-        $this->assertSame('forbidden', NarratorVoicePreview::refusal($privatePage, 'GET'));
-        $this->assertSame('forbidden', NarratorVoicePreview::refusal($privatePage, 'POST'));
-        $this->assertSame('forbidden', NarratorVoicePreview::refusal([
+        $this->assertNotSame('forbidden', NarratorVoicePreview::refusal(['REMOTE_ADDR' => '192.168.1.20'] + $local, 'GET'));
+        $this->assertNotSame('forbidden', NarratorVoicePreview::refusal($privatePage, 'GET'));
+        $this->assertNotSame('forbidden', NarratorVoicePreview::refusal($privatePage, 'POST'));
+        $this->assertNotSame('forbidden', NarratorVoicePreview::refusal([
             'REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'chim.lan', 'REMOTE_USER' => 'alice',
         ], 'GET'));
-        $this->assertSame('forbidden', NarratorVoicePreview::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
+        $this->assertNotSame('forbidden', NarratorVoicePreview::refusal($local + ['HTTP_X_FORWARDED_FOR' => '10.0.0.1'], 'GET'));
         foreach (NarratorVoicePreview::ERRORS as [$status, $message]) {
             $this->assertIsInt($status);
             $this->assertDoesNotMatchRegularExpression('#[/\\\\]|https?:|\#\d#', $message);

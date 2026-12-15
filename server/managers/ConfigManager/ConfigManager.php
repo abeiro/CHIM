@@ -691,7 +691,7 @@ final class ConfigManager
     public const BGL_SCHEDULE = 'bgl.schedule';
     public const BGL_CONTROL = 'bgl.control';
     public const BGL_RELATION = 'bgl.relation';
-    // Per NPC only. Unset stays on, so a daily companion keeps the letters it could already write.
+    // Per NPC only. Unset stays on: any roster NPC may write.
     public const BGL_LETTERS = 'bgl.letters';
     // Per NPC only. Donor background_life_commands, but unset stays on so a run that already travels or trades still does.
     public const BGL_AUTO_ACTIONS = 'bgl.auto_actions';
@@ -846,6 +846,11 @@ final class ConfigManager
     // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
+    // Standing Auto Diary for every playthrough: the NPC, then its profile, then NPC Defaults, then Global, Off by default.
+    // On lets the NPC write the automatic diaries a per-playthrough grant would allow (after a wait in the party, and
+    // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
+    // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
+    public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
 
@@ -2026,7 +2031,7 @@ final class ConfigManager
         ],
         self::BGL_SCHEDULE => [
             'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Standard: a run every 8 game hours with actions. Daily: once a game day, thoughts and letters only.',
+            'description' => 'Standard: a run every 8 game hours with actions, and at most one letter a game day. Daily: once a game day, thoughts and letters only.',
         ],
         self::BGL_CONTROL => [
             'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
@@ -2034,12 +2039,12 @@ final class ConfigManager
         ],
         self::BGL_RELATION => [
             'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, carry out their orders and may write to the player. Detached NPCs never write.',
+            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, and carry out their orders. Any NPC with Send Letters on may write to the player.',
         ],
         // NPC scope only, like enrollment. A profile or global value cannot turn letters on or off for every NPC.
         self::BGL_LETTERS => [
             'type' => 'bool', 'default' => true, 'scopes' => [self::SCOPE_NPC],
-            'description' => 'Lets this NPC write letters to the player while it is a daily companion. On when unset, so a daily companion keeps writing. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
+            'description' => 'Lets this NPC write letters to the player, whatever its schedule and relation. On when unset. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
         ],
         // NPC scope only. A profile or global value cannot turn new travel and trades on or off for every NPC.
         self::BGL_AUTO_ACTIONS => [
@@ -2553,6 +2558,10 @@ final class ConfigManager
             'unit' => 'seconds',
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
+        ],
+        self::DIARY_AUTO_ENABLED => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => "Auto Diary: after a finished wait (in your party) or a wait or sleep it is near, the NPC writes an automatic diary entry through its profile's Diary Connector, in every playthrough, without allowing it on each NPC page. The NPC's own value comes first, then its profile, then NPC Defaults, then Global. Off by default. An NPC set to Off writes only where you allowed it on its page.",
         ],
         self::DIARY_PROMPT => [
             'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],

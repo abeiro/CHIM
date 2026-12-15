@@ -181,6 +181,13 @@ final class PromptTemplateCatalog
             'owner_url' => 'configuration?tab=player',
             'owner_label' => 'Open Player settings',
         ],
+        'player_auto_chat_continue' => [
+            'feature' => 'dialogue',
+            'label' => 'Player Auto Chat (short input)',
+            'use' => 'Used instead of Player Auto Chat when the typed Auto Chat text has fewer than five characters: the player character says a line that continues the current conversation. If writing fails, the line is refused.',
+            'owner_url' => 'configuration?tab=player',
+            'owner_label' => 'Open Player settings',
+        ],
         'scene_classifier' => [
             'feature' => 'decisions',
             'label' => 'Scene classifier',

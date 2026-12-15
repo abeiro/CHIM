@@ -85,6 +85,12 @@ final class PromptManager
     // Exact history timestamps add at most this many bytes, tags, header and newlines included. When the
     // annotations do not all fit, the newest are kept and the oldest dropped whole, so the earliest rows read undated.
     private const MAX_HISTORY_TIMESTAMP_BYTES = 512;
+
+    // Standard history: the one system message holds only these sections; every other section is its own user message.
+    private const STANDARD_SYSTEM_SECTIONS = ['roleplay_instructions', 'shared_roleplay_guidance'];
+    // Standard history: the user message that opens the history, so the model sees where the earlier events begin.
+    public const HISTORY_HEADING_MARKDOWN = "## Historic context\nThe events and dialogue so far, oldest first.";
+    public const HISTORY_HEADING_XML = "<historic_context>\nThe events and dialogue so far, oldest first.\n</historic_context>";
     // In-game hours between two history rows that count as a break worth a gap line.
     private const HISTORY_GAP_HOURS = 2;
 
@@ -209,7 +215,7 @@ final class PromptManager
         ?string $observation = null,
         string $replyInstructions = '',
         string $roleplayGuidance = '',
-        string $historyMode = 'standard',
+        string $historyMode = 'compact',
         ?array $rechat = null,
         ?array $answering = null,
         bool $freeAction = false,
@@ -344,10 +350,26 @@ final class PromptManager
         // From <world> on every section changes each turn, so it goes after the history in a second system message.
         // The history then stays in the prefix a provider can reuse from its prompt cache.
         $join = static fn (array $parts): string => implode("\n\n", array_filter($parts, static fn (string $part): bool => $part !== ''));
-        $liveFrom = array_search('world', array_keys($system), true);
-        $liveFrom = $liveFrom === false ? count($system) : $liveFrom;
-        $messages = [['role' => 'system', 'content' => $join(array_slice($system, 0, $liveFrom, true))]];
-        $live = $join(array_slice($system, $liveFrom, null, true));
+        // Standard history keeps one system message, the roleplay instructions; the character, the other profile
+        // sections and the live ones follow as user messages, one per section, before the history.
+        $standardLayout = $historyMode !== 'compact';
+        $infoMessages = [];
+        if ($standardLayout) {
+            [$head, $infoSections] = self::standardLayout($system);
+            $messages = [['role' => 'system', 'content' => $join($head)]];
+            foreach ($infoSections as $parts) {
+                $content = $join($parts);
+                if ($content !== '') {
+                    $infoMessages[] = ['role' => 'user', 'content' => $content];
+                }
+            }
+            $live = '';
+        } else {
+            $liveFrom = array_search('world', array_keys($system), true);
+            $liveFrom = $liveFrom === false ? count($system) : $liveFrom;
+            $messages = [['role' => 'system', 'content' => $join(array_slice($system, 0, $liveFrom, true))]];
+            $live = $join(array_slice($system, $liveFrom, null, true));
+        }
 
         $sceneHistory = $historyMode === 'compact' ? ($sections['sceneHistory'] ?? []) : [];
         $stamps = [];
@@ -376,11 +398,19 @@ final class PromptManager
                 $history !== [] && $locationBefore !== ''
             );
             if ($index !== '') {
-                $live = $join([$live, self::formatSection('history_timestamps', $index, $compactPromptInfo)]);
+                if ($standardLayout) {
+                    $infoMessages[] = ['role' => 'user', 'content' => self::formatSection('history_timestamps', $index, $compactPromptInfo)];
+                } else {
+                    $live = $join([$live, self::formatSection('history_timestamps', $index, $compactPromptInfo)]);
+                }
             }
         }
-        // Without history there is nothing to keep in the prefix, so the system message stays whole.
-        if ($history === []) {
+        if ($standardLayout) {
+            // A heading opens the history, so the sections above read as the present and the lines below as the past.
+            $heading = $history === [] ? [] : [['role' => 'user', 'content' => $compactPromptInfo ? self::HISTORY_HEADING_MARKDOWN : self::HISTORY_HEADING_XML]];
+            $messages = [...$messages, ...$infoMessages, ...$heading, ...$history];
+        } elseif ($history === []) {
+            // Without history there is nothing to keep in the prefix, so the system message stays whole.
             $messages[0]['content'] = $join([$messages[0]['content'], $live]);
         } else {
             $messages = [...$messages, ...$history];
@@ -1165,6 +1195,72 @@ final class PromptManager
      * @param list<string> $reserved Tags written outside $system that no plugin section may take either.
      * @return array<string, string>
      */
+    /**
+     * Leaves a prompt with one system message, for standard history: the leading system messages are joined into the
+     * first one, and every later system message becomes a user message in its place. A prompt with no system message
+     * is returned as it is.
+     *
+     * @param list<array{role: string, content: string}> $messages
+     * @return list<array{role: string, content: string}>
+     */
+    public static function withSingleSystem(array $messages): array
+    {
+        $leading = [];
+        while ($messages !== [] && ($messages[0]['role'] ?? null) === 'system') {
+            $leading[] = (string) array_shift($messages)['content'];
+        }
+        $messages = array_map(static fn (array $message): array => ($message['role'] ?? null) === 'system'
+            ? ['role' => 'user'] + $message : $message, $messages);
+        if ($leading === []) {
+            return $messages;
+        }
+
+        return [['role' => 'system', 'content' => implode("\n\n", array_filter($leading, static fn (string $part): bool => $part !== ''))], ...$messages];
+    }
+
+    /**
+     * Splits the rendered sections for standard history: the system message parts and the user message sections.
+     *
+     * Each core section, with the plugin sections that follow it, is one user section. The system message keeps only
+     * STANDARD_SYSTEM_SECTIONS themselves; plugin sections after them open the user sections. <character> comes first,
+     * then the profile sections that stood before it (relationships to inventory), then the rest in their order
+     * (world to points of interest, the context guidance last).
+     *
+     * @param array<int|string, string> $system The sections by tag, plugin sections as "plugin:<name>", formatted.
+     * @return array{0: list<string>, 1: list<list<string>>}
+     */
+    private static function standardLayout(array $system): array
+    {
+        $groups = [];
+        $anchor = '';
+        foreach ($system as $key => $part) {
+            if (is_int($key)) {
+                $anchor = 'context_guidance';
+            } elseif (!str_starts_with($key, 'plugin:')) {
+                $anchor = $key;
+            }
+            $groups[$anchor][] = $part;
+        }
+        $head = [];
+        $leading = [];
+        foreach (self::STANDARD_SYSTEM_SECTIONS as $tag) {
+            $parts = $groups[$tag] ?? [];
+            $head[] = array_shift($parts) ?? '';
+            if ($parts !== []) {
+                $leading[] = $parts;
+            }
+            unset($groups[$tag]);
+        }
+        $keys = array_keys($groups);
+        $character = array_search('character', $keys, true);
+        if ($character !== false) {
+            // The character first; the profile sections that stood before it follow it.
+            $keys = [...array_slice($keys, $character, 1), ...array_slice($keys, 0, $character), ...array_slice($keys, $character + 1)];
+        }
+
+        return [$head, [...$leading, ...array_map(static fn (int|string $key): array => $groups[$key], $keys)]];
+    }
+
     private static function withPluginSections(array $system, mixed $pluginSections, array $reserved = []): array
     {
         if (!is_array($pluginSections) || $pluginSections === []) {
@@ -1722,7 +1818,8 @@ final class PromptManager
             // Equipment, condition, groups and recent developments were escaped above; the rest is escaped here.
             $content = in_array($tag, ['equipment', 'condition', 'groups', 'recent_developments'], true) ? $content : self::escape($content);
             // A one-line block is a field ("- Activity: ..." in Markdown); a longer one, or a list, keeps its own section.
-            $parts[] = trim($content) !== '' && !str_contains(trim($content), "\n") && !str_starts_with(trim($content), '- ')
+            // The bio is always its own section ("### Bio"), however short.
+            $parts[] = $tag !== 'bio' && trim($content) !== '' && !str_contains(trim($content), "\n") && !str_starts_with(trim($content), '- ')
                 ? "<{$tag}>" . trim($content) . "</{$tag}>" : self::section($tag, $content);
         }
         // Consecutive one-line fields form one list; anything else is set apart by a blank line.
