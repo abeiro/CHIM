@@ -1754,7 +1754,7 @@
                         const ready = connector.readiness?.status === 'configured';
                         item.text.textContent = !chosen ? '—' : connector.missing ? 'Missing connector' : (connector.label || 'Unnamed connector');
                         item.tag.hidden = !borrowed && (ready || !chosen);
-                        item.tag.textContent = [borrowed ? 'as Standard' : '',chosen && !ready ? '⚠\u{FE0F} not ready' : ''].filter(Boolean).join(' · ');
+                        item.tag.textContent = [borrowed ? 'as Standard' : '',chosen && !ready ? 'not ready' : ''].filter(Boolean).join(' · ');
                         item.entry.dataset.state = !chosen ? 'unset' : !ready ? 'problem' : borrowed ? 'fallback' : 'set';
                         item.entry.title = item.name+': '+(!chosen ? 'no connector' : item.text.textContent+(connector.model ? ' · '+connector.model : ''));
                         if (!chosen) { unset.push(item.name); continue; }
@@ -1774,7 +1774,7 @@
                         const ready = connector.readiness?.status === 'configured';
                         item.text.textContent = !chosen ? '—' : connector.missing ? 'Missing connector' : (connector.label || 'Unnamed connector');
                         item.tag.hidden = ready || !chosen;
-                        item.tag.textContent = chosen && !ready ? '⚠\u{FE0F} not ready' : '';
+                        item.tag.textContent = chosen && !ready ? 'not ready' : '';
                         item.entry.dataset.state = !chosen ? 'unset' : !ready ? 'problem' : 'set';
                         item.entry.title = item.name+': '+(!chosen ? 'no connector' : item.text.textContent+(connector.model ? ' · '+connector.model : ''));
                         if (!chosen) {
@@ -1835,7 +1835,7 @@
                 opened = true;
                 const tags = knowledgeTags.control.value;
                 const dialog = document.createElement('dialog'); dialog.className = 'npc-knowledge-dialog'; dialog.setAttribute('aria-labelledby','npc-knowledge-title');
-                dialog.innerHTML = '<h2 id="npc-knowledge-title">Oghma knowledge preview</h2><button type="button" data-close>Close</button><p>Uses the tags currently shown in the editor. This previews tag access; dialogue also depends on settings, context and prompt limits. Closing keeps your edits.</p><details><summary>Tags used</summary><pre data-tags></pre></details><form><label>Search accessible topic or text<input name="q" maxlength="128"></label><label>Category<select name="category"><option value="">All categories</option></select></label><button type="submit">Search</button></form><p role="status"></p><div data-rows></div><nav aria-label="Knowledge preview pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav>';
+                dialog.innerHTML = '<header class="npc-knowledge-head"><h2 id="npc-knowledge-title">Oghma knowledge preview</h2><button type="button" data-close>Close</button></header><p>Uses the tags currently shown in the editor. This previews tag access; dialogue also depends on settings, context and prompt limits. Closing keeps your edits.</p><details><summary>Tags used</summary><pre data-tags></pre></details><form><label>Search accessible topic or text<input name="q" maxlength="128"></label><label>Category<select name="category"><option value="">All categories</option></select></label><button type="submit">Search</button></form><p role="status"></p><div data-rows></div><nav aria-label="Knowledge preview pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav>';
                 page.append(dialog); dialog.showModal(); dialog.querySelector('[data-close]').focus();
                 dialog.querySelector('[data-tags]').textContent = tags || 'No explicit tags';
                 const search = dialog.querySelector('form'), status = dialog.querySelector('[role=status]');
@@ -2146,7 +2146,7 @@
         // NPC's saved character ID, so the open draft here stays as it is. Only an ID the diaries page accepts is used.
         if (saved && mode === 'edit' && characterId !== null && characterId <= 2147483647 && typeof uiBase === 'string' && pageHeading) {
             const diaryUrl = uiBase+'/?'+new URLSearchParams({section:'roleplay',tab:'diaries',character:String(characterId)});
-            const diaryButton = make('button',{type:'button',class:'secondary','data-npc-view-diary':'',title:'Open this NPC\'s diary in CHIM Diaries (new tab)',text:'View Diary'});
+            const diaryButton = make('button',{type:'button',class:'secondary','data-npc-view-diary':'',title:'Open this NPC\'s diary in CHIM Diaries (new tab)',text:'View diary'});
             diaryButton.addEventListener('click',() => { window.open(diaryUrl,'_blank','noopener'); });
             const diaryBefore = pageHeading.querySelector('[data-npc-biography-generate]') || pageHeading.querySelector('.npc-editor-actions #cancel-form');
             if (diaryBefore) diaryBefore.before(diaryButton);
@@ -2506,8 +2506,8 @@
                 npc_favorite:'Favorite',lock_profile:'Lock This NPC',prompt_head:'Prompt Head',oghma_knowledge_tags:'Oghma Tags',
                 emote_moods:'Emote Moods',dynamic_profile:'Dynamic Profile',metadata:'Metadata',extended_data:'Extended data',relationships:'Relationships'};
             const BIO_ENVELOPE = new Set(['export_version','export_date','skills','goals','chim_goals']);
-            const exportButton = make('button',{type:'button',class:'secondary','data-npc-bio-export':'',title:'Export NPC biography to JSON file',text:'Export Bio'});
-            const importButton = make('button',{type:'button',class:'secondary','data-npc-bio-import':'',title:'Import biography from another NPC\'s export file',text:'Import Bio'});
+            const exportButton = make('button',{type:'button',class:'secondary','data-npc-bio-export':'',title:'Export NPC biography to JSON file',text:'Export bio'});
+            const importButton = make('button',{type:'button',class:'secondary','data-npc-bio-import':'',title:'Import biography from another NPC\'s export file',text:'Import bio'});
             const transferStatus = make('p',{class:'npc-biography-status npc-bio-transfer-status',role:'status','data-npc-bio-transfer-status':''});
             // Donor header order: Save, Export Bio, Import Bio, Reset NPC, View Diary, AI Generate Profile, Close. Each anchor
             // is used only when present, so a control left out of this editor is not brought back.
@@ -2648,7 +2648,7 @@
             const blocked = () => {
                 if (!form.isConnected) return 'This editor is closed.';
                 if (versionsHeld()) return 'Check the profile restore or reload the NPC first.';
-                if (importing) return 'Import Bio is still reading its file. Wait for it to finish.';
+                if (importing) return 'Import bio is still reading its file. Wait for it to finish.';
                 if (resetting) return 'Reset NPC is still reading the bundled biography. Wait for it to finish.';
                 if (picking) return 'The biography library is still reading an entry. Wait for it to finish.';
                 if (last.phase === 'saving' || last.phase === 'unknown' || last.phase === 'reviewed') return 'Finish or check your save first.';
@@ -2663,11 +2663,11 @@
                 if (reason) { say(reason); return; }
                 let data, result;
                 try { data = JSON.parse(text.replace(/^\uFEFF/,'')); }
-                catch { say('Import Bio: '+fileName+' is not valid JSON. Nothing was changed.'); return; }
+                catch { say('Import bio: '+fileName+' is not valid JSON. Nothing was changed.'); return; }
                 try { result = plan(data); }
-                catch (error) { say('Import Bio: '+error.message+' Nothing was changed.'); return; }
+                catch (error) { say('Import bio: '+error.message+' Nothing was changed.'); return; }
                 if (!result.changes.length) {
-                    say('Import Bio: '+(result.same ? 'the file matches this NPC\'s biography' : 'the file has no biography text this editor can import')+'. Nothing was changed.'+(result.notes.length ? ' '+result.notes.join(' ') : ''));
+                    say('Import bio: '+(result.same ? 'the file matches this NPC\'s biography' : 'the file has no biography text this editor can import')+'. Nothing was changed.'+(result.notes.length ? ' '+result.notes.join(' ') : ''));
                     return;
                 }
                 const source = typeof data.npc_name === 'string' && data.npc_name.trim() ? Array.from(data.npc_name.replace(/[\u0000-\u001f\u007f]+/g,' ').trim()).slice(0,80).join('') : 'Unknown';
@@ -2680,7 +2680,7 @@
                     .concat(cleared.length ? ['Clears: '+cleared.join(', ')+'.'] : [])
                     .concat(result.notes, result.left.length ? ['Not imported: '+result.left.join(', ')+'.'] : [])
                     .concat(['','The NPC name, profile, voice and other settings stay as they are. Nothing is stored until you press Save.']).join('\n');
-                if (!window.confirm(message)) { say('Import Bio cancelled. Nothing was changed.'); return; }
+                if (!window.confirm(message)) { say('Import bio cancelled. Nothing was changed.'); return; }
                 // The editor may have changed while the confirmation was open.
                 const late = blocked();
                 if (late) { say(late); return; }
@@ -2704,14 +2704,14 @@
                     const file = input.files?.[0];
                     if (chooser === input) dropChooser();
                     if (!file) return;
-                    if (file.size > BIO_FILE_MAX) { say('Import Bio: choose a file no larger than '+(BIO_FILE_MAX/1024)+' KiB. Nothing was changed.'); return; }
+                    if (file.size > BIO_FILE_MAX) { say('Import bio: choose a file no larger than '+(BIO_FILE_MAX/1024)+' KiB. Nothing was changed.'); return; }
                     importing = true; importButton.disabled = true; say('Reading '+file.name+'…');
                     let text = null;
                     try { text = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()); }
                     catch { text = null; }
                     finally { importing = false; importButton.disabled = false; }
                     if (!form.isConnected) return;
-                    if (text === null) { say('Import Bio: '+file.name+' is not UTF-8 text. Nothing was changed.'); return; }
+                    if (text === null) { say('Import bio: '+file.name+' is not UTF-8 text. Nothing was changed.'); return; }
                     apply(text,file.name);
                     if (importButton.isConnected) importButton.focus();
                 });
@@ -3061,7 +3061,7 @@
                 const REPORT_COST = 'Sends one AI request to the server\'s model, which may use paid tokens. Nothing is saved.';
                 const REPORT_TIMEOUT = 120000, REPORT_SHOWN = 20000;
                 const versionsButton = make('button',{type:'button',class:'secondary','data-npc-profile-versions':'','aria-haspopup':'dialog',
-                    title:'Browse and restore previous versions of this NPC\'s profile',text:'Profile Versions'});
+                    title:'Browse and restore previous versions of this NPC\'s profile',text:'Profile versions'});
                 // Donor order: right after View Diary. Without it, after the last biography button, else before Generate or Close.
                 const versionsAfter = pageHeading?.querySelector('[data-npc-view-diary]') || pageHeading?.querySelector('[data-npc-bio-reset]') || pageHeading?.querySelector('[data-npc-bio-import]');
                 const versionsBefore = pageHeading?.querySelector('[data-npc-biography-generate]') || pageHeading?.querySelector('.npc-editor-actions #cancel-form');
@@ -3130,7 +3130,7 @@
                 // Why a restore cannot be sent now, or ''.
                 const restoreBlocked = () => {
                     if (!form.isConnected) return 'This editor is closed.';
-                    if (importing) return 'Import Bio is still reading its file. Wait for it to finish, then restore.';
+                    if (importing) return 'Import bio is still reading its file. Wait for it to finish, then restore.';
                     if (resetting) return 'Reset NPC is still reading the bundled biography. Wait for it to finish, then restore.';
                     if (hostUnsettled()) return 'Finish or check your save first. Restore is held until then.';
                     if (memoryHeld()) return 'Finish or check the middle-term memory save in Relationships first. Restore is held until then.';
@@ -3208,7 +3208,7 @@
                 const openVersions = ({check = false} = {}) => {
                     if (open || !page.isConnected || !form.isConnected) return;
                     if (!restoreState) versionsStatus.textContent = '';
-                    const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC Profile Versions'});
+                    const title = make('h2',{id:'npc-versions-title',tabindex:'-1',text:'NPC profile versions'});
                     const subtitle = make('p',{class:'npc-versions-sub',text:typeof saved.canonical_name === 'string' ? saved.canonical_name : ''});
                     const closeButton = make('button',{type:'button',class:'secondary','data-versions-close':'',text:'Close'});
                     const reportButton = make('button',{type:'button',class:'secondary','data-versions-report':'','aria-describedby':'npc-versions-report-cost',
@@ -3551,7 +3551,7 @@
                                 return;
                             }
                             setRestore({phase:'changed',heading:'The stored profile changed',
-                                lead:'Profile Versions: the stored profile changed after the restore was sent, so the restore was probably stored (or someone else edited this NPC).',
+                                lead:'Profile versions: the stored profile changed after the restore was sent, so the restore was probably stored (or someone else edited this NPC).',
                                 reloadNotice:'The NPC was read again after the profile versions check.'});
                             say('');
                             focusOutcome();
@@ -3569,7 +3569,7 @@
                         const dropped = view.report?.phase === 'loading' ? 'cancelled' : view.report ? 'cleared' : '';
                         if (!cancelReport(true) && view.report) { view.report = null; renderReport(); }
                         setBusy(true);
-                        setRestore({phase:'sending',notice:'Profile Versions: a restore is being sent. Save is held until the server answers.'});
+                        setRestore({phase:'sending',notice:'Profile versions: a restore is being sent. Save is held until the server answers.'});
                         say('Restoring '+versionName(version)+'… '+(dropped === 'cancelled' ? 'The pending evolution report was cancelled; its answer is ignored. '
                             : dropped ? 'The evolution report was cleared: it described the profile before this restore. ' : '')+'Wait for the server\'s answer; this window stays open until it comes.');
                         let response = null, result = null, failure = 'the connection failed';
@@ -3590,7 +3590,7 @@
                         const ok = response?.ok && plain(result) && typeof result.changed === 'boolean' && isRevision(result.revision) && plain(item) && item.character_id === characterId;
                         if (ok && result.changed) {
                             setRestore({phase:'changed',heading:'Profile restored',
-                                lead:'Profile Versions: restored '+versionName(version)+'. The profile from before was kept as a new version.',
+                                lead:'Profile versions: restored '+versionName(version)+'. The profile from before was kept as a new version.',
                                 reloadNotice:'Profile restored: '+versionName(version)+'. The NPC was read again.'});
                             if (live) teardown();
                             reloadAfter();
@@ -3599,7 +3599,7 @@
                         // A known refusal wrote nothing. The window reads the list again or shows why; a closed one reports under the header.
                         const refused = (heading,text,reread = false) => {
                             setRestore(null);
-                            if (!live) { versionsStatus.textContent = 'Profile Versions: '+text; return; }
+                            if (!live) { versionsStatus.textContent = 'Profile versions: '+text; return; }
                             if (reread) { load(text); return; }
                             view.note = {heading,text};
                             say('Restore refused: '+(error || 'HTTP '+code)+'. Nothing was restored.','error');
@@ -3614,7 +3614,7 @@
                         // Any other answer, a 5xx with an error text included, may or may not have stored the restore.
                         const reason = !response ? failure : response.ok ? 'HTTP '+code+' with an answer this editor cannot read' : 'HTTP '+code+(error ? ': '+error : '');
                         setRestore({phase:'unknown',revision:data.revision,hash:data.hash,reason,
-                            notice:'Profile Versions: restore outcome unknown ('+reason+'). Save is held until you check the versions. Do not send the restore again.'},!live);
+                            notice:'Profile versions: restore outcome unknown ('+reason+'). Save is held until you check the versions. Do not send the restore again.'},!live);
                         if (!live) return;
                         say('Restore outcome unknown.','error');
                         focusOutcome();

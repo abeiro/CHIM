@@ -87,7 +87,7 @@
         // Switching between Request and Result reuses the record already read; nothing is sent again.
         const show = shown => {
             kind = shown;
-            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' Payload (ID ' + Number(id) + ')';
+            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' payload (ID ' + Number(id) + ')';
             current.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
             if (item) current.querySelector('pre').textContent = JSON.stringify(payloadOf(item, kind),null,2);
             remember(id, kind);
@@ -115,7 +115,7 @@
 
     // Donor button row (Previous, Next, Limit 100, Limit 200) with chim's Refresh, then the GET filter form on the same line.
     // Empty filter fields are left out of the address and a new filter starts at the first page.
-    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-primary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
+    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter request logs">
             <label>Log<select name="log">${Object.entries(LOGS).map(([value, label]) => `<option value="${value}"${value === log ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
             ${log ? '' : `<label>Purpose<select name="purpose"><option value="">All</option>${filters.purpose ? `<option value="${escape(filters.purpose)}" selected>${escape(filters.purpose)}</option>` : ''}</select></label>`}
@@ -177,7 +177,7 @@
         if (offset + list.items.length < list.total) {
             const pages = content.querySelector('.control-toolbar .btn-row');
             const previous = pages.querySelector('[data-page="previous"]');
-            const next = `<a class="btn-base btn-primary" data-page="next" href="${escape(url({offset:String(offset + limit)}))}">Next</a>`;
+            const next = `<a class="btn-base btn-secondary" data-page="next" href="${escape(url({offset:String(offset + limit)}))}">Next</a>`;
             if (previous) previous.insertAdjacentHTML('afterend', next); else pages.insertAdjacentHTML('afterbegin', next);
         }
         content.querySelectorAll('[data-payload]').forEach(button => button.addEventListener('click',() => { openPayload(button.dataset.id,button.dataset.payload,button); }));

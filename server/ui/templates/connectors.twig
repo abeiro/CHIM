@@ -8,7 +8,6 @@
 {# All four connector menus share LLM's compact .chim-page-head row; connector-workbench.css owns its spacing. #}
 {% set page = {class: 'connectors-page connectors-' ~ connector_tab, title: connector_title, note: connector_description,
     head_class: 'cw-page-head', shell: true} %}
-{% set connector_icons = {'llm': '🧠', 'ttscfg': '🔊', 'sttcfg': '🎤', 'ittcfg': '🖼️', 'musiccfg': '🎵'} %}
 {% block title %}{{ connector_title }} · CHIM{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/connectors.css">
@@ -33,7 +32,7 @@
                 {% if connector_entity not in ['stt-connector', 'music-connector'] %}
                 <div class="btn-row sidebar-action-grid{{ transfer ? '' : ' single-action' }}">
                     <a class="btn-save" data-new href="{{ ui_base_path|e }}/configuration?tab={{ connector_tab|e }}&amp;new=1">New</a>
-                    {% if transfer %}<button type="button" class="btn-primary" data-import>Import</button>{% endif %}
+                    {% if transfer %}<button type="button" class="btn-secondary" data-import>Import</button>{% endif %}
                 </div>
                 {% endif %}
                 <p class="connector-transfer-status" data-transfer-status role="status"></p>

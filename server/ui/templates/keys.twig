@@ -32,7 +32,7 @@
     <button id="keys-retry" type="button" class="button" hidden>Retry loading keys</button>
 
     <div class="content-grid">
-        {% embed 'components/card.twig' with {card: {element: 'div', class: 'full-width-section', region: true, id: 'keys-presets-title', title: 'Provider Keys'}} %}
+        {% embed 'components/card.twig' with {card: {element: 'div', class: 'full-width-section', region: true, id: 'keys-presets-title', title: 'Provider keys'}} %}
         {% block body %}
             <p id="keys-global-state" class="key-intro key-global-state" role="status" hidden></p>
             <div class="key-list" id="provider-list">
@@ -52,11 +52,11 @@
         {% endblock %}
         {% endembed %}
 
-        {% embed 'components/card.twig' with {card: {element: 'div', class: 'full-width-section', region: true, id: 'keys-custom-title', title: 'Custom Keys'}} %}
+        {% embed 'components/card.twig' with {card: {element: 'div', class: 'full-width-section', region: true, id: 'keys-custom-title', title: 'Custom keys'}} %}
         {% block body %}
             <p class="key-intro">Keys saved in CHIM. The saved key is never shown; paste a new one to replace it.</p>
             <div id="custom-keys" class="key-list"></div>
-            <button type="button" id="keys-add-custom" class="action-button add-new" disabled>Add Custom Key</button>
+            <button type="button" id="keys-add-custom" class="action-button add-new" disabled>Add custom key</button>
         {% endblock %}
         {% endembed %}
     </div>

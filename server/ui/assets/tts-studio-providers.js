@@ -276,12 +276,12 @@
 
     const badgeFor = (key) => {
         const state = providers[key];
-        if (!shared.loaded) return ['Not Checked', 'unconfigured', 'Status is checked only when you press Check Status.'];
+        if (!shared.loaded) return ['Not checked', 'unconfigured', 'Status is checked only when you press Check Status.'];
         if (info(key).pending) return ['Pending', 'unconfigured', `${CATALOG[key].label} Studio actions are not on this server yet.`];
         if (connectorsFor(key).length === 0) return ['No Connector', 'unconfigured', `No saved TTS connector uses the ${CATALOG[key].label} driver.`];
         if (state.statusBusy) return ['Checking', 'unconfigured', 'Checking status…'];
         const status = state.status;
-        if (!status) return ['Not Checked', 'unconfigured', 'Status is checked only when you press Check Status.'];
+        if (!status) return ['Not checked', 'unconfigured', 'Status is checked only when you press Check Status.'];
         if (status.error) return ['Unknown', 'unconfigured', status.error];
         if (status.reachable === true) return ['Connected', 'connected', status.message];
         if (status.reachable === null && status.configured) return ['Configured', 'configured', status.message];

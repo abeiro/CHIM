@@ -103,7 +103,7 @@ ChimUi.page('locations', ctx => {
     };
     const paintScope = () => {
         const source = list.filters.source;
-        el.heading.textContent = ['custom', 'shared', 'playthrough'].includes(source) ? 'Custom Locations' : (source === 'game' ? 'Game Locations' : 'All Locations');
+        el.heading.textContent = ['custom', 'shared', 'playthrough'].includes(source) ? 'Custom locations' : (source === 'game' ? 'Game locations' : 'All locations');
         el.scope.textContent = source !== 'game' && list.playthroughId === null
             ? 'No playthrough is active: custom locations of a playthrough are not listed, and custom locations cannot be changed until one is.'
             : '';
@@ -180,9 +180,9 @@ ChimUi.page('locations', ctx => {
         if (filtered) return 'No location matches these filters.';
         return {
             game: 'No game locations yet. They arrive with the game\'s location sync.',
-            shared: 'No shared custom locations yet. Use Add Custom Location, or Save this place in the game.',
-            playthrough: list.playthroughId === null ? 'No playthrough is active, so there are no custom locations of a playthrough to show.' : 'No custom locations in this playthrough yet. Use Add Custom Location, or Save this place in the game.',
-            custom: 'No custom locations yet. Use Add Custom Location, or Save this place in the game.',
+            shared: 'No shared custom locations yet. Use Add custom location, or Save this place in the game.',
+            playthrough: list.playthroughId === null ? 'No playthrough is active, so there are no custom locations of a playthrough to show.' : 'No custom locations in this playthrough yet. Use Add custom location, or Save this place in the game.',
+            custom: 'No custom locations yet. Use Add custom location, or Save this place in the game.',
         }[list.filters.source] || 'No locations yet. Game locations arrive with the game\'s location sync; custom locations are added here or in the game.';
     };
 
@@ -288,7 +288,7 @@ ChimUi.page('locations', ctx => {
             <select id="location-parent" name="parent" aria-describedby="location-parent-hint"><option value=""${current ? '' : ' selected'}>${item ? 'No parent' : 'Nearest game location'}</option>${current}</select>`;
     };
     const footer = buttons => `<div class="locations-block" data-location-block hidden><p role="alert" data-location-block-text></p><button type="button" data-location-reload>Reload saved values</button></div>
-        <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer">${buttons}<button type="button" class="btn-cancel" data-location-cancel>Cancel</button></div>`;
+        <p data-location-editor-status role="status" tabindex="-1"></p><div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button>${buttons}</div>`;
     const factsTable = facts => '<table class="locations-facts"><tbody>' + facts.map(([key, value]) => `<tr><th scope="row">${escape(key)}</th><td>${escape(value)}</td></tr>`).join('') + '</tbody></table>';
     const positionText = item => item.position ? `${item.position.x}, ${item.position.y} (${item.position.source === 'manual' ? 'placed by hand' : item.position.source.replace(/_/g, ' ')})` : 'none';
 
@@ -345,7 +345,7 @@ ChimUi.page('locations', ctx => {
                 ${descriptionField(item.description)}
                 ${tagChoices(item.tags)}
                 ${parentField(item)}
-                ${footer('<button type="submit" class="btn-save" data-location-save>Save Changes</button>' + promote + '<button type="button" class="danger" data-location-delete>Delete</button>')}
+                ${footer('<button type="submit" class="btn-save" data-location-save>Save changes</button>' + promote + '<button type="button" class="danger" data-location-delete>Delete</button>')}
             </form>`;
         }
         el.editor.innerHTML = head + factsTable(facts) + form;
@@ -358,7 +358,7 @@ ChimUi.page('locations', ctx => {
 
     const renderCreate = () => {
         const shared = record.draftKind === 'curated';
-        el.editor.innerHTML = `<h3 id="locations-editor-heading" tabindex="-1">Add Custom Location</h3>
+        el.editor.innerHTML = `<h3 id="locations-editor-heading" tabindex="-1">Add custom location</h3>
             <form class="locations-form" data-location-form novalidate aria-labelledby="locations-editor-heading">
             <fieldset class="locations-choice"><legend>Who sees it:</legend>
                 <label><input type="radio" name="kind" value="player"${shared ? '' : ' checked'}> This playthrough only</label>
@@ -392,7 +392,7 @@ ChimUi.page('locations', ctx => {
             ${tagChoices([])}
             ${parentField(null)}
             <p data-location-editor-status role="status" tabindex="-1"></p>
-            <div class="modal-footer"><button type="submit" class="btn-save" data-location-save>Add Location</button><button type="button" class="btn-cancel" data-location-cancel>Cancel</button></div>
+            <div class="modal-footer"><button type="button" class="btn-cancel" data-location-cancel>Cancel</button><button type="submit" class="btn-save" data-location-save>Add location</button></div>
             </form>`;
         record.form = true;
         refreshEditor();

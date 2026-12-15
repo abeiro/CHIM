@@ -332,12 +332,12 @@ ChimUi.page('plugins', ctx => {
 
     scanButton.addEventListener('click',async () => {
         if (busy || unknown || !listOk) return;
-        const answer = await confirmAction({title:'Scan Server Folder (Advanced)',
+        const answer = await confirmAction({title:'Scan server folder (advanced)',
             body:'<p>Read the plugins folder on this server and update the installed list. Nothing is downloaded. Plugins from Skyrim mods do not need this: they install when you launch Skyrim.</p><ul>'
                 + '<li>A new folder is installed disabled; its install steps and database migrations run now.</li>'
                 + '<li>A changed folder version, a removed folder, or an invalid or incompatible folder stops an enabled plugin and is shown in its Status.</li>'
                 + '<li>A plugin whose folder problem is gone returns disabled. Others keep their state.</li></ul>',
-            confirm:'Scan Folder'},scanButton);
+            confirm:'Scan folder'},scanButton);
         if (!answer || busy || unknown || !listOk) return;
         busy = true; syncControls(); say('Scanning the plugins folder…');
         let message, alert = false;

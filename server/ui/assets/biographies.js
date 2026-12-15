@@ -204,10 +204,10 @@
     const renderProfile = (values,{matching=null}={}) => {
         const profile = element('div','bio-profile');
         const lead = element('section','bio-profile-group bio-profile-lead');
-        lead.append(element('h3','','Summary Bio'));
+        lead.append(element('h3','','Summary bio'));
         lead.append(hasText(values.core) ? element('div','bio-profile-text',String(values.core)) : element('div','bio-profile-text bio-empty','No summary bio.'));
         const tags = element('section','bio-profile-group');
-        tags.append(element('h3','','Oghma Tags'));
+        tags.append(element('h3','','Oghma tags'));
         const tagBox = element('div','bio-profile-tags'); tagBox.append(tagsCell(values.oghma_knowledge_tags ?? null)); tags.append(tagBox);
         profile.append(lead,tags);
         const missing = [];
@@ -247,7 +247,7 @@
     // Donor Oghma Knowledge dialog over the native tag-access preview; it never changes the biography or its draft.
     const openOghma = (name,getTags,opener) => {
         let closed = false, loading = false, sequence = 0, controller = null, tags = null, offset = 0, total = 0, filters = {q:'',category:''};
-        const dialog = opened({title:'Oghma Knowledge: ' + name,opener,wide:true,onClose:()=>{ closed = true; sequence++; controller?.abort(); }});
+        const dialog = opened({title:'Oghma knowledge: ' + name,opener,wide:true,onClose:()=>{ closed = true; sequence++; controller?.abort(); }});
         dialog.content.innerHTML = '<p role="status" class="bio-status" data-loading>Loading Oghma knowledge...</p><div class="oghma-filters"><form class="bio-oghma-form" data-filters><div class="bio-oghma-search"><label for="oghma-search-' + dialog.dialog.getAttribute('aria-labelledby') + '">Search Topics &amp; Descriptions:</label><input type="text" id="oghma-search-' + dialog.dialog.getAttribute('aria-labelledby') + '" name="q" maxlength="128" placeholder="Search knowledge articles..."></div><div class="bio-oghma-category"><label for="oghma-category-' + dialog.dialog.getAttribute('aria-labelledby') + '">Category:</label><select id="oghma-category-' + dialog.dialog.getAttribute('aria-labelledby') + '" name="category"><option value="">All Categories</option></select></div><div class="bio-oghma-buttons"><button type="submit" class="action-button bio-oghma-apply">Apply Filters</button><button type="button" class="btn-base" data-clear>Clear</button></div></form><p class="bio-oghma-tags" data-effective></p><details><summary>Tags used for this preview</summary><pre data-tags></pre></details></div><div class="oghma-table-container"><table><caption class="visually-hidden">Accessible Oghma knowledge</caption><thead><tr><th scope="col">Topic</th><th scope="col">Knowledge Level</th><th scope="col">Description</th></tr></thead><tbody data-rows></tbody></table></div><div class="bio-oghma-empty" data-empty hidden></div><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous</button><span data-page></span><button type="button" class="action-button" data-next>Next</button></div><p class="bio-note">Preview of what the tags allow. Actual dialogue also depends on Oghma settings, the conversation and prompt limits.</p>';
         const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close);
@@ -267,7 +267,7 @@
                 if (closed || disposed || token !== sequence) return;
                 if (result.mode !== 'tag_access_preview' || result.retrieval_applied !== false || !Array.isArray(result.items) || !Array.isArray(result.effective_tags) || !Array.isArray(result.categories) || !Number.isSafeInteger(result.total) || result.total < 0) throw new Error('The server returned an invalid knowledge preview.');
                 offset = start; total = result.total;
-                const category = form.elements.namedItem('category'); category.replaceChildren(new Option('All Categories',''));
+                const category = form.elements.namedItem('category'); category.replaceChildren(new Option('All categories',''));
                 for (const value of result.categories) category.add(new Option(value,value));
                 if (filters.category && !result.categories.includes(filters.category)) category.add(new Option(filters.category + ' (no longer in catalog)',filters.category));
                 category.value = filters.category;
@@ -323,9 +323,9 @@
     const openProfile = (source,opener) => {
         const name = source.name ?? source.npc_name;
         const bundled = source.source === 'stock' || (view !== 'deleted' && source.id === undefined);
-        const dialog = opened({title:'Extended Profiles: ' + name,opener,onClose:()=>{ if (bundled) locate({}); }});
+        const dialog = opened({title:'Extended profiles: ' + name,opener,onClose:()=>{ if (bundled) locate({}); }});
         const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
-        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge';
+        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview knowledge';
         oghma.setAttribute('aria-label','Oghma knowledge of ' + name);
         oghma.addEventListener('click',()=>openOghma(name,async signal=>bundled ? (await fetchBundled(source.npc_name,signal)).oghma_knowledge_tags ?? null : source.fields?.oghma_knowledge_tags ?? null,oghma));
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(close,oghma);
@@ -382,7 +382,7 @@
     // Nested confirmation inside the editor: soft delete by ID with the editor's revision.
     const confirmDelete = (item,opener,fallback,onDeleted) => {
         let done = false;
-        const dialog = opened({title:'Delete NPC Entry',opener,fallback:()=>fallback,canClose:()=>!pending});
+        const dialog = opened({title:'Delete NPC entry',opener,fallback:()=>fallback,canClose:()=>!pending});
         dialog.content.innerHTML = '<p><strong data-name></strong></p><p>This moves the template to Deleted templates. It can be restored under the same ID. Existing NPCs are kept; future registrations stop using this template.</p><p role="status" class="bio-status"></p>';
         dialog.content.querySelector('[data-name]').textContent = item.name;
         const status = dialog.content.querySelector('[role=status]');
@@ -415,8 +415,8 @@
     // Donor Edit / Add New NPC Entry dialog. Existing templates PUT with their revision; new ones and bundled copies POST.
     const openEditor = (request,opener) => {
         let item = null, isNew = !request.id, rawGoals = null, form = null, deleted = false;
-        let title = 'Edit NPC Entry';
-        if (isNew) title = request.source ? 'Copy Stock Biography' : 'Add New NPC Entry';
+        let title = 'Edit NPC entry';
+        if (isNew) title = request.source ? 'Copy stock biography' : 'Add new NPC entry';
         const dialog = opened({title,opener,
             canClose:()=>{
                 if (pending) return false;
@@ -426,9 +426,9 @@
             onClose:()=>{ dirty = false; locate({}); }});
         locate(request.id ? {id:request.id} : {new:'1',...(request.source ? {source:request.source} : {})});
         dialog.content.innerHTML = '<p role="status" class="bio-status">Loading biography…</p>';
-        const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-save'; save.textContent = isNew ? 'Save' : 'Save Changes'; save.disabled = true;
+        const save = document.createElement('button'); save.type = 'submit'; save.className = 'btn-save'; save.textContent = isNew ? 'Save' : 'Save changes'; save.disabled = true;
         const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'btn-base btn-cancel'; cancel.textContent = 'Cancel';
-        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
+        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'btn-danger bio-delete'; remove.textContent = 'Delete'; remove.hidden = true;
         cancel.addEventListener('click',()=>dialog.close());
         dialog.footer.append(remove,oghma,cancel,save);
@@ -580,7 +580,7 @@
                 if (ok && creating) {
                     // A created template continues as an ordinary revision-checked edit of the saved record.
                     isNew = false; rawGoals = null; request.id = item.id; delete request.source;
-                    dialog.heading.textContent = 'Edit NPC Entry'; save.textContent = 'Save Changes'; locate({id:item.id});
+                    dialog.heading.textContent = 'Edit NPC entry'; save.textContent = 'Save changes'; locate({id:item.id});
                     render(); form.querySelector('[data-save-status]').textContent = 'Created revision ' + item.revision + '.';
                     return;
                 }
@@ -607,16 +607,16 @@
 
     // Recovery for a deleted authored template: read-only values and a revision-checked restore.
     const openRecovery = (id,opener) => {
-        const dialog = opened({title:'Deleted NPC Entry',opener,canClose:()=>!pending,onClose:()=>locate({})});
+        const dialog = opened({title:'Deleted NPC entry',opener,canClose:()=>!pending,onClose:()=>locate({})});
         locate({id});
         dialog.content.innerHTML = '<p role="status" class="bio-status">Loading deleted template…</p>';
         const restore = document.createElement('button'); restore.type = 'button'; restore.className = 'btn-save'; restore.textContent = 'Restore'; restore.disabled = true;
         const close = document.createElement('button'); close.type = 'button'; close.className = 'btn-base btn-cancel'; close.textContent = 'Close';
-        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview Knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
+        const oghma = document.createElement('button'); oghma.type = 'button'; oghma.className = 'action-button bio-oghma-button'; oghma.textContent = 'Preview knowledge'; oghma.title = 'Show which Oghma articles these knowledge tags give the NPC'; oghma.disabled = true;
         close.addEventListener('click',()=>dialog.close()); dialog.footer.append(restore,close,oghma); close.focus();
         api('/biography-template/' + encodeURIComponent(id)).then(({item})=>{
             if (disposed || dialog.isFinished()) return;
-            dialog.heading.textContent = 'Deleted NPC Entry: ' + item.name;
+            dialog.heading.textContent = 'Deleted NPC entry: ' + item.name;
             if (!item.deleted) {
                 dialog.content.innerHTML = '<p class="bio-callout">This template is not deleted. <a data-open>Open it</a></p>';
                 dialog.content.querySelector('a').href = url({id:item.id});

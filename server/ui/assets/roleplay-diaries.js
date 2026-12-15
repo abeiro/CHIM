@@ -184,7 +184,7 @@
 
     // ---- Preview and send ----
     const button = (label, onclick, kind = 'secondary-button', extra = {}) => el('button', {type: 'button', class: kind, onclick, ...extra}, label);
-    const previewButton = (label = 'Preview what will be sent') => button(label, () => runPreview(), 'save-button');
+    const previewButton = (label = 'Preview what will be sent') => button(label, () => runPreview(), 'btn-secondary');
     // The connector named by the preview: its connector_label (or "the chosen connector" when blank), followed by the optional
     // sanitized connector_host so consent names the destination even when a label outlives an endpoint move. Text only.
     const nonBlank = value => typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
@@ -201,7 +201,7 @@
             el('summary', {}, 'Character profile sent to the provider'),
             el('pre', {class: 'rd-profile-context bgl-text', text: preview.profile_context}));
         const facts = el('dl', {class: 'rd-facts'},
-            el('dt', {}, 'Diary Connector'), el('dd', {}, connectorName(preview)),
+            el('dt', {}, 'Diary connector'), el('dd', {}, connectorName(preview)),
             el('dt', {}, 'Lines'), el('dd', {}, String(sources.length)));
         const list = el('ol', {class: 'rd-sources'}, sources.map(source => el('li', {class: 'bgl-text', text: source.context_line})));
         const region = el('div', {class: 'rd-sources-region', tabindex: '0', role: 'region', 'aria-label': `The ${lines(sources.length)} that would be sent`}, list);
@@ -266,7 +266,7 @@
                 // The failure is announced here only, next to the way forward.
                 const {code, message, action} = state.failure;
                 nodes.push(el('p', {class: 'error', role: 'alert'}, message));
-                if (action === 'retry') nodes.push(button(code === 'provider_failed' ? 'Try again (preview first)' : 'Preview again', () => runPreview(), 'save-button', {'data-rd-focus': ''}));
+                if (action === 'retry') nodes.push(button(code === 'provider_failed' ? 'Try again (preview first)' : 'Preview again', () => runPreview(), 'btn-secondary', {'data-rd-focus': ''}));
                 else if (action === 'profiles') nodes.push(el('div', {class: 'bgl-history-toolbar'},
                     el('a', {href: `${uiBase}/entity/profile`, class: 'button', 'data-rd-focus': ''}, 'Open profiles'),
                     button('Preview again', () => runPreview())));
@@ -280,7 +280,7 @@
                     already_written: 'The entry was written. Refresh the entries to see it.',
                 }[state.cancelState] ?? 'No answer came back, so the request may still be running or may have written an entry. Refresh the entries before asking again, or cancel it.'),
                     el('div', {class: 'bgl-history-toolbar'},
-                        button('Refresh entries', () => loadEntries({unlock: true}), 'save-button', {'data-rd-focus': ''}),
+                        button('Refresh entries', () => loadEntries({unlock: true}), 'btn-secondary', {'data-rd-focus': ''}),
                         button(state.cancelState === 'pending' ? 'Cancelling…' : 'Cancel request', () => runCancel(), 'delete-button', {disabled: cancelOff})));
                 break;
             }
@@ -529,7 +529,7 @@
     const renderNobody = () => {
         sub.textContent = 'No NPC has written a diary entry in this playthrough yet.';
         entriesBody.replaceChildren(el('p', {class: 'rd-empty'}, 'Choose an NPC to ask for the first entry.'),
-            el('button', {type: 'button', class: 'save-button rd-first', onclick: () => openPicker()}, 'Choose an NPC'));
+            el('button', {type: 'button', class: 'btn-secondary rd-first', onclick: () => openPicker()}, 'Choose an NPC'));
         setAuthorControls();
     };
     const loadDiarists = async () => {

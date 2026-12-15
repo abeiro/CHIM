@@ -194,7 +194,7 @@
             <div class="slv-assist-head">
                 <h2 id="slv-assist-title">Diagnose</h2>
                 <span class="slv-assist-model" data-assist-model></span>
-                <button type="button" class="slv-btn slv-assist-close" data-assist-close aria-label="Close Diagnose">&#10005;</button>
+                <button type="button" class="slv-btn slv-assist-close" data-assist-close aria-label="Close diagnosis">&#10005;</button>
             </div>
             <div class="slv-assist-log" data-assist-log aria-live="polite">
                 <div class="slv-assist-intro">
