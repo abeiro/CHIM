@@ -2,7 +2,7 @@
 
 /**
  * Holds the fixed rules of Gameplay Dynamic Oghma: hold tags and neighbours, game days, names, fact templates,
- * rumor spread and the "heard of" name matching.
+ * rumor spread and the name matching of lore heard and books.
  *
  * Nothing here reads or writes the database; GameplayOghmaWorker applies the
  * rules to the game record. Only holds, existing faction tags and NPC name

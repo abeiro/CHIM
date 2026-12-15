@@ -738,9 +738,6 @@ witnesses saw, and news spreading through the holds. Its rows live in
 - **Relationship.** A settled relationship change between two NPCs with
   |affinity| ≥ `relationship_affinity`, or any type but neutral, makes it
   advanced.
-- **Heard of.** A line that names an NPC with an article (its name or a unique
-  alias of four letters or more, as whole words) gives the listener and the
-  NPCs nearby that NPC's basic level, at most `heard_of_per_line` names.
 - **Deaths.** `killed` / `died` of an NPC with an article writes "<victim> was
   killed by <killer> at <place>." on the victim's article, "<killer> killed
   <victim> at <place>." on the killer's and a place line on the place's
@@ -949,7 +946,7 @@ written again.
 worker, the death watch and gameplay rows in prompts), `shadow` (off; records
 but keeps everything out of prompts), `knows.enabled`, `knows.talk_days` (3),
 `knows.party_days` (3), `knows.relationship_affinity` (50), `knows.bgl_counts`,
-`knows.heard_of`, `knows.heard_of_per_line` (3), `knows.max_names_per_level`
+`knows.max_names_per_level`
 (64), `facts.deaths`, `facts.crime_murder`, `facts.crime_assault`,
 `facts.crime_theft`, `facts.crime_pickpocket`, `facts.place_articles`,
 `facts.max_per_article_day` (3), `rumors.enabled`, `rumors.hold_days` (1),
