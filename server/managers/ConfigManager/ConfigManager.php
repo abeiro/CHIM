@@ -690,7 +690,7 @@ final class ConfigManager
     public const BGL_SCHEDULE = 'bgl.schedule';
     public const BGL_CONTROL = 'bgl.control';
     public const BGL_RELATION = 'bgl.relation';
-    // Per NPC only. Unset stays on, so a daily companion keeps the letters it could already write.
+    // Per NPC only. Unset stays on, so a standard NPC or daily companion keeps the letters it could write.
     public const BGL_LETTERS = 'bgl.letters';
     // Per NPC only. Donor background_life_commands, but unset stays on so a run that already travels or trades still does.
     public const BGL_AUTO_ACTIONS = 'bgl.auto_actions';
@@ -1890,7 +1890,7 @@ final class ConfigManager
         ],
         self::BGL_SCHEDULE => [
             'type' => 'choice', 'choices' => self::BGL_SCHEDULES, 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Standard: a run every 8 game hours with actions. Daily: once a game day, thoughts and letters only.',
+            'description' => 'Standard: a run every 8 game hours with actions, and at most one letter a game day. Daily: once a game day, thoughts and letters only.',
         ],
         self::BGL_CONTROL => [
             'type' => 'choice', 'choices' => self::BGL_CONTROLS, 'default' => 'observe', 'scopes' => self::EVERY_SCOPE,
@@ -1898,12 +1898,12 @@ final class ConfigManager
         ],
         self::BGL_RELATION => [
             'type' => 'choice', 'choices' => self::BGL_RELATIONS, 'default' => 'detached', 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, carry out their orders and may write to the player. Detached NPCs never write.',
+            'description' => 'Companion NPCs (spouses, followers, stewards) remember recent talks with the player, carry out their orders and may write to the player. A detached NPC writes only on the standard schedule.',
         ],
         // NPC scope only, like enrollment. A profile or global value cannot turn letters on or off for every NPC.
         self::BGL_LETTERS => [
             'type' => 'bool', 'default' => true, 'scopes' => [self::SCOPE_NPC],
-            'description' => 'Lets this NPC write letters to the player while it is a daily companion. On when unset, so a daily companion keeps writing. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
+            'description' => 'Lets this NPC write letters to the player while it is on the standard schedule or a daily companion. On when unset, so such an NPC keeps writing. Off stops scheduled letters and new letter requests, and cancels a letter that is still waiting, without cancelling a Run now that is also waiting. Letters already stored stay stored.',
         ],
         // NPC scope only. A profile or global value cannot turn new travel and trades on or off for every NPC.
         self::BGL_AUTO_ACTIONS => [

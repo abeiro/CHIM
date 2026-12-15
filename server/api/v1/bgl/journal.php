@@ -21,8 +21,8 @@
  *
  * The answer also lists the roster (BglManager::overview()): each NPC with
  * its modes, place, when it was last seen and whether it was near the
- * player, its last run, whether a Run now is pending, may_write (a daily
- * companion) and letter_consent (its own bgl.letters, true when unset), its economy and job,
+ * player, its last run, whether a Run now is pending, may_write (a standard
+ * NPC or a daily companion) and letter_consent (its own bgl.letters, true when unset), its economy and job,
  * whether the anomaly guard suspended its trading, its drive state
  * (drive: {action, place, status} or null), and track_hours with
  * track_hours_effective (the observed or driven refresh age, then that age

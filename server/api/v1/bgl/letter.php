@@ -1,10 +1,10 @@
 <?php
 
 /**
- * Queues one Background Life letter from a daily companion to the player.
+ * Queues one Background Life letter from a standard NPC or a daily companion to the player.
  *
  * POST /api/v1/bgl/letter with {"playthrough_id": "<uuid>", "character_id": N}. The NPC must be on the
- * roster, be a daily companion (bgl.schedule daily and bgl.relation
+ * roster, be on bgl.schedule standard or a daily companion (bgl.schedule daily and bgl.relation
  * companion) and have Send Letters on (bgl.letters, per NPC, on when unset).
  * The bgl-life worker writes the letter on its next pass, within
  * the LLM budget. The letter is stored for the player and is not delivered
