@@ -787,7 +787,7 @@
                         </div>
                     </div>
                     <form id="search-form" class="npc-library-actions">
-                        ${operationAllowed(entity, 'update') && operationAllowed(entity, 'delete') ? '<button type="button" class="button" data-npc-bulk-open aria-haspopup="dialog"><span class="npc-glyph" aria-hidden="true">🧰</span> Bulk tools…</button>' : ''}
+                        ${operationAllowed(entity, 'update') && operationAllowed(entity, 'delete') ? '<button type="button" class="button" data-npc-bulk-open aria-haspopup="dialog">Bulk tools…</button>' : ''}
                         <div class="npc-search" role="search">
                             <label><span class="visually-hidden">Search NPCs</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search NPCs…" aria-label="Search NPCs"></label>
                             <button type="submit" class="secondary">Search</button>
