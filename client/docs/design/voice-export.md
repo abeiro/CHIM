@@ -48,7 +48,7 @@ best genuine line found automatically, so no hand-written voice list is needed:
    loose and inside `Data/*.bsa`. Archives are indexed once per session from their headers (about 0.7 s for the
    vanilla voice archives, on a worker thread); each line's length comes from its .fuz/.xwm/.wav header.
 2. The 24 longest lines from 3 to 14.5 s (the server keeps 15 s) whose names carry the line's form ID are ranked
-   on the game thread, four per task: the registered actor's own line item gives each response's text and emotion,
+   on the game thread, one per task (a frame never reads more than one): the registered actor's own line item gives each response's text and emotion,
    and the topic's subtype tells barks (combat, detection, crime, breathing) apart.
 3. `scoreLine` keeps full sentences (5 words or more, no stage directions) and prefers long, calm lines. The best one
    is sent with its text as `reference_text` and its score as `auto_score`.

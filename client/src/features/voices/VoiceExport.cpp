@@ -398,7 +398,8 @@ namespace chim {
     std::optional<VoiceExport::LineFacts> VoiceExport::readLine(RE::Actor* argActor, RE::TESTopicInfo* argInfo, std::size_t argResponse) {
         // The game's own line item gives each response's text and emotion; argResponse counts from 1,
         // as voice file names do.
-        if (!argActor || !argInfo || !argInfo->parentTopic || argResponse == 0) {
+        // A line whose topic has no owning quest is skipped: building it outside its scene is not known to be safe.
+        if (!argActor || !argInfo || !argInfo->parentTopic || !argInfo->parentTopic->ownerQuest || argResponse == 0) {
             return std::nullopt;
         }
         std::optional<LineFacts> facts;
@@ -485,7 +486,7 @@ namespace chim {
     }
 
     void VoiceExport::rankNextLines(std::shared_ptr<Ranking> argRanking) {
-        // A few lines per game-thread task, as each one reads its responses from the plugin file. The
+        // One line per game-thread task, as each one reads its responses from the plugin file. The
         // best genuine line is sent; without one (no actor to read with, only barks) the longest line
         // is sent with a low score and the voice type waits for a heard line to replace it.
         auto*       dataHandler = RE::TESDataHandler::GetSingleton();

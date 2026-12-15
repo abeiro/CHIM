@@ -45,9 +45,9 @@ namespace chim {
         static constexpr std::size_t MIN_LINE_WORDS = 5;
         // A response acted with more than this percent of a non-neutral emotion counts as emotional.
         static constexpr int         STRONG_EMOTION_PERCENT = 50;
-        // The longest lines of a voice type whose text is read, and how many per game-thread task.
+        // The longest lines of a voice type whose text is read, and how many per game-thread task (one, so no frame reads more than one line).
         static constexpr std::size_t MAX_RANKED_LINES = 24;
-        static constexpr std::size_t RANK_BATCH = 4;
+        static constexpr std::size_t RANK_BATCH = 1;
         // A line sent without its text read scores below any genuine line, so a heard one replaces it.
         static constexpr float       UNRANKED_SCORE_FACTOR = 0.25f;
 
