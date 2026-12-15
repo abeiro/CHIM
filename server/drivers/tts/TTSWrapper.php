@@ -478,7 +478,7 @@ final class TTSWrapper
         $details = ['voice' => $request->voiceId, 'voice_used' => $voiceUsed, 'language' => $request->language, 'cache_key' => $request->cacheKey];
         if ($result !== null) {
             $details += ['state' => $result->state->value, 'from_cache' => $result->fromCache, 'http_status' => $result->httpStatus,
-                'audio_bytes' => $result->audioBytes, 'audio_seconds' => round($result->durationSeconds, 3)];
+                'audio_bytes' => $result->audioBytes];
         }
         $model = $this->settings->metadata['model'] ?? '';
         MediaRequestLog::record(AbstractMediaRequestLog::KIND_TTS, $started, $this->settings->connectorId, $this->getDriverName(),
