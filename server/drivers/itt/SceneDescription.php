@@ -127,9 +127,12 @@ final class SceneDescription
                 default => self::chatCompletions($url, $model, $key, $jpeg, $text),
             };
         } catch (\Throwable $error) {
-            self::logCall($connector, $driver, $model, strlen($jpeg), $started, 'failed');
+            // The provider's facts (HTTP status, its error, the finish reason, an excerpt) go into the log row.
+            $facts = $error instanceof VisionProviderException ? $error->details() : ['error_class' => $error::class];
+            self::logCall($connector, $driver, $model, strlen($jpeg), $started,
+                'failed' . ($error instanceof VisionProviderException ? ' reason=' . $error->reason() : ''));
             MediaRequestLog::record(AbstractMediaRequestLog::KIND_VISION, $started, $connector->getId(), $driver, $model,
-                $text, null, ['image_bytes' => strlen($jpeg)], $error);
+                $text, null, ['image_bytes' => strlen($jpeg)] + $facts, $error);
             throw $error;
         }
         self::logCall($connector, $driver, $model, strlen($jpeg), $started, 'ok chars=' . mb_strlen($description));
@@ -169,9 +172,11 @@ final class SceneDescription
                 ],
             ]],
         ], JSON_THROW_ON_ERROR);
-        $response = json_decode(self::post($url, $headers, $payload, 12), true, 16, JSON_THROW_ON_ERROR);
+        $body = self::post($url, $headers, $payload, 12);
+        $response = self::decode($body);
+        $choice = is_array($response['choices'][0] ?? null) ? $response['choices'][0] : [];
 
-        return self::usable($response['choices'][0]['message']['content'] ?? null);
+        return self::usable($choice['message']['content'] ?? null, $body, $response, $choice['finish_reason'] ?? null);
     }
 
     /**
@@ -189,18 +194,86 @@ final class SceneDescription
             'temperature' => 0.0,
             'image_data' => [['data' => base64_encode($jpeg), 'id' => 1]],
         ], JSON_THROW_ON_ERROR);
-        $response = json_decode(self::post($url, $headers, $payload, 60), true, 16, JSON_THROW_ON_ERROR);
+        $body = self::post($url, $headers, $payload, 60);
+        $response = self::decode($body);
 
-        return self::usable($response['content'] ?? null);
+        return self::usable($response['content'] ?? null, $body, $response, $response['stop_type'] ?? null);
     }
 
-    private static function usable(mixed $description): string
+    /**
+     * Reads a 200 answer as JSON; one that is not JSON is a provider failure with its excerpt kept.
+     *
+     * @return array<mixed>
+     */
+    private static function decode(string $body): array
     {
-        if (!is_string($description) || trim($description) === '' || strlen(trim($description)) > self::MAX_TEXT_BYTES) {
-            throw new RuntimeException('Vision provider returned no usable description.');
+        try {
+            $response = json_decode($body, true, 16, JSON_THROW_ON_ERROR);
+        } catch (\JsonException $error) {
+            throw new VisionProviderException('Vision provider returned an unreadable answer.', 'the answer is not JSON (' . $error->getMessage() . ')', [
+                'http_status' => 200, 'parse_error' => $error->getMessage(), 'response_bytes' => strlen($body),
+                'response_excerpt' => VisionProviderException::clip($body),
+            ]);
+        }
+        if (!is_array($response)) {
+            throw new VisionProviderException('Vision provider returned an unreadable answer.', 'the answer is not a JSON object', [
+                'http_status' => 200, 'response_bytes' => strlen($body), 'response_excerpt' => VisionProviderException::clip($body),
+            ]);
         }
 
-        return trim($description);
+        return $response;
+    }
+
+    /**
+     * Returns the trimmed description, or throws with why it cannot be used: no text, empty text,
+     * too long, or an error object sent with a 200 status (OpenRouter does that when the upstream fails).
+     *
+     * @param array<mixed> $response
+     */
+    private static function usable(mixed $description, string $body = '', array $response = [], mixed $finishReason = null): string
+    {
+        if (is_string($description) && trim($description) !== '' && strlen(trim($description)) <= self::MAX_TEXT_BYTES) {
+            return trim($description);
+        }
+        $providerError = self::providerError($response);
+        $problem = match (true) {
+            $providerError !== null => 'provider error: ' . $providerError,
+            !is_string($description) => 'no text in the answer',
+            trim($description) === '' => 'empty text in the answer',
+            default => 'the text is longer than ' . self::MAX_TEXT_BYTES . ' bytes',
+        };
+        $finish = is_string($finishReason) || is_int($finishReason) ? (string) $finishReason : null;
+        $details = array_filter([
+            'http_status' => 200,
+            'problem' => $problem,
+            'provider_error' => $providerError,
+            'finish_reason' => $finish,
+            'content_type' => get_debug_type($description),
+            'content_bytes' => is_string($description) ? strlen($description) : null,
+            'has_reasoning' => is_array($response['choices'][0]['message'] ?? null)
+                && !empty($response['choices'][0]['message']['reasoning']) ? true : null,
+            'response_bytes' => strlen($body),
+            'response_excerpt' => VisionProviderException::clip($body),
+        ], static fn (mixed $value): bool => $value !== null);
+
+        throw new VisionProviderException('Vision provider returned no usable description.',
+            $problem . ($finish !== null ? " (finish_reason={$finish})" : ''), $details);
+    }
+
+    /**
+     * The provider's own error message from an answer, when it sent one.
+     *
+     * @param mixed $response
+     */
+    private static function providerError(mixed $response): ?string
+    {
+        if (!is_array($response)) {
+            return null;
+        }
+        $error = $response['error'] ?? null;
+        $message = is_array($error) ? ($error['message'] ?? null) : $error;
+
+        return is_string($message) && trim($message) !== '' ? VisionProviderException::clip($message, 300) : null;
     }
 
     /**
@@ -239,26 +312,37 @@ final class SceneDescription
         $sent = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         if ($sent === false || $status !== 200) {
-            self::logFailure($status, $sent === false ? curl_errno($curl) : 0, $body);
-            throw new RuntimeException('Vision provider request failed.');
+            $curlError = $sent === false ? curl_errno($curl) : 0;
+            throw self::requestFailure($status, $curlError, $curlError !== 0 ? curl_error($curl) : '', $body);
         }
 
         return $body;
     }
 
     /**
-     * Logs why the provider refused, so a retired model or a bad key shows in the server log.
+     * Logs why the provider refused, so a retired model or a bad key shows in the server log, and returns
+     * the exception that carries the same facts into the vision log row.
      *
-     * Only the HTTP status, the cURL error number and the provider's own error message are written,
-     * never the request, the image or the key.
+     * Only the HTTP status, the cURL error, the provider's own error message and a short redacted excerpt
+     * of its answer are kept, never the request, the image or the key.
      */
-    private static function logFailure(int $status, int $curlError, string $body): void
+    private static function requestFailure(int $status, int $curlError, string $curlMessage, string $body): VisionProviderException
     {
-        $reason = '';
-        $decoded = json_decode($body, true);
-        if (is_array($decoded) && is_array($decoded['error'] ?? null) && is_string($decoded['error']['message'] ?? null)) {
-            $reason = ' ' . substr(preg_replace('/\s+/', ' ', $decoded['error']['message']) ?? '', 0, 200);
-        }
-        Logger::log(Logger::WARN, 'SceneDescription', sprintf('Vision provider failed: http=%d curl=%d.%s', $status, $curlError, $reason));
+        $providerError = self::providerError(json_decode($body, true));
+        Logger::log(Logger::WARN, 'SceneDescription', sprintf('Vision provider failed: http=%d curl=%d.%s', $status, $curlError,
+            $providerError === null ? '' : ' ' . $providerError));
+        $reason = match (true) {
+            $curlError !== 0 => 'connection failed (cURL ' . $curlError . ($curlMessage !== '' ? ': ' . $curlMessage : '') . ')',
+            default => 'HTTP ' . $status . ($providerError !== null ? ': ' . $providerError : ''),
+        };
+
+        return new VisionProviderException('Vision provider request failed.', $reason, array_filter([
+            'http_status' => $status,
+            'curl_error' => $curlError !== 0 ? $curlError : null,
+            'curl_message' => $curlMessage !== '' ? $curlMessage : null,
+            'provider_error' => $providerError,
+            'response_bytes' => strlen($body),
+            'response_excerpt' => $body !== '' ? VisionProviderException::clip($body) : null,
+        ], static fn (mixed $value): bool => $value !== null));
     }
 }
