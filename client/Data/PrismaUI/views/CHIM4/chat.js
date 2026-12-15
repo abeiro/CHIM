@@ -127,14 +127,7 @@
  * "Read other narrators' history". On lets the edited narrator read every other ordinary narrator's history in the
  * loaded save regardless of their opt-in. A staged edit that lacks it is shown as not set with its default (Off). A
  * reported null or any value other than true or false hides the edit. A version 24 page would hide the setting.
- * Shortcuts (page version 26): chim4ChatSetTarget also carries "waitListener" (the NPC Wait Here and Follow Me
- * would go to, "" when nobody) and "rechatMode" ("off", "tight" or "conversational"). Web -> native:
- * {"action": "wait" | "follow" | "halt", "token", "opening"} for Wait Here, Follow Me and Halt AI Actions, and {"action": "rechatMode",
- * "mode", "opening"} for the Rechat Mode control, answered by window.chim4ChatSetRechatMode(json) {"page",
- * "opening", "mode"} with the mode in use, which is only then shown.
- * Review layout (page version 27): no protocol change. Controls CHIM 4 never offered are gone, Rechat Mode is one
- * button per mode (a dropdown again from version 29), Halt AI Actions sends only on a second press within HALT_CONFIRM_MS, and with nobody to answer
- * (an empty "name" for the NPCs) Send and Direct are disabled and the message box says why.
+ * Page version 43 removes local conversation controls. The server owns turn policy.
  * One-line shortcuts (page version 28): "@text" switches the composer to the private narrator and keeps the text for
  *   Enter, ">text" sends it as a Director instruction and "((text))" fills the Scene Note box. No new command and no
  *   narrator protocol change.
@@ -142,7 +135,7 @@
  * "playerMood" ("neutral" or one of MOODS below), how the player's next ordinary typed or spoken line is delivered.
  * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
  * window.chim4ChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
- * shown. Speech mode, Mood and Rechat Mode are the original chatbox's dropdowns, and so is LLM Model: the plugin
+ * shown. Speech mode and Mood are the original chatbox's dropdowns, and so is LLM Model: the plugin
  * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "modes", "problem"} when the window opens and after
  * {"action": "llmMode", "mode", "opening"}; modes is the server's chat modes [{"key", "name", "icon", "color"}], whose
  * tiles go before the fixed Rotate tile, mode is one of their keys, "rotate", or "" while the server has not said, and
@@ -180,7 +173,7 @@
  * and once the wait has finished the selected private narrator tells only the player what happened.
  * Streamlined layout (page version 31): no new command. The focused Recent Context moves into #chat-log-slot inside
  * the window instead of under it. The Scene drawer (targets, group, Profile menu, Add BGL, Wait Here) and the Advanced
- * drawer (LLM Model, Rechat Mode, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
+ * drawer (LLM Model, Vanilla Dialogue, private narrator, position, Delete Events, Halt AI Actions) open
  * from the title bar buttons, Ctrl+[ and Ctrl+]; this page keeps which were open in its own storage,
  * never sent. More holds Direct, Scene Note and Cancel reply. A chip set away from its default is lit.
  * Close, Custom mood, Group and Random (page version 30): "speechMode" and "speech" may also be "close", the original's
@@ -188,12 +181,11 @@
  * "mood" may be "custom", a mood the player typed, whose text is "playerMoodCustom" in chim4ChatSetTarget and
  * "customMood" in chim4ChatSetLineDelivery ("" for any other mood). The Custom tile opens a text box; Use sends
  * {"action": "lineDelivery", "mood": "custom", "customMood", "opening"} with the text as one line of 1 to
- * CUSTOM_MOOD_MAX characters. "rechatMode" and the Rechat control's "mode" may also be "group" or "random".
+ * CUSTOM_MOOD_MAX characters.
  * Icon toolbar (no protocol change, so the page version stays): Speech mode, Mode and Mood are icon-only chips that
  * show the icon of the choice in use, copied from its tile; the name is the chip's tooltip and screen-reader text,
  * and a click opens the same list, each tile with its icon and name. Standard mode reads "Talk". The message box
- * says "Whisper something to ..." (or close, or shout) while that speech mode is set for the next line. Rechat
- * shows its icon before its name; Continue Speaking, Soulgaze and More are icon buttons with accessible names.
+ * says "Whisper something to ..." (or close, or shout) while that speech mode is set for the next line. Continue Speaking, Soulgaze and More are icon buttons with accessible names.
  * Cheat Mode (page version 32): chim4ChatSetTarget also carries "playerCompliance", true when the server takes Cheat
  * Mode lines. While the Mode dropdown's Cheat Mode is chosen, or for one line typed as "#text", a send to the NPCs
  * carries "compliance": "obey": the line is a direction the NPC acts out ("Alva feels hot"), with an offered action or,
@@ -220,20 +212,11 @@
  * "assistant". A "?text" line is sent with "target": "assistant" whoever is addressed, and the plugin keeps the
  * assistant as the target afterwards. Without "offered", "?" stays plain text. The answer arrives as a
  * chim4ChatAddLine of kind "assistant", shown like a system line under the server's name and never deletable.
- * Page version 42: the target includes the saved "multichat" setting. A "multichat" command
- * sends "enabled" and "opening". chim4ChatSetMultichat returns the saved choice and whether the write succeeded.
  * Page version 41: Make this an NPC moved to the CHIM menu; the scene description is the Scene drawer's Description tab
  * (the standing scene note above); Delete Events and Halt AI Actions sit under the message box.
  */
 (function () {
     'use strict';
-
-    var multichatButton = document.getElementById('chat-multichat');
-    var multichatState = document.getElementById('chat-multichat-state');
-    // An older HTML file lacks the switch. Leave the page incompatible so it never takes keyboard focus.
-    if (!multichatButton || !multichatState) {
-        return;
-    }
 
     // Oldest lines are removed beyond this many, so the page never grows without limit.
     var MAX_LINES = 100;
@@ -272,7 +255,6 @@
             attribute: attribute
         };
     }
-    var rechatSelector = tileSelector('rechat', 'mode');
     var speechSelector = tileSelector('speech', 'speech');
     var moodSelector = tileSelector('mood', 'mood');
     var modelSelector = tileSelector('model', 'model');
@@ -328,7 +310,7 @@
     // The Soulgaze menu uses the same dropdown; its tiles are actions, never a choice that stays selected.
     var soulgazeSelector = tileSelector('soulgaze', 'soulgazeAction');
     // Every dropdown, so opening one closes the others and Esc or an outside click closes any.
-    var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, rechatSelector, deleteSelector, soulgazeSelector];
+    var TILE_SELECTORS = [speechSelector, modeSelector, moodSelector, modelSelector, deleteSelector, soulgazeSelector];
     // The window position buttons, and the key this page keeps the choice under in its own storage.
     var positionButtons = Array.prototype.slice.call(document.querySelectorAll('.focus-chatbox-position-btn'));
     var POSITION_STORAGE_KEY = 'chim4_chat_position';
@@ -342,13 +324,8 @@
     var nobodyListening = false;
     // The target name last shown, for the message box's placeholder.
     var targetLabel = '';
-    // The Rechat modes the plugin accepts, in the order the control shows them, with their labels.
-    var RECHAT_MODES = ['off', 'tight', 'conversational', 'group', 'random'];
-    var RECHAT_LABELS = {off: 'Off', tight: 'Tight', conversational: 'Conversational', group: 'Group', random: 'Random'};
     // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
     var directArmed = false;
-    // The mode the plugin last said is in use; '' before it said.
-    var rechatMode = '';
     // The chat modes the server lists, [{key, name, icon, color}], in its order; Rotate is the fixed tile after them.
     var modelModes = [];
     // The mode in use; '' until the plugin reports it.
@@ -1816,41 +1793,6 @@
         showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Soulgaze did not reach CHIM. Press Soulgaze to try again.');
     }
 
-    // The switch shows what the next launch will read, including changes made in the MCM.
-    function showMultichat(enabled) {
-        var known = typeof enabled === 'boolean';
-        multichatButton.disabled = !known;
-        multichatButton.classList.toggle('is-pending', !known);
-        multichatButton.classList.toggle('is-on', enabled === true);
-        multichatButton.classList.toggle('is-off', enabled === false);
-        multichatButton.setAttribute('aria-pressed', known ? String(enabled) : 'mixed');
-        var label = enabled ? 'ON' : 'OFF';
-        multichatState.textContent = known ? label : '\u2026';
-    }
-
-    // Keep the last confirmed choice visible until the plugin reports the result.
-    multichatButton.addEventListener('click', function () {
-        if (multichatButton.disabled) {
-            return;
-        }
-        multichatButton.disabled = true;
-        var enabled = multichatButton.getAttribute('aria-pressed') === 'false';
-        if (sendCommand({action: 'multichat', enabled: enabled, opening: opening}) !== 'sent') {
-            multichatButton.disabled = false;
-            showStatus('Multichat did not reach CHIM. Try again.');
-        }
-    });
-
-    // Only the current opening can confirm a write or restore the previous value on failure.
-    window.chim4ChatSetMultichat = function (json) {
-        var data = parse(json);
-        if (!data || data.page !== pageId || data.opening !== opening) {
-            return;
-        }
-        showMultichat(data.enabled);
-        showStatus(data.saved ? 'Multichat setting saved.' : 'Could not save Multichat to chim.ini.');
-    };
-
     // Native owns the Vanilla Dialogue value, so anything but a boolean leaves the button pending and disabled.
     function showVanillaDialogue(enabled) {
         vanillaEnabled = enabled === true || enabled === false ? enabled : null;
@@ -2188,7 +2130,7 @@
         var narrator = document.getElementById('chat-fold-narrator');
         var windowFold = document.getElementById('chat-fold-window');
         if (conversation) {
-            conversation.textContent = modelSelector.badge.textContent + ' \u00b7 ' + rechatSelector.badge.textContent;
+            conversation.textContent = modelSelector.badge.textContent;
         }
         if (narrator) {
             narrator.textContent = narratorToggleName.textContent;
@@ -2381,15 +2323,6 @@
         } catch (error) {
             // Nothing else depends on it.
         }
-    }
-
-    // Shows the Rechat mode the plugin reported; anything else leaves the control as it was.
-    function showRechatMode(mode) {
-        if (RECHAT_MODES.indexOf(mode) < 0) {
-            return;
-        }
-        rechatMode = mode;
-        showTileChoice(rechatSelector, mode, mode);
     }
 
     // Shows the speech mode and mood the plugin reported; a value it does not know leaves that control as it was.
@@ -2828,7 +2761,6 @@
         waitButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to wait here';
         followButton.disabled = waitName === '';
         followButton.title = waitName === '' ? 'Look at an AI-enabled NPC, then open the chat' : 'Tell ' + waitName + ' to follow you';
-        showRechatMode(data.rechatMode);
         // A new opening starts with the Custom mood's text box closed; the mood in use is shown as reported.
         moodCustomForm.classList.add('hidden');
         showLineDelivery(data.speechMode, data.playerMood, data.playerMoodCustom);
@@ -2857,7 +2789,6 @@
         setHypnosisArmed(false);
         showHypnosis(data.hypnosis);
         showMode();
-        showMultichat(data.multichat);
         showVanillaDialogue(data.vanillaDialogue);
         if (data.narratorStatus) {
             showStatus(data.narratorStatus, true);
@@ -3575,11 +3506,6 @@
     });
 
     // Each choice asks the plugin; the badge changes only when it answers with what is in use.
-    bindTileSelector(rechatSelector, function (mode) {
-        if (rechatMode !== '' && mode !== rechatMode) {
-            sendCommand({action: 'rechatMode', mode: mode, opening: opening});
-        }
-    });
     bindTileSelector(modeSelector, chooseMode);
     continueButton.addEventListener('click', function () {
         requestContinue(false);
@@ -3689,7 +3615,6 @@
         showVanillaDialogue(data.enabled);
     };
 
-    // The plugin's answer to the Rechat Mode control: the mode now in use, for this page and opening.
     window.chim4ChatSetHypnosis = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
@@ -3709,15 +3634,6 @@
             showStatus('Undo did not reach the game.');
         }
     });
-
-    window.chim4ChatSetRechatMode = function (json) {
-        var data = parse(json);
-        if (!data || data.page !== pageId || data.opening !== opening) {
-            return;
-        }
-        showRechatMode(data.mode);
-        showStatus('Rechat Mode: ' + (RECHAT_LABELS[data.mode] || 'unchanged') + '. It applies from your next line.');
-    };
 
     // The title bar and keyboard shortcuts share the remembered drawer state.
     Object.keys(DRAWERS).forEach(function (name) {
@@ -3745,5 +3661,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 42;
+    window.chim4ChatVersion = 43;
 }());

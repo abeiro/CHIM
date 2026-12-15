@@ -8,6 +8,13 @@
  */
 (() => {
     'use strict';
+    // Standalone plugin pages load only this script. Resolve the shared kit beside it, including on subpath installs.
+    const source = document.currentScript.src;
+    const styleLink = document.createElement('link');
+    styleLink.rel = 'stylesheet';
+    styleLink.href = new URL('settings-controls.css', source);
+    document.head.append(styleLink);
+
     const STYLE = '.chim-settings{margin:16px 0;padding:12px;border:1px solid rgba(128,128,128,.4);border-radius:6px}'
         + '.chim-settings h2{margin:0 0 8px;font-size:1.05em}.chim-settings-row{display:grid;gap:2px;margin:0 0 10px}'
         + '.chim-settings-row label{font-weight:600}.chim-settings-row input[type=checkbox]{justify-self:start;width:auto;flex:none}.chim-settings-row small{opacity:.75}'
@@ -76,6 +83,7 @@
         status.textContent = 'Loading settings…';
         let data;
         try {
+            if (!window.ChimSettingControls) await import(new URL('settings-controls.js', source));
             const response = await fetch(url, {headers: {Accept: 'application/json'}});
             data = await response.json();
             if (!response.ok) throw new Error(data?.error || 'The settings could not be read.');
@@ -121,6 +129,12 @@
                 clear.append(box, ' Clear the saved value');
                 row.append(clear);
                 fields[name].clear = box;
+            }
+            const title = label.textContent;
+            ChimSettingControls.enhance(input, {key:name, label:title, choice:setting.type === 'enum'});
+            // Secrets stay write-only. The explicit Clear checkbox remains the only way to erase one.
+            if (setting.type !== 'secret') {
+                row.append(ChimSettingControls.reset(input,title,setting.default,() => valueOf(input,setting) !== setting.default));
             }
             form.append(row);
         }

@@ -11,6 +11,8 @@
 #include <vector>
 
 namespace chim {
+    struct LoadSession;
+
     class ConversationRegistry {
     public:
         // One group member, kept by its registered handle and registration.
@@ -44,8 +46,13 @@ namespace chim {
             std::chrono::steady_clock::time_point reservedUntil{};
         };
 
+        // Game-thread live members. The exchange freezes a fresh copy only for the next reply.
+        static const std::vector<Member>& members(std::size_t argChannel);
         static bool enabled();
         static void poll();
+        // Open a scoped NPC exchange and retire it when its game-thread membership is no longer valid.
+        static bool startBackground(const LoadSession& argSession, const Conversation& argGroup, std::size_t argChannel);
+        static bool maintainBackground(const Conversation& argGroup, std::size_t argChannel, bool argEligible);
         // Game thread. Check interior cell or shared exterior worldspace before comparing distances.
         static bool samePlace(RE::Actor& argActor);
         static bool releaseIdleExchange(const std::string& argConversation);

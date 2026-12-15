@@ -887,7 +887,7 @@ namespace chim {
             }
             if (!argPrivateConversation.empty()) {
                 body["conversation_id"] = argPrivateConversation;
-                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+                body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
             if (!argTurn.addressee.object.is_null()) {
                 body["object"] = argTurn.addressee.object;
@@ -3967,7 +3967,7 @@ namespace chim {
         if (ConversationRegistry::enabled()) {
             argBody["multichat"] = true;
             argBody["conversation_id"] = Uuid::random();
-            argBody["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            argBody["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
         }
         const auto occurrence = field(argBody, "chain_id");
         const auto skip = [&occurrence](const char* argReason) {

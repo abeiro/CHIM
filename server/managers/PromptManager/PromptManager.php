@@ -665,6 +665,11 @@ final class PromptManager
     private function rechatTurn(array $rechat, array $values, bool $compactPromptInfo): string
     {
         $values['speaker'] = self::escape($rechat['speaker']);
+        if ($rechat['opener'] ?? false) {
+            return "## Nearby conversation\nStart a short, natural conversation with {$values['speaker']}. "
+                . "Use a shared observation or something you remember. Nobody has spoken yet. "
+                . "Put {$values['speaker']} in listener. Speak only, without actions or instructions.";
+        }
         $lines = array_map(self::escape(...), array_filter($rechat['lines'], 'is_string'));
         $others = array_map(self::escape(...), array_filter($rechat['others'], 'is_string'));
         $strict = ($rechat['strict'] ?? false) === true;

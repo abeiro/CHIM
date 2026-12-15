@@ -363,7 +363,7 @@ namespace chim {
             if (!comment->conversation.empty()) {
                 body["multichat"] = true;
                 body["conversation_id"] = comment->conversation;
-                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+                body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
             if (comment->roster.empty()) {
                 body["speaker_rid"] = comment->rid;
@@ -847,7 +847,7 @@ namespace chim {
         const bool playerBusy = fighting(player);
         // With [Dialogue] CancelOnPlayerCombat, a comment already being heard is finished, not cut off.
         const auto finishing = [playerBusy](const Comment& argComment) {
-            return playerBusy && argComment.started.load() && Config::get().cancelOnPlayerCombat;
+            return playerBusy && argComment.started.load() && ServerHandshake::get().conversations().combat;
         };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();
@@ -1108,54 +1108,6 @@ namespace chim {
         }
         spdlog::info("npc_bored_selected chain_id={} rid={} character_id={}", comment->chain, comment->rid, comment->character);
         return true;
-    }
-
-    // Same priority gates as an idle comment; the moment itself is sent by DirectorMoment and never takes the slot.
-    std::vector<DialogueRequests::SpeechCandidate> DialogueRequests::directorMomentRoster(const LoadSession& argSession, std::size_t argLimit,
-        std::string& argSkip) {
-        std::vector<SpeechCandidate> roster;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession)) {
-            argSkip = "session_changed";
-            return roster;
-        }
-        auto& ptt = PushToTalk::get();
-        {
-            std::lock_guard lock(ptt.mutex);
-            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
-                argSkip = "push_to_talk";
-                return roster;
-            }
-        }
-        if (pending.load() || encounter.tracking) {
-            argSkip = "comment_owned";
-            return roster;
-        }
-        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
-            NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
-            argSkip = "busy";
-            return roster;
-        }
-        auto* process = RE::ProcessLists::GetSingleton();
-        if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
-            argSkip = "actor_census";
-            return roster;
-        }
-        for (const auto& handle : process->highActorHandles) {
-            const auto actor = handle.get();
-            auto candidate = actor && !fighting(*actor) ? idleSpeaker(actor.get(), argSession) : std::nullopt;
-            if (candidate && candidate->characterId > 0) {
-                roster.push_back(std::move(*candidate));
-            }
-        }
-        // Nearest first; equal distances go to the lower form ID, as for an idle comment.
-        std::ranges::sort(roster, [](const SpeechCandidate& argLeft, const SpeechCandidate& argRight) {
-            return argLeft.distance < argRight.distance || (argLeft.distance == argRight.distance && argLeft.formId < argRight.formId);
-        });
-        if (roster.size() > argLimit) {
-            roster.resize(argLimit);
-        }
-        return roster;
     }
 
     bool DialogueRequests::requestPluginTurn(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,

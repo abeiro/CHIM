@@ -691,7 +691,7 @@ live in `core_oghma_update_rule` (migration `Version20261201130000`); the
 bundled package is never changed, so a newer package keeps them.
 `OghmaUpdateRules::effective()` lays them over the package, and the watch
 version names both, so the game re-reads its watch after a change. Every rule
-is checked as bundled rules are, its topics must be catalog articles, and it
+must target existing supplied or custom articles and pass the bundled checks. It
 may not repeat an applying rule's trigger. A save, enable or upload is matched
 at once against the milestones the active playthrough already holds
 (`QuestMilestoneDAO::reapply()`); existing appends are never changed. The same
@@ -738,9 +738,6 @@ witnesses saw, and news spreading through the holds. Its rows live in
 - **Relationship.** A settled relationship change between two NPCs with
   |affinity| ≥ `relationship_affinity`, or any type but neutral, makes it
   advanced.
-- **Heard of.** A line that names an NPC with an article (its name or a unique
-  alias of four letters or more, as whole words) gives the listener and the
-  NPCs nearby that NPC's basic level, at most `heard_of_per_line` names.
 - **Deaths.** `killed` / `died` of an NPC with an article writes "<victim> was
   killed by <killer> at <place>." on the victim's article, "<killer> killed
   <victim> at <place>." on the killer's and a place line on the place's
@@ -949,7 +946,7 @@ written again.
 worker, the death watch and gameplay rows in prompts), `shadow` (off; records
 but keeps everything out of prompts), `knows.enabled`, `knows.talk_days` (3),
 `knows.party_days` (3), `knows.relationship_affinity` (50), `knows.bgl_counts`,
-`knows.heard_of`, `knows.heard_of_per_line` (3), `knows.max_names_per_level`
+`knows.max_names_per_level`
 (64), `facts.deaths`, `facts.crime_murder`, `facts.crime_assault`,
 `facts.crime_theft`, `facts.crime_pickpocket`, `facts.place_articles`,
 `facts.max_per_article_day` (3), `rumors.enabled`, `rumors.hold_days` (1),

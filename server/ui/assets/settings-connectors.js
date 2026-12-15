@@ -21,7 +21,7 @@
  *
  * The typed picker writes the chosen connector ID into the row's own control and fires its input and change events;
  * "Not set" presses the row's Reset, and "Off" chooses the row's explicit 0. Nothing is written until Save All.
- * Connector lists carry only ID, label, model or driver; record IDs are never shown, and no endpoint, key reference or
+ * Connector lists carry only ID, label, model, driver or artwork key; record IDs are never shown, and no endpoint, key reference or
  * credential is read or shown.
  *
  * The current value is worked out from the values on the page, drafts included: an explicit choice or a saved Off wins,
@@ -88,9 +88,22 @@ window.ChimSettingsConnectors = (() => {
         [SCENE]:'🎭',[TARGET]:'🎯',[LORE]:'📖',[RELATIONSHIP]:'🔗',[QUEST_ENGINE]:'⚙️',
         [STT]:'🎙️',[MUSIC]:'🎵',[NPC_TTS]:'🔊',[VISION]:'👁️','llm.conversation_mode':'💬','dialogue.connector.rotate':'🎲','player-voice':'🗣️','event-summaries':'📝',
     };
-    // Picker: the modality beside the type badge; a connector option shows its driver's initial, else its modality.
+    // Picker: the modality beside the type badge; local artwork for known services, initials for unknown drivers.
     const TYPE_ICONS = {llm:'💭',stt:'🎙️',tts:'🔊',itt:'👁️',music:'🎵'};
-    const SPECIAL_ICONS = {off:'⊘',unset:'↺',missing:'!'};
+    const SPECIAL_ICONS = {
+        off:'M5 5l14 14M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0',
+        unset:'M3 4v6h6M3 10a9 9 0 1 1 2 8',
+        missing:'M12 4v10m0 5v1',
+    };
+    const ARTWORK = {
+        openai:'llm-icon-openai.jpg', openrouter:'llm-icon-openrouter.jpg', groq:'llm-icon-groq.jpg',
+        google:'llm-icon-google.jpg', nanogpt:'llm-icon-nanogpt.jpg', ploofy:'llm-icon-ploofy.png',
+        dwemerdistro:'llm-icon-dwemerdistro.webp', koboldcpp:'llm-icon-koboldcpp.jpg', custom:'llm-icon-custom.jpg',
+        deepgram:'connector-icon-deepgram.png', parakeet:'connector-icon-nvidia.png', localwhisper:'llm-icon-openai.jpg',
+        pockettts:'connector-icon-pockettts.png', chatterbox:'connector-icon-chatterbox.png', 'xtts-fastapi':'connector-icon-xtts.png',
+        omnivoice:'connector-icon-omnivoice.png', cartesia:'connector-icon-cartesia.png', inworld:'connector-icon-inworld.png',
+        elevenlabs:'connector-icon-elevenlabs.png',
+    };
     // Chat mode icon names (core_chat_mode.icon) offered in the editor, with the emoji shown for each here.
     const MODE_ICONS = {chat:'💬',shield:'🛡️',bolt:'⚡',star:'⭐',flask:'🧪',feather:'🪶',crown:'👑',scroll:'📜'};
     const MODE_LIMIT = 8;
@@ -98,10 +111,16 @@ window.ChimSettingsConnectors = (() => {
     // Swaps the shared row's generic icon for the route's own (rows are plain HTML strings from settings.js).
     const withIcon = (key, html) => html && ICONS[key]
         ? html.replace(/<span class="provider-icon" aria-hidden="true">[^<]*<\/span>/,iconHtml(key)) : html;
-    const optionIcon = (item, type) => {
-        if (item.kind !== 'record') return {text:SPECIAL_ICONS[item.kind] || '',mono:false};
-        const initial = [...clean(item.driver)].find((c) => /[\p{L}\p{N}]/u.test(c));
-        return initial ? {text:initial.toUpperCase(),mono:true} : {text:TYPE_ICONS[type] || '',mono:false};
+    // Never turn an arbitrary driver name into an asset request.
+    const optionIcon = (item, type, uiBase) => {
+        if (item.kind !== 'record') {
+            return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="${SPECIAL_ICONS[item.kind]}"/></svg>`;
+        }
+        const key = clean(item.icon || item.driver).toLowerCase();
+        if (type === 'music' && ['ace','eleven','minimax','suno'].includes(key)) return `<span data-music-icon="${key}"></span>`;
+        if (Object.hasOwn(ARTWORK,key)) return `<img alt="" src="${escape(uiBase)}/assets/${ARTWORK[key]}">`;
+        const initial = [...key].find((c) => /[\p{L}\p{N}]/u.test(c));
+        return initial && key !== 'higgs' ? `<span class="is-mono">${escape(initial.toUpperCase())}</span>` : TYPE_ICONS[type];
     };
 
     /**
@@ -401,13 +420,10 @@ window.ChimSettingsConnectors = (() => {
             const option = (item, heading) => {
                 const id = 'cx-opt-' + options.length;
                 options.push({...item,id});
-                const icon = optionIcon(item,spec.type);
-                const artwork = spec.type === 'music' && item.kind === 'record'
-                    ? '<span data-music-icon="' + escape(item.driver) + '"></span>' : '';
                 const tags = [item.current ? '<span class="cx-tag is-current">Current</span>' : '', item.saved ? '<span class="cx-tag">Saved</span>' : ''].join('');
                 return (heading ? `<li class="cx-picker-group" role="presentation" aria-hidden="true">${escape(heading)}</li>` : '')
                     + `<li role="option" id="${id}" class="cx-opt${item.kind !== 'record' ? ' is-special' : ''}" aria-selected="${item.current}"${item.disabled ? ' aria-disabled="true"' : ''}>`
-                    + `<span class="cx-opt-icon${icon.mono ? ' is-mono' : ''}" aria-hidden="true">${artwork || escape(icon.text)}</span>`
+                    + `<span class="cx-opt-icon" aria-hidden="true">${optionIcon(item,spec.type,ctx.uiBase)}</span>`
                     + `<span class="cx-opt-name">${escape(item.name)}${tags}</span>`
                     + (item.sub ? `<span class="cx-opt-sub">${escape(item.sub)}</span>` : '') + '</li>';
             };
@@ -424,7 +440,7 @@ window.ChimSettingsConnectors = (() => {
                 current:true,disabled:true,saved:saved === mine.id},'Current value');
             const records = listOf(key).filter((item) => matches([connectorName(item,spec.type),item.label,item.model,item.driver].filter(Boolean).join(' ')));
             records.forEach((item, index) => {
-                html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,sub:[item.model,item.driver].filter(Boolean).join(' · '),
+                html += option({kind:'record',name:connectorName(item,spec.type),cid:Number(item.id),driver:item.driver,icon:item.icon,sub:[item.model,item.driver].filter(Boolean).join(' · '),
                     current:mine.state === 'set' && mine.id === Number(item.id),saved:saved === Number(item.id)},index === 0 ? (isJev(key) ? 'JEV connectors' : `${TYPES[spec.type].name} connectors`) : '');
             });
             list.innerHTML = html || '<li class="cx-picker-empty" role="presentation">No match. Clear the search.</li>';
@@ -589,6 +605,7 @@ window.ChimSettingsConnectors = (() => {
             // A drafted mode that was just deleted stays chosen until changed; the server reads a missing mode as Standard.
             if (current && !keys.includes(current)) control.add(new Option('Deleted mode (uses Standard)',current));
             control.value = current;
+            control.dispatchEvent(new Event('settings-options'));
         };
         const setModeStatus = (text, problem = false) => { modeMessage = text; modeProblem = problem; };
         // Reads the list again after a failed write, so the rows show what is stored.

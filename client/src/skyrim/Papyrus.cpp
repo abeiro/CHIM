@@ -344,20 +344,6 @@ namespace {
         {"VR.CancelReplyKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::CancelReply)); }},
         {"Npcs.EditKey", [](const chim::Config&) { return static_cast<float>(chim::Config::key(chim::Hotkey::NpcEdit)); }},
         {"Audio.Volume", [](const chim::Config& argConfig) { return argConfig.audio.volume; }},
-        {"Audio.MultiMembers", [](const chim::Config& argConfig) { return argConfig.audio.multiMembers; }},
-        {"Audio.MultiOrders", [](const chim::Config& argConfig) { return argConfig.audio.multiOrders; }},
-        {"Audio.MultiOverlap", [](const chim::Config& argConfig) { return argConfig.audio.multiOverlap; }},
-        {"Audio.MultiOverlapMs", [](const chim::Config& argConfig) { return argConfig.audio.multiOverlapMs; }},
-        {"Audio.MultiConversations", [](const chim::Config& argConfig) { return argConfig.audio.multiConversations; }},
-        {"Audio.MultiVoices", [](const chim::Config& argConfig) { return argConfig.audio.multiVoices; }},
-        {"Audio.MultiGenerations", [](const chim::Config& argConfig) { return argConfig.audio.multiGenerations; }},
-        {"Audio.MultiBackgroundVolume", [](const chim::Config& argConfig) { return argConfig.audio.multiBackgroundVolume; }},
-        {"Audio.MultiMinLines", [](const chim::Config& argConfig) { return argConfig.audio.multiMinLines; }},
-        {"Audio.MultiMaxLines", [](const chim::Config& argConfig) { return argConfig.audio.multiMaxLines; }},
-        {"Audio.MultiPairCooldown", [](const chim::Config& argConfig) { return argConfig.audio.multiPairCooldown; }},
-        {"Audio.MultiNextDelay", [](const chim::Config& argConfig) { return argConfig.audio.multiNextDelay; }},
-        {"Audio.MultiStartGap", [](const chim::Config& argConfig) { return argConfig.audio.multiStartGap; }},
-        {"Audio.MultiTimingVariation", [](const chim::Config& argConfig) { return argConfig.audio.multiTimingVariation; }},
         {"Audio.HeadVoiceVolume", [](const chim::Config& argConfig) { return argConfig.audio.headVoiceVolume; }},
         {"VR.Strength", [](const chim::Config& argConfig) { return argConfig.vrStrength; }},
         {"VR.HapticHand", [](const chim::Config& argConfig) { return argConfig.vrHapticHand; }},
@@ -367,9 +353,6 @@ namespace {
         {"VR.TargetMode", [](const chim::Config& argConfig) { return argConfig.vrTargetMode; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
         {"LipSync.Intensity", [](const chim::Config& argConfig) { return argConfig.lipSync.intensity; }},
-        // DialogueResults uses the whole number of turns (1.7 is 1, 0.5 is 0 and so unlimited), so the
-        // MCM is given that number rather than the fraction chim.ini may hold.
-        {"Dialogue.RechatMaxTurns", [](const chim::Config& argConfig) { return static_cast<float>(static_cast<unsigned>(argConfig.rechatMaxTurns)); }},
         {"Npcs.AddDistance", [](const chim::Config& argConfig) { return argConfig.npcAddDistance; }},
         {"Context.ListenDistance", [](const chim::Config& argConfig) { return argConfig.listenDistance; }},
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
@@ -379,12 +362,11 @@ namespace {
 
     constexpr ReadableSetting<bool> FLAG_SETTINGS[] = {
         {"Audio.Spatial", [](const chim::Config& argConfig) { return argConfig.audio.spatial; }},
-        {"Audio.Multichat", [](const chim::Config& argConfig) { return argConfig.audio.multichat; }},
         {"Audio.PauseWithMenus", [](const chim::Config& argConfig) { return argConfig.audio.pauseWithMenus; }},
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
-        {"Dialogue.RechatOffWhileSneaking", [](const chim::Config& argConfig) { return argConfig.rechatOffWhileSneaking; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
         {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
+        {"Perception.Enabled", [](const chim::Config& argConfig) { return argConfig.perceptionEnabled; }},
         {"VR.Haptics", [](const chim::Config& argConfig) { return argConfig.vrHaptics; }},
         {"VR.LeftHanded", [](const chim::Config& argConfig) { return argConfig.vrLeftHanded; }},
         {"VR.ShowTarget", [](const chim::Config& argConfig) { return argConfig.vrShowTarget; }},
@@ -398,8 +380,6 @@ namespace {
     };
 
     constexpr ReadableSetting<std::string> TEXT_SETTINGS[] = {
-        // The mode in use now: the chat's Rechat control and the MCM change it while the game runs.
-        {"Dialogue.RechatMode", [](const chim::Config&) { return std::string(chim::DialogueResults::rechatMode()); }},
         {"Connection.ApiUrl", [](const chim::Config& argConfig) { return argConfig.apiUrl; }},
         {"Connection.SocketUrl", [](const chim::Config& argConfig) { return argConfig.socketUrl; }},
     };
@@ -473,9 +453,6 @@ namespace {
         static const chim::Config defaults{};
         return defaults;
     }
-
-    // Rechat modes the server accepts, as chim.ini writes them; load and DialogueResults use the lower-case name.
-    constexpr std::array<std::string_view, 5> RECHAT_MODE_NAMES = {"Off", "Tight", "Conversational", "Group", "Random"};
 
     // Writes one allowlisted setting ("Section.Key") to chim.ini.
     bool writeSetting(std::string_view argName, std::string_view argValue) {
@@ -1415,25 +1392,9 @@ namespace chim {
         return readSetting(TEXT_SETTINGS, argSetting, std::string{}, "text");
     }
 
-    // Game thread. Rechat mode applies at once, like the chat's Rechat control, and is saved; the server
-    // addresses are saved for the next start, since the API client and socket take theirs when they start.
+    // Save connection addresses for the next start.
     std::int32_t Papyrus::setConfigText(RE::StaticFunctionTag*, std::string argSetting, std::string argValue) {
         const auto value = trimmed(argValue);
-        if (sameName(argSetting, "Dialogue.RechatMode")) {
-            const auto mode = std::ranges::find_if(RECHAT_MODE_NAMES, [&value](auto argName) { return sameName(argName, value); });
-            if (mode == RECHAT_MODE_NAMES.end()) {
-                spdlog::warn("papyrus_config_write_refused kind=text setting=Dialogue.RechatMode reason=unknown_mode");
-                return -1;
-            }
-            std::string lowerMode(*mode);
-            std::ranges::transform(lowerMode, lowerMode.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
-            if (!chim::DialogueResults::setRechatMode(lowerMode)) {
-                return -1;
-            }
-            const auto saved = writeSetting("Dialogue.RechatMode", *mode);
-            spdlog::info("papyrus_config_rechat_mode_set mode={} saved={} applies=now", lowerMode, saved);
-            return saved ? 2 : 3;
-        }
         const bool apiUrl = sameName(argSetting, "Connection.ApiUrl");
         const bool socketUrl = sameName(argSetting, "Connection.SocketUrl");
         if (!apiUrl && !socketUrl) {
@@ -1460,9 +1421,6 @@ namespace chim {
     }
 
     std::string Papyrus::getConfigTextDefault(RE::StaticFunctionTag*, std::string argSetting) {
-        if (sameName(argSetting, "Dialogue.RechatMode")) {
-            return builtInConfig().rechatMode;
-        }
         if (sameName(argSetting, "Connection.ApiUrl")) {
             return builtInConfig().apiUrl;
         }

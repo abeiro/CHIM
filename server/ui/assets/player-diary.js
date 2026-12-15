@@ -378,6 +378,7 @@
         // A child under an off parent is greyed out, never cleared: its stored value is kept and saved back as it is.
         view.checks.after_sleep.disabled = locked || !draft.enabled;
         view.checks.after_wait.disabled = locked || !draft.enabled || !draft.after_sleep;
+        for (const box of Object.values(view.checks)) box.dispatchEvent(new Event('settings-refresh'));
         show(view.waitNote, draft.after_wait && (!draft.enabled || !draft.after_sleep)
             ? 'Also after waiting is kept on and applies once Diary on and Write after sleeping are on.' : '');
         const changed = switchesChanged(state);
@@ -703,6 +704,12 @@
             },
         };
         current = state;
+        // Reset a diary preference like an ordinary edit. Consent still has its own explicit actions.
+        for (const box of Object.values(state.view.checks)) {
+            box.setAttribute('role','switch');
+            const label = box.closest('label');
+            label.after(ChimSettingControls.reset(box,label.textContent.trim(),false,() => box.checked));
+        }
         Object.entries(state.view.checks).forEach(([key, box]) => box.addEventListener('change', () => {
             state.draft[key] = box.checked;
             paintControls(state);

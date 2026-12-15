@@ -32,7 +32,6 @@
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
-#include "features/dialogue/DirectorMoment.h"
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
@@ -306,9 +305,6 @@ namespace chim {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
                 DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
             }
-            // The automatic director asks after the narrator and bored rolls; it returns at once unless the server
-            // advertises director_moment and the world has stayed quiet.
-            DirectorMoment::poll(idle);
             StatusHudView::poll();
         }
 
@@ -547,10 +543,6 @@ namespace chim {
                     RE::SendHUDMessage::ShowHUDMessage("CHIM: bind Soulgaze in Controls first.", nullptr, false);
                 } else if (PushToTalk::gameInForeground()) {
                     SoulgazeKey::describe();
-                }
-            } else if (action == "CHIM_RepeatLast") {
-                if (PushToTalk::get().keyTakeActive() || !SpeakerManager::get().repeatLast()) {
-                    RE::SendHUDMessage::ShowHUDMessage("CHIM: No completed line available or voice busy.");
                 }
             } else if (action == "CHIM_HUD") {
                 StatusHudView::toggleFromMenu();
@@ -828,7 +820,6 @@ namespace chim {
             }
             PushToTalk::get().cancel("disconnect");
             VrHaptics::clear();
-            SpeakerManager::get().clearReplay();
             OpenMic::get().onServerLost();
             if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
                 NarratorDialogue::cancel(*session);
@@ -1122,7 +1113,6 @@ namespace chim {
                 VrHaptics::clear();
                 VrWrist::hide();
                 VrWrist::cancel();
-                SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("pre_load");
                 SpeakerManager::get().stopAll();
@@ -1178,7 +1168,6 @@ namespace chim {
                 VrHaptics::clear();
                 VrWrist::hide();
                 VrWrist::cancel();
-                SpeakerManager::get().clearReplay();
                 DialogueResults::resetRechat();
                 QuestObjectiveComments::cancel("new_game");
                 SpeakerManager::get().stopAll();

@@ -414,7 +414,7 @@ window.ChimSettings = (() => {
         }
     };
     // Tab keys stay as they were so saved links, bookmarks and other pages' links keep working; only the labels changed.
-    const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversation','context-knowledge':'Knowledge','ai-memory':'Memory','world':'World','lore':'Lore'};
+    const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversations','context-knowledge':'Knowledge','ai-memory':'Memory','world':'World','lore':'Lore'};
     // Where each setting is shown: [Settings tab, group card]. Which model does a job lives in Models; whether a feature runs,
     // and how often, lives with that feature. Player voice defaults belong to the Player page only. Keys added later and not
     // listed here still appear, in an "Other settings" card of the tab their first key segment suggests.
@@ -441,11 +441,26 @@ window.ChimSettings = (() => {
         'dialogue.inline_narration.mode':['prompt-rechat','Inline narration'],
         'dialogue.inline_narration.strip_npc_marks':['prompt-rechat','Inline narration'],
         'dialogue.inline_narration.preserve_in_context':['context-knowledge','Conversation history'],
-        'dialogue.rechat.mode':['prompt-rechat','Rechat'],
-        'dialogue.rechat.strict_reply':['prompt-rechat','Rechat'],
-        'dialogue.rechat.follow_up_limit':['prompt-rechat','Rechat'],
-        'dialogue.rechat.follow_up_chance':['prompt-rechat','Rechat'],
-        'dialogue.rechat.allow_actions':['prompt-rechat','Rechat'],
+        'conversations.enabled':['prompt-rechat','NPC conversations'],
+        'conversations.max_turns':['prompt-rechat','NPC conversations'],
+        'conversations.background':['prompt-rechat','NPC conversations'],
+        'conversations.delay':['prompt-rechat','NPC conversations'],
+        'conversations.volume':['prompt-rechat','NPC conversations'],
+        'conversations.next_speaker':['prompt-rechat','NPC conversations'],
+        'conversations.group_size':['prompt-rechat','NPC conversations'],
+        'conversations.members':['prompt-rechat','NPC conversations'],
+        'conversations.orders':['prompt-rechat','NPC conversations'],
+        'conversations.gap':['prompt-rechat','NPC conversations'],
+        'conversations.variation':['prompt-rechat','NPC conversations'],
+        'conversations.overlap':['prompt-rechat','NPC conversations'],
+        'conversations.overlap_ms':['prompt-rechat','NPC conversations'],
+        'conversations.voices':['prompt-rechat','NPC conversations'],
+        'conversations.generations':['prompt-rechat','NPC conversations'],
+        'conversations.sneaking':['prompt-rechat','NPC conversations'],
+        'conversations.combat':['prompt-rechat','NPC conversations'],
+        'dialogue.rechat.strict_reply':['prompt-rechat','NPC conversations'],
+        'conversations.connector_id':['prompt-rechat','NPC conversations'],
+        'dialogue.rechat.allow_actions':['prompt-rechat','NPC conversations'],
         'dialogue.companion_comments.enabled':['prompt-rechat','Unprompted speech'],
         'dialogue.companion_comments.chance':['prompt-rechat','Unprompted speech'],
         'dialogue.event_comments.types':['prompt-rechat','Unprompted speech'],
@@ -480,12 +495,6 @@ window.ChimSettings = (() => {
         'scene.classifier.enabled':['global-connectors','Decisions'],
         'scene.classifier.connector_id':['global-connectors','Decisions'],
         'llm.director_connector_id':['global-connectors','Task connectors'],
-        'director.auto.enabled':['global-connectors','Automatic director'],
-        'director.auto.chance':['global-connectors','Automatic director'],
-        'director.auto.min_gap_seconds':['global-connectors','Automatic director'],
-        'director.auto.max_per_hour':['global-connectors','Automatic director'],
-        'director.auto.max_judgements_per_hour':['global-connectors','Automatic director'],
-        'director.auto.quiet_seconds':['global-connectors','Automatic director'],
         'llm.character_connector_id':['global-connectors','Task connectors'],
         'llm.player_respeech_connector_id':['global-connectors','Task connectors'],
         'llm.player_auto_chat_connector_id':['global-connectors','Task connectors'],
@@ -666,8 +675,6 @@ window.ChimSettings = (() => {
         'oghma.gameplay.knows.party_days':['lore','Who knows whom'],
         'oghma.gameplay.knows.relationship_affinity':['lore','Who knows whom'],
         'oghma.gameplay.knows.bgl_counts':['lore','Learning from Background Life'],
-        'oghma.gameplay.knows.heard_of':['lore','Who knows whom'],
-        'oghma.gameplay.knows.heard_of_per_line':['lore','Who knows whom'],
         'oghma.gameplay.knows.max_names_per_level':['context-knowledge','Dynamic Oghma'],
         'oghma.gameplay.facts.deaths':['lore','Witnessed facts'],
         'oghma.gameplay.facts.crime_murder':['lore','Witnessed facts'],
@@ -753,12 +760,12 @@ window.ChimSettings = (() => {
     const placementOrder = Object.keys(placement);
     // Card order inside each section; Chat models and Task connectors lead Connectors with their own layout.
     const groupOrder = {
-        'global-connectors':['Chat models','Task connectors','Decisions','Automatic director','Relationship evaluation','Quest creation','Vision'],
+        'global-connectors':['Chat models','Task connectors','Decisions','Relationship evaluation','Quest creation','Vision'],
         'voice':['NPC voice','Pronunciation','Speech input','Open mic','Your character\'s voice','Silent NPC lines','Music','Bards'],
-        'prompt-rechat':['How NPCs reply','Inline narration','Rechat','Unprompted speech','Books','Actions'],
+        'prompt-rechat':['NPC conversations','How NPCs reply','Inline narration','Unprompted speech','Books','Actions'],
         'context-knowledge':['Prompt sections','Events NPCs learn about','Conversation history','Items','Places','NPC perception'],
         'ai-memory':['Memory','Memory in replies','MiniMe','Relationships','Dynamic profiles','First biographies','NPC diaries','Save loading'],
-        'world':['Background Life','Background Life NPC defaults','Background Life trade','Letters','NPC plans','CHIM Quests','Automatic director','Interact power','Background vision','Soulgaze gallery'],
+        'world':['Background Life','Background Life NPC defaults','Background Life trade','Letters','NPC plans','CHIM Quests','Interact power','Background vision','Soulgaze gallery'],
         'lore':['Oghma lore','Learning sources','Who knows whom','Witnessed facts','Learning from Background Life','Rumors','Rumor sizes','Rumor scoring'],
     };
     // Visible card headings that differ from the group name; the name keeps data-group and the card's fragment.
@@ -793,10 +800,7 @@ window.ChimSettings = (() => {
         'dialogue.inline_narration.mode':'Whether a short action before an NPC\'s words is hidden, shown in subtitles, or spoken.',
         'dialogue.inline_narration.strip_npc_marks':'Removes *actions* and (asides) so NPCs do not read them aloud.',
         'dialogue.inline_narration.preserve_in_context':'Keeps stage directions in dialogue history so NPCs can recall them.',
-        'dialogue.rechat.mode':'Which nearby NPCs may answer in a follow-up after the first reply.',
-        'dialogue.rechat.strict_reply':'Each follow-up answers the NPC who just spoke, even if the model picks someone else.',
-        'dialogue.rechat.follow_up_limit':'Most NPC follow-ups after the first reply. Blank uses the game\'s limit; 0 turns follow-ups off.',
-        'dialogue.rechat.follow_up_chance':'Chance of each further follow-up. The chain stops at the first miss.',
+        'dialogue.rechat.strict_reply':'Each follow-up answers the NPC who just spoke.',
         'dialogue.rechat.allow_actions':'Lets NPCs sleep, toast or play a song during a follow-up when the game allows it.',
         'dialogue.companion_comments.enabled':'Lets followers comment after a fight.',
         'dialogue.companion_comments.chance':'Chance that a follower comments after a fight.',
@@ -831,12 +835,6 @@ window.ChimSettings = (() => {
         'scene.classifier.enabled':'Adds a short mood cue for the current scene to NPC replies.',
         'scene.classifier.connector_id':'Decision model that reads the scene mood. Empty uses the decision model.',
         'llm.director_connector_id':'Chat model that turns your Director instructions into NPC scenes. Must be chosen for Director to work.',
-        'director.auto.enabled':'Lets quiet moments start short scenes between nearby NPCs. Needs a Director model and a decision model.',
-        'director.auto.chance':'Chance that a quiet moment considers starting a scene. 0 turns automatic scenes off.',
-        'director.auto.min_gap_seconds':'Shortest real time between two automatic scenes.',
-        'director.auto.max_per_hour':'Most automatic scenes in one hour of real time. 0 starts none.',
-        'director.auto.max_judgements_per_hour':'Most times per hour the decision model is asked whether to start a scene.',
-        'director.auto.quiet_seconds':'How long after your last line or Director request before an automatic scene may start.',
         'llm.player_respeech_connector_id':'Model that rewrites your typed or spoken lines in your character\'s voice. Empty uses the small tasks model.',
         'llm.player_auto_chat_connector_id':'Model that writes your lines in Auto Chat. Empty uses the small tasks model.',
         'music.connector_id':'Music service bards use to sing songs. Off disables songs.',
@@ -999,8 +997,6 @@ window.ChimSettings = (() => {
         'oghma.gameplay.knows.party_days':'Game days two NPCs must spend in your party before they know each other well.',
         'oghma.gameplay.knows.relationship_affinity':'How strong a liking or dislike must be before two NPCs know each other well.',
         'oghma.gameplay.knows.bgl_counts':'Background Life conversations between NPCs count as talking together.',
-        'oghma.gameplay.knows.heard_of':'NPCs learn names they hear mentioned in conversation. Names heard per line sets how many.',
-        'oghma.gameplay.knows.heard_of_per_line':'When a line names other NPCs, listeners hear of up to this many. 0 turns it off.',
         'oghma.gameplay.facts.deaths':'A death becomes a fact known first to the killer and those who saw it.',
         'oghma.gameplay.facts.crime_murder':'Which of your crimes witnesses remember and may spread: murder, assault, theft, pickpocketing.',
         'oghma.gameplay.facts.crime_assault':'Part of the Witnessed crimes checklist.',
@@ -1082,7 +1078,6 @@ window.ChimSettings = (() => {
         'biography.dynamic.fields':'Picked fields are updated from what the NPC lived while its Dynamic Profile is 1; the Backstory is never changed. An NPC\'s own choice comes first, then its assigned Profile, then Global. By default Personality, Occupation, Speech Style and Goals. None picked keeps only the recent-developments summary.',
         'biography.dynamic.npc_default':'Turns on the dynamic profile for every NPC of this level whose own Dynamic Profile is Inherit. NPCs set to Yes or No in their editor keep their choice. An NPC follows its Profile, then NPC defaults, then Global.',
         'quest.npc_comments.chance':'NPC quest comments do not advance quests. Narrator quest comments follow their own settings.',
-        'dialogue.rechat.follow_up_limit':'The slider and its field set 0 to 10. A higher value saved earlier is kept until you edit it.',
         // Rotate is the last Active chat mode choice; the chat modes themselves ignore the switch.
         'llm.conversation_mode':'Rotate picks one chat mode marked Rotate (Chat modes, below) for each player and NPC exchange where Rotate chat models is on, and uses Standard elsewhere.',
         'dialogue.connector.rotate':'Applies only while Active chat mode (above) is Rotate: each player and NPC exchange then uses one chat mode marked Rotate. Off uses Standard. The other chat modes ignore this switch.',
@@ -1095,10 +1090,9 @@ window.ChimSettings = (() => {
         const range = Number.isFinite(minimum) && Number.isFinite(maximum) ? ` Allowed: ${minimum} to ${maximum} seconds.` : '';
         return 'An attempt is one automatic diary request for one NPC, written or not. Diaries you request yourself are not affected.' + range;
     };
-    // Dynamic biography fields: a fixed list edited as labelled checkboxes. The row's hidden value control carries the
-    // picked names as JSON in this order, so drafts, Save All and presets read it like any other array setting.
+    // Fixed tag lists use catalog order for drafts, Save All and presets.
     const bioFieldChoices = [['personality','Personality'],['occupation','Occupation'],['speechstyle','Speech Style'],['goals','Goals'],['core','Core'],['appearance','Appearance']];
-    // Game event comments: the events a nearby NPC may comment on, edited the same way as the biography fields.
+    // The tenth selectable event is followed by a separately configured interjection in the rules table.
     const eventCommentChoices = [['mighty_kill','Dragon or far stronger foe felled'],['shout_learned','Shout learned'],['dragon_soul','Dragon soul'],
         ['level_up','Level up'],['bleedout','Bleedout'],['woke_up','Waking up'],['fast_travel_arrival','Fast travel or carriage arrival'],
         ['location_entered','Entering a named place'],['lockpick','Lockpicking'],
@@ -1259,6 +1253,7 @@ window.ChimSettings = (() => {
         return `Includes ${shown} of ${keys.length} sections when available.` + (unknown.length
             ? ` Saved but not offered by this server: ${unknown.map(String).join(', ')}; removed on the next save of this row.` : '');
     };
+    const isTagList = (entry) => ['name_list','spell_name_list','emotion_list','event_type_list','dynamic_biography_field_list','event_comment_type_list'].includes(entry.type);
     const isFieldList = (entry) => entry.type === 'dynamic_biography_field_list' || entry.type === 'event_comment_type_list' || isSectionList(entry);
     // A field-list box is ticked for a listed key, except a section box, which is ticked while the section is shown.
     const fieldListKeys = (entry) => isSectionList(entry) ? sectionKeys(entry) : fieldChoices(entry).map(([key]) => key);
@@ -1282,12 +1277,12 @@ window.ChimSettings = (() => {
     // LLM connector settings drawn from the LLM connector list; the NPC voice uses the TTS list the server sends for the player voice.
     const llmChoiceKeys = new Set(['llm.background.default_connector_id','llm.background.small_connector_id','llm.background.large_connector_id','llm.decisions_connector_id','llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','llm.director_connector_id',
         'memory.middle_term.llm_connector_id','bgl.llm_connector_id','speech.target_connector_id','oghma.routing_connector_id',
-        'relationship.evaluation.connector_id','biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','quest.engine.connector_id']);
+        'relationship.evaluation.connector_id','biography.generation.connector_id','quest.creation.connector_id','scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id']);
     // Decision pickers: one global JEV connector (llm.decisions_connector_id) and the per-feature overrides under it.
     // They list only JEV connectors: the server's list keyed by the setting, else the decision-only connectors of the
     // general LLM list (same model rule as LLMWrapper::isDecisionOnly()). A chat connector is never offered here.
     const DECISIONS_KEY = 'llm.decisions_connector_id';
-    const jevKeys = new Set([DECISIONS_KEY,'scene.classifier.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
+    const jevKeys = new Set([DECISIONS_KEY,'scene.classifier.connector_id','conversations.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id']);
     const jevOverrideKeys = ['scene.classifier.enabled','scene.classifier.connector_id','quest.engine.connector_id','speech.target_connector_id','oghma.routing_connector_id'];
     const jevModel = (model) => ['typesafe/jev-router','typesafe/jev-1.13'].includes(String(model || '').trim().toLowerCase());
     const choicesFor = (entry, choices) => {
@@ -1298,13 +1293,15 @@ window.ChimSettings = (() => {
         }
         if (choices?.[entry.key]) return choices[entry.key];
         // The two-step chat fallback lists chat connectors only: a JEV connector is never asked as chat.
-        if (entry.key === 'llm.action_fallback_connector_id' || entry.key === 'llm.dialogue_fallback_connector_id') return (Array.isArray(choices?.llm) ? choices.llm : []).filter((item) => item?.decision_only !== true && !jevModel(item?.model));
+        if (['llm.action_fallback_connector_id','llm.dialogue_fallback_connector_id','diary.connector_id'].includes(entry.key)) return (Array.isArray(choices?.llm) ? choices.llm : []).filter((item) => item?.decision_only !== true && !jevModel(item?.model));
         if (llmChoiceKeys.has(entry.key)) return choices?.llm;
         if (entry.key === 'tts.npc_connector_id') return choices?.['player.tts_connector_id'];
         return undefined;
     };
     // The empty choice of a global connector route means "no global value": the route's own fallback applies.
     const emptyChoices = {
+        'vision.connector_id':'Off',
+        'diary.connector_id':'Use large background model',
         'llm.background.default_connector_id':'Not selected',
         'llm.background.small_connector_id':'Not selected',
         'llm.background.large_connector_id':'Not selected',
@@ -1318,6 +1315,7 @@ window.ChimSettings = (() => {
         'llm.dialogue_fallback_connector_id':'Not selected: profile fallbacks only',
         'oghma.routing_connector_id':'Use Decisions connector',
         'scene.classifier.connector_id':'Use Decisions connector',
+        'conversations.connector_id':'Use Decisions connector',
         'quest.engine.connector_id':'Use Decisions connector',
         'relationship.evaluation.connector_id':'Not selected',
         'biography.generation.connector_id':'Not selected',
@@ -1326,38 +1324,14 @@ window.ChimSettings = (() => {
     };
     // Numbers whose unset value is meaningful, shown as a placeholder. A blank or invalid entry is refused; only Reset or Inherit clears one.
     const blankNumbers = {
-        'dialogue.rechat.follow_up_limit':"Game's limit",
-        'dialogue.rechat.follow_up_chance':'100%',
         'speech.open_mic.margin_db':'Automatic',
         'speech.open_mic.noise_floor_dbfs':'Not calibrated',
         'speech.open_mic.speech_level_dbfs':'Not calibrated',
     };
-    // Numbers edited with a native slider paired with a compact number field (HerikaServer ui/core/tmpl/metadata_json_editor.php
-    // .range-pair), each following the other. A deliberate edit stays in [min, max]; the server keeps its wider range, so an
-    // older saved value outside the track is shown as saved and written back unchanged until the slider or field is edited.
-    // Unset rests the thumb at max with the field blank and stays distinct from an explicit value: only an edit or Reset/Use
-    // Global changes it. Unlike the donor's metaClamp, typing is never clamped: an out-of-range or blank entry is flagged and refused at save.
-    const sliderSettings = {
-        'dialogue.rechat.follow_up_limit':{min:0,max:10,unit:'',field:'follow-ups',text:(n) => String(n),spoken:(n) => n === 1 ? '1 follow-up' : n + ' follow-ups'},
-        'dialogue.rechat.follow_up_chance':{min:0,max:100,unit:'%',field:'percent',text:(n) => n + '%',spoken:(n) => n + ' percent'},
-    };
-    // A typed slider value: a whole number in [min, max], or the reason it is refused. Blank is never read as 0.
-    const sliderTyped = (slider, field) => {
-        const text = field.value.trim();
-        if (!field.validity.badInput && /^\d+$/.test(text) && Number(text) >= slider.min && Number(text) <= slider.max) return {number:Number(text)};
-        return {error:`Enter a whole number from ${slider.min} to ${slider.max}${slider.unit}.`};
-    };
-    // Where the thumb sits and what the row's hidden slider_stored marker holds: '' (the slider's own value), 'unset', or a saved value off the track.
-    const sliderState = (slider, value) => {
-        if (value === null || value === undefined) return {position:slider.max,stored:'unset'};
-        const number = Number(value);
-        if (Number.isInteger(number) && number >= slider.min && number <= slider.max) return {position:number,stored:''};
-        return {position:Number.isFinite(number) ? Math.min(slider.max,Math.max(slider.min,Math.round(number))) : slider.max,stored:JSON.stringify(value)};
-    };
     // Row icons from HerikaServer 47eaae92 ui/global_settings.php icon_for_field(): the donor icon of each chim setting
     // that has a donor counterpart, then the donor's own keyword fallbacks, applied to the chim key.
     const donorIcons = {
-        'dialogue.roleplay_guidance':'🔝','dialogue.emotions':'🎭','dialogue.rechat.mode':'🔁',
+        'dialogue.roleplay_guidance':'🔝','dialogue.emotions':'🎭','conversations.enabled':'🔁',
         'dialogue.rechat.strict_reply':'🎯','oghma.enabled':'📚','oghma.max_articles':'🔢',
         'oghma.force_race':'🧬','oghma.force_location':'📍','oghma.updates.enabled':'🌍','oghma.updates.shadow':'👁️',
         'biography.autofill.enabled':'✨','biography.autofill.min_lines':'🎯','bgl.standard.period_hours':'🌍',
@@ -1411,12 +1385,6 @@ window.ChimSettings = (() => {
         'llm.decisions_connector_id': 'Decision model',
         'llm.character_connector_id': 'Default model',
         'llm.director_connector_id': 'Director model',
-        'director.auto.enabled': 'Automatic scenes',
-        'director.auto.chance': 'Scene chance',
-        'director.auto.min_gap_seconds': 'Gap between scenes',
-        'director.auto.max_per_hour': 'Scenes per hour',
-        'director.auto.max_judgements_per_hour': 'Scene checks per hour',
-        'director.auto.quiet_seconds': 'Wait after you speak',
         'llm.player_respeech_connector_id': 'Reword my lines model',
         'llm.player_auto_chat_connector_id': 'Auto Chat model',
         'dialogue.reply_language': 'Reply language',
@@ -1427,10 +1395,25 @@ window.ChimSettings = (() => {
         'dialogue.private_thoughts.enabled': 'Private NPC thoughts',
         'dialogue.compact_prompt_info': 'Markdown prompt headings',
         'dialogue.connector.rotate': 'Include in rotation',
-        'dialogue.rechat.mode': 'Who answers follow-ups',
-        'dialogue.rechat.strict_reply': 'Reply to the last speaker',
-        'dialogue.rechat.follow_up_limit': 'Follow-up limit',
-        'dialogue.rechat.follow_up_chance': 'Follow-up chance',
+        'conversations.enabled': 'NPC conversations',
+        'conversations.max_turns': 'Max turns',
+        'conversations.background': 'Background conversations',
+        'conversations.delay': 'Next conversation delay',
+        'conversations.volume': 'Background volume',
+        'conversations.next_speaker': 'Next speaker',
+        'conversations.group_size': 'Background group size',
+        'conversations.members': 'Your group members',
+        'conversations.orders': 'Order recipients',
+        'conversations.gap': 'Line start gap',
+        'conversations.variation': 'Timing variation',
+        'conversations.overlap': 'Overlap chance',
+        'conversations.overlap_ms': 'Max overlap',
+        'conversations.voices': 'Simultaneous voices',
+        'conversations.generations': 'Concurrent AI requests',
+        'conversations.sneaking': 'Quiet while sneaking',
+        'conversations.combat': 'Cancel on player combat',
+        'dialogue.rechat.strict_reply': 'Strict reply',
+        'conversations.connector_id': 'Turn model',
         'dialogue.rechat.allow_actions': 'Actions in follow-ups',
         'relationships.update_chance': 'Relationship update chance',
         'relationships.never_clear_data': 'Keep relationships on older saves',
@@ -1483,8 +1466,6 @@ window.ChimSettings = (() => {
         'oghma.gameplay.knows.party_days': 'Days travelling to know well',
         'oghma.gameplay.knows.relationship_affinity': 'Bond strength to know well',
         'oghma.gameplay.knows.bgl_counts': 'Background Life conversations',
-        'oghma.gameplay.knows.heard_of': 'Hear of named NPCs',
-        'oghma.gameplay.knows.heard_of_per_line': 'Names heard per line',
         'oghma.gameplay.knows.max_names_per_level': 'Most gameplay names per article level',
         'oghma.gameplay.facts.deaths': 'Deaths',
         'oghma.gameplay.facts.crime_murder': 'Witnessed crimes',
@@ -1721,8 +1702,7 @@ window.ChimSettings = (() => {
     };
     // Two stored switches shown as one choice. Each option is the explicit [first, second] pair it saves; the readers
     // let the first switch win. The effective choice is shown without changing a mixed or inherited stored pair.
-    // The raw keys keep their own revisions, presets,
-    // import and export; a choice made here saves both through PATCH /config or PATCH /…/settings in one request.
+    // The raw keys keep their own revisions, presets, import and export.
     const settingPairs = [
         {id:'context.history_timestamps',label:'History timestamps',keys:['context.exact_timestamps','context.rough_timestamps'],
             description:'Time labels in conversation history: Relative adds rough labels such as “About an hour ago”, Exact adds in-game dates and times. The oldest labels are dropped when space runs out.',
@@ -1735,7 +1715,7 @@ window.ChimSettings = (() => {
     ];
     // What applies for two switch values: the pair's own chooser, else the first switch wins, then the second, else the first option.
     const pairChoice = (pair, first, second) => pair.options[pair.choose ? pair.choose(first,second) : first === true ? 2 : second === true ? 1 : 0];
-    // A state is {key: {present, value}}; only both set to one option's pair, or both unset, saves through the pair route.
+    // Canonical pairs have both keys set to one option, or both unset.
     const pairCanonical = (pair, state) => {
         const [first, second] = pair.keys.map((key) => state[key]);
         if (first.present !== second.present) return false;
@@ -1751,7 +1731,22 @@ window.ChimSettings = (() => {
     const unlistedSettings = new Set(['llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','context.include.first_meeting','context.include.nearby_items','context.include.power_awareness','context.include.player_identity','context.include.listener_factions','context.include.nearby_actor_factions','context.include.active_quests','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // Settings most players never change; Global shows them after Show advanced.
-    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.types','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','director.auto.chance','director.auto.min_gap_seconds','director.auto.max_per_hour','director.auto.max_judgements_per_hour','director.auto.quiet_seconds','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.knows.heard_of_per_line','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters']);
+    const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.types','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters']);
+    for (const key of [
+        'conversations.group_size',
+        'conversations.members',
+        'conversations.orders',
+        'conversations.gap',
+        'conversations.variation',
+        'conversations.overlap',
+        'conversations.overlap_ms',
+        'conversations.voices',
+        'conversations.generations',
+        'conversations.sneaking',
+        'conversations.combat',
+        'dialogue.rechat.strict_reply',
+        'conversations.connector_id',
+    ]) advancedSettings.add(key);
     // Cards of many short related rows, drawn as a compact grid (checklists and tables).
     const compactGroups = new Set(['Events NPCs learn about','Witnessed facts','Learning from Background Life','Rumor sizes','Rumor scoring']);
     // The reviewed section of a setting; an unlisted key falls back to the section of its first key segment.
@@ -1891,7 +1886,7 @@ window.ChimSettings = (() => {
             const schema = entry.json_schema || {};
             if (value === null || value === undefined) return choices ? (emptyChoices[entry.key] || 'Not selected') : (blankNumbers[entry.key] || 'Not set');
             if (typeof value === 'boolean') return value ? 'On' : 'Off';
-            if (sliderSettings[entry.key] && typeof value === 'number') return sliderSettings[entry.key].text(value);
+            if (entry.unit === 'percent' && typeof value === 'number') return value + '%';
             if (choices) return zeroOff.has(entry.key) && Number(value) === 0 ? 'Off' : choiceLabel(jevKeys.has(entry.key) ? llmCatalog : choices,value);
             if (schema.enum) {
                 const index = schema.enum.indexOf(value);
@@ -1925,20 +1920,6 @@ window.ChimSettings = (() => {
                 ? options(choices,value,'Off','0') : options(choices,value,escape(emptyLabel(entry,choices)))}</select>`;
             if (schema.enum) return `<select ${attributes}>${schema.enum.map((item,index) => `<option value="${escape(item)}"${item === value ? ' selected' : ''}>${escape(schema.enumNames?.[index] || item)}</option>`).join('')}</select>`;
             if (schema.type === 'boolean') return `<input type="checkbox" ${attributes} value="true"${value === true ? ' checked' : ''}>`;
-            const slider = sliderSettings[entry.key];
-            if (slider) {
-                const state = sliderState(slider,value);
-                const typed = state.stored === 'unset' ? '' : state.stored === '' ? String(state.position) : String(value);
-                // The slider keeps the row label and announces its state through aria-valuetext; the field has its own name and
-                // reads the note (unset, kept older value or why a typed entry is refused) as its description. The note itself
-                // is hidden from the reading order so it is not read twice. The field is a value part: disabled while a profile inherits.
-                return `<input ${attributes} type="range" min="${slider.min}" max="${slider.max}" step="1" value="${state.position}" data-slider>`
-                    + `<span class="setting-slider-field"><input type="number" id="${id}-number" min="${slider.min}" max="${slider.max}" step="1" inputmode="numeric" placeholder="—" value="${escape(typed)}"`
-                    + ` aria-label="${escape(settingLabel(entry.key))} in ${slider.field}, ${slider.min} to ${slider.max}" aria-describedby="${id}-note ${describedBy}" data-value-part data-slider-number>`
-                    + `<span class="setting-slider-unit" aria-hidden="true">${slider.unit}</span></span>`
-                    + `<input type="hidden" name="slider_stored" value="${escape(state.stored)}">`
-                    + `<output class="setting-slider-value" id="${id}-note" for="${id} ${id}-number" data-slider-value aria-hidden="true"></output>`;
-            }
             if (['integer','number'].includes(schema.type)) return `<input ${attributes} type="number"${blankNumbers[entry.key] ? ` placeholder="${escape(blankNumbers[entry.key])}"` : ''} step="${schema.type === 'integer' ? '1' : 'any'}"${schema.minimum !== undefined && schema.minimum !== null ? ` min="${schema.minimum}"` : ''}${schema.maximum !== undefined && schema.maximum !== null ? ` max="${schema.maximum}"` : ''} value="${escape(value)}">`;
             if (isSectionList(entry)) {
                 const omitted = Array.isArray(value) ? value : [];
@@ -1961,21 +1942,18 @@ window.ChimSettings = (() => {
                 const rules = value && typeof value === 'object' ? value : {};
                 const cell = (event, field, own, fallback, label, max) => `<input type="number" min="0" max="${max}" step="1" data-value-part`
                     + ` data-rule-event="${escape(event)}" data-rule-field="${field}" placeholder="${escape(String(fallback))}"`
-                    + ` aria-label="${escape(label)}" value="${Number.isInteger(own) ? own : ''}" style="width:6.5rem">`;
+                    + ` aria-label="${escape(label)}" value="${Number.isInteger(own) ? own : ''}">`;
                 return `<input type="hidden" ${attributes} value="${escape(ruleJson(entry,rules))}">`
                     + `<table class="setting-rule-table" aria-describedby="${describedBy}" data-rule-table><thead><tr><th scope="col">Event</th>`
-                    + '<th scope="col">Chance (%)</th><th scope="col">Cooldown (s)</th></tr></thead><tbody>'
-                    + Object.entries(ruleDefaults(entry)).map(([event,row]) => `<tr><th scope="row" style="font-weight:normal">${escape(row.label)}</th>`
+                    + '<th scope="col">How often</th><th scope="col">Wait after</th></tr></thead><tbody>'
+                    + Object.entries(ruleDefaults(entry)).map(([event,row]) => `<tr><th scope="row" data-event-title>${escape(row.label)}</th>`
                         + `<td>${cell(event,'chance',rules[event]?.chance,row.chance,row.label + ' chance, blank for ' + row.chance,100)}</td>`
                         + `<td>${cell(event,'cooldown_seconds',rules[event]?.cooldown_seconds,row.cooldown_seconds,row.label + ' cooldown in seconds, blank for ' + row.cooldown_seconds,86400)}</td></tr>`).join('')
                     + '</tbody></table>';
             }
-            if (isFieldList(entry)) {
-                const picked = Array.isArray(value) ? value : [];
-                return `<input type="hidden" ${attributes} value="${escape(fieldListJson(entry,picked))}">`
-                    + `<span class="setting-field-list" role="group" aria-label="${escape(settingLabel(entry.key))}" aria-describedby="${describedBy}" data-field-list style="display:inline-flex;flex-wrap:wrap;gap:.25rem .9rem;align-items:center">`
-                    + fieldChoices(entry).map(([key,title]) => `<label style="display:inline-flex;align-items:center;gap:.3rem;margin:0;width:auto;font-weight:normal"><input type="checkbox" data-value-part value="${key}"${picked.includes(key) ? ' checked' : ''}> ${escape(title)}</label>`).join('')
-                    + '</span>';
+            if (isTagList(entry)) {
+                const items = isFieldList(entry) ? fieldListJson(entry,value) : JSON.stringify(value ?? []);
+                return `<input type="hidden" ${attributes} value="${escape(items)}">`;
             }
             if (schema.type === 'array' || entry.type === 'multiline_text') return `<textarea ${attributes} rows="4">${escape(schema.type === 'array' ? JSON.stringify(value,null,2) : value)}</textarea>`;
             return `<input ${attributes} value="${escape(value)}">`;
@@ -1993,53 +1971,24 @@ window.ChimSettings = (() => {
             }
         };
         // Places a value in a row's control without making it a draft by itself.
-        // A slider row's note under the pair: its unset meaning, a saved value off the track, or why a typed entry is refused.
-        // The field shows the number itself, so a plain valid value leaves the note empty.
-        const paintSlider = (form, entry) => {
-            const slider = sliderSettings[entry.key], control = form.elements.value, stored = form.elements.slider_stored.value;
-            const position = Number(control.value), output = form.querySelector('[data-slider-value]');
-            const field = form.querySelector('[data-slider-number]'), refused = field.getAttribute('aria-invalid') === 'true';
-            let shown = '', spoken;
-            if (refused) {
-                shown = sliderTyped(slider,field).error + ' Not saved until fixed.';
-                spoken = slider.spoken(position) + '. The typed value is not valid';
-            } else if (stored === 'unset') {
-                shown = 'Not set · ' + blankNumbers[entry.key];
-                spoken = 'Not set, ' + blankNumbers[entry.key] + (form.elements.mode.value === 'override' ? '. Move the slider or type a value to choose one' : '');
-            } else if (stored !== '') {
-                const saved = JSON.parse(stored);
-                shown = `Saved ${slider.text(saved)} is kept (${saved > slider.max ? 'over ' + slider.text(slider.max) : 'off the slider'}) until you edit it.`;
-                spoken = `Saved value ${slider.spoken(saved)}, outside the slider's ${slider.min} to ${slider.max} range. Editing replaces it`;
-            } else {
-                spoken = slider.spoken(position);
-            }
-            output.textContent = shown;
-            output.classList.toggle('is-unset',stored === 'unset' && !refused);
-            output.classList.toggle('is-legacy',stored !== '' && stored !== 'unset' && !refused);
-            output.classList.toggle('is-invalid',refused);
-            control.setAttribute('aria-valuetext',spoken);
-        };
         const setControl = (form, entry, value) => {
             const control = form.elements.value;
-            if (sliderSettings[entry.key]) {
-                const state = sliderState(sliderSettings[entry.key],value), field = form.querySelector('[data-slider-number]');
-                control.value = String(state.position);
-                form.elements.slider_stored.value = state.stored;
-                field.value = state.stored === 'unset' ? '' : state.stored === '' ? String(state.position) : String(value);
-                field.removeAttribute('aria-invalid');
-                paintSlider(form,entry);
-                return;
-            }
+            control.dispatchEvent(new Event('settings-reset'));
             if (isRuleTable(entry)) {
                 const rules = value && typeof value === 'object' ? value : {};
                 for (const part of form.querySelectorAll('[data-value-part]')) {
+                    part.dispatchEvent(new Event('settings-reset'));
                     const own = rules[part.dataset.ruleEvent]?.[part.dataset.ruleField];
                     part.value = Number.isInteger(own) ? String(own) : '';
                 }
                 control.value = ruleJson(entry,rules);
                 return;
             }
-            if (isFieldList(entry)) {
+            if (isTagList(entry)) {
+                control.value = isFieldList(entry) ? fieldListJson(entry,value) : JSON.stringify(value ?? []);
+                return;
+            }
+            if (isSectionList(entry)) {
                 for (const box of form.querySelectorAll('[data-value-part]')) box.checked = fieldListTicked(entry,value,box.value);
                 control.value = fieldListJson(entry,value);
                 refreshSectionCards(form,entry,value);
@@ -2078,7 +2027,11 @@ window.ChimSettings = (() => {
             let saved = initiallyDirty ? null : snapshot();
             let pending = false;
             let uncertain = false;
-            const changed = () => pending || uncertain || snapshot() !== saved;
+            // A custom wait can be invalid while its sparse stored field is still blank.
+            const hasRuleTable = form.hasAttribute('data-key') && form.querySelector('[data-rule-table]') !== null;
+            const invalidNumber = () => hasRuleTable && form.elements.mode?.value !== 'inherit'
+                && form.querySelector('.sc-amount[aria-invalid=true], [data-rule-field]:invalid');
+            const changed = () => pending || uncertain || snapshot() !== saved || Boolean(invalidNumber());
             const status = form.querySelector('[data-status]');
             const refresh = () => {
                 // Global rows edit directly; a profile row's value is only editable while it overrides.
@@ -2086,11 +2039,17 @@ window.ChimSettings = (() => {
                 for (const control of controls) control.disabled = pending || (inherit && isValue(control));
                 form.classList.toggle('is-dirty', changed());
                 view(pending);
+                form.refreshControls?.();
                 syncSaveAll();
             };
             const write = async () => {
                 if (pending || uncertain) return false;
                 if (!changed()) return true;
+                const invalid = invalidNumber() || form.querySelector('.sc-amount:invalid');
+                if (invalid && form.elements.mode?.value !== 'inherit') {
+                    status.textContent = invalid.validationMessage || 'Correct the custom wait or reset the event before saving.';
+                    return false;
+                }
                 pending = true;
                 refresh();
                 status.textContent = 'Saving…';
@@ -2118,8 +2077,10 @@ window.ChimSettings = (() => {
             };
             const draft = {changed,write,saving:() => pending,uncertain:() => uncertain,snapshot,form,refresh};
             drafts.push(draft);
-            form.addEventListener('input',refresh);
-            form.addEventListener('change',refresh);
+            // A display unit or an unfinished tag is not a separate saved preference.
+            const onEdit = event => { if (controls.includes(event.target)) refresh(); };
+            form.addEventListener('input',onEdit);
+            form.addEventListener('change',onEdit);
             // Enter never writes one row on its own; Save All is the only write path.
             form.addEventListener('submit', (event) => event.preventDefault());
             refresh();
@@ -2142,7 +2103,7 @@ window.ChimSettings = (() => {
             const check = entry.json_schema.type === 'boolean' && !choices && !entry.json_schema.enum;
             const jev = Boolean(choices) && jevKeys.has(entry.key);
             const actions = global
-                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset</button>`
+                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset to default</button>`
                 : `<button type="button" class="setting-action" data-inherit aria-label="${rowWords.clearLabel(label)}">${rowWords.clear}</button>`
                     + `<button type="button" class="setting-action" data-override aria-label="${rowWords.setLabel(label)}">${rowWords.set}</button>`;
             // Donor shapes: a Global row is a ui/global_settings.php .provider-card (title | control | help); a profile row is
@@ -2153,7 +2114,7 @@ window.ChimSettings = (() => {
                 ${providerTitle(entry.key,`<label class="setting-label" for="${id}">${label}</label>`)}
                 <div class="setting-control${global ? ' provider-body' : ''}">
                     ${global ? '' : '<span class="setting-inherited" data-inherited></span>'}
-                    <span class="setting-value${check ? ' is-check' : ''}${sliderSettings[entry.key] ? ' is-slider' : ''}" data-value>${input(entry,value,choices,id,`${jev ? id + '-jev ' : ''}${id}-desc ${id}-status`)}</span>
+                    <span class="setting-value${check ? ' is-check' : ''}" data-value>${input(entry,value,choices,id,`${jev ? id + '-jev ' : ''}${id}-desc ${id}-status`)}</span>
                     <span class="setting-tag" data-tag title="${global ? 'Saved Global value' : rowWords.tagTitle}">${global ? 'Global' : rowWords.tag}</span>
                     <span class="setting-actions" data-actions>${actions}</span>
                 </div>
@@ -2175,7 +2136,7 @@ window.ChimSettings = (() => {
             const present = parts.some((part) => part.override.present);
             const invalid = parts.some((part) => part.override.present && part.override.valid === false);
             const actions = global
-                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset</button>`
+                ? `<button type="button" class="setting-action" data-reset aria-label="Reset ${label} to its built-in default">Reset to default</button>`
                 : `<button type="button" class="setting-action" data-inherit aria-label="${rowWords.clearLabel(label)}">${rowWords.clear}</button>`
                     + `<button type="button" class="setting-action" data-override aria-label="${rowWords.setLabel(label)}">${rowWords.set}</button>`;
             const findKeys = [entry.key,...pair.keys,...pair.keys.map(settingLabel)].join(' ');
@@ -2271,8 +2232,8 @@ window.ChimSettings = (() => {
                 const note = !profile && group === 'NPC diaries' ? diaryGroupNote()
                     : groupNotes[group] ? `<p class="settings-note">${escape(groupNotes[group])}</p>` : '';
                 // Allow actions during Rechat is profile-only, so the Global Rechat card points to where it is set.
-                const profileHint = !profile && group === 'Rechat'
-                    ? `<p class="settings-note" data-rechat-actions-hint>Allow actions during Rechat is set per profile on the <a data-settings-destination href="${escape(uiBase)}/configuration?tab=profiles">Profiles</a> page.</p>` : '';
+                const profileHint = !profile && group === 'NPC conversations'
+                    ? `<p class="settings-note" data-rechat-actions-hint>Actions in follow-ups are set per profile on the <a data-settings-destination href="${escape(uiBase)}/configuration?tab=profiles">Profiles</a> page.</p>` : '';
                 const groupEntries = custom[group] ? [] : entries.filter((entry) => settingGroup(entry) === group).sort((a,b) => rank(a.key) - rank(b.key));
                 // Global Context Selections: a link before the long checkbox grid jumps to the card's other rows under
                 // a Context options heading. Profile cards hide unlisted rows one by one, so they keep the plain list.
@@ -2380,6 +2341,14 @@ window.ChimSettings = (() => {
             box.addEventListener('focusin', () => { if (shown.length && !dismissed) setOpen(true); });
             return box;
         };
+        // Search and reset must land on the visible editor, even for a hidden JSON value or segmented choice.
+        const focusControl = (row, target) => {
+            if (!target?.getClientRects().length || target.disabled) {
+                target = [...row.querySelectorAll('input,select,textarea,button')].find(field =>
+                    !field.disabled && field.tabIndex >= 0 && field.getClientRects().length);
+            }
+            target?.focus({preventScroll:true});
+        };
         // Brings a found row into view, opens a closed card around it, marks it briefly and focuses its control.
         // The mark is removed after a short time, also when reduced motion shows it without animation.
         let foundRow = null, foundTimer = 0;
@@ -2401,13 +2370,13 @@ window.ChimSettings = (() => {
             row.classList.add('is-found');
             foundRow = row;
             foundTimer = setTimeout(() => { row.classList.remove('is-found'); }, 2400);
-            (target || row).focus({preventScroll:true});
+            focusControl(row,target);
         };
         // Finder items for the editable rows of this page: a row with a labelled control, in page order.
         const findableRows = (sectionOf, noteOf) => [...container.querySelectorAll('.setting-row:not(.is-readonly)')].flatMap((row) => {
             const label = row.querySelector('label.setting-label[for]');
             const target = label && document.getElementById(label.htmlFor);
-            const control = target?.type === 'hidden' ? row.querySelector('[data-value-part]') : target;
+            const control = target?.type === 'hidden' ? row.querySelector('[data-value-part],.sc-add') : target;
             if (!control) return [];
             // A paired row is also found by both raw keys and their former labels.
             return [{label:label.textContent.trim(),key:row.dataset.findKeys || row.dataset.key || row.dataset.slot || row.dataset.connector || '',
@@ -2526,9 +2495,7 @@ window.ChimSettings = (() => {
         };
         // Raw key → the state its paired row shows, so a Settings Preset reads the pair's draft per key.
         const pairDrafts = new Map();
-        // One paired row. A choice, Reset or Inherit is an explicit change of both keys and saves them in one request
-        // with each key's saved state or revision as its guard. A raw state staged by Import keeps the single-key
-        // routes, writing only the keys it changed. Nothing is written until Save All.
+        // Save All keeps each key's guard. Imported raw values use the individual setting routes.
         const wirePair = (entry, global, profileId, inheritedOf, {ownSources = ['profile'], nextLevel = 'Global or the built-in default', copy = true} = {}) => {
             const {pair, parts} = entry;
             const form = container.querySelector('#' + rowId(global,entry.key)).closest('form');
@@ -2577,7 +2544,7 @@ window.ChimSettings = (() => {
                 pairNote.hidden = canonical;
                 pairNote.textContent = canonical ? '' : 'Mixed: ' + describe(state) + '. ' + choiceIn(state)[1] + ' applies. '
                     + (via === 'raw' && draft?.changed() ? 'Save All saves each setting on its own, as staged. ' : '')
-                    + 'Choose an option to save both together.';
+                    + 'Choose an option to update both settings.';
             };
             const stage = (next, how, remember = true) => {
                 state = next;
@@ -2598,7 +2565,7 @@ window.ChimSettings = (() => {
                 tag.hidden = !override;
                 for (const button of [reset,inheritButton,overrideButton]) if (button) button.disabled = pending;
                 paintNote();
-                if (global) { reset.hidden = !override; note.hidden = !override; return; }
+                if (global) { reset.disabled = pending || !override; note.hidden = !override; return; }
                 valueWrap.hidden = !override;
                 inheritButton.hidden = !override;
                 overrideButton.hidden = override;
@@ -2615,7 +2582,7 @@ window.ChimSettings = (() => {
                 if (override || form.classList.contains('is-dirty')) form.dataset.listed = 'true';
             };
             if (global) {
-                reset.addEventListener('click', () => { stage(unset(),'pair'); control.focus(); });
+                reset.addEventListener('click', () => { stage(unset(),'pair'); focusControl(form,control); });
             } else {
                 // Override starts from what this record saves, else from the choice it inherits now; Inherit clears both keys.
                 overrideButton.addEventListener('click', () => {
@@ -2623,7 +2590,7 @@ window.ChimSettings = (() => {
                     else if (parts.some((part) => part.override.present)) stage(savedState(),'raw');
                     else stage(fromOption(choiceIn(unset())),'pair');
                     retained = null;
-                    control.focus();
+                    focusControl(form,control);
                 });
                 inheritButton.addEventListener('click', () => {
                     retained = {state,via};
@@ -2676,15 +2643,79 @@ window.ChimSettings = (() => {
                 stage(savedState(),'raw');
             },false,view);
         };
+        // Ten event switches edit the selectable list. Overheard dialogue has its own boolean.
+        // Neither operation rewrites sparse chance or wait overrides.
+        const wireEvents = form => {
+            const types = container.querySelector('[data-key="dialogue.event_comments.types"]');
+            const remarks = container.querySelector('[data-key="dialogue.interjections.enabled"]');
+            const rows = [...form.querySelectorAll('tbody tr')].map(row => {
+                const [chance, wait] = row.querySelectorAll('[data-rule-field]');
+                const event = chance.dataset.ruleEvent;
+                const title = row.querySelector('[data-event-title]');
+                const owner = event === 'overheard_conversation' ? remarks : types;
+                const toggle = document.createElement('input');
+                toggle.type = 'checkbox';
+                toggle.setAttribute('aria-label', title.textContent);
+                toggle.setAttribute('role', 'switch');
+                title.prepend(toggle);
+                toggle.addEventListener('change', () => {
+                    const field = owner.elements.value;
+                    if (owner === remarks) ChimSettingControls.edit(field,toggle.checked);
+                    else {
+                        const items = new Set(JSON.parse(field.value));
+                        if (toggle.checked) items.add(event);
+                        else items.delete(event);
+                        ChimSettingControls.edit(field,JSON.stringify(eventCommentChoices.map(([key]) => key).filter(key => items.has(key))));
+                    }
+                });
+                const paint = [chance,wait].map(input => ChimSettingControls.enhance(input, {
+                    key:input.dataset.ruleField, label:input.getAttribute('aria-label'),
+                    unit:input === chance ? 'percent' : 'seconds', fallback:Number(input.placeholder),
+                }));
+                const reset = document.createElement('button');
+                reset.type = 'button';
+                reset.className = 'btn-linklike sc-reset';
+                reset.textContent = 'Reset to default';
+                reset.setAttribute('aria-label','Reset chance and wait for ' + title.textContent);
+                reset.addEventListener('click', () => {
+                    wait.dispatchEvent(new Event('settings-reset'));
+                    chance.value = '';
+                    wait.disabled = false;
+                    ChimSettingControls.edit(wait,'');
+                    toggle.focus();
+                });
+                title.append(reset);
+                return () => {
+                    toggle.checked = owner === remarks ? owner.elements.value.checked : JSON.parse(owner.elements.value.value).includes(event);
+                    toggle.disabled = owner.elements.value.disabled || form.elements.value.disabled;
+                    row.classList.toggle('sc-off', !toggle.checked);
+                    for (const input of [chance,wait]) input.disabled = !toggle.checked || form.elements.value.disabled;
+                    for (const refresh of paint) refresh();
+                    const invalid = row.querySelector('.sc-amount[aria-invalid=true]');
+                    reset.disabled = form.elements.value.disabled || (!chance.value && !wait.value && !invalid && !chance.validity.badInput);
+                };
+            });
+            form.refreshControls = () => rows.forEach(refresh => refresh());
+            for (const owner of [types,remarks]) {
+                const refresh = owner.refreshControls;
+                owner.refreshControls = () => { refresh?.(); form.refreshControls(); };
+            }
+            form.refreshControls();
+        };
         const wireSettings = (entries, global, profileId, inheritedOf = () => null, {ownSources = ['profile'], nextLevel = 'Global or the built-in default', copy = true, onSaved} = {}) => {
             for (const entry of entries) {
-                if (entry.pair) { wirePair(entry,global,profileId,inheritedOf,{ownSources,nextLevel,copy}); continue; }
+                if (entry.pair) {
+                    wirePair(entry,global,profileId,inheritedOf,{ownSources,nextLevel,copy});
+                    const select = container.querySelector('#' + rowId(global,entry.key));
+                    select.form.refreshControls = ChimSettingControls.enhance(select, {choice:true, label:entry.pair.label});
+                    continue;
+                }
                 const form = container.querySelector('#' + rowId(global,entry.key)).closest('form');
                 const choices = rowChoices.get(rowId(global,entry.key)) ?? null;
                 const byEmpty = inheritsByEmpty(entry,choices,global);
                 const mode = form.elements.mode, control = form.elements.value;
                 // A field-list row is focused at its first checkbox; ticking one rewrites the hidden value before the draft reads it.
-                const fieldList = isFieldList(entry), ruleTable = isRuleTable(entry);
+                const fieldList = isSectionList(entry), ruleTable = isRuleTable(entry);
                 const focusTarget = fieldList || ruleTable ? form.querySelector('[data-value-part]') : control;
                 if (ruleTable) {
                     // Typed numbers go into the hidden value as they are; the server refuses one out of range on save.
@@ -2701,39 +2732,6 @@ window.ChimSettings = (() => {
                     };
                     for (const part of parts) { part.addEventListener('input',pick); part.addEventListener('change',pick); }
                 }
-                // A slider edit makes the thumb's own value the draft. Unset or a saved off-track value stays as it is until then.
-                const slider = sliderSettings[entry.key], sliderStored = slider ? form.elements.slider_stored : null;
-                const sliderField = slider ? form.querySelector('[data-slider-number]') : null;
-                if (slider) {
-                    // Moving the slider writes its value into the field and clears any refused entry there.
-                    const choose = () => {
-                        sliderStored.value = '';
-                        sliderField.value = control.value;
-                        sliderField.removeAttribute('aria-invalid');
-                    };
-                    control.addEventListener('input',choose);
-                    control.addEventListener('change',choose);
-                    // Typing moves the thumb only for a whole number in range. Anything else, blank included, stays as typed
-                    // (no clamping mid-entry), is flagged, and is refused at save; the thumb keeps its last valid place.
-                    sliderField.addEventListener('input', () => {
-                        sliderStored.value = '';
-                        const typed = sliderTyped(slider,sliderField);
-                        if (typed.error) sliderField.setAttribute('aria-invalid','true');
-                        else { sliderField.removeAttribute('aria-invalid'); control.value = String(typed.number); }
-                    });
-                    // The browser fires no input event for a key toward an end the thumb already sits at, so that key still
-                    // chooses the end explicitly (0 stays reachable); clicking the thumb of an unset slider chooses its value.
-                    const commit = () => control.dispatchEvent(new Event('input',{bubbles:true}));
-                    control.addEventListener('keydown', (event) => {
-                        const chosen = sliderStored.value === '' && sliderField.getAttribute('aria-invalid') !== 'true';
-                        if (control.disabled || chosen || event.altKey || event.ctrlKey || event.metaKey) return;
-                        const position = Number(control.value);
-                        const atMin = position <= slider.min && ['ArrowLeft','ArrowDown','PageDown','Home'].includes(event.key);
-                        const atMax = position >= slider.max && ['ArrowRight','ArrowUp','PageUp','End'].includes(event.key);
-                        if (atMin || atMax) { event.preventDefault(); commit(); }
-                    });
-                    control.addEventListener('click', () => { if (!control.disabled && sliderStored.value === 'unset') commit(); });
-                }
                 const find = (selector) => form.querySelector(selector);
                 const tag = find('[data-tag]'), valueWrap = find('[data-value]'), inherited = find('[data-inherited]');
                 const reset = find('[data-reset]'), inheritButton = find('[data-inherit]'), overrideButton = find('[data-override]');
@@ -2745,11 +2743,10 @@ window.ChimSettings = (() => {
                     : byEmpty ? null : entry.effective.value;
                 const view = (pending) => {
                     const override = mode.value === 'override';
-                    if (slider) paintSlider(form,entry);
                     form.classList.toggle('is-override',override);
                     tag.hidden = !override;
                     for (const button of [reset,inheritButton,overrideButton]) if (button) button.disabled = pending;
-                    if (global) { reset.hidden = !override; note.hidden = !override; return; }
+                    if (global) { reset.disabled = pending || !override; note.hidden = !override; return; }
                     valueWrap.hidden = !override;
                     inheritButton.hidden = !override;
                     overrideButton.hidden = override;
@@ -2781,7 +2778,7 @@ window.ChimSettings = (() => {
                 if (global) {
                     // Editing a global value sets it; a connector route's empty choice is the same as Reset.
                     const follow = (event) => {
-                        if (event.target !== control && !((fieldList || ruleTable || slider) && event.target.hasAttribute?.('data-value-part'))) return;
+                        if (event.target !== control && !((fieldList || ruleTable) && event.target.hasAttribute?.('data-value-part'))) return;
                         mode.value = byEmpty && control.value === '' ? 'inherit' : 'override';
                     };
                     form.addEventListener('input',follow);
@@ -2790,7 +2787,7 @@ window.ChimSettings = (() => {
                         mode.value = 'inherit';
                         setControl(form,entry,inheritedDisplay());
                         draft.refresh();
-                        focusTarget.focus();
+                        focusControl(form,focusTarget);
                     });
                     // Import fills the draft through the row, so checkboxes and empty routes keep their meaning.
                     form.chimSetDraft = (present, value) => {
@@ -2803,7 +2800,7 @@ window.ChimSettings = (() => {
                         mode.value = 'override';
                         if (!retained) setControl(form,entry,restoreValue());
                         draft.refresh();
-                        focusTarget.focus();
+                        focusControl(form,focusTarget);
                     });
                     // Inherit clears only this profile's key; Global and other profiles are untouched.
                     inheritButton.addEventListener('click', () => {
@@ -2821,15 +2818,6 @@ window.ChimSettings = (() => {
                         !window.confirm('Enable Auto Drive?\n\nCHIM can move NPCs and interrupt AI packages, quests and other mods. NPCs may leave expected locations. Make a separate save before enabling this experimental feature.')) {
                         throw Object.assign(new Error('Auto Drive was not enabled.'), {status:400});
                     }
-                    // A refused typed entry and an unchosen slider are refused like a blank number; a saved off-track value is sent
-                    // back as saved, never clamped.
-                    if (present && slider && sliderField.getAttribute('aria-invalid') === 'true') {
-                        throw Object.assign(new Error(`${sliderTyped(slider,sliderField).error} Or choose ${global ? 'Reset' : rowWords.clear}.`), {status:400});
-                    }
-                    if (present && slider && sliderStored.value === 'unset') {
-                        throw Object.assign(new Error(`Move the slider or type a value, or choose ${global ? 'Reset' : rowWords.clear}.`), {status:400});
-                    }
-                    if (present && slider && sliderStored.value !== '') value = sliderStored.value;
                     if (present && control.type !== 'checkbox' && ['boolean','integer','number','array','object'].includes(entry.json_schema.type)) {
                         try { value = JSON.parse(value); }
                         catch { throw Object.assign(new Error(blankNumbers[entry.key] && value === '' ? `Enter a number, or choose ${global ? 'Reset' : 'Inherit'}.` : 'Enter a valid value.'), {status:400}); }
@@ -2840,12 +2828,27 @@ window.ChimSettings = (() => {
                     const result = await api(global ? '/config/' + encodeURIComponent(entry.key) : `/profile/${profileId}/settings/${encodeURIComponent(entry.key)}`, {present,value,expected:global ? {present:entry.override.present,value:entry.override.value} : entry.override.revision});
                     if (disposed) return;
                     // Match PHP trim() for the two name list types. All other values must come back as sent.
-                    const expected = present && ['name_list','spell_name_list'].includes(entry.type) && Array.isArray(value)
+                    let expected = present && ['name_list','spell_name_list'].includes(entry.type) && Array.isArray(value)
                         ? value.map((item) => typeof item === 'string'
                             ? item.replace(/^[\x00\x09\x0a\x0b\x0d\x20]+|[\x00\x09\x0a\x0b\x0d\x20]+$/g,'')
                             : item)
                         // PHP stores an empty rule object as an empty list.
                         : present && isRuleTable(entry) && value && typeof value === 'object' && !Object.keys(value).length ? [] : value;
+                    // The pronunciation editor also accepts rules with implicit enabled flags and comma-separated scopes.
+                    if (present && entry.type === 'pronunciation' && Array.isArray(value)) {
+                        expected = value.map(rule => {
+                            const stored = {source:rule.source.trim().replace(/\s+/gu,' '), spoken:rule.spoken.trim(), enabled:rule.enabled ?? true};
+                            for (const scope of ['npc_names','races','oghma_tags']) {
+                                const items = Array.isArray(rule[scope]) ? rule[scope] : (rule[scope] || '').split(',');
+                                const unique = new Map();
+                                for (const text of items.map(item => item.trim()).filter(Boolean)) {
+                                    unique.set(text.toLowerCase(),scope === 'oghma_tags' ? text.replace(/[A-Z]/g,c => c.toLowerCase()) : text);
+                                }
+                                if (unique.size) stored[scope] = [...unique.values()];
+                            }
+                            return stored;
+                        });
+                    }
                     const matches = global ? [] : result?.settings?.filter?.((item) => item?.key === entry.key);
                     const updated = global
                         ? {effective:result?.item,override:{present:result?.item?.source === 'global',value:result?.item?.value}}
@@ -2874,6 +2877,15 @@ window.ChimSettings = (() => {
                     else if (expected !== value) setControl(form,entry,entry.override.value);
                     onSaved?.(entry);
                 },entry.override.valid === false,view);
+                // Bind the extra controls after the draft snapshot. Only the original fields take part in it.
+                if (!ruleTable && !fieldList && !choices) {
+                    const sharedRange = ['biography.dynamic.min_events','biography.dynamic.max_events'].includes(entry.key);
+                    form.refreshControls = ChimSettingControls.enhance(control, {
+                        key:entry.key, label:settingLabel(entry.key), unit:entry.unit, control:sharedRange ? 'number' : entry.control,
+                        schema:entry.json_schema, choice:Boolean(entry.json_schema.enum),
+                        tags:isTagList(entry), choices:isFieldList(entry) ? fieldChoices(entry) : [],
+                    });
+                }
                 if (!global && copy) bindSettingCopy(form,entry,profileId);
             }
         };
@@ -3131,10 +3143,14 @@ window.ChimSettings = (() => {
             const itt = Array.isArray(ittRows) ? {
                 items:ittRows.filter((item) => Number.isSafeInteger(Number(item?.id)) && Number(item.id) > 0)
                     .map((item) => ({id:Number(item.id),label:typeof item.label === 'string' ? item.label : '',
+                        // Keep only the vision editor's service identifier for the picker.
+                        icon:item.driver === 'local' ? (/\/\/(127\.0\.0\.1|localhost):1234\//i.test(item.url) ? 'dwemerdistro' : 'custom')
+                            : item.driver === 'openai' && /^https?:\/\/api\.nano-gpt\.com(?:[/:]|$)/i.test(item.url) ? 'nanogpt' : item.driver,
                         ...(typeof item.model === 'string' ? {model:item.model} : {}),...(typeof item.driver === 'string' ? {driver:item.driver} : {})}))
                     .sort((a,b) => a.label.localeCompare(b.label) || a.id - b.id),
                 total:Array.isArray(ittChoices) ? ittChoices.length : Number.isSafeInteger(ittList?.total) ? ittList.total : ittRows.length,
             } : null;
+            if (itt) data.choices = {...data.choices, 'vision.connector_id':itt.items};
             // The protected record that held NPC Defaults: the values it still keeps. A kept value applies to NPCs whose
             // own settings and profile leave a setting unset, before Global, so each is shown on the Global row it
             // overrides. Nothing is copied or removed unless the user stages it and saves. The record's historical
@@ -3169,7 +3185,7 @@ window.ChimSettings = (() => {
                 // Size models: each is its own choice. Nothing is chosen for them automatically; Large stays empty until picked.
                 ['Size',['llm.background.small_connector_id','llm.background.large_connector_id']],
                 ['Characters & World',['llm.character_connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id']],
-                ['Director Mode',['llm.director_connector_id','director.auto.enabled','director.auto.chance','director.auto.min_gap_seconds','director.auto.max_per_hour','director.auto.max_judgements_per_hour','director.auto.quiet_seconds']],
+                ['Director Mode',['llm.director_connector_id']],
             ];
             const taskKeys = taskRoutes.flatMap(([,keys]) => keys);
             const mode = byKey.get('llm.conversation_mode');
@@ -3271,13 +3287,18 @@ window.ChimSettings = (() => {
                         </div>`).join('')}
                 </div>`;
             wireSettings(ordinary,true);
+            const events = container.querySelector('form[data-key="dialogue.event_comments.rules"]');
+            if (events) wireEvents(events);
+            // The update threshold and read cap can cross. Each still has its own exact field and save guard.
+            const threshold = container.querySelector('[data-key="biography.dynamic.min_events"] [name=value]');
+            const cap = container.querySelector('[data-key="biography.dynamic.max_events"] [name=value]');
+            if (threshold && cap) ChimSettingControls.range(threshold,cap);
             wireSettings(moved,true);
             const movedCard = container.querySelector('[data-relocated]');
             for (const form of movedCard?.querySelectorAll('form[data-key]') ?? []) form.dataset.settingsHome = relocated[form.dataset.key][1];
             if (mode) wireSettings([mode],true);
             // The saved route's readiness sits with the row's description.
             for (const entry of taskEntries) {
-                if (entry.key.startsWith('director.auto.')) continue;
                 container.querySelector(`[data-key="${entry.key}"] .setting-help`).insertAdjacentHTML('afterbegin',
                     `<p class="setting-summary" data-summary="${entry.key}">${escape(statusText(routing?.background?.[entry.key]))}</p>`);
             }
@@ -3311,7 +3332,7 @@ window.ChimSettings = (() => {
                 const globalEntries = new Map(entries.map((entry) => [entry.key,entry]));
                 // Chat modes list chat connectors only, as the chat fallback does.
                 const chatChoices = choicesFor({key:'llm.dialogue_fallback_connector_id'},data.choices);
-                const wired = connectorView.wire({container,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories,activate,
+                const wired = connectorView.wire({container,uiBase,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories,activate,
                     jevChoices:(key) => rowChoices.get(rowId(true,key)) ?? null,chatModes:Array.isArray(chatModes?.items) ? chatModes.items : null,chatChoices,
                     api:(path, body, method) => api(path,body,method)});
                 disposeConnectors = wired.dispose;
@@ -3868,6 +3889,10 @@ window.ChimSettings = (() => {
             });
             for (const form of container.querySelectorAll('[data-connector]')) {
                 const field = form.dataset.connector;
+                const input = form.elements.value;
+                const label = form.querySelector('.setting-label').textContent;
+                input.after(ChimSettingControls.reset(input,label,'',() => input.value !== ''));
+                form.refreshControls = () => input.dispatchEvent(new Event('settings-refresh'));
                 bind(form,async () => {
                     const chosen = form.elements.value.value === '' ? null : Number(form.elements.value.value);
                     const body = {[field]:chosen};
@@ -3876,7 +3901,8 @@ window.ChimSettings = (() => {
                     Object.assign(record,result.item);
                 });
             }
-            const overrides = data.settings.filter(entry => entry.override && editable(entry));
+            // Presets guard every profile revision. Only the visible editor filters out hidden settings.
+            const overrides = data.settings.filter(entry => entry.override);
             // The level a cleared override falls back to: a kept NPC exception when the protected record still stores one,
             // else Global or the built-in default. While that record exists but could not be read, the row says the value was not read.
             const globalByKey = new Map((Array.isArray(config?.items) ? config.items : []).map(entry => [entry.key, entry]));

@@ -2256,6 +2256,23 @@ php tests/dialogue-request-example.php --api=http://localhost/chim/api/v1
 
 ## Bounded Rechat
 
+GET dialogue/settings returns the validated client snapshot. The first POST
+imports allowlisted legacy values into unset global settings once. The game
+refreshes the snapshot after connection and while playing. The server freezes
+the turn budget and selection policy at admission.
+
+A dialogue.background request supplies a new chain, conversation ID, clock,
+session, member identities and opener. Admission verifies active registrations,
+a live game connection and nearby actors. A cast scope never takes the player
+slot. Each generated reply uses the ordinary speech and receipt path without
+a player utterance, action offers or narrator guests. Socket changes retire
+the work. A turn may refresh the cast but cannot change an earlier receipt.
+
+Jev reserves the sealed reply, chooses genre, timing and speaker or end in
+one call outside the transaction, then revalidates and stores the decision.
+System selects a random legacy ordering once per chain. Both consume only
+delivered, witnessed speech. See [Conversations](../../../../client/docs/design/multi-conversation.md).
+
 **Actions on the line that opens a Rechat.** The player's own line offers the same actions whether
 or not it carries `rechat_mode`: the NPC who answers it first may take any action the game offered
 on that line. Only a Rechat continuation (`dialogue.rechat`, `rechat_child_mode`, `rechat_root`) is
@@ -2311,12 +2328,8 @@ the client limit applies as before, including its unlimited setting.
 Replaying the same root in the same playthrough and session acknowledges
 the original admission and leaves the queue and budget alone.
 
-The global `dialogue.rechat.mode` may replace the game's mode
-when the root is admitted (`group` and `random` included). Unless it does, the
-game's mode is stored as sent, except that `random` stores `tight`,
-`conversational` or `group` for the exchange. `dialogue.rechat.mode`, when set,
-also wins over a game's `group` or `random`, and
-`dialogue.rechat.strict_reply` may store `rechat_strict: true`, which routes
+Older plugins can still send a legacy mode. On a negotiated connection the
+server chooses the order. Strict reply may store rechat_strict to route
 every follow-up line and address to the NPC it answers. The server strips a
 client or plugin `rechat_strict`. Both default to the behaviour above; see
 [ConfigManager, Dialogue](../../../managers/ConfigManager/README.md#dialogue). In a group conversation (section 19) only roster members are
@@ -3626,63 +3639,12 @@ Answers:
   of the same line is safe: a preparation that committed is a duplicate, and
   one that did not commit has no hold and no action message.
 
-## Automatic director
+## Plugin-requested scenes
 
-The server never starts speech by itself. When Director Mode and
-`director.auto.enabled` are on, the game reports quiet moments and the server
-answers whether one becomes a Director scene. The health route advertises the
-route as `server.capabilities.director_moment` ([HEALTH.md](../HEALTH.md)); the
-game sends moments only after that value is `true`.
-
-`POST /api/v1/dialogue/director-moment` accepts one typed
-`dialogue.director.moment` request of at most 4,096 bytes:
-
-| Field | Rule |
-| --- | --- |
-| `type` | exactly `dialogue.director.moment` |
-| `playthrough_id`, `session_id` | the UUIDs of the active load |
-| `chain_id` | a new UUID. It becomes the moment id; the same id is answered `repeated` |
-| `gamets`, `gametm` | non-negative integers, as on a dialogue request |
-| `roster` | 0 to 6 nearby NPCs, each `{rid, character_id, distance, follower}`; `rid` and `character_id` are unique, `distance` is 0 to 100000 |
-
-No other field is accepted. The answer is always immediate and nothing is
-queued or spoken:
-
-- `200 {"type": "dialogue.director.moment", "status": "skipped", "reason": …}`.
-  The reasons, in the order they are checked: `off`, `director_off`,
-  `repeated`, `old_load`, `no_director_model`, `busy` (live dialogue work or a
-  pending passage), `combat`, `rechat`, `scene_open` (a scene plan pending or
-  published in the last two minutes), `player_recent` (the player spoke within
-  `director.auto.quiet_seconds`), `unprompted_gap`, `gap`
-  (`director.auto.min_gap_seconds` since the last offered scene), `hour_cap`
-  (`director.auto.max_per_hour` scenes in the last hour), then
-  `no_pair`, `chance` (`director.auto.chance`), `judgement_cap`
-  (`director.auto.max_judgements_per_hour`), `no_judgement` (no usable
-  Decisions model, or Decisions off) and `declined`.
-- `200 {"type": …, "status": "scene", "moment_id": "<uuid>", "roster": [rid, …]}`:
-  the server offers a scene for those NPCs, closest first.
-- `400` for a malformed request, `503 {"error": …}` on a server failure.
-
-A chance-gated, hourly-capped Decisions model question picks one pair of nearby NPCs, or none,
-with a 2.5-second limit. It never runs under the dialogue lock, and every gate
-is checked again before the moment is offered. Offered, claimed and declined
-moments are stored in `core_director_moment` (migration
-`Version20261208230000`).
-
-An offered moment lives 20 seconds and is used once. The game turns it into a
-scene by sending the ordinary `dialogue.director.scene` request with
-`moment_id` instead of `text`, an empty `offers` list, no evidence and exactly
-the offered roster in the offered order. The direction is the stored one, never game
-text; `input_mode` is `director_scene_auto`. A moment that expired, was used,
-or whose roster differs is refused with `This automatic scene is no longer
-available.` From there the scene plan, voices, playback and supersession are
-those of [Director scene plan](#director-scene-plan).
-
-A scene a plugin started with `game()->director()` (plugin API 1.13) is
-a moment of source `plugin`. The game starts it the same way, but its roster
-is matched by character id and order only, it may carry each actor's offers,
-and it does not need `director.auto.enabled`. See CHIM_4 `docs/plugins/`,
-"Talking to the game".
+Plugin API 1.13 keeps the single-use moment_id for an explicit scene.
+The server matches the plugin source, load and cast in order before planning.
+Automatic requests from older clients receive 410. The server retains earlier
+rows and no longer advertises automatic scenes.
 
 ## Addressed NPC equipment
 

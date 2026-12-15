@@ -75,24 +75,9 @@ namespace chim {
             {"VR.CaptionLimit", "VR", "CaptionLimit", 1.0f, 8.0f, 1.0f},
             {"VR.TargetMode", "VR", "TargetMode", 0.0f, 4.0f, 1.0f},
             {"Audio.Volume", "Audio", "Volume", 0.0f, 500.0f, 1.0f},
-            {"Audio.MultiMembers", "Audio", "MultiMembers", 1.0f, 6.0f, 1.0f},
-            {"Audio.MultiOrders", "Audio", "MultiOrders", 1.0f, 5.0f, 1.0f},
-            {"Audio.MultiOverlap", "Audio", "MultiOverlap", 0.0f, 100.0f, 1.0f},
-            {"Audio.MultiOverlapMs", "Audio", "MultiOverlapMs", 0.0f, 400.0f, 1.0f},
-            {"Audio.MultiConversations", "Audio", "MultiConversations", 1.0f, 3.0f, 1.0f},
-            {"Audio.MultiVoices", "Audio", "MultiVoices", 1.0f, 4.0f, 1.0f},
-            {"Audio.MultiGenerations", "Audio", "MultiGenerations", 1.0f, 2.0f, 1.0f},
-            {"Audio.MultiBackgroundVolume", "Audio", "MultiBackgroundVolume", 1.0f, 60.0f, 1.0f},
-            {"Audio.MultiMinLines", "Audio", "MultiMinLines", 4.0f, 8.0f, 1.0f},
-            {"Audio.MultiMaxLines", "Audio", "MultiMaxLines", 4.0f, 8.0f, 1.0f},
-            {"Audio.MultiPairCooldown", "Audio", "MultiPairCooldown", 1.0f, 900.0f, 1.0f},
-            {"Audio.MultiNextDelay", "Audio", "MultiNextDelay", 0.0f, 900.0f, 1.0f},
-            {"Audio.MultiStartGap", "Audio", "MultiStartGap", 0.0f, 3.0f, 0.1f},
-            {"Audio.MultiTimingVariation", "Audio", "MultiTimingVariation", 0.0f, 50.0f, 1.0f},
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
             {"LipSync.Intensity", "LipSync", "Intensity", 0.0f, 5.0f, 0.01f},
-            {"Dialogue.RechatMaxTurns", "Dialogue", "RechatMaxTurns", 0.0f, 1000.0f, 1.0f},
             {"Npcs.AddDistance", "Npcs", "AddDistance", 0.0f, 100000.0f, 1.0f},
             {"Context.ListenDistance", "Context", "ListenDistance", 1.0f, 100000.0f, 1.0f},
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
@@ -471,14 +456,12 @@ namespace chim {
             } else if (section == "dialogue" && key == "rechatmode") {
                 const auto mode = lower(value);
                 if (mode == "off" || mode == "tight" || mode == "conversational" || mode == "group" || mode == "random") {
-                    config.rechatMode = mode;
+                    config.legacyConversation["mode"] = mode;
                 }
             } else if (section == "dialogue" && key == "rechatmaxturns") {
-                number(key, value, "Dialogue.RechatMaxTurns", config.rechatMaxTurns);
-            } else if (section == "dialogue" && key == "rechatoffwhilesneaking") {
-                config.rechatOffWhileSneaking = flag(value);
-            } else if (section == "dialogue" && key == "cancelonplayercombat") {
-                config.cancelOnPlayerCombat = flag(value);
+                config.legacyConversation["max_turns"] = value;
+            } else if (section == "dialogue" && (key == "rechatoffwhilesneaking" || key == "cancelonplayercombat")) {
+                config.legacyConversation[key == "rechatoffwhilesneaking" ? "sneaking" : "combat"] = flag(value) ? "1" : "0";
             } else if (section == "dialogue" && key == "playermood") {
                 config.playerMood = lower(value);
             } else if (section == "audio" && key == "volume") {
@@ -493,36 +476,20 @@ namespace chim {
                 config.audio.invertHeading = flag(value);
             } else if (section == "audio" && key == "distancescaler") {
                 number(key, value, 0.0f, 100.0f, config.audio.distanceScaler);
-            } else if (section == "audio" && key == "multichat") {
-                config.audio.multichat = flag(value);
-            } else if (section == "audio" && key == "multimembers") {
-                number(key, value, "Audio.MultiMembers", config.audio.multiMembers);
-            } else if (section == "audio" && key == "multiorders") {
-                number(key, value, "Audio.MultiOrders", config.audio.multiOrders);
-            } else if (section == "audio" && key == "multioverlap") {
-                number(key, value, "Audio.MultiOverlap", config.audio.multiOverlap);
-            } else if (section == "audio" && key == "multioverlapms") {
-                number(key, value, "Audio.MultiOverlapMs", config.audio.multiOverlapMs);
-            } else if (section == "audio" && key == "multiconversations") {
-                number(key, value, "Audio.MultiConversations", config.audio.multiConversations);
-            } else if (section == "audio" && key == "multivoices") {
-                number(key, value, "Audio.MultiVoices", config.audio.multiVoices);
-            } else if (section == "audio" && key == "multigenerations") {
-                number(key, value, "Audio.MultiGenerations", config.audio.multiGenerations);
-            } else if (section == "audio" && key == "multibackgroundvolume") {
-                number(key, value, "Audio.MultiBackgroundVolume", config.audio.multiBackgroundVolume);
-            } else if (section == "audio" && key == "multiminlines") {
-                number(key, value, "Audio.MultiMinLines", config.audio.multiMinLines);
-            } else if (section == "audio" && key == "multimaxlines") {
-                number(key, value, "Audio.MultiMaxLines", config.audio.multiMaxLines);
-            } else if (section == "audio" && key == "multipaircooldown") {
-                number(key, value, "Audio.MultiPairCooldown", config.audio.multiPairCooldown);
-            } else if (section == "audio" && key == "multinextdelay") {
-                number(key, value, "Audio.MultiNextDelay", config.audio.multiNextDelay);
-            } else if (section == "audio" && key == "multistartgap") {
-                number(key, value, "Audio.MultiStartGap", config.audio.multiStartGap);
-            } else if (section == "audio" && key == "multitimingvariation") {
-                number(key, value, "Audio.MultiTimingVariation", config.audio.multiTimingVariation);
+            } else if (section == "audio" && key.starts_with("multi")) {
+                // Do not forward unknown keys, retired options or arbitrary text from the local file.
+                constexpr std::pair<std::string_view, std::string_view> retained[] = {
+                    {"multimembers", "members"}, {"multiorders", "orders"}, {"multioverlap", "overlap"},
+                    {"multioverlapms", "overlap_ms"}, {"multiconversations", "total"}, {"multivoices", "voices"},
+                    {"multigenerations", "generations"}, {"multibackgroundvolume", "volume"},
+                    {"multinextdelay", "delay"}, {"multistartgap", "gap"}, {"multitimingvariation", "variation"}
+                };
+                for (const auto& [oldKey, field] : retained) {
+                    if (oldKey == key) {
+                        config.legacyConversation[std::string(field)] = value;
+                        break;
+                    }
+                }
             } else if (section == "audio" && key == "pausewithmenus") {
                 config.audio.pauseWithMenus = flag(value);
             } else if (section == "audio" && key == "preclip") {
@@ -774,9 +741,7 @@ namespace chim {
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
             config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
-        spdlog::info("config_dialogue rechat_mode={} rechat_max_turns={} rechat_off_while_sneaking={} cancel_on_player_combat={} player_mood={}",
-            config.rechatMode, static_cast<unsigned>(config.rechatMaxTurns), config.rechatOffWhileSneaking, config.cancelOnPlayerCombat,
-            config.playerMood);
+        spdlog::info("config_dialogue player_mood={}", config.playerMood);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
         spdlog::info("config_inventory grab_key={}", config.inventoryGrabKey);

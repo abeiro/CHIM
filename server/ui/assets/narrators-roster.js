@@ -521,6 +521,7 @@
             if (state.saving) return;
             state.saving = true;
             const controls = root.querySelectorAll('.narrator-actions button, .narrator-actions input, .narrator-options button, .narrator-options input, .narrator-options select, #narrators-show-retired');
+            const disabled = new Set([...controls].filter(control => control.disabled));
             controls.forEach((control) => { control.disabled = true; });
             try {
                 const body = {action: 'conversation', playthrough_id: data.playthroughId, target_id: data.targetId,
@@ -536,7 +537,7 @@
             } catch (error) {
                 notice.textContent = explain(error);
                 notice.hidden = false;
-                controls.forEach((control) => { control.disabled = false; });
+                controls.forEach((control) => { control.disabled = disabled.has(control); });
                 root.querySelectorAll('[data-included]').forEach((input) => { input.checked = included.includes(input.dataset.included); });
             } finally {
                 state.saving = false;
@@ -613,7 +614,15 @@
             };
             control.addEventListener('input', track);
             inputs[key] = control;
-            return el('label', {}, spec.label, control);
+            const label = spec.label;
+            const initialValue = {chance:15, limit:2, ...DEFAULTS}[key];
+            const row = el('div', {class:'sc-option'}, el('label', {for:'shared-' + key, text:label}), control);
+            control.id = 'shared-' + key;
+            const unit = {welcome_cooldown:'minutes', quest_comment_cooldown:'minutes', random_cooldown:'turns', book_lines_per_batch:'lines'}[key];
+            ChimSettingControls.enhance(control, {key, label, choice:key === 'book_mode', unit:unit || (key.includes('chance') ? 'percent' : 'count')});
+            if (spec.hint) row.append(el('small', {class:'hint', text:spec.hint}));
+            row.append(ChimSettingControls.reset(control,label,initialValue,() => String(control[property]) !== String(initialValue)));
+            return row;
         };
         const options = el('form', {class: 'narrator-options', onSubmit: (event) => {
             event.preventDefault();

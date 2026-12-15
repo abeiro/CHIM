@@ -1194,6 +1194,25 @@
         {key: 'quest_comment_chance', input: field('quest-chance'), valid: isQuestChance, message: 'Quest comment chance must be a whole percent from ' + QUEST_CHANCE_MIN + ' to ' + CHANCE_MAX + '.'},
         {key: 'quest_comment_cooldown', input: field('quest-cooldown'), valid: isQuestMinutes, message: 'Quest comment cooldown must be a whole number of minutes from ' + QUEST_MINUTES_MIN + ' to ' + QUEST_MINUTES_MAX + '.'},
     ];
+    // The paired editor keeps its text inputs and exact digit checks for game-supplied values.
+    const defaults = {...WELCOME_DEFAULTS, ...BOOK_DEFAULTS, ...TRIGGER_DEFAULTS, ...QUEST_DEFAULTS};
+    const bounds = {
+        book_lines_per_batch:[1, BATCH_MAX, 'lines'],
+        welcome_cooldown:[COOLDOWN_MIN, COOLDOWN_MAX, 'minutes'], random_cooldown:[TURNS_MIN, TURNS_MAX, 'turns'],
+        random_chance:[CHANCE_MIN, CHANCE_MAX, 'percent'], bored_chance:[CHANCE_MIN, CHANCE_MAX, 'percent'],
+        quest_comment_chance:[QUEST_CHANCE_MIN, CHANCE_MAX, 'percent'],
+        quest_comment_cooldown:[QUEST_MINUTES_MIN, QUEST_MINUTES_MAX, 'minutes'],
+    };
+    const refreshOptions = [welcomeBox, cooldownInput, bookModeSelect, batchInput, summaryBox, randomBox, boredBox,
+        questBox, historyBox, ...TRIGGER_INPUTS.map(item => item.input)].map(input => {
+        const key = input.name, label = LABELS[key], value = defaults[key] ?? false;
+        const [min, max, unit] = bounds[key] || [];
+        if (unit) Object.assign(input, {min, max});
+        const refresh = ChimSettingControls.enhance(input, {key, label, unit, numeric:Boolean(unit), choice:key === 'book_mode'});
+        const property = input.type === 'checkbox' ? 'checked' : 'value';
+        input.closest('.narration-field').append(ChimSettingControls.reset(input,label,value,() => String(input[property]) !== String(value)));
+        return refresh;
+    });
     const PROFILE_NUMBER = /^[1-9][0-9]{0,9}$/;
 
     const updateCount = (key) => {
@@ -1348,6 +1367,7 @@
         const errors = dialog.querySelector('#narration-editor-errors');
         errors.hidden = true;
         errors.replaceChildren();
+        for (const refresh of refreshOptions) refresh();
         dialog.showModal();
         field('name').focus({preventScroll: true});
         dialog.scrollTop = 0;

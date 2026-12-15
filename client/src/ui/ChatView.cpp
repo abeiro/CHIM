@@ -4,7 +4,6 @@
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
 #include "skyrim/GameTask.h"
-#include "skyrim/Papyrus.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -58,7 +57,6 @@
 
 namespace chim {
     namespace {
-        constexpr auto MULTICHAT_SETTING = "Audio.Multichat";
 
         // The chat modes the server last listed for the LLM Model control, [{key, name, icon, color}], at most
         // ChatView::MAX_MODEL_MODES. Game thread only.
@@ -976,18 +974,7 @@ namespace chim {
         RE::SendHUDMessage::ShowHUDMessage("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
     }
 
-    void ChatView::onRechatCommand(const std::string& argMode) {
-        // The page shows the mode in use only after this answer, so a refused value never looks chosen.
-        if (!DialogueResults::setRechatMode(argMode)) {
-            spdlog::warn("chat_command_ignored action=rechatMode reason=unknown_mode");
-        }
-        callPage(SET_RECHAT_MODE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
-                                                   {"mode", std::string(DialogueResults::rechatMode())}}
-                                               .dump());
-    }
-
     void ChatView::onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood) {
-        // Like Rechat, the page shows a choice only after this answer, so a refused value never looks chosen.
         if (!argSpeech.empty() && !PlayerLineDelivery::setSpeechMode(argSpeech)) {
             spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_speech_mode");
         }
@@ -1240,14 +1227,10 @@ namespace chim {
                              {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
                              {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
                              {"portrait", soulgazeListener && portraitProblem.empty()}, {"portraitReason", portraitProblem}}},
-            // Read the saved MCM choice on each opening. Speech workers keep the startup setting.
-            {"multichat", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
-            // Rechat mode is shown, not stored.
             {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
-            {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
             {"playerMoodCustom", PlayerLineDelivery::customMood()},
@@ -1422,13 +1405,6 @@ namespace chim {
             MasterMenuView::openAfterHandoff();
         } else if (action == "soulgaze") {
             onSoulgaze(readText("kind"), token, argOriginEpoch);
-        } else if (action == "multichat") {
-            // Use the same INI writer and saved flag as the MCM. Report the stored value even on a failed write.
-            const auto enabled = command.find("enabled");
-            const bool saved = enabled != command.end() && enabled->is_boolean() &&
-                Papyrus::setConfigFlag(nullptr, MULTICHAT_SETTING, enabled->get<bool>());
-            callPage(SET_MULTICHAT_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
-                {"enabled", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)}, {"saved", saved}}.dump());
         } else if (action == "vanillaDialogue") {
             const auto enabled = command.find("enabled");
             onVanillaDialogue(enabled != command.end() ? *enabled : nlohmann::json());
@@ -1463,8 +1439,6 @@ namespace chim {
                 return;
             }
             onSmartWait(page, request, readText("text"), token, argOriginEpoch);
-        } else if (action == "rechatMode") {
-            onRechatCommand(readText("mode"));
         } else if (action == "lineDelivery") {
             onLineDeliveryCommand(readText("speech"), readText("mood"), readText("customMood"));
         } else if (action == "llmMode") {

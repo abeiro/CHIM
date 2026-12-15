@@ -82,8 +82,10 @@ namespace chim {
         std::function<void()> commentStarted;
         // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
         bool rechatChild = false;
-        // Checks the Rechat exchange just before the line starts; true tracks the line.
-        std::function<bool()> checkRechatOutput;
+        // Stays true when a nearby turn borrows the shared overlap voice.
+        bool backgroundConversation = false;
+        // True tracks the line. A paused nearby turn returns no value and releases its start slot.
+        std::function<std::optional<bool>()> checkRechatOutput;
         std::function<bool()> rechatActorsCurrent;
         // Called on the speaker's worker thread once a tracked Rechat line starts, with or without audio.
         std::function<void()> onRechatStarted;
@@ -254,10 +256,6 @@ namespace chim {
         // Includes download and queued work, while excluding the comment itself.
         bool busyForCompanionComment();
 
-        // Replay only the audio of the last completed NPC line, bypassing all speech callbacks.
-        bool repeatLast();
-        void clearReplay();
-
         // Any thread, after a Rechat exchange ended: every queued plain line whose rechatTurnCurrent now returns false
         // is removed and reported skipped. Its prefetched audio is discarded with it. Lines already playing finish.
         void dropEndedRechatLines();
@@ -314,6 +312,8 @@ namespace chim {
         std::function<bool()> activeNarrator;
         std::function<bool()> activeComment;
         bool processingOrdinaryLine = false;
+        // Guarded by mutex from dequeue to completion, including a borrowed overlap voice.
+        bool processingBackground = false;
 
         // What the game thread reports on each tick about the speaker and the listener.
         struct Snapshot {
@@ -459,12 +459,6 @@ namespace chim {
         RE::FormID              preparedSpeaker = 0;
         // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.
         std::uint64_t           preparedLine = 0;
-        // One immutable clip under mutex. Never keep the originating actions or callbacks.
-        std::shared_ptr<const WavData> replayClip;
-        std::uint64_t replayEpoch = 0;
-        std::uint64_t replayConnection = 0;
-        std::uint64_t replayId = 0;
-        bool replayPending = false;
         std::uint64_t           lineSerials = 0;
         // The serial stopSpeaker() interrupted; the line with that serial stops at its next check.
         std::atomic<std::uint64_t> interruptedLine{0};

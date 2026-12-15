@@ -55,7 +55,7 @@ $navigation = [
     'settings' => [
         ['key' => 'global-connectors', 'icon' => '🔌', 'label' => 'Models', 'href' => '/configuration?tab=settings&settings_tab=global-connectors'],
         ['key' => 'voice', 'icon' => '🎙️', 'label' => 'Voice', 'href' => '/configuration?tab=settings&settings_tab=voice'],
-        ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversation', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
+        ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversations', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
         ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Knowledge', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
         ['key' => 'ai-memory', 'icon' => '💭', 'label' => 'Memory', 'href' => '/configuration?tab=settings&settings_tab=ai-memory'],
         ['key' => 'world', 'icon' => '🌍', 'label' => 'World', 'href' => '/configuration?tab=settings&settings_tab=world'],

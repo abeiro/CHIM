@@ -291,30 +291,14 @@ preset write that names one is refused. Rechat order, strict replies and
 in-game authority are unchanged. See
 [Retired finished-playback reports](../../api/v1/dialogue/PLAN.md#retired-finished-playback-reports).
 
-- `dialogue.rechat.mode` (global) is `game` by default, labelled Decision.
-  The game's `tight`, `conversational` or `group` (from `chim.ini` or the chat's Rechat Mode) is stored
-  unchanged, and the game's `random` stores one of those three for the exchange. `tight`, `conversational` or `group`
-  replaces it. `random` stores one of those three for the exchange. `group`
-  tries the other hearers first (distance band, then least recently
-  answered, as in Conversational), then the invited and addressed NPCs, and
-  lets the reply invite the next speaker like Conversational. The game's
-  audience, group-conversation roster, hearer receipts, turn limit and
-  exclusions still decide who may answer. See
-  [Bounded Rechat](../../api/v1/dialogue/PLAN.md#bounded-rechat).
+- Settings → Global → Conversations controls NPC turns and nearby groups.
+  Mode, follow-up limit and chance rows remain stored for rollback.
+  See [Conversations](../../../client/docs/design/multi-conversation.md).
 - `dialogue.rechat.strict_reply` (global, off by default) stores
   `rechat_strict: true` with the root line. Each follow-up is then asked to
   answer the NPC it answers directly, and all its lines and its Rechat
   address go to that NPC whatever listener the model names. An invited next
   speaker is still kept. Off, nothing is stored and routing is unchanged.
-- `dialogue.rechat.follow_up_limit` (global or profile, 0 to 1000) caps the
-  NPC follow-ups after the first reply. Unset uses the game's maximum. A value
-  below it tightens it. The game's 0 means unlimited, while a stored 0 here
-  stops every follow-up. A profile value overrides Global, and removing it
-  restores inheritance. See `DialogueRechatPolicy`.
-- `dialogue.rechat.follow_up_chance` (global or profile, 0 to 100) is the
-  percent chance of each follow-up. They are rolled in turn when the root is
-  admitted, and the first miss ends the exchange. Unset is 100 and 0 stops
-  every follow-up.
 - `dialogue.rechat.allow_actions` is profile-only and off by default. It
   allows Go To Sleep and Toast when the game offers the corresponding action
   for the current responder. Chim reads the setting again before publishing

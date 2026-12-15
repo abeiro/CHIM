@@ -8,7 +8,6 @@
 
 #include "core/LoadEpoch.h"
 #include "features/dialogue/ActionReceipts.h"
-#include "features/dialogue/DirectorSceneRequest.h"
 
 #include <nlohmann/json.hpp>
 
@@ -45,7 +44,6 @@ namespace chim {
         std::string objectRid;
         // Absent outside VR voice. An empty captured handle means no unambiguous offer.
         std::optional<RE::ObjectRefHandle> heldAtStart;
-        DirectorSceneRequest::HeldCast heldCast;
 
         // Use the same initial listener and group count in the recording notice and on the wrist.
         std::string listenerLabel() const {
@@ -391,11 +389,6 @@ namespace chim {
         // result carries no joining. Nothing for any other actor.
         static std::optional<SpeechCandidate> idleSpeaker(RE::Actor* argActor, const LoadSession& argSession);
 
-        // Game thread. The nearest idle speakers (idleSpeaker, not fighting) for an automatic director moment in
-        // argSession, nearest first, at most argLimit. Empty, with argSkip naming why, whenever an idle comment
-        // would be refused now: push-to-talk, an owned automatic comment, combat, blocked input, a busy speaker
-        // or a pending narrator reply.
-        static std::vector<SpeechCandidate> directorMomentRoster(const LoadSession& argSession, std::size_t argLimit, std::string& argSkip);
 
         // Resolve the selected live identity, or nearest eligible fallback in the original scope. An object NPC is
         // the fallback only when no actor is.

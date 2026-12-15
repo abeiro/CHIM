@@ -748,25 +748,6 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .setting-row.is-section-list > .setting-help { grid-area: help; }
 .chim-settings .setting-row.is-section-list > .setting-control { grid-area: control; max-width: none; }
 .chim-settings .setting-row.is-section-list .setting-value { flex: 1 1 100%; order: 1; }
-/* chim: Rechat Limit and Rechat Chance pair the theme's native range slider with a compact right-aligned number field
-   (HerikaServer .range-pair). The field and its unit column have fixed widths so both rows line up; the note (unset,
-   kept older value, refused entry) takes its own line. The slider grows from a zero basis so the pair stays on one
-   line in narrow rows. The theme input border is !important, so the refused-entry border is too. The herika range rule
-   removes the outline, so the slider gets the page's focus ring back, and the field shares it. */
-.chim-settings .setting-value.is-slider { flex-wrap: wrap; gap: 4px 8px; }
-.chim-settings .setting-value.is-slider input[type="range"] { flex: 1 1 0; width: auto; min-width: 5rem; margin: 0; accent-color: var(--settings-gold, rgb(242, 124, 17)); }
-.chim-settings .setting-value.is-slider input[type="range"]::-webkit-slider-thumb { background: rgb(242, 124, 17); }
-.chim-settings .setting-value.is-slider input[type="range"]::-moz-range-thumb { background: rgb(242, 124, 17); }
-.chim-settings .setting-value.is-slider :is(input[type="range"], input[type="number"]):focus-visible { outline: 2px solid var(--settings-gold, rgb(242, 124, 17)); outline-offset: 3px; }
-.chim-settings .setting-value.is-slider :is(input[type="range"], input[type="number"]):disabled { cursor: default; opacity: .6; }
-.chim-settings .setting-slider-field { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 3px; }
-.chim-settings .setting-value.is-slider input[type="number"] { flex: 0 0 5rem; box-sizing: border-box; width: 5rem; min-width: 5rem; margin: 0; padding-right: 4px; text-align: right; font-variant-numeric: tabular-nums; }
-.chim-settings .setting-value.is-slider input[type="number"][aria-invalid="true"] { border-color: #ff9b9b !important; }
-.chim-settings .setting-slider-unit { flex: 0 0 1.5ch; width: 1.5ch; color: var(--settings-muted, #9fb1c9); }
-.chim-settings .setting-slider-value { flex: 1 1 100%; min-width: 0; font-size: 12px; line-height: 1.35; overflow-wrap: anywhere; }
-.chim-settings .setting-slider-value:empty { display: none; }
-.chim-settings .setting-slider-value:is(.is-unset, .is-legacy) { color: var(--settings-muted, #9fb1c9); font-style: italic; }
-.chim-settings .setting-slider-value.is-invalid { color: #ff9b9b; }
 .chim-settings .prompt-context-wrap { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; width: 100%; min-width: 0; }
 .chim-settings .prompt-context-summary { color: #b7c2d2; font-size: 12px; }
 .chim-settings .prompt-context-group { min-width: 0; margin: 0; padding: 10px 12px 12px; border: 1px solid #3a3a3a; border-radius: 8px; background: linear-gradient(135deg, rgba(28, 28, 28, 0.92), rgba(22, 22, 22, 0.95)); }
@@ -813,7 +794,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 /* chim: Settings → Connectors (settings-connectors.js), laid out like API Keys: short sections and one compact row
    per route (icon · label · current connector · Choose…). Every rule is scoped to .cx-root or the picker, so the
    other Settings categories and API Keys keep their layout. Chat modes have their own compact editor rows (.cx-mode). */
-.chim-settings .cx-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; max-width: 960px; }
+.chim-settings .cx-root { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .chim-settings .cx-root .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .chim-settings .cx-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .chim-settings .cx-anchor { display: block; height: 0; }
@@ -830,7 +811,7 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 /* Rows: label | current value · Choose…. A row's description, built-in default, tag and saved summary stay in the
    DOM (accessible description, finder, refresh) but are folded away; a save error or readiness problem still shows. */
 /* The donor theme paints .provider-card rows as cards with !important; inside Connectors they are list rows. */
-.chim-settings .cx-root :is(.setting-row, .cx-row) { display: grid; grid-template-columns: minmax(8rem, 15rem) minmax(0, 1fr); align-items: center; gap: 2px 14px; margin: 0; padding: 6px 4px 6px 10px; border: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
+.chim-settings .cx-root :is(.setting-row, .cx-row) { display: grid; grid-template-columns: minmax(8rem, 16.25rem) minmax(0, 1fr); align-items: center; gap: 2px 14px; margin: 0; padding: 6px 4px 6px 10px; border: 0 !important; border-bottom: 1px solid rgba(255, 255, 255, 0.06) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
 .chim-settings .cx-root .cx-rows > :is(.setting-row, .cx-row):last-child { border-bottom: 0 !important; }
 .chim-settings .cx-root :is(.setting-row, .cx-row):hover { background: rgba(255, 255, 255, 0.025) !important; }
 .chim-settings .cx-root :is(.setting-row, .cx-row).is-dirty { box-shadow: inset 3px 0 0 rgb(242, 124, 17) !important; }
@@ -888,7 +869,11 @@ body .pf-tabs .pf-tab.is-active:where(.herika-pilot *) { border-color: rgb(242,1
 .chim-settings .cx-root .cx-mode-list { margin: 0; padding: 0; list-style: none; }
 .chim-settings .cx-root .cx-mode .setting-control { flex-wrap: wrap; }
 .chim-settings .cx-root .cx-mode-name { flex: 1 1 auto; min-width: 0; max-width: 12rem; }
-.chim-settings .cx-root .cx-mode-connector { flex: 1 1 12rem; min-width: 0; max-width: 22rem; }
+.chim-settings .cx-root .cx-mode-connector { flex: 1 1 12rem; min-width: 0; max-width: 26rem; }
+.chim-settings .cx-root .cx-mode select[data-mode-field="icon"] { width: auto; flex: 0 0 auto; }
+@media (max-width: 980px) {
+    .chim-settings .cx-root .cx-mode.cx-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+}
 .chim-settings .cx-root .cx-mode-color { width: 28px; height: 24px; padding: 0; border: 0; background: none; }
 .chim-settings .cx-root .cx-mode-rotate { display: inline-flex; align-items: center; gap: 4px; color: #cfd9ea; font-size: 12.5px; }
 .chim-settings .cx-root .cx-icon[data-mode-color] { box-shadow: inset 0 -3px 0 var(--mode-color); }
@@ -919,7 +904,8 @@ dialog.chim-settings.cx-picker[open] { display: flex; flex-direction: column; ga
 .cx-picker .cx-opt-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: #cfd9ea; font-weight: 700; overflow-wrap: anywhere; }
 .cx-picker .cx-opt > :not(.cx-opt-icon) { grid-column: 2; }
 .cx-picker .cx-opt-icon { grid-row: 1 / span 2; align-self: center; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px; background: #2f2f2f; color: #9fb1c9; font-size: 13px; font-style: normal; font-weight: 800; line-height: 1; }
-.cx-picker .cx-opt-icon.is-mono { border: 1px solid #4a4a4a; background: #262a31; color: #cfd9ea; font-size: 12px; }
+.cx-picker .cx-opt-icon :is(img, svg) { width: 22px; height: 22px; border-radius: 5px; object-fit: contain; }
+.cx-picker .cx-opt-icon:has(.is-mono) { border: 1px solid #4a4a4a; background: #262a31; color: #cfd9ea; font-size: 12px; }
 .cx-picker .cx-opt.is-active .cx-opt-icon { border-color: rgba(242, 124, 17, 0.7); color: #fff; }
 .cx-picker .cx-opt-icon:empty { visibility: hidden; }
 .cx-picker .cx-opt-sub { color: #9fb1c9; font-size: 12px; overflow-wrap: anywhere; }

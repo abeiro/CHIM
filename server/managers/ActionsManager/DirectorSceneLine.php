@@ -108,7 +108,7 @@ final class DirectorSceneLine
         $line = $wire['line_index'] ?? null;
         $message = $wire['plan_message_id'] ?? null;
         $character = $wire['speaker_character_id'] ?? null;
-        if (!is_int($line) || $line < 1 || $line > (isset($wire['conversation_id']) ? DirectorSceneScript::MAX_AMBIENT_LINES : DirectorSceneScript::MAX_LINES)
+        if (!is_int($line) || $line < 1 || $line > DirectorSceneScript::MAX_LINES
             || !is_int($message) || $message < 1
             || !is_int($character) || $character < 1 || $character > 2147483647) {
             throw new InvalidArgumentException('The Director scene line needs its index, plan message, and speaker.');

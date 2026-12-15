@@ -7,7 +7,7 @@
  * package and the rules enabled plugins ship (OghmaUpdateRules::current());
  * neither the package file nor a plugin's file is ever changed.
  * Every rule is checked exactly as the bundled ones are, its target topics
- * must be articles of the imported catalog, and a rule may not repeat
+ * must be existing supplied or custom articles, and a rule may not repeat
  * another applying rule's trigger. After a change, the rules are matched
  * again against the milestones the active playthrough already holds, so a
  * new or changed rule applies to stages already reached. Appends already
@@ -416,15 +416,17 @@ final class DynamicOghmaAdmin
     }
 
     /**
-     * Requires every append target to be an article of the imported catalog.
+     * Check the same supplied and custom topics the rule editor offers.
      *
      * @param array{appends: list<array{topic: string}>} $rule
      */
     private static function requireTopics(array $rule): void
     {
-        foreach ($rule['appends'] as $append) {
-            if (OghmaArticleDAO::find($append['topic']) === null) {
-                throw new InvalidArgumentException("The topic {$append['topic']} is not an article of the catalog; dynamic facts only extend existing articles.");
+        $topics = array_column($rule['appends'], 'topic');
+        $articles = OghmaArticleDAO::findCombined($topics);
+        foreach ($topics as $topic) {
+            if (!isset($articles[$topic])) {
+                throw new InvalidArgumentException("The topic {$topic} has no article. Dynamic facts only extend existing articles.");
             }
         }
     }

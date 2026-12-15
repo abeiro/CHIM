@@ -11,10 +11,12 @@
 declare(strict_types=1);
 
 use Chim\Core\DbManager\Database;
+use Chim\Lib\LocalAccess;
 use Chim\Lib\Logger;
 use Chim\Drivers\Itt\SceneDescription;
 use Chim\Drivers\Stt\SpeechWav;
 use Chim\Lib\RequestBody;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PromptManager\PromptTemplateEndpoint;
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use Chim\Managers\TtsStudio\TtsStudio;
@@ -29,6 +31,7 @@ use Chim\Managers\CharacterManager\FactionObservation;
 use Chim\Managers\WorldManager\NearbyItemObservation;
 use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\DialogueRechatChoice;
 use Chim\Managers\ContextManager\JournalObservation;
 use Chim\Managers\ContextManager\NearbyActorFactions;
@@ -803,7 +806,8 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             }
             unset($autoChat);
         }
-        $privateRechat = ($decoded->type ?? null) === 'dialogue.rechat';
+        $background = ($decoded->type ?? null) === 'dialogue.background';
+        $privateRechat = $background || ($decoded->type ?? null) === 'dialogue.rechat';
         // An idle NPC's bored line has the companion comment's fixed fields and stays private in the same way, as does a
         // quest comment, which also names the objective and up to 16 nearby NPCs.
         $privateCompanionComment = in_array($decoded->type ?? null, ['dialogue.companion_comment', 'dialogue.npc_bored', 'dialogue.event_comment', 'dialogue.quest_comment', 'dialogue.plugin_turn_request', 'dialogue.plugin_turn', NpcGreetingDialogue::TYPE], true);
@@ -831,10 +835,16 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             ]));
             $body = json_encode($decoded, JSON_THROW_ON_ERROR);
         }
-        if ($privateRechat) {
+        if ($background) {
+            if (strlen($body) > 2048 || array_diff(array_keys((array) $decoded), [
+                'type', 'playthrough_id', 'session_id', 'chain_id', 'conversation_id', 'gamets', 'gametm', 'members', 'opener',
+            ])) {
+                throw new InvalidArgumentException('Invalid nearby conversation.');
+            }
+        } elseif ($privateRechat) {
             // Preserve ordinary API access checks while keeping child input out of request filters.
             $decoded = (object) array_intersect_key((array) $decoded, array_flip([
-                'type', 'playthrough_id', 'session_id', 'chain_id', 'parent_request_id',
+                'type', 'playthrough_id', 'session_id', 'chain_id', 'parent_request_id', 'members',
                 'responder_rid', 'responder_character_id', 'gamets', 'gametm', 'load_generation', 'client_load_id',
                 'relationship_context', ActorVoiceState::RESPONDER_FIELD,
                 CompanionOrders::SLEEP_CAPABILITY, ToastAction::CAPABILITY, ActionReceipt::CAPABILITY,
@@ -1507,6 +1517,46 @@ if ($route === 'bgl/letter/write') {
 // access, origin and its small JSON body before it opens the database.
 if ($route === 'speech/test') {
     require __DIR__ . '/v1/speech/test.php';
+    return;
+}
+
+// The first fetch carries explicit legacy values. Later reads have no side effects.
+if ($route === 'dialogue/settings') {
+    RequestBody::limit(1024);
+    if (!in_array($method, ['GET', 'POST'], true)) {
+        header('Allow: GET, POST');
+        sendJsonResponse(405, ['error' => 'Method not allowed']);
+        return;
+    }
+    try {
+        $legacy = null;
+        if ($method === 'POST') {
+            // Only a direct, local game client or an authenticated game connection can import settings.
+            // Browser requests cannot claim the one-time migration, even from a local page.
+            if (!LocalAccess::allows($_SERVER) || isset($_SERVER['HTTP_ORIGIN']) || isset($_SERVER['HTTP_SEC_FETCH_SITE'])
+                || strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+                sendJsonResponse(403, ['error' => 'Conversation settings import unavailable.']);
+                return;
+            }
+            $body = RequestBody::read();
+            $input = is_string($body) && strlen($body) <= 1024 ? json_decode($body, false, 4, JSON_THROW_ON_ERROR) : null;
+            if (!$input instanceof stdClass || array_keys((array) $input) !== ['legacy'] || !$input->legacy instanceof stdClass) {
+                throw new InvalidArgumentException('Invalid settings import.');
+            }
+            $legacy = (array) $input->legacy;
+        }
+        Database::boot();
+        $settings = (new ConfigManager())->conversationSettings($legacy);
+        if ($legacy !== null) {
+            DialogueRechat::retireDisconnected();
+        }
+        sendJsonResponse(200, ['type' => 'dialogue.settings'] + $settings);
+    } catch (InvalidArgumentException | JsonException $error) {
+        sendJsonResponse(400, ['error' => 'Invalid conversation settings.']);
+    } catch (Throwable $error) {
+        error_log('Conversation settings unavailable: ' . get_class($error));
+        sendJsonResponse(503, ['error' => 'Conversation settings unavailable.']);
+    }
     return;
 }
 
