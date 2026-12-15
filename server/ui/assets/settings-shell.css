@@ -1,84 +1,35 @@
-/*
-  The Settings bar (components/settings-nav.twig) and the shell's search dialog (components/settings-search.twig,
-  settings-search.js), in the HerikaServer shell. On the pages of the Settings menu the bar replaces the row of pages
-  under the top bar, in the top bar's format: the body face, an orange hover and an orange underline on the current
-  page, drawn inside the entry so nothing moves. Its sections sit side by side under small gold headings and wrap onto
-  a second line when they do not fit, with the search button at the right end. On phones the sections stay on one
-  line that scrolls sideways.
-  Link colours use !important, as top-nav.css does, to win over the theme's gold colour for every link.
-*/
+/* Settings uses the shared Playthrough tab styles. Keep search available while the groups wrap or scroll. */
 .chim-settings-nav {
-    box-sizing: border-box;
     display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    margin: var(--hub-navigation-gap, 8px) 0 0;
-    padding: 0 6px 0 4px;
-    border: 1px solid var(--chim-border);
-    border-radius: var(--chim-radius-md);
-    background: #141414;
+    align-items: center;
+    gap: 6px;
 }
 .chim-settings-nav-groups {
     display: flex;
     flex: 1 1 auto;
     flex-wrap: wrap;
-    align-items: stretch;
-    gap: 0 14px;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 6px;
     min-width: 0;
 }
-.chim-settings-nav-group { display: flex; flex: 0 1 auto; align-items: stretch; min-width: 0; min-height: 40px; }
-.chim-settings-nav-head {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    min-width: 92px;
-    padding: 0 6px 0 8px;
-    color: var(--chim-gold);
-    font: 600 11px/1 'Futura CondensedLight', Arial, sans-serif;
-    letter-spacing: 1.2px;
-    text-transform: uppercase;
-    white-space: nowrap;
+.chim-settings-nav-group:has(.chim-settings-nav-link.active) {
+    border-color: rgba(242, 124, 17, 0.62);
+    box-shadow: inset 0 0 0 1px rgba(242, 124, 17, 0.08);
 }
-/* A section too long for the line wraps its own pages, so the bar never scrolls the page sideways. */
-.chim-settings-nav ul { display: flex; flex-wrap: wrap; align-items: stretch; margin: 0; padding: 0; list-style: none; }
-.chim-settings-nav li { min-height: 40px; }
+.chim-settings-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
 .chim-settings-nav li { display: flex; }
-.chim-settings-nav a.chim-settings-nav-link {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 0 10px;
-    color: var(--chim-text) !important;
-    font: 400 15px/1 'Futura CondensedLight', Arial, sans-serif !important;
-    letter-spacing: 0.6px;
-    text-decoration: none !important;
-    white-space: nowrap;
-}
-.chim-settings-nav a.chim-settings-nav-link:hover { color: var(--chim-accent-bright) !important; }
-.chim-settings-nav a.chim-settings-nav-link.active {
-    color: #ffc28b !important;
-    box-shadow: inset 0 -3px 0 var(--chim-accent);
-}
 .chim-settings-nav-link:focus-visible,
 .chim-settings-nav-search:focus-visible { outline: 2px solid var(--chim-accent-bright); outline-offset: -2px; }
-.chim-settings-nav-icon { flex: 0 0 auto; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 14px; }
-.chim-settings-nav-search {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    align-self: center;
-    gap: 8px;
-    height: var(--chim-control-sm);
-    margin-top: 5px;
-    padding: 0 8px 0 10px;
-    border: 1px solid var(--chim-border);
-    border-radius: var(--chim-radius-sm);
-    background: var(--chim-surface-2);
-    color: var(--chim-text-muted);
-    font: 400 14px/1 'Futura CondensedLight', Arial, sans-serif;
-    cursor: pointer;
-}
-.chim-settings-nav-search:hover { border-color: var(--chim-accent); color: var(--chim-text); }
 .chim-settings-nav kbd,
 .chim-search kbd {
     padding: 0 4px;
@@ -90,9 +41,9 @@
     font-size: 0.7rem;
     box-shadow: none;
 }
-@media (max-width: 760px) {
-    .chim-settings-nav-groups { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
-    .chim-settings-nav-group { flex-shrink: 0; }
+@media (max-width: 900px) {
+    .chim-settings-nav-groups { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .chim-settings-nav .tab-group { flex: none; }
     .chim-settings-nav ul { flex-wrap: nowrap; }
     .chim-settings-nav-head, .chim-settings-nav-search kbd, .chim-settings-nav-search-text { display: none; }
 }
