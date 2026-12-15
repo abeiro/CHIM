@@ -3899,7 +3899,8 @@ window.ChimSettings = (() => {
                     Object.assign(record,result.item);
                 });
             }
-            const overrides = data.settings.filter(entry => entry.override && editable(entry));
+            // Presets guard every profile revision. Only the visible editor filters out hidden settings.
+            const overrides = data.settings.filter(entry => entry.override);
             // The level a cleared override falls back to: a kept NPC exception when the protected record still stores one,
             // else Global or the built-in default. While that record exists but could not be read, the row says the value was not read.
             const globalByKey = new Map((Array.isArray(config?.items) ? config.items : []).map(entry => [entry.key, entry]));
