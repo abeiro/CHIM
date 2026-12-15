@@ -446,11 +446,6 @@ namespace chim {
         if (!argSessionId.empty()) {
             body["session_id"] = argSessionId;
         }
-        // The character's name for the "Continuing" notice; "your game" when it could not be read.
-        std::string continuing = "your game";
-        if (const auto name = argPlayer.find("name"); name != argPlayer.end() && name->is_string()) {
-            continuing = name->get<std::string>();
-        }
         const auto playerKeys = argPlayer.size();
         if (!argPlayer.empty()) {
             body["player"] = std::move(argPlayer);
@@ -476,8 +471,7 @@ namespace chim {
         // A later save/created is never withdrawn (epoch 0), but a rollback question it brings back is
         // only asked in the game it was made in.
         const LoadSession promptSession{argOriginEpoch != 0 ? argOriginEpoch : LoadEpoch::ready(), argSessionId, currentPlaythroughId};
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets,
-                                                                             continuing](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
@@ -492,21 +486,19 @@ namespace chim {
                     NarratorDialogue::onSaveServerReady(postedSession);
                     // The server now plays this save, so its quest watch can be read at the save's time.
                     QuestMilestones::get().onSaveServerReady(postedSession, argGamets);
-                    // The player sees which character the server now follows. Shown on the game thread,
+                    // Offer first history on the game thread,
                     // and only while the load it belongs to is still the one being played.
                     if (path == LOADED_PATH) {
                         if (const auto* tasks = SKSE::GetTaskInterface()) {
                             const bool restored = argResponse.body.is_object() && argResponse.body.contains("type") &&
                                 argResponse.body["type"] == "save.restored";
-                            GameTask::add(tasks, [postedSession, continuing, restored]() {
+                            GameTask::add(tasks, [postedSession, restored]() {
                                 if (LoadEpoch::matches(postedSession)) {
-                                    // Only this load can replace its usual Continuing line with the first-history notice.
+                                    // Keep the first-history prompt separate from ordinary load logging.
                                     if (startedHistory && restored) {
                                         RollbackPrompt::offerNewHistory(postedSession.localEpoch);
                                         return;
                                     }
-                                    const auto text = "Continuing " + continuing;
-                                    RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
                                     spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
                                 }
                             });

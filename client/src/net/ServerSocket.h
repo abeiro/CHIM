@@ -46,7 +46,7 @@ namespace chim {
         using ConnectedHandler = std::function<void()>;
         // Called on the socket thread after each failed connection attempt (argWasOpen false) and
         // each time an open connection drops (argWasOpen true). Must return quickly.
-        using DisconnectedHandler = std::function<void(bool argWasOpen)>;
+        using DisconnectedHandler = std::function<void(bool argWasOpen, const std::string& argDetail)>;
         // Called on the socket thread for each narration frame with the epoch of the connection it
         // arrived on. Same rules as MessageHandler.
         using NarrationHandler = std::function<void(const nlohmann::json&, std::uint64_t argConnection)>;
