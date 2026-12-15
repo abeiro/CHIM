@@ -2231,6 +2231,10 @@ namespace chim {
         if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
             return;
         }
+        // The page only says the read failed, so the log names which one.
+        if (std::string_view(argStatus) == "error") {
+            spdlog::warn("config_read_failed what={} id={}", reading, readingId);
+        }
         // "write" lets a reloaded page continue the save numbers. "fenced" is true while the record
         // this read is of has a save of unknown outcome that no later read has cleared.
         const auto owner = readingOwner();
