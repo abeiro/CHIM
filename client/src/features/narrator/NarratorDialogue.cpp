@@ -36,6 +36,7 @@
 #include <array>
 #include <cctype>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <random>
 
@@ -3620,6 +3621,78 @@ namespace chim {
                    !NarratorDialogue::hasPendingReply() && !welcomeArmed.load() && !bookArmed.load() && !triggerLine;
         }
 
+        // Game thread: the first check of the world (argWorld, from the caller) or of narratorQuiet that keeps the
+        // idle interval from running, or empty while both are quiet. Read only for the idle_wait log.
+        std::string idleBlocker(std::string_view argWorld) {
+            if (!argWorld.empty()) {
+                return "world_" + std::string(argWorld);
+            }
+            if (auto admission = ChatView::narratorVoiceBlocker(); !admission.empty()) {
+                return admission;
+            }
+            if (SpeakerManager::get().busyForCompanionComment()) {
+                return "speech_busy";
+            }
+            if (NarratorDialogue::hasPendingReply()) {
+                return "narrator_reply";
+            }
+            if (welcomeArmed.load()) {
+                return "welcome_armed";
+            }
+            if (bookArmed.load()) {
+                return "book_armed";
+            }
+            return triggerLine ? "trigger_line" : "";
+        }
+
+        // How long without an idle moment before idle_wait reports what held the quiet interval back.
+        constexpr auto IDLE_WAIT_WINDOW = std::chrono::minutes(5);
+        // A longer gap between two polls is a pause (menu, load) and is not counted to any check.
+        constexpr auto IDLE_WAIT_MAX_STEP = std::chrono::seconds(1);
+
+        // Game thread only. The time each blocker held the idle interval in the current window, and whether an
+        // idle moment came in it; "quiet" is time with nothing blocking.
+        struct IdleWait {
+            std::chrono::steady_clock::time_point windowStart;
+            std::chrono::steady_clock::time_point lastPoll;
+            std::string lastBlocker;
+            std::map<std::string, std::chrono::milliseconds> held;
+            bool moment = false;
+        };
+        IdleWait idleWait;
+
+        // Game thread: adds the time since the last poll to the blocker seen then. After IDLE_WAIT_WINDOW with no
+        // idle moment, logs the blockers by the seconds they held, longest first, and starts a new window.
+        void watchIdle(std::chrono::steady_clock::time_point argNow, std::string argBlocker, bool argMoment) {
+            using namespace std::chrono;
+            if (idleWait.lastPoll != steady_clock::time_point{}) {
+                const auto step = argNow - idleWait.lastPoll;
+                if (step <= IDLE_WAIT_MAX_STEP) {
+                    idleWait.held[idleWait.lastBlocker.empty() ? "quiet" : idleWait.lastBlocker] += duration_cast<milliseconds>(step);
+                }
+            } else {
+                idleWait.windowStart = argNow;
+            }
+            idleWait.lastPoll = argNow;
+            idleWait.lastBlocker = std::move(argBlocker);
+            idleWait.moment = idleWait.moment || argMoment;
+            if (argNow - idleWait.windowStart < IDLE_WAIT_WINDOW) {
+                return;
+            }
+            if (!idleWait.moment) {
+                std::vector<std::pair<std::string, milliseconds>> held(idleWait.held.begin(), idleWait.held.end());
+                std::sort(held.begin(), held.end(), [](const auto& argA, const auto& argB) { return argA.second > argB.second; });
+                std::string summary;
+                for (std::size_t i = 0; i < held.size() && i < 6; ++i) {
+                    summary += fmt::format(" {}={}s", held[i].first, held[i].second.count() / 1000);
+                }
+                spdlog::info("idle_wait window_s={}{}", duration_cast<seconds>(IDLE_WAIT_WINDOW).count(), summary);
+            }
+            idleWait.windowStart = argNow;
+            idleWait.held.clear();
+            idleWait.moment = false;
+        }
+
         // Game thread, after a hit: begins the selected narrator's trigger line with argKind and a new
         // occurrence UUID through the shared pending lane, only while argWitness is still the newest turn and
         // no manual work followed argManualSeen. The hit is spent whatever happens; a line that cannot be
@@ -3668,15 +3741,20 @@ namespace chim {
         }
     }
 
-    std::optional<NarratorDialogue::IdleCandidate> NarratorDialogue::pollIdle(bool argQuiet) {
+    std::optional<NarratorDialogue::IdleCandidate> NarratorDialogue::pollIdle(bool argQuiet, std::string_view argWorldBlocker) {
         if (!ActorCondition::onMainThread()) {
             return std::nullopt;
         }
         const auto now = std::chrono::steady_clock::now();
         const auto session = syncTriggers(now);
         if (!session) {
+            watchIdle(now, "no_session", false);
             return std::nullopt;
         }
+        // The same checks as argQuiet && narratorQuiet(), named, so idle_wait can say which one held the interval.
+        const auto blocker = idleBlocker(argQuiet ? std::string_view{} : (argWorldBlocker.empty() ? "busy" : argWorldBlocker));
+        const bool quiet = blocker.empty();
+        watchIdle(now, blocker, false);
         // A bored line the server skipped hands its moment to an NPC, as a miss of the plugin's own roll does,
         // while the world is still quiet; otherwise the moment has passed.
         if (const auto fallback = std::exchange(boredFallback, std::nullopt)) {
@@ -3685,10 +3763,11 @@ namespace chim {
                 return IdleCandidate{*session, Uuid::random()};
             }
         }
-        const auto occurrence = triggerEligibility.takeIdle(session->localEpoch, now, argQuiet && narratorQuiet());
+        const auto occurrence = triggerEligibility.takeIdle(session->localEpoch, now, quiet);
         if (!occurrence) {
             return std::nullopt;
         }
+        watchIdle(now, blocker, true);
         // The settings and the line come from one witness of the newest turn, read after the manual count.
         const auto manualSeen = triggerManualSeen;
         const auto witness = NarratorCheckpoint::witness(*session);
