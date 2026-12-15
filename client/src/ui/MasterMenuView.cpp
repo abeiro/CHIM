@@ -232,8 +232,25 @@ namespace chim {
                     }
                 }
             }
+            const auto ticket = ++tapTicket;
             if (tapNpcId == 0) {
                 toggleFromKey();
+                return;
+            }
+            spdlog::info("menu_key_pressed npc={:08X}", tapNpcId);
+            // Without a release or a long hold the press still ends as a tap; the timer only asks the game thread.
+            try {
+                std::thread([ticket]() {
+                    std::this_thread::sleep_for(NPC_TAP_FALLBACK);
+                    ViewSupport::onGameThread([ticket]() {
+                        if (ticket == tapTicket && tapNpcId != 0) {
+                            spdlog::info("menu_key_tap npc={:08X} by=timer", tapNpcId);
+                            openForNpc(std::exchange(tapNpcId, 0));
+                        }
+                    });
+                }).detach();
+            } catch (const std::system_error&) {
+                spdlog::warn("menu_key_tap_timer_failed");
             }
             return;
         }
@@ -243,8 +260,10 @@ namespace chim {
         }
         const auto actorId = std::exchange(tapNpcId, 0);
         if (argUp && argHeldSeconds < NPC_TAP_SECONDS) {
+            spdlog::info("menu_key_tap npc={:08X} by=release", actorId);
             openForNpc(actorId);
         } else {
+            spdlog::info("menu_key_hold npc={:08X}", actorId);
             openFromWindow();
         }
     }

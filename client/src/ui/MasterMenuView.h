@@ -66,6 +66,9 @@ namespace chim {
         // A key held at least this long (seconds) opens the full menu even while looking at an NPC; a
         // shorter tap on an NPC opens the NPC wheel when the key is released.
         static constexpr float NPC_TAP_SECONDS = 0.3f;
+        // A press on an NPC with neither a release nor a long hold seen by then counts as a tap: the game drops a
+        // release that comes in the same poll as its press.
+        static constexpr std::chrono::milliseconds NPC_TAP_FALLBACK{350};
 
         // The Make this an NPC power (game thread): opens the menu as openFromWindow() does, on its Make this an NPC
         // section for the item under the crosshair.
@@ -152,6 +155,8 @@ namespace chim {
         // NPC wheel: the NPC under the crosshair when the key went down, while its tap is still undecided,
         // and the NPC the open wheel is for. 0 for none. Game thread only.
         static inline RE::FormID tapNpcId = 0;
+        // Changes with every press, so a fallback timer of an earlier press does nothing. Game thread only.
+        static inline std::uint64_t tapTicket = 0;
         static inline RE::FormID npcWheelId = 0;
         // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
         static inline std::atomic<std::uint64_t> handoffTicket = 0;
