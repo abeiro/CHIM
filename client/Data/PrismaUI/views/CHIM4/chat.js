@@ -228,6 +228,15 @@
 (function () {
     'use strict';
 
+    var multichatButton = document.getElementById('chat-multichat');
+    var multichatState = document.getElementById('chat-multichat-state');
+    var multichatStartup = document.getElementById('chat-multichat-startup');
+    var multichatAtStartup;
+    // An older HTML file lacks the switch. Leave the page incompatible so it never takes keyboard focus.
+    if (!multichatButton || !multichatState || !multichatStartup) {
+        return;
+    }
+
     // Oldest lines are removed beyond this many, so the page never grows without limit.
     var MAX_LINES = 100;
     // Outcomes the plugin may report; anything else is ignored and the line stays waited on.
@@ -235,8 +244,6 @@
     // An opening, or a token other than "", as the plugin writes it: a whole number above 0 as text.
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
 
-    // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ChatVersion = 42;
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
 
@@ -599,10 +606,6 @@
     // Why no Soulgaze action is offered in this opening, or '' when one is.
     var soulgazeUnavailable = SOULGAZE_UNAVAILABLE;
 
-    var multichatButton = document.getElementById('chat-multichat');
-    var multichatState = document.getElementById('chat-multichat-state');
-    var multichatStartup = document.getElementById('chat-multichat-startup');
-    var multichatAtStartup;
     var vanillaButton = document.getElementById('chat-vanilla-dialogue');
     var vanillaStateChip = document.getElementById('chat-vanilla-dialogue-state');
     // The per-save Vanilla Dialogue switch as the plugin reported it; null while unknown or while a change waits.
@@ -1843,15 +1846,14 @@
         }
     });
 
+    // Only the current opening can confirm a write or restore the previous value on failure.
     window.chim4ChatSetMultichat = function (json) {
         var data = parse(json);
         if (!data || data.page !== pageId || data.opening !== opening) {
             return;
         }
         showMultichat(data.enabled);
-        if (!data.saved) {
-            showStatus('Could not save Multichat to chim.ini.');
-        }
+        showStatus(data.saved ? 'Multichat setting saved.' : 'Could not save Multichat to chim.ini.');
     };
 
     // Native owns the Vanilla Dialogue value, so anything but a boolean leaves the button pending and disabled.
@@ -3742,4 +3744,7 @@
         }
     });
     refreshFoldSummaries();
+
+    // Report compatibility only after the page can receive commands and handle Escape.
+    window.chim4ChatVersion = 42;
 }());
