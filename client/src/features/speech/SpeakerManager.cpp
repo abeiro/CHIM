@@ -533,6 +533,35 @@ namespace chim {
             heldBack = !argLine.backgroundConversation &&
                 (microphoneHolder != 0 || (argLine.microphoneEpoch && *argLine.microphoneEpoch != epoch));
             if (!heldBack) {
+                if (argLine.silentPlayerEcho) {
+                    // Post before the reply can start. Never reserve a voice or advance the line-start gap.
+                    const auto* tasks = SKSE::GetTaskInterface();
+                    const auto generation = stopGeneration.load();
+                    const auto drop = dropGeneration.load();
+                    if (!running || !tasks || pendingEchoes >= MAX_QUEUED_LINES) {
+                        lock.unlock();
+                        report(argLine, SpeechOutcome::SKIPPED);
+                        return false;
+                    }
+                    ++pendingEchoes;
+                    lock.unlock();
+                    if (GameTask::add(tasks, [this, line = argLine, generation, drop, epoch]() {
+                        --pendingEchoes;
+                        std::atomic_bool shown{false};
+                        if (generation != stopGeneration.load() || drop != dropGeneration.load() ||
+                            epoch != microphoneEpoch() || !beginOnGameThread(line, &shown)) {
+                            report(line, SpeechOutcome::SKIPPED);
+                            return;
+                        }
+                        report(line, shown ? SpeechOutcome::TEXT_COMPLETED : SpeechOutcome::SKIPPED,
+                            shown ? "subtitle_only" : "unknown", shown);
+                    })) {
+                        return true;
+                    }
+                    --pendingEchoes;
+                    report(argLine, SpeechOutcome::SKIPPED);
+                    return false;
+                }
                 if (!running || queue.size() >= MAX_QUEUED_LINES || (argLine.commentCurrent && (processingOrdinaryLine || !queue.empty()))) {
                     spdlog::warn("speech_line_refused reason={} utterance_id={} {}", running ? "queue_full" : "not_running", argLine.utteranceId,
                         playbackIds(argLine));
@@ -2082,7 +2111,7 @@ namespace chim {
             const auto name = argLine.subtitleSpeaker.empty() ? inlineNarrationAuthor(argLine) : argLine.subtitleSpeaker;
             dispatched = Subtitles::showNarration(name, onScreen);
         } else if (!argLine.hideSubtitle) {
-            dispatched = Subtitles::show(actor, onScreen);
+            dispatched = Subtitles::show(actor, onScreen, argLine.silentPlayerEcho);
         }
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
@@ -2140,6 +2169,10 @@ namespace chim {
             PlayerAttention::playerLineBegan(argLine.listenerId, argLine.originEpoch);
         }
 
+        // Echoes have no playback cleanup to release a facial expression.
+        if (argLine.silentPlayerEcho) {
+            return true;
+        }
         const auto expression = EXPRESSIONS.find(argLine.expression);
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && expression != EXPRESSIONS.end()) {
             if (auto* face = actor->GetFaceGenAnimationData()) {

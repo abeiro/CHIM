@@ -16,10 +16,10 @@ namespace chim {
     // Queues work through the SKSE task interface and marks it while it runs.
     class GameTask {
     public:
-        // Queues argWork. Nothing is queued when argTasks is null.
-        static void add(const SKSE::TaskInterface* argTasks, std::function<void()> argWork) {
+        // Returns whether the task was accepted so callers can settle rejected work.
+        static bool add(const SKSE::TaskInterface* argTasks, std::function<void()> argWork) {
             if (!argTasks || !argWork) {
-                return;
+                return false;
             }
             // Skyrim VR: SKSEVR holds its task-queue lock while it runs tasks. A CHIM task that makes a blocking
             // PrismaUI call then waits for PrismaUI's thread, which is itself waiting for that lock to queue a
@@ -31,16 +31,17 @@ namespace chim {
                     const std::lock_guard lock(vrMutex);
                     if (vrQueue.size() < MAX_VR_TASKS) {
                         vrQueue.push_back(std::move(argWork));
-                        return;
+                        return true;
                     }
                 }
                 spdlog::error("vr_game_task_rejected reason=queue_full");
-                return;
+                return false;
             }
             argTasks->AddTask([work = std::move(argWork)]() {
                 const Scope scope;
                 work();
             });
+            return true;
         }
 
         // Runs argWork now, marked like a queued task. For work another host already delivered as a game task.

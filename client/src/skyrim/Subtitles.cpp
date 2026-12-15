@@ -10,8 +10,8 @@
 
 namespace chim {
     namespace {
-        std::uint64_t previewEpoch = 0;
-        std::chrono::steady_clock::time_point previewEnd{};
+        std::uint64_t timedEpoch = 0;
+        std::chrono::steady_clock::time_point timedEnd{};
 
         // Project into the headset camera basis at speech onset, independent of body yaw.
         std::string caption(RE::TESObjectREFR* speaker, const std::string& text) {
@@ -62,14 +62,20 @@ namespace chim {
         }
     }
 
-    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText) {
+    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText, bool argPlayerEcho) {
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager || !argSpeaker || argText.empty()) {
             return false;
         }
-        if (argSpeaker->IsPlayerRef() && previewEnd != std::chrono::steady_clock::time_point{}) {
-            previewEnd = {};
-            previewEpoch = 0;
+        // A player echo shares the preview timer. A new player line replaces either one.
+        if (argSpeaker->IsPlayerRef()) {
+            if (argPlayerEcho) {
+                timedEpoch = LoadEpoch::ready();
+                timedEnd = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            } else if (timedEnd != std::chrono::steady_clock::time_point{}) {
+                timedEnd = {};
+                timedEpoch = 0;
+            }
         }
         RE::SubtitleInfo subtitle;
         subtitle.speaker = argSpeaker->GetHandle();
@@ -103,28 +109,28 @@ namespace chim {
     }
 
     void Subtitles::requestPreview() {
-        previewEpoch = LoadEpoch::ready();
-        previewEnd = {};
+        timedEpoch = LoadEpoch::ready();
+        timedEnd = {};
     }
 
-    void Subtitles::pollPreview() {
-        if (!previewEpoch) {
+    void Subtitles::pollTimedSubtitles() {
+        if (!timedEpoch) {
             return;
         }
         auto* ui = RE::UI::GetSingleton();
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (LoadEpoch::ready() != previewEpoch || !player) {
-            previewEpoch = 0;
-            previewEnd = {};
+        if (LoadEpoch::ready() != timedEpoch || !player) {
+            timedEpoch = 0;
+            timedEnd = {};
         } else if (ui && !ui->GameIsPaused()) {
             const auto now = std::chrono::steady_clock::now();
-            if (previewEnd == std::chrono::steady_clock::time_point{}) {
+            if (timedEnd == std::chrono::steady_clock::time_point{}) {
                 show(player, Config::get().vrDirectional ? "< CHIM\nSubtitle preview" : "CHIM subtitle preview");
-                previewEnd = now + std::chrono::seconds(4);
-            } else if (now >= previewEnd) {
+                timedEnd = now + std::chrono::seconds(4);
+            } else if (now >= timedEnd) {
                 clear(player);
-                previewEnd = {};
-                previewEpoch = 0;
+                timedEnd = {};
+                timedEpoch = 0;
             }
         }
     }
