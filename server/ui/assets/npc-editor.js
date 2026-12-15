@@ -287,7 +287,7 @@
             const titleRow = document.createElement('div'); titleRow.className = 'npc-editor-title';
             heading.before(titleRow); titleRow.append(portrait,heading);
         }
-        let defaultProfileId = null, voiceInfo, observed = null;
+        let voiceInfo, observed = null;
         const tabs = document.createElement('div');
         tabs.className = 'npc-editor-tabs'; tabs.setAttribute('role','tablist'); tabs.setAttribute('aria-label','NPC editor categories');
         // The tab row above the form; it holds My tags and the Favorite star only when the header cannot.
@@ -6362,9 +6362,8 @@
         const pickerSelect = () => page.querySelector('[data-npc-assigned-profiles] select');
         const profileName = id => [...(pickerSelect()?.options || [])].find(option => option.value === String(id) && !option.hasAttribute('data-current-pinned'))?.textContent || null;
         const profileText = id => {
-            if (id === null || id === undefined || id === '') return defaultProfileId
-                ? 'None · uses the legacy fallback profile ('+(profileName(defaultProfileId) || 'name not loaded')+') until the settings migration, then Global'
-                : 'Global';
+            // No assigned profile reads as Global, as on the NPC cards and the Profile picker.
+            if (id === null || id === undefined || id === '') return 'Global';
             const loaded = pickerSelect()?.querySelector('option:not([value=""]):not([data-current-pinned])');
             return profileName(id) || 'Selected profile'+(loaded ? ' · name not on loaded profile pages' : '');
         };
@@ -6494,7 +6493,6 @@
             setSettingsLoading: () => { for (const entry of settingToggles) entry.settings = undefined; llmConnectors = llmDiary = undefined; llmFallback = llmLegacyId = null; bglHostStarted = bglHostRead?.start() ?? null; refresh(); },
             // null: the read failed. Middle Term Memory, Auto Greeting and Profile LLMs take their saved values and sources from the same answer.
             setSettings: response => {
-                if (Number.isSafeInteger(response?.default_profile_id) && response.default_profile_id > 0) defaultProfileId = response.default_profile_id;
                 for (const toggle of settingToggles) {
                     // Shared roleplay guidance and Context Selections read their own entries (Context Selections: a list, with the offered sections).
                     if (toggle.take) { toggle.take(response); continue; }
