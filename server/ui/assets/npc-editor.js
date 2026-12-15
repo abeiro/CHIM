@@ -1848,7 +1848,8 @@
         const nameControl = controls.get('canonical_name')?.control;
         if (nameControl?.tagName === 'TEXTAREA') { nameControl.rows = 1; nameControl.classList.add('npc-name-input'); }
         // Donor General keeps these as single-line inputs; the native textareas start one line tall and grow with their text.
-        for (const key of ['base','oghma_knowledge_tags','voiceid','voicefilter']) {
+        // The Info portrait_image_id is one ID on one line too.
+        for (const key of ['base','oghma_knowledge_tags','voiceid','voicefilter','portrait_image_id']) {
             const control = controls.get(key)?.control;
             if (control?.tagName === 'TEXTAREA') { control.rows = 1; control.classList.add('npc-name-input'); }
         }
