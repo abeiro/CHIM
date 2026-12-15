@@ -307,6 +307,76 @@ namespace chim {
         }
     }
 
+    bool ManualCapture::startHeadshot(RE::Actor& argActor, bool argRefresh, HeadshotDone argDone) {
+        // Shares the one-capture-at-a-time rule with the Soulgaze actions; nothing is shown to the player here, so
+        // the caller decides what to say.
+        const auto* renderer = actorRenderer();
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!renderer || !session || !tasks || Soulgaze::inputBlocked() || Soulgaze::get().isBusy() || busy.exchange(true)) {
+            return false;
+        }
+        const auto formId = argActor.GetFormID();
+        const auto handle = argActor.GetHandle();
+        const ApiClient::Headers headers{
+            {"X-Chim-Vision-Mode", HEADSHOT_MODE},
+            {"X-Chim-Playthrough-Id", session->playthroughId},
+            {"X-Chim-Subject-Rid", ReferenceResolver::toRid(formId)},
+            {"X-Chim-Portrait-Refresh", argRefresh ? "1" : "0"},
+        };
+        std::stop_token token;
+        {
+            std::lock_guard lock(stopMutex);
+            stop = std::stop_source{};
+            token = stop.get_token();
+        }
+        spdlog::info("npc_headshot_started rid={} refresh={}", ReferenceResolver::toRid(formId), argRefresh);
+        try {
+            const bool preview = UiHost::supportsPortraits();
+            std::thread([this, renderer, formId, handle, headers, token, tasks, origin = *session, preview, argDone = std::move(argDone)] {
+                PortraitPixels pixels;
+                std::string imageId;
+                std::string outcome;
+                int status = 0;
+                try {
+                    // The render lives only in this block: it is sent once and released, never written to disk.
+                    const auto image = actorStill(*renderer, formId, handle, token, preview ? &pixels : nullptr);
+                    if (image && !image->empty() && !token.stop_requested() && LoadEpoch::matches(origin)) {
+                        const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
+                        status = answer.status;
+                        if (answer.body.is_object()) {
+                            outcome = answer.body.value("outcome", std::string{});
+                            const auto id = answer.body.find("portrait_image_id");
+                            if (id != answer.body.end() && id->is_string() && id->get_ref<const std::string&>().size() == 36) {
+                                imageId = id->get<std::string>();
+                            }
+                        }
+                    }
+                } catch (...) {
+                    spdlog::warn("npc_headshot_failed reason=worker");
+                }
+                GameTask::add(tasks, [this, formId, handle, status, token, origin, preview, outcome = std::move(outcome),
+                    imageId = std::move(imageId), pixels = std::move(pixels), argDone] {
+                    busy.store(false);
+                    const bool current = !token.stop_requested() && LoadEpoch::matches(origin);
+                    const bool stored = current && status == 200 && outcome == "stored" && !imageId.empty();
+                    const bool kept = current && status == 200 && outcome == "kept" && !imageId.empty();
+                    spdlog::info("npc_headshot_finished rid={} status={} outcome={} current={}", ReferenceResolver::toRid(formId), status, outcome, current);
+                    // Only a new picture replaces the live preview; a kept one may show a different look.
+                    if (stored && preview && handle.get()) {
+                        UiHost::updatePortrait(handle.native_handle(), imageId, pixels);
+                    }
+                    argDone(stored || kept ? imageId : std::string{}, stored);
+                });
+            }).detach();
+        } catch (const std::system_error&) {
+            busy.store(false);
+            spdlog::warn("npc_headshot_failed reason=thread_start");
+            return false;
+        }
+        return true;
+    }
+
     void ManualCapture::report(Subject argSubject, const std::string& argName, int argStatus, const std::string& argType, const std::string& argReason) {
         // The server's reason decides the words; an unknown answer is reported as a plain failure.
         const bool isPortrait = argSubject == Subject::Portrait;

@@ -105,6 +105,7 @@
 #include "features/trading/CarriageDestinations.h"
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
+#include "features/vision/AutoPortraits.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
@@ -237,6 +238,8 @@ namespace chim {
             CombatActions::get().onPlayerUpdate();
             // An Ask-first action waiting for its reply, a free screen or the player's answer is shown or ended here.
             DialogueActions::get().onPlayerUpdate();
+            // The next automatic NPC headshot starts here, at most once a second. It returns at once when there is none.
+            AutoPortraits::get().onPlayerUpdate();
             VrHaptics::poll();
             Subtitles::pollPreview();
             VrWrist::poll();

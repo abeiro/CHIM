@@ -162,14 +162,12 @@
 .npc-wheel-band { fill: none; stroke: var(--chim-surface-strong, rgba(6, 7, 9, 0.95)); stroke-opacity: 0.85; stroke-width: 66; }
 .npc-wheel-edge { fill: none; stroke: var(--chim-frame, #acb0b6); stroke-opacity: 0.7; stroke-width: 1; }
 #npc-wheel-ticks line { stroke: var(--chim-frame, #acb0b6); stroke-opacity: 0.45; stroke-width: 1; }
-.npc-wheel-sector {
-    fill: var(--chim-accent, #dfbe86);
-    fill-opacity: 0.16;
-    stroke: var(--chim-accent, #dfbe86);
-    stroke-opacity: 0.9;
-    stroke-width: 1.2;
-}
-.npc-wheel-sector.is-disabled { fill: var(--chim-text-dim, #75746f); stroke: var(--chim-text-dim, #75746f); }
+/* The game's UI renderer ignores fill-opacity, so the soft fill and the bright edge are two paths, each with
+   plain opacity: a full-strength fill would hide the selected slot's label, which has the same accent colour. */
+.npc-wheel-sector { fill: var(--chim-accent, #dfbe86); stroke: none; opacity: 0.18; }
+.npc-wheel-sector-edge { fill: none; stroke: var(--chim-accent, #dfbe86); stroke-width: 1.2; opacity: 0.9; }
+.npc-wheel-sector.is-disabled { fill: var(--chim-text-dim, #75746f); }
+.npc-wheel-sector-edge.is-disabled { stroke: var(--chim-text-dim, #75746f); }
 
 /* Each slot is centred on its point of the ring by master_menu.js. */
 #npc-wheel .npc-slot {
@@ -293,6 +291,19 @@
     border: 1px solid var(--chim-accent, #dfbe86);
     cursor: pointer;
 }
+#npc-wheel .npc-wheel-refresh {
+    margin-top: 0.6vh;
+    padding: 0.15em 0.8em;
+    font: inherit;
+    font-size: clamp(10px, 1.25vh, 15px);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--chim-text-muted, #a9a7a0);
+    background: none;
+    border: 1px solid var(--chim-frame-dim, rgba(150, 154, 160, 0.28));
+    cursor: pointer;
+}
+#npc-wheel .npc-wheel-refresh:hover, #npc-wheel .npc-wheel-refresh:focus { color: var(--chim-accent, #dfbe86); border-color: var(--chim-accent, #dfbe86); }
 #npc-wheel .npc-wheel-activate:hover, #npc-wheel .npc-wheel-activate:focus { background: var(--chim-primary-fill-hover, rgba(173, 131, 61, .55)); }
 
 /* The lit sector and the button colours show the choice, so the host's navigation box and the browser's focus

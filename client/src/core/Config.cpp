@@ -616,6 +616,8 @@ namespace chim {
                 config.visionBackground = flag(value);
             } else if (section == "vision" && key == "usesoulgaze") {
                 config.visionUseSoulGaze = flag(value);
+            } else if (section == "vision" && key == "autoportraits") {
+                config.visionAutoPortraits = flag(value);
             } else if (section == "voice" && key == "pushtotalkkey") {
                 readKey(key, value, config.voice.pushToTalkKey);
             } else if (section == "voice" && key == "streampushtotalk") {

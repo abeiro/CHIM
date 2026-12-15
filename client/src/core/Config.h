@@ -223,6 +223,9 @@ namespace chim {
         // [Vision] UseSoulGaze: lets an original direct line offer use_soulgaze so the action can capture
         // one Skyrim window frame. Off by default. It does not change the Soulgaze key or Background.
         bool visionUseSoulGaze = false;
+        // [Vision] AutoPortraits: renders a headshot of each NPC CHIM manages, once, the first time it is loaded
+        // near the player, and stores it as the NPC's portrait. Needs Phantasm; on by default.
+        bool visionAutoPortraits = true;
 
         // [Voice]: push-to-talk and open mic speech input. Push-to-talk is off unless PushToTalkKey is set;
         // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.
