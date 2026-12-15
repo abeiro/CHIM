@@ -2824,7 +2824,8 @@ the listener's name, and recent history limited to events the player was
 present for (`{"player": true}` in the characters present) within the
 listener's context limits, so the line never uses what only the NPC saw.
 
-An instruction of fewer than five words (`ok`, `go on`, `tell me more`) says
+An instruction of fewer than five characters (`ok`, `sí`, `...`), not counting
+surrounding spaces, says
 too little to rewrite, so it is written with a different system prompt: the
 player character says a line that continues the current conversation, using
 the history, and the short text is only a hint of tone or direction. Both

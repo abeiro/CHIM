@@ -8,8 +8,8 @@
  * presentation: the dialogue request replaces dialogue.text with it before the line is recorded, so the NPC answers,
  * and history, memories and actions use, the generated line. The game opts in per line with dialogue.auto_chat, and
  * the operator can turn the step off with player.auto_chat. Any failure refuses the line (409 auto_chat_unavailable),
- * so a typed instruction is never spoken as the player's words. An instruction of fewer than SHORT_INSTRUCTION_WORDS
- * words ("ok", "go on", "tell me more") carries little intent, so it is written with the editable
+ * so a typed instruction is never spoken as the player's words. An instruction of fewer than SHORT_INSTRUCTION_CHARS
+ * characters ("ok", "sí", "...") carries little intent, so it is written with the editable
  * player_auto_chat_continue wording instead: a line that continues the current conversation.
  */
 declare(strict_types=1);
@@ -52,8 +52,8 @@ final class PlayerGhostwrite
     private const MAX_LINE_BYTES = 1024;
     // The most recent history lines given to the model, oldest first.
     private const MAX_HISTORY_LINES = 12;
-    // An instruction with fewer words than this is written as a continuation of the conversation.
-    public const SHORT_INSTRUCTION_WORDS = 5;
+    // An instruction with fewer characters than this (surrounding spaces not counted) is written as a continuation.
+    public const SHORT_INSTRUCTION_CHARS = 5;
 
     /** Freezes the connector, authored background and optional speech style before the line is written. */
     private function __construct(
@@ -253,12 +253,14 @@ final class PlayerGhostwrite
             . 'Return one JSON object containing only the string field text.';
     }
 
-    /** True when the instruction has fewer than SHORT_INSTRUCTION_WORDS words and is written as a continuation. */
+    /** True when the instruction has fewer than SHORT_INSTRUCTION_CHARS characters and is written as a continuation. */
     public static function isShortInstruction(string $instruction): bool
     {
-        $words = preg_split('/[\s\p{Z}]+/u', trim($instruction), -1, PREG_SPLIT_NO_EMPTY);
+        // Characters, not bytes, so "sí" is two. Spaces around the text do not count.
+        $trimmed = preg_replace('/^[\s\p{Z}]+|[\s\p{Z}]+$/u', '', $instruction) ?? $instruction;
+        $length = mb_strlen($trimmed, 'UTF-8');
 
-        return is_array($words) && count($words) < self::SHORT_INSTRUCTION_WORDS;
+        return $length < self::SHORT_INSTRUCTION_CHARS;
     }
 
     /** Returns the fixed instructions after the editable lead for a short instruction. */
