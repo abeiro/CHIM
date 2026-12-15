@@ -482,10 +482,7 @@ endFunction
 ; How AI voice lines are played and recorded.
 function ShowVoice()
 	AddHeaderOption("Playback")
-	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
-	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
-	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
-	AddFlag("Multichat (Experimental)", "Audio.Multichat", "Nearby NPCs can talk among themselves while you speak to your group. Restart the game to apply.")
+	AddFlag("Multichat (Experimental)", "Audio.Multichat", "Restart to apply.")
 	if CHIM_Functions.getConfigFlag("Audio.Multichat")
 		AddNumber("Group members", "Audio.MultiMembers", 1.0, 6.0, 1.0, "{0}", "", "Maximum NPCs in your conversation.")
 		AddNumber("Order recipients", "Audio.MultiOrders", 1.0, 5.0, 1.0, "{0}", "", "Maximum companions in one order.")
@@ -499,6 +496,9 @@ function ShowVoice()
 		AddNumber("Maximum idle lines", "Audio.MultiMaxLines", 4.0, 8.0, 1.0, "{0}", "", "Most lines in a nearby conversation. The minimum cannot exceed this limit.")
 		AddNumber("Pair cooldown", "Audio.MultiPairCooldown", 1.0, 900.0, 1.0, "{0} s", "", "Seconds before the same pair may start again.")
 	endif
+	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
+	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
+	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
 	AddFlag("Pause in Menus", "Audio.PauseWithMenus", "Pauses speech while a menu pauses the game.")
 	if CHIM_Functions.isDependencyLoaded("VR")
 		; Wait only for the device list. No microphone is opened by this request.
@@ -824,6 +824,9 @@ endFunction
 function SaveFlag(int a_option, string a_setting, bool a_value)
 	if CHIM_Functions.setConfigFlag(a_setting, a_value)
 		SetToggleOptionValue(a_option, a_value)
+		if a_setting == "Audio.Multichat"
+			ForcePageReset()
+		endif
 	else
 		ShowMessage(NotSavedText(), false)
 	endif
