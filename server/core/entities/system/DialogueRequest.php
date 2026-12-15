@@ -176,6 +176,16 @@ class DialogueRequest extends AbstractDialogueRequest
         return DialogueRequestDAO::rechatChoice($requestId);
     }
 
+    /** Rank eligible listeners only by confirmed speech in this playthrough. */
+    public static function lastSpokenBy(array $ids, string $playthrough): array {
+        return DialogueRequestDAO::lastSpokenBy($ids, $playthrough);
+    }
+
+    /** Read recent witnessed dialogue in this conversation, excluding the line being decided. */
+    public static function turnHistory(string $playthrough, string $conversation, string $request): array {
+        return DialogueRequestDAO::turnHistory($playthrough, $conversation, $request);
+    }
+
     /** Returns the newest request id each of these NPCs answered in the playthrough, keyed by character ID. */
     public static function lastAnsweredBy(array $characterIds, string $playthroughId): array
     {

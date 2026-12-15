@@ -251,7 +251,7 @@ namespace chim {
         if (!argConversation.empty()) {
             body["conversation_id"] = argConversation;
             body["multichat"] = true;
-            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
         }
         if (!argPartner.empty()) {
             body["partner_chain"] = argPartner;

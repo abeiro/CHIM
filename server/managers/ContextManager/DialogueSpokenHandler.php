@@ -68,7 +68,8 @@ final class DialogueSpokenHandler
         mixed $input,
         ?array $rechatHearers = null,
         ?string $playbackSession = null,
-        bool $playing = false
+        bool $playing = false,
+        bool $background = false
     ): DialogueSpokenResult
     {
         $report = self::validate($input);
@@ -99,11 +100,23 @@ final class DialogueSpokenHandler
         if ($rechatHearers !== null) {
             $metadata['rechat_hearers'] = $rechatHearers;
         }
-        $applied = match ($report['status']) {
-            PlaybackStatus::Spoken => $this->contextManager->markDialogueSpoken($eventId, SpeechConfirmation::Confirmed, self::PLAYED, $metadata),
-            PlaybackStatus::Interrupted => $this->contextManager->markDialogueSpoken($eventId, SpeechConfirmation::Confirmed, self::INTERRUPTED, $metadata),
-            PlaybackStatus::Skipped => $this->contextManager->cancelDialogue($eventId, ['reason' => self::SKIPPED, ...$metadata]),
-        };
+        if ($background && $report['status'] !== PlaybackStatus::Skipped) {
+            // Use the same atomic presence filter as multipart speech, before listeners see the spoken event.
+            $metadata['speech_confirmation'] = SpeechConfirmation::Confirmed->value;
+            $metadata['reason'] = $report['status'] === PlaybackStatus::Spoken ? self::PLAYED : self::INTERRUPTED;
+            $applied = ContextEvent::settlePendingNarration(
+                $eventId, DialogueStatus::Spoken->value, $event->getPayload()['text'], true, $metadata, array_values($rechatHearers ?? [])
+            );
+            if ($applied) {
+                $this->contextManager->announceSpoken($eventId);
+            }
+        } else {
+            $applied = match ($report['status']) {
+                PlaybackStatus::Spoken => $this->contextManager->markDialogueSpoken($eventId, SpeechConfirmation::Confirmed, self::PLAYED, $metadata),
+                PlaybackStatus::Interrupted => $this->contextManager->markDialogueSpoken($eventId, SpeechConfirmation::Confirmed, self::INTERRUPTED, $metadata),
+                PlaybackStatus::Skipped => $this->contextManager->cancelDialogue($eventId, ['reason' => self::SKIPPED, ...$metadata]),
+            };
+        }
 
         return new DialogueSpokenResult(200, [
             'type' => self::RECORDED,

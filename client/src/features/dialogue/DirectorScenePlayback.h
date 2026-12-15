@@ -64,7 +64,6 @@ namespace chim {
         DirectorSceneActor                listener;
         std::vector<DirectorSceneSpeechPart> parts;
         std::vector<DirectorSceneAction>  actions;
-        bool                              ambient = false;
     };
 
     // The whole scene the caller is asking to play. session and connectionEpoch are the load and

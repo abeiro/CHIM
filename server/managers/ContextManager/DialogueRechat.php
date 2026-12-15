@@ -7,10 +7,14 @@ namespace Chim\Managers\ContextManager;
 
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\WorkerUnit;
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
 use Closure;
 use RuntimeException;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
+use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
 use Chim\Managers\ReferenceResolver\RuntimeId;
@@ -112,7 +116,7 @@ final class DialogueRechat
         $request = DialogueRequest::findByRequestId($requestId);
         $payload = $request?->getRequestPayload();
         $rootId = is_array($payload) ? ($payload['rechat_root'] ?? null) : null;
-        if (is_string($rootId) && $rootId !== '' && $rootId !== $requestId) {
+        if (!isset($payload['rechat_roster']) && is_string($rootId) && $rootId !== '' && $rootId !== $requestId) {
             $payload = DialogueRequest::findByRequestId($rootId)?->getRequestPayload();
         }
         $audience = is_array($payload) ? ($payload['rechat_audience'] ?? null) : null;
@@ -181,7 +185,7 @@ final class DialogueRechat
      * Reserve one model call across dynamic and scripted conversations, outside the short dialogue transaction.
      * The caller releases in finally. Disconnecting also releases the session lock after a worker exits.
      */
-    public static function acquireGeneration(array $input, Closure $cancelled, bool $playerPriority = false): ?Closure {
+    public static function acquireGeneration(array $input, Closure $cancelled, bool $playerPriority = false, bool $wait = true): ?Closure {
         if (!isset($input['multichat'], $input['conversation_id'])) {
             return null;
         }
@@ -190,7 +194,7 @@ final class DialogueRechat
         // Only a player conversation can use slot one when there are two. A one-slot configuration serializes all turns.
         $first = $playerPriority ? 1 : $limit;
         // Idle pairs may wait through several player turns. The scene cancellation check owns their expiry.
-        $deadline = hrtime(true) + (isset($input['ambient']) ? 600_000_000_000 : 60_000_000_000);
+        $deadline = hrtime(true) + (60_000_000_000);
         do {
             if ($cancelled()) {
                 throw new GenerationCancelled('Conversation ended while waiting to speak.');
@@ -204,7 +208,7 @@ final class DialogueRechat
                 };
                 // Check after admission, with the prompt ready. Never hold a slot while the player is speaking.
                 try {
-                    if (!isset($input['ambient'], $input['session_id'])
+                    if (!isset($input['background_socket'], $input['session_id'])
                         || !DialogueRequest::playerTurnBusy($input['playthrough_id'], $input['session_id'])) {
                         return $release;
                     }
@@ -214,10 +218,75 @@ final class DialogueRechat
                 }
                 $release();
             }
-            usleep(isset($input['ambient']) ? 150000 : 50000);
+            // A receipt must not block the ordered game transport behind a busy model slot.
+            if (!$wait) {
+                return null;
+            }
+            usleep(isset($input['background_socket']) ? 150000 : 50000);
         } while (hrtime(true) < $deadline);
 
         throw new RuntimeException('Timed out waiting for a conversation generation slot.');
+    }
+
+    /** Check the original load and socket outside the dialogue lock, before spending or publishing. */
+    public static function backgroundCurrent(array $input): bool {
+        if (!isset($input['background_socket'])) {
+            return true;
+        }
+        if (self::root($input) === null) {
+            return false;
+        }
+        try {
+            $game = GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php');
+            $reply = $game->exchange('game.socket.current', [], 150, $input['background_socket']);
+
+            return ($reply['result']['current'] ?? false) === true;
+        } catch (GameRpcException) {
+            return false;
+        }
+    }
+
+    /** A broken connection can lose the game's cancel. Check the previous sockets outside the dialogue lock. */
+    public static function retireDisconnected(): void {
+        $active = Playthrough::findActiveSession();
+        if ($active === null) {
+            return;
+        }
+        $playthrough = $active['playthrough_id'];
+        foreach (DialogueRequest::openRechatChains($playthrough) as $chain) {
+            $root = DialogueRequest::openRechat($chain);
+            $socket = $root['request_payload']['background_socket'] ?? null;
+            if (!is_string($socket)) {
+                continue;
+            }
+            try {
+                $game = GameRpcClient::fromConfig(require __DIR__ . '/../../config/config.inc.php');
+                $check = $game->exchange('game.socket.current', [], 150, $socket);
+            } catch (GameRpcException) {
+                // A transient broker error is not evidence that a different socket is current.
+                continue;
+            }
+            if (($check['result']['current'] ?? null) !== false) {
+                continue;
+            }
+            Playthrough::withActivePlaythrough($playthrough, static function () use ($root, $chain): void {
+                if ((DialogueRequest::openRechat($chain)['request_id'] ?? null) === $root['request_id']) {
+                    self::retireBackground($root);
+                }
+            }, serializeDialogue: true);
+        }
+    }
+
+    /** Only under the dialogue lock. A discarded cast cannot confirm even a previously fetched segment. */
+    public static function retireBackground(array $root): void {
+        if (!isset($root['request_payload']['background_socket'])) {
+            return;
+        }
+        DialogueRequest::setRechatOpen($root['request_id'], false);
+        MessageHandler::createDefault()->cancelInScopes(
+            [self::scope($root['request_payload'], true)], DialogueRequest::findRequestIdsByChain($root['chain_id'])
+        );
+        ContextManager::createDefault()->cancelPendingDialogueForChain($root['chain_id']);
     }
 
     /** Matches the exact chain and refuses stale client sessions. */
@@ -257,17 +326,14 @@ final class DialogueRechat
         }
     }
 
-    /**
-     * Tells whether a live exchange of this playthrough holds the floor, so no unprompted line may start between its turns.
-     *
-     * The scheduler's one rule for every unprompted speaker (comments, bored lines, director moments): while the open
-     * exchange's next speaker is still being chosen or asked, nobody else takes a turn. Besides its own end, the player's
-     * next line, a cancel, a load or the game leaving the place ends it. Call it under the dialogue lock, just before admission.
-     */
+    /** Only the player's own exchange takes the floor from unrelated comments and greetings. */
     public static function holdsFloor(string $playthroughId, DateTimeImmutable $now): bool
     {
         DialogueRequest::pruneRechat($now->modify('-' . self::FLOOR_HOLD_SECONDS . ' seconds'));
         foreach (DialogueRequest::openRechatChains($playthroughId) as $chain) {
+            if (isset(DialogueRequest::openRechat($chain)['request_payload']['background_socket'])) {
+                continue;
+            }
             $latest = DialogueRequest::latestInChain($chain);
             if ($latest !== null && $now->getTimestamp() - $latest->getTimestamp() < self::FLOOR_HOLD_SECONDS) {
                 return true;
@@ -354,12 +420,20 @@ final class DialogueRechat
         if ($reply['children'] !== [] && $address === RuntimeId::PLAYER) {
             return null;
         }
-        $hearers = self::answerers($reply['hearers'], $root);
+        $roster = $parent->getRequestPayload()['rechat_roster'] ?? null;
+        $hearers = is_array($roster) ? array_intersect_assoc($reply['hearers'], $roster) : self::answerers($reply['hearers'], $root);
         $mode = $root['request_payload']['rechat_mode'];
         $order = $mode === 'tight' ? [] : self::turnOrder($hearers,
             DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), self::distances($root));
+        $candidates = self::candidates($mode, $reply['target'], $address, $parent->getSpeakerRid(), $order);
+        if (isset($root['request_payload']['turn_policy'])) {
+            // The deterministic fallback uses actual delivered speech, never queued or cancelled requests.
+            $spoken = DialogueRequest::lastSpokenBy(array_values($hearers), $input['playthrough_id']);
+            $fallback = [$address, ...self::turnOrder($hearers, $spoken, [])];
+            $candidates = $root['request_payload']['turn_policy'] === 'system' ? [...$candidates, ...$fallback] : $fallback;
+        }
         $actors = [];
-        foreach (self::candidates($mode, $reply['target'], $address, $parent->getSpeakerRid(), $order) as $rid) {
+        foreach ($candidates as $rid) {
             if (count($actors) >= $limit) {
                 break;
             }
@@ -570,7 +644,7 @@ final class DialogueRechat
         if ($speakerId === null || $speakerRid === null || self::resolve($speakerRid, $speakerId) === null) {
             return ['state' => self::REPLY_FAILED];
         }
-        $hearers = $root['request_payload']['rechat_audience'];
+        $hearers = $parent->getRequestPayload()['rechat_roster'] ?? $root['request_payload']['rechat_audience'];
         unset($hearers[$speakerRid]);
         $rows = [];
         foreach (DialogueRequest::rechatSegments($parentId, $input['playthrough_id'], self::MAX_SEGMENTS + 1) as $row) {

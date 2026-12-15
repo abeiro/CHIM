@@ -82,8 +82,10 @@ namespace chim {
         std::function<void()> commentStarted;
         // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
         bool rechatChild = false;
-        // Checks the Rechat exchange just before the line starts; true tracks the line.
-        std::function<bool()> checkRechatOutput;
+        // Stays true when a nearby turn borrows the shared overlap voice.
+        bool backgroundConversation = false;
+        // True tracks the line. A paused nearby turn returns no value and releases its start slot.
+        std::function<std::optional<bool>()> checkRechatOutput;
         std::function<bool()> rechatActorsCurrent;
         // Called on the speaker's worker thread once a tracked Rechat line starts, with or without audio.
         std::function<void()> onRechatStarted;
@@ -309,6 +311,8 @@ namespace chim {
         std::function<bool()> activeNarrator;
         std::function<bool()> activeComment;
         bool processingOrdinaryLine = false;
+        // Guarded by mutex from dequeue to completion, including a borrowed overlap voice.
+        bool processingBackground = false;
 
         // What the game thread reports on each tick about the speaker and the listener.
         struct Snapshot {

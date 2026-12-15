@@ -236,7 +236,6 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
-		src/features/dialogue/DirectorMoment.cpp src/features/dialogue/DirectorMoment.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h

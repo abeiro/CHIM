@@ -352,8 +352,7 @@ namespace chim {
         }
         // The game task can outlive a timed-out caller. Publish only a completed snapshot.
         auto hearers = argHearers ? std::make_shared<std::vector<std::string>>() : nullptr;
-        const bool ambient = !argPlan.lines.empty() && argPlan.lines.front().ambient;
-        const bool valid = onGameThread([actors = std::move(actors), background = ConversationRegistry::enabled(), ambient, hearers]() {
+        const bool valid = onGameThread([actors = std::move(actors), background = ConversationRegistry::enabled(), hearers]() {
             for (const auto& actor : actors) {
                 bool present = actor.formId == SpeechLine::PLAYER_ID ? livePlayer(actor) : liveNpc(actor);
                 if (present && background && actor.formId != SpeechLine::PLAYER_ID) {
@@ -377,8 +376,7 @@ namespace chim {
                 const float range = std::min(Config::get().listenDistance, DialogueRequests::MAX_LISTENER_DISTANCE);
                 if (actors.size() > 1 && actors[1].formId != SpeechLine::PLAYER_ID) {
                     const auto* listener = RE::TESForm::LookupByID<RE::Actor>(actors[1].formId);
-                    const float pairRange = ambient ? std::min(range, 425.0f) : range;
-                    if (!listener || !(listener->GetPosition().GetDistance(speaker->GetPosition()) <= pairRange)) {
+                    if (!listener || !(listener->GetPosition().GetDistance(speaker->GetPosition()) <= range)) {
                         return false;
                     }
                 }

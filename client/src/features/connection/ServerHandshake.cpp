@@ -1,6 +1,10 @@
 // ServerHandshake implementation. See ServerHandshake.h.
 
 #include "features/connection/ServerHandshake.h"
+#include "core/Config.h"
+#include "audio/AudioManager.h"
+#include <cmath>
+#include <type_traits>
 #include "features/quests/QuestMilestones.h"
 #include "features/quests/VanillaQuestDialogue.h"
 
@@ -212,14 +216,12 @@ namespace chim {
             const auto scene = capabilities->find("director_scene");
             result.directorScene = scene != capabilities->end() && scene->is_boolean() && scene->get<bool>();
             const auto multichat = capabilities->find("conversation_scopes_v2");
-            result.multichat = multichat != capabilities->end() && multichat->is_boolean() && multichat->get<bool>();
+            result.multichat = multichat != capabilities->end() && *multichat == true &&
+                capabilities->contains("conversation_settings") && capabilities->at("conversation_settings") == true;
             // Per-actor scene sleep is its own boolean. director_scene does not turn it on.
             const auto sceneSleep = capabilities->find("director_scene_sleep");
             result.directorSceneSleep = sceneSleep != capabilities->end() && sceneSleep->is_boolean() &&
                 sceneSleep->get<bool>();
-            // The automatic director's quiet moments are their own boolean; they also need director_scene.
-            const auto moment = capabilities->find("director_moment");
-            result.directorMoment = moment != capabilities->end() && moment->is_boolean() && moment->get<bool>();
             // Only a server that can return a reply's narration as its own parts may be asked for them.
             // Per-part receipts are a separate boolean, so a parts-only server is not asked to echo them.
             const auto narration = capabilities->find("inline_narration_parts");
@@ -355,6 +357,9 @@ namespace chim {
         {
             std::lock_guard lock(stateMutex);
             ++generation;
+            conversationSettings = {};
+            nextSettingsRead = {};
+            AudioManager::get().setBackgroundVolume(40);
             socketOpen = true;
             apiDown = false;
             apiRecheckQueued = false;
@@ -400,6 +405,9 @@ namespace chim {
                     pendingRecoveryProbe = *argProbeGeneration;
                 }
                 ++generation;
+                conversationSettings = {};
+                nextSettingsRead = {};
+                AudioManager::get().setBackgroundVolume(40);
                 apiDown = true;
                 apiDownProbe = argProbeGeneration.value_or(0);
                 apiDownFromReceipt = argProbeGeneration.has_value() && argReceiptProbe;
@@ -558,6 +566,9 @@ namespace chim {
         {
             std::lock_guard lock(stateMutex);
             ++generation;
+            conversationSettings = {};
+            nextSettingsRead = {};
+            AudioManager::get().setBackgroundVolume(40);
             socketOpen = false;
             apiDown = false;
             apiRecheckQueued = false;
@@ -601,7 +612,7 @@ namespace chim {
             offerCompositions = current.state == State::Compatible && (current.interactCompositions || current.interactPlan);
             toldGeneration = generation;
         }
-        DirectorSceneRequest::startMultichat();
+        refreshConversations(true);
         if (offerCompositions) {
             InteractCompositions::get().onHandshake(toldGeneration);
         } else {
@@ -903,10 +914,133 @@ namespace chim {
         return generation;
     }
 
+    // Never expose a partial answer to the mixer, speech workers or the game thread.
+    ServerHandshake::Conversations ServerHandshake::conversations() const {
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.multichat ? conversationSettings : Conversations{};
+    }
+
+    // Only the first read sends the legacy keys. The server imports unset values once across all clients.
+    void ServerHandshake::refreshConversations(bool argImmediate) {
+        constexpr auto path = "/api/v1/dialogue/settings";
+        std::uint64_t connection;
+        std::uint64_t ticket;
+        bool first;
+        {
+            std::lock_guard lock(stateMutex);
+            const auto now = std::chrono::steady_clock::now();
+            if (!socketOpen || apiDown || current.state != State::Compatible || !current.multichat ||
+                (!argImmediate && now < nextSettingsRead)) {
+                return;
+            }
+            nextSettingsRead = now + std::chrono::seconds(15);
+            first = !conversationSettings.ready;
+            connection = generation;
+            ticket = ++settingsTicket;
+        }
+        const auto receive = [this, connection, ticket](const ApiResponse& argResponse) {
+            const auto& body = argResponse.body;
+            Conversations next;
+            bool valid = argResponse.status == 200 && body.is_object() && body.contains("type") && body.at("type") == "dialogue.settings";
+            const auto number = [&](const char* name, auto& value, int minimum, int maximum) {
+                const auto found = body.find(name);
+                if (found == body.end() || !found->is_number()) {
+                    valid = false;
+                    return;
+                }
+                const auto raw = found->get<double>();
+                if (!(raw >= minimum && raw <= maximum) || (std::is_integral_v<std::remove_reference_t<decltype(value)>> && raw != std::floor(raw))) {
+                    valid = false;
+                    return;
+                }
+                value = static_cast<std::remove_reference_t<decltype(value)>>(raw);
+            };
+            const auto flag = [&](const char* name, bool& value) {
+                const auto found = body.find(name);
+                if (found == body.end() || !found->is_boolean()) {
+                    valid = false;
+                    return;
+                }
+                value = found->get<bool>();
+            };
+            if (valid) {
+                flag("enabled", next.enabled);
+                flag("sneaking", next.sneaking);
+                flag("combat", next.combat);
+                number("max_turns", next.maxTurns, 0, 1000);
+                number("background", next.background, 0, 2);
+                number("delay", next.delay, 0, 900);
+                number("volume", next.volume, 1, 60);
+                number("group_size", next.groupSize, 2, 6);
+                number("members", next.members, 1, 6);
+                number("orders", next.orders, 1, 5);
+                number("voices", next.voices, 1, 4);
+                number("generations", next.generations, 1, 2);
+                number("variation", next.variation, 0, 50);
+                number("overlap", next.overlap, 0, 100);
+                number("overlap_ms", next.overlapMs, 0, 400);
+                number("gap", next.gap, 0, 3);
+            }
+            next.ready = valid;
+            bool start = false;
+            {
+                std::lock_guard lock(stateMutex);
+                if (connection != generation || ticket != settingsTicket || !socketOpen || !current.multichat) {
+                    return;
+                }
+                start = valid && !conversationSettings.ready;
+                conversationSettings = valid ? next : Conversations{};
+                AudioManager::get().setBackgroundVolume(conversationSettings.volume);
+            }
+            if (!valid) {
+                spdlog::warn("config_read_failed section=conversations status={}", argResponse.status);
+            } else if (start) {
+                DirectorSceneRequest::startMultichat();
+                spdlog::info("conversation_settings enabled={} background={} max_turns={}", next.enabled, next.background, next.maxTurns);
+            }
+        };
+        if (!first) {
+            if (!ApiClient::get().get(path, receive)) {
+                spdlog::warn("config_read_failed section=conversations reason=queue");
+            }
+            return;
+        }
+        auto legacy = nlohmann::json::object();
+        for (const auto& [key, value] : Config::get().legacyConversation) {
+            if (key == "mode") {
+                legacy[key] = value;
+            } else if (key == "combat" || key == "sneaking") {
+                legacy[key] = value == "1";
+            } else {
+                double parsed = 0;
+                const auto end = value.data() + value.size();
+                const auto result = std::from_chars(value.data(), end, parsed);
+                if (result.ec == std::errc{} && result.ptr == end && parsed >= 0 && parsed <= 1000) {
+                    if (key == "gap") {
+                        legacy[key] = parsed;
+                    } else if (std::floor(parsed) == parsed) {
+                        legacy[key] = static_cast<int>(parsed);
+                    }
+                }
+            }
+        }
+        // A remote server may allow reading its policy without granting a settings import.
+        const auto imported = [receive](const ApiResponse& response) {
+            if (response.status == 403 && ApiClient::get().get("/api/v1/dialogue/settings", receive)) {
+                spdlog::warn("conversation_settings_import denied=true");
+                return;
+            }
+            receive(response);
+        };
+        if (!ApiClient::get().post(path, {{"legacy", std::move(legacy)}}, imported)) {
+            spdlog::warn("config_read_failed section=conversations reason=queue");
+        }
+    }
+
     bool ServerHandshake::multichatAvailable() const {
         // A missing capability keeps old servers on the single-scene path.
         std::lock_guard lock(stateMutex);
-        return socketOpen && !apiDown && current.state == State::Compatible && current.directorScene && current.multichat;
+        return socketOpen && !apiDown && current.state == State::Compatible && current.multichat && conversationSettings.ready;
     }
 
     std::optional<std::uint64_t> ServerHandshake::directorSceneGeneration() const {
@@ -927,14 +1061,6 @@ namespace chim {
         return generation;
     }
 
-    std::optional<std::uint64_t> ServerHandshake::directorMomentGeneration() const {
-        // Same connection rule as a Director scene; an offered moment is played as one, so both must be on.
-        std::lock_guard lock(stateMutex);
-        if (!socketOpen || apiDown || current.state != State::Compatible || !current.directorScene || !current.directorMoment) {
-            return std::nullopt;
-        }
-        return generation;
-    }
 
     std::optional<std::uint64_t> ServerHandshake::inlineNarrationPartsGeneration() const {
         // The same rule as actorPowerObservationGeneration(), for the inline_narration_parts capability.
@@ -1359,7 +1485,6 @@ namespace chim {
             && logged.nearbyActorFactions == argResult.nearbyActorFactions && logged.combatBark == argResult.combatBark
             && logged.dialogueTargetEquipment == argResult.dialogueTargetEquipment
             && logged.directorSceneSleep == argResult.directorSceneSleep
-            && logged.directorMoment == argResult.directorMoment
             && logged.inlineNarrationParts == argResult.inlineNarrationParts
             && logged.inlineNarrationPartReceipts == argResult.inlineNarrationPartReceipts
             && logged.inspectSurroundings == argResult.inspectSurroundings

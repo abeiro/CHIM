@@ -1,5 +1,6 @@
 // ConversationManners implementation. See ConversationManners.h.
 
+#include "features/connection/ServerHandshake.h"
 #include "features/dialogue/ConversationManners.h"
 
 #include "core/Config.h"
@@ -55,7 +56,7 @@ namespace chim {
         }
         inCombat = true;
         releaseHold("combat");
-        if (!Config::get().cancelOnPlayerCombat) {
+        if (!ServerHandshake::get().conversations().combat) {
             return;
         }
         spdlog::info("dialogue_stopped_for_combat");

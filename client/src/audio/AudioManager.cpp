@@ -85,7 +85,8 @@ namespace chim {
         return true;
     }
 
-    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput, bool argOnlyIdle) {
+    std::uint64_t AudioManager::play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput, bool argOnlyIdle,
+        bool argBackground) {
         // A new line ID tells the audio thread to drop the old voice and build a new one.
         std::lock_guard lock(get().mutex);
         if (argOnlyIdle && (!initialized || playing.load() || desired.lineId != applied.load())) {
@@ -95,6 +96,7 @@ namespace chim {
         desired.lineId = nextLineId++;
         desired.paused = false;
         desired.trackOutput = argTrackOutput;
+        desired.background = argBackground;
         desired.volume = std::clamp(argVolume, 0.0f, MAX_VOLUME);
         desired.placement = {};
         desired.placementChanged = true;
@@ -217,6 +219,7 @@ namespace chim {
             std::shared_ptr<const WavData> voiceWav;
             std::uint64_t                  voiceId = 0;
             bool                           voicePaused = false;
+            bool                           nearby = false;
             float                          appliedVolume = -1.0f;
             bool                           outputEligible = false;
             bool                           outputWasNonzero = false;
@@ -230,7 +233,7 @@ namespace chim {
         float lastGain = 1.0f;
         auto lastMix = std::chrono::steady_clock::now();
         const auto tick = [&](AudioManager& argSlot, Playback& argPlayback, Desired wanted) {
-            auto& [voiceCompletion, voice, voiceWav, voiceId, voicePaused, appliedVolume, outputEligible,
+            auto& [voiceCompletion, voice, voiceWav, voiceId, voicePaused, nearby, appliedVolume, outputEligible,
                    outputWasNonzero, previousGain, previousSamples, voiceStarted] = argPlayback;
             const auto release = [&]() {
                 if (voice) {
@@ -245,6 +248,7 @@ namespace chim {
                 release();
                 argSlot.playing = 0;
                 voiceId = wanted.lineId;
+                nearby = wanted.background;
                 outputEligible = wanted.trackOutput && monitorsErrors && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
                 outputWasNonzero = false;
                 previousGain = false;
@@ -295,7 +299,7 @@ namespace chim {
             const auto  sinceStart = std::chrono::steady_clock::now() - voiceStarted;
             const float fade = std::min(1.0f, std::chrono::duration<float>(sinceStart).count() / std::chrono::duration<float>(FADE_IN).count());
             // Open mic retains its original foreground gain. Background priority is applied only once.
-            const float volume = wanted.volume * fade * (&argSlot == this || &argSlot == &get(EXTRA_VOICE) ? duck.load() : background);
+            const float volume = wanted.volume * fade * (!nearby && (&argSlot == this || &argSlot == &get(EXTRA_VOICE)) ? duck.load() : background);
             outputEligible = outputEligible && std::isfinite(wanted.volume) && wanted.volume > 0.0f;
             if (volume != appliedVolume && (&argSlot != this || std::abs(volume - appliedVolume) > 0.01f)) {
                 const HRESULT volumeResult = voice->SetVolume(volume);
@@ -408,9 +412,9 @@ namespace chim {
             const float step = std::chrono::duration<float>(now - lastMix).count() / 0.08f;
             lastMix = now;
             const bool foreground = (slots[0].voice && !slots[0].voicePaused) ||
-                (slots[EXTRA_VOICE].voice && !slots[EXTRA_VOICE].voicePaused);
+                (slots[EXTRA_VOICE].voice && !slots[EXTRA_VOICE].nearby && !slots[EXTRA_VOICE].voicePaused);
             const bool priority = microphoneHeld.load() || duck.load() < 1.0f || foreground;
-            const float target = priority ? backgroundGain : 1.0f;
+            const float target = priority ? backgroundGain.load() : 1.0f;
             background += std::clamp(target - background, -step, step);
             for (std::size_t i = 1; i < slots.size(); ++i) {
                 tick(get(i), slots[i], std::move(lines[i]));

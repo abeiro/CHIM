@@ -5,7 +5,6 @@
 ;   also writes the line back into chim.ini. SkyUI's conflict prompt guards keys of the game and other
 ;   mods; a key another CHIM control has is moved after asking, since no two CHIM keys share a code.
 ;   The unmap button unbinds a key.
-; - Rechat mode: a menu; applies at once through setConfigText and is saved to chim.ini.
 ; - On/off settings and numbers (sliders): saved to chim.ini through setConfigFlag and setConfigNumber, and
 ;   used from the next time the game starts. The server addresses are not offered here; they are set in
 ;   CHIM Settings or chim.ini.
@@ -246,8 +245,6 @@ event OnOptionDefault(int a_option)
 		endif
 	elseif kind == ROW_MENU && setting == "VR.TargetMode"
 		SaveTargetMode(a_option, 0)
-	elseif kind == ROW_MENU
-		SaveMenu(a_option, setting, CHIM_Functions.getConfigTextDefault(setting))
 	endif
 endEvent
 
@@ -329,7 +326,6 @@ event OnOptionSliderAccept(int a_option, float a_value)
 	endif
 endEvent
 
-; Rechat mode: the modes the server accepts, current one selected.
 event OnOptionMenuOpen(int a_option)
 	if micPicker >= 0 && a_option == micPicker
 		SetMenuDialogOptions(CHIM_Functions.microphoneChoices())
@@ -347,9 +343,6 @@ event OnOptionMenuOpen(int a_option)
 		SetMenuDialogDefaultIndex(0)
 		return
 	endif
-	SetMenuDialogOptions(RechatModes())
-	SetMenuDialogStartIndex(RechatModeIndex(CHIM_Functions.getConfigText(rowSettings[row])))
-	SetMenuDialogDefaultIndex(RechatModeIndex(CHIM_Functions.getConfigTextDefault(rowSettings[row])))
 endEvent
 
 event OnOptionMenuAccept(int a_option, int a_index)
@@ -365,10 +358,6 @@ event OnOptionMenuAccept(int a_option, int a_index)
 	if row >= 0 && rowSettings[row] == "VR.TargetMode"
 		SaveTargetMode(a_option, a_index)
 		return
-	endif
-	string[] modes = RechatModes()
-	if row >= 0 && a_index >= 0 && a_index < modes.Length
-		SaveMenu(a_option, rowSettings[row], modes[a_index])
 	endif
 endEvent
 
@@ -482,23 +471,6 @@ endFunction
 ; How AI voice lines are played and recorded.
 function ShowVoice()
 	AddHeaderOption("Playback")
-	AddFlag("Multichat (Experimental)", "Audio.Multichat", "Restart to apply.")
-	if CHIM_Functions.getConfigFlag("Audio.Multichat")
-		AddNumber("Group members", "Audio.MultiMembers", 1.0, 6.0, 1.0, "{0}", "", "Maximum NPCs in your conversation.")
-		AddNumber("Order recipients", "Audio.MultiOrders", 1.0, 5.0, 1.0, "{0}", "", "Maximum companions in one order.")
-		AddNumber("Dynamic overlap", "Audio.MultiOverlap", 0.0, 100.0, 1.0, "{0}%", "", "Chance to offer an early start in dynamic dialogue.")
-		AddNumber("Maximum overlap", "Audio.MultiOverlapMs", 0.0, 400.0, 1.0, "{0} ms", "", "Maximum early start for a dynamic line.")
-		AddNumber("Conversations", "Audio.MultiConversations", 1.0, 3.0, 1.0, "{0}", "", "Includes your own conversation.")
-		AddNumber("Simultaneous voices", "Audio.MultiVoices", 1.0, 4.0, 1.0, "{0}", "", "Total voices, including short reactions.")
-		AddNumber("Concurrent generations", "Audio.MultiGenerations", 1.0, 2.0, 1.0, "{0}", "", "Limit simultaneous dialogue requests.")
-		AddNumber("Background volume", "Audio.MultiBackgroundVolume", 1.0, 60.0, 1.0, "{0}%", "", "Other voices while you speak or listen to your group.")
-		AddNumber("Minimum idle lines", "Audio.MultiMinLines", 4.0, 8.0, 1.0, "{0}", "", "Fewest lines in a nearby conversation.")
-		AddNumber("Maximum idle lines", "Audio.MultiMaxLines", 4.0, 8.0, 1.0, "{0}", "", "Most lines in a nearby conversation. The minimum cannot exceed this limit.")
-		AddNumber("Pair cooldown", "Audio.MultiPairCooldown", 1.0, 900.0, 1.0, "{0} s", "", "Seconds before the same pair may start again.")
-		AddNumber("Next conversation delay", "Audio.MultiNextDelay", 0.0, 900.0, 1.0, "{0} s", "", "Seconds after a nearby conversation ends before another may start.")
-		AddNumber("Line start gap", "Audio.MultiStartGap", 0.0, 3.0, 0.1, "{1} s", "", "Minimum seconds between two lines starting.")
-		AddNumber("Timing variation", "Audio.MultiTimingVariation", 0.0, 50.0, 1.0, "{0}%", "", "Random variation applied to overlap length and line start gaps.")
-	endif
 	AddNumber("Main Volume", "Audio.Volume", 0.0, 200.0, 5.0, "{0}%", "", "Volume of every AI voice line. chim.ini allows up to 500%.")
 	AddNumber("Head Voice Volume", "Audio.HeadVoiceVolume", 0.0, 200.0, 5.0, "{0}%", "", "Applied on top of Main Volume to the narrator's and your own lines. chim.ini allows up to 500%.")
 	AddFlag("Directional Audio", "Audio.Spatial", "Places each voice at the speaker. Off plays every voice centred.")
@@ -579,14 +551,7 @@ event OnConfigClose()
 	endif
 endEvent
 
-; Rechat follow-ups between NPCs and the Recent Context viewer.
 function ShowDialogue()
-	AddHeaderOption("Rechat")
-	AddRechatMode("Rechat", "Dialogue.RechatMode", "Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first.")
-	AddNumber("Max Follow-ups", "Dialogue.RechatMaxTurns", 0.0, 20.0, 1.0, "{0}", "Unlimited", "NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load.")
-	AddFlag("Stop While Sneaking", "Dialogue.RechatOffWhileSneaking", "No follow-up is requested while you sneak.")
-
-	SetCursorPosition(1)
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context at Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.")
 	AddFlag("Info HUD at Startup", "Menu.ShowInfoHud", "Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu's Info HUD switch still turns it on or off until you quit.")
@@ -827,9 +792,6 @@ endFunction
 function SaveFlag(int a_option, string a_setting, bool a_value)
 	if CHIM_Functions.setConfigFlag(a_setting, a_value)
 		SetToggleOptionValue(a_option, a_value)
-		if a_setting == "Audio.Multichat"
-			ForcePageReset()
-		endif
 	else
 		ShowMessage(NotSavedText(), false)
 	endif
@@ -856,49 +818,6 @@ function SaveTargetMode(int a_option, int a_index)
 			ShowMessage("Could not save the conversation target.", false)
 		endif
 	endif
-endFunction
-
-; Rechat mode as a menu of the modes the server accepts. It applies at once.
-function AddRechatMode(string a_label, string a_setting, string a_help)
-	int option = AddMenuOption(a_label, RechatModeName(CHIM_Functions.getConfigText(a_setting)))
-	AddRow(option, ROW_MENU, a_setting, a_label)
-	AddHelp(option, a_help + " Applies at once, like the chat's Rechat control, and is saved to chim.ini's " + a_setting + ". Default: Off.")
-endFunction
-
-function SaveMenu(int a_option, string a_setting, string a_mode)
-	int result = CHIM_Functions.setConfigText(a_setting, a_mode)
-	if result < 0
-		ShowMessage("chim.dll refused this mode. Check chim.log.", false)
-		return
-	elseif result == 3
-		ShowMessage("The mode works now, but chim.ini could not be saved, so it lasts only until you quit.", false)
-	endif
-	SetMenuOptionValue(a_option, RechatModeName(CHIM_Functions.getConfigText(a_setting)))
-endFunction
-
-; Rechat modes as the menu lists them; chim.dll accepts these names in any case.
-string[] function RechatModes()
-	string[] modes = new string[5]
-	modes[0] = "Off"
-	modes[1] = "Tight"
-	modes[2] = "Conversational"
-	modes[3] = "Group"
-	modes[4] = "Random"
-	return modes
-endFunction
-
-; Index of a_mode in RechatModes (case ignored, as Papyrus compares strings); 0 (Off) when unknown.
-int function RechatModeIndex(string a_mode)
-	int index = RechatModes().Find(a_mode)
-	if index < 0
-		return 0
-	endif
-	return index
-endFunction
-
-string function RechatModeName(string a_mode)
-	string[] modes = RechatModes()
-	return modes[RechatModeIndex(a_mode)]
 endFunction
 
 ; Help ending for a setting saved for the next start.

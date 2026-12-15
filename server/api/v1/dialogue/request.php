@@ -82,6 +82,9 @@ use Chim\Workers\Relationships\RelationshipDialogue;
 use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Core\Entities\Relationships\RelationshipPair;
 use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\GameRpc\ScheduleBroker;
+use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\CharacterManager\EffectObservation;
 use Chim\Managers\CharacterManager\GuardBountyObservation;
 use Chim\Managers\CharacterManager\InventoryObservation;
@@ -260,7 +263,7 @@ if (($route ?? null) === 'dialogue/director-scene') {
 }
 
 if (($route ?? null) === 'dialogue/director-moment') {
-    require __DIR__ . '/director-moment.php';
+    sendErrorResponse(410, 'Automatic scenes have been retired.');
     return;
 }
 
@@ -340,6 +343,13 @@ try {
             throw new InvalidArgumentException('Invalid quest comment request.');
         }
         acceptQuestComment($input);
+        return;
+    }
+    if (($input['type'] ?? null) === 'dialogue.background') {
+        if (($route ?? '') !== 'dialogue/request' || !($privateRechat ?? false) || strlen($body) > 2048) {
+            throw new InvalidArgumentException('Invalid nearby conversation.');
+        }
+        acceptBackground($input);
         return;
     }
     if (($input['type'] ?? null) === 'dialogue.rechat') {
@@ -512,6 +522,8 @@ try {
         && $castSpellBinding === CastKnownSpellAction::origin($input)
         ? $castSpellBinding : null;
     $castSpellOffer = $castSpellOrigin === null ? null : ($castSpellOfferSnapshot ?? null);
+    $serverPolicy = ($input['conversation_settings'] ?? false) === true;
+    unset($input['conversation_settings'], $input['turn_policy'], $input['background_socket'], $input['turn_decision']);
     $rechatMode = $input['rechat_mode'] ?? null;
     // The game may ask for any Rechat order but Decision (game), which only the server setting names.
     if ($rechatMode !== null && !in_array($rechatMode, DialogueRechat::REQUESTED_MODES, true)) {
@@ -1086,11 +1098,22 @@ try {
         && is_string($input['dialogue']['text'] ?? null)) {
         MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
     }
-    // An admitted Rechat root stores the dialogue.rechat.mode policy in place of the game's mode, and
-    // dialogue.rechat.strict_reply only when on; every follow-up of the exchange reads both from the root.
+    // Only negotiated roots use the new global policy. Freeze the cap and ordering once per exchange.
+    unset($input['conversation_settings'], $input['turn_policy'], $input['background_socket'], $input['turn_decision']);
+    if ($serverPolicy && isset($input['rechat_mode'])) {
+        $policy = (new ConfigManager())->getMany('conversations.enabled', 'conversations.max_turns', 'conversations.next_speaker');
+        if (!$policy['conversations.enabled']) {
+            unset($input['rechat_mode'], $input['rechat_roster'], $input['rechat_audience'], $input['rechat_max_turns'], $input['rechat_streaming']);
+        } else {
+            $input['turn_policy'] = $policy['conversations.next_speaker'];
+            $input['rechat_mode'] = $input['turn_policy'] === 'system' ? 'random' : 'conversational';
+            $input['rechat_max_turns'] = $policy['conversations.max_turns'];
+        }
+    }
+    // Legacy plugins still supply their order. Random is resolved once for the whole exchange.
     if (isset($input['rechat_mode'])) {
         $rechatConfig = new ConfigManager();
-        $input['rechat_mode'] = DialogueRechat::effectiveMode($input['rechat_mode'], (string) $rechatConfig->get(ConfigManager::RECHAT_MODE));
+        $input['rechat_mode'] = DialogueRechat::effectiveMode($input['rechat_mode'], 'game');
         if ($rechatConfig->isOn(ConfigManager::RECHAT_STRICT_REPLY)) {
             $input['rechat_strict'] = true;
         }
@@ -1684,13 +1707,9 @@ function admitDialogue(
         $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['companion_comment']));
         NpcGreetingDAO::releaseUnconfirmed();
 
-        // Only a root whose listener is the exact active audience NPC opens an exchange; its profile budget is
-        // rolled here, once, and stored with the root before anything reads it.
+        // Freeze the validated root budget once. Only a registered member opens an exchange.
         $opensRechat = $listenerRid !== null && isset($input['rechat_audience'][$listenerRid])
             && DialogueRechat::resolve($listenerRid, $input['rechat_audience'][$listenerRid]) !== null;
-        if ($opensRechat) {
-            $input = array_replace($input, DialogueRechatPolicy::snapshot($input['rechat_max_turns'], $input['rechat_audience'][$listenerRid]));
-        }
         // After the duplicate, identity and exclusion checks. Only an ordinary typed or spoken
         // player line to an NPC, including a Rechat root, may roll Rotate. Books, observations
         // and scene turns keep the concrete mode. The stored role is one of the four slots.
@@ -3626,6 +3645,115 @@ function processQuestNarration(array $input, array $prepared, int $id, int $dead
     }
 }
 
+/** Open public, speech-only dialogue between verified NPCs. Nothing here represents player input. */
+function acceptBackground(array $wire): void {
+    $session = dialogueSession($wire);
+    $chain = requestUuid($wire['chain_id'] ?? null, 'chain_id');
+    $conversation = requestUuid($wire['conversation_id'] ?? null, 'conversation_id');
+    $audience = DialogueRechat::audience($wire['members'] ?? null);
+    $opener = RuntimeId::tryParse($wire['opener'] ?? null)?->value;
+    if ($opener === null || !isset($audience[$opener]) || count($audience) < 2 || count($audience) > 6 || $chain === $conversation) {
+        throw new InvalidArgumentException('Invalid nearby group.');
+    }
+    $input = $session + [
+        'type' => 'dialogue.background', 'chain_id' => $chain, 'conversation_id' => $conversation, 'multichat' => true,
+        'gamets' => requiredGameTimestamp($wire['gamets'] ?? null, 'gamets'),
+        'gametm' => requiredGameTimestamp($wire['gametm'] ?? null, 'gametm'),
+        'rechat_audience' => $audience, 'rechat_roster' => $audience, 'rechat_ordinal' => 0, 'rechat_streaming' => true,
+        CAPTURED_CONVERSATION_MODE => NpcDialogueModel::STANDARD,
+    ];
+    Database::boot();
+    // Obtain the broker's own socket identity before taking the dialogue lock.
+    $game = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php');
+    try {
+        $socket = (new ScheduleBroker($game))->clock($input['playthrough_id'], $input['session_id'], 1000)['witness'];
+        $nearby = DirectorSceneLine::nearbyActors($game, $socket, $opener);
+        $nearby[$opener] = $audience[$opener];
+        if (array_diff_assoc($audience, $nearby)) {
+            sendErrorResponse(409, 'group_changed');
+            return;
+        }
+        $input['background_socket'] = $socket;
+    } catch (GameRpcException) {
+        sendErrorResponse(409, 'group_unavailable');
+        return;
+    }
+    // Remote clients can only read settings. Retry a missed disconnect before counting occupied channels.
+    DialogueRechat::retireDisconnected();
+    // An opener has the same mute, busy and plugin vetoes as a reply. Never run hooks under the lock.
+    $decision = UnpromptedSpeech::decide('rechat', $input['playthrough_id'], $input['gamets'], [], $audience[$opener]);
+    if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
+        sendErrorResponse(409, 'rechat_unavailable');
+        return;
+    }
+    $messages = MessageHandler::createDefault();
+    $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
+        $input, $audience, $opener, $messages
+    ): ?array {
+        $playthrough = $input['playthrough_id'];
+        $config = new ConfigManager();
+        $policy = $config->conversationSettings();
+        $limit = min($policy['background'], $policy['voices'] - 1);
+        if (!$policy['enabled'] || !$limit || count($audience) > $policy['group_size']
+            || !Playthrough::companionCommentSessionMatches($playthrough, $input['session_id'])
+            || DialogueRequest::findRequestIdsByChain($input['chain_id']) !== []) {
+            return null;
+        }
+        DialogueRequest::pruneRechat(new DateTimeImmutable('-' . DialogueRechat::FLOOR_HOLD_SECONDS . ' seconds'));
+        foreach (DialogueRequest::openRechatChains($playthrough) as $chain) {
+            $other = DialogueRequest::openRechat($chain);
+            $payload = $other['request_payload'] ?? [];
+            if (($other['conversation_id'] ?? null) === $input['conversation_id']
+                || array_intersect_key($audience, $payload['rechat_roster'] ?? [])
+                || isset($audience[$other['listener_rid'] ?? ''])
+                || (isset($payload['background_socket']) && --$limit < 1)) {
+                return null;
+            }
+        }
+        $actors = [];
+        $names = [];
+        $address = null;
+        foreach ($audience as $rid => $id) {
+            $rid = (string) $rid;
+            $actor = DialogueRechat::resolve($rid, $id);
+            $name = Npc::findByCharacterId($id)?->getCanonicalName();
+            if ($actor === null || !$name) {
+                return null;
+            }
+            $actors[$rid] = $actor;
+            $names[$rid] = $name;
+            $input['actors']['present'][] = ['rid' => $rid, 'name' => $name];
+            if ($rid !== $opener) {
+                $address ??= $rid;
+            }
+        }
+        // The engine calls the generating NPC the listener. The other NPC is the addressee, with no invented line.
+        $input['dialogue'] = ['speaker_rid' => $address, 'speaker_name' => $names[$address]];
+        $input['routing'] = ['listener_rid' => $opener, 'listener_name' => $names[$opener]];
+        $input['rechat_max_turns'] = $policy['max_turns'];
+        $input['generations'] = $policy['generations'];
+        $input['rechat_strict'] = $config->isOn(ConfigManager::RECHAT_STRICT_REPLY);
+        $input['turn_policy'] = $config->get('conversations.next_speaker');
+        $input['rechat_mode'] = $input['turn_policy'] === 'system' ? DialogueRechat::effectiveMode('random', 'game') : 'conversational';
+        $request = $messages->createRequest(DialogueRechat::scope($input, true), $input);
+        DialogueRequest::create(
+            $request->requestId, $request->createdAt, $input['type'], $input['gamets'], $input['gametm'], $input['chain_id'],
+            $address, $opener, $audience[$address], $audience[$opener], null, $input, $request->createdAt
+        );
+        DialogueRequest::setRechatOpen($request->requestId, true);
+
+        return [$input, $request, $messages->enqueue($request, 'dialogue')->id, $actors[$address], $actors[$opener]];
+    }, serializeDialogue: true);
+    if (!isset($outcome['result'])) {
+        sendErrorResponse(409, 'group_unavailable');
+        return;
+    }
+    [$input, $request, $id, $address, $opener] = $outcome['result'];
+    sendAcceptedResponse();
+    DialogueStageTiming::admitted($request->requestId);
+    processDialogue($input, $request, $id, null, $address, $opener, $input['playthrough_id'], rechat: ['lines' => []]);
+}
+
 /**
  * Claims a delivered parent once, then uses the ordinary NPC provider and queue path outside the lock.
  */
@@ -3655,6 +3783,45 @@ function acceptRechat(array $wire): void
     }
 
     Database::boot();
+    // Validate a changed cast outside the dialogue lock. A newcomer can hear the next reply but cannot claim it.
+    $members = isset($wire['members']) ? DialogueRechat::audience($wire['members']) : null;
+    $current = DialogueRechat::root($input);
+    if ($current === null || !DialogueRechat::backgroundCurrent($current['request_payload'])) {
+        sendErrorResponse(409, 'rechat_unavailable');
+        return;
+    }
+    if ($members === null && isset($current['request_payload']['turn_policy'], $current['request_payload']['rechat_roster'])) {
+        sendErrorResponse(409, 'group_changed');
+        return;
+    }
+    if ($members !== null) {
+        $rootPayload = $current['request_payload'];
+        $background = isset($rootPayload['background_socket']);
+        $policy = (new ConfigManager())->conversationSettings();
+        if (!isset($rootPayload['turn_policy'], $rootPayload['rechat_roster']) || !$policy['enabled'] || count($members) < 2
+            || count($members) > ($background ? $policy['group_size'] : $policy['members']) || ($members[$rid->value] ?? null) !== $characterId) {
+            sendErrorResponse(409, 'group_changed');
+            return;
+        }
+        $newcomers = array_diff_assoc($members, $rootPayload['rechat_roster']);
+        if ($newcomers) {
+            try {
+                $game = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php');
+                $socket = $rootPayload['background_socket'] ?? (new ScheduleBroker($game))->clock(
+                    $input['playthrough_id'], $input['session_id'], 1000
+                )['witness'];
+                $nearby = DirectorSceneLine::nearbyActors($game, $socket, $rid->value);
+                $nearby[$rid->value] = $characterId;
+                if (array_diff_assoc($newcomers, $nearby)) {
+                    sendErrorResponse(409, 'group_changed');
+                    return;
+                }
+            } catch (GameRpcException) {
+                sendErrorResponse(409, 'group_unavailable');
+                return;
+            }
+        }
+    }
     // Overrides and dialogue.unprompted.decide may end the exchange here or claim the next line (API 1.6).
     $decision = UnpromptedSpeech::decide('rechat', $input['playthrough_id'], $input['gamets'], [], $characterId);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
@@ -3663,16 +3830,27 @@ function acceptRechat(array $wire): void
     }
     $messages = MessageHandler::createDefault();
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
-        $input, $wire, $rid, $characterId, $messages, $sleepOffer, $toastOffer
+        $input, $wire, $rid, $characterId, $messages, $sleepOffer, $toastOffer, $current, $members
     ): ?array {
         $root = DialogueRechat::root($input);
-        if ($root === null) {
+        if ($root === null || $root['request_id'] !== $current['request_id']) {
             return null;
+        }
+        if (isset($root['request_payload']['turn_policy'])) {
+            $policy = (new ConfigManager())->conversationSettings();
+            $background = isset($root['request_payload']['background_socket']);
+            if (!$policy['enabled'] || ($members !== null && count($members) > ($background ? $policy['group_size'] : $policy['members']))) {
+                return null;
+            }
         }
         // An older marked parent still requires its settled speaker. A fresh follow-up in that chain uses ordinary receipts.
         $legacyParent = DialogueRechatChoice::isUsed($root)
             && (DialogueRequest::findByRequestId($input['parent_request_id'])?->getRequestPayload()[DialogueRechatChoice::FIELD] ?? null) === true;
-        $next = $legacyParent ? DialogueRechatChoice::approved($input, $root) : DialogueRechat::next($input, $root);
+        $chosen = ($root['request_payload']['turn_policy'] ?? null) === 'jev';
+        $next = $legacyParent || $chosen ? DialogueRechatChoice::approved($input, $root) : DialogueRechat::next($input, $root);
+        if ($chosen && $next !== null) {
+            $input['turn_decision'] = $next['choice'];
+        }
         if ($next === null || $next['actor']->rid !== $rid->value || $next['actor']->stableId !== $characterId) {
             return null;
         }
@@ -3682,11 +3860,34 @@ function acceptRechat(array $wire): void
         if ($speaker === null || $speakerNpc === null || $responder === null) {
             return null;
         }
+        $background = isset($root['request_payload']['background_socket']);
+        if ($background) {
+            $input['background_socket'] = $root['request_payload']['background_socket'];
+            $sleepOffer = false;
+            $toastOffer = false;
+        }
+        if ($members !== null) {
+            if (!isset($members[$speaker->rid])) {
+                return null;
+            }
+            $input['rechat_audience'] = $members;
+            $input['rechat_roster'] = $members;
+            $input['actors'] = ['present' => []];
+            foreach ($members as $memberRid => $id) {
+                $memberRid = (string) $memberRid;
+                if (DialogueRechat::resolve($memberRid, $id) === null) {
+                    return null;
+                }
+                if ($memberRid !== $speaker->rid && $memberRid !== $rid->value) {
+                    $input['actors']['present'][] = ['rid' => $memberRid, 'name' => Npc::findByCharacterId($id)?->getCanonicalName()];
+                }
+            }
+        }
         $originMode = $root['request_payload'][CAPTURED_CONVERSATION_MODE] ?? null;
         $input += [
             'actors' => ['present' => rechatListeners($root, $speaker->rid, $rid->value)],
             // Kept apart from the actors so the follow-up's context event does not list the player as present.
-            'rechat_player' => rechatPlayer($root),
+            'rechat_player' => $background ? null : rechatPlayer($root),
             'rechat_audience' => $root['request_payload']['rechat_audience'],
             'rechat_child_mode' => $root['request_payload']['rechat_mode'],
             'rechat_root' => $root['request_id'],
@@ -3741,7 +3942,7 @@ function acceptRechat(array $wire): void
             $input['conversation_id'] = $root['conversation_id'];
             $input['generations'] = $root['request_payload']['generations'] ?? 2;
         }
-        $request = $messages->createRequest(DialogueRechat::scope($input), $input);
+        $request = $messages->createRequest(DialogueRechat::scope($input, $background), $input);
         DialogueRequest::create(
             $request->requestId, $request->createdAt, 'dialogue.rechat', $input['gamets'], $input['gametm'],
             $input['chain_id'], $speaker->rid, $rid->value, $next['speaker_id'], $characterId, null, $input, $request->createdAt
@@ -3767,8 +3968,8 @@ function acceptRechat(array $wire): void
     sendAcceptedResponse();
     DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
-        bardRole: is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
-        rechat: ['lines' => $lines, 'declined' => $declined], relationshipEcho: $wire['relationship_context'] ?? null, actorVoiceState: $voiceState);
+        bardRole: !isset($input['background_socket']) && is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
+        rechat: ['lines' => $lines, 'declined' => $declined], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
 }
 
 /**
@@ -4080,7 +4281,7 @@ function processDialogue(
     try {
         // Hold one slot across this turn's decisions and reply. Never wait inside the dialogue admission lock.
         $release = DialogueRechat::acquireGeneration(
-            $input, replyCancelledCheck($messages, $request, $input, $messageIds), playerPriority: true
+            $input, replyCancelledCheck($messages, $request, $input, $messageIds), playerPriority: !isset($input['background_socket'])
         );
         if ($playerSpeechId !== null) {
             if ($respeech === null || $originalEventId === null || $bookContext !== null
@@ -5483,7 +5684,15 @@ function processDialogue(
         $publishReadyPlayerSpeech();
         // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
         $timing = 'wait';
-        if ($sceneLane !== null && $prompt !== []) {
+        if (!DialogueRechat::backgroundCurrent($input)) {
+            throw new GenerationCancelled('Nearby conversation ended before the scene cue.');
+        }
+        if (isset($input['turn_decision']) && $prompt !== []) {
+            $timing = $input['turn_decision']['timing'] ?? 'wait';
+            if (is_string($input['turn_decision']['cue'] ?? null)) {
+                array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($input['turn_decision']['cue'])]);
+            }
+        } elseif ($sceneLane !== null && $prompt !== [] && ($input['type'] ?? null) !== 'dialogue.background') {
             $sceneCue = sceneToneCue(
                 $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
                 $rechat !== null && isset($input['multichat']) ? implode(' ', $rechat['lines']) : null, $timing
@@ -5676,6 +5885,9 @@ function processDialogue(
         $startLineAudio = static function (array $line, array $replyData, ?string $soundTag) use (
             $input, $speechTagAllowlist, &$voice, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $request, $listener
         ): PendingNpcAudio|Throwable {
+            if (!DialogueRechat::backgroundCurrent($input)) {
+                throw new GenerationCancelled('Nearby conversation ended before synthesis.');
+            }
             try {
                 DialogueStageTiming::mark('line1_tts_start', $ttsConnectorId !== null);
                 return NpcDialogueAudio::start(
@@ -6048,6 +6260,9 @@ function processDialogue(
                     // Whose line this one answers: the player for a first reply, the previous NPC for a follow-up.
                     'answers' => $speaker->rid,
                 ];
+                if (isset($input['turn_policy'], $input['rechat_max_turns'])) {
+                    $payload['result']['rechat']['max_turns'] = $input['rechat_max_turns'];
+                }
             }
             if ($index === 0 && $rechat !== null && isset($input['multichat'], $payload['result']['rechat'])
                 && $timing !== 'wait' && $presentation === null && $songAudio === null && $audio !== null && mb_strlen($spokenLine) <= 140
@@ -6420,6 +6635,9 @@ function processDialogue(
         $loadBoundPrompt = $groupProposals !== null || $diaryContext !== null || $taskReminderContext || $assignmentContext !== null;
         // Sets the request's cancel check. While the model is awaited, that check also publishes the player's line once
         // its voice is ready; its answer is unchanged, and nothing is added when this turn has no player line.
+        if (!DialogueRechat::backgroundCurrent($input)) {
+            throw new GenerationCancelled('Nearby conversation ended before generation.');
+        }
         $pollingPlayerSpeech = static fn (LLMRequest $llm, ?Closure $cancelled): LLMRequest =>
             $pendingPlayerSpeech === null && $deferredPlayerSpeech === null
                 ? ($cancelled === null ? $llm : withCancelCheck($llm, $cancelled))
@@ -6444,7 +6662,9 @@ function processDialogue(
                 throw new MessageStateException($lineId, QueuedMessage::findById($lineId)?->getStatus(), MessageStatus::Completed);
             }
             $response = LLMWrapper::forDialogue($llmConnectorId, $dialogueRecorder)->run(
-                $pollingPlayerSpeech($llmRequest, $llmRequest->cancelWhen), $onUpdate, $playerSpeechStep
+                $pollingPlayerSpeech($llmRequest, isset($input['background_socket'])
+                    ? replyCancelledCheck($messages, $request, $input, $messageIds) : $llmRequest->cancelWhen),
+                $onUpdate, $playerSpeechStep
             );
         } else {
             // The backup is tried only while the reply is still wanted, so both attempts and the switch stop on cancellation.
@@ -7508,8 +7728,13 @@ function processDialogue(
             );
         }
     } catch (GenerationCancelled) {
-        // No provider or reply event has started. Retire only this request's still-active reservations.
-        $messages->cancelInScopes([$request->scope], [$request->requestId]);
+        // A lost connection can cancel a later segment after an earlier one has been published.
+        Playthrough::withActivePlaythrough($playthroughId, static function () use ($messages, $request): void {
+            $cancelled = $messages->cancelInScopes([$request->scope], [$request->requestId]);
+            if ($cancelled !== []) {
+                ContextManager::createDefault()->cancelDialogueForMessages($cancelled, 'reply_cancelled');
+            }
+        }, serializeDialogue: true);
         DialogueRequest::markCancelled($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
         closeFailedRechat($input, $request->requestId);
     } catch (MessageStateException $exception) {
@@ -8291,6 +8516,9 @@ function publishRechatSegment(
     array $batch = [],
     ?array $groupRefusals = null
 ): void {
+    if (!DialogueRechat::backgroundCurrent($input)) {
+        throw new GenerationCancelled('Nearby conversation ended before publication.');
+    }
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $request, $messages, $messageId, $payload, $final, $listener, $speaker, $endsConversation,
         $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals
@@ -8299,11 +8527,11 @@ function publishRechatSegment(
         $expectedRoot = $input['rechat_root'] ?? $request->requestId;
         if (($root['request_id'] ?? null) !== $expectedRoot) {
             unset($payload['result']['rechat']);
-            if (isset($input['rechat_root'])) {
+            if ((isset($input['rechat_root']) || isset($input['background_socket']))) {
                 return null;
             }
         }
-        if (isset($input['rechat_root']) && ($listener === null
+        if ((isset($input['rechat_root']) || isset($input['background_socket'])) && ($listener === null
             || DialogueRechat::resolve($listener->rid, (int) characterId($listener)) === null
             || DialogueRechat::resolve($speaker->rid, (int) characterId($speaker)) === null)) {
             return null;
@@ -8316,7 +8544,7 @@ function publishRechatSegment(
                 DialogueRechat::close($input);
             }
             unset($payload['result']['rechat']);
-            if (isset($input['rechat_root'])) {
+            if ((isset($input['rechat_root']) || isset($input['background_socket']))) {
                 throw new RuntimeException('Rechat reply could not be recorded.');
             }
         }
@@ -8328,14 +8556,14 @@ function publishRechatSegment(
                     $payload['result']['segment']['count'],
                     $payload['result']['rechat']['target'],
                     $endsConversation,
-                    isset($input['rechat_root']) ? null : $groupRefusals
+                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupRefusals
                 );
             }
             DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));
         }
 
         // Only the opening player turn can carry a batch. Publish in the same transaction as its speech.
-        if ($batch && !isset($input['rechat_root'])) {
+        if ($batch && !(isset($input['rechat_root']) || isset($input['background_socket']))) {
             $payload['result']['group_orders'] = GroupOrders::publish($batch, $input, $request, $messages, $input['playthrough_id']);
         }
         $payload = settlePublishedOrder($payload, $input, $messageId);
@@ -8355,6 +8583,9 @@ function publishRechatSegment(
  */
 function checkLineStillWanted(array $input, int $messageId): void
 {
+    if (!DialogueRechat::backgroundCurrent($input)) {
+        throw new GenerationCancelled('Nearby conversation ended before speech.');
+    }
     $status = QueuedMessage::findById($messageId)?->getStatus();
     if ($status !== MessageStatus::Pending) {
         throw new MessageStateException($messageId, $status, MessageStatus::Completed);
@@ -8475,7 +8706,13 @@ function closeFailedRechat(array $input, string $requestId): void
         return;
     }
     Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use ($input, $requestId): void {
-        if ((DialogueRechat::root($input)['request_id'] ?? null) === ($input['rechat_root'] ?? $requestId)) {
+        $root = DialogueRequest::openRechat($input['chain_id'] ?? null);
+        if (($root['request_id'] ?? null) !== ($input['rechat_root'] ?? $requestId)) {
+            return;
+        }
+        if (isset($root['request_payload']['background_socket'])) {
+            DialogueRechat::retireBackground($root);
+        } else {
             DialogueRechat::close($input);
         }
     }, serializeDialogue: true);
@@ -9866,6 +10103,7 @@ function buildPromptMessages(
         $rechatLines === null ? null : [
             'speaker' => requiredString($input['dialogue']['speaker_name'] ?? null, 'speaker_name'),
             'lines' => $rechatLines,
+            'opener' => ($input['type'] ?? null) === 'dialogue.background',
             'others' => array_values(array_filter(array_column(rechatListenerActors($input), 'name'), 'is_string')),
             'final' => ($input['rechat_final'] ?? false) === true,
             'strict' => strictRechatReply($input),
@@ -10392,6 +10630,7 @@ function replyCancelledCheck(MessageHandler $messages, MessageRequest $request, 
             $cancelled = (isset($messageIds[0]) && ($line?->getStatus() !== MessageStatus::Pending
                     || ($line->getExpiresAt() !== null && $line->getExpiresAt() <= new DateTimeImmutable())))
                 || $messages->isSuperseded($request)
+                || !DialogueRechat::backgroundCurrent($input)
                 || (isset($input['rechat_root']) && (DialogueRechat::root($input)['request_id'] ?? null) !== $input['rechat_root']);
         }
 

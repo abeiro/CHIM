@@ -183,6 +183,7 @@ final class DialogueRequestDAO
                             FROM core_dialogue_request ORDER BY id DESC LIMIT 256) r
              WHERE r.conversation_id IS NOT NULL AND r.request_type IN ('dialogue.request', 'dialogue.rechat')
              AND r.request_payload->>'multichat' = 'true'
+             AND r.request_payload->>'background_socket' IS NULL
              AND r.request_payload->>'playthrough_id' = ? AND r.request_payload->>'session_id' = ?
              AND ((r.status = 'pending' AND r.created_at > statement_timestamp() - interval '90 seconds') OR EXISTS (
                  SELECT 1 FROM core_message_queue q
@@ -321,6 +322,37 @@ final class DialogueRequestDAO
         $decoded = is_string($choice) ? json_decode($choice, true, 4, JSON_THROW_ON_ERROR) : null;
 
         return is_array($decoded) ? $decoded : null;
+    }
+
+    /** Rank eligible listeners only by confirmed speech in this playthrough. */
+    public static function lastSpokenBy(array $ids, string $playthrough): array {
+        if (!$ids) {
+            return [];
+        }
+        $rows = self::getInstance()->entityManager->getConnection()->fetchAllAssociative(
+            "SELECT r.listener_character_id, MAX(e.id) AS last_id
+             FROM core_dialogue_request r JOIN core_context_event e ON e.request_id = r.request_id
+             WHERE r.listener_character_id IN (" . implode(', ', array_fill(0, count($ids), '?')) . ")
+               AND e.playthrough_id = ? AND e.event_type = 'dialogue' AND e.dialogue_status = 'spoken'
+               AND e.characters_present->0->>'rid' = r.listener_rid
+             GROUP BY r.listener_character_id",
+            [...array_values($ids), $playthrough]
+        );
+
+        return array_column($rows, 'last_id', 'listener_character_id');
+    }
+
+    /** Read recent witnessed dialogue in this conversation, excluding the line being decided. */
+    public static function turnHistory(string $playthrough, string $conversation, string $request): array {
+        $lines = self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
+            "SELECT LEFT(CONCAT(payload->>'speaker_name', ': ', payload->>'text'), 300) FROM core_context_event
+             WHERE playthrough_id = ? AND context_metadata->>'conversation_id' = ? AND request_id <> ?
+               AND event_type = 'dialogue' AND dialogue_status = 'spoken' AND payload->>'text' IS NOT NULL
+             ORDER BY id DESC LIMIT 7",
+            [$playthrough, $conversation, $request]
+        );
+
+        return array_reverse($lines);
     }
 
     /**

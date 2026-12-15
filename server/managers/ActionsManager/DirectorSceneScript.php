@@ -31,7 +31,6 @@ final class DirectorSceneScript
     public const PLAYER = 'player';
     public const MAX_ACTORS = 6;
     public const MAX_LINES = 5;
-    public const MAX_AMBIENT_LINES = 8;
     public const MAX_ACTIONS = 3;
     public const MAX_LINE_CHARS = 600;
 
@@ -64,7 +63,6 @@ final class DirectorSceneScript
         array $model,
         array $evidence = [],
         array $sealedFees = [],
-        ?array $ambient = null,
     ): array {
         if (array_keys($model) !== ['lines', 'actions'] && array_keys($model) !== ['actions', 'lines']) {
             $allowed = ['lines' => true, 'actions' => true];
@@ -79,8 +77,8 @@ final class DirectorSceneScript
         }
         $lines = $model['lines'];
         $actions = $model['actions'];
-        if (!is_array($lines) || !array_is_list($lines) || count($lines) < ($ambient['min'] ?? 1)
-            || count($lines) > ($ambient['max'] ?? self::MAX_LINES) || ($ambient !== null && $actions !== [])
+        if (!is_array($lines) || !array_is_list($lines) || count($lines) < 1
+            || count($lines) > self::MAX_LINES
             || !is_array($actions) || !array_is_list($actions) || count($actions) > self::MAX_ACTIONS) {
             throw new InvalidArgumentException('The scene has too many lines or actions, or too few lines.');
         }
@@ -92,12 +90,6 @@ final class DirectorSceneScript
         $kept = [];
         foreach ($lines as $index => $line) {
             $kept[] = self::line($line, $index + 1, $byToken);
-            if ($ambient !== null && $index > 0 && $kept[$index]['speaker_rid'] !== $kept[$index - 1]['listener_rid']) {
-                throw new InvalidArgumentException('The two speakers must alternate.');
-            }
-            if ($ambient !== null && $kept[$index]['listener_rid'] === null) {
-                throw new InvalidArgumentException('An idle conversation cannot address the player.');
-            }
         }
 
         $boundActions = [];
@@ -247,9 +239,9 @@ final class DirectorSceneScript
      * @param array<string, list<string>> $typedSpeakers Action id => speaker tokens.
      * @return array<string, mixed>
      */
-    public static function responseSchema(array $speakerIds, array $actionIds, array $typedSpeakers = [], ?array $ambient = null): array
+    public static function responseSchema(array $speakerIds, array $actionIds, array $typedSpeakers = []): array
     {
-        $listeners = $ambient === null ? array_values(array_unique([...$speakerIds, self::PLAYER])) : $speakerIds;
+        $listeners = array_values(array_unique([...$speakerIds, self::PLAYER]));
         $actionItem = self::actionSchema($speakerIds, $actionIds, $typedSpeakers);
 
         return [
@@ -261,8 +253,8 @@ final class DirectorSceneScript
                 'properties' => [
                     'lines' => [
                         'type' => 'array',
-                        'minItems' => $ambient['min'] ?? 1,
-                        'maxItems' => $ambient['max'] ?? self::MAX_LINES,
+                        'minItems' => 1,
+                        'maxItems' => self::MAX_LINES,
                         'items' => [
                             'type' => 'object',
                             'additionalProperties' => false,

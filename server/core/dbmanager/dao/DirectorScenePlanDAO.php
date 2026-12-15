@@ -86,12 +86,11 @@ final class DirectorScenePlanDAO
                     }
                 }
                 $finished = isset($other['lines']) && count($other['completions'] ?? []) === count($other['lines']);
-                $planningLimit = isset($other['ambient']) ? 600 : 90;
-                if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? $planningLimit : 900)) {
+                if ($finished || (float) $row['age'] >= ($row['status'] === self::PENDING ? 90 : 900)) {
                     $retire[$row['plan_id']] = $other['conversation_id'] ?? null;
                     continue;
                 }
-                if ($row['status'] === self::PENDING && ++$generating >= ($document['ambient']['generations'] ?? 2)) {
+                if ($row['status'] === self::PENDING && ++$generating >= 2) {
                     return self::CONFLICT;
                 }
                 if (!isset($other['multichat']) || $other['multichat'] === $document['multichat']
