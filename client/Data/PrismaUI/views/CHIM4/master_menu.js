@@ -232,7 +232,7 @@
         portrait.classList.remove('saved-headshot');
         portrait.onload = function () {
             this.classList.toggle('saved-headshot', this.src.indexOf('/gallery/file/') !== -1 &&
-                this.naturalWidth === 768 && this.naturalHeight === 768);
+                (this.naturalWidth === 768 || this.naturalWidth === 576) && this.naturalHeight === 768);
         };
         if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
         wheelSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
