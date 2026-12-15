@@ -3,7 +3,7 @@
 /**
  * Checks a transcript before it is answered to the game: the echo guard and the filler filter.
  *
- * Open mic uses both checks. Multichat push-to-talk uses the echo guard alone. Both checks only
+ * Both apply to open mic recordings only: a push-to-talk line was meant by the player. Both checks only
  * ever turn a transcript into an empty one, which the game
  * treats as "nothing heard"; neither changes words. Everything they read is
  * computed by the server from the recording and the stored history, never
@@ -104,48 +104,6 @@ final class TranscriptGuard
         }
 
         return $voicedSeconds < self::FILLER_MAX_VOICED_SECONDS && in_array($normalized, self::FILLERS, true);
-    }
-
-    /**
-     * Two overlapping voices can produce one short transcript. Require complete coverage by
-     * consecutive phrases from different lines so a player's own extra words survive.
-     *
-     * @param list<string> $recentLines
-     */
-    public static function echoesPlayback(string $text, array $recentLines): bool
-    {
-        $normalized = self::normalize($text);
-        $words = explode(' ', $normalized);
-        $count = count($words);
-        if ($count < self::ECHO_MIN_WORDS) {
-            return false;
-        }
-        $lines = array_map(static fn (string $line): string => ' ' . self::normalize($line) . ' ', $recentLines);
-        foreach ($lines as $line) {
-            if ($line === ' ' . $normalized . ' '
-                || ($count >= self::ECHO_MIN_CONTAINED_WORDS && str_contains($line, ' ' . $normalized . ' '))) {
-                return true;
-            }
-        }
-        if ($count < self::ECHO_MIN_WORDS * 2 || $count > 24) {
-            return false;
-        }
-        for ($cut = self::ECHO_MIN_WORDS; $cut <= $count - self::ECHO_MIN_WORDS; ++$cut) {
-            $first = ' ' . implode(' ', array_slice($words, 0, $cut)) . ' ';
-            $second = ' ' . implode(' ', array_slice($words, $cut)) . ' ';
-            foreach ($lines as $line) {
-                if (!str_contains($line, $first)) {
-                    continue;
-                }
-                foreach ($lines as $other) {
-                    if ($line !== $other && str_contains($other, $second)) {
-                        return true;
-                    }
-                }
-            }
-        }
-
-        return false;
     }
 
     /**

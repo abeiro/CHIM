@@ -580,12 +580,11 @@ final class ContextEventDAO
      *
      * @return list<string>
      */
-    public static function recentNpcLineTexts(string $playthroughId, int $seconds, int $limit, bool $spokenOnly = false): array
+    public static function recentNpcLineTexts(string $playthroughId, int $seconds, int $limit): array
     {
         $rows = self::getInstance()->entityManager->getConnection()->fetchFirstColumn(
             "SELECT payload->>'text' FROM core_context_event"
             . ' WHERE playthrough_id = :playthrough AND event_type = :type'
-            . ($spokenOnly ? " AND dialogue_status = 'spoken'" : '')
             . " AND recorded_at >= NOW() - make_interval(secs => :seconds)"
             . " AND NOT jsonb_exists(payload, 'input_mode') AND jsonb_typeof(payload->'text') = 'string'"
             . ' ORDER BY id DESC LIMIT :limit',
