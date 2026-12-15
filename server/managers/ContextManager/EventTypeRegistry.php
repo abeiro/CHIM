@@ -200,13 +200,14 @@ final class EventTypeRegistry
             ],
         ],
         'quest.journal' => [
-            'description' => 'The tracked quests of the player\'s journal, held by the followers listed in party. The newest one is a section '
+            'description' => 'The quests of the player\'s journal, tracked ones first, held by the followers listed in party. The newest one is a section '
                 . 'of those followers\' prompts, never a history line or a memory. It needs the load\'s session_id and a UUID request_id, '
                 . 'and plugins are never handed it.',
             'recorded_by' => EventTypeDefinition::RECORDED_BY_GAME,
             'fields' => [
                 'complete' => ['type' => 'boolean', 'description' => 'False when the game\'s reading was cut at its bounds.'],
-                'quests' => ['type' => 'list', 'description' => 'The tracked quests, each {name, objectives}; empty when nobody holds the journal any more.'],
+                'quests' => ['type' => 'list', 'description' => 'The journal quests, tracked ones first, each {name, objectives, active}; active is the '
+                    . 'journal\'s tracked flag and true when missing. Empty when nobody holds the journal any more.'],
             ],
         ],
     ];

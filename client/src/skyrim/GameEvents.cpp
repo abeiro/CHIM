@@ -298,7 +298,7 @@ namespace chim {
             // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
             // claim the narrator lane; it returns at once when none is armed.
             QuestObjectiveComments::poll(idle);
-            // The followers' copy of the tracked quests; it looks only every few seconds.
+            // The followers' copy of the journal quests; it looks only every few seconds.
             QuestMemory::onPlayerUpdate(*argPlayer);
             // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
             if (const auto candidate = NarratorDialogue::pollIdle(idle, worldBlocker)) {

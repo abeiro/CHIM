@@ -1757,6 +1757,7 @@ final class ContextManagerTest extends TestCase
         ));
         $journal = ['event_type' => 'quest.journal', 'payload' => ['complete' => true, 'quests' => [
             ['name' => 'Bleak Falls Barrow', 'objectives' => ['Deliver the Dragonstone']],
+            ['name' => 'The Golden Claw', 'objectives' => ['Find the claw'], 'active' => false],
         ]]];
         $ingress->record($journal + $party + $this->questObjective('6c1f9d3e-2b4a-4c8d-9e0f-000000000003', [], 1102));
         $sections = fn (?int $npc, int $gamets = 2000): array => $this->manager
@@ -1769,6 +1770,8 @@ final class ContextManagerTest extends TestCase
         );
         $this->assertArrayNotHasKey('quest', $follower['history'][0]);
         $this->assertSame('Bleak Falls Barrow', $follower['questJournal']['quests'][0]['name']);
+        // A quest without active (an older plugin) is stored as tracked.
+        $this->assertSame([true, false], array_column($follower['questJournal']['quests'], 'active'));
         foreach ([$faendal, null] as $other) {
             $this->assertSame([], $sections($other)['history']);
             $this->assertArrayNotHasKey('questJournal', $sections($other));

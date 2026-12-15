@@ -28,8 +28,8 @@
  * as new, completed or failed. With the journal's wording it is in the history
  * and the memories of the followers who were with the player, and of nobody
  * else; without it, it is the record identity only and reaches nobody.
- * quest.journal is the player's tracked quests as those followers hold them
- * now: the newest one is a prompt section, never a history line or a memory.
+ * quest.journal is the player's journal quests, tracked ones marked active, as
+ * those followers hold them now: the newest one is a prompt section, never a history line or a memory.
  * Both are accepted only through QuestObjectiveIngress and are in no scene's
  * history. A stored quest.objective_displayed reaches the game.event.recorded
  * plugin hook (API 1.5); quest.journal never reaches a plugin hook.
@@ -60,7 +60,7 @@ enum ContextEventType: string
     case BglConversation = 'bgl.conversation';
     // The game showed the player a quest objective; the followers with the player may learn its wording.
     case QuestObjectiveDisplayed = 'quest.objective_displayed';
-    // The tracked quests of the player's journal, held by the followers with the player.
+    // The quests of the player's journal, tracked ones marked active, held by the followers with the player.
     case QuestJournal = 'quest.journal';
     // A note the NPC history editor wrote for the NPCs it names. The game never sends it.
     case EditorEvent = 'editor.event';

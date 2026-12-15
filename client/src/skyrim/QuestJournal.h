@@ -14,15 +14,17 @@ namespace chim {
         std::vector<std::string> objectives;
     };
 
-    // One tracked quest of the journal with its displayed objectives, in journal order.
+    // One quest of the journal with its displayed objectives, in journal order. tracked is the journal's
+    // "active" flag (TESQuest::IsActive()), the quests the player chose to track.
     struct ActiveQuest {
         RE::FormID formId;
         std::string name;
         std::vector<std::string> objectives;
+        bool tracked;
     };
 
-    // The tracked quests in the order their first objective appears in the journal. complete is false
-    // when a row was skipped or a bound was reached.
+    // Journal quests, the tracked ones first, each group in the order its first objective appears in the
+    // journal. complete is false when a row was skipped or a bound was reached.
     struct ActiveQuestReading {
         bool complete;
         std::vector<ActiveQuest> quests;
@@ -56,6 +58,11 @@ namespace chim {
         // Nothing is cached or written.
         static std::optional<ActiveQuestReading> readActive(RE::PlayerCharacter& argPlayer);
 
+        // Game thread: as readActive, but every displayed, running and incomplete quest of the journal, tracked
+        // or not. The tracked quests are read first and fill the bounds first, so an untracked quest never
+        // takes the place of a tracked one. Nothing when readActive would give nothing.
+        static std::optional<ActiveQuestReading> readJournal(RE::PlayerCharacter& argPlayer);
+
     private:
         // What the scan does with the rows of one quest: keep them, leave them out as not wanted, or
         // leave them out and mark the reading partial.
@@ -72,11 +79,18 @@ namespace chim {
             std::vector<Row> rows;
         };
 
+        // Decides the admission of one quest in one pass of the scan.
+        using Admit = std::function<Admission(const RE::TESQuest&)>;
+
         // Game thread, on the qualified runtime: the engine's journal substitution of argRaw for one instance.
         static std::string expandAliases(const char* argRaw, const RE::TESQuest& argQuest, std::uint32_t argInstance);
 
-        // Game thread: walks the qualified journal array within its index, time and text bounds and
-        // asks argAdmit about the quest of every displayed, incomplete row before expanding its text.
-        static std::optional<Scan> scan(RE::PlayerCharacter& argPlayer, const std::function<Admission(const RE::TESQuest&)>& argAdmit);
+        // Game thread: walks the qualified journal array once per pass, within one index, time and text
+        // budget shared by all passes, and asks that pass's admission about the quest of every displayed,
+        // incomplete row before expanding its text. Rows of an earlier pass come first and fill the bounds first.
+        static std::optional<Scan> scan(RE::PlayerCharacter& argPlayer, const std::vector<Admit>& argPasses);
+
+        // Game thread: the grouped reading of readActive (argWithUntracked false) or readJournal (true).
+        static std::optional<ActiveQuestReading> readGrouped(RE::PlayerCharacter& argPlayer, bool argWithUntracked);
     };
 }

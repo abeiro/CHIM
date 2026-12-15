@@ -375,6 +375,11 @@ final class ConfigManager
     private const MAX_HISTORY_EXCLUDED_EVENT_TYPES = 32;
     // Sections and character fields the dialogue prompt leaves out for the answering NPC; nothing else changes.
     public const CONTEXT_PROMPT_EXCLUDED_SECTIONS = 'context.prompt_excluded_sections';
+    // Sections that were once excludable and no longer exist; a stored list naming one drops it on read.
+    private const RETIRED_PROMPT_SECTIONS = [
+        // Merged into quest_journal.
+        'active_quests',
+    ];
     /**
      * The optional prompt sections and fields that may be left out, with what each holds.
      * The answer format, action instructions, memories and history stay available.
@@ -420,9 +425,7 @@ final class ConfigManager
         'player_identity' => "the player's race, sex and visible gear, read from the game",
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
-        'quest_journal' => "the player's tracked quests, for a follower who was with the player",
-        // Also skips the game read of the journal objectives (activeQuestsEnabled()).
-        'active_quests' => "the player's current journal objectives, for a follower spoken to directly",
+        'quest_journal' => "the player's quest journal, tracked quests first, for a follower who was with the player",
         'letter_correspondence' => 'letters the player and the NPC exchanged by courier and have not talked through yet',
         'task_reminders' => "the author's open reminders for the NPC on a direct line",
         'action_outcomes' => "what the game did with the NPC's recent actions, and actions it named that were never carried out",
@@ -486,8 +489,6 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_LISTENER_FACTIONS = 'context.include.listener_factions';
     // Off by default. A live read, like nearby items: a change during the turn is what the prompt uses.
     public const CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS = 'context.include.nearby_actor_factions';
-    // Opt-in: the answering follower's displayed journal objectives on its ordinary direct lines.
-    public const CONTEXT_INCLUDE_ACTIVE_QUESTS = 'context.include.active_quests';
     // Opt-in: one approved opening sound on ordinary replies and Rechat, spoken only by that NPC.
     public const CONTEXT_INCLUDE_SPEECH_TAGS = 'context.include.speech_tags';
     // Read by the game when it loads a save, through GET /api/v1/context/pickup-policy.
@@ -657,9 +658,12 @@ final class ConfigManager
         'memory.embedding.dimensions',
         'memory.embedding.enabled',
         'MEMORY_EMBEDDING_DIMENSIONS',
+        // Merged into the Quest journal section (quest_journal). Version20270119090000 removes the stored values.
+        'context.include.active_quests',
         // Removed: a common word such as "stranger" matched an NPC's name, so listeners learned of NPCs nobody named.
         'oghma.gameplay.knows.heard_of',
         'oghma.gameplay.knows.heard_of_per_line',
+
     ];
     public const VISION_CONNECTOR_ID = 'vision.connector_id';
     // Use Soul Gaze stays off until this server switch is turned on. The game flag alone does not offer it.
@@ -1841,11 +1845,11 @@ final class ConfigManager
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
             'type' => 'prompt_section_list',
-            'default' => ['nearby_actors.equipment_descriptions', 'nearby_actors.power_awareness', 'nearby_actors.factions', 'active_quests'],
+            'default' => ['nearby_actors.equipment_descriptions', 'nearby_actors.power_awareness', 'nearby_actors.factions'],
             'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay), how strong nearby actors look, nearby people\'s '
-                . 'groups and a follower\'s view of your journal are omitted. This list is the one control for those parts; the context.include '
+                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay), how strong nearby actors look and nearby people\'s '
+                . 'groups are omitted. This list is the one control for those parts; the context.include '
                 . 'switches only leave a part out when a value saved earlier turned them off. '
                 . 'The answer format, action list, long-term recall and history stay available.',
         ],
@@ -1899,7 +1903,7 @@ final class ConfigManager
         self::CONTEXT_INCLUDE_QUEST_PROGRESS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => "Lets the followers who were with the player know the quest journal: objectives shown, completed or failed "
-                . "(quest.objective_displayed) in their history and memories, and the player's tracked quests. Other NPCs never learn them.",
+                . "(quest.objective_displayed) in their history and memories, and the player's journal quests, tracked ones first. Other NPCs never learn them.",
         ],
         self::CONTEXT_INCLUDE_EDITOR_EVENT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
@@ -1956,12 +1960,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Tells the answering NPC the public factions of the people near it, as the Factions page shows them. '
                 . 'Secret and hidden factions are never told. The NPC\'s own factions are unchanged.',
-        ],
-        // Off by default and separate from the excluded prompt sections, so a stored record without this key never opts in.
-        self::CONTEXT_INCLUDE_ACTIVE_QUESTS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => "Include the player's current journal objectives when you speak directly to a follower. "
-                . 'You can still ask a follower about the current objective with this off.',
         ],
         // Off until a stored value turns it on. It is not an event filter and does not change a reply by itself.
         self::CONTEXT_INCLUDE_SPEECH_TAGS => [
@@ -3016,13 +3014,6 @@ final class ConfigManager
     {
         return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId)
             && !$this->promptSectionLeftOut('character.groups', $characterId);
-    }
-
-    /** Checks the current inherited opt-in before requesting or using the follower's automatic journal objectives. */
-    public function activeQuestsEnabled(int $characterId): bool
-    {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_ACTIVE_QUESTS, $characterId)
-            && !$this->promptSectionLeftOut('active_quests', $characterId);
     }
 
     /** Checks the current inherited setting before requesting or using nearby item context. */
@@ -4928,10 +4919,11 @@ final class ConfigManager
             }
         }
         if ($type === 'prompt_section_list') {
-            // Exact identifiers from the allowlist only, each once.
+            // Exact identifiers from the allowlist only, each once; a retired section saved earlier is dropped, not refused.
             if (!is_array($value) || !array_is_list($value)) {
                 throw new InvalidArgumentException("Configuration '{$key}' must be a list of prompt sections.");
             }
+            $value = array_values(array_filter($value, static fn (mixed $item): bool => !in_array($item, self::RETIRED_PROMPT_SECTIONS, true)));
             foreach ($value as $item) {
                 if (!is_string($item) || !array_key_exists($item, self::PROMPT_EXCLUDABLE_SECTIONS)) {
                     throw new InvalidArgumentException("Configuration '{$key}': " . (is_string($item) ? "'{$item}'" : 'a non-text item')

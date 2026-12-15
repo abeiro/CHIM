@@ -272,7 +272,7 @@ final class PromptManager
             'player_identity' => '',
             // Lasting orders the player gave the NPC and it is still carrying out; none leaves the section out.
             'standing_orders' => $this->standingOrders($sections['standingOrders'] ?? [], $values),
-            // The player's tracked quests, only for a follower who was with the player; none leaves the section out.
+            // The player's journal quests, tracked ones first, only for a follower who was with the player; none leaves the section out.
             'quest_journal' => self::questJournal($sections['questJournal'] ?? null),
             // Letters the player and the NPC exchanged by courier and have not talked through yet; none leaves the section out.
             'letter_correspondence' => $this->letterCorrespondence($sections['letterCorrespondence'] ?? [], $values),
@@ -1065,25 +1065,39 @@ final class PromptManager
     }
 
     /**
-     * Writes the tracked quests an NPC holds, one quest per line with its displayed objectives; '' when there are none.
+     * Writes the journal quests an NPC holds, one quest per line with its displayed objectives; '' when there are none.
      *
-     * @param mixed $journal {complete, quests: list of {name, objectives}} as ContextManager reads it.
+     * The quests the player tracks come first, marked (active), then the rest in journal order. A quest stored
+     * without active (an older plugin, which sent tracked quests only) counts as active.
+     *
+     * @param mixed $journal {complete, quests: list of {name, objectives, active}} as ContextManager reads it.
      */
     private static function questJournal(mixed $journal): string
     {
-        $lines = [];
+        $active = [];
+        $other = [];
         foreach (is_array($journal) && is_array($journal['quests'] ?? null) ? $journal['quests'] : [] as $quest) {
             $name = is_array($quest) && is_string($quest['name'] ?? null) ? trim($quest['name']) : '';
             $objectives = is_array($quest) && is_array($quest['objectives'] ?? null) ? array_filter($quest['objectives'], 'is_string') : [];
-            if ($name !== '' && $objectives !== []) {
-                $lines[] = '- ' . self::escape($name) . ': ' . implode('; ', array_map(self::escape(...), $objectives));
+            if ($name === '' || $objectives === []) {
+                continue;
+            }
+            $tracked = ($quest['active'] ?? true) !== false;
+            $line = '- ' . self::escape($name) . ($tracked ? ' (active)' : '') . ': ' . implode('; ', array_map(self::escape(...), $objectives));
+            if ($tracked) {
+                $active[] = $line;
+            } else {
+                $other[] = $line;
             }
         }
+        $lines = [...$active, ...$other];
         if ($lines === []) {
             return '';
         }
+        $player = self::escape(PlayerName::forDisplay());
         $partial = ($journal['complete'] ?? null) === true ? '' : ' (partial list)';
-        $intro = 'The quests ' . self::escape(PlayerName::forDisplay()) . ", whom you travel with, is following, with their open objectives{$partial}. "
+        $intro = "The quests in the journal of {$player}, whom you travel with, with their open objectives{$partial}. "
+            . "Those marked (active) are the ones {$player} is pursuing now. "
             . 'Use them only where they fit the conversation, and do not invent other quest details.';
 
         return self::section('quest_journal', $intro . "\n" . implode("\n", $lines));
