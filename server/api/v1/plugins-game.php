@@ -12,6 +12,8 @@
  * - POST /plugins/actor-state     a short public fact about an actor (CHIM_API.SetActorState), or its removal
  *                                    with empty text (ClearActorState). Nearby NPCs' prompts show it (ActorStates).
  *                                    Since API 1.12 the actor may be the player (rid "00000014" or "player").
+ *                                    With "all": true and no actor, the key is removed from every actor of the
+ *                                    playthrough (ClearActorStateForAll, game API level 2).
  * - POST /plugins/turn-result     a plugin turn the game ended itself: a RequestTurn it refused before asking
  *                                    (skipped, with its event and NPC), a plugin.turn it dropped, or a line that never
  *                                    played (failed). Ends the turn once; the owner hears plugin.turn.completed.
@@ -126,6 +128,22 @@ try {
     }
 
     if ($route === 'plugins/actor-state') {
+        if (($report['all'] ?? false) === true) {
+            // One key off every actor: only a removal, and never together with an actor.
+            $key = $report['key'] ?? null;
+            if (!is_string($key) || ($report['text'] ?? '') !== '' || array_key_exists('rid', $report) || array_key_exists('actor', $report)) {
+                sendJsonResponse(400, ['error' => 'bad_request']);
+                return;
+            }
+            try {
+                $cleared = ActorStates::clearForAll($report['playthrough_id'], $report['session_id'], $key);
+            } catch (InvalidArgumentException) {
+                sendJsonResponse(400, ['error' => 'bad_actor_state']);
+                return;
+            }
+            sendJsonResponse(200, ['type' => 'plugins.actor_state', 'status' => 'recorded', 'cleared' => $cleared]);
+            return;
+        }
         // The actor is a rid, as the game sends it, or {plugin, refid} as GameRpc calls name actors.
         $rid = ActorStates::ridOf($report['rid'] ?? null, $report['actor'] ?? null);
         $key = $report['key'] ?? null;

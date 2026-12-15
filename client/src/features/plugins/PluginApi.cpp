@@ -125,6 +125,7 @@ namespace chim {
         argVm->RegisterFunction("GetPluginSetting", SCRIPT_NAME, getPluginSetting, true);
         argVm->RegisterFunction("SetActorState", SCRIPT_NAME, setActorState, true);
         argVm->RegisterFunction("ClearActorState", SCRIPT_NAME, clearActorState, true);
+        argVm->RegisterFunction("ClearActorStateForAll", SCRIPT_NAME, clearActorStateForAll, true);
         argVm->RegisterFunction("CompleteRequest", SCRIPT_NAME, completeRequest, true);
         argVm->RegisterFunction("GetHostilesNearPlayer", SCRIPT_NAME, getHostilesNearPlayer, false);
         argVm->RegisterFunction("FindNearbyActor", SCRIPT_NAME, findNearbyActor, false);
@@ -381,15 +382,21 @@ namespace chim {
         get().finishQuestion(argDialogToken, argAccepted ? 1 : 0, "answered");
     }
 
-    bool PluginApi::postActorState(std::uint32_t argActorId, const std::string& argKey, const std::string& argText, std::int32_t argTtlSeconds) {
+    bool PluginApi::postActorState(std::uint32_t argActorId, const std::string& argKey, const std::string& argText, std::int32_t argTtlSeconds,
+        bool argAllActors) {
         // Tied to the ready load and its session, like every other game post.
         const auto epoch = LoadEpoch::ready();
         const auto session = LoadEpoch::sessionOf(epoch);
         if (!session) {
             return false;
         }
-        nlohmann::json body = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId},
-            {"rid", ReferenceResolver::toRid(argActorId)}, {"key", argKey}, {"text", argText}, {"ttl_seconds", argTtlSeconds}};
+        nlohmann::json body = {{"playthrough_id", session->playthroughId}, {"session_id", session->sessionId}, {"key", argKey},
+            {"text", argText}, {"ttl_seconds", argTtlSeconds}};
+        if (argAllActors) {
+            body["all"] = true;
+        } else {
+            body["rid"] = ReferenceResolver::toRid(argActorId);
+        }
         return ApiClient::get().post(ACTOR_STATE_PATH, std::move(body), [argKey](const ApiResponse& argResponse) {
             if (!argResponse.withdrawn && argResponse.status != 200) {
                 spdlog::warn("actor_state_failed key={} status={} error={}", argKey, argResponse.status, argResponse.error);
@@ -534,6 +541,29 @@ namespace chim {
             spdlog::info("actor_state_clear_refused key={} reason=not_queued", key);
             return false;
         }
+        return true;
+    }
+
+    bool PluginApi::clearActorStateForAll(RE::StaticFunctionTag*, std::string argKey) {
+        // Removes argKey from every actor of the playthrough, timed and kept facts alike, so a load script can start
+        // from nothing and publish what the loaded save says. True when the removal was queued.
+        const auto key = Text::folded(argKey);
+        if (!isActorStateKey(key)) {
+            spdlog::warn("actor_state_clear_all_refused key={}", key.substr(0, 100));
+            return false;
+        }
+        auto& self = get();
+        {
+            std::lock_guard lock(self.mutex);
+            std::erase_if(self.actorStates, [&key](const auto& argEntry) {
+                return argEntry.first.second == key;
+            });
+        }
+        if (!self.postActorState(0, key, "", 0, true)) {
+            spdlog::info("actor_state_clear_all_refused key={} reason=not_queued", key);
+            return false;
+        }
+        spdlog::info("actor_state_clear_all key={}", key);
         return true;
     }
 

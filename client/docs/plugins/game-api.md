@@ -1,6 +1,6 @@
 # Game API
 
-`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 1. A game half never
+`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 2. A game half never
 opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
@@ -23,7 +23,7 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 | Function | Returns |
 |---|---|
 | `GetApiVersion()` | 2, or 0 when `chim.dll` is not loaded. Changes only when the API breaks. |
-| `GetApiLevel()` | 1 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
+| `GetApiLevel()` | 2 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
 
 ### Levels
 
@@ -31,9 +31,10 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 |---|---|
 | 0 | The first release of game API 2. |
 | 1 | `FindNearbyActor`; `akTarget` of `OnChimAction` resolved from the action's `target` argument; `SetActorState` with `ttlSeconds` 0 (kept until cleared) and `ClearActorState` that always removes; the load hook `OnChimGameLoaded` from the manifest's `load_script`; `GetArgString`, `GetSettingString`, `GetSettingInt`, `GetSettingFloat` and `GetSettingBool`; the dev test input (`[Dev] TestInputFolder`). |
+| 2 | `ClearActorStateForAll`. |
 
 A plugin that uses anything from level 1 sets `"requires": {"game_api_level": 1}`, or checks
-`GetApiLevel() >= 1` first.
+`GetApiLevel() >= 1` first. The same goes for level 2 with `2`.
 
 ## Value rules
 
@@ -143,6 +144,7 @@ String Function GetPluginSetting(String id, String key) Global Native
 ```papyrus
 Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
 Bool Function ClearActorState(Actor npc, String key) Global Native
+Bool Function ClearActorStateForAll(String key) Global Native
 ```
 
 Puts a short fact about an actor into nearby NPCs' prompts for `ttlSeconds` (1 to 3,600). `key` is
@@ -153,6 +155,11 @@ Puts a short fact about an actor into nearby NPCs' prompts for `ttlSeconds` (1 t
   such as "is a vampire"; use a timed fact for anything that should fade.
 - **`ClearActorState`** always sends the removal, also for a fact set in an earlier load. It returns
   `True` when the removal was queued, `False` only for a bad `npc` or `key`.
+- **`ClearActorStateForAll` (level 2)** removes `key` from every actor of the playthrough: kept facts
+  and this load's timed ones. Call it in your load script before you publish the loaded save's states
+  again, so a kept fact from a later point of the playthrough does not survive loading an older save.
+  Clear only your own plugin's keys. It returns `True` when the removal was queued, `False` only for a
+  bad `key`. Removals and new facts reach the server in the order you call them.
 - The C++ `setActorState` and `clearActorState` follow the same rules.
 
 ## Actions run in game
