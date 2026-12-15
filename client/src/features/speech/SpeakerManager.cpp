@@ -1807,9 +1807,13 @@ namespace chim {
         }
         spdlog::info("speech_line_ended {} aborted={}", playbackIds(argLine), aborted);
         const bool outputCompleted = (trackRechat || trackScene) && !aborted && !stoppedByInput() && lineId && player.outputCompletedId() == lineId;
-        if (trackRelationship && !trackRechat && !argLine.checkRechatOutput && !aborted && !stoppedByInput() &&
-            lineId && player.outputCompletedId() == lineId) {
-            argLine.relationshipOutputCompleted->store(true);
+        if (trackRelationship && !trackRechat && !argLine.checkRechatOutput && !aborted && !stoppedByInput()) {
+            if (lineId && player.outputCompletedId() == lineId) {
+                argLine.relationshipOutputCompleted->store(SpeechLine::RELATIONSHIP_OUTPUT_AUDIO);
+            } else if (textFallback && *subtitleDispatched) {
+                // Without TTS, or when its audio failed, the player still read the whole line in the subtitle.
+                argLine.relationshipOutputCompleted->store(SpeechLine::RELATIONSHIP_OUTPUT_SUBTITLE);
+            }
         }
         auto outcome = SpeechOutcome::SPOKEN;
         if (aborted || stoppedByInput() || (argLine.bardSong && (!lineId || player.outputCompletedId() != lineId))) {
