@@ -996,6 +996,20 @@ to review only the compatible additions for native import. This opens the
 existing native preview; applying still requires its separate confirmation.
 Oversized native additions remain downloadable intact, with import disabled.
 
+### Home world blocks
+
+Home opens on the playthrough's world, not on server status. Under the active
+playthrough it shows the Background Life board (the same `ChimBglMap` map and
+roster panel as the Background Life page), the latest Adventure log chapter
+beside Recent dialogue, then rumors, the Civil War holds (Dynamic Oghma World
+State), the newest Background Life letter, Soulgaze picture and bard song.
+`assets/home-world.js` draws them from the GETs their own pages use
+(`bgl/maps`, `bgl/map`, `bgl/journal`, `event-calendar`, `oghma-updates`,
+`gallery`, `music/songs`) and their own markup and CSS (`roleplay.css`,
+`knowledge.css`). Each block stays hidden until it has something to show, and
+nothing on Home calls an AI provider or asks the game. Service status is one
+ribbon under the cards; shortcuts moved into "More stats & tools".
+
 ### Home Detected Mods
 
 Home → CHIM Stats → Detected Mods shows the server's latest recorded full/light

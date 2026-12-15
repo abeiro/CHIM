@@ -1,6 +1,6 @@
-/* Home dashboard in the released donor shell (herika-shell.twig); no external assets. Most important first: the
-   hero (active playthrough and one overall status), alerts, service status, shortcuts, recent dialogue and key numbers;
-   everything else is in the collapsed "More" section. Flat surfaces, the chim tokens and brand orange for emphasis.
+/* Home in the released donor shell (herika-shell.twig); no external assets. World first: the hero (active playthrough
+   and one overall status), alerts, the Background Life board, the tale so far beside recent dialogue, the world cards,
+   quests and key numbers, then service status as one ribbon; everything else is in the collapsed "More" section. Flat surfaces, the chim tokens and brand orange for emphasis.
    The donor theme styles every button, table and nav with !important or element rules, so Home's own controls restate
    their look here. Widget internals (stats tiles, dialogs, word cloud, Skyrim Stats) keep the donor home.php look. */
 
@@ -81,20 +81,21 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .hd-alerts strong { color: var(--chim-text); font-size: .95rem; }
 .hd-alerts span { color: var(--chim-text-muted); font-size: .85rem; }
 
-/* Service status: six tiles with a coloured top rule; value on one line, detail beneath. */
-.hd-status { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+/* Service status: one ribbon of compact items, each with a state dot; the detail line shows on hover (title-free, so
+   it stays in the accessible name). Each item still opens the page that changes it. */
+.hd-status { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--hd-line); border-radius: 10px; background: #1b1b1b; }
 .home-health-tile { min-width: 0; }
-.home-page .home-health-tile > a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 2px 8px; height: 100%; padding: 12px 14px; border: 1px solid var(--hd-line); border-top: 3px solid var(--hd-off); border-radius: 8px; background: var(--hd-card); color: inherit; text-decoration: none; transition: border-color .12s, background .12s; }
-.home-page .home-health-tile > a:hover { border-color: #4a4a4a; background: #242424; color: inherit; }
-.home-health-tile[data-state=ok] > a { border-top-color: var(--hd-ok) !important; }
-.home-health-tile[data-state=set] > a { border-top-color: var(--hd-set) !important; }
-.home-health-tile[data-state=warn] > a { border-top-color: var(--hd-warn) !important; }
-.home-health-tile[data-state=error] > a { border-top-color: var(--hd-error) !important; background: rgba(198, 83, 83, .08); }
-.hd-status-icon { font-size: 15px; line-height: 1.3; }
-.home-health-name { align-self: center; color: var(--chim-text-muted); font: 700 11px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
-.home-health-value, .home-health-sub { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-health-value { margin-top: 6px; color: var(--chim-text); font: 700 15px/1.3 Arial, sans-serif; }
-.home-health-sub { color: #8c9096; font-size: .76rem; }
+.home-page .home-health-tile > a { display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 10px; border: 1px solid transparent; border-radius: 8px; text-decoration: none; white-space: nowrap; }
+.home-page .home-health-tile > a:hover { border-color: #3a3a3a; background: #242424; color: inherit; }
+.home-health-tile > a::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--hd-off); }
+.home-health-tile[data-state=ok] > a::before { background: var(--hd-ok); }
+.home-health-tile[data-state=set] > a::before { background: var(--hd-set); }
+.home-health-tile[data-state=warn] > a::before { background: var(--hd-warn); }
+.home-health-tile[data-state=error] > a::before { background: var(--hd-error); box-shadow: 0 0 0 3px rgba(198, 83, 83, .25); }
+.hd-status-icon { display: none; }
+.home-health-name { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.home-health-value { max-width: 220px; overflow: hidden; color: var(--chim-text); font: 700 13px/1.3 Arial, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.home-health-sub { max-width: 200px; overflow: hidden; color: #8c9096; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
 .home-health-sub:empty { display: none; }
 .home-health-tile[data-state=off] .home-health-value { color: #9a9a9a; font-weight: 400; }
 .home-health-tile[data-state=pending] .home-health-value { color: #777; font-weight: 400; }
@@ -106,6 +107,47 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-page a.hd-shortcut, .home-page .home-health-tile > a { color: var(--chim-text) !important; }
 .home-page a.hd-shortcut:hover { border-color: var(--chim-accent); background: #252019; color: var(--chim-accent-bright) !important; }
 .hd-shortcut-icon { font-size: 24px; line-height: 1; }
+
+/* Two even columns: quests beside the key numbers. */
+.hd-grid-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+
+/* The Background Life board (home-world.js): the Background Life page's own map and panel (roleplay.css), shorter on
+   Home so the rest of the page shows below it. */
+body.herika-pilot .home-page .hd-bgl .bgl-map,
+body.herika-pilot .home-page .hd-bgl .bgl-panel { height: 460px; min-height: 0; }
+.home-page .hd-bgl .bgl-panel h2 { font-size: 15px; }
+/* Narrow: the panel stacks under the map (as on the Background Life page) and takes its own height. */
+@media (max-width: 900px) { body.herika-pilot .home-page .hd-bgl .bgl-map { height: 56vh; min-height: 320px; } body.herika-pilot .home-page .hd-bgl .bgl-panel { height: auto; } }
+
+/* The tale so far: the Adventure subtab's journal page (roleplay.css), capped so a long day scrolls inside it. */
+body.herika-pilot .home-page .hd-journal { max-height: 460px; overflow-y: auto; padding: 12px 18px 16px; }
+body.herika-pilot .home-page .hd-journal .journal-head { margin-bottom: 8px; }
+body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
+
+/* World cards: rumors, the war, a letter, Soulgaze and the last song. Each hides when empty; the rest share the row. */
+.hd-world { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.hd-world:not(:has(> :not([hidden]))) { display: none; }
+.hd-rumors { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.hd-rumors li { display: grid; gap: 2px; padding-left: 12px; border-left: 2px solid var(--chim-accent); }
+.hd-rumor-text { color: #e8dfcf; font: 15px/1.45 Georgia, 'Times New Roman', serif; }
+.hd-rumor-meta { color: var(--chim-text-muted); font-size: .78rem; }
+.home-page .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 6px; }
+.hd-war-count { margin: 0; font-size: .85rem; font-weight: 700; }
+.hd-letter { padding: 12px 14px; border-left: 3px solid var(--chim-gold); border-radius: 0 8px 8px 0; background: #1e1c19; color: #e8dfcf; font: 15px/1.5 Georgia, 'Times New Roman', serif; }
+.hd-letter p { margin: 0; }
+.hd-letter-title { margin-bottom: 6px !important; color: var(--chim-gold); font-weight: 600; }
+.hd-letter-text { white-space: pre-line; }
+.hd-letter-sign { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-top: 8px !important; color: #cbbfa8; font-style: italic; }
+.hd-letter-sign span { color: var(--chim-text-muted); font: .78rem Arial, sans-serif; }
+.hd-soulgaze { margin: 0; }
+.hd-soulgaze img { display: block; width: 100%; max-height: 300px; object-fit: cover; border: 1px solid #3b362e; border-radius: 8px; background: #111; }
+.hd-soulgaze figcaption { display: grid; gap: 2px; margin-top: 8px; color: #e8dfcf; font-size: .9rem; }
+.hd-soulgaze figcaption span { color: #cbbfa8; font: italic 14px/1.4 Georgia, 'Times New Roman', serif; }
+.hd-song p { margin: 0; }
+.hd-song-title { color: var(--chim-text); font: 400 20px/1.2 MagicCards, serif; word-spacing: .12em; }
+.hd-song-meta { margin-top: 2px !important; color: var(--chim-gold); font-size: .85rem; }
+.hd-song-lyrics { margin-top: 8px !important; color: #e8dfcf; font: italic 14px/1.5 Georgia, 'Times New Roman', serif; }
+.hd-song audio { display: block; width: 100%; margin-top: 10px; color-scheme: dark; }
 
 /* Recent dialogue beside the key numbers. */
 .hd-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -278,9 +320,8 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 
 /* Narrower desktops: status in three columns, shortcuts in four, dialogue above the numbers. */
 @media (max-width: 1099px) {
-    .hd-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .hd-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .hd-grid { grid-template-columns: minmax(0, 1fr); }
+    .hd-grid, .hd-grid-even { grid-template-columns: minmax(0, 1fr); }
     .hd-numbers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* Donor picker below 700px: each saved playthrough becomes a labelled two-column card, ID on its own row. */
@@ -298,7 +339,6 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
     .hd-name { font-size: 36px; }
     .hd-hero-side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
     .hd-test { flex-direction: row; align-items: center; }
-    .hd-status { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .hd-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* Long connector names wrap to two lines instead of being cut off. */
     .home-health-value { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

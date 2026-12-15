@@ -3,14 +3,16 @@
   Playthrough row (components/chim-nav.twig) sits above it. The shell's .herika-embed is the page's only #main-content and
   its scroller; this page adds no second main landmark.
 
-  Dashboard, most important first: the active playthrough with one overall status, anything that needs fixing,
-  service status, shortcuts, recent dialogue and the key numbers. Everything else (full stats, Skyrim Stats, the
-  word cloud, the diary, help links) sits in the collapsed "More" section. Status reads saved settings and cheap
-  checks only; it never calls an AI provider, the game or a worker on load.
+  The front page of the playthrough, world first: the active playthrough and one overall status, anything that needs
+  fixing, the Background Life map and roster, the latest Adventure log chapter beside recent dialogue, then rumors, the
+  Civil War holds, the newest letter, Soulgaze picture and bard song (home-world.js), then quests and key numbers.
+  Service status is one ribbon under them; shortcuts, full stats, Skyrim Stats, the word cloud and the diary sit in
+  the collapsed "More" section. Every world block reuses its own page's read and markup and hides when it has nothing
+  to show. Status reads saved settings and cheap checks only; nothing here calls an AI provider, the game or a worker.
 #}
 {% extends 'herika-shell.twig' %}
 {% block title %}Home · CHIM{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/home.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/active-quests.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/home.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/active-quests.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/knowledge.css">{% endblock %}
 {% block content %}
 <div class="home-page" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
     <h1 class="visually-hidden">CHIM Home</h1>
@@ -40,46 +42,50 @@
     {# Only problems appear here, each with the page that fixes it; the list is hidden when all is well. #}
     <ul class="hd-alerts" data-home-actions aria-live="polite" hidden></ul>
 
-    {# Service status (home-health.js). Each tile opens the page that changes it. #}
-    <section aria-label="Service status">
-        <ul class="hd-status" data-home-health>
-            {% set tiles = [
-                {key: 'server', icon: '🖥️', name: 'Server', href: '/?section=control&tab=srvlogs'},
-                {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=eventlog'},
-                {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=settings&settings_tab=global-connectors'},
-                {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
-                {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
-                {key: 'bgl', icon: '🗺️', name: 'Background Life', href: '/?section=roleplay&tab=backgroundlife'},
-            ] %}
-            {% for tile in tiles %}
-            <li class="home-health-tile" data-health="{{ tile.key }}" data-state="pending"><a href="{{ ui_base_path|e }}{{ tile.href|e }}"><span class="hd-status-icon" aria-hidden="true">{{ tile.icon }}</span><span class="home-health-name">{{ tile.name }}</span><span class="home-health-value" data-value>Checking…</span><span class="home-health-sub" data-sub></span></a></li>
-            {% endfor %}
-        </ul>
+    {# The Background Life board: the same map (ChimBglMap) and roster panel as the Background Life page, read once
+       from bgl/maps, bgl/map and bgl/journal. Shown for every playthrough; an empty roster says how NPCs join. #}
+    <section class="hd-card hd-bgl" data-home-scoped data-home-bgl aria-labelledby="home-bgl-heading" hidden>
+        <div class="hd-card-head"><h2 id="home-bgl-heading">Background Life</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=backgroundlife">Open Background Life</a></div>
+        <div class="hd-card-body roleplay-page" data-body></div>
     </section>
 
-    {# The pages people open most, then the three hubs. Every other page is in the top navigation. #}
-    <nav class="hd-shortcuts" aria-label="Shortcuts">
-        {% set shortcuts = [
-            {icon: '🌟', label: 'CHIM NPCs', href: '/configuration?tab=npc#entity/npc'},
-            {icon: '🧠', label: 'Memories', href: '/?section=roleplay&tab=memory'},
-            {icon: '📆', label: 'Adventure Log', href: '/?section=roleplay&tab=eventlog&view=adventure'},
-            {icon: '🔌', label: 'AI Models', href: '/configuration?tab=settings&settings_tab=global-connectors'},
-            {icon: '📢', label: 'TTS Studio', href: '/tts-studio'},
-            {icon: '📍', label: 'Locations', href: '/configuration?tab=locations'},
-            {icon: '🔍', label: 'Request Logs', href: '/?section=control&tab=requests'},
-            {icon: '🌐', label: 'Settings', href: '/configuration?tab=settings'},
-        ] %}
-        {% for item in shortcuts %}
-        <a class="hd-shortcut" href="{{ ui_base_path|e }}{{ item.href|e }}"><span class="hd-shortcut-icon" aria-hidden="true">{{ item.icon }}</span>{{ item.label }}</a>
-        {% endfor %}
-    </nav>
-
     <div class="hd-grid">
+        {# The latest Adventure log chapter (event-calendar), drawn as the Adventure subtab draws it. #}
+        <section class="hd-card" data-home-scoped data-home-tale aria-labelledby="home-tale-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog&amp;view=adventure">Adventure log</a></div>
+            <div class="hd-card-body roleplay-page" data-body></div>
+        </section>
         <section class="hd-card" data-home-scoped aria-labelledby="home-dialogue-heading">
             <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent dialogue</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
             <div class="hd-card-body" data-dialogue><p class="home-muted">Loading…</p></div>
         </section>
-        <div class="hd-stack">
+    </div>
+
+    {# The world as NPCs know it: each card hides until its page has something to show. #}
+    <div class="hd-world">
+        <section class="hd-card" data-home-scoped data-home-rumors aria-labelledby="home-rumors-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-rumors-heading">Whispers in the holds</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay&amp;list=rumors#entries">Rumors</a></div>
+            <div class="hd-card-body" data-body></div>
+        </section>
+        <section class="hd-card" data-home-scoped data-home-war aria-labelledby="home-war-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-war-heading">The war</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=dynamic">World state</a></div>
+            <div class="hd-card-body oghma-dynamic-rules-page" data-body></div>
+        </section>
+        <section class="hd-card" data-home-scoped data-home-letter aria-labelledby="home-letter-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-letter-heading">A letter came</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=backgroundlife">All letters</a></div>
+            <div class="hd-card-body" data-body></div>
+        </section>
+        <section class="hd-card" data-home-scoped data-home-soulgaze aria-labelledby="home-soulgaze-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-soulgaze-heading">Soulgaze</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=soulgaze">Gallery</a></div>
+            <div class="hd-card-body" data-body></div>
+        </section>
+        <section class="hd-card" data-home-scoped data-home-song aria-labelledby="home-song-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-song-heading">Last song</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=bardsongs">Bard Songs</a></div>
+            <div class="hd-card-body" data-body></div>
+        </section>
+    </div>
+
+    <div class="hd-grid hd-grid-even">
         {# The quests the loaded save tracks (active-quests.js); the full list with quest IDs is on the Player page. #}
         <section class="hd-card" data-home-scoped aria-labelledby="home-quests-heading">
             <div class="hd-card-head"><h2 id="home-quests-heading">Active quests</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player#active-quests">All quests</a></div>
@@ -97,13 +103,45 @@
             <p id="home-llm-hint" class="visually-hidden">Server-wide recorded requests; completed means the stream completed. Press to cycle 24 hours, 72 hours, 7 days, lifetime.</p>
             <p class="visually-hidden" data-llm-live role="status"></p>
         </section>
-        </div>
     </div>
+
+    {# Service status (home-health.js) as one ribbon. Each item opens the page that changes it. #}
+    <section aria-label="Service status">
+        <ul class="hd-status" data-home-health>
+            {% set tiles = [
+                {key: 'server', icon: '🖥️', name: 'Server', href: '/?section=control&tab=srvlogs'},
+                {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=eventlog'},
+                {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=settings&settings_tab=global-connectors'},
+                {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
+                {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
+                {key: 'bgl', icon: '🗺️', name: 'Background Life', href: '/?section=roleplay&tab=backgroundlife'},
+            ] %}
+            {% for tile in tiles %}
+            <li class="home-health-tile" data-health="{{ tile.key }}" data-state="pending"><a href="{{ ui_base_path|e }}{{ tile.href|e }}"><span class="hd-status-icon" aria-hidden="true">{{ tile.icon }}</span><span class="home-health-name">{{ tile.name }}</span><span class="home-health-value" data-value>Checking…</span><span class="home-health-sub" data-sub></span></a></li>
+            {% endfor %}
+        </ul>
+    </section>
 
     {# Secondary detail, collapsed by default. The widgets still load so opening it is instant. #}
     <details class="hd-more">
         <summary>More stats &amp; tools</summary>
         <div class="hd-more-body">
+            {# The pages people open most. Every other page is in the top navigation. #}
+            <nav class="hd-shortcuts" aria-label="Shortcuts">
+                {% set shortcuts = [
+                    {icon: '🌟', label: 'CHIM NPCs', href: '/configuration?tab=npc#entity/npc'},
+                    {icon: '🧠', label: 'Memories', href: '/?section=roleplay&tab=memory'},
+                    {icon: '📆', label: 'Adventure Log', href: '/?section=roleplay&tab=eventlog&view=adventure'},
+                    {icon: '🔌', label: 'AI Models', href: '/configuration?tab=settings&settings_tab=global-connectors'},
+                    {icon: '📢', label: 'TTS Studio', href: '/tts-studio'},
+                    {icon: '📍', label: 'Locations', href: '/configuration?tab=locations'},
+                    {icon: '🔍', label: 'Request Logs', href: '/?section=control&tab=requests'},
+                    {icon: '🌐', label: 'Settings', href: '/configuration?tab=settings'},
+                ] %}
+                {% for item in shortcuts %}
+                <a class="hd-shortcut" href="{{ ui_base_path|e }}{{ item.href|e }}"><span class="hd-shortcut-icon" aria-hidden="true">{{ item.icon }}</span>{{ item.label }}</a>
+                {% endfor %}
+            </nav>
             <section class="hd-card" aria-labelledby="home-stats-heading">
                 <div class="hd-card-head"><h2 id="home-stats-heading">CHIM stats</h2><span class="hd-card-tools"><a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=responses">Response Queue</a><button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button></span></div>
                 <div class="hd-card-body">
@@ -163,4 +201,4 @@
 
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path|e }}/assets/home-locations.js"></script><script src="{{ ui_base_path|e }}/assets/home-event-types.js"></script><script src="{{ ui_base_path|e }}/assets/home-request-outcomes.js"></script><script src="{{ ui_base_path|e }}/assets/home-dialogue-words.js"></script><script src="{{ ui_base_path|e }}/assets/home-skyrim-stats.js"></script><script src="{{ ui_base_path|e }}/assets/active-quests.js"></script><script src="{{ ui_base_path|e }}/assets/home.js"></script><script src="{{ ui_base_path|e }}/assets/home-health.js"></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/home-locations.js"></script><script src="{{ ui_base_path|e }}/assets/home-event-types.js"></script><script src="{{ ui_base_path|e }}/assets/home-request-outcomes.js"></script><script src="{{ ui_base_path|e }}/assets/home-dialogue-words.js"></script><script src="{{ ui_base_path|e }}/assets/home-skyrim-stats.js"></script><script src="{{ ui_base_path|e }}/assets/active-quests.js"></script><script src="{{ ui_base_path|e }}/assets/home.js"></script><script src="{{ ui_base_path|e }}/assets/home-health.js"></script><script src="{{ ui_base_path|e }}/assets/place-icons.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/home-world.js"></script>{% endblock %}
