@@ -333,16 +333,18 @@
     const character = root.querySelector('[data-home-character]'), gameClock = root.querySelector('[data-home-gametime]');
     // home-health.js reads the active playthrough and its last activity from here instead of asking again.
     const announce = detail => root.dispatchEvent(new CustomEvent('chimhome:playthrough', {detail}));
+    // Book reads left Home's tiles for the Chronicle; a count whose element is absent is read but not shown.
     const scopedStats = ['[data-total-events]','[data-book-reads]'].map(selector => root.querySelector(selector));
     const statsProblem = message => {
-        for (const value of scopedStats) { value.textContent = '–'; value.closest('.home-stat, .hd-number').dataset.state = 'error'; }
+        for (const value of scopedStats) { if (!value) continue; value.textContent = '–'; value.closest('.home-stat, .hd-number').dataset.state = 'error'; }
         statsStatus.dataset.state = 'error'; statsStatus.textContent = message;
     };
-    // Widgets fail independently; one missing read must not erase another widget's evidence.
+    // Widgets fail independently; one missing read must not erase another widget's evidence. A widget whose card is not
+    // on Home still reads, for what it sets elsewhere (the game clock, the recorded player name).
     const widget = async (selector, read) => {
         const target = root.querySelector(selector);
-        try { const html = await read(); if (!disposed) target.innerHTML = html; }
-        catch (error) { if (!disposed) target.innerHTML = `<p data-state="error">${escape(sentence(error.message))} Refresh Home to retry.</p>`; }
+        try { const html = await read(); if (!disposed && target) target.innerHTML = html; }
+        catch (error) { if (!disposed && target) target.innerHTML = `<p data-state="error">${escape(sentence(error.message))} Refresh Home to retry.</p>`; }
     };
     // Optional saved facts populate independently of the existing Home reads.
     const renderSummary = async (scope) => {
@@ -360,7 +362,7 @@
             ['Recorded player dialogue', summary.events?.player_input],
         ];
         for (const [label, count] of metrics) {
-            if (!Number.isSafeInteger(count) || count < 0) continue;
+            if (!stats || !Number.isSafeInteger(count) || count < 0) continue;
             const tile = document.createElement('div');
             tile.className = 'home-stat';
             tile.innerHTML = '<span class="home-stat-value"></span><span class="home-stat-label"></span>';
@@ -484,7 +486,7 @@
                     const [all,books] = await Promise.all([events({limit:'1'}),events({limit:'1','filter[event_type]':'book.read'})]);
                     if (disposed) return;
                     if (!Number.isSafeInteger(all.total) || !Number.isSafeInteger(books.total) || all.total < 0 || books.total < 0) throw new Error('Event counts could not be verified.');
-                    scopedStats[0].textContent = String(all.total); scopedStats[1].textContent = String(books.total);
+                    scopedStats.forEach((value, index) => { if (value) value.textContent = String([all.total, books.total][index]); });
                 } catch (error) { if (!disposed) statsProblem(sentence(error.message) + ' Refresh Home to retry.'); }
             })(),
         ]);
@@ -500,7 +502,7 @@
         window.ChimHomeSkyrimStats?.unavailable();
         status.dataset.state = 'error'; status.textContent = sentence(error.message) + ' Refresh Home to retry.';
         announce({scope: null, error: error.message});
-        for (const selector of ['[data-world]','[data-dialogue]']) root.querySelector(selector).innerHTML = '<p data-state="error">Playthrough widgets unavailable.</p>';
+        for (const selector of ['[data-world]','[data-dialogue]']) { const node = root.querySelector(selector); if (node) node.innerHTML = '<p data-state="error">Playthrough widgets unavailable.</p>'; }
         statsProblem('Playthrough counts unavailable.');
     });
 })();

@@ -225,7 +225,7 @@
     // ---- Chronicle: this playthrough in numbers, from counts CHIM already keeps. Home's summary read (home.js,
     // chimhome:summary) gives the recorded events, memories, diary pages, books and deaths; the calendar, NPC and
     // dialogue reads give their totals; rumors, Soulgaze and songs report theirs as their cards load. A count the server
-    // does not report stays out, and so does a zero, except the four that describe any playthrough. Drawn once, after
+    // does not report stays out, and so does a zero, except the three that describe any playthrough. Drawn once, after
     // every count has answered or failed. ----
     const counts = {};
     const counted = (key, value) => { if (Number.isSafeInteger(Number(value)) && value !== null && value !== '') counts[key] = Number(value); };
@@ -245,7 +245,6 @@
         ['rumors', 'Rumors spreading', '/configuration?tab=oghma&view=gameplay&list=rumors#entries'],
         ['soulgaze', 'Soulgaze pictures', '/?section=roleplay&tab=soulgaze'],
         ['songs', 'Songs sung', '/?section=roleplay&tab=bardsongs'],
-        ['events', 'Events recorded', '/?section=roleplay&tab=eventlog'],
     ];
     const showChronicle = async (scope, cards) => {
         const total = url => get(url).then(data => data.total);
@@ -256,7 +255,6 @@
             total(apiBase + '/context-event?' + query({'filter[playthrough_id]': scope, 'filter[event_type]': 'dialogue', limit: 1})).then(value => counted('lines', value)),
             summary.then(data => {
                 if (!data) return;
-                counted('events', data.events?.total);
                 counted('player', data.events?.player_input);
                 counted('books', data.events?.book_read);
                 counted('deaths', data.events?.death);
@@ -266,11 +264,11 @@
             ...cards,
         ];
         await Promise.allSettled(reads);
-        const always = new Set(['days', 'npcs', 'lines', 'events']);
+        const always = new Set(['days', 'npcs', 'lines']);
         const shown = STATS.filter(([key]) => Object.hasOwn(counts, key) && (counts[key] > 0 || always.has(key)));
-        if (!shown.length) return;
-        fill('chronicle', `<ul class="hd-chronicle">${shown.map(([key, label, href]) => `<li><a href="${escape(uiBase + href)}">
-            <span class="hd-chronicle-value">${escape(counts[key].toLocaleString())}</span><span class="hd-chronicle-label">${escape(label)}</span></a></li>`).join('')}</ul>`);
+        // The tiles join the Chronicle's grid after its four detail counts (home.js).
+        block('chronicle').querySelector('[data-chronicle]').insertAdjacentHTML('beforeend', shown.map(([key, label, href]) => `<a class="hd-chronicle-tile" href="${escape(uiBase + href)}">
+            <span class="hd-chronicle-value">${escape(counts[key].toLocaleString())}</span><span class="hd-chronicle-label">${escape(label)}</span></a>`).join(''));
     };
 
     // Every block waits for Home's playthrough read (home.js), so all of them describe the same playthrough.

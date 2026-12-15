@@ -1,6 +1,7 @@
-/* Home in the released donor shell (herika-shell.twig); no external assets. World first: the hero (active playthrough
-   and one overall status), alerts, the Background Life board, the tale so far beside recent dialogue, the world cards,
-   quests and key numbers, then service status as one ribbon; everything else is in the collapsed "More" section. Flat surfaces, the chim tokens and brand orange for emphasis.
+/* Home in the released donor shell (herika-shell.twig); no external assets. Everything on one page: the hero (active
+   playthrough and one overall status), alerts, service status as one ribbon, the Chronicle of counts, the Background
+   Life board, the tale beside the player diary, the world cards, then Skyrim Stats beside the most used words.
+   Flat surfaces, the chim tokens and brand orange for emphasis.
    The donor theme styles every button, table and nav with !important or element rules, so Home's own controls restate
    their look here. Widget internals (stats tiles, dialogs, word cloud, Skyrim Stats) keep the donor home.php look. */
 
@@ -100,13 +101,8 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-health-tile[data-state=off] .home-health-value { color: #9a9a9a; font-weight: 400; }
 .home-health-tile[data-state=pending] .home-health-value { color: #777; font-weight: 400; }
 
-/* Shortcuts: big icon tiles for the pages people open most. */
-.hd-shortcuts { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
-.home-page a.hd-shortcut { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 84px; padding: 12px 8px; border: 1px solid var(--hd-line); border-radius: 10px; background: var(--hd-card); color: var(--chim-text); font: 700 13px/1.25 Arial, sans-serif; text-align: center; text-decoration: none; transition: border-color .12s, color .12s, background .12s; }
 /* The theme's body-link rule (four :not()s) would otherwise turn these labels gold. */
-.home-page a.hd-shortcut, .home-page .home-health-tile > a { color: var(--chim-text) !important; }
-.home-page a.hd-shortcut:hover { border-color: var(--chim-accent); background: #252019; color: var(--chim-accent-bright) !important; }
-.hd-shortcut-icon { font-size: 24px; line-height: 1; }
+.home-page .home-health-tile > a { color: var(--chim-text) !important; }
 
 
 /* The Background Life board (home-world.js): the Background Life page's own map and panel (roleplay.css), shorter on
@@ -126,12 +122,17 @@ body.herika-pilot .home-page .hd-journal { max-height: 340px; overflow-y: auto; 
 body.herika-pilot .home-page .hd-journal .journal-head { margin-bottom: 8px; }
 body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
 
-/* Chronicle: this playthrough in numbers. Gold title-face figures over small caps labels, each opening its page. */
-.hd-chronicle { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.home-page .hd-chronicle a { display: grid; gap: 2px; height: 100%; padding: 10px 12px; border: 1px solid var(--hd-line); border-radius: 8px; background: #1b1b1b; color: var(--chim-text) !important; text-decoration: none; }
-.home-page .hd-chronicle a:hover { border-color: var(--chim-accent); background: #252019; }
+/* Chronicle: this playthrough in numbers. Gold title-face figures over small caps labels, each opening its page or
+   detail; the four detail counts (.hd-number) take the same figures and labels. */
 .hd-chronicle-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; }
 .hd-chronicle-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+
+/* Two even columns: Skyrim stats beside the most used words. */
+.hd-grid-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* The Chronicle's grid holds the four detail counts (home.js buttons) and CHIM's counts (home-world.js links) alike. */
+.home-page .hd-numbers.hd-chronicle { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.home-page .hd-chronicle-tile { display: grid; align-content: start; gap: 2px; padding: 12px 14px; border: 1px solid var(--hd-line); border-radius: 8px; background: #1b1b1b; color: var(--chim-text) !important; text-decoration: none; }
+.home-page .hd-chronicle-tile:hover { border-color: var(--chim-accent); background: #252019; }
 
 /* World cards: rumors, the war, a letter, Soulgaze, the last song and active quests. Each hides when empty; the rest share the row. */
 .hd-world { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
@@ -178,20 +179,13 @@ body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
 .home-page .hd-number { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; min-width: 0; min-height: 0 !important; margin: 0 !important; padding: 12px 14px !important; border: 1px solid var(--hd-line) !important; border-radius: 8px !important; background: #191919 !important; color: #d4d4d4 !important; font: 400 13px/1.35 Arial, sans-serif !important; text-align: left; }
 .home-page button.hd-number:hover:not(:disabled) { border-color: var(--chim-accent) !important; background: #1d1a16 !important; filter: none; }
 .home-page button.hd-number:disabled { cursor: default !important; opacity: 1 !important; filter: none; }
-.hd-number-value { color: var(--chim-accent); font: 700 30px/1.1 Arial, sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.hd-number-label { color: var(--chim-text); font-weight: 700; font-size: 13px; }
+.hd-number-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; overflow-wrap: anywhere; }
+.hd-number-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 .hd-number-note { display: -webkit-box; overflow: hidden; color: #858585; font-size: 11px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .hd-number[data-state=error] .hd-number-value { color: #ffb8aa; }
 [data-stats-status] { margin: 0; padding: 0 16px 12px; }
 
 /* More: secondary detail behind one bar. */
-.hd-more { border: 1px solid var(--hd-line); border-radius: 10px; background: #1b1b1b; }
-.home-page .hd-more > summary { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; color: var(--chim-text); font: 700 14px/1.3 Arial, sans-serif; cursor: pointer; list-style: none; }
-.hd-more > summary::-webkit-details-marker { display: none; }
-.hd-more > summary::before { content: "▸"; color: var(--chim-accent); transition: transform .12s; }
-.hd-more[open] > summary::before { transform: rotate(90deg); }
-.hd-more-body { display: grid; gap: 14px; padding: 0 14px 14px; }
-.hd-more .home-facts { margin-top: 12px; }
 .home-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 20px; margin: 0; }
 .home-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--chim-border-soft); font-size: .84rem; }
 .home-facts dt { color: var(--chim-text-muted); }
@@ -327,10 +321,9 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 .home-kv dd { margin: 0; color: var(--chim-text); overflow-wrap: anywhere; }
 
 
-/* Narrower desktops: status in three columns, shortcuts in four, dialogue above the numbers. */
+/* Narrower desktops: paired cards stack. */
 @media (max-width: 1099px) {
-    .hd-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .hd-grid { grid-template-columns: minmax(0, 1fr); }
+    .hd-grid, .hd-grid-even { grid-template-columns: minmax(0, 1fr); }
     .hd-numbers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* Donor picker below 700px: each saved playthrough becomes a labelled two-column card, ID on its own row. */
@@ -351,9 +344,6 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
     .hd-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* Long connector names wrap to two lines instead of being cut off. */
     .home-health-value { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-    .hd-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .home-page a.hd-shortcut { flex-direction: row; justify-content: flex-start; min-height: 52px; padding: 10px 12px; text-align: left; }
-    .hd-shortcut-icon { font-size: 20px; }
     .home-page .hd-btn { min-height: 44px !important; }
     .hd-actions a.hd-link, .hd-refresh, .hd-footer-links a, .hd-card-head a.hd-link { display: inline-flex; align-items: center; min-height: 44px; }
     .hd-bubble { max-width: 88%; }
