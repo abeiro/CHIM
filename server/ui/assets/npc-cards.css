@@ -70,22 +70,18 @@
     .npc-toolbar > form.npc-library-actions { flex-direction:column; align-items:stretch; }
     .npc-library-actions > .npc-search { flex-basis:auto; min-width:0; margin:0; }
 }
-/* Donor bordered tab bar: eight equal columns; labels wrap instead of clipping in narrow columns. */
-.npc-editor-tabs { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:8px; margin:8px 0 14px; padding:8px; border:1px solid #3a3a3a; border-radius:10px; background:rgba(30, 30, 30, .92); }
-.npc-editor-tabs [role="tab"] { min-width:0; min-height:40px; padding:8px 7px; border:1px solid #444; border-radius:7px; background:#303030; color:#ddd; font-weight:700; text-align:center; white-space:normal; overflow-wrap:normal; transition:border-color .15s ease, background .15s ease, color .15s ease, box-shadow .15s ease, transform .15s ease; }
-.npc-editor-tabs [role="tab"]:hover { border-color:rgba(242, 124, 17, .55); background:#383838; filter:none; }
-/* The selected tab lifts by a pixel like the donor; the dirty marker stays inline after the title. */
-.npc-editor-tabs [aria-selected="true"] { border-color:#f27c11; color:#fff; background:rgba(92, 53, 25, .95); box-shadow:inset 0 0 0 1px rgba(242, 124, 17, .28), 0 0 12px rgba(242, 124, 17, .24); transform:translateY(-1px); }
-.npc-editor-tabs [aria-selected="true"]:hover { border-color:#f27c11; background:rgba(92, 53, 25, .95); }
-.npc-editor-tabs [role="tab"]:focus-visible { outline:2px solid #f27c11; outline-offset:2px; }
-/* Eight tabs: the icon sits before the title like the donor, and moves above it only when a column is too narrow
-   for both; titles break only between words. */
-.npc-editor-tabs [role="tab"] { display:flex; flex-flow:row wrap; align-items:center; justify-content:center; gap:2px 6px; padding:6px; overflow-wrap:normal; word-break:normal; hyphens:manual; line-height:1.2; }
+/* One flat row of tabs (ghost buttons) with My tags and the Favorite star at its right end; the chosen tab is
+   underlined in the accent. A row too narrow for every tab scrolls sideways. */
+.npc-editor-nav { display:flex; align-items:flex-end; gap:6px 16px; margin:6px 0 14px; border-bottom:1px solid #3a3a3a; }
+.npc-editor-tabs { display:flex; flex:1 1 auto; min-width:0; gap:2px; overflow-x:auto; scrollbar-width:none; }
+.npc-editor-tabs [role="tab"] { flex:0 0 auto; gap:6px; border-radius:6px 6px 0 0 !important; color:#bbb !important; white-space:nowrap; transition:color .15s ease, background .15s ease, box-shadow .15s ease; }
+.npc-editor-tabs [role="tab"]:hover { color:#fff !important; }
+.npc-editor-tabs [aria-selected="true"], .npc-editor-tabs [aria-selected="true"]:hover { color:#fff !important; background:rgba(242, 124, 17, .1) !important; box-shadow:inset 0 -2px 0 #f27c11; }
+.npc-editor-tabs [role="tab"]:focus-visible { outline:2px solid #f27c11; outline-offset:-2px; }
 .npc-editor-tab-icon { font-weight:400; line-height:1; }
-.npc-editor-tab-label { min-width:0; flex:0 1 min-content; text-align:center; }
+.npc-editor-nav > .npc-editor-meta { flex:none; flex-wrap:nowrap; margin:0 0 6px; padding:0; border:0; }
 @media (prefers-reduced-motion: reduce) {
     .npc-editor-tabs [role="tab"] { transition:none; }
-    .npc-editor-tabs [aria-selected="true"] { transform:none; }
 }
 /* Donor field labels: bold orange on the editor's own field labels only; hints keep their muted colour. */
 :is([data-npc-editor-panel], .npc-field-cell, .npc-metadata-collapse-body) > label { color:#f27c11; font-weight:700; font-size:1.05rem; margin:.9rem 0 .35rem; }
@@ -661,7 +657,7 @@
    hints, Actions cards, Background Life dashboard, Schedules head, History sections and Info order. Relationship rules
    above are not changed here. The theme boxes every button with !important, so button sizes below are firm. */
 .npc-editor-meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:6px 8px; margin:8px 0 0; padding:6px 0 0; border-top:1px solid #3a3a3a; }
-.npc-editor-meta .npc-meta-tags { margin:0; color:#f27c11; font-size:1.05rem; font-weight:400; }
+.npc-editor-meta .npc-meta-tags { margin:0; color:#aaa; font-size:.85rem; font-weight:400; }
 .npc-editor-meta input[data-npc-tags-proxy] { box-sizing:border-box; flex:0 1 240px; width:240px; min-width:8rem; max-width:100%; margin:0; padding:3px 8px; border:1px solid #4a4a4a; border-radius:4px; background:#2a2a2a; color:#e9efff; font-size:.8rem; }
 .npc-editor-meta input[data-npc-tags-proxy]:focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
 .npc-editor-meta .npc-meta-star { width:auto !important; min-width:0 !important; min-height:0 !important; margin:0 !important; padding:0 4px !important; border:0 !important; background:transparent !important; box-shadow:none !important; color:#777 !important; font-size:1.4rem !important; line-height:1 !important; cursor:pointer; }
@@ -1295,12 +1291,12 @@
 .oghma-map .kind-play { --k:#f27c11; }
 .oghma-map-notices { margin:0 0 10px; padding:8px 10px 8px 26px; border:1px solid #5a4a2c; border-radius:6px; background:#2b2519; color:#e8d8b8; font-size:.84rem; }
 .oghma-map-notices li + li { margin-top:4px; }
+.oghma-map.npc-tab-section { margin-top:0; padding:12px; }
 .oghma-map-tools { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; }
-.oghma-map-search { flex:0 1 300px; }
+.oghma-map-search { flex:0 1 260px; }
 .oghma-map-toggle { display:inline-flex; align-items:center; gap:6px; font-size:.85rem; color:#ddd; white-space:nowrap; cursor:pointer; }
-.oghma-map-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 16px; margin-top:10px; }
-.oghma-map-summary { margin:0; color:#ccc; font-size:.85rem; }
-.oghma-map-legend { display:inline-flex; flex-wrap:wrap; gap:4px 14px; font-size:.78rem; color:#aaa; }
+.oghma-map-summary { flex:1 1 auto; margin:0; color:#999; font-size:.82rem; text-align:right; }
+.oghma-map-legend { position:absolute; left:12px; bottom:10px; display:inline-flex; flex-wrap:wrap; gap:4px 14px; font-size:.76rem; color:#999; pointer-events:none; }
 .oghma-map-key { display:inline-flex; align-items:center; gap:4px; }
 .oghma-map-key-gain { fill:#f27c11; stroke:#ffd9b0; stroke-width:1.5; }
 .oghma-map-key-halo { fill:none; stroke:#ff9738; stroke-width:1.5; opacity:.8; }
@@ -1310,11 +1306,11 @@
 .oghma-map-status { margin:4px 0 0; color:#b9b9b9; font-size:.84rem; }
 .oghma-map-status:empty { display:none; }
 .oghma-map-body { display:grid; grid-template-columns:minmax(0, 1fr) minmax(260px, 340px); gap:12px; margin-top:8px; }
-.oghma-map-stage { min-width:0; }
-.oghma-map-trail { display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; min-height:24px; margin-bottom:4px; font-size:.9rem; }
+.oghma-map-stage { position:relative; min-width:0; }
+.oghma-map-trail { position:absolute; top:8px; left:8px; display:flex; flex-wrap:wrap; align-items:center; gap:2px 4px; font-size:.9rem; }
 .oghma-map-trail span.oghma-map-step { padding:0 6px; color:#eee; font-weight:700; }
 .oghma-map-sep { color:#666; }
-.oghma-map-web { display:block; width:100%; height:clamp(520px, calc(100vh - 300px), 720px); border:1px solid #333; border-radius:8px; background:#1b1b1b; }
+.oghma-map-web { display:block; width:100%; height:clamp(520px, calc(100vh - 260px), 760px); border:1px solid #333; border-radius:8px; background:#1b1b1b; }
 .oghma-map-ring { fill:none; stroke:#2c2c2c; }
 .oghma-map-node { cursor:pointer; outline:none; transition:opacity .15s; }
 .oghma-map-spoke { stroke:#333; stroke-width:1; pointer-events:none; transition:stroke .15s, opacity .15s; }
@@ -1350,8 +1346,8 @@
 @keyframes oghma-map-in { from { transform:scale(.15); opacity:0; } }
 @keyframes oghma-map-pop { from { transform:scale(.85); } }
 @keyframes oghma-map-pulse { from { transform:scale(1); opacity:.9; } to { transform:scale(1.9); opacity:0; } }
-.oghma-map-more { margin:6px 0 0; color:#aaa; font-size:.8rem; }
-.oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(548px, calc(100vh - 272px), 748px); }
+.oghma-map-more { position:absolute; right:12px; bottom:10px; margin:0; color:#999; font-size:.78rem; }
+.oghma-map-side { display:flex; flex-direction:column; gap:8px; min-width:0; height:clamp(520px, calc(100vh - 260px), 760px); }
 .oghma-map-details { flex:none; max-height:45%; padding:10px 12px; border:1px solid #333; border-radius:8px; background:#1f1f1f; overflow:auto; }
 .oghma-map-details h4 { margin:0 0 4px; color:var(--k, #f2bd7f); font-size:1rem; }
 .oghma-map-details p { margin:0; font-size:.84rem; }
