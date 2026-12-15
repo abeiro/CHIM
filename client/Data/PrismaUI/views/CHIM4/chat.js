@@ -738,7 +738,7 @@
             if (tile.dataset.chatmode === 'auto_chat') {
                 tile.disabled = !autoChatAvailable;
                 tile.title = autoChatAvailable
-                    ? 'Type what you want to say; your character says it in their own words and the NPC answers that (** for one line)'
+                    ? 'Type what you want to say; your character says it in their own words and the NPC answers that (** for one line, ** alone to continue the conversation)'
                     : 'Auto Chat needs a server that writes the player\'s line. Update the server to use it.';
             }
         });
@@ -3017,11 +3017,16 @@
     // Reads a one-line shortcut at the start of a typed line, as in the original chatbox. Only the safe
     // ones are kept: ((text)) opens a Scene Note, (text) posts one and lets the NPC react, @text talks to the
     // private narrator, >text gives a Director instruction, #text is one Cheat Mode line and **text is an Auto
-    // Chat instruction. ?text asks the in-game assistant (page version 36); submitLine keeps it plain text while the
+    // Chat instruction ("**" alone continues the conversation). ?text asks the in-game assistant (page version 36); submitLine keeps it plain text while the
     // server does not offer the assistant. Any other symbol, and a prefix with nothing after it, stays plain text.
     function readShortcut(text) {
         // The original's Auto Chat: **text is an instruction the server turns into the player's line, this line only.
         // A line with another ** after it (Markdown bold such as "**Hello** there") stays plain text.
+        // "**" alone asks for a line that continues the conversation: it is sent as the short instruction "...",
+        // which the server answers with its continuation prompt (fewer than five characters).
+        if (text.trim() === '**') {
+            return {kind: 'autoChat', text: '...'};
+        }
         var auto = /^\*\*\s*(\S[\s\S]*)$/.exec(text);
         if (auto && auto[1].indexOf('**') < 0) {
             return {kind: 'autoChat', text: auto[1].trim()};
