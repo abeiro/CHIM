@@ -208,6 +208,7 @@ final class PostgresTestSchema
         // Plugin actor facts kept until cleared, per playthrough.
         'Version20270114090000' => ['core_plugin_actor_fact'],
         'Version20270120090000' => ['core_npc_biography_stock'],
+        'Version20270121090000' => ['core_npc_biography_name'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above

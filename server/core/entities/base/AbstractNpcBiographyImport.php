@@ -3,8 +3,8 @@
 /**
  * Records that one NPC received the factory biography of one catalog row (bin/npc-biographies.php).
  *
- * One row per NPC (character_id) and per catalog row (npc_name): an NPC is
- * imported at most once, and a catalog row reaches at most one NPC. The row
+ * One row per NPC (character_id). Each catalog key allows one exact import
+ * even if a namesake was imported first by name. The row
  * keeps the actor reference the identity map matched, the catalog digest,
  * the columns the import filled and those it left as they were. It lives
  * outside core_npc, so saves never copy it and loads never rewind it: a
@@ -21,7 +21,6 @@ use Doctrine\ORM\Mapping as ORM;
 
 #[ORM\Entity]
 #[ORM\Table(name: 'core_npc_biography_import')]
-#[ORM\UniqueConstraint(name: 'core_npc_biography_import_npc_name_key', columns: ['npc_name'])]
 class AbstractNpcBiographyImport
 {
     #[ORM\Id]
@@ -52,6 +51,10 @@ class AbstractNpcBiographyImport
 
     #[ORM\Column(type: 'json', options: ['jsonb' => true])]
     protected array $kept;
+
+    // Older imports have no matching details.
+    #[ORM\Column(name: 'match_report', type: 'json', nullable: true, options: ['jsonb' => true])]
+    protected ?array $matchReport = null;
 
     #[ORM\Column(name: 'imported_at', type: 'datetime_immutable')]
     protected DateTimeImmutable $importedAt;
