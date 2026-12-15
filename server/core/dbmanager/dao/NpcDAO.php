@@ -835,57 +835,14 @@ class NpcDAO
         return (string) $stored;
     }
 
-    /**
-     * Sets the NPC's voice name and voice type FormID where they are still empty.
-     *
-     * voiceid is filled by one UPDATE, like the actor description. The voice
-     * type FormID lives in the metadata JSON, which is read and written back
-     * inside a transaction with a row lock (FOR UPDATE on PostgreSQL), so a
-     * concurrent request cannot lose another metadata key.
-     */
-    public static function fillMissingVoice(int $characterId, ?string $voiceId, ?string $voiceTypeRid): void
-    {
-        self::getInstance()->entityManager->getConnection()->transactional(
-            static fn () => self::fillVoiceInTransaction($characterId, $voiceId, $voiceTypeRid)
-        );
-    }
-
-    /**
-     * Does fillMissingVoice() in the caller's transaction, which it never begins, commits or rolls back.
-     */
-    private static function fillVoiceInTransaction(int $characterId, ?string $voiceId, ?string $voiceTypeRid): void
-    {
-        $connection = self::getInstance()->entityManager->getConnection();
+    /** Save only the stable voice name. A runtime FormID can change with load order. */
+    public static function fillMissingVoice(int $characterId, ?string $voiceId): void {
         if ($voiceId !== null) {
-            $connection->executeStatement(
+            self::getInstance()->entityManager->getConnection()->executeStatement(
                 "UPDATE core_npc SET voiceid = COALESCE(NULLIF(voiceid, ''), :voiceId) WHERE character_id = :characterId",
                 ['voiceId' => $voiceId, 'characterId' => $characterId]
             );
         }
-        if ($voiceTypeRid === null) {
-            return;
-        }
-
-        $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
-        $stored = $connection->fetchOne(
-            'SELECT metadata FROM core_npc WHERE character_id = :characterId' . $lock,
-            ['characterId' => $characterId]
-        );
-        if ($stored === false) {
-            return;
-        }
-        $metadata = is_string($stored) ? json_decode($stored, true) : null;
-        $metadata = is_array($metadata) ? $metadata : [];
-        if (is_string($metadata['voice_type_rid'] ?? null) && $metadata['voice_type_rid'] !== '') {
-            return;
-        }
-        $metadata['voice_type_rid'] = $voiceTypeRid;
-        $connection->update(
-            'core_npc',
-            ['metadata' => $metadata],
-            ['character_id' => $characterId],
-            ['metadata' => Types::JSON]
-        );
     }
 
     /**

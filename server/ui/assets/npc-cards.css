@@ -163,6 +163,8 @@
 .npc-gps-icon { margin-left:6px; color:#ff6b6b; opacity:0.95; }
 .npc-divider { height:1px; background: linear-gradient(90deg, transparent, rgba(242, 124, 17, 0.3) 50%, transparent); margin:0; }
 .npc-fields { display:flex; flex-direction:column; gap:8px; }
+.npc-catalog-tags { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; overflow-wrap:anywhere; }
+.npc-catalog-tags span { padding:2px 9px; border:1px solid #725339; border-radius:999px; color:#ffb570; font-size:.9em; }
 .npc-knowledge-dialog { width:min(850px,calc(100vw - 2rem)); max-height:85vh; overflow-wrap:anywhere; }
 .npc-knowledge-dialog form, .npc-knowledge-dialog nav { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin:1rem 0; }
 .npc-knowledge-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; }

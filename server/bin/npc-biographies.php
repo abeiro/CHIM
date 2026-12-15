@@ -9,8 +9,8 @@
  * "verify" checks the identity map without the database. "import" loads
  * data/npc_biographies.sql into its own database session, checks its digest,
  * and reports for every mapped row whose actor is registered what it would do;
- * it is a dry run unless --apply is given. Only empty (NULL) columns are ever
- * filled, and only with --fill-null, because the editor stores a cleared field
+ * it is a dry run unless --apply is given. Only NULL columns, including Oghma
+ * tags and stock relationship text, are filled with --fill-null. The editor stores a cleared field
  * as NULL; a stored value, an empty one included, is always kept. Each NPC is
  * imported at most once, so running it again never refills a field. All rows
  * are written in one transaction, or none when anything fails. NPCs are never

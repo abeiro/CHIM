@@ -11,6 +11,11 @@ stable actor/base identities, never names. Existing registrations are not
 rewritten. `GET /api/v1/edit/npc/{character_id}/biography-application` reads the
 template revision and field report used at creation; it never reapplies it.
 
+When no template matches, registration checks the [stock biography catalog](../../data/npc_biographies.md).
+An exact reviewed placement and base can fill missing fields once. An explicit
+race conflict skips the profile. Stock applications use `core_npc_biography_import`.
+Biography autofill leaves matched and previously imported stock profiles alone.
+
 ## 1. Request
 
 `POST /api/v1/npc/add`
@@ -49,7 +54,7 @@ template revision and field report used at creation; it never reapplies it.
 | `previous_name` | no | Up to 255 characters. Send it, with the new name in `name`, when the game renamed an NPC you already registered (for example RealNames Extended renaming a generic guard). The stored name is then overwritten; see section 3. An empty string counts as not sent. Ignored for `FF` rids. |
 | `race`, `gender`, `class` | no | Up to 128 characters each. An empty string counts as not sent. |
 | `voice_id` | no | The NPC's voice type editor ID (`BGSVoiceType`), up to 128 characters, such as `femaleeventoned` or `malenord`. Stored lowercased and trimmed in `core_npc.voiceid`, and used as the TTS voice name of the NPC's replies. Omit it when the NPC has no voice type. |
-| `voice_type_rid` | no | FormID of the voice type, as hexadecimal text. Stored (8 uppercase digits) in `core_npc.metadata.voice_type_rid`, for information. Omit it when the NPC has no voice type. |
+| `voice_type_rid` | no | FormID of the voice type, as hexadecimal text. Accepted for diagnostics only because load order can change. Omit it when the NPC has no voice type. |
 | `factions` | no | List of every faction the actor belongs to: `{"rid", "plugin", "name", "rank", "vendor"?, "crime"?}`. `rid` and `plugin` are the faction's, checked like the actor's; `name` is its display name and may be empty; `rank` is 0 to 127. Up to 128 entries, and an unusable one is left out. A list, also `[]`, replaces the NPC's stored factions; without the field they stay. A value that is not a list is a `400`. See `../FactionManager/README.md`. |
 | `activation` | no | `auto` (default when absent or null): the server's policy decides whether the NPC becomes active. `manual`: the player pressed the activation key on this NPC; the server activates it whenever it can register it, even if the policy would not. Any other value (including `""` or `"MANUAL"`) is a `400`. See section 5. |
 | `kind` | no | `object` registers a world object the player turned into an NPC (Make this an NPC); `rid` is then the object reference. Absent or null is an ordinary actor; any other value is a `400`. See section 6. |
@@ -133,7 +138,7 @@ registered as usual. Registration keeps its plain rules: the same `rid`
 (and, for `FF` rids, the same name) always returns the same `character_id`,
 with `created: false`. Values already stored for an NPC are
 never overwritten; a repeated request only fills fields that were empty.
-This includes `voice_id` and `voice_type_rid`: a stored voice is never
+This includes `voice_id`: a stored voice is never
 replaced or cleared by a later request. The exceptions are `activation:
 "manual"` (section 5) and a changed `name` (below).
 

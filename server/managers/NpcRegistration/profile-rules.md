@@ -2,7 +2,7 @@
 
 Open **NPC profile rules** in the configuration UI. Create a rule, choose an existing profile and enter at least one match condition. The rule only applies when an NPC first registers. You can still change that NPC's profile later.
 
-- Every filled condition must match. Race, gender and class use exact text, ignoring case and surrounding spaces. Race and class use the identifiers sent by the game, such as `NordRace` for race.
+- Every filled condition must match. Race, gender and class use exact text, ignoring case and surrounding spaces. Race uses the identifier sent by the game, such as `NordRace`. Class uses the localized display name sent by the game.
 - For placed NPCs, **Base or template plugin** means the plugin that owns the base NPC record. For an actor spawned at run time, it means the plugin that owns the decoded template record. Use the filename including its plugin. An unknown base or template cannot match a plugin condition.
 - **Local FormID** is optional and requires the plugin. Enter the hexadecimal ID within that plugin, without the load-order prefix. Short IDs are padded to eight digits. The reference ID of the placed actor is separate.
 - **Faction** is optional and matches any membership the game reported for the NPC, whether or not a prompt may name it. Give the faction's name (the game's or the one shown on the Factions page, ignoring case) or `Plugin.esp|0001BCC0` with the local FormID.

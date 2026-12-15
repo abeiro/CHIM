@@ -28,7 +28,7 @@ final class BiographyGenerationRefused extends RuntimeException
         self::LOCKED => "This NPC's profile is locked.",
         self::NO_ACTOR => 'This NPC is not linked to an actor in the game, so the server holds no game data to write from.',
         self::HAS_BIOGRAPHY => 'This NPC already has biography text; generation never replaces it.',
-        self::TEMPLATE_AVAILABLE => 'An enabled biography template matches this NPC; use the template instead.',
+        self::TEMPLATE_AVAILABLE => 'This NPC has a matching biography template or stock profile.',
         self::CHANGED_MEANWHILE => 'The NPC was edited or locked while the biography was being written; nothing was stored.',
         self::IN_PROGRESS => "This NPC's biography is already being written; wait for it to finish.",
     ];

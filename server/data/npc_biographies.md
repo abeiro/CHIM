@@ -3,8 +3,8 @@
 `npc_biographies.sql` holds HerikaServer's 1293 factory NPC biographies and the
 1158 translated templates it ships with them, as rows of two session-local
 tables: `pg_temp.npc_biographies` and `pg_temp.npc_biography_translations`.
-It is reference data: loading it creates no permanent object, and only the
-operator-run import below copies anything from it into NPCs.
+Loading the file creates no permanent object. The migration below caches the
+reviewed stock profiles for registration.
 
 ## Loading
 
@@ -110,11 +110,23 @@ These are fresh-install rows. An upgraded donor database can differ:
   and `shadowmere`. After `_es_v2` the rows match exactly, and only the stamp
   differs (20250120001). Other languages and direct edits are kept.
 
+## Stock profiles at registration
+
+Migration `Version20270120090000` caches the verified stock rows in
+`core_npc_biography_stock` by placed actor and base. It leaves existing
+profiles alone. When no explicit template matches, a newly registered NPC
+gets the stock fields below once. A reported game race that disagrees with
+the reviewed race skips the stock profile. Repeated registrations preserve
+edits and clears. Biography autofill skips corroborated stock matches and recorded stock imports.
+The editor shows automatic Oghma package tags separately from editable tags.
+
 ## Importing into registered NPCs
 
 `bin/npc-biographies.php` copies biographies into NPCs that are already
-registered. Nothing runs it automatically, not registration, a migration or a
-worker. Run it by hand, against a database you have backed up:
+registered. Back up the database first. Review the `--fill-null` dry run before
+adding `--apply`. This uses the same field checks and ledger as registration.
+Stock imports skip conflicting races (`race_mismatch`) and explicit templates
+(`template_precedence`).
 
 ```
 php bin/npc-biographies.php verify
@@ -138,13 +150,15 @@ prints one JSON line per registered row, and a summary. Only
   (`core_npc_biography_import`), so a field cleared later, or rewound by a
   load, is never filled again. The columns are `core`, `npc_static_bio` (with
   `skills` as expertise), `personality`, `speechstyle`, `appearance`,
-  `occupation`, `goals` and `voiceid`. `voiceid` is NULL in every shipped row,
-  so the current catalog assigns no voices. An NPC's Custom text
+  `occupation`, `goals`, `relationships`, `oghma_knowledge_tags` and `voiceid`. `voiceid` is NULL in every shipped row,
+  so the current catalog assigns no voices. Stock relationships stay in the
+  legacy text field. Names and groups in the JSON cannot identify directed
+  character pairs in a specific playthrough. An NPC's Custom text
   (`core_npc_custom`) is never read or written.
 - **Verified:** each of the 713 mappings was re-checked offline against the
   five stock masters (pinned SHA-256): the name, flags and template, a single
   live placement, and no Creation Club override. The map keeps `name`,
-  `editor_id`, `race` and `female` as review notes. It has no cell field: the
+  `editor_id` and `female` as review notes. It has no cell field: the
   raw cell group labels were not normalised to plugin and local ID.
 - **Unverified:** the other 580 rows are listed under `unmatched` with a
   reason, most often `not_unique_flag` (231) or `multiple_named_records`
@@ -190,7 +204,8 @@ lydia,Housecarl of Whiterun.,,,"Loyal, dry.",Blunt.,"* Protect the Thane
   is no value; `skills` becomes expertise in the background). A one-line
   plain-text `goals` is one active goal; several goals must be `* text`
   bullets, and anything else is `unusual_catalog_value`. Goals are never
-  marked complete. `oghma_knowledge_tags`, `relationships`, `gender`, `race`,
+  marked complete. `oghma_knowledge_tags` fills only NULL values.
+  `relationships`, `gender`, `race`,
   `refid` and `tts_filter_preset` are accepted and ignored (listed in
   `csv_ignored_columns`): voice filters stay with the NPC editor.
 - **Once:** an NPC already imported, from the catalog or a CSV, is

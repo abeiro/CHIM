@@ -259,13 +259,9 @@ class Npc extends AbstractNpc
 
     /**
      * Stores the NPC's voice where it is still empty; values already stored are never overwritten.
-     *
-     * The voice name goes to voiceid and the voice type FormID to
-     * metadata.voice_type_rid. A null argument never changes anything.
      */
-    public static function fillMissingVoice(int $characterId, ?string $voiceId, ?string $voiceTypeRid): void
-    {
-        NpcDAO::fillMissingVoice($characterId, $voiceId, $voiceTypeRid);
+    public static function fillMissingVoice(int $characterId, ?string $voiceId): void {
+        NpcDAO::fillMissingVoice($characterId, $voiceId);
     }
 
     /**
