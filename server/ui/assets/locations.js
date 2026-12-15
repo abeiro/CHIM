@@ -25,7 +25,6 @@ ChimUi.page('locations', ctx => {
     // Location IDs stay decimal strings from the server to the URL and back; they are never turned into numbers.
     const isId = value => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
     const el = {
-        tabs: [...root.querySelectorAll('[data-location-tab]')],
         sources: [...root.querySelectorAll('[data-location-source]')],
         filters: root.querySelector('[data-location-filters]'),
         clearFilters: root.querySelector('[data-location-clear-filters]'),
@@ -51,8 +50,8 @@ ChimUi.page('locations', ctx => {
     let record = null, detailSequence = 0, detailController = null, disposed = false;
 
     const focusRests = control => [control, document.body, null].includes(document.activeElement);
-    // Only writes carry the X-Chim-Request marker. data-api-base on this page already ends in /locations.
-    const api = (path, options = {}) => ctx.api.json(ctx.url.edit(path), {...options, purpose: options.body !== undefined ? MARKER : undefined});
+    // Only writes carry the X-Chim-Request marker. data-api-base is the shared /api/v1/edit base of the library pages.
+    const api = (path, options = {}) => ctx.api.json(ctx.url.edit('/locations' + path), {...options, purpose: options.body !== undefined ? MARKER : undefined});
     const describe = error => ({
         stale_revision: 'This location was changed elsewhere since you opened it.',
         inactive_playthrough: 'The playthrough this location was opened with is no longer the current one, or no playthrough is active.',
@@ -105,13 +104,9 @@ ChimUi.page('locations', ctx => {
     const paintScope = () => {
         const source = list.filters.source;
         el.heading.textContent = ['custom', 'shared', 'playthrough'].includes(source) ? 'Custom Locations' : (source === 'game' ? 'Game Locations' : 'All Locations');
-        let text = 'Game locations come from the game and keep their own data; open one to give it a shown name, description, type or hide it from prompts. These overrides survive every resync.';
-        if (source !== 'game') {
-            text += list.playthroughId === null
-                ? ' No playthrough is active: custom locations of a playthrough are not listed, and custom locations cannot be changed until one is.'
-                : ' Custom locations are shared by every playthrough or belong to the current one; open one to edit it.';
-        }
-        el.scope.textContent = text;
+        el.scope.textContent = source !== 'game' && list.playthroughId === null
+            ? 'No playthrough is active: custom locations of a playthrough are not listed, and custom locations cannot be changed until one is.'
+            : '';
     };
     const paintControls = () => {
         el.prev.disabled = list.loading || list.offset === 0;
@@ -121,11 +116,6 @@ ChimUi.page('locations', ctx => {
         el.add.disabled = list.playthroughId === null;
         el.add.title = list.playthroughId === null ? 'Load a save first: custom locations are created for the active playthrough.' : '';
         const source = list.filters.source;
-        for (const tab of el.tabs) {
-            const chosen = tab.dataset.locationTab === 'custom' ? ['custom', 'shared', 'playthrough'].includes(source) : !['custom', 'shared', 'playthrough'].includes(source);
-            tab.classList.toggle('active', chosen);
-            tab.setAttribute('aria-pressed', String(chosen));
-        }
         for (const button of el.sources) {
             const chosen = button.dataset.locationSource === source;
             button.classList.toggle('active', chosen);
@@ -717,7 +707,6 @@ ChimUi.page('locations', ctx => {
         if (target === undefined || !rows[target]) return;
         event.preventDefault(); rows[target].focus();
     });
-    for (const tab of el.tabs) tab.addEventListener('click', () => applyFilters({source: tab.dataset.locationTab === 'custom' ? 'custom' : 'all'}, tab));
     for (const button of el.sources) button.addEventListener('click', () => applyFilters({source: button.dataset.locationSource}, button));
     el.filters.addEventListener('submit', event => {
         event.preventDefault();
