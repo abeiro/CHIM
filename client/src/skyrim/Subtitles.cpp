@@ -175,7 +175,11 @@ namespace chim {
         speaker->SetDelete(true);
     }
 
-    void Subtitles::clear(RE::TESObjectREFR* argSpeaker) {
+    void Subtitles::clear(RE::TESObjectREFR* argSpeaker, bool argKeepTimed) {
+        // Cleanup of an older voiced line must not erase the player's new timed caption.
+        if (argKeepTimed && timedEpoch && argSpeaker && argSpeaker->IsPlayerRef()) {
+            return;
+        }
         // Only entries carrying the AI mark for this speaker are dropped; the rest are kept in order.
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager || !argSpeaker) {

@@ -85,6 +85,8 @@ namespace chim {
         // registered. The first time a voice type is seen its sample is sent; the actor is used to read
         // the text of the voice type's lines.
         void sendForNpc(const std::string& argVoiceId, RE::FormID argActorId);
+        // Game thread only. An already uploaded sample may need warming again after a service restart.
+        void warmListener(const std::string& argVoiceId, std::int64_t argCharacterId);
 
         // Any thread: argSpeakerId began dialogue line argInfoId. When the speaker's voice type is
         // waiting for a sample, the line's own voice file is sent as one.
@@ -205,6 +207,10 @@ namespace chim {
         std::set<std::string>  npcVoicesWaiting;
         std::deque<NpcSample>  npcQueue;
         bool                   npcBusy = false;
+        std::string            listenerVoice;
+        std::int64_t           listenerCharacter = 0;
+        bool                   warming = false;
+        bool                   retryWarm = false;
         // Read from any thread so heard lines cost nothing while no voice type waits.
         std::atomic_bool       anyVoiceWaiting = false;
     };

@@ -4255,6 +4255,7 @@ function processDialogue(
     $deferredPlayerSpeech = null;
     // The player's line voicing while the NPC reply is prepared; null once published, or when there is none.
     $pendingPlayerSpeech = null;
+    $pendingScene = null;
     // The respeech rewrite of the player's line, asked before the NPC reply and used only when the NPC's action allows it.
     $respeechRewrite = null;
     // Publishes the player's line as soon as its voice is ready. $wait is used right before an NPC line goes out,
@@ -5315,6 +5316,17 @@ function processDialogue(
             if ($thoughtOwner !== null && $prompt !== $rendered['messages']) {
                 $rendered['ownLines'] = [];
             }
+            // One decision can run while we finish the independent readings. Its tone changes this
+            // very prompt, so generation must still join it. Rechat also needs the speaker and timing.
+            if ($sceneLane !== null && $prompt !== [] && !isset($input['turn_decision'])
+                && ($input['type'] ?? null) === 'dialogue.request' && $playerText !== null) {
+                $sceneLines = $rendered['sceneLines'];
+                $pendingScene = new Fiber(static fn (): ?string => sceneToneCue(
+                    $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $sceneLines,
+                    $playerSpeechPoll, afterSend: static fn () => Fiber::suspend()
+                ));
+                $pendingScene->start();
+            }
             // Private inventory identifiers only go to the provider after the hook.
             if ($offersEquip && $prompt !== [] && presentCombatCurrent($playthroughId, $input['session_id'] ?? null, $dialogueId)) {
                 if (!$twoStep) {
@@ -5663,7 +5675,7 @@ function processDialogue(
         }
         DialogueStageTiming::mark('context_built');
         $publishReadyPlayerSpeech();
-        // Last of the readings, after every plugin hook, so the classification never delays the other freshness checks.
+        // Join the scene reading after the other freshness checks and before the prompt is sent.
         $timing = 'wait';
         if (!DialogueRechat::backgroundCurrent($input)) {
             throw new GenerationCancelled('Nearby conversation ended before the scene cue.');
@@ -5674,11 +5686,14 @@ function processDialogue(
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($input['turn_decision']['cue'])]);
             }
         } elseif ($sceneLane !== null && $prompt !== [] && ($input['type'] ?? null) !== 'dialogue.background') {
-            $sceneCue = sceneToneCue(
+            if ($pendingScene?->isSuspended()) {
+                $pendingScene->resume();
+            }
+            $sceneCue = $pendingScene !== null ? $pendingScene->getReturn() : sceneToneCue(
                 $sceneLane, $input, $messages, $request, $playthroughId, $dialogueId, $playerText, $rendered['sceneLines'], $playerSpeechPoll,
                 $rechat !== null && isset($input['multichat']) ? implode(' ', $rechat['lines']) : null, $timing
             );
-            if ($sceneCue !== null) {
+            if ($sceneCue !== null && ($pendingScene === null || sceneTurnStillOwned($input, $playthroughId, $dialogueId))) {
                 array_splice($prompt, count($prompt) - 1, 0, [SceneClassifier::promptMessage($sceneCue)]);
             }
         }
@@ -7757,6 +7772,8 @@ function processDialogue(
             : "Request {$request->requestId}: unexpected failure in dialogue with a private reference.");
     } finally {
         $release?->__invoke();
+        // Dropping a suspended decision unwinds the transport's finally and closes its connection.
+        $pendingScene = null;
         // Release a prepared voice even when validation, cancellation or an empty reply skipped delivery.
         $lineAhead = null;
         $respeech?->cancelRewrite($respeechRewrite);
@@ -8592,7 +8609,8 @@ function checkLineStillWanted(array $input, int $messageId): void
  */
 function sceneToneCue(
     array $lane, array $input, MessageHandler $messages, MessageRequest $request, string $playthroughId,
-    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null, ?string $speech = null, ?string &$timing = null
+    int $dialogueId, ?string $playerText, array $lines, ?Closure $whileWaiting = null, ?string $speech = null,
+    ?string &$timing = null, ?Closure $afterSend = null
 ): ?string {
     try {
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
@@ -8600,7 +8618,9 @@ function sceneToneCue(
         }
         $superseded = supersededCheck($messages, $request);
         $cue = SceneClassifier::cue($lane, $playerText, $lines, $request->requestId, $whileWaiting === null ? $superseded
-            : static fn (): bool => $whileWaiting() || $superseded(), speech: $speech, timing: $choice);
+            : static fn (): bool => $whileWaiting() || $superseded(),
+            service: $afterSend === null ? null : TypedChoice::forJevConnector($lane['connector_id'], afterSend: $afterSend),
+            speech: $speech, timing: $choice);
         if (!sceneTurnStillOwned($input, $playthroughId, $dialogueId)) {
             return null;
         }
