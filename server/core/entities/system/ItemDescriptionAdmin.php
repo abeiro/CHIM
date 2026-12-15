@@ -12,7 +12,7 @@ use InvalidArgumentException;
 final class ItemDescriptionAdmin
 {
     public const MAX_TRANSFER_BYTES = 4194304;
-    public const MAX_TRANSFER_ROWS = 2000;
+    public const MAX_TRANSFER_ROWS = 10000;
 
     /** Reads a bounded combined catalog page; custom fields remain distinct from prompt fallback. */
     public static function page(array $query): array
@@ -93,7 +93,7 @@ final class ItemDescriptionAdmin
             if (($body['format'] ?? null) !== 'chim-item-descriptions-1' || !isset($body['rows'])
                 || !is_array($body['rows']) || !array_is_list($body['rows']) || $body['rows'] === []
                 || count($body['rows']) > self::MAX_TRANSFER_ROWS) {
-                throw new InvalidArgumentException('Supply format chim-item-descriptions-1 and 1–2000 rows.');
+                throw new InvalidArgumentException('Supply format chim-item-descriptions-1 and 1–10000 rows.');
             }
             foreach ($body['rows'] as $input) {
                 if (!is_array($input)) {

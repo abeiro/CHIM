@@ -233,7 +233,7 @@ final class ItemDescriptionAdminDAO
         $summary = $connection->fetchAssociative('SELECT COUNT(*) AS rows, COALESCE(SUM(' . implode(' + ', $sizes)
             . '), 0) AS bytes FROM core_item_description_custom');
         if ((int) $summary['rows'] > ItemDescriptionAdmin::MAX_TRANSFER_ROWS || (int) $summary['bytes'] > ItemDescriptionAdmin::MAX_TRANSFER_BYTES) {
-            throw EditError::invalid('Complete description transfer exceeds 2000 rows or 4 MiB; no partial result is available.');
+            throw EditError::invalid('Complete description transfer exceeds 10000 rows or 4 MiB; no partial result is available.');
         }
         $rows = $connection->fetchAllAssociative('SELECT plugin, baseid, name, description, tags, created_at, updated_at, origin FROM core_item_description_custom ORDER BY plugin, baseid');
         if (strlen(json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) > ItemDescriptionAdmin::MAX_TRANSFER_BYTES) {

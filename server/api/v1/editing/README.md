@@ -1761,7 +1761,7 @@ blank/null/missing custom description falls back to supplied text.
 
 `GET /item-descriptions/export` exports the complete authored set as
 `{format:"chim-item-descriptions-1",rows:[{plugin,baseid,name,description,tags}]}`.
-`POST /import/preview` below `/item-descriptions` accepts that format and 1–2,000
+`POST /import/preview` below `/item-descriptions` accepts that format and 1–10,000
 rows; duplicate canonical keys, unknown fields and unsupported text are refused.
 The review returns normalized rows, inserted/updated/unchanged/kept counts, a
 complete portable `backup`, and `preview_digest`. `POST /import` with the same
@@ -1776,7 +1776,7 @@ authored set, atomically. It never deletes supplied catalog data. A changed set
 returns 409. Reset is permanent; a downloaded portable backup can be reviewed
 and imported again, restoring authored fields but creating new timestamps.
 
-Complete transfers/reset reviews refuse more than 2,000 saved rows or 4 MiB of
+Complete transfers/reset reviews refuse more than 10,000 saved rows or 4 MiB of
 stored/encoded snapshot data, with SQL size checks before full reads. Imports
 also refuse merged sets above the complete transfer limit. Larger existing
 stores remain pageable; they do not receive a partial export/reset. Transfer
