@@ -40,7 +40,8 @@
  * posts raw extended_data. Absent means off. It is never taken from a profile
  * or a global setting, and it cannot be searched, filtered or ordered on. An NPC card
  * list (npc_order=cards) also includes portrait_race, a nullable stored actor
- * race for default artwork. It is read once for the page and is absent from
+ * race for default artwork, and actor_gender, the stored actor gender when every
+ * linked actor agrees. Both are read once for the page and are absent from
  * ordinary lists and single-record reads. An NPC's
  * voice filter is set by an NPC write with voicefilter (or, in a PATCH, its
  * older name voice_filter_preset), a VoiceFilterCatalog ID stored only in the
@@ -3452,9 +3453,10 @@ final class EntityEditor
     }
 
     /**
-     * Adds portrait_race to one NPC card page from a single actor query.
+     * Adds portrait_race and actor_gender to one NPC card page from a single actor query.
      *
-     * Only the character ids already on the page are read. Missing actors stay null.
+     * Only the character ids already on the page are read. Missing actors stay null, and so does a gender the
+     * linked actors disagree on.
      *
      * @param list<array<string, mixed>> $items
      * @return list<array<string, mixed>>
@@ -3466,16 +3468,23 @@ final class EntityEditor
         }
         $ids = array_map(static fn (array $item): int => (int) $item['character_id'], $items);
         $rows = $this->entityManager->getConnection()->fetchAllAssociative(
-            'SELECT DISTINCT character_id, race FROM core_npc_actor WHERE character_id IN (:ids)',
+            'SELECT DISTINCT character_id, race, gender FROM core_npc_actor WHERE character_id IN (:ids)',
             ['ids' => $ids],
             ['ids' => ArrayParameterType::INTEGER]
         );
         $races = [];
+        $genders = [];
         foreach ($rows as $row) {
             $races[(int) $row['character_id']][] = $row['race'];
+            $gender = is_string($row['gender']) ? mb_strtolower(trim($row['gender']), 'UTF-8') : '';
+            if ($gender !== '') {
+                $genders[(int) $row['character_id']][$gender] = true;
+            }
         }
         foreach ($items as &$item) {
-            $item['portrait_race'] = $this->agreedPortraitRace($races[(int) $item['character_id']] ?? []);
+            $id = (int) $item['character_id'];
+            $item['portrait_race'] = $this->agreedPortraitRace($races[$id] ?? []);
+            $item['actor_gender'] = count($genders[$id] ?? []) === 1 ? (string) array_key_first($genders[$id]) : null;
         }
         unset($item);
 
