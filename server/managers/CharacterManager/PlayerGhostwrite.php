@@ -257,7 +257,8 @@ final class PlayerGhostwrite
     public static function isShortInstruction(string $instruction): bool
     {
         // Characters, not bytes, so "sí" is two. Spaces around the text do not count.
-        $length = mb_strlen(trim($instruction, " \t\n\r\0\x0B\u{00A0}"), 'UTF-8');
+        $trimmed = preg_replace('/^[\s\p{Z}]+|[\s\p{Z}]+$/u', '', $instruction) ?? $instruction;
+        $length = mb_strlen($trimmed, 'UTF-8');
 
         return $length < self::SHORT_INSTRUCTION_CHARS;
     }

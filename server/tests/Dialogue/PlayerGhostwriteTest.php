@@ -169,6 +169,8 @@ final class PlayerGhostwriteTest extends TestCase
         yield 'four characters' => ['vale', true];
         yield 'multibyte characters count once' => ["\u{00A0}sí, ", true];
         yield 'ellipsis only' => ['...', true];
+        yield 'accented edges are not cut' => ['¿à?', true];
+        yield 'accented edges with five characters' => ['¿qué?', false];
         yield 'five characters' => ['hola!', false];
         yield 'short sentence' => ['debemos de tner cuidado', false];
         yield 'long instruction' => ['ask him whether the dragon was seen near Whiterun', false];
