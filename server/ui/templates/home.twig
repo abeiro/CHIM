@@ -4,10 +4,10 @@
   its scroller; this page adds no second main landmark.
 
   The front page of the playthrough, world first: the active playthrough and one overall status, anything that needs
-  fixing, the Background Life map and roster, the latest Adventure log chapter beside recent dialogue, then rumors, the
-  Civil War holds, the newest letter, Soulgaze picture and bard song (home-world.js), then quests and key numbers.
-  Service status is one ribbon under them; shortcuts, full stats, Skyrim Stats, the word cloud and the diary sit in
-  the collapsed "More" section. Every world block reuses its own page's read and markup and hides when it has nothing
+  fixing, the Background Life map and roster, the latest Adventure log chapter beside the Chronicle of counts, then
+  rumors, the Civil War holds, the newest letter, Soulgaze picture, bard song (home-world.js) and active quests.
+  Service status is one ribbon under them; shortcuts, recent dialogue, the key numbers, full stats, Skyrim Stats, the
+  word cloud and the diary sit in the collapsed "More" section. Every world block reuses its own page's read and markup and hides when it has nothing
   to show. Status reads saved settings and cheap checks only; nothing here calls an AI provider, the game or a worker.
 #}
 {% extends 'herika-shell.twig' %}
@@ -55,9 +55,11 @@
             <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog&amp;view=adventure">Adventure log</a></div>
             <div class="hd-card-body roleplay-page" data-body></div>
         </section>
-        <section class="hd-card" data-home-scoped aria-labelledby="home-dialogue-heading">
-            <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent dialogue</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
-            <div class="hd-card-body" data-dialogue><p class="home-muted">Loading…</p></div>
+        {# Chronicle: this playthrough in numbers, from the counts CHIM already keeps (home-summary and each page's own
+           read). A count the server does not report is left out. #}
+        <section class="hd-card" data-home-scoped data-home-chronicle aria-labelledby="home-chronicle-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-chronicle-heading">Chronicle</h2></div>
+            <div class="hd-card-body" data-body></div>
         </section>
     </div>
 
@@ -83,25 +85,10 @@
             <div class="hd-card-head"><h2 id="home-song-heading">Last song</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=bardsongs">Bard Songs</a></div>
             <div class="hd-card-body" data-body></div>
         </section>
-    </div>
-
-    <div class="hd-grid hd-grid-even">
         {# The quests the loaded save tracks (active-quests.js); the full list with quest IDs is on the Player page. #}
         <section class="hd-card" data-home-scoped aria-labelledby="home-quests-heading">
             <div class="hd-card-head"><h2 id="home-quests-heading">Active quests</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player#active-quests">All quests</a></div>
             <div class="hd-card-body" data-home-quests><p class="home-muted">Reading the journal…</p><noscript><p class="error">Active quests need JavaScript.</p></noscript></div>
-        </section>
-        <section class="hd-card" aria-labelledby="home-numbers-heading">
-            <div class="hd-card-head"><h2 id="home-numbers-heading">At a glance</h2></div>
-            <div class="hd-numbers">
-                <button type="button" class="hd-number home-stat-pick" data-home-scoped data-home-event-types aria-haspopup="dialog" disabled><span class="hd-number-value" data-total-events>–</span><span class="hd-number-label">Events</span></button>
-                <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests completed (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
-                <button type="button" class="hd-number home-stat-open" data-home-locations aria-haspopup="dialog" disabled><span class="hd-number-value" data-location-count>–</span><span class="hd-number-label">Locations</span><span class="hd-number-note" data-home-location-status>Waiting for playthrough…</span></button>
-                <button type="button" class="hd-number home-stat-open" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-mod-count>–</span><span class="hd-number-label">Mods</span><span class="hd-number-note" data-home-mod-status>Loading…</span></button>
-            </div>
-            <p data-stats-status role="status"></p>
-            <p id="home-llm-hint" class="visually-hidden">Server-wide recorded requests; completed means the stream completed. Press to cycle 24 hours, 72 hours, 7 days, lifetime.</p>
-            <p class="visually-hidden" data-llm-live role="status"></p>
         </section>
     </div>
 
@@ -142,6 +129,25 @@
                 <a class="hd-shortcut" href="{{ ui_base_path|e }}{{ item.href|e }}"><span class="hd-shortcut-icon" aria-hidden="true">{{ item.icon }}</span>{{ item.label }}</a>
                 {% endfor %}
             </nav>
+            {# Recent dialogue (home.js) and the key numbers, kept here: the tale above already tells the latest lines. #}
+            <div class="hd-grid">
+                <section class="hd-card" data-home-scoped aria-labelledby="home-dialogue-heading">
+                    <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent dialogue</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
+                    <div class="hd-card-body" data-dialogue><p class="home-muted">Loading…</p></div>
+                </section>
+                <section class="hd-card" aria-labelledby="home-numbers-heading">
+                    <div class="hd-card-head"><h2 id="home-numbers-heading">At a glance</h2></div>
+                    <div class="hd-numbers">
+                        <button type="button" class="hd-number home-stat-pick" data-home-scoped data-home-event-types aria-haspopup="dialog" disabled><span class="hd-number-value" data-total-events>–</span><span class="hd-number-label">Events</span></button>
+                        <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests completed (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
+                        <button type="button" class="hd-number home-stat-open" data-home-locations aria-haspopup="dialog" disabled><span class="hd-number-value" data-location-count>–</span><span class="hd-number-label">Locations</span><span class="hd-number-note" data-home-location-status>Waiting for playthrough…</span></button>
+                        <button type="button" class="hd-number home-stat-open" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-mod-count>–</span><span class="hd-number-label">Mods</span><span class="hd-number-note" data-home-mod-status>Loading…</span></button>
+                    </div>
+                    <p data-stats-status role="status"></p>
+                    <p id="home-llm-hint" class="visually-hidden">Server-wide recorded requests; completed means the stream completed. Press to cycle 24 hours, 72 hours, 7 days, lifetime.</p>
+                    <p class="visually-hidden" data-llm-live role="status"></p>
+                </section>
+            </div>
             <section class="hd-card" aria-labelledby="home-stats-heading">
                 <div class="hd-card-head"><h2 id="home-stats-heading">CHIM stats</h2><span class="hd-card-tools"><a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=responses">Response Queue</a><button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button></span></div>
                 <div class="hd-card-body">

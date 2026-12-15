@@ -1,6 +1,6 @@
 /*
-  Home's world blocks (home.twig): the Background Life board, the latest Adventure log chapter, rumors, the Civil War
-  holds, the newest letter, Soulgaze picture and bard song. Each one reads what its own page reads (Background Life,
+  Home's world blocks (home.twig): the Background Life board, the latest Adventure log chapter, the Chronicle of counts,
+  rumors, the Civil War holds, the newest letter, Soulgaze picture and bard song. Each one reads what its own page reads (Background Life,
   Event Log Adventure, Dynamic Oghma, Gallery, Bard Songs) and draws that page's markup, so the page's own CSS styles
   it. A block stays hidden until it has something to show; a failed read leaves it hidden, and its page shows why.
   Every request is a GET: nothing here changes data, calls an AI provider or asks the game.
@@ -64,8 +64,12 @@
         const wanted = first && counts.get(first.id) ? first.id : 'skyrim';
         const mapData = await get(apiRoot + '/bgl/map?' + query({map: wanted}));
         const mapId = mapData.map?.id || wanted;
-        const section = fill('bgl', `<div class="bgl-board"><section class="bgl-map" aria-label="Background Life map"></section>
-            <aside class="bgl-panel" aria-label="Background Life roster">${rosterPanel(roster, entries)}</aside></div>`);
+        const quiet = roster.length === 0 && entries.length === 0;
+        const section = fill('bgl', quiet
+            ? `<div class="bgl-board hd-bgl-solo"><section class="bgl-map" aria-label="Background Life map"></section></div>
+                <p class="bgl-muted hd-bgl-note">No NPC is on the Background Life roster yet. An NPC joins when its own Background Life setting is on in the NPC editor.</p>`
+            : `<div class="bgl-board"><section class="bgl-map" aria-label="Background Life map"></section>
+                <aside class="bgl-panel" aria-label="Background Life roster">${rosterPanel(roster, entries)}</aside></div>`);
         map = window.ChimBglMap.create(section.querySelector('.bgl-map'), {
             map: mapData.map || null,
             maps: maps.filter(item => item.id === mapId).map(item => ({id: item.id, name: item.name})),
@@ -81,7 +85,7 @@
                 locationId: here && Number.isInteger(npc.location_id) ? npc.location_id : null};
         }));
         // A roster row shows its NPC on the map.
-        section.querySelector('.bgl-panel').addEventListener('click', event => {
+        section.querySelector('.bgl-panel')?.addEventListener('click', event => {
             const row = event.target.closest('[data-npc]');
             if (row) map.focusNpc(Number(row.dataset.npc), true);
         });
@@ -157,6 +161,7 @@
     const tagName = tag => tag.split('_').filter(Boolean).map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
     const showRumors = async () => {
         const data = await get(apiBase + '/oghma-updates/rumors?' + query({limit: 4, offset: 0, 'filter[status]': 'live,pending'}));
+        counted('rumors', data.summary?.states?.live);
         const items = Array.isArray(data.items) ? data.items : [];
         if (!items.length) return;
         const now = Number.isSafeInteger(data.now_gamets) ? dayOf(data.now_gamets) : null;
@@ -193,6 +198,9 @@
     // portraits are captures too, so the newest few are read and the first that is not a portrait is shown. ----
     const showSoulgaze = async scope => {
         const data = await get(apiBase + '/gallery?' + query({limit: 12, offset: 0, playthrough: scope, media: 'image', source: 'captures'}));
+        // Captures include the automatic portraits, so their own total is taken off.
+        const portraits = await get(apiBase + '/gallery?' + query({limit: 1, offset: 0, playthrough: scope, media: 'image', source: 'portrait'}));
+        counted('soulgaze', Math.max(0, Number(data.total) - Number(portraits.total)));
         const item = (Array.isArray(data.items) ? data.items : []).find(entry => entry.source !== 'portrait') ?? null;
         if (!item?.image_id) return;
         const title = item.subject_name || item.location_name || 'Soulgaze';
@@ -203,6 +211,7 @@
     // ---- Last song: the newest bard performance of this playthrough (Bard Songs), with its recording. ----
     const showSong = async scope => {
         const data = await get(apiRoot + '/music/songs?' + query({offset: 0, playthrough_id: scope}));
+        counted('songs', data.total);
         const song = Array.isArray(data.items) ? data.items[0] : null;
         if (!song) return;
         const lines = String(song.lyrics ?? '').split('\n').map(line => line.trim()).filter(Boolean).slice(0, 3);
@@ -213,6 +222,57 @@
             <audio controls preload="none" src="${escape(apiRoot + '/music/songs?' + query({audio: song.id}))}"></audio></div>`);
     };
 
+    // ---- Chronicle: this playthrough in numbers, from counts CHIM already keeps. Home's summary read (home.js,
+    // chimhome:summary) gives the recorded events, memories, diary pages, books and deaths; the calendar, NPC and
+    // dialogue reads give their totals; rumors, Soulgaze and songs report theirs as their cards load. A count the server
+    // does not report stays out, and so does a zero, except the four that describe any playthrough. Drawn once, after
+    // every count has answered or failed. ----
+    const counts = {};
+    const counted = (key, value) => { if (Number.isSafeInteger(Number(value)) && value !== null && value !== '') counts[key] = Number(value); };
+    const summary = new Promise(resolve => {
+        root.addEventListener('chimhome:summary', event => resolve(event.detail ?? null), {once: true});
+        window.setTimeout(() => resolve(null), 15000);
+    });
+    const STATS = [
+        ['days', 'Days in Skyrim', '/?section=roleplay&tab=eventlog&view=adventure'],
+        ['npcs', 'CHIM NPCs', '/configuration?tab=npc#entity/npc'],
+        ['lines', 'Lines spoken', '/?section=roleplay&tab=eventlog'],
+        ['player', 'Your words', '/?section=roleplay&tab=eventlog'],
+        ['memories', 'Memories kept', '/?section=roleplay&tab=memory'],
+        ['diary', 'Diary pages', '/configuration?tab=player'],
+        ['books', 'Books read', '/?section=roleplay&tab=eventlog'],
+        ['deaths', 'Deaths seen', '/?section=roleplay&tab=eventlog'],
+        ['rumors', 'Rumors spreading', '/configuration?tab=oghma&view=gameplay&list=rumors#entries'],
+        ['soulgaze', 'Soulgaze pictures', '/?section=roleplay&tab=soulgaze'],
+        ['songs', 'Songs sung', '/?section=roleplay&tab=bardsongs'],
+        ['events', 'Events recorded', '/?section=roleplay&tab=eventlog'],
+    ];
+    const showChronicle = async (scope, cards) => {
+        const total = url => get(url).then(data => data.total);
+        const reads = [
+            get(apiBase + '/event-calendar/days?' + query({playthrough: scope, clock: 'game', limit: 100}))
+                .then(data => counted('days', Array.isArray(data.days) ? data.days.length : null)),
+            total(apiBase + '/npc?' + query({limit: 1})).then(value => counted('npcs', value)),
+            total(apiBase + '/context-event?' + query({'filter[playthrough_id]': scope, 'filter[event_type]': 'dialogue', limit: 1})).then(value => counted('lines', value)),
+            summary.then(data => {
+                if (!data) return;
+                counted('events', data.events?.total);
+                counted('player', data.events?.player_input);
+                counted('books', data.events?.book_read);
+                counted('deaths', data.events?.death);
+                counted('memories', data.memory?.count);
+                counted('diary', data.diary?.eligible_count);
+            }),
+            ...cards,
+        ];
+        await Promise.allSettled(reads);
+        const always = new Set(['days', 'npcs', 'lines', 'events']);
+        const shown = STATS.filter(([key]) => Object.hasOwn(counts, key) && (counts[key] > 0 || always.has(key)));
+        if (!shown.length) return;
+        fill('chronicle', `<ul class="hd-chronicle">${shown.map(([key, label, href]) => `<li><a href="${escape(uiBase + href)}">
+            <span class="hd-chronicle-value">${escape(counts[key].toLocaleString())}</span><span class="hd-chronicle-label">${escape(label)}</span></a></li>`).join('')}</ul>`);
+    };
+
     // Every block waits for Home's playthrough read (home.js), so all of them describe the same playthrough.
     root.addEventListener('chimhome:playthrough', event => {
         const scope = event.detail?.scope;
@@ -221,9 +281,9 @@
         journal.then(showBoard).catch(ignore);
         journal.then(showLetter).catch(ignore);
         showTale(scope).catch(ignore);
-        showRumors().catch(ignore);
         showWar().catch(ignore);
-        showSoulgaze(scope).catch(ignore);
-        showSong(scope).catch(ignore);
+        const cards = [showRumors(), showSoulgaze(scope), showSong(scope)];
+        for (const card of cards) card.catch(ignore);
+        showChronicle(scope, cards).catch(ignore);
     }, {once: true});
 })();

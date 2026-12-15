@@ -108,23 +108,32 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-page a.hd-shortcut:hover { border-color: var(--chim-accent); background: #252019; color: var(--chim-accent-bright) !important; }
 .hd-shortcut-icon { font-size: 24px; line-height: 1; }
 
-/* Two even columns: quests beside the key numbers. */
-.hd-grid-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 
 /* The Background Life board (home-world.js): the Background Life page's own map and panel (roleplay.css), shorter on
    Home so the rest of the page shows below it. */
 body.herika-pilot .home-page .hd-bgl .bgl-map,
 body.herika-pilot .home-page .hd-bgl .bgl-panel { height: 460px; min-height: 0; }
 .home-page .hd-bgl .bgl-panel h2 { font-size: 15px; }
+/* An empty roster with nothing written: the map alone, with one line under it instead of an empty panel. */
+body.herika-pilot .home-page .hd-bgl .bgl-board.hd-bgl-solo { grid-template-columns: minmax(0, 1fr); }
+body.herika-pilot .home-page .hd-bgl .hd-bgl-solo .bgl-map { height: 400px; }
+.home-page .hd-bgl .hd-bgl-note { margin: 8px 2px 0; font-size: .85rem; }
 /* Narrow: the panel stacks under the map (as on the Background Life page) and takes its own height. */
 @media (max-width: 900px) { body.herika-pilot .home-page .hd-bgl .bgl-map { height: 56vh; min-height: 320px; } body.herika-pilot .home-page .hd-bgl .bgl-panel { height: auto; } }
 
 /* The tale so far: the Adventure subtab's journal page (roleplay.css), capped so a long day scrolls inside it. */
-body.herika-pilot .home-page .hd-journal { max-height: 460px; overflow-y: auto; padding: 12px 18px 16px; }
+body.herika-pilot .home-page .hd-journal { max-height: 340px; overflow-y: auto; padding: 12px 18px 16px; }
 body.herika-pilot .home-page .hd-journal .journal-head { margin-bottom: 8px; }
 body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
 
-/* World cards: rumors, the war, a letter, Soulgaze and the last song. Each hides when empty; the rest share the row. */
+/* Chronicle: this playthrough in numbers. Gold title-face figures over small caps labels, each opening its page. */
+.hd-chronicle { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.home-page .hd-chronicle a { display: grid; gap: 2px; height: 100%; padding: 10px 12px; border: 1px solid var(--hd-line); border-radius: 8px; background: #1b1b1b; color: var(--chim-text) !important; text-decoration: none; }
+.home-page .hd-chronicle a:hover { border-color: var(--chim-accent); background: #252019; }
+.hd-chronicle-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; }
+.hd-chronicle-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+
+/* World cards: rumors, the war, a letter, Soulgaze, the last song and active quests. Each hides when empty; the rest share the row. */
 .hd-world { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
 .hd-world:not(:has(> :not([hidden]))) { display: none; }
 .hd-rumors { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -321,7 +330,7 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 /* Narrower desktops: status in three columns, shortcuts in four, dialogue above the numbers. */
 @media (max-width: 1099px) {
     .hd-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .hd-grid, .hd-grid-even { grid-template-columns: minmax(0, 1fr); }
+    .hd-grid { grid-template-columns: minmax(0, 1fr); }
     .hd-numbers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* Donor picker below 700px: each saved playthrough becomes a labelled two-column card, ID on its own row. */
