@@ -109,13 +109,7 @@
             name.textContent = NAMES[driver] || row.service;
             if (row.id === id) name.setAttribute('aria-current','page');
             head.append(name);
-            if (row.id === active) {
-                const inUse = document.createElement('span');
-                inUse.className = 'cp-status';
-                inUse.dataset.status = 'connected';
-                inUse.textContent = 'In use';
-                head.append(inUse);
-            } else if (row.key_status === 'Global key linked') {
+            if (row.key_status === 'Global key linked') {
                 const key = document.createElement('span');
                 key.className = 'cp-status';
                 key.dataset.status = 'key';
@@ -157,13 +151,6 @@
         serviceFields(current.model);
         find('[data-key]').textContent += ' · ' + current.key_status;
         find('[data-music-title]').textContent = NAMES[current.driver] || current.service;
-        const usage = find('[data-music-usage]');
-        const settings = document.createElement('a');
-        settings.href = uiBase + '/configuration?tab=settings&settings_tab=global-connectors';
-        settings.textContent = 'Global Settings';
-        usage.replaceChildren(current.id === active ? 'In use for bard songs · change in ' : 'Not in use · choose it in ', settings);
-        if (current.id !== active) usage.style.color = '#9fb1c9';
-        usage.hidden = false;
         find('[data-preview-voice]').hidden = current.conversion !== 'eleven';
         form.hidden = false;
         form.addEventListener('input', event => {
