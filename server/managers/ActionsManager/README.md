@@ -1419,6 +1419,35 @@ Each action is its own `ActionDefinitions` entry (opt-in, custom binding, Prisma
 Known limits: bystanders who are allied to the NPC may still join a brawl. Not verified with a
 live model or in game.
 
+### Vampire feed
+
+`vampire_feed` (`VampireFeedAction`) lets a vampire NPC drink from a helpless person: someone knocked
+down and bleeding out, or asleep. It is **on by default** (its own `enabled` switch in action
+metadata, category Combat) but is only offered when the game says a victim is there.
+
+The game sends `vampire_feed: 1` beside `dialogue_actions: 1` and `action_receipts: 1` on the
+original direct line, with `vampire_feed_targets`: at most 16 rows of exactly
+`{rid, name, state, distance}`, where `state` is `bleeding_out` or `sleeping`. The NPC itself, the
+player, a zero runtime ID and any other shape are dropped; a repeated runtime ID drops the whole list.
+Both keys are stripped before plugins run and are not stored. The game decides eligibility: only a
+vampire NPC that is not a Vampire Lord, not fighting and has not fed in the last 2 game hours; only
+adult non-vampire NPC victims.
+
+It is offered only on resolver lines (not Cheat Mode, Rechat follow-ups, Director, observation, book
+or ambient turns). The prompt row adds "Helpless people here: Name (state), ..." so the model knows
+who is on offer. `ActionResolver` builds one closed option per frozen victim; the action takes exactly
+one of them. An item, a mode, a nonzero amount or the player drops the action. The published
+`dialogue.action` carries `result.vampire_feed` as exactly `{target_rid}` with the standard receipt
+mark.
+
+The game plays the vanilla paired feeding idle (standing feed for a bleeding-out victim, the bed or
+bedroll feed for a sleeper), heals the feeder and leaves the victim alive and unchanged. There is no
+player confirmation and no bounty. Applied receipts are `fed`; other reasons are listed in
+`VampireFeedAction::RECEIPT_REASONS`. Witnesses learn about it from the `npc.action` context event
+`vampire_feed`. Health advertises `server.capabilities.vampire_feed` as the JSON literal `true`.
+
+Known limits: not verified with a live model or in game.
+
 ### Cast known spell
 
 `cast_known_spell` (`CastKnownSpellAction`) casts one fire-and-forget spell from the frozen

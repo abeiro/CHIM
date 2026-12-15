@@ -769,6 +769,23 @@ final class ActionDefinitions
                 confirmation: ActionDefinition::CONFIRM_PRISMA_ACTION,
                 metadata: $text,
             ),
+            // Vampire feed: a vampire NPC drinks from one frozen helpless victim. Bound by hand on one line
+            // (VampireFeedAction::offer) and appended by request.php with the victims it still accepts (optIn).
+            new ActionDefinition(
+                family: VampireFeedAction::ACTION,
+                label: 'Vampire feed',
+                owner: VampireFeedAction::class,
+                rows: static fn (): array => VampireFeedAction::actions(),
+                scopes: ['npc'],
+                requestFlag: VampireFeedAction::CAPABILITY,
+                candidates: [VampireFeedAction::TARGETS],
+                optIn: true,
+                resolution: VampireFeedAction::RESOLUTION,
+                receipt: [VampireFeedAction::class, 'coversReceipt'],
+                receiptField: VampireFeedAction::ACTION,
+                metadata: $text,
+                capability: VampireFeedAction::CAPABILITY,
+            ),
             // Typed narrator actions: scope narrator only, offered on a private narrator reply by its own generate field
             // (NarratorActions), never by a dialogue line, so no row is ever listed on an NPC or Director turn.
             ...array_map(static fn (string $action): ActionDefinition => new ActionDefinition(

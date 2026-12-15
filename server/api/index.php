@@ -72,6 +72,7 @@ use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\VampireFeedAction;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\MoveToAction;
 use Chim\Managers\ActionsManager\PickUpItemAction;
@@ -714,6 +715,8 @@ $followActorBinding = null;
 $followActorTargetSnapshot = [];
 $combatBinding = null;
 $combatOfferSnapshot = null;
+$vampireFeedBinding = null;
+$vampireFeedOfferSnapshot = null;
 $travelToBinding = null;
 $travelToSnapshot = [];
 $moveToBinding = null;
@@ -897,6 +900,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasFollowActor = property_exists($decoded, FollowActorAction::CAPABILITY)
             || property_exists($decoded, FollowActorAction::TARGETS);
         $hasCombat = CombatAction::present($decoded);
+        $hasVampireFeed = VampireFeedAction::present($decoded);
         $hasTravelTo = property_exists($decoded, TravelToAction::CAPABILITY)
             || property_exists($decoded, TravelToAction::DESTINATIONS);
         $hasMoveTo = property_exists($decoded, MoveToAction::CAPABILITY)
@@ -917,7 +921,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         $hasMakeFollower = property_exists($decoded, MakeFollowerAction::CAPABILITY);
         $hasReturnBackHome = property_exists($decoded, 'return_back_home');
         if ($hasLineBoundAction || $hasEffects || $hasBounty || $hasSpells || $hasSkills || $hasFaction || $hasNearbyItems || $hasJournal || $hasOrders || $hasTrade
-            || $hasTwoStepTrade || $hasActions || $hasActionReceipts || $hasEquipGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveGold || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSeats || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
+            || $hasTwoStepTrade || $hasActions || $hasActionReceipts || $hasEquipGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveGold || $hasGiveItem || $hasFollowActor || $hasCombat || $hasVampireFeed || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSeats || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
             $original = json_decode($body, true, 32, JSON_THROW_ON_ERROR);
         }
         if ($hasReturnBackHome) {
@@ -1205,6 +1209,18 @@ if ($route === 'dialogue/request' && $method === 'POST') {
                 unset($decoded->{$combatKey});
             }
         }
+        // Vampire feed is a separate offer. Only integer 1 binds, with at least one eligible victim row. The model
+        // later names one exposed victim. Both keys are stripped here, so a plugin can add neither the offer nor a victim.
+        if ($hasVampireFeed) {
+            $vampireFeedBinding = VampireFeedAction::origin($original);
+            if ($vampireFeedBinding !== null) {
+                $vampireFeedOfferSnapshot = VampireFeedAction::offer($original, $vampireFeedBinding['owner_rid']);
+                if ($vampireFeedOfferSnapshot === null) {
+                    $vampireFeedBinding = null;
+                }
+            }
+            unset($decoded->{VampireFeedAction::CAPABILITY}, $decoded->{VampireFeedAction::TARGETS});
+        }
         // Travel to, move to and set pace are closed choices: only the integer 1 binds, and the places, people or paces
         // the game attested on this line are frozen here. The model can later choose only one of them.
         if ($hasTravelTo) {
@@ -1343,7 +1359,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             unset($decoded->listener_spells);
         }
         if ($hasLineBoundAction || $hasEffects || $hasBounty || $hasSpells || $hasSkills || $hasFaction || $hasNearbyItems || $hasJournal || $hasOrders
-            || $hasTwoStepTrade || $hasActionReceipts || $hasEquipGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveItem || $hasFollowActor || $hasCombat || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
+            || $hasTwoStepTrade || $hasActionReceipts || $hasEquipGear || $hasToast || $hasTakeHeldItem || $hasConsume || $hasGiveItem || $hasFollowActor || $hasCombat || $hasVampireFeed || $hasTravelTo || $hasMoveTo || $hasPickUpItem || $hasSetPace || $hasCastSpell || $hasTakeGold || $hasRentRoom || $hasHireCarriage || $hasHireFerry || $hasMakeFollower || $hasSleep || $hasVoiceState || $hasPower || $hasEquipment || $hasNearbyFactions || $hasTargetEquipment) {
             $body = json_encode(
                 $decoded,
                 JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE

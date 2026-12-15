@@ -69,7 +69,7 @@ final class ActionMetadataTest extends TestCase
         $this->assertSame('ask', ActionMetadata::definition('core', 'follow_player')['fields']['confirmation']['options'][1] ?? null);
         $this->assertNotNull(ActionMetadata::definition('core', 'end_order'));
         $ids = array_column(ActionMetadata::definitions(), 'id');
-        $this->assertSame([ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION, RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION, 'attack', 'brawl', 'surrender', ...NarratorActions::ACTIONS], array_slice($ids, 0, count(ActionMetadata::SELF_MANAGED)));
+        $this->assertSame([ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION, RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION, 'attack', 'brawl', 'surrender', 'vampire_feed', ...NarratorActions::ACTIONS], array_slice($ids, 0, count(ActionMetadata::SELF_MANAGED)));
         $this->assertNotContains('run_console_command', $ids);
         $this->assertContains('take_held_item', $ids);
 

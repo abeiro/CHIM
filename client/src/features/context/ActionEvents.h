@@ -111,6 +111,10 @@ namespace chim {
         // old plugin (mounting when not on a mount yet, dismounting otherwise).
         static void onActivate(RE::TESObjectREFR* argActivator, RE::TESObjectREFR* argActivated);
 
+        // argFeeder, a vampire NPC, fed on argVictim (null when it is no longer loaded; argVictimName names it then).
+        // Sent as the feeder's vampire_feed npc.action with the victim as target, so nearby NPCs have it in context.
+        static void onVampireFeed(RE::Actor* argFeeder, RE::Actor* argVictim, const std::string& argVictimName);
+
     private:
         // Sends the killed action of a death read from the recent hits. argAmbient and argFinisher are what the
         // death event itself showed.

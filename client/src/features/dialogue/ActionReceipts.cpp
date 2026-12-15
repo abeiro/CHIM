@@ -163,6 +163,8 @@ namespace chim {
                 "follow_actor_unsupported",
                 "target_unavailable",
                 "self_target",
+                // Vampire feed (VampireFeed).
+                "fed",
                 // Attack, brawl and surrender (CombatActions).
                 "combat_started",
                 "brawl_started",

@@ -47,6 +47,7 @@
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/orders/FollowActor.h"
 #include "features/dialogue/CombatActions.h"
+#include "features/dialogue/VampireFeed.h"
 #include "features/dialogue/OpenInventory.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
@@ -2304,6 +2305,12 @@ namespace chim {
         if (combatActionsGeneration && combatActionsGeneration == actionReceiptsGeneration) {
             CombatActions::get().offer(*argListener, argSession, chainId, *combatActionsGeneration, body);
         }
+        // Vampire feed follows the same rule: the original direct line with action receipts, while this connection
+        // still advertises vampire_feed. The same generation is required again before the POST.
+        const auto vampireFeedGeneration = directPlayerLine && actionReceiptsGeneration ? ServerHandshake::get().vampireFeedGeneration() : std::nullopt;
+        if (vampireFeedGeneration && vampireFeedGeneration == actionReceiptsGeneration) {
+            VampireFeed::get().offer(*argListener, argSession, chainId, *vampireFeedGeneration, body);
+        }
         if (followActorGeneration && body.contains(CompanionOrders::CAPABILITY)) {
             nlohmann::json targets = nlohmann::json::array();
             if (FollowActor::get().offer(*argListener, argSession, chainId, *followActorGeneration, CompanionOrders::get().supportsFollowActor(),
@@ -2386,6 +2393,7 @@ namespace chim {
             CombatActions::get().noteDirectLine(chainId,
                 body.contains(CombatActions::ATTACK) || body.contains(CombatActions::BRAWL) || body.contains(CombatActions::SURRENDER)
                     ? ServerHandshake::get().combatActionsGeneration() : std::nullopt);
+            VampireFeed::get().noteDirectLine(chainId, body.contains(VampireFeed::CAPABILITY) ? vampireFeedGeneration : std::nullopt);
             EquipGear::get().noteDirectLine(chainId, body.contains(EquipGear::CAPABILITY) ? equipGearGeneration : std::nullopt);
             ConsumeItem::get().noteDirectLine(chainId, body.contains(ConsumeItem::CAPABILITY) ? consumeGeneration : std::nullopt);
             Toast::get().noteDirectLine(chainId, body.contains(Toast::CAPABILITY) ? toastGeneration : std::nullopt);
@@ -2678,7 +2686,7 @@ namespace chim {
                                actionReceiptsGeneration, inspectSurroundingsGeneration, checkInventoryGeneration,
                                endConversationGeneration, sheatheWeaponGeneration, comeCloserGeneration, moveToGeneration, setPaceGeneration,
                                travelToGeneration, equipGearGeneration, consumeGeneration, toastGeneration, takeHeldItemGeneration, pickUpItemGeneration,
-                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
+                               forgiveCrimeGeneration, addBountyGeneration, payBountyGeneration, arrestPlayerGeneration, giveGoldGeneration, giveItemGeneration, npcTasksGeneration, followActorGeneration, combatActionsGeneration, vampireFeedGeneration, castSpellGeneration, goldRequestGeneration, rentRoomGeneration, hireCarriageGeneration, hireFerryGeneration, makeFollowerGeneration, chainId, inventoryDetailGeneration, openInventoryGeneration,
                                acceptGiftGeneration, trainingGeneration, useSoulGazeGeneration, returnBackHomeGeneration, seatOutcomesGeneration,
                                sleepOrdersGeneration](nlohmann::json& argBody) {
                 if (returnBackHomeGeneration && ServerHandshake::get().returnBackHomeGeneration() != returnBackHomeGeneration) {
@@ -2875,6 +2883,14 @@ namespace chim {
                         spdlog::info("combat_actions_dropped reason=server_capability_changed");
                     }
                 }
+                if (vampireFeedGeneration && ServerHandshake::get().vampireFeedGeneration() != vampireFeedGeneration) {
+                    const bool hadFlag = argBody.erase(VampireFeed::CAPABILITY) > 0;
+                    const bool hadTargets = argBody.erase(VampireFeed::TARGETS) > 0;
+                    if (hadFlag || hadTargets) {
+                        VampireFeed::get().withdrawOffer(chainId);
+                        spdlog::info("vampire_feed_dropped reason=server_capability_changed");
+                    }
+                }
                 if (followActorGeneration && ServerHandshake::get().followActorGeneration() != followActorGeneration) {
                     const bool hadFlag = argBody.erase(FollowActor::CAPABILITY) > 0;
                     const bool hadTargets = argBody.erase(FollowActor::TARGETS) > 0;
@@ -2969,6 +2985,7 @@ namespace chim {
                 PickUpItem::get().withdrawOffer(chainId);
                 FollowActor::get().withdrawOffer(chainId);
                 CombatActions::get().withdrawOffer(chainId);
+                VampireFeed::get().withdrawOffer(chainId);
                 CastSpellCapture::get().withdrawOffer(chainId);
                 auto ticket = observationTicket;
                 observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
@@ -3028,6 +3045,7 @@ namespace chim {
             PickUpItem::get().withdrawOffer(chainId);
             FollowActor::get().withdrawOffer(chainId);
             CombatActions::get().withdrawOffer(chainId);
+            VampireFeed::get().withdrawOffer(chainId);
             CastSpellCapture::get().withdrawOffer(chainId);
             auto ticket = observationTicket;
             observationGeneration.compare_exchange_strong(ticket, observationTicket + 1);
@@ -3386,6 +3404,7 @@ namespace chim {
         PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CombatActions::get().noteDirectLine({}, std::nullopt);
+        VampireFeed::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         invalidateObservation();
@@ -3446,6 +3465,7 @@ namespace chim {
         PickUpItem::get().noteDirectLine({}, std::nullopt);
         FollowActor::get().noteDirectLine({}, std::nullopt);
         CombatActions::get().noteDirectLine({}, std::nullopt);
+        VampireFeed::get().noteDirectLine({}, std::nullopt);
         CastSpellCapture::get().noteDirectLine({}, std::nullopt);
         invalidateCompanionComment();
         CombatBark::get().invalidate("push_to_talk");

@@ -135,6 +135,7 @@ use Chim\Managers\ActionsManager\ConsumeAction;
 use Chim\Managers\ActionsManager\GiveGoldToAction;
 use Chim\Managers\ActionsManager\GiveItemToAction;
 use Chim\Managers\ActionsManager\CombatAction;
+use Chim\Managers\ActionsManager\VampireFeedAction;
 use Chim\Managers\ActionsManager\FollowActorAction;
 use Chim\Managers\ActionsManager\ScheduleAction;
 use Chim\Managers\ScheduleManager\ScheduleManager;
@@ -497,6 +498,12 @@ try {
         && $combatBinding === CombatAction::origin($input)
         ? $combatBinding : null;
     $combatOffer = $combatOrigin === null ? null : $combatOfferSnapshot;
+    // Vampire feed needs the game's own integer offer and its victims on this exact original line.
+    $input = VampireFeedAction::strip($input);
+    $vampireFeedOrigin = ($vampireFeedBinding ?? null) !== null && is_array($vampireFeedOfferSnapshot ?? null)
+        && $vampireFeedBinding === VampireFeedAction::origin($input)
+        ? $vampireFeedBinding : null;
+    $vampireFeedOffer = $vampireFeedOrigin === null ? null : $vampireFeedOfferSnapshot;
     // NPC tasks bind through the create_task definition (BINDING_LINE); resolve_task uses the same origin.
     $npcTaskOrigin = $lineActionOrigins[NpcTaskAction::CREATE] ?? null;
     // Travel to, move to, pick up item and set pace each need the game's own integer offer on this exact original line.
@@ -874,6 +881,11 @@ try {
         if ($combatOrigin !== CombatAction::origin($input)) {
             $combatOrigin = null;
             $combatOffer = null;
+        }
+        $input = VampireFeedAction::strip($input);
+        if ($vampireFeedOrigin !== VampireFeedAction::origin($input)) {
+            $vampireFeedOrigin = null;
+            $vampireFeedOffer = null;
         }
         if ($npcTaskOrigin !== NpcTaskAction::origin($input)) {
             $npcTaskOrigin = null;
@@ -1313,6 +1325,8 @@ try {
         followActorTargets: $followActorTargets,
         combatOrigin: $combatOrigin,
         combatOffer: $combatOffer,
+        vampireFeedOrigin: $vampireFeedOrigin,
+        vampireFeedOffer: $vampireFeedOffer,
         npcTaskOrigin: $npcTaskOrigin,
         scheduleOrigin: $lineActionOrigins['create_schedule'] ?? null,
         skyrimRoutines: $skyrimRoutines,
@@ -4222,6 +4236,8 @@ function processDialogue(
     array $followActorTargets = [],
     ?array $combatOrigin = null,
     ?array $combatOffer = null,
+    ?array $vampireFeedOrigin = null,
+    ?array $vampireFeedOffer = null,
     ?array $npcTaskOrigin = null,
     ?array $scheduleOrigin = null,
     ?array $skyrimRoutines = null,
@@ -4621,6 +4637,14 @@ function processDialogue(
         }
         $combatOffered = CombatAction::names($combatActionRows);
         $combatTargets = in_array(CombatAction::ATTACK, $combatOffered, true) && is_array($combatOffer) ? $combatOffer['targets'] : [];
+        // Vampire feed uses that same direct line, on resolver lines with action receipts only, outside Director.
+        // The game offers it only to a vampire with a helpless victim in reach. Its metadata switch is on by default.
+        $vampireFeedRows = [];
+        if ($twoStep && $actionReceipts && $vampireFeedOrigin !== null && is_array($vampireFeedOffer) && !isSceneTurn($input)
+            && $listener->rid === ($vampireFeedOrigin['owner_rid'] ?? null)) {
+            $vampireFeedRows = VampireFeedAction::offeredRows($vampireFeedOffer, VampireFeedAction::readPolicy());
+        }
+        $vampireFeedTargets = $vampireFeedRows !== [] && is_array($vampireFeedOffer) ? $vampireFeedOffer['targets'] : [];
         // NPC tasks use that same direct line on the resolver path, and only with receipts: nothing is written until
         // the game confirms the published action on a line that is still current. The read is the NPC's own open
         // reminders while this load and this line are still current; any failure offers neither action.
@@ -5302,7 +5326,7 @@ function processDialogue(
                 ],
                 sleepOrders: $offersSleep,
                 sleepPolicy: $sleepPolicy,
-                combatActionRows: $combatActionRows,
+                combatActionRows: [...$combatActionRows, ...$vampireFeedRows],
                 guardActionsOnly: $readsGuardActions,
                 pluginTurn: $pluginTurn,
             );
@@ -5310,6 +5334,9 @@ function processDialogue(
             // A combat row that a saved restriction removed is not offered, so it cannot be published either.
             $combatOffered = array_values(array_intersect($combatOffered, array_column(array_filter($offeredActions, 'is_array'), 'name')));
             $combatTargets = in_array(CombatAction::ATTACK, $combatOffered, true) ? $combatTargets : [];
+            if (!in_array(VampireFeedAction::ACTION, array_column(array_filter($offeredActions, 'is_array'), 'name'), true)) {
+                $vampireFeedTargets = [];
+            }
             $admittedActionOffers = is_array($rendered['admitted_action_offers'] ?? null)
                 ? $rendered['admitted_action_offers']
                 : [];
@@ -6923,6 +6950,7 @@ function processDialogue(
             }
             // The resolver's copy of the attack row carries the frozen targets. The prompt rows do not.
             $resolvable = CombatAction::withResolverTargets(DialogueActions::resolvable($offeredActions), $combatTargets);
+            $resolvable = VampireFeedAction::withResolverTargets($resolvable, $vampireFeedTargets);
             // The NPC's own open reminders reach only the closed choice, after every plugin hook.
             $resolvable = NpcTaskAction::withOffer($resolvable, $offersResolveTask ? $npcTaskView['open'] : []);
             // The player's own line is resolved also when it opened a conversation (rechat_mode); only a Rechat continuation
@@ -6999,6 +7027,9 @@ function processDialogue(
                     );
                 } elseif (CombatAction::isCombat($resolved['action'] ?? null)) {
                     // Attack takes the checked target. Brawl and surrender take nothing. No first-call item or amount.
+                    unset($modelData['action_item'], $modelData['item'], $modelData['amount'], $modelData['mode'], $modelData['action_target'], $modelData['target']);
+                } elseif (($resolved['action'] ?? null) === VampireFeedAction::ACTION) {
+                    // Vampire feed takes the checked victim only. No first-call target, item or amount.
                     unset($modelData['action_item'], $modelData['item'], $modelData['amount'], $modelData['mode'], $modelData['action_target'], $modelData['target']);
                 } elseif (($resolved['action'] ?? null) === FollowActorAction::ACTION) {
                     // Targeted Follow takes the checked second-call target without first-call item fields.
@@ -7511,6 +7542,19 @@ function processDialogue(
                 : ['action' => $combatChoice, 'fields' => CombatAction::result($combatChoice, $combatSelection)];
             Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: {$combatChoice} "
                 . ($dialogueAction === null ? 'dropped' : 'chosen for ' . $combatSelection['target_rid']));
+        }
+        if ($vampireFeedTargets !== [] && ($replyData['action'] ?? null) === VampireFeedAction::ACTION) {
+            // One feed, exactly as the resolver checked it, while its switch is still on. Anything else is talk.
+            $feedSelection = ($modelData['action'] ?? null) === VampireFeedAction::ACTION
+                && ($replyData[VampireFeedAction::TARGET_FIELD] ?? null) === ($modelData[VampireFeedAction::TARGET_FIELD] ?? null)
+                && (VampireFeedAction::readPolicy()['enabled'] ?? null) === true
+                ? VampireFeedAction::selection($replyData, $vampireFeedTargets)
+                : null;
+            $dialogueAction = $feedSelection === null
+                ? null
+                : ['action' => VampireFeedAction::ACTION, 'fields' => VampireFeedAction::result($feedSelection)];
+            Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: vampire_feed "
+                . ($feedSelection === null ? 'dropped' : 'chosen for ' . $feedSelection['target_rid']));
         }
         // Tags stay out of the lines, the history and the recalled reply. A book control is spoken as written.
         $spokenText = $speechTagAllowlist !== [] && !$bookAction
@@ -8431,6 +8475,7 @@ function rechatClosingAction(string $action): bool
         CombatAction::ATTACK,
         CombatAction::BRAWL,
         CombatAction::SURRENDER,
+        VampireFeedAction::ACTION,
     ], true);
 }
 

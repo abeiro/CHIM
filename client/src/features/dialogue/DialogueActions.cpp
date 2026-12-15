@@ -38,6 +38,7 @@
 #include "ui/ConfirmationView.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/dialogue/CombatActions.h"
+#include "features/dialogue/VampireFeed.h"
 #include "features/orders/FollowActor.h"
 #include "features/orders/FollowPace.h"
 #include "features/trading/ConfirmedTrading.h"
@@ -675,6 +676,16 @@ namespace chim {
             if (combat != result.end() && combat->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
                 // The player confirms first. The captured actor and target are checked again on the game thread.
                 CombatActions::get().onAction(argMessageId, *session, argPayload, receipt);
+            } else if (receipt) {
+                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
+            }
+            return;
+        }
+        if (action == VampireFeed::ACTION) {
+            const auto feed = result.find(VampireFeed::RESULT_FIELD);
+            if (feed != result.end() && feed->is_object() && !result.contains(CompanionOrders::RESULT_FIELD)) {
+                // The captured feeder and victim are checked again on the game thread before the helper runs.
+                VampireFeed::get().onAction(argMessageId, *session, argPayload, receipt);
             } else if (receipt) {
                 ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "binding_mismatch");
             }

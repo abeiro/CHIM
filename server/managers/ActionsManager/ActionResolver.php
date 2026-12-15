@@ -405,6 +405,7 @@ final class ActionResolver
                 $actors = match ($action['name'] ?? '') {
                     InspectAction::ACTION => $inspectCandidates,
                     CombatAction::ATTACK => CombatAction::resolverTargets($action),
+                    VampireFeedAction::ACTION => VampireFeedAction::resolverTargets($action),
                     FollowActorAction::ACTION => $followActors,
                     GiveGoldToAction::ACTION => $giveGoldRecipients,
                     GiveItemToAction::ACTION => $giveItemRecipients,
@@ -673,7 +674,7 @@ final class ActionResolver
         if (isset($question->context['possible_name_matches']) && $chosen['target'] !== ''
             && $result->probabilityOf($result->chosen) < self::MIN_REFERENCE_CONFIDENCE
             && in_array($chosen['action'], [
-                InspectAction::ACTION, CombatAction::ATTACK, FollowActorAction::ACTION,
+                InspectAction::ACTION, CombatAction::ATTACK, FollowActorAction::ACTION, VampireFeedAction::ACTION,
                 GiveGoldToAction::ACTION, GiveItemToAction::ACTION, CastKnownSpellAction::ACTION,
             ], true)) {
             return ['action' => '', 'failure' => ChoiceResult::REASON_LOW_CONFIDENCE];
@@ -685,7 +686,7 @@ final class ActionResolver
             && (in_array($chosen['action'], [MoveToAction::ACTION, PickUpItemAction::ACTION], true)
                 || in_array(ActionRegistry::find($chosen['action'])?->resolution, [
                     'actor', 'follow_actor', 'gear', 'consume', 'sale', 'give_gold_to', 'give_item_to',
-                    CombatAction::RESOLUTION_TARGET, CastKnownSpellAction::ACTION,
+                    CombatAction::RESOLUTION_TARGET, VampireFeedAction::RESOLUTION, CastKnownSpellAction::ACTION,
                 ], true))) {
             foreach ($options as $option) {
                 $alternative = $option['answer'];
@@ -1190,6 +1191,11 @@ final class ActionResolver
             foreach (CombatAction::resolverTargets($action) as $actor) {
                 $answers[] = ['action' => $name, 'target' => $actor['rid'], 'item' => '', 'amount' => 0];
             }
+        } elseif ($declaration?->resolution === VampireFeedAction::RESOLUTION) {
+            // Vampire feed: one option per frozen victim the resolver's row carries.
+            foreach (VampireFeedAction::resolverTargets($action) as $actor) {
+                $answers[] = ['action' => $name, 'target' => $actor['rid'], 'item' => '', 'amount' => 0];
+            }
         } elseif ($declaration?->resolution === CastKnownSpellAction::ACTION) {
             $line = is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '';
             $origin = CastKnownSpellAction::origin($input);
@@ -1331,6 +1337,8 @@ final class ActionResolver
                 $value = $castSpellNames[(string) $value] ?? '';
             } elseif ($field === 'action_target' && $resolution === CombatAction::RESOLUTION_TARGET) {
                 $value = array_column(CombatAction::resolverTargets($action), 'name', 'rid')[(string) $value] ?? '';
+            } elseif ($field === 'action_target' && $resolution === VampireFeedAction::RESOLUTION) {
+                $value = array_column(VampireFeedAction::resolverTargets($action), 'name', 'rid')[(string) $value] ?? '';
             } elseif ($field === 'action_target' && in_array($resolution, ['actor', 'follow_actor', 'give_gold_to', 'give_item_to'], true)) {
                 $value = $resolution === 'actor' ? '' : ($actorNames[(string) $value] ?? '');
             } elseif ($field === 'action_item' && in_array($resolution, ['gear', 'consume', 'give_item_to'], true)) {
@@ -1667,6 +1675,14 @@ final class ActionResolver
             return $selected === null
                 ? ['action' => '']
                 : ['action' => $name, CombatAction::TARGET_FIELD => $selected['target_rid']];
+        }
+        if ($declaration?->resolution === VampireFeedAction::RESOLUTION) {
+            // Vampire feed: target is one frozen victim from the resolver's row. An item or an amount publishes nothing.
+            $selected = VampireFeedAction::selection(['target' => $target, 'item' => $item, 'amount' => $answer['amount'] ?? 0], VampireFeedAction::resolverTargets($action));
+
+            return $selected === null
+                ? ['action' => '']
+                : ['action' => $name, VampireFeedAction::TARGET_FIELD => $selected['target_rid']];
         }
         if ($declaration?->resolution === CastKnownSpellAction::ACTION) {
             // Item is one frozen spell. Target is empty, self, or one frozen actor. An amount publishes nothing.

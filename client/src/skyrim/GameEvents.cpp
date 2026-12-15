@@ -36,6 +36,7 @@
 #include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
 #include "features/dialogue/CombatActions.h"
+#include "features/dialogue/VampireFeed.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
@@ -807,6 +808,7 @@ namespace chim {
             CompanionOrders::get().onDisconnected();
             FollowActor::get().clear();
             CombatActions::get().clear();
+            VampireFeed::get().clear();
             FollowPace::get().clear();
             CastSpellCapture::get().clear();
             CastSpellExecute::get().clear();
@@ -1079,6 +1081,7 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CombatActions::get().clear();
+                VampireFeed::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
@@ -1133,6 +1136,7 @@ namespace chim {
                 CompanionOrders::get().onGameEnding();
                 FollowActor::get().clear();
                 CombatActions::get().clear();
+                VampireFeed::get().clear();
                 FollowPace::get().clear();
                 CastSpellCapture::get().clear();
                 CastSpellExecute::get().clear();
