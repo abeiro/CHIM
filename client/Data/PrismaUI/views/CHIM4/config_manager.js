@@ -2483,7 +2483,8 @@
             {title: 'Ranges', rows: [
                 {kind: 'number', label: 'NPC Discovery Range', setting: 'Npcs.AddDistance', min: 0, max: 16384, step: 256, decimals: 0, unit: ' units', zero: 'No limit', help: 'NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.'},
                 {kind: 'number', label: 'Hearing Range', setting: 'Context.ListenDistance', min: 256, max: 16384, step: 128, decimals: 0, unit: ' units', zero: '', help: 'Ambient dialogue farther than this is not reported. About 70 units per metre.'},
-                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'}
+                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'},
+                {kind: 'flag', label: 'Perception', setting: 'Perception.Enabled', optional: true, help: 'Lets NPCs use what they see when replying. NPC perception must also be on in the server settings.'}
             ]},
             {title: 'Seats', rows: [
                 {kind: 'number', label: 'Seat Search Range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, decimals: 0, unit: ' units', zero: '', help: 'Seats farther than this from you are not considered for Take a seat.'},
@@ -2888,6 +2889,8 @@
             var type = types[row.kind];
             if (!type) { return true; }
             var entry = values[type[0]][row.setting];
+            // Older plugins omit Perception. Keep the other settings available on those builds.
+            if (row.optional && entry === undefined) { return true; }
             return !!entry && typeof entry.value === type[1] && typeof entry.default === type[1];
         }) && typeof values.status.version === 'string';
     }
@@ -2971,6 +2974,7 @@
                 var section = el('section', 'settings-section');
                 section.appendChild(el('h2', '', card.title));
                 card.rows.forEach(function (row) {
+                    if (row.optional && mcm.values.flags[row.setting] === undefined) { return; }
                     if (row.kind === 'status') {
                         mcmStatusRows(section);
                     } else if (row.kind === 'factions') {

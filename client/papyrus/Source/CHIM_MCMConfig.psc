@@ -563,6 +563,7 @@ function ShowWorld()
 	AddNumber("NPC Discovery Range", "Npcs.AddDistance", 0.0, 16384.0, 256.0, "{0} units", "No limit", "NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.")
 	AddNumber("Hearing Range", "Context.ListenDistance", 256.0, 16384.0, 128.0, "{0} units", "", "Ambient dialogue farther than this is not reported. About 70 units per metre.")
 	AddNumber("Nearby Actor Range", "Context.NearbyDistance", 512.0, 32768.0, 256.0, "{0} units", "", "Actors within this distance are sent with each of your lines, so the line can name them.")
+	AddFlag("Perception", "Perception.Enabled", "Lets NPCs use what they see when replying. NPC perception must also be on in the server settings.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("Seats")

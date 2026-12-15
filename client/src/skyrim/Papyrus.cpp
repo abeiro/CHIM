@@ -366,6 +366,7 @@ namespace {
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
         {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
+        {"Perception.Enabled", [](const chim::Config& argConfig) { return argConfig.perceptionEnabled; }},
         {"VR.Haptics", [](const chim::Config& argConfig) { return argConfig.vrHaptics; }},
         {"VR.LeftHanded", [](const chim::Config& argConfig) { return argConfig.vrLeftHanded; }},
         {"VR.ShowTarget", [](const chim::Config& argConfig) { return argConfig.vrShowTarget; }},
