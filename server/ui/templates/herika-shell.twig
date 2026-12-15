@@ -25,6 +25,7 @@
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-config-hub.css">
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/herika-shell-pilot.css">
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/top-nav.css">
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings-shell.css">
     {% block styles %}{% endblock %}
     {# Last, so the shared page gutters and header bar win over page styles. #}
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/page-shell.css">
@@ -36,6 +37,8 @@
 {% set embedded = embedded|default(false) %}
 {% set current_section = current_section|default('configuration') %}
 {% set config_tab = config_tab|default(null) %}
+{# Pages of the Settings menu show the Settings sidebar (components/settings-nav.twig) instead of the row of pages. #}
+{% set settings_shell = not embedded and nav_menu|default(null) == 'settings' %}
 {% if not embedded %}
 <a class="herika-skip-link" href="#main-content">Skip to content</a>
 <div class="chim-navbar-wrapper">
@@ -43,13 +46,14 @@
 </div>
 {% endif %}
 <main class="d-flex flex-column">
-{% if not embedded %}
+{% if not embedded and not settings_shell %}
     <div class="top-area">
         {# The row of the current menu's pages (components/chim-nav.twig), Control Panel included. #}
 {% block section_navigation %}{% include 'components/chim-nav.twig' %}
 {% endblock %}    </div>
 {% endif %}
-    <div class="content-area flex-grow-1 d-flex overflow-hidden" style="min-height: 0;">
+    <div class="content-area flex-grow-1 d-flex overflow-hidden{{ settings_shell ? ' has-settings-nav' : '' }}" style="min-height: 0;">
+{% if settings_shell %}{% include 'components/settings-nav.twig' %}{% endif %}
         <div id="{{ config_tab|default('page')|e }}" class="tab-content active">
             <div class="embed-wrap">
                 {# Stands in for the donor iframe document: it scrolls inside the frame and carries the embedded page's body styles. #}
@@ -75,6 +79,9 @@
 <script src="{{ ui_base_path|e }}/assets/save-label.js"></script>
 {# The distro assistant bubble and panel, outside the page frame (components/distro-assistant.twig). #}
 {% if not embedded %}{% include 'components/distro-assistant.twig' %}{% endif %}
+{# Ctrl K search over every setting, page, connector, prompt, plugin, profile and NPC (settings-search.js). #}
+{% if not embedded %}{% include 'components/settings-search.twig' %}
+<script src="{{ ui_base_path|e }}/assets/settings-search.js"></script>{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

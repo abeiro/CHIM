@@ -1442,6 +1442,20 @@ window.ChimSettings = (() => {
     // Characters & World) and the Reply word target. No row, draft, kept-exception card or Save All touches them.
     const unlistedSettings = new Set(['llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
+    // The reviewed section of a setting; an unlisted key falls back to the section of its first key segment.
+    const settingTab = (entry) => {
+        if (placement[entry.key]) return placement[entry.key][0];
+        if (['llm','stt','music','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
+        if (entry.group === 'player') return 'player';
+        if (['bgl','quest'].includes(entry.group) || entry.key.startsWith('vision.background.')) return 'world';
+        if (['memory','biography','minime'].includes(entry.group)) return 'ai-memory';
+        if (['context','oghma','location','vision'].includes(entry.group)) return 'context-knowledge';
+        return 'prompt-rechat';
+    };
+    const settingGroup = (entry) => placement[entry.key]?.[1] ?? 'Other settings';
+    const settingLabel = (key) => labels[key] || key.split('.').map((part) => part.replaceAll('_',' ')).join(' · ');
+    // One element ID per setting row and scope; dotted keys become hyphens.
+    const rowId = (global, key) => (global ? 'setting-global-' : 'setting-profile-') + key.replace(/[^a-z0-9]+/gi,'-');
     // Replaces both raw entries of a pair by one row entry at the place of the first one listed. The raw entry objects
     // are shared, so a saved pair updates what presets, import guards and later reads see. A lone raw key stays a row.
     const withPairs = (entries) => entries.flatMap((entry) => {
@@ -1472,6 +1486,7 @@ window.ChimSettings = (() => {
         let disposePresets = null;
         // Settings → Connectors (settings-connectors.js): releases its observers and picker.
         let disposeConnectors = null;
+        let disposeHashLinks = null;
         let busy = false;
         let writes = 0;
         let summaryRead = 0;
@@ -1551,20 +1566,6 @@ window.ChimSettings = (() => {
                 }
             }
         };
-        // The reviewed section of a setting; an unlisted key falls back to the section of its first key segment.
-        const settingTab = (entry) => {
-            if (placement[entry.key]) return placement[entry.key][0];
-            if (['llm','stt','music','tts','speech','decisions'].includes(entry.group)) return 'global-connectors';
-            if (entry.group === 'player') return 'player';
-            if (['bgl','quest'].includes(entry.group) || entry.key.startsWith('vision.background.')) return 'world';
-            if (['memory','biography','minime'].includes(entry.group)) return 'ai-memory';
-            if (['context','oghma','location','vision'].includes(entry.group)) return 'context-knowledge';
-            return 'prompt-rechat';
-        };
-        const settingGroup = (entry) => placement[entry.key]?.[1] ?? 'Other settings';
-        const settingLabel = (key) => labels[key] || key.split('.').map((part) => part.replaceAll('_',' ')).join(' · ');
-        // One element ID per setting row and scope; dotted keys become hyphens.
-        const rowId = (global, key) => (global ? 'setting-global-' : 'setting-profile-') + key.replace(/[^a-z0-9]+/gi,'-');
         // Global connector selects inherit through their empty choice, except those whose explicit 0 means Off (STT, memory, Background Life, Quest Engine).
         // Quest Engine keeps 0 as an explicit Off; once the server declares no default, its empty choice inherits the Decisions connector.
         const offAndInherit = (entry) => jevKeys.has(entry.key) && zeroOff.has(entry.key) && (entry.default === null || entry.default === undefined);
@@ -2655,9 +2656,9 @@ window.ChimSettings = (() => {
             dialog.showModal();
             cancel.focus();
         };
-        // Global categories are links of the shell's Settings menu and row (components/top-nav.twig, chim-nav.twig); a
+        // Global categories are links of the shell's Settings menu and sidebar (components/top-nav.twig, settings-nav.twig); a
         // profile's categories are a smaller tab row inside its editor.
-        const sectionLinks = [...document.querySelectorAll('.chim-top-nav [data-settings-section], .chim-navigation [data-settings-section]')]
+        const sectionLinks = [...document.querySelectorAll('.chim-top-nav [data-settings-section], .chim-navigation [data-settings-section], .chim-settings-nav [data-settings-section]')]
             .filter((link) => Object.hasOwn(categories,link.dataset.settingsSection));
         let activeTab = null;
         const categoryTabs = (available, label = 'Profile setting categories') => `
@@ -3101,6 +3102,19 @@ window.ChimSettings = (() => {
             const requestedTabs = page === 'globals' ? [questLink ? 'world' : null,linkedTab] : [query.get('profile_tab')];
             const initialTab = [...requestedTabs,query.get('settings_tab')].find((tab) => available.some(([key]) => key === tab));
             activate(initialTab ?? available[0][0]);
+            if (page !== 'globals') return;
+            // A row link also shows its row: on load, and when the shell's search links to another row of this page.
+            const revealLinked = () => {
+                let control = null;
+                try { control = document.getElementById(decodeURIComponent(window.location.hash.slice(1))); } catch { return; }
+                const row = control?.closest('.setting-row');
+                if (!row || !container.contains(row) || row.closest('[data-relocated]')) return;
+                activate(row.closest('.settings-panel[data-category]')?.dataset.category);
+                revealRow(row,control);
+            };
+            if (linkedTab) revealLinked();
+            window.addEventListener('hashchange',revealLinked);
+            disposeHashLinks = () => window.removeEventListener('hashchange',revealLinked);
         };
         // A named profile's categorised settings editor: category tabs, the saved differences, Add override (which lists
         // the settings that follow Global), the rows (renderRow and wireSettings) and Find a setting. `title` and `hint` are trusted HTML.
@@ -3591,7 +3605,9 @@ window.ChimSettings = (() => {
             if (dirty() || page !== 'profiles' || !selected) return false;
             try { return Number(window.sessionStorage.getItem(appliedKey(selected)) || 0) > profileReadAt; } catch { return false; }
         };
-        return {navigate,discarded:() => discarded,stale,dispose:() => {disposeRules?.();disposePresets?.();disposeConnectors?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
+        return {navigate,discarded:() => discarded,stale,dispose:() => {disposeRules?.();disposePresets?.();disposeConnectors?.();disposeHashLinks?.();disposed = true;generation++;copyDialog?.retire();window.removeEventListener('beforeunload',beforeUnload);}};
     }
-    return {mount};
+    // The shell's search (settings-search.js) names each setting as this page does and links to its row.
+    const catalog = {categories,groupTitles,relocated,editable,settingPairs,settingTab,settingGroup,settingLabel,descriptionOf,rowId};
+    return {mount,catalog};
 })();

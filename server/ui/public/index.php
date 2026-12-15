@@ -69,6 +69,9 @@ if (is_string($requestHost) && preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,25
 $twig->getEnvironment()->addGlobal('distro_home_url', 'http://' . $distroHost . ':8081/Dwemer-Dashboard/index.php');
 // The distro assistant widget (components/distro-assistant.twig) on every page of both shells talks to these routes.
 $twig->getEnvironment()->addGlobal('assistant_api_path', $apiRootPath . '/assistant');
+// The search dialog (components/settings-search.twig) on every page of the HerikaServer shell reads these APIs.
+$twig->getEnvironment()->addGlobal('search_api_base', $apiBasePath);
+$twig->getEnvironment()->addGlobal('search_api_root', $apiRootPath);
 $app->add(TwigMiddleware::create($app, $twig));
 
 // Old bookmarks the UI still answers. Each redirects (302, Cache-Control: no-store) before any page is chosen; query
