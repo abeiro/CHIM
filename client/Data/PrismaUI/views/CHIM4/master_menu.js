@@ -228,6 +228,12 @@
         portrait.removeAttribute('src');
         // A stored portrait that cannot load leaves the silhouette, never a broken picture.
         portrait.onerror = function () { portrait.onerror = null; portrait.removeAttribute('src'); };
+        // Only old renderer-sized gallery headshots need a matte. Leave window screenshots and live textures alone.
+        portrait.classList.remove('saved-headshot');
+        portrait.onload = function () {
+            this.classList.toggle('saved-headshot', this.src.indexOf('/gallery/file/') !== -1 &&
+                (this.naturalWidth === 768 || this.naturalWidth === 576) && this.naturalHeight === 768);
+        };
         if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
         wheelSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
         selectSlot(0);

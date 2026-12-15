@@ -97,6 +97,27 @@ namespace chim {
             }
             return;
         }
+        // Let the renderer collect standing loops from the portraits we already owe before it draws
+        // seated or busy actors. Manual refresh stays first. No extra shots and no live pose changes.
+        constexpr std::size_t PRIME_LIMIT = 16;
+        const auto end = candidates.begin() + std::min(PRIME_LIMIT, candidates.size());
+        const auto standing = std::find_if(candidates.begin(), end, [player](const std::string& argRid) {
+            const auto agent = AgentRegistry::get().find(argRid);
+            if (!agent || agent->state != Agent::State::MANAGED || !agent->actorHandle) {
+                return false;
+            }
+            const auto actor = RE::Actor::LookupByHandle(agent->actorHandle);
+            if (!actor || !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDead() || actor->IsDeleted()) {
+                return false;
+            }
+            const auto* state = actor->AsActorState();
+            return state && actor->GetPosition().GetDistance(player->GetPosition()) <= MAX_DISTANCE &&
+                state->GetSitSleepState() == RE::SIT_SLEEP_STATE::kNormal && !state->IsWeaponDrawn() &&
+                !actor->IsMoving() && !actor->IsInCombat() && !actor->IsSneaking() && !actor->GetOccupiedFurniture().get();
+        });
+        if (standing != end) {
+            std::iter_swap(candidates.begin(), standing);
+        }
         for (const auto& rid : candidates) {
             if (start(rid, false)) {
                 return;

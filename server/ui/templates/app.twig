@@ -12,6 +12,16 @@
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/player-books.css">{% endif %}
 {% endblock %}
 {% block content %}
+<svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+        <!-- Only the near-black matte of old JPEG portraits reveals the header. Close tiny gaps in hair and eyes. -->
+        <filter id="portrait-matte" color-interpolation-filters="sRGB">
+            <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  18 18 18 0 0"/>
+            <feMorphology operator="dilate" radius="1" result="mask"/>
+            <feComposite in="SourceGraphic" in2="mask" operator="in"/>
+        </filter>
+    </defs>
+</svg>
 {% if player_page %}
 {# Stands in for the donor player_management.php <main>: herika-shell.twig already owns <main> and #main-content.
    The wrapper stays neutral because a #entity/ hash (Browse all playthroughs, All records) shows the generic browser here;

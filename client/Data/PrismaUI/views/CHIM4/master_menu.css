@@ -241,7 +241,11 @@
 }
 .npc-wheel-portrait svg, .npc-wheel-portrait img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: block; }
 .npc-wheel-portrait svg { fill: var(--chim-text-muted, #a9a7a0); opacity: 0.6; }
-.npc-wheel-portrait img { object-fit: cover; }
+.npc-wheel-portrait img { object-fit: cover; object-position: center 20%; }
+/* The wheel also displays saved portraits from before the renderer added the star field. */
+.npc-wheel-portrait:has(img[src*="/gallery/file/"]) { background: #111 url('navbarback.png') 88.57% center / auto 100% no-repeat; }
+.npc-wheel-portrait:has(img[src*="/gallery/file/"]) svg { visibility: hidden; }
+.npc-wheel-portrait img.saved-headshot { filter: url(#portrait-matte); }
 .npc-wheel-portrait img:not([src]) { visibility: hidden; }
 #npc-wheel-name {
     margin: 0;

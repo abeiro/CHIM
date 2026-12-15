@@ -16,6 +16,7 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <cmath>
 #include <algorithm>
 #include <stdexcept>
 #include <thread>
@@ -38,6 +39,27 @@ namespace chim {
                 return false;
             }
             return GetWindow(argWindow, GW_OWNER) == nullptr;
+        }
+
+        constexpr UINT SKY_SIDE = 465;
+
+        // Decode one square of the header once. Keep only its pixels, never an apartment-bound decoder.
+        std::string portraitSky() {
+            winrt::com_ptr<IWICImagingFactory> factory;
+            winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(factory.put())));
+            winrt::com_ptr<IWICBitmapDecoder> decoder;
+            winrt::check_hresult(factory->CreateDecoderFromFilename(L"Data/PrismaUI/views/CHIM4/navbarback.png",
+                nullptr, GENERIC_READ, WICDecodeMetadataCacheOnDemand, decoder.put()));
+            winrt::com_ptr<IWICBitmapFrameDecode> frame;
+            winrt::check_hresult(decoder->GetFrame(0, frame.put()));
+            winrt::com_ptr<IWICBitmapSource> source;
+            winrt::check_hresult(WICConvertBitmapSource(GUID_WICPixelFormat32bppRGBA, frame.get(), source.put()));
+            const WICRect area{4690, 0, SKY_SIDE, SKY_SIDE};
+            std::string pixels(SKY_SIDE * SKY_SIDE * 4, '\0');
+            winrt::check_hresult(source->CopyPixels(&area, SKY_SIDE * 4, static_cast<UINT>(pixels.size()),
+                reinterpret_cast<BYTE*>(pixels.data())));
+            return pixels;
         }
 
         // Downscale and encode BGRA into a bounded in-memory JPEG. No file is created.
@@ -285,20 +307,40 @@ namespace chim {
             argRgba.size() != 4ULL * argWidth * argHeight) {
             return {};
         }
-        // The renderer supplies premultiplied colour on black. Keep the black background for JPEG.
-        bool visible = false;
-        for (std::size_t i = 0; i < argRgba.size(); i += 4) {
-            visible |= argRgba[i + 3] != 0;
-            std::swap(argRgba[i], argRgba[i + 2]);
-            argRgba[i + 3] = static_cast<char>(255);
-        }
-        if (!visible) {
-            return {};
-        }
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         struct Apartment {
             ~Apartment() { winrt::uninit_apartment(); }
         } apartment;
+        static const auto sky = portraitSky();
+
+        // Blend before both the live preview and the JPEG. The renderer premultiplies in linear light.
+        auto* pixels = reinterpret_cast<BYTE*>(argRgba.data());
+        const auto* stars = reinterpret_cast<const BYTE*>(sky.data());
+        bool visible = false;
+        for (unsigned y = 0; y < argHeight; ++y) {
+            for (unsigned x = 0; x < argWidth; ++x) {
+                auto* pixel = pixels + (y * argWidth + x) * 4;
+                const auto alpha = pixel[3];
+                visible |= alpha != 0;
+                if (alpha < 255) {
+                    const auto* background = stars + ((y * SKY_SIDE / argHeight) * SKY_SIDE + x * SKY_SIDE / argWidth) * 4;
+                    for (int channel = 0; channel < 3; ++channel) {
+                        if (!alpha) {
+                            pixel[channel] = background[channel];
+                        } else {
+                            const auto light = std::pow(pixel[channel] / 255.0, 2.2) +
+                                (1.0 - alpha / 255.0) * std::pow(background[channel] / 255.0, 2.2);
+                            pixel[channel] = static_cast<BYTE>(255 * std::pow(std::min(1.0, light), 1.0 / 2.2));
+                        }
+                    }
+                }
+                std::swap(pixel[0], pixel[2]);
+                pixel[3] = 255;
+            }
+        }
+        if (!visible) {
+            return {};
+        }
         return encodeJpeg({argRgba.data(), argWidth * 4, 0}, argWidth, argHeight, argPortrait);
     }
 
