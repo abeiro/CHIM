@@ -10,7 +10,7 @@
 .sc-control { flex: 1 1 auto; width: 100%; font-size: 12px; }
 .sc-control [hidden], .setting-row [hidden] { display: none !important; }
 .sc-control > :is(input, select, textarea) { max-width: 100%; min-width: 0; margin: 0; }
-body .sc-control :is(input[type=number], select.sc-unit, select.sc-presets, .sc-add) {
+body .sc-control :is(input[type=number], select.sc-presets, .sc-add) {
     flex: 0 1 auto;
     box-sizing: border-box;
     width: auto !important;
@@ -21,8 +21,8 @@ body .sc-control :is(input[type=number], select.sc-unit, select.sc-presets, .sc-
     font-variant-numeric: tabular-nums;
 }
 body .sc-control input[type=number] { width: 6.6rem !important; }
-body .sc-control.sc-slider input[type=number], body .sc-control input.sc-amount { width: 5rem !important; }
-body .sc-control :is(select.sc-unit, select.sc-presets, select.sc-add) { padding-right: 24px !important; }
+body .sc-control.sc-slider input[type=number] { width: 5rem !important; }
+body .sc-control :is(select.sc-presets, select.sc-add) { padding-right: 24px !important; }
 body .sc-control :is(input,select,button,textarea):focus-visible, body button.sc-reset:focus-visible,
 body .setting-rule-table input:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738) !important; outline-offset: 2px; }
 .sc-unit, .sc-state, .sc-option small { color: var(--chim-muted, #aaa69e); }

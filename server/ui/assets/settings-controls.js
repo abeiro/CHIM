@@ -120,22 +120,15 @@ window.ChimSettingControls = (() => {
         };
     };
 
-    // Only offer conversions that can be represented in the original unit without rounding.
+    // Presets and custom values always use the setting's stored unit, including per-event waits.
     const duration = (box, input, {label, unit, min, max, integer, fallback}) => {
-        const scales = {ms:1, s:1000, min:60000, h:3600000};
         const base = {ms:1, seconds:1000, minutes:60000}[unit];
-        const units = Object.entries(scales).filter(([, scale]) => scale >= base && scale <= Math.max(base, max * base));
-        const best = n => units.filter(([, scale]) => n > 0 && (n * base) % scale === 0).at(-1) || units[0];
-        const describe = n => {
-            const [name, scale] = best(n);
-            return (n * base / scale) + ' ' + name;
-        };
+        const suffix = {ms:'ms', seconds:'s', minutes:'min'}[unit];
+        const describe = n => n + ' ' + suffix;
         const amount = node('input', 'sc-amount');
         Object.assign(amount, {type:'number', step:'any', placeholder:input.placeholder});
-        amount.setAttribute('aria-label', label);
-        const unitSelect = node('select', 'sc-unit');
-        unitSelect.setAttribute('aria-label', label + ' unit');
-        for (const [name, scale] of units) unitSelect.add(new Option(name, scale / base));
+        amount.setAttribute('aria-label', label + ' (' + suffix + ')');
+        const unitLabel = node('span', 'sc-unit', suffix);
         const compact = fallback !== undefined;
         const presets = node(compact ? 'select' : 'span', 'sc-presets');
         const choices = [0, 100, 250, 500, 1000, 1500, 2000, 3000, 5000, 10000, 30000, 60000, 120000, 180000,
@@ -146,10 +139,10 @@ window.ChimSettingControls = (() => {
         let previous;
         // A deliberate reset clears even an invalid custom entry whose stored field is already blank.
         input.addEventListener('settings-reset', () => { previous = undefined; });
-        // Changing units edits the duration. Invalid fractions stay visible and block Save.
+        // Invalid fractions stay visible and block Save.
         const update = () => {
             editing = true;
-            const n = amount.valueAsNumber * Number(unitSelect.value);
+            const n = amount.valueAsNumber;
             const valid = n >= min && n <= max && (!integer || Number.isInteger(n));
             amount.setCustomValidity(valid ? '' : 'Use ' + describe(min) + ' to ' + describe(max) + ' in whole ' + unit + '.');
             amount.setAttribute('aria-invalid', String(!valid));
@@ -157,7 +150,6 @@ window.ChimSettingControls = (() => {
             editing = false;
         };
         amount.addEventListener('input', update);
-        unitSelect.addEventListener('change', update);
         if (compact) {
             presets.setAttribute('aria-label', label);
             presets.add(new Option('Default (' + describe(fallback) + ')', ''));
@@ -169,12 +161,11 @@ window.ChimSettingControls = (() => {
                     edit(input, presets.value);
                 }
                 else {
-                    amount.hidden = unitSelect.hidden = false;
+                    amount.hidden = unitLabel.hidden = false;
                     amount.focus();
                     amount.select();
                 }
             });
-            box.append(presets);
         } else {
             const popular = unit === 'ms' ? [100, 250, 500, 1000, 1500, 2000] : [60, 180, 300, 600, 3600].map(n => n * 1000 / base);
             const quick = popular.filter(n => choices.includes(n));
@@ -185,22 +176,19 @@ window.ChimSettingControls = (() => {
                 presets.append(chip);
             }
         }
-        box.append(amount, unitSelect);
-        if (!compact) box.append(presets);
+        box.append(presets, amount, unitLabel);
         return () => {
             const value = input.value === '' ? fallback : Number(input.value);
-            amount.disabled = unitSelect.disabled = presets.disabled = input.disabled;
+            amount.disabled = presets.disabled = input.disabled;
             const changed = previous !== input.value;
             previous = input.value;
             if (!editing && (changed || !compact || presets.value !== 'custom') && (changed || !amount.validity.customError)) {
                 amount.setCustomValidity('');
                 amount.removeAttribute('aria-invalid');
-                const ratio = best(value)[1] / base;
-                unitSelect.value = String(ratio);
-                amount.value = value === undefined ? '' : value / ratio;
+                amount.value = value ?? '';
                 if (compact) {
                     presets.value = choices.includes(value) || input.value === '' ? input.value : 'custom';
-                    amount.hidden = unitSelect.hidden = presets.value !== 'custom';
+                    amount.hidden = unitLabel.hidden = presets.value !== 'custom';
                 }
             }
             if (!compact) for (const chip of presets.children) {
