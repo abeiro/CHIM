@@ -1,6 +1,6 @@
 /**
  * The shell's search dialog (components/settings-search.twig). Ctrl K (Cmd K) on any page of the HerikaServer shell,
- * or the Settings sidebar's Search button, opens it. It finds settings, pages, connectors, prompts, plugins, profiles
+ * or the Settings bar's Search button, opens it. It finds settings, pages, connectors, prompts, plugins, profiles
  * and NPCs, and opens the one chosen. Nothing is changed from here.
  *
  * Pages are written into the dialog by the server. Everything else is read the first time the dialog opens: the

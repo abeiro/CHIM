@@ -32,13 +32,14 @@ with their icons, its sections side by side; one opens at a time and Escape or a
 outside click closes it, and double-clicking a menu title opens its first page
 (`assets/top-nav.js`). Under the bar, a row shows the
 pages of the current page's menu, one box per section
-(`components/chim-nav.twig`). The pages of the Settings menu show a **Settings
-sidebar** instead (`components/settings-nav.twig`, `assets/settings-shell.css`):
-the same sections down the left of the page, with a Search button on top. Below
-760px it becomes one row that scrolls sideways. Below 1000px the menus fold into one **Pages** menu.
+(`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
+bar** there instead (`components/settings-nav.twig`, `assets/settings-shell.css`),
+in the top bar's format: every section of the menu side by side under a small
+heading, the current page underlined in orange, and a Search button at the right
+end. When the pages do not fit, they scroll sideways. Below 1000px the menus fold into one **Pages** menu.
 
 **Search** (Ctrl K or Cmd K on any page of the HerikaServer shell, or the
-sidebar's Search button; `components/settings-search.twig`,
+Settings bar's Search button; `components/settings-search.twig`,
 `assets/settings-search.js`) finds settings, pages, connectors, prompts,
 plugins, profiles and NPCs, and opens the one chosen; it changes nothing. Pages
 come from `ui/nav.php`. The first time it opens it reads the setting names and

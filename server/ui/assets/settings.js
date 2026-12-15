@@ -2656,7 +2656,7 @@ window.ChimSettings = (() => {
             dialog.showModal();
             cancel.focus();
         };
-        // Global categories are links of the shell's Settings menu and sidebar (components/top-nav.twig, settings-nav.twig); a
+        // Global categories are links of the shell's Settings menu and Settings bar (components/top-nav.twig, settings-nav.twig); a
         // profile's categories are a smaller tab row inside its editor.
         const sectionLinks = [...document.querySelectorAll('.chim-top-nav [data-settings-section], .chim-navigation [data-settings-section], .chim-settings-nav [data-settings-section]')]
             .filter((link) => Object.hasOwn(categories,link.dataset.settingsSection));

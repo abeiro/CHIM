@@ -1,10 +1,10 @@
 /** The top bar's menus (components/top-nav.twig), in both page shells: one open at a time, closed by Escape or a click outside; a double-click on a title opens its first page. */
 (() => {
     'use strict';
-    // On narrow screens the row of the current menu's pages, or the Settings sidebar, scrolls sideways; start it at the current page.
+    // On narrow screens the row of the current menu's pages, or the Settings bar's pages, scrolls sideways; start it at the current page.
     const current = document.querySelector('.chim-subnav .tab-button.active, .chim-settings-nav-link.active');
-    const strip = current?.closest('.tab-buttons, .chim-settings-nav');
-    if (strip && strip.scrollWidth > strip.clientWidth && getComputedStyle(strip).overflowX !== 'hidden') {
+    const strip = current?.closest('.tab-buttons, .chim-settings-nav-groups');
+    if (strip && strip.scrollWidth > strip.clientWidth) {
         const left = current.getBoundingClientRect().left - strip.getBoundingClientRect().left + strip.scrollLeft;
         strip.scrollLeft = left - (strip.clientWidth - current.offsetWidth) / 2;
     }

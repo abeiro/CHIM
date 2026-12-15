@@ -1,27 +1,30 @@
 {#
-  The Settings sidebar: on every page of the top bar's Settings menu it replaces the row of pages under the bar.
-  It lists the menu's sections (nav.chim sections whose `menu` is settings, ui/nav.php) down the left of the page,
-  with the search button (settings-search.js) at the top. The router names the current page (nav_current).
+  The Settings bar: on every page of the top bar's Settings menu it replaces the row of pages under the top bar.
+  One bar in the top bar's format holds every section of that menu (nav.chim sections whose `menu` is settings,
+  ui/nav.php), each with its small heading, and the search button (settings-search.js) at its right end. The router
+  names the current page (nav_current), which gets the top bar's orange underline.
   The Global categories keep data-settings-section, so on the Settings page settings.js switches them in place and
   marks the active one; settings-page.js guards the other links while the editor holds unsaved changes.
-  Below 760px wide the sidebar becomes one row that scrolls sideways (settings-shell.css).
+  When the pages do not fit, the row of pages scrolls sideways (settings-shell.css; top-nav.js starts it at the current page).
 #}
 {% set nav_current = nav_current|default(null) %}
 <nav class="chim-settings-nav" aria-label="Settings pages">
+    <div class="chim-settings-nav-groups">
+{% for section in nav.chim|filter(section => section.menu == 'settings') %}
+        <section class="chim-settings-nav-group" aria-label="{{ section.label|e }}">
+            <span class="chim-settings-nav-head" aria-hidden="true">{{ section.label }}</span>
+            <ul>
+{% for item in section.items %}
+{% set on = item.key == nav_current %}
+                <li><a class="chim-settings-nav-link{{ on ? ' active' : '' }}" href="{{ (ui_base_path ~ item.href)|e }}"
+                    {%- if item.settings_section|default(false) %} data-settings-section="{{ item.key|e }}"{% endif %}
+                    {%- if on %} aria-current="page"{% endif %}><span class="chim-settings-nav-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a></li>
+{% endfor %}
+            </ul>
+        </section>
+{% endfor %}
+    </div>
     <button type="button" class="chim-settings-nav-search" data-chim-search-open aria-label="Search (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
         <span aria-hidden="true">🔎</span><span class="chim-settings-nav-search-text">Search</span><kbd>Ctrl K</kbd>
     </button>
-{% for section in nav.chim|filter(section => section.menu == 'settings') %}
-    <section class="chim-settings-nav-group" aria-label="{{ section.label|e }}">
-        <p class="chim-settings-nav-head" aria-hidden="true">{{ section.label }}</p>
-        <ul>
-{% for item in section.items %}
-{% set on = item.key == nav_current %}
-            <li><a class="chim-settings-nav-link{{ on ? ' active' : '' }}" href="{{ (ui_base_path ~ item.href)|e }}"
-                {%- if item.settings_section|default(false) %} data-settings-section="{{ item.key|e }}"{% endif %}
-                {%- if on %} aria-current="page"{% endif %}><span class="chim-settings-nav-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span></a></li>
-{% endfor %}
-        </ul>
-    </section>
-{% endfor %}
 </nav>
