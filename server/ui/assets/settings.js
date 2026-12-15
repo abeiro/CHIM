@@ -3144,6 +3144,9 @@ window.ChimSettings = (() => {
             const itt = Array.isArray(ittRows) ? {
                 items:ittRows.filter((item) => Number.isSafeInteger(Number(item?.id)) && Number(item.id) > 0)
                     .map((item) => ({id:Number(item.id),label:typeof item.label === 'string' ? item.label : '',
+                        // Keep only the vision editor's service identifier for the picker.
+                        icon:item.driver === 'local' ? (/\/\/(127\.0\.0\.1|localhost):1234\//i.test(item.url) ? 'dwemerdistro' : 'custom')
+                            : item.driver === 'openai' && /^https?:\/\/api\.nano-gpt\.com(?:[/:]|$)/i.test(item.url) ? 'nanogpt' : item.driver,
                         ...(typeof item.model === 'string' ? {model:item.model} : {}),...(typeof item.driver === 'string' ? {driver:item.driver} : {})}))
                     .sort((a,b) => a.label.localeCompare(b.label) || a.id - b.id),
                 total:Array.isArray(ittChoices) ? ittChoices.length : Number.isSafeInteger(ittList?.total) ? ittList.total : ittRows.length,
@@ -3330,7 +3333,7 @@ window.ChimSettings = (() => {
                 const globalEntries = new Map(entries.map((entry) => [entry.key,entry]));
                 // Chat modes list chat connectors only, as the chat fallback does.
                 const chatChoices = choicesFor({key:'llm.dialogue_fallback_connector_id'},data.choices);
-                const wired = connectorView.wire({container,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories,activate,
+                const wired = connectorView.wire({container,uiBase,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories,activate,
                     jevChoices:(key) => rowChoices.get(rowId(true,key)) ?? null,chatModes:Array.isArray(chatModes?.items) ? chatModes.items : null,chatChoices,
                     api:(path, body, method) => api(path,body,method)});
                 disposeConnectors = wired.dispose;
