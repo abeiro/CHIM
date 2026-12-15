@@ -1016,6 +1016,7 @@ final class LocationManager
                 'y' => $marker['position'][1] ?? null,
                 'z' => $marker['position'][2] ?? null,
                 'disabled' => $marker['disabled'],
+                'map_icon' => $marker['map_icon'],
             ];
         }
         $markersChanged = Location::replaceMarkers($saved['location_id'], array_values($markers));

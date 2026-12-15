@@ -455,7 +455,9 @@ final class BglManager
      *
      * @param ?int $mapWorldspaceId The map worldspace (BglMapRegistry worldspace_id); null lists nothing.
      * @param bool $withHolds List the holds without a position too (maps with hold regions).
-     * @return list<array{id: int, name: string, tags: list<string>, parent: ?int, hold: ?int, x: ?float, y: ?float, own: bool}>
+     * map_icon is the game's map icon of the place's map marker (an enabled one first), or null.
+     *
+     * @return list<array{id: int, name: string, tags: list<string>, parent: ?int, hold: ?int, x: ?float, y: ?float, own: bool, map_icon: ?int}>
      */
     public function mapCatalog(string $playthroughId, ?int $mapWorldspaceId, bool $withHolds = true): array
     {
@@ -465,6 +467,17 @@ final class BglManager
         $rows = array_values(array_filter(Location::allLocations(), static fn (array $row): bool => !$row['hidden']
             && ($row['kind'] !== Location::KIND_PLAYER || $row['playthrough_id'] === $playthroughId)));
         $holds = $withHolds ? array_fill_keys(array_filter(array_column($rows, 'hold_location_id'), 'is_int'), true) : [];
+        $icons = [];
+        foreach (Location::allMarkersByLocation() as $locationId => $markers) {
+            foreach ($markers as $marker) {
+                if ($marker['marker_type'] === 'map_marker' && $marker['map_icon'] !== null && (!isset($icons[$locationId]) || !$marker['disabled'])) {
+                    $icons[$locationId] = $marker['map_icon'];
+                    if (!$marker['disabled']) {
+                        break;
+                    }
+                }
+            }
+        }
         $places = [];
         foreach ($rows as $row) {
             $id = $row['location_id'];
@@ -481,6 +494,7 @@ final class BglManager
                 'x' => $onMap ? round((float) $row['map_x']) : null,
                 'y' => $onMap ? round((float) $row['map_y']) : null,
                 'own' => $onMap && !in_array($row['position_source'], ['parent', 'none'], true),
+                'map_icon' => $icons[$id] ?? null,
             ];
         }
 

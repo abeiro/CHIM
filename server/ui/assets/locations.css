@@ -59,6 +59,10 @@ body .locations-page .table-container .location-open:hover { color: rgb(242, 124
 .locations-page .table-container tbody tr:hover td { background: rgba(242, 124, 17, 0.05); }
 .locations-page .table-container tr[aria-current="true"] td { background: rgba(242, 124, 17, 0.12); }
 .locations-page .locations-muted { display: block; color: #999; font-size: 0.75rem; }
+/* The location's map icon (place-icons.js) before its name; the name and badges wrap beside it. */
+.locations-page .locations-icon { display: inline-block; margin-right: 8px; vertical-align: middle; line-height: 0; }
+.locations-page .locations-icon svg { display: block; }
+.locations-page .table-container td:first-child { padding-left: 8px !important; }
 
 /* Source and state badges in the library-source shape (shell-pilot.css): Game reads as Stock, shared as Custom and
    this playthrough's as Manual. */

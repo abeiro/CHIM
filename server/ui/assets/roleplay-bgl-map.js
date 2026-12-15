@@ -39,42 +39,9 @@
     const TERRAIN = {cell: 4096, px: 256, levels: [32, 16, 8, 4], slack: 1.5, loading: 12};
     // Skyrim's cells, for a page that gives no map.
     const SKYRIM_MAP = {id: 'skyrim', name: 'Skyrim', cells: {x0: -96, y0: -96, x1: 95, y1: 95}, levels: [32, 16, 8, 4], regions: 'holds'};
-    // Place icons: chim's own glyphs (16 x 16 path data), picked by the first matching catalog tag, so the most specific
-    // kind wins (an inn is an inn before it is a house). The colour says the family: settled places gold, sacred ivory,
-    // military steel, work tan, hostile camps orange, dungeons red, Dwarven teal, dragons violet, water blue, wilds green.
-    const FAMILIES = {settled: '#f1c86d', sacred: '#ece3c8', military: '#a9bfd4', work: '#cfa66b', hostile: '#e88a5c', dungeon: '#d9675a',
-        dwarven: '#6fc9bd', dragon: '#bb92dc', water: '#86b8e0', wild: '#93c97c', other: '#cbbd98'};
-    const KINDS = [
-        {key: 'city', label: 'City', family: 'settled', tags: ['city'], fill: true, path: 'M2 14V6h2.5v2H6V4.5h4V8h1.5V6H14v8z'},
-        {key: 'castle', label: 'Castle or palace', family: 'settled', tags: ['castle', "steward's dwelling"], path: 'M2.5 12.5l1-7 3 3L8 4l1.5 4.5 3-3 1 7z'},
-        {key: 'temple', label: 'Temple', family: 'sacred', tags: ['temple'], path: 'M8 2.5l5.5 4h-11zM4 8v5M8 8v5M12 8v5M2.5 13.5h11'},
-        {key: 'cemetery', label: 'Hall of the Dead', family: 'sacred', tags: ['cemetery'], path: 'M4.5 13.5V7a3.5 3.5 0 0 1 7 0v6.5zM8 7.5v4M6.3 9h3.4'},
-        {key: 'inn', label: 'Inn', family: 'settled', tags: ['inn'], path: 'M4 4.5h6v9H4zM10 6.5h1.5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H10M4 7h6'},
-        {key: 'store', label: 'Shop', family: 'settled', tags: ['store'], path: 'M8 3v10M5 13.5h6M3 5.5h10M3 5.5l-1.5 4a1.5 1.5 0 0 0 3 0zM13 5.5l-1.5 4a1.5 1.5 0 0 0 3 0z'},
-        {key: 'guild', label: 'Guild', family: 'settled', tags: ['guild'], path: 'M3 3l10 10M13 3L3 13M2 10.5l3.5 3.5M14 10.5l-3.5 3.5'},
-        {key: 'player', label: 'Player home', family: 'settled', tags: ['player house'], path: 'M2.5 8a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M7.5 8H14M12 8v2.5M10 8v1.8'},
-        {key: 'jail', label: 'Jail', family: 'military', tags: ['jail'], path: 'M3 3h10v10H3zM6.3 3v10M9.7 3v10'},
-        {key: 'fort', label: 'Fort or barracks', family: 'military', tags: ['fort', 'barracks'], path: 'M8 2l5.5 2v4c0 3.2-2.5 5.2-5.5 6-3-.8-5.5-2.8-5.5-6V4z'},
-        {key: 'warcamp', label: 'Military camp', family: 'military', tags: ['military camp'], path: 'M1.5 13.5h13M3 13.5L8 5l5 8.5M8 13.5v-3M8 5V2l3 1-3 1'},
-        {key: 'farm', label: 'Farm', family: 'work', tags: ['farm'], path: 'M8 14V3M8 5.5L5.5 3.5M8 5.5l2.5-2M8 8.5L5.5 6.5M8 8.5l2.5-2M8 11.5L5.5 9.5M8 11.5l2.5-2'},
-        {key: 'mill', label: 'Lumber mill', family: 'work', tags: ['lumber mill'], path: 'M3 8a5 5 0 1 0 10 0a5 5 0 1 0-10 0M8 3v10M3 8h10'},
-        {key: 'mine', label: 'Mine', family: 'work', tags: ['mine'], path: 'M2 6.5C5 3 11 3 14 6.5M8 4.2V14'},
-        {key: 'town', label: 'Town or settlement', family: 'settled', tags: ['town', 'settlement'], path: 'M1.5 13.5v-5L5 5.5l3.5 3v5zM8.5 13.5V7l3-2.5 3 2.5v6.5zM1.5 13.5h13'},
-        {key: 'orc', label: 'Orc stronghold', family: 'hostile', tags: ['orc stronghold'], path: 'M2 14V5l3 2 3-4 3 4 3-2v9zM6 14v-3h4v3'},
-        {key: 'dragon', label: 'Dragon lair', family: 'dragon', tags: ['dragon lair'], path: 'M8 5L1.5 2.5l2 6-1.5 3L8 9.5l6 2-1.5-3 2-6zM8 5v8.5'},
-        {key: 'crypt', label: 'Crypt or barrow', family: 'dungeon', tags: ['draugr crypt', 'dragon priest lair'], path: 'M3.5 9a4.5 4.5 0 1 1 9 0v2h-2v2.5h-5V11h-2zM6.2 8.6h.2M9.6 8.6h.2'},
-        {key: 'dwarven', label: 'Dwarven ruin', family: 'dwarven', tags: ['dwarven ruin', 'dwarven automatons'], path: 'M5 8a3 3 0 1 0 6 0a3 3 0 1 0-6 0M8 1.5V4M8 12v2.5M1.5 8H4M12 8h2.5M3.4 3.4l1.8 1.8M10.8 10.8l1.8 1.8M12.6 3.4l-1.8 1.8M5.2 10.8l-1.8 1.8'},
-        {key: 'giant', label: 'Giant camp', family: 'hostile', tags: ['giant camp'], path: 'M3.5 13.5l5-6M8 4.5a3 3 0 1 1 4 4l-2.5 1.5-3-3z'},
-        {key: 'camp', label: 'Bandit or Forsworn camp', family: 'hostile', tags: ['bandit camp', 'forsworn camp'], path: 'M1.5 13.5h13M3 13.5L8 4l5 9.5M8 13.5l-1.5-3h3z'},
-        {key: 'ship', label: 'Ship or shipwreck', family: 'water', tags: ['shipwreck', 'ship'], path: 'M8 4.5v9.5M5.5 6.5h5M3 10c0 2.5 2.5 4 5 4s5-1.5 5-4M8 1.5a1.5 1.5 0 1 1 0 3a1.5 1.5 0 1 1 0-3'},
-        {key: 'grove', label: 'Grove or nest', family: 'wild', tags: ['spriggan grove', 'hagraven nest'], path: 'M3 13C3 7 7 3 13 3c0 6-4 10-10 10zM3 13l6-6'},
-        {key: 'lair', label: 'Lair, den or hive', family: 'dungeon', tags: ['vampire lair', 'warlock lair', 'werewolf lair', 'falmer hive', 'animal den'], path: 'M1.5 8C3.5 4.5 12.5 4.5 14.5 8 12.5 11.5 3.5 11.5 1.5 8zM6.5 8a1.5 1.5 0 1 0 3 0 1.5 1.5 0 1 0-3 0'},
-        {key: 'dungeon', label: 'Dungeon or cave', family: 'dungeon', tags: ['dungeon'], path: 'M1.5 13.5C2.5 7 5 3.5 8 3.5s5.5 3.5 6.5 10M5 13.5c0-3 1.3-5 3-5s3 2 3 5'},
-        {key: 'house', label: 'House', family: 'settled', tags: ['house', 'dwelling', 'habitation'], path: 'M2.5 8L8 3.5 13.5 8M4 7v6.5h8V7M7 13.5v-3h2v3'},
-        {key: 'place', label: 'Other place', family: 'other', tags: [], path: 'M8 2.5L13 8l-5 5.5L3 8z'},
-    ];
-    for (const kind of KINDS) kind.glyph = new Path2D(kind.path);
-    const kindOf = tags => KINDS.find(kind => kind.tags.some(tag => tags.includes(tag))) || KINDS[KINDS.length - 1];
+    // Place icons: chim's own glyphs, shared with the Locations page (place-icons.js).
+    const {FAMILIES, KINDS, kindOf, kindOfMarker} = window.ChimPlaceIcons;
+    const GLYPHS = new Map(KINDS.map(kind => [kind, new Path2D(kind.path)]));
     // Draws a place's icon: a dark disc ringed in its family colour, the glyph inside.
     const drawIcon = (context, x, y, r, kind, highlight) => {
         const colour = FAMILIES[kind.family];
@@ -86,7 +53,7 @@
         const s = r * 1.25 / 16;
         context.translate(x - 8 * s, y - 8 * s); context.scale(s, s);
         context.lineCap = 'round'; context.lineJoin = 'round'; context.lineWidth = 1.6;
-        if (kind.fill) { context.fillStyle = colour; context.fill(kind.glyph); } else { context.strokeStyle = colour; context.stroke(kind.glyph); }
+        if (kind.fill) { context.fillStyle = colour; context.fill(GLYPHS.get(kind)); } else { context.strokeStyle = colour; context.stroke(GLYPHS.get(kind)); }
         context.restore();
     };
     const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -105,7 +72,8 @@
             placed: Number.isFinite(p.x) && Number.isFinite(p.y),
         }));
         const byId = new Map(places.map(p => [p.id, p]));
-        for (const p of places) p.kind = kindOf(p.tags);
+        // The game's own map icon when the place's map marker sent one, else the icon its types give.
+        for (const p of places) p.kind = (Number.isInteger(p.map_icon) && kindOfMarker(p.map_icon)) || kindOf(p.tags);
         const has = (p, tag) => p.tags.includes(tag);
         const isHold = p => p.hold === p.id;
         const isTown = p => !isHold(p) && (has(p, 'city') || has(p, 'town') || has(p, 'settlement'));

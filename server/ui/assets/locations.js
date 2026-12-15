@@ -145,12 +145,18 @@ ChimUi.page('locations', ctx => {
     };
     const badges = item => (item.overridden ? ' <span class="locations-badge locations-badge-override" title="Has overrides from this page">Edited</span>' : '')
         + (item.hidden ? ' <span class="locations-badge locations-badge-hidden" title="Left out of prompts">Hidden</span>' : '');
+    // The game's own map icon when the location has a map marker that sent one, else the icon its types give.
+    const iconHtml = item => {
+        const icons = window.ChimPlaceIcons;
+        const kind = (Number.isInteger(item.map_icon) && icons.kindOfMarker(item.map_icon)) || icons.kindOf(item.tags.map(tag => tag.toLowerCase()));
+        return `<span class="locations-icon" title="${escape(kind.label)}">${icons.svgHtml(kind)}</span>`;
+    };
     const paintList = () => {
         const focused = document.activeElement?.closest?.('[data-location-id]')?.dataset.locationId;
         el.list.innerHTML = list.items.map(item => {
             const cleared = item.cleared === null ? '—' : (item.cleared ? 'Yes' : 'No');
             const renamed = item.kind === 'game' && item.game_name !== item.name ? `<small class="locations-muted">Game name: ${escape(item.game_name)}</small>` : '';
-            return `<tr><td><button type="button" class="location-open" data-location-id="${escape(item.location_id)}">${escape(item.name)}</button>${badges(item)}${renamed}</td>`
+            return `<tr><td>${iconHtml(item)}<button type="button" class="location-open" data-location-id="${escape(item.location_id)}">${escape(item.name)}</button>${badges(item)}${renamed}</td>`
                 + `<td><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span></td>`
                 + `<td>${escape(item.hold ? item.hold.name : '—')}</td><td>${escape(tagsText(item.tags))}</td><td>${escape(cleared)}</td></tr>`;
         }).join('');
