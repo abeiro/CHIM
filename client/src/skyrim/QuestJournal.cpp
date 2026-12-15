@@ -50,8 +50,9 @@ namespace chim {
     }
 
     std::optional<QuestJournalReading> QuestJournal::read(RE::PlayerCharacter& player) {
-        // The private dialogue reading keeps every displayed objective of an incomplete quest.
-        auto found = scan(player, [](const RE::TESQuest&) { return Admission::Include; });
+        // The private dialogue reading keeps every displayed objective of an incomplete quest, in one pass.
+        const std::vector<Admit> passes{[](const RE::TESQuest&) { return Admission::Include; }};
+        auto found = scan(player, passes);
         if (!found) {
             return std::nullopt;
         }
@@ -87,17 +88,28 @@ namespace chim {
     }
 
     std::optional<ActiveQuestReading> QuestJournal::readActive(RE::PlayerCharacter& argPlayer) {
-        // 1. Only quests the engine flags as tracked, that run and are live quest forms, are admitted;
-        //    a quest whose name is not plain text is left out and makes the reading partial.
+        // The tracked quests only, for quests.active.get.
+        return readGrouped(argPlayer, false);
+    }
+
+    std::optional<ActiveQuestReading> QuestJournal::readJournal(RE::PlayerCharacter& argPlayer) {
+        // Every journal quest, tracked ones first, for the followers' quest.journal.
+        return readGrouped(argPlayer, true);
+    }
+
+    std::optional<ActiveQuestReading> QuestJournal::readGrouped(RE::PlayerCharacter& argPlayer, bool argWithUntracked) {
+        // 1. Only quests that run and are live quest forms are admitted: the tracked ones in a first pass
+        //    and, when asked, the untracked ones in a second, so the tracked rows fill the bounds first. A
+        //    quest whose name is not plain text is left out and makes the reading partial.
         // 2. The admitted rows are grouped by quest in the order their first objective appears, and a
         //    row that is not plain text is left out so the bytes counted are the bytes sent.
         std::vector<ActiveQuest> quests;
-        const auto admit = [&quests](const RE::TESQuest& argQuest) {
+        const auto admit = [&quests](const RE::TESQuest& argQuest, bool argTracked) {
             // The journal row already proves the quest is displayed, so its journal type is not checked.
             const bool ordinary = argQuest.GetFormType() == RE::FormType::Quest && !argQuest.IsDeleted();
             const bool running = argQuest.data.flags != RE::QuestFlag::kStopStart && argQuest.IsEnabled() && argQuest.IsRunning() &&
                                  !argQuest.IsStarting() && !argQuest.IsStopped();
-            if (!ordinary || !running || !argQuest.IsActive()) {
+            if (!ordinary || !running || argQuest.IsActive() != argTracked) {
                 return Admission::Skip;
             }
             const auto formId = argQuest.GetFormID();
@@ -108,10 +120,14 @@ namespace chim {
             if (!isPlainText(name, MAX_NAME_BYTES)) {
                 return Admission::Partial;
             }
-            quests.push_back({formId, std::move(name), {}});
+            quests.push_back({formId, std::move(name), {}, argTracked});
             return Admission::Include;
         };
-        auto found = scan(argPlayer, admit);
+        std::vector<Admit> passes{[&admit](const RE::TESQuest& argQuest) { return admit(argQuest, true); }};
+        if (argWithUntracked) {
+            passes.emplace_back([&admit](const RE::TESQuest& argQuest) { return admit(argQuest, false); });
+        }
+        auto found = scan(argPlayer, passes);
         if (!found) {
             return std::nullopt;
         }
@@ -130,58 +146,61 @@ namespace chim {
         return ActiveQuestReading{complete, std::move(quests)};
     }
 
-    std::optional<QuestJournal::Scan> QuestJournal::scan(RE::PlayerCharacter& argPlayer,
-        const std::function<Admission(const RE::TESQuest&)>& argAdmit) {
+    std::optional<QuestJournal::Scan> QuestJournal::scan(RE::PlayerCharacter& argPlayer, const std::vector<Admit>& argPasses) {
         // Only the current player journal supplies visibility. The quest stage may include hidden objectives.
         // Apply the same instance-aware substitution that the journal uses before exporting any text.
+        // Every pass walks the same first 256 rows; the 4 ms deadline and the objective and byte bounds
+        // are shared, so a later pass only gets what an earlier one left.
         if (!supported() || !ActorCondition::onMainThread() || &argPlayer != RE::PlayerCharacter::GetSingleton()) {
             return std::nullopt;
         }
         constexpr std::ptrdiff_t OBJECTIVES_OFFSET = 0x588;
+        constexpr std::size_t MAX_SCANNED_ROWS = 256;
         const auto& entries = REL::RelocateMember<RE::BSTArray<RE::BGSInstancedQuestObjective>>(&argPlayer, OBJECTIVES_OFFSET);
         if (entries.size() > 4096 || entries.size() > entries.capacity() || (entries.size() && !entries.data())) {
             return std::nullopt;
         }
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
+        const auto scanned = std::min<std::size_t>(entries.size(), MAX_SCANNED_ROWS);
         std::vector<Row> rows;
         std::size_t bytes = 0;
-        bool complete = true;
-        for (std::size_t index = 0; index < entries.size(); ++index) {
-            if (index == 256 || std::chrono::steady_clock::now() >= deadline) {
-                complete = false;
-                break;
+        bool complete = scanned == entries.size();
+        for (const auto& admit : argPasses) {
+            for (std::size_t index = 0; index < scanned; ++index) {
+                if (std::chrono::steady_clock::now() >= deadline) {
+                    return Scan{false, std::move(rows)};
+                }
+                const auto& entry = entries[index];
+                if (entry.InstanceState != RE::QUEST_OBJECTIVE_STATE::kDisplayed) {
+                    continue;
+                }
+                const auto* objective = entry.Objective;
+                const auto* quest = objective ? objective->ownerQuest : nullptr;
+                const auto* raw = objective ? objective->displayText.c_str() : nullptr;
+                if (!quest || !raw || !*raw) {
+                    complete = false;
+                    continue;
+                }
+                if (quest->IsCompleted()) {
+                    continue;
+                }
+                const auto admission = admit(*quest);
+                if (admission != Admission::Include) {
+                    complete = complete && admission == Admission::Skip;
+                    continue;
+                }
+                auto text = expandAliases(raw, *quest, entry.instanceID);
+                if (text.empty() || text.find_first_of("<>") != std::string::npos || text.size() > MAX_OBJECTIVE_BYTES ||
+                    std::ranges::any_of(text, [](unsigned char ch) { return ch < 32 || ch == 127; })) {
+                    complete = false;
+                    continue;
+                }
+                if (rows.size() == MAX_OBJECTIVES || bytes + text.size() > MAX_TOTAL_BYTES) {
+                    return Scan{false, std::move(rows)};
+                }
+                bytes += text.size();
+                rows.push_back({quest, std::move(text)});
             }
-            const auto& entry = entries[index];
-            if (entry.InstanceState != RE::QUEST_OBJECTIVE_STATE::kDisplayed) {
-                continue;
-            }
-            const auto* objective = entry.Objective;
-            const auto* quest = objective ? objective->ownerQuest : nullptr;
-            const auto* raw = objective ? objective->displayText.c_str() : nullptr;
-            if (!quest || !raw || !*raw) {
-                complete = false;
-                continue;
-            }
-            if (quest->IsCompleted()) {
-                continue;
-            }
-            const auto admission = argAdmit(*quest);
-            if (admission != Admission::Include) {
-                complete = complete && admission == Admission::Skip;
-                continue;
-            }
-            auto text = expandAliases(raw, *quest, entry.instanceID);
-            if (text.empty() || text.find_first_of("<>") != std::string::npos || text.size() > MAX_OBJECTIVE_BYTES ||
-                std::ranges::any_of(text, [](unsigned char ch) { return ch < 32 || ch == 127; })) {
-                complete = false;
-                continue;
-            }
-            if (rows.size() == MAX_OBJECTIVES || bytes + text.size() > MAX_TOTAL_BYTES) {
-                complete = false;
-                break;
-            }
-            bytes += text.size();
-            rows.push_back({quest, std::move(text)});
         }
         return Scan{complete, std::move(rows)};
     }

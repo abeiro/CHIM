@@ -981,11 +981,9 @@ try {
     // an ordinary direct line, never a Soulgaze, book or action observation or a Rechat root.
     $questOrigin = $observation === null && $rechatMode === null && $questOrigin !== null
         && $questOrigin === QuestDialogueOrigin::origin($input) ? array_replace($questOrigin, $session) : null;
-    // Split the admitted journal binding only after every plugin check: the explicit question keeps its grounded
-    // answer as before, and only an ordinary direct non-Rechat non-observation line gets the automatic objectives.
-    $activeQuestsOrigin = null;
+    // Checked only after every plugin check: the explicit question keeps its grounded answer, and any other line
+    // drops the binding. A follower's view of the journal is the quest_journal prompt section instead.
     if ($journalOrigin !== null && !JournalObservation::isObjectiveQuestion($journalOrigin)) {
-        $activeQuestsOrigin = $observation === null && $rechatMode === null ? $journalOrigin : null;
         $journalOrigin = null;
     }
     unset($input['relationship_context']);
@@ -1257,7 +1255,6 @@ try {
         factionOrigin: $factionOrigin,
         nearbyItemOrigin: $nearbyItemOrigin,
         journalOrigin: $journalOrigin,
-        activeQuestsOrigin: $activeQuestsOrigin,
         relationshipEcho: $relationshipEcho,
         groupOffer: $dialogueActionsOrigin !== null && $dialogueActionsOrigin === $actionReceiptOrigin ? ($groupOffer ?? null) : null,
         companionOrderOrigin: $companionOrderOrigin,
@@ -4170,7 +4167,6 @@ function processDialogue(
     ?array $presentationControl = null,
     ?array $factionOrigin = null,
     ?array $journalOrigin = null,
-    ?array $activeQuestsOrigin = null,
     ?array $nearbyItemOrigin = null,
     mixed $relationshipEcho = null,
     ?array $companionOrderOrigin = null,
@@ -4872,10 +4868,9 @@ function processDialogue(
         $journalGrounded = false;
         $factionFact = '';
         $nearbyItems = null;
-        $activeQuestsFact = null;
         if ($observation === null && $rechat === null && $bookContext === null && $playerText !== null
             && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
-            && $npcId !== null && ($journalOrigin !== null || $activeQuestsOrigin !== null || $factionOrigin !== null || $nearbyItemOrigin !== null)) {
+            && $npcId !== null && ($journalOrigin !== null || $factionOrigin !== null || $nearbyItemOrigin !== null)) {
             $deadline = hrtime(true) + DIALOGUE_OBSERVATION_BUDGET_NS;
             // Every read is sent first, so the game answers them together; each answer is then collected within the shared deadline.
             $pendingReads = [];
@@ -4891,15 +4886,9 @@ function processDialogue(
                 $pendingReads['items'] = startNearbyItemObservation($nearbyItemOrigin, $request->requestId, $npcId, $dialogueId, $config, $deadline,
                     $playerSpeechPoll);
             }
-            // Automatic objectives: the same scoped one-use read, only while the follower's current inherited opt-in is on.
-            if ($listener->rid === ($activeQuestsOrigin['owner_rid'] ?? null) && $config->activeQuestsEnabled($npcId)) {
-                $pendingReads['active_quests'] = startJournalFact($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId, $deadline,
-                    $config->isOn(ConfigManager::DIALOGUE_COMPACT_PROMPT_INFO), $playerSpeechPoll);
-            }
             $journalFact = isset($pendingReads['journal']) ? $pendingReads['journal']() : $journalFact;
             $factionFact = isset($pendingReads['faction']) ? $pendingReads['faction']() : $factionFact;
             $nearbyItems = isset($pendingReads['items']) ? $pendingReads['items']() : $nearbyItems;
-            $activeQuestsFact = isset($pendingReads['active_quests']) ? $pendingReads['active_quests']() : $activeQuestsFact;
             unset($pendingReads);
         }
         DialogueStageTiming::mark('game_reads');
@@ -5193,7 +5182,7 @@ function processDialogue(
                 && $listener->rid === listenerRid($input) && $npcId !== null && $npcId !== characterId($speaker)
                 && !$privatePrompt && $spellObservation === null && $effectObservation === null
                 && $guardBountyObservation === null && $skillObservation === null && $actorPowerContext === null
-                && $formContext === null && $journalOrigin === null && $activeQuestsFact === null && $factionOrigin === null && $nearbyItemOrigin === null && $nearbyItems === null
+                && $formContext === null && $journalOrigin === null && $factionOrigin === null && $nearbyItemOrigin === null && $nearbyItems === null
                 && $relationship === null && !$offersOrders && !$offersTrade && !$offersTakeGold && !$offersRentRoom && !$paidRides[HireCarriageAction::class]['offered'] && !$paidRides[HireFerryAction::class]['offered'] && !$twoStep && !$offersInspect
                 && !$offersSong && !$offersSurroundings && !$offersInventory && !$offersEnd && !$offersSheathe && !$offersComeCloser && !$offersUseSoulGaze && !$offersEquip && !$offersConsume && !$offersGiveGold && !$offersGiveItem && !$offersFollow && !$offersCast && !$offersToast && !$offersForgive && !$offersAddBounty && !$offersPayBounty && !$offersArrest && !$offersOpenInventory && !$offersAcceptGift && !$offersTraining && !$offersMakeFollower && !$offersReturnBackHome && !$offersSleep
                 && !($inventoryDescriptionsOnly && $identifiedInventory !== null);
@@ -5556,14 +5545,6 @@ function processDialogue(
         if ($factionFact !== '' && $prompt !== []
             && mayUseDialogueObservation($factionOrigin, $request->requestId, $npcId, $dialogueId, $config, nearby: false)) {
             $observationMessages[] = ['role' => 'user', 'content' => $factionFact];
-            $privatePrompt = true;
-            $ephemeralFeaturePrompt = true;
-        }
-        // The follower's own prompt only, after every plugin hook, while the same pending line, load and NPC still own it
-        // and the opt-in is still on, so a disable during the read fails closed.
-        if ($activeQuestsFact !== null && $prompt !== [] && $npcId !== null && $config->activeQuestsEnabled($npcId)
-            && mayUseJournal($activeQuestsOrigin, $request->requestId, $npcId, $dialogueId)) {
-            $observationMessages[] = ['role' => 'user', 'content' => $activeQuestsFact];
             $privatePrompt = true;
             $ephemeralFeaturePrompt = true;
         }
@@ -7784,14 +7765,12 @@ function processDialogue(
 
 /**
  * Sends the private journal reading within the normal optional observation budget; the returned function redeems it once.
- * A non-null $activeQuestsMarkdown renders it as the automatic active_quests section instead of the grounded answer.
  * $whileWaiting is called while the answer is awaited; true abandons the read.
  *
  * @return Closure(): ?string
  */
 function startJournalFact(
-    array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?bool $activeQuestsMarkdown = null,
-    ?Closure $whileWaiting = null
+    array $origin, string $requestId, int $characterId, int $dialogueId, int $deadline, ?Closure $whileWaiting = null
 ): Closure {
     if (!mayUseJournal($origin, $requestId, $characterId, $dialogueId)) {
         return static fn (): ?string => null;
@@ -7810,10 +7789,9 @@ function startJournalFact(
         return static fn (): ?string => null;
     }
 
-    return static function () use ($reply, $binding, $activeQuestsMarkdown, $failed): ?string {
+    return static function () use ($reply, $binding, $failed): ?string {
         try {
-            return $activeQuestsMarkdown === null ? JournalObservation::render($reply(), $binding)
-                : JournalObservation::renderActiveQuests($reply(), $binding, $activeQuestsMarkdown);
+            return JournalObservation::render($reply(), $binding);
         } catch (Throwable $exception) {
             return $failed($exception);
         }

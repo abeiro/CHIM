@@ -890,13 +890,13 @@ final class ContextManager
     }
 
     /**
-     * Returns the player's tracked quests as the answering NPC holds them, or null when it holds none.
+     * Returns the player's journal quests as the answering NPC holds them, or null when it holds none.
      *
      * Only the newest journal the game sent up to this moment counts, so an NPC that was no longer with
      * the player when it was sent holds nothing, whatever it held before. A load removes the later ones
      * with the rest of the timeline. It is the same switch as the quest lines of the history.
      *
-     * @return array{complete: bool, quests: list<array{name: string, objectives: list<string>}>}|null
+     * @return array{complete: bool, quests: list<array{name: string, objectives: list<string>, active?: bool}>}|null
      */
     private static function followerJournal(DialogueContextRequest $request, int $npcId): ?array
     {
