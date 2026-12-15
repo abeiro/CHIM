@@ -122,6 +122,19 @@ final class OghmaUpdateDAO
     }
 
     /**
+     * Returns every topic with an active append in the active playthrough, sorted, for a read over the whole catalog.
+     *
+     * @return list<string>
+     */
+    public static function activeTopics(): array
+    {
+        return array_map('strval', self::connection()->fetchFirstColumn(
+            "SELECT DISTINCT u.topic FROM core_oghma_update u JOIN core_playthrough p ON p.playthrough_id = u.playthrough_id AND p.active "
+            . "WHERE u.status = 'active' ORDER BY u.topic"
+        ));
+    }
+
+    /**
      * Lists the active playthrough's appends, newest first, with the milestone that caused each.
      *
      * $system narrows to Quest Dynamic Oghma ('quest': rule, manual and model appends) or Gameplay Dynamic Oghma

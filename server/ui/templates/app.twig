@@ -62,6 +62,7 @@
 <script src="{{ ui_base_path|e }}/assets/npc-editor.js" data-diary-state="{{ nd.state|default('remote')|e }}"{% if nd.time_skip_nearby|default(false) is same as(true) %} data-diary-nearby-consent="1"{% endif %}{% if nd.state|default('') == 'local-active' %} data-diary-playthrough-id="{{ nd.playthrough_id|e }}" data-diary-session-id="{{ nd.session_id|e }}"{% endif %}></script>
 <script src="{{ ui_base_path|e }}/assets/npc-goals.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-plans.js"></script>
+<script src="{{ ui_base_path|e }}/assets/npc-oghma-map.js"></script>
 {% if player_page %}{# Player diary: the playthrough and load session are present only for a local browser and an active game (ui/public/index.php). #}
 {% set pd = player_diary|default({}) %}
 <script src="{{ ui_base_path|e }}/assets/active-quests.js"></script>
