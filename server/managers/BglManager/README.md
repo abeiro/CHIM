@@ -42,7 +42,7 @@ settings shape how it lives; they resolve global, then profile, then NPC:
 | `bgl.schedule` | `standard`, `daily` | `standard` | Every 8 game hours with follow-ups, or once a game day. |
 | `bgl.control` | `observe`, `drive` | `observe` | Vanilla packages, observed only; or AI-driven packages. |
 | `bgl.relation` | `detached`, `companion` | `detached` | A companion's prompt carries the recent conversation with the player, and only a companion may write letters to the player. |
-| `bgl.letters` | boolean | `true` | NPC scope only. Send Letters. On when unset, so a daily companion keeps writing. Off stops scheduled letters and new letter requests, and cancels a waiting letter without cancelling a Run now. |
+| `bgl.letters` | boolean | `true` | NPC scope only. Send Letters. On when unset. Any roster NPC may write, whatever its schedule and relation (a standard NPC is offered one letter a game day at most). Off stops scheduled letters and new letter requests, and cancels a waiting letter without cancelling a Run now. |
 | `bgl.courier.fee` | 0 to 10000 | `10` | Global. Gold the courier takes for each letter from the player. 0 is free. |
 | `bgl.courier.delay_hours` | 1 to 168 | `6` | Global. Game hours a letter from the player travels after the courier took it. |
 | `bgl.courier.timeout_seconds` | 30 to 3600 | `180` | Global. Real seconds the game's courier may take to reach the player; after that the letters go without it and without the fee. |
@@ -447,7 +447,7 @@ also works through the WSL address.
 
 ### `POST /api/v1/bgl/letter`
 
-The NPC editor sends `{"playthrough_id": "<uuid>", "character_id": N}` from the same journal read that enabled Send Letter. Only a daily companion whose own `bgl.letters` is on may request one. That setting is NPC scope only and on when unset. The worker stores the letter for the player and closes the task with `args.letter_id` and `args.run_id` in the same transaction. A duplicate request returns the pending task. Run now stays separate. If Send Letters is turned off after the model answers and before publish, the letter is not stored and the letter task is cancelled; a Run now in that same pass still finishes. The route requires local access and `X-Chim-Request: bgl-letter`, before plugins. It accepts no query string and a JSON body of at most 256 bytes. Letters remain `delivery` `stored`. Storing one does not send it.
+The NPC editor sends `{"playthrough_id": "<uuid>", "character_id": N}` from the same journal read that enabled Send Letter. Any roster NPC whose own `bgl.letters` is on may request one. That setting is NPC scope only and on when unset. The worker stores the letter for the player and closes the task with `args.letter_id` and `args.run_id` in the same transaction. A duplicate request returns the pending task. Run now stays separate. If Send Letters is turned off after the model answers and before publish, the letter is not stored and the letter task is cancelled; a Run now in that same pass still finishes. The route requires local access and `X-Chim-Request: bgl-letter`, before plugins. It accepts no query string and a JSON body of at most 256 bytes. Letters remain `delivery` `stored`. Storing one does not send it.
 
 `workers/BglLife/BglLifeWorker.php` (`resumeCourier`) may then ask the game to carry one letter per pass, method `bgl.letter.queue` (allowed in `bin/notify-server.php`, `RPC_METHODS`). The author must have `bgl.enabled` and `bgl.letters` on. `bgl.llm_enabled` off is checked before a new handoff, and that letter stays stored with no new receipt; a letter that already has a `queued` receipt in the active load is still reconciled. The first pass writes `bgl.letter.courier_capability_at` into `core_config_setting`. That key is not a setting in `ConfigManager::SETTINGS` and is not edited by hand. A letter whose `created_at` is earlier stays stored and is not newly dispatched. One that already has a queued receipt is still reconciled. `core/dbmanager/dao/BglDAO.php` (`acknowledgeCourier`) inserts with `ON CONFLICT (letter_id, state) DO NOTHING`, so a repeated confirmation does not add a second receipt. `core/dbmanager/dao/PlaythroughDAO.php` (`discardEventsAfter`) deletes `core_bgl_letter_courier_receipt` rows with `gamets` after the loaded save and leaves the letter. A receipt removed that way is not created again for a letter from before courier capability.
 
@@ -560,7 +560,7 @@ sold 3 Iron Ingot at the market for 9 gold.":
 The answer also has `roster`, from `BglManager::overview()`: each roster NPC
 with its modes, `place`, `seen` (date, time, `near_player`) from its newest
 position, `last_run` (date, time, status, trigger, error), `run_pending`,
-`may_write` (daily companion, from schedule and relation), `letter_consent`
+`may_write` (true for every roster NPC), `letter_consent`
 (the NPC's own `bgl.letters`, true when unset), `letter_pending`,
 `inception`, `economy`, `job`, `trading_suspended`, `track_hours` (the
 observed or driven refresh age), `track_hours_effective` (that age after
