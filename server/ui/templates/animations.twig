@@ -23,7 +23,7 @@
     </select>
     <div class="button-group">
         <button class="action-button" type="button" data-pack="preset">Review preset</button>
-        <button class="action-button download-csv" type="button" data-pack="sample">Download Example CSV</button>
+        <button class="action-button download-csv" type="button" data-pack="sample">Download example CSV</button>
     </div>
     <p>Followers Salute Casually and Immersive Folded Hands are experimental and start disabled.</p>
     <div data-pack-review hidden>
@@ -43,7 +43,7 @@
     <select id="anim-mod" data-mod>{% for mod in gesture_catalog.packs %}<option>{{ mod }}</option>{% endfor %}</select>
     <div class="button-group">
         <button class="action-button" type="button" data-pack="export">Export CSV</button>
-        <button class="action-button" type="button" data-pack="remove">Remove pack</button>
+        <button class="action-button btn-danger" type="button" data-pack="remove">Remove pack</button>
     </div>
     <button class="action-button" type="button" data-pack="patch">Download combined patch</button>
     {% else %}
@@ -84,7 +84,7 @@
                 <div class="chim-library-filter">
                     <strong class="chim-library-filter-label" id="anim-category-label">Filter by Category:</strong>
                     <div class="filter-buttons" role="group" aria-labelledby="anim-category-label" data-anim-categories>
-                        <button type="button" class="alphabet-button" aria-pressed="true" data-anim-category="">All Categories</button>
+                        <button type="button" class="alphabet-button" aria-pressed="true" data-anim-category="">All categories</button>
                         {% for g in family_groups %}
                         <button type="button" class="alphabet-button" aria-pressed="false" data-anim-category="{{ g.key|e('html_attr') }}">{{ g.label }}</button>
                         {% endfor %}

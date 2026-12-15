@@ -305,8 +305,8 @@
         content.innerHTML = `<form id="connector-form" novalidate>${unknownDriver}${badMetadata}
             <div class="btn-row tts-action-row">
                 <button type="submit" class="btn-save">${id ? 'Save' : 'Create'}</button>
-                ${id ? `<button type="button" class="btn-primary" data-export>Export CSV</button>
-                <button type="button" class="btn-primary" data-clone>Clone</button>
+                ${id ? `<button type="button" class="btn-secondary" data-export>Export CSV</button>
+                <button type="button" class="btn-secondary" data-clone>Clone</button>
                 <button type="button" class="btn-danger" data-delete aria-haspopup="dialog">Delete</button>` : `<a class="btn-cancel" data-cancel href="${escape(listUrl())}">Cancel</a>`}
             </div>
             <div class="orm-note connector-readiness">${id ? 'Please save any changes before testing to ensure the latest settings are used.' : 'Nothing is saved until you choose Create. The connector then opens at its new ID.'}
@@ -765,12 +765,12 @@
         const deleteButton = form.querySelector('[data-delete]');
         deleteButton?.addEventListener('click',() => {
             if (pending || uncertain) return;
-            const dialog = openDialog('connector-delete-dialog','Delete TTS Connector',deleteButton);
+            const dialog = openDialog('connector-delete-dialog','Delete TTS connector',deleteButton);
             const body = dialog.querySelector('[data-body]');
             const status = dialog.querySelector('[data-status]');
             body.innerHTML = '<p data-question></p><p>Deletion cannot be undone. A connector still assigned to a profile or setting cannot be deleted.</p>';
             body.querySelector('[data-question]').textContent = `Delete “${item.label || 'Connector'}” (#${currentId})?${dirty ? ' Unsaved edits are discarded only if deletion succeeds.' : ''}`;
-            dialog.querySelector('[data-buttons]').innerHTML = '<button type="button" class="btn-cancel" data-dismiss>Cancel</button><button type="button" class="btn-danger" data-confirm>Delete Connector</button>';
+            dialog.querySelector('[data-buttons]').innerHTML = '<button type="button" class="btn-cancel" data-dismiss>Cancel</button><button type="button" class="btn-danger" data-confirm>Delete connector</button>';
             const cancel = dialog.querySelector('[data-dismiss]');
             const confirm = dialog.querySelector('[data-confirm]');
             confirm.addEventListener('click',async () => {

@@ -155,7 +155,7 @@ window.ChimProfilePresets = (() => {
                 description: 'This saves immediately and reloads "' + profileName + '".'
                     + ' Only the settings stored in the preset change; the saved name, prompt, slot and connectors are kept.'
                     + editsWarning(acknowledged),
-                confirmLabel: acknowledged ? 'Discard Edits and Apply' : 'Apply Preset',
+                confirmLabel: acknowledged ? 'Discard edits and apply' : 'Apply preset',
                 trigger: applyButton,
                 run: async (element) => {
                     const message = element.querySelector('[data-message]');
@@ -164,7 +164,7 @@ window.ChimProfilePresets = (() => {
                         acknowledged = edits;
                         element.querySelector('#profile_preset_modal_desc').textContent = 'Your unsaved edits changed while this dialog was open.'
                             + editsWarning(edits) + ' Confirm again to apply, or Cancel to keep editing.';
-                        element.querySelector('[data-confirm]').textContent = edits ? 'Discard Edits and Apply' : 'Apply Preset';
+                        element.querySelector('[data-confirm]').textContent = edits ? 'Discard edits and apply' : 'Apply preset';
                         message.textContent = 'Nothing was applied.';
                         return true;
                     }
@@ -253,7 +253,7 @@ window.ChimProfilePresets = (() => {
             const opened = openDialog('<h2 id="profile_preset_name_title">Save as new preset</h2><p id="profile_preset_name_desc"></p>'
                 + '<label for="profile_preset_name_input">Preset name<input type="text" id="profile_preset_name_input" maxlength="60" autocomplete="off" spellcheck="false" aria-describedby="profile_preset_name_message"></label>'
                 + '<p id="profile_preset_name_message" class="profile-preset-modal-message" role="status" aria-live="polite"></p>'
-                + '<div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="button" class="btn-save" data-save>Save Preset</button></div>', saveNewButton);
+                + '<div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="button" class="btn-save" data-save>Save preset</button></div>', saveNewButton);
             const {element} = opened;
             element.setAttribute('aria-labelledby', 'profile_preset_name_title');
             element.setAttribute('aria-describedby', 'profile_preset_name_desc');
@@ -295,7 +295,7 @@ window.ChimProfilePresets = (() => {
                     setMessage(uncertain ? failed(error, 'Could not save preset') : (error.message || 'Could not save preset.'), 'error');
                     input.disabled = cancel.disabled = false;
                     save.disabled = unknown;
-                    save.textContent = 'Save Preset';
+                    save.textContent = 'Save preset';
                     input.focus();
                 }
             };
@@ -2423,7 +2423,7 @@ window.ChimSettings = (() => {
                 if (disposed || copyDialog || busy || writes || uncertainCopy || uncertainCreation || uncertainDeletion || drafts.some(draft=>draft.saving())) return;
                 notice.hidden = true; notice.textContent = '';
                 const dialog = document.createElement('dialog'); dialog.className = 'chim-settings transfer-dialog profile-copy-dialog'; dialog.setAttribute('aria-labelledby','chim-copy-setting-title');
-                dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>This copies the saved source override. Your unsaved edits are kept and are not copied. Other settings, prompts and connectors are kept.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label><input type="checkbox" data-confirm> I reviewed every destination. Replace this setting in all other profiles.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-refresh>Refresh review</button><button type="button" data-apply>Copy reviewed setting</button><button type="button" data-close>Cancel</button></div>';
+                dialog.innerHTML = '<h2 id="chim-copy-setting-title">Copy setting to all other profiles</h2><p data-key></p><p>This copies the saved source override. Your unsaved edits are kept and are not copied. Other settings, prompts and connectors are kept.</p><p data-source></p><pre data-value></pre><p data-count></p><nav class="transfer-actions" aria-label="Copy destination pages"><button type="button" data-previous>Previous</button><span data-page></span><button type="button" data-next>Next</button></nav><ol data-items></ol><label><input type="checkbox" data-confirm> I reviewed every destination. Replace this setting in all other profiles.</label><p role="status" data-status></p><div class="transfer-actions"><button type="button" data-close>Cancel</button><button type="button" data-refresh>Refresh review</button><button type="button" data-apply>Copy reviewed setting</button></div>';
                 dialog.querySelector('[data-key]').textContent = labels[entry.key] || entry.key;
                 let preview = null, page = 0, pending = false, reading = false, applied = false, unknown = false, closed = false, sequence = 0, controller = null;
                 const status = dialog.querySelector('[data-status]'), confirm = dialog.querySelector('[data-confirm]');
@@ -3579,11 +3579,11 @@ window.ChimSettings = (() => {
                     <details class="llm-left profile-picker" open>
                         <summary>Profile: ${escape(record ? profileTitle(record) : 'Choose a profile')}</summary>
                         <div class="profile-picker-content">
-                        <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-primary" data-profile-rules>Assignment Rules</button></div>
+                        <div class="sidebar-action-grid profile-tools" role="group" aria-label="Profile actions"><button type="button" class="btn-save" data-new-profile>New</button><button type="button" class="btn-secondary" data-profile-rules>Assignment rules</button></div>
                         <form data-profile-search class="profile-search list-filters"><label for="profile-search-input">Find a profile</label><div class="profile-search-row"><input type="search" id="profile-search-input" name="q" value="${escape(search)}" placeholder="Name"><button type="submit" class="btn-secondary">Search</button></div></form>
                         <div class="connector-card profile-slots"><h2 class="connector-title" title="Can be assigned to NPCs ingame with the Settings Wheel hotkey">Profile Slots</h2>${[1,2,3,4].map((slot) => `<div class="slot-row"><span class="slot-key">Slot ${slot}</span><span class="slot-val" data-profile-slot="${slot}">Loading…</span></div>`).join('')}</div>
                         <p data-profile-page role="status"></p><div class="conn-list" data-profile-list></div>
-                        <nav class="profile-page-actions" aria-label="Profile pages"><button type="button" class="btn-secondary" data-profile-prev>Previous</button><button type="button" class="btn-secondary" data-profile-next>Next</button><button type="button" class="btn-secondary" data-profile-refresh>Refresh List</button></nav>
+                        <nav class="profile-page-actions" aria-label="Profile pages"><button type="button" class="btn-secondary" data-profile-prev>Previous</button><button type="button" class="btn-secondary" data-profile-next>Next</button><button type="button" class="btn-secondary" data-profile-refresh>Refresh list</button></nav>
                         <a class="profile-generic-link" href="${escape(uiBase)}/entity/profile">Open existing editor</a>
                         </div>
                     </details>
@@ -3664,9 +3664,9 @@ window.ChimSettings = (() => {
                     for (let attempt=0;attempt<2;attempt++) {
                         const result = await api('/profile?' + profileQuery(requested,term));
                         if (!current() || sequence !== listSequence || uncertainDeletion || profileListFrozen) return;
-                        if (!validPage(result,requested)) throw new Error('The profile page changed or is incomplete. Refresh List to check.');
+                        if (!validPage(result,requested)) throw new Error('The profile page changed or is incomplete. Refresh list to check.');
                         if (result.total > 0 && requested >= result.total) {
-                            if (attempt) throw new Error('The profile list changed again. Refresh List to check.');
+                            if (attempt) throw new Error('The profile list changed again. Refresh list to check.');
                             requested = Math.floor((result.total - 1) / 50) * 50;
                             continue;
                         }
@@ -3768,7 +3768,7 @@ window.ChimSettings = (() => {
                 const dialog = document.createElement('dialog');
                 dialog.className = 'chim-settings transfer-dialog';
                 dialog.setAttribute('aria-labelledby', 'chim-delete-title');
-                dialog.innerHTML = '<form><h2 id="chim-delete-title">Delete Profile</h2><p data-question></p><p>Deletion cannot be undone. Profiles assigned to NPCs or rules, and the default profile, cannot be deleted.</p><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-danger">Delete Profile</button></div></form>';
+                dialog.innerHTML = '<form><h2 id="chim-delete-title">Delete profile</h2><p data-question></p><p>Deletion cannot be undone. Profiles assigned to NPCs or rules, and the default profile, cannot be deleted.</p><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" class="btn-danger">Delete profile</button></div></form>';
                 const savedName = container.querySelector('.profile-editor-toolbar-name').textContent;
                 dialog.querySelector('[data-question]').textContent = `Permanently delete “${savedName}”?${drafts.some((draft) => draft.changed()) ? ' Unsaved edits to this profile will be discarded only if deletion succeeds.' : ''}`;
                 const controls = [...container.querySelectorAll('input,select,textarea,button')].map((control) => [control,control.disabled]);

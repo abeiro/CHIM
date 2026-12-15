@@ -150,7 +150,7 @@
 }
 .action-catalog-page dialog.ac-wide-dialog { width: min(1120px, calc(100vw - 32px)); }
 .action-catalog-page dialog.action-modal-panel[open] { display: flex; }
-.action-catalog-page dialog.action-modal-panel::backdrop { background: rgba(5, 8, 12, 0.72); }
+.action-catalog-page dialog.action-modal-panel::backdrop { background: rgba(0, 0, 0, 0.7); }
 .action-catalog-page .action-modal-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 14px 6px; border-bottom: 1px solid #333; }
 .action-catalog-page .action-modal-title { margin: 0 0 2px; font-family: "MagicCards", serif; font-size: 1.3em; color: #e6b76c; word-spacing: 4px; overflow-wrap: anywhere; }
 .action-catalog-page .action-modal-title:focus { outline: none; }

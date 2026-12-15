@@ -97,7 +97,7 @@ ChimUi.page('oghma-audit', ctx => {
     // Compact toolbar: Refresh and paging on the donor button row, then the supported filters on the same line.
     const toolbar = () => {
         const pages = h('nav', {class: 'btn-row', 'aria-label': 'Audit pages'},
-            offset > 0 ? h('a', {class: 'btn-base btn-primary', 'data-page': 'previous', href: url({offset: Math.max(0, offset - limit) || ''}), text: 'Newer'}) : null,
+            offset > 0 ? h('a', {class: 'btn-base btn-secondary', 'data-page': 'previous', href: url({offset: Math.max(0, offset - limit) || ''}), text: 'Newer'}) : null,
             h('a', {class: 'btn-base btn-secondary', href: url({offset: offset || ''}), text: 'Refresh'}));
         const form = h('form', {class: 'control-filters', method: 'get', action: root.dataset.uiBase + '/', role: 'search', 'aria-label': 'Filter Oghma decisions'});
         const select = h('select', {name: 'outcome'}, h('option', {value: '', text: 'All'}),
@@ -182,7 +182,7 @@ ChimUi.page('oghma-audit', ctx => {
         area.append(h('div', {class: 'table-container', role: 'region', tabindex: 0, 'aria-label': 'Oghma decisions'}, table));
         if (page.more) {
             const pager = content.querySelector('.control-toolbar .btn-row');
-            const older = h('a', {class: 'btn-base btn-primary', 'data-page': 'next', href: url({offset: offset + limit}), text: 'Older'});
+            const older = h('a', {class: 'btn-base btn-secondary', 'data-page': 'next', href: url({offset: offset + limit}), text: 'Older'});
             const newer = pager.querySelector('[data-page="previous"]');
             if (newer) newer.after(older); else pager.prepend(older);
         }

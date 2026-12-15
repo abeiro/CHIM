@@ -132,12 +132,12 @@ body.herika-pilot .roleplay-page dialog.event-dialog {
     padding: 20px;
     overflow-y: auto;
     border: 2px solid rgba(242, 124, 17, 0.5);
-    border-radius: 10px;
+    border-radius: 12px;
     background: linear-gradient(135deg, rgba(42, 42, 42, 0.98), rgba(34, 34, 34, 0.98));
     color: #fff;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5), inset 0 1px rgba(255, 255, 255, 0.03);
 }
-body.herika-pilot .roleplay-page dialog.event-dialog::backdrop { background-color: rgba(0, 0, 0, 0.5); backdrop-filter: blur(5px); }
+body.herika-pilot .roleplay-page dialog.event-dialog::backdrop { background-color: rgba(0, 0, 0, 0.7); backdrop-filter: blur(5px); }
 body.herika-pilot .roleplay-page dialog.event-dialog > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 15px; }
 body.herika-pilot .roleplay-page dialog.event-dialog h2 { min-width: 0; margin: 0; color: rgb(242, 124, 17); font-family: 'MagicCards', sans-serif; font-size: 1.5rem; letter-spacing: 1px; word-spacing: 0.3em; overflow-wrap: anywhere; }
 body.herika-pilot .roleplay-page dialog.event-dialog h3 { margin: 12px 0 6px; color: #d5a56f; font-size: 1.05rem; }
@@ -407,7 +407,7 @@ body.herika-pilot .roleplay-page .memory-digest h3 small { color: #9fb1c9; font-
 
 /* ---- CHIM Diaries and Soulgaze Gallery: the donor page header, then what CHIM 4 lacks ---- */
 body.herika-pilot .roleplay-page .roleplay-gap { max-width: 60rem; margin: 0 auto; text-align: center; color: #d0d0d0; }
-body.herika-pilot .roleplay-page .roleplay-gap h3 { margin: 0 0 6px; color: rgb(242, 124, 17); font-size: 1.15rem; }
+body.herika-pilot .roleplay-page .roleplay-gap h2 { margin: 0 0 6px; color: rgb(242, 124, 17); font-family: 'MagicCards', sans-serif; font-size: 1.15rem; letter-spacing: 1.5px; word-spacing: 0.35em; }
 body.herika-pilot .roleplay-page .roleplay-gap p { margin: 6px 0; }
 body.herika-pilot .roleplay-page .roleplay-gap .roleplay-unavailable-list { max-width: none; margin: 10px 0; text-align: left; }
 body.herika-pilot .roleplay-page .roleplay-gap-table { margin-top: 8px; }
@@ -602,6 +602,9 @@ body.herika-pilot .roleplay-page .event-log-views a[aria-current] { color: #ff97
 body.herika-pilot .roleplay-page .event-log-views a[aria-current] small { color: var(--chim-text-muted, #aaa69e); }
 @media (max-width: 760px) {
     body.herika-pilot .roleplay-page .event-log-views a { flex: 1; }
+    /* A long filter (Request type) shrinks to the phone width instead of scrolling the page sideways. */
+    body.herika-pilot .roleplay-page #activity-filters label { max-width: 100%; min-width: 0; }
+    body.herika-pilot .roleplay-page #activity-filters label select { min-width: 0; max-width: 100%; flex: 1 1 auto; }
 }
 /* ---- chim: the Adventure subtab as a journal. One chapter per day in a serif reading column. The date between the
    previous and next day opens a month calendar popup; quest and Background Life notes sit at the side. ---- */
@@ -644,7 +647,7 @@ body.herika-pilot .roleplay-page .journal-private { padding: 0 6px; border: 1px 
 body.herika-pilot .roleplay-page .journal-hidden, body.herika-pilot .roleplay-page .journal-foot { clear: both; max-width: 64ch; margin: 14px 0 0; font-size: 0.85rem; color: var(--chim-text-muted, #aaa69e); }
 /* The calendar popup is appended to the page body, outside .roleplay-page. */
 body.herika-pilot dialog.journal-calendar { width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 14px 16px 16px; color: var(--chim-text, #f5f1e8); background: var(--chim-surface-1, #232323); border: 1px solid #5a5040; border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
-body.herika-pilot dialog.journal-calendar::backdrop { background: rgba(0, 0, 0, 0.5); backdrop-filter: blur(3px); }
+body.herika-pilot dialog.journal-calendar::backdrop { background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(3px); }
 body.herika-pilot dialog.journal-calendar > header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 body.herika-pilot dialog.journal-calendar h2 { margin: 0; color: #f1e4c8; font-family: Georgia, 'Times New Roman', serif; font-size: 1.15rem; font-weight: 600; letter-spacing: 0; }
 body.herika-pilot dialog.journal-calendar button { min-height: 0 !important; margin: 0 !important; font-weight: normal; cursor: pointer; }

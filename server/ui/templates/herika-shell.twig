@@ -53,7 +53,7 @@
 {% block section_navigation %}{% include settings_shell ? 'components/settings-nav.twig' : 'components/chim-nav.twig' %}
 {% endblock %}    </div>
 {% endif %}
-    <div class="content-area flex-grow-1 d-flex overflow-hidden" style="min-height: 0;">
+    <div class="content-area flex-grow-1 d-flex overflow-hidden">
         <div id="{{ config_tab|default('page')|e }}" class="tab-content active">
             <div class="embed-wrap">
                 {# Stands in for the donor iframe document: it scrolls inside the frame and carries the embedded page's body styles. #}

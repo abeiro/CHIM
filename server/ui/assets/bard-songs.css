@@ -1,5 +1,5 @@
 /* Roleplay recording list and player. Keep playback in reach while scrolling the list. */
-.bard-library { --gold:#ffb46a; --muted:#b2b7c3; color:#eee; font:14px/1.45 system-ui,sans-serif; padding:4px 0 20px; }
+.bard-library { --gold:#ffb46a; --muted:#b2b7c3; color:#eee; font-size:14px; line-height:1.45; padding:0 0 20px; }
 .bard-library [hidden], .bard-library [data-notice]:empty { display:none!important; }
 .bard-library .bard-tools { display:grid; grid-template-columns:2fr 1fr 1.5fr auto; gap:10px; margin:0 0 16px; }
 .bard-library :is(input,select,button), .bard-library a[data-download] { margin:0; padding:9px 12px; height:auto; min-width:0; width:auto; font:inherit; text-transform:none; letter-spacing:normal; color:#f0eee9; background:#232428; border:1px solid #45454a; border-radius:7px; box-shadow:none; text-decoration:none; }

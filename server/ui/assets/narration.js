@@ -27,7 +27,7 @@
     // Donor narrator_management.php order: Core Settings, Profile & Voice, Character Description.
     const LIMITS = {name: 120, voice: 256, background: 8000, personality: 4000, style: 4000};
     const TEXT_KEYS = Object.keys(LIMITS);
-    const LABELS = {name: 'Narrator Name', personality: 'Personality', background: 'Background', style: 'Speech Style', voice: 'Voice ID', profile_id: 'Profile',
+    const LABELS = {name: 'Narrator name', personality: 'Personality', background: 'Background', style: 'Speech style', voice: 'Voice ID', profile_id: 'Profile',
         welcome_enabled: 'Welcome narration', welcome_cooldown: 'Welcome cooldown', book_mode: 'Book reading', book_lines_per_batch: 'Lines per batch', books_only_narrator: 'Book Menu summaries',
         random_enabled: 'Random comments', random_chance: 'Random chance', random_cooldown: 'Random cooldown', bored_enabled: 'Bored comments', bored_chance: 'Bored chance',
         quest_comment_enabled: 'Quest comments', quest_comment_chance: 'Quest comment chance', quest_comment_cooldown: 'Shared quest comment cooldown',
@@ -961,17 +961,17 @@
 
     // The applied definition in the donor's Core Settings, Profile & Voice and Character Description groups.
     const definitionList = (item, route) => el('div', {class: 'narration-def'},
-        el('h3', {class: 'narration-group-title', text: 'Core Settings'}),
+        el('h3', {class: 'narration-group-title', text: 'Core settings'}),
         el('dl', {class: 'narration-dl'},
-            el('dt', {text: 'Narrator Name'}), el('dd', {text: item.name}),
+            el('dt', {text: 'Narrator name'}), el('dd', {text: item.name}),
             el('dt', {text: 'Stable ID'}), el('dd', {}, el('code', {class: 'narration-id', text: item.id}), el('small', {text: 'Stays the same when the narrator is renamed.'}))),
-        el('h3', {class: 'narration-group-title', text: 'Profile & Voice'}),
+        el('h3', {class: 'narration-group-title', text: 'Profile & voice'}),
         el('dl', {class: 'narration-dl'},
             el('dt', {text: 'Profile'}), el('dd', {}, route.missing ? tag('is-warn', route.label) : route.label, route.note ? el('small', {text: route.note}) : null),
             el('dt', {text: 'Voice ID'}), el('dd', {}, item.voice ? el('code', {text: item.voice}) : '(empty)'),
             el('dt', {text: 'Effective LLM'}), el('dd', {}, effectiveText(route, 'llm'), route.effective ? el('small', {text: 'From the current server profile.'}) : null),
             el('dt', {text: 'Effective TTS'}), el('dd', {}, effectiveText(route, 'tts'), route.effective ? el('small', {text: 'This speech connector resolves the voice ID.'}) : null)),
-        el('h3', {class: 'narration-group-title', text: 'Character Description'}),
+        el('h3', {class: 'narration-group-title', text: 'Character description'}),
         el('dl', {class: 'narration-dl'},
             el('dt', {text: 'Background'}), el('dd', {text: shown('background', item.background)}),
             el('dt', {text: 'Personality'}), el('dd', {text: shown('personality', item.personality)}),

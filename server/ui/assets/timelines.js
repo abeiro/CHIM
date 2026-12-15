@@ -85,7 +85,7 @@
         const rows = branches.map(branch => {
             const actions = el('div', {className: 'pt-copy-restore'});
             if (branch.status === 'pending') {
-                const keep = el('button', {type: 'button', className: 'btn-base btn-primary', text: 'Keep'});
+                const keep = el('button', {type: 'button', className: 'btn-base btn-secondary', text: 'Keep'});
                 keep.addEventListener('click', () => decide(branch, 'keep'));
                 actions.append(keep);
             }

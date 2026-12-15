@@ -110,11 +110,11 @@ window.ChimSettingsTransfer = (() => {
             link.click();
             setTimeout(() => URL.revokeObjectURL(url), 1000);
         };
-        // Profile buttons take the donor core_profiles.php classes.
+        // Profile transfer buttons are neutral; New (green) and Delete (red) keep their colours.
         const addButton = (label, action) => {
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'btn-primary';
+            button.className = 'btn-secondary';
             button.textContent = label;
             button.addEventListener('click', async () => {
                 button.disabled = true;
@@ -155,12 +155,12 @@ window.ChimSettingsTransfer = (() => {
             dialog.setAttribute('aria-labelledby', 'chim-transfer-title');
             dialog.innerHTML = '<form><h2 id="chim-transfer-title"></h2><p data-description></p><div data-preview></div><p data-error role="alert"></p><div class="transfer-actions"><button type="button" data-cancel>Cancel</button><button type="submit" data-apply></button></div></form>';
             const form = dialog.querySelector('form');
-            dialog.querySelector('h2').textContent = cloning ? 'Clone Profile' : 'Import Profile';
+            dialog.querySelector('h2').textContent = cloning ? 'Clone profile' : 'Import profile';
             dialog.querySelector('[data-description]').textContent = 'Creates a new profile from saved name, prompt, active connector selections and behavior overrides. Slot, default flags and other metadata stay local.';
             const preview = dialog.querySelector('[data-preview]');
             const error = dialog.querySelector('[data-error]');
             const apply = dialog.querySelector('[data-apply]');
-            apply.textContent = 'Create Profile';
+            apply.textContent = 'Create profile';
             const fields = [];
             const label = (title, control) => {
                 const element = document.createElement('label');

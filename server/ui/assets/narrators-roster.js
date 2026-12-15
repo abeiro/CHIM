@@ -435,7 +435,7 @@
 
     const firstUse = (shipped, focus) => {
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'}, el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
-            shipped ? el('p', {class: 'chim-page-head-note narration-head-note', text: 'Load a Skyrim save with CHIM running to edit your active narrator and invite others to join the conversation.'}) : null);
+            shipped ? el('p', {class: 'chim-page-head-note narration-head-note', text: 'Load a Skyrim save with CHIM running to edit your active narrator and invite others to join the conversation'}) : null);
         if (!shipped) {
             return show('first-use', 'Narrators', [head,
                 el('section', {class: 'connector-card narrators-empty', 'aria-labelledby': 'narrators-empty-title'},
@@ -508,7 +508,7 @@
         if (data.items.length) tools.append(newLink());
         const head = el('header', {class: 'page-header chim-page-head narration-head narrators-head'},
             el('h1', {class: 'chim-page-head-title narration-head-title', tabindex: '-1', text: 'Narrators'}),
-            el('p', {class: 'chim-page-head-note narration-head-note', text: 'Your active narrator answers you, reads books and comments on events. Others can join in after a reply.'}),
+            el('p', {class: 'chim-page-head-note narration-head-note', text: 'Your active narrator answers you, reads books and comments on events. Others can join in after a reply'}),
             tools);
         const active = data.items.filter((n) => !n.retired);
         const prefs = data.prefs;
