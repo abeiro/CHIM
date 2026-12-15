@@ -808,7 +808,7 @@ namespace chim {
                 if (roll(generator) == 1) {
                     std::string line = guardName.empty() ? std::string{} : guardName + ": ";
                     line += "I thought for sure you would resist, after the stories I've heard";
-                    RE::DebugNotification(line.c_str(), nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
                 }
             } catch (const std::exception& argError) {
                 spdlog::warn("arrest_player_submit_line message_id={} error={}", argPending.messageId, argError.what());

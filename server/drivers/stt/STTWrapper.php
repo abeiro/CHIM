@@ -15,7 +15,9 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Stt;
 
+use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\MediaRequestLog;
 use Chim\Lib\SharedKeyUnavailableException;
 use Chim\Core\Entities\System\SttConnector;
 use Chim\Drivers\Stt\Drivers\DeepgramTranscriptionDriver;
@@ -25,6 +27,7 @@ use Chim\Drivers\Stt\Drivers\OpenAiTranscriptionDriver;
 use Chim\Drivers\Stt\Exception\STTConfigurationException;
 use Chim\Drivers\Stt\Exception\STTException;
 use Closure;
+use Throwable;
 
 final class STTWrapper
 {
@@ -77,6 +80,9 @@ final class STTWrapper
         private readonly Closure $createDriver,
         private readonly ?string $language,
         private readonly array $vocabularyTerms,
+        private readonly ?int $connectorId,
+        private readonly string $driverName,
+        private readonly string $model,
     ) {
     }
 
@@ -169,6 +175,9 @@ final class STTWrapper
             self::driverFactory($driver, $name, $url, $model, $language, self::DEFAULT_TIMEOUT_SECONDS, $connector->getApiBadgeId()),
             $language === '' ? null : $language,
             $terms,
+            $connector->getId(),
+            $driver,
+            $model,
         );
     }
 
@@ -287,15 +296,23 @@ final class STTWrapper
     public function transcribeStream($input, ?string $listenerName): string
     {
         $driver = ($this->createDriver)($this->hintTerms($listenerName));
-        if ($driver instanceof LocalWhisperDriver || ($driver instanceof OpenAiTranscriptionDriver && $driver->isParakeet())) {
-            $text = trim($this->localStream($input, $driver));
-        } elseif ($driver instanceof DeepgramTranscriptionDriver && $driver->supportsStreaming()) {
-            $text = trim($driver->transcribeStream($input, $this->language));
-        } else {
-            throw new STTConfigurationException('The selected connector cannot stream speech.');
+        $started = microtime(true);
+        try {
+            if ($driver instanceof LocalWhisperDriver || ($driver instanceof OpenAiTranscriptionDriver && $driver->isParakeet())) {
+                $text = trim($this->localStream($input, $driver));
+            } elseif ($driver instanceof DeepgramTranscriptionDriver && $driver->supportsStreaming()) {
+                $text = trim($driver->transcribeStream($input, $this->language));
+            } else {
+                throw new STTConfigurationException('The selected connector cannot stream speech.');
+            }
+        } catch (Throwable $error) {
+            $this->recordCall($started, null, $listenerName, true, $error);
+            throw $error;
         }
+        $text = mb_substr($text, 0, self::MAX_TRANSCRIPT_CHARACTERS, 'UTF-8');
+        $this->recordCall($started, $text, $listenerName, true);
 
-        return mb_substr($text, 0, self::MAX_TRANSCRIPT_CHARACTERS, 'UTF-8');
+        return $text;
     }
 
     /**
@@ -379,9 +396,32 @@ final class STTWrapper
     public function transcribe(string $wav, ?string $listenerName = null): string
     {
         $driver = ($this->createDriver)($this->hintTerms($listenerName));
-        $text = trim($driver->transcribe($wav, $this->language));
+        $started = microtime(true);
+        try {
+            $text = trim($driver->transcribe($wav, $this->language));
+        } catch (Throwable $error) {
+            $this->recordCall($started, null, $listenerName, false, $error, strlen($wav));
+            throw $error;
+        }
+        $text = mb_substr($text, 0, self::MAX_TRANSCRIPT_CHARACTERS, 'UTF-8');
+        $this->recordCall($started, $text, $listenerName, false, null, strlen($wav));
 
-        return mb_substr($text, 0, self::MAX_TRANSCRIPT_CHARACTERS, 'UTF-8');
+        return $text;
+    }
+
+    /**
+     * Stores the transcript and how the call ended in the speech, transcription and vision log.
+     *
+     * The recording itself is never stored; a recorded upload keeps only its size.
+     */
+    private function recordCall(float $started, ?string $transcript, ?string $listenerName, bool $streamed, ?Throwable $error = null, ?int $audioBytes = null): void
+    {
+        $details = ['listener' => $listenerName, 'language' => $this->language, 'streamed' => $streamed];
+        if ($audioBytes !== null) {
+            $details['audio_bytes'] = $audioBytes;
+        }
+        MediaRequestLog::record(AbstractMediaRequestLog::KIND_STT, $started, $this->connectorId, $this->driverName, $this->model,
+            null, $transcript, $details, $error);
     }
 
     /**

@@ -105,7 +105,7 @@
         return body;
     };
 
-    const operationAllowed = (entity, operation) => (entity.operations || []).includes(operation);
+    const operationAllowed = (entity, operation) => !(entity.name === 'npc' && operation === 'create') && (entity.operations || []).includes(operation);
 
     const keyPath = (entity, item) => entity.key
         .map((key) => encodeURIComponent(String(item[key])))
@@ -644,371 +644,6 @@
         });
     };
 
-    // Import NPC from JSON: one whole-NPC JSON file becomes a new, unbound NPC catalog record. The server previews the
-    // exact name and file first; Create sends that same body once. The record is not linked to any in-game actor.
-    const NPC_IMPORT_FILE_MAX = 512 * 1024;
-    const npcImportHeaders = { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'npc-catalog-import' };
-    // Readable names for common NPC catalog fields; any other allowlisted key reads as its words.
-    const npcImportFieldLabels = { npc_static_bio: 'Backstory', voiceid: 'Voice ID',
-        oghma_knowledge_tags: 'Oghma knowledge tags', lock_profile: 'Lock This NPC',
-        npc_favorite: 'Favorite' };
-    let npcImport = null;
-    // The name of an earlier import whose result was never confirmed; a reopened dialog asks to check it first.
-    let npcImportUnknownName = '';
-
-    // Builds the import dialog once, outside the NPC list, so list redraws never remove it or its state.
-    const npcImportDialog = () => {
-        if (npcImport) return npcImport;
-        const dialog = document.createElement('dialog');
-        dialog.className = 'npc-rel-dialog npc-import-dialog';
-        dialog.setAttribute('aria-labelledby', 'npc-import-title');
-        dialog.setAttribute('aria-describedby', 'npc-import-intro');
-        dialog.dataset.npcImportDialog = '';
-        dialog.innerHTML = `
-            <h3 id="npc-import-title" tabindex="-1">Import NPC from JSON</h3>
-            <p class="npc-rel-dialog-note" id="npc-import-intro">Preview a JSON export before creating a new <strong>unbound</strong> NPC. The record will have no in-game actor.</p>
-            <p class="npc-import-unknown-note" data-npc-import-earlier role="note" hidden></p>
-            <div data-npc-import-step="choose">
-                <label for="npc-import-file">NPC JSON file (up to ${NPC_IMPORT_FILE_MAX / 1024} KiB)</label>
-                <input id="npc-import-file" type="file" accept=".json,application/json" data-npc-import-file aria-describedby="npc-import-file-note">
-                <p class="npc-rel-dialog-note npc-import-help" id="npc-import-file-note" data-npc-import-file-note>Select a version 1.0 NPC export.</p>
-                <label for="npc-import-name">NPC name</label>
-                <input id="npc-import-name" type="text" autocomplete="off" spellcheck="false" data-npc-import-name aria-describedby="npc-import-name-note">
-                <p class="npc-rel-dialog-note npc-import-help" id="npc-import-name-note">The file supplies the initial name. Editing it or choosing another file resets the preview.</p>
-            </div>
-            <section class="npc-import-review" data-npc-import-step="review" aria-labelledby="npc-import-review-title" hidden>
-                <h4 id="npc-import-review-title" tabindex="-1">Preview</h4>
-                <p class="npc-rel-dialog-note" data-npc-import-summary></p>
-                <p class="npc-import-subhead" data-npc-import-fields-head></p>
-                <ul class="npc-import-fields" data-npc-import-fields aria-labelledby="npc-import-review-title"></ul>
-                <div class="npc-import-warnings" data-npc-import-warnings-box role="note" hidden>
-                    <p class="npc-import-subhead">Warnings</p>
-                    <ul data-npc-import-warnings></ul>
-                </div>
-                <label class="npc-rel-dialog-check"><input type="checkbox" data-npc-import-confirm><span data-npc-import-confirm-text></span></label>
-            </section>
-            <section class="npc-import-result" data-npc-import-step="result" aria-labelledby="npc-import-result-title" hidden>
-                <h4 id="npc-import-result-title" tabindex="-1" data-npc-import-result-title></h4>
-                <p data-npc-import-result-text></p>
-                <p data-npc-import-result-link hidden><a data-npc-import-open-new href="#"></a></p>
-            </section>
-            <p class="npc-rel-build-status" data-npc-import-status role="status" aria-live="polite"></p>
-            <p class="npc-rel-dialog-error" data-npc-import-error role="alert" tabindex="-1" hidden></p>
-            <div class="npc-rel-dialog-actions">
-                <button type="button" class="npc-rel-cancel" data-npc-import-cancel>Cancel</button>
-                <button type="button" class="npc-rel-save" data-npc-import-preview>Preview</button>
-                <button type="button" class="npc-rel-save" data-npc-import-apply hidden>Create NPC</button>
-            </div>`;
-        document.body.append(dialog);
-        const find = (selector) => dialog.querySelector(selector);
-        npcImport = {
-            dialog, phase: 'closed', sequence: 0, abort: null, fileName: '', document: null, previewBody: null, created: null,
-            file: find('[data-npc-import-file]'), fileNote: find('[data-npc-import-file-note]'), name: find('[data-npc-import-name]'),
-            earlier: find('[data-npc-import-earlier]'), choose: find('[data-npc-import-step="choose"]'),
-            review: find('[data-npc-import-step="review"]'), reviewTitle: find('#npc-import-review-title'),
-            summary: find('[data-npc-import-summary]'), fieldsHead: find('[data-npc-import-fields-head]'), fields: find('[data-npc-import-fields]'),
-            warningsBox: find('[data-npc-import-warnings-box]'), warnings: find('[data-npc-import-warnings]'),
-            confirm: find('[data-npc-import-confirm]'), confirmText: find('[data-npc-import-confirm-text]'),
-            result: find('[data-npc-import-step="result"]'), resultTitle: find('[data-npc-import-result-title]'),
-            resultText: find('[data-npc-import-result-text]'), resultLink: find('[data-npc-import-result-link]'), openNew: find('[data-npc-import-open-new]'),
-            status: find('[data-npc-import-status]'), error: find('[data-npc-import-error]'),
-            cancel: find('[data-npc-import-cancel]'), preview: find('[data-npc-import-preview]'), apply: find('[data-npc-import-apply]'),
-        };
-        const box = npcImport;
-        box.file.addEventListener('change', () => readNpcImportFile());
-        box.name.addEventListener('input', () => { dropNpcImportPreview(); drawNpcImport(); });
-        box.name.addEventListener('keydown', (event) => {
-            // Enter in the name previews, as the form's main action, but never creates.
-            if (event.key === 'Enter') { event.preventDefault(); runNpcImportPreview(); }
-        });
-        box.confirm.addEventListener('change', () => drawNpcImport());
-        box.preview.addEventListener('click', () => runNpcImportPreview());
-        box.apply.addEventListener('click', () => runNpcImportApply());
-        box.cancel.addEventListener('click', () => cancelNpcImport());
-        dialog.addEventListener('cancel', (event) => { event.preventDefault(); cancelNpcImport(); });
-        dialog.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.preventDefault(); cancelNpcImport(); } });
-        box.openNew.addEventListener('click', (event) => {
-            // A plain click opens the new NPC as a card does: over the same list on desktop, keeping its search and page.
-            const plain = event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey);
-            if (!plain) return;
-            npcCardOpened = new URL(box.openNew.getAttribute('href'), window.location.href).hash;
-            closeNpcImport(false);
-        });
-        // Leaving the NPC list closes the dialog, except while an import is being stored.
-        window.addEventListener('hashchange', () => {
-            if (box.phase !== 'closed' && box.phase !== 'applying' && !window.location.hash.startsWith('#entity/npc?')) closeNpcImport(false);
-        });
-        return box;
-    };
-
-    // Shows each step, label and enabled state from the current phase only.
-    const drawNpcImport = () => {
-        const box = npcImport;
-        const { phase } = box;
-        const finished = phase === 'done' || phase === 'unknown';
-        const reviewing = phase === 'review' || phase === 'applying';
-        const busy = phase === 'reading' || phase === 'previewing' || phase === 'applying';
-        box.choose.hidden = finished;
-        box.review.hidden = !reviewing;
-        box.result.hidden = !finished;
-        box.file.disabled = busy || finished;
-        box.name.disabled = busy || finished;
-        box.confirm.disabled = phase !== 'review';
-        box.preview.hidden = reviewing || finished;
-        box.preview.textContent = phase === 'previewing' ? 'Previewing…' : 'Preview';
-        box.preview.disabled = phase !== 'choose' || box.document === null || box.name.value.trim() === '';
-        box.apply.hidden = !reviewing;
-        box.apply.textContent = phase === 'applying' ? 'Creating…' : 'Create NPC';
-        box.apply.disabled = phase !== 'review' || !box.confirm.checked || box.previewBody === null;
-        box.cancel.textContent = finished ? 'Close' : 'Cancel';
-        box.cancel.disabled = phase === 'applying';
-        box.dialog.setAttribute('aria-busy', busy ? 'true' : 'false');
-    };
-
-    const sayNpcImport = (message) => { npcImport.status.textContent = message; };
-    // An error is announced and focused so a keyboard user hears it; clearing hides it again.
-    const npcImportProblem = (message, focus = true) => {
-        const { error } = npcImport;
-        error.textContent = message;
-        error.hidden = message === '';
-        if (message !== '' && focus) error.focus();
-    };
-
-    // Forgets the preview, so a changed name or file always needs a fresh one before Create.
-    const dropNpcImportPreview = () => {
-        const box = npcImport;
-        if (box.phase === 'previewing') box.abort?.abort();
-        if (box.phase === 'review' || box.phase === 'previewing') {
-            box.phase = 'choose';
-            sayNpcImport(box.previewBody !== null || box.abort ? 'The preview was discarded because the name or file changed. Preview again before creating.' : '');
-        }
-        box.sequence += 1;
-        box.abort = null;
-        box.previewBody = null;
-        box.confirm.checked = false;
-        box.fields.replaceChildren();
-        box.warnings.replaceChildren();
-    };
-
-    // Opens a fresh import session from the NPC list's Import button.
-    const openNpcImport = () => {
-        const box = npcImportDialog();
-        if (box.phase !== 'closed') { if (!box.dialog.open) box.dialog.showModal(); return; }
-        Object.assign(box, { phase: 'choose', sequence: box.sequence + 1, abort: null, fileName: '', document: null, previewBody: null, created: null });
-        box.file.value = '';
-        box.name.value = '';
-        box.fileNote.textContent = 'Select a version 1.0 NPC export.';
-        box.confirm.checked = false;
-        box.fields.replaceChildren();
-        box.warnings.replaceChildren();
-        box.earlier.hidden = npcImportUnknownName === '';
-        box.earlier.textContent = npcImportUnknownName === '' ? ''
-            : `An earlier import of "${npcImportUnknownName}" did not confirm its result. Check the NPC catalog for it before importing the same file again.`;
-        sayNpcImport('');
-        npcImportProblem('', false);
-        drawNpcImport();
-        box.dialog.showModal();
-        box.file.focus();
-    };
-
-    // Closes the dialog; focus goes back to the Import button of the list shown, unless a link is being followed.
-    const closeNpcImport = (refocus = true) => {
-        const box = npcImport;
-        box.abort?.abort();
-        Object.assign(box, { phase: 'closed', sequence: box.sequence + 1, abort: null, document: null, previewBody: null });
-        box.file.value = '';
-        if (box.dialog.open) box.dialog.close();
-        if (refocus) listPage.querySelector('[data-npc-import-open]')?.focus();
-    };
-
-    // Cancel, Close and Escape: a running import must finish first, so its result is never lost.
-    const cancelNpcImport = () => {
-        const box = npcImport;
-        if (!box || box.phase === 'closed') return;
-        if (box.phase === 'applying') { npcImportProblem('Wait for the import to finish; closing now would hide whether the NPC was created.'); return; }
-        if (box.phase === 'previewing') sayNpcImport('Preview cancelled. Nothing was created.');
-        if (box.phase !== 'unknown' || state.entity?.name !== 'npc' || page !== listPage || !window.location.hash.startsWith('#entity/npc?')) { closeNpcImport(); return; }
-        // After an unconfirmed result the list is read again, so a created NPC can be found with the filters kept.
-        closeNpcImport(false);
-        const expected = pageToken + 1;
-        renderList(false, true).then(() => { if (pageToken === expected) listPage.querySelector('[data-npc-import-open]')?.focus(); });
-    };
-
-    // Reads the chosen file as UTF-8 text and keeps it only when it is one JSON object; nothing is sent yet.
-    const readNpcImportFile = async () => {
-        const box = npcImport;
-        if (box.phase !== 'choose' && box.phase !== 'review') return;
-        dropNpcImportPreview();
-        npcImportProblem('', false);
-        box.document = null;
-        box.fileName = '';
-        const file = box.file.files?.[0];
-        if (!file) { box.fileNote.textContent = 'No file chosen.'; drawNpcImport(); return; }
-        const refuse = (message) => {
-            box.file.value = '';
-            box.fileNote.textContent = 'No file chosen.';
-            npcImportProblem(`${message} Nothing was sent.`);
-        };
-        if (file.size > NPC_IMPORT_FILE_MAX) { refuse(`${file.name} is larger than ${NPC_IMPORT_FILE_MAX / 1024} KiB.`); drawNpcImport(); return; }
-        const sequence = box.sequence;
-        box.phase = 'reading';
-        drawNpcImport();
-        sayNpcImport(`Reading ${file.name}…`);
-        let text = null;
-        try {
-            const bytes = await file.arrayBuffer();
-            if (bytes.byteLength <= NPC_IMPORT_FILE_MAX) text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        } catch { text = null; }
-        if (box.sequence !== sequence || box.phase !== 'reading') return;
-        box.phase = 'choose';
-        sayNpcImport('');
-        let parsed;
-        if (text === null) refuse(`${file.name} could not be read as UTF-8 text.`);
-        else {
-            try { parsed = JSON.parse(text); } catch { parsed = undefined; }
-            if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) refuse(`${file.name} is not a JSON object.`);
-            else {
-                box.document = parsed;
-                box.fileName = file.name;
-                box.fileNote.textContent = `Selected ${file.name}.`;
-                box.name.value = typeof parsed.npc_name === 'string' ? parsed.npc_name.trim() : '';
-            }
-        }
-        drawNpcImport();
-        if (box.document !== null) box.name.focus();
-    };
-
-    // Turns a refused or failed request into one sentence; an unreachable server says so.
-    const npcImportReason = (error) => {
-        if (error.status === 403) return 'this server refused the request as not coming from this page';
-        if (error.status === undefined) return `the server could not be reached: ${error.message}`;
-        return String(error.message || `HTTP ${error.status}`).replace(/[.\s]+$/, '');
-    };
-
-    // Asks the server what this exact name and file would create; it stores nothing and may be repeated.
-    const runNpcImportPreview = async () => {
-        const box = npcImport;
-        if (box.phase !== 'choose' || box.document === null) return;
-        const name = box.name.value.trim();
-        if (name === '') { npcImportProblem('Enter a name for the new NPC.'); box.name.focus(); return; }
-        npcImportProblem('', false);
-        const body = JSON.stringify({ name, document: box.document });
-        const sequence = ++box.sequence, abort = new AbortController();
-        Object.assign(box, { phase: 'previewing', abort });
-        drawNpcImport();
-        sayNpcImport('Asking the server for a preview… Nothing is created.');
-        try {
-            const answer = await request('/npc/import/preview', { method: 'POST', cache: 'no-store', signal: abort.signal, headers: npcImportHeaders, body });
-            if (box.sequence !== sequence || box.phase !== 'previewing') return;
-            const valid = answer && typeof answer.canonical_name === 'string' && answer.canonical_name !== '' && answer.unbound === true
-                && Array.isArray(answer.fields) && answer.fields.every((key) => typeof key === 'string')
-                && Array.isArray(answer.warnings) && answer.warnings.every((text) => typeof text === 'string');
-            if (!valid) throw new Error('The server answered with a preview this page cannot use');
-            showNpcImportPreview(answer, name, body);
-        } catch (error) {
-            if (box.sequence !== sequence || box.phase !== 'previewing') return;
-            Object.assign(box, { phase: 'choose', abort: null });
-            drawNpcImport();
-            sayNpcImport('');
-            if (error.name === 'AbortError') return;
-            npcImportProblem(`No preview: ${npcImportReason(error)}. Nothing was created. Fix the name or choose another file, then preview again.`);
-        }
-    };
-
-    // Lists the fields and warnings the preview reported, as text only, and asks to confirm that exact preview.
-    const showNpcImportPreview = (answer, name, body) => {
-        const box = npcImport;
-        Object.assign(box, { phase: 'review', abort: null, previewBody: body, previewName: answer.canonical_name });
-        const fieldLabel = (key) => npcImportFieldLabels[key] || (key.replace(/[_.]+/g, ' ').trim().replace(/^./, (letter) => letter.toUpperCase()) || key);
-        box.fields.replaceChildren(...answer.fields.map((key) => {
-            const item = document.createElement('li');
-            item.textContent = fieldLabel(key);
-            return item;
-        }));
-        box.fieldsHead.textContent = answer.fields.length
-            ? `${answer.fields.length} field${answer.fields.length === 1 ? '' : 's'} will be stored from the file:`
-            : 'No other field from the file will be stored; only the name.';
-        box.warnings.replaceChildren(...answer.warnings.map((text) => {
-            const item = document.createElement('li');
-            item.textContent = text;
-            return item;
-        }));
-        box.warningsBox.hidden = answer.warnings.length === 0;
-        const renamed = answer.canonical_name !== name ? ` The name you entered, "${name}", is stored as "${answer.canonical_name}".` : '';
-        box.summary.textContent = `From ${box.fileName}: a new unbound catalog NPC "${answer.canonical_name}", not linked to any in-game actor.${renamed} Nothing has been created yet.`;
-        box.confirmText.textContent = `Create the unbound catalog NPC "${answer.canonical_name}" exactly as previewed.`;
-        box.confirm.checked = false;
-        sayNpcImport('');
-        drawNpcImport();
-        box.reviewTitle.focus();
-    };
-
-    // Sends the previewed body once. A refusal returns to the form; an unconfirmed result blocks another try.
-    const runNpcImportApply = async () => {
-        const box = npcImport;
-        if (box.phase !== 'review' || !box.confirm.checked || box.previewBody === null) return;
-        const body = box.previewBody, previewName = box.previewName;
-        const sequence = ++box.sequence;
-        Object.assign(box, { phase: 'applying', abort: null });
-        npcImportProblem('', false);
-        drawNpcImport();
-        sayNpcImport(`Creating "${previewName}"…`);
-        let answer;
-        try {
-            answer = await request('/npc/import', { method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(30000), headers: npcImportHeaders, body });
-        } catch (error) {
-            if (box.sequence !== sequence) return;
-            // A 4xx refusal (other than a timeout) means nothing was created; anything else leaves the outcome open.
-            const refused = Number.isInteger(error.status) && error.status >= 400 && error.status < 500 && error.status !== 408;
-            if (refused) {
-                dropNpcImportPreview();
-                box.phase = 'choose';
-                drawNpcImport();
-                sayNpcImport('');
-                npcImportProblem(`Not created: ${npcImportReason(error)}. Nothing was stored. Fix the name or file, then preview again.`);
-                return;
-            }
-            finishNpcImportUnknown(previewName, npcImportReason(error));
-            return;
-        }
-        if (box.sequence !== sequence) return;
-        const id = answer?.character_id;
-        if (!Number.isSafeInteger(id) || id < 1 || answer.canonical_name !== previewName || answer.unbound !== true) {
-            finishNpcImportUnknown(previewName, 'the server answered, but its reply could not be verified');
-            return;
-        }
-        finishNpcImportDone(id, answer.canonical_name);
-    };
-
-    // Shows the created record with a link to its own editor, then refreshes the list in place with its filters.
-    const finishNpcImportDone = (id, name) => {
-        const box = npcImport;
-        Object.assign(box, { phase: 'done', previewBody: null, document: null, created: id });
-        if (npcImportUnknownName === box.previewName) npcImportUnknownName = '';
-        box.resultTitle.textContent = 'NPC created';
-        box.resultText.textContent = `Created the unbound catalog NPC "${name}" (#${id}). It is not linked to any in-game actor.`;
-        box.openNew.textContent = `Open NPC #${id} in the editor`;
-        box.openNew.href = `#entity/npc/${encodeURIComponent(String(id))}?${npcListParams()}`;
-        box.resultLink.hidden = false;
-        sayNpcImport('');
-        drawNpcImport();
-        box.resultTitle.focus();
-        if (state.entity?.name === 'npc' && page === listPage && window.location.hash.startsWith('#entity/npc?')) renderList(false, true);
-    };
-
-    // The result is unknown: the record may exist. Another Create is blocked; the user is sent to the catalog to check.
-    const finishNpcImportUnknown = (name, reason) => {
-        const box = npcImport;
-        npcImportUnknownName = name;
-        Object.assign(box, { phase: 'unknown', previewBody: null, document: null });
-        box.resultTitle.textContent = 'Result unknown';
-        box.resultText.textContent = `It is not known whether "${name}" was created: ${reason}. Do not import the same file again yet. Close this dialog, then search the NPC catalog for "${name}" (use Reload NPCs) to see whether it exists.`;
-        box.resultLink.hidden = true;
-        sayNpcImport('');
-        drawNpcImport();
-        box.resultTitle.focus();
-    };
-
     // keep: refresh the NPC list in place (no loading placeholder), so its scroll position and layout stay.
     const renderList = async (reposition = true, keep = false) => {
         const token = ++pageToken;
@@ -1139,7 +774,7 @@
                 <div class="npc-toolbar">
                     <div class="npc-library-filters">
                         <div class="npc-library-filter">
-                            <strong class="npc-library-label" id="npc-letter-label">Filter by Name:</strong>
+                            <strong class="npc-library-label" id="npc-letter-label">Filter by name:</strong>
                             <nav class="npc-alphabet" aria-labelledby="npc-letter-label">${['',...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => `<button type="button" data-npc-letter="${letter}" aria-pressed="${letter === state.npcLetter}">${letter || 'All'}</button>`).join('')}</nav>
                         </div>
                         <div class="npc-library-filter">
@@ -1152,8 +787,7 @@
                         </div>
                     </div>
                     <form id="search-form" class="npc-library-actions">
-                        ${operationAllowed(entity, 'create') ? `<a class="button" href="#entity/npc/new?${escapeHtml(npcListParams())}">+ Create NPC</a><button type="button" class="button npc-import-open" data-npc-import-open aria-haspopup="dialog"><span class="npc-glyph" aria-hidden="true">📥</span> Import NPC from JSON</button>` : ''}
-                        ${operationAllowed(entity, 'update') && operationAllowed(entity, 'delete') ? '<button type="button" class="button" data-npc-bulk-open aria-haspopup="dialog"><span class="npc-glyph" aria-hidden="true">🧰</span> Bulk tools…</button>' : ''}
+                        ${operationAllowed(entity, 'update') && operationAllowed(entity, 'delete') ? '<button type="button" class="button" data-npc-bulk-open aria-haspopup="dialog">Bulk tools…</button>' : ''}
                         <div class="npc-search" role="search">
                             <label><span class="visually-hidden">Search NPCs</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search NPCs…" aria-label="Search NPCs"></label>
                             <button type="submit" class="secondary">Search</button>
@@ -1184,7 +818,7 @@
                             ${npcRaceLabel(item.portrait_race) ? `<p class="npc-line"><span class="npc-muted">Race:</span> ${escapeHtml(npcRaceLabel(item.portrait_race))}</p>` : ''}
                             <p class="npc-line"><span class="npc-muted">Profile:</span> <span data-npc-profile-label="${escapeHtml(item.profile_id ?? '')}">${escapeHtml(npcProfileText(item.profile_id))}</span></p>
                             <p class="npc-line"><span class="npc-muted">Voice:</span> ${escapeHtml(item.voiceid || 'Not set')}</p>
-                            <p class="npc-line"><span class="npc-muted">Oghma Tags:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'None')}</p>
+                            <p class="npc-line"><span class="npc-muted">Oghma tags:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'None')}</p>
                         </div><div class="npc-right">${npcPortrait(item)}</div></div>
                     </a>${operationAllowed(entity,'update') ? `<button type="button" class="npc-favorite-action" data-npc-favorite-id="${escapeHtml(item.character_id)}" aria-label="Favorite NPC #${escapeHtml(item.character_id)}" aria-describedby="npc-favorite-status-${escapeHtml(item.character_id)}" disabled>${Number(item.npc_favorite) === 1 ? '★' : '☆'}</button><p id="npc-favorite-status-${escapeHtml(item.character_id)}" class="npc-favorite-status" data-npc-favorite-status="${escapeHtml(item.character_id)}" role="status" hidden></p>` : ''}</div>`).join('')}</div>` : '<p class="panel">No NPCs found. Clear search or filters, or create an NPC to begin.</p>'}` : `
                 <div class="page-heading generic-page-head">
@@ -1210,7 +844,6 @@
             if (entity.name === 'npc') {
                 npcListShown = npcListParams();
                 bindNpcProfileChoices(token);
-                page.querySelector('[data-npc-import-open]')?.addEventListener('click', openNpcImport);
                 window.ChimNpcFavorites?.bind(page,{items,api:request,current:() => token === pageToken,editable:operationAllowed(entity,'update')});
                 // Bulk switch profile, unlock and delete unlocked (npc-bulk.js): a change redraws this list.
                 window.ChimNpcBulk?.bind(page,{apiBase,current:() => token === pageToken,done:() => renderList()});
@@ -2539,8 +2172,8 @@
             </div>
             <div class="npc-rel-quick">
                 ${buildCap
-                    ? `<button type="button" class="npc-rel-quick-ai" data-build-ai aria-haspopup="dialog" aria-describedby="${uid}-build-note">\u{1F916} Build with AI</button>`
-                    : '<button type="button" class="npc-rel-quick-ai" data-unsupported="build" aria-disabled="true">\u{1F916} Build with AI</button>'}
+                    ? `<button type="button" class="npc-rel-quick-ai" data-build-ai aria-haspopup="dialog" aria-describedby="${uid}-build-note">Build with AI</button>`
+                    : '<button type="button" class="npc-rel-quick-ai" data-unsupported="build" aria-disabled="true">Build with AI</button>'}
                 <button type="button" class="npc-rel-quick-type" data-custom-type>\u{1F3F7}️ Add Custom Type</button>
                 ${canClear
                     ? `<button type="button" class="npc-rel-quick-clear" data-clear-all aria-describedby="${uid}-clear-note">\u{1F5D1}️ Clear All</button>
@@ -2560,7 +2193,7 @@
                 <ol class="npc-rel-history-list" data-history-list aria-labelledby="${uid}-history-title" hidden></ol>
             </section>
             <dialog class="npc-rel-dialog" data-details-dialog aria-labelledby="${uid}-details-title">
-                <h3 id="${uid}-details-title">✏️ Details: <span data-details-name></span></h3>
+                <h3 id="${uid}-details-title">Details: <span data-details-name></span></h3>
                 <p class="npc-rel-dialog-note">Relationship Detail and Prompt Notes are used in this NPC's dialogue. Custom Info is player-only and is never sent to dialogue.</p>
                 <label for="${uid}-detail">Relationship Detail</label>
                 <div class="npc-rel-detail-line"><input id="${uid}-detail" data-field="relation_detail" placeholder="son, ex-wife, employer" autocomplete="off">
@@ -2603,7 +2236,7 @@
                 <p class="npc-rel-dialog-error" data-type-error role="alert" hidden></p>
                 <div class="npc-rel-dialog-actions">
                     <button type="button" class="npc-rel-cancel" data-type-cancel>Cancel</button>
-                    <button type="button" class="npc-rel-type-add" data-type-add>Add Type</button>
+                    <button type="button" class="npc-rel-type-add" data-type-add>Add type</button>
                 </div>
             </dialog>
             ${buildCap ? `<dialog class="npc-rel-dialog npc-rel-build" data-build-dialog aria-labelledby="${uid}-build-title" aria-describedby="${uid}-build-intro">
@@ -4480,7 +4113,6 @@ ${escapeHtml(value)}</textarea>`;
             'dialogue.roleplay_guidance': 'Shared roleplay guidance',
             'dialogue.reply_language': 'Reply language',
             'dialogue.reply_language_from_voice': 'Use voice connector language when Automatic',
-            'dialogue.reply_word_target': 'Reply word target',
             'dialogue.connector.rotate': 'Rotate chat models',
             'dialogue.inline_narration.mode': 'NPC stage directions',
             'dialogue.inline_narration.strip_npc_marks': 'Clean up NPC emotes',
@@ -4490,7 +4122,7 @@ ${escapeHtml(value)}</textarea>`;
             'context.max_tokens': 'Approximate history token budget',
         };
         // Reply word target keeps its stored value but is not edited in any UI.
-        const ordinarySettings = settings.filter((entry) => !isRoute(entry.key) && entry.key !== 'dialogue.reply_word_target');
+        const ordinarySettings = settings.filter((entry) => !isRoute(entry.key));
         const groups = [...new Set(ordinarySettings.map((entry) => entry.group))];
         // Paired switches present here with their override state are edited as one choice row at the first key's place.
         const pairs = settingPairs.map((pair) => ({ ...pair, parts: pair.keys.map((key) => ordinarySettings.find((entry) => entry.key === key)) }))
@@ -4510,7 +4142,7 @@ ${escapeHtml(value)}</textarea>`;
                         ${pair.editable ? `
                         <p class="muted" data-pair-note hidden></p>
                         <label>Setting <select name="mode"><option value="inherit">Inherit</option><option value="override">Override</option></select></label>
-                        <label>${escapeHtml(pair.label)} <select name="value"></select></label><button type="submit">Save setting</button>` : ''}
+                        <label>${escapeHtml(pair.label)} <select name="value"></select></label><button type="submit" class="btn-save">Save setting</button>` : ''}
                         <p role="status" data-status></p>
                     </fieldset></form>`;
         // The paired row stands where the first of its keys is listed; the other key has no row of its own.
@@ -4535,7 +4167,7 @@ ${escapeHtml(value)}</textarea>`;
         const routeRow = (key, label) => {
             const entry = settings.find((item) => item.key === key);
             return '<form class="settings-row route-row" data-setting="' + key + '"><div class="route-controls">'
-                + '<label>' + escapeHtml(label) + control(entry) + '</label><button type="submit">Save</button></div>'
+                + '<label>' + escapeHtml(label) + control(entry) + '</label><button type="submit" class="btn-save">Save</button></div>'
                 + '<ul data-route="' + key + '">' + routeSummary(key, response) + '</ul>'
                 + '<p role="status" data-status></p></form>';
         };
@@ -4567,7 +4199,7 @@ ${escapeHtml(value)}</textarea>`;
                         <p class="muted">${escapeHtml(entry.description)}</p>
                         <p>Effective value <span data-effective>${escapeHtml(effectiveText(entry))}</span></p>
                         ${entry.override ? `<label>Setting <select name="mode"><option value="inherit">${presentation.player ? 'Built-in default' : 'Inherit'}</option><option value="override"${entry.override.present ? ' selected' : ''}>${presentation.player ? 'Set globally' : 'Override'}</option></select></label>
-                        <label>Value ${control(entry)}</label><button type="submit">Save setting</button>` : ''}
+                        <label>Value ${control(entry)}</label><button type="submit" class="btn-save">Save setting</button>` : ''}
                         <p role="status" data-status>${entry.override?.valid === false ? 'The stored override is invalid and is skipped. Choose a new value or inherit.' : ''}</p>
                     </fieldset></form>`).join('')}
             </details>`).join('')}`;
@@ -5108,7 +4740,7 @@ ${escapeHtml(value)}</textarea>`;
         const editing = recordKey !== null;
         // No create form, and so no POST, for an entity whose schema does not allow creating.
         if (!editing && !operationAllowed(entity, 'create')) {
-            page.innerHTML = `<p class="error" role="alert">${escapeHtml(entity.label || entity.name)} records cannot be created here.</p>
+            page.innerHTML = `<p class="error" role="alert">${entity.name === 'npc' ? 'Use Create Character in the in-game CHIM menu.' : escapeHtml(entity.label || entity.name)+' records cannot be created here.'}</p>
                 <a href="#entity/${encodeURIComponent(entity.name)}">Back to list</a>`;
             return;
         }
@@ -5242,10 +4874,10 @@ ${escapeHtml(value)}</textarea>`;
         // A playthrough returns to the paged playthrough browser; the generic detail also opens it in Settings > Player.
         const browseLabel = entity.name === 'playthrough' ? 'Browse all playthroughs' : 'Back to list';
         const openPlayer = entity.name === 'playthrough' && !playerView && validPlaythroughId(item.playthrough_id)
-            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Settings › Player</a>` : '';
+            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Player</a>` : '';
         const actions = mode === 'view'
             ? `<button type="button" class="secondary" id="cancel-form">${browseLabel}</button>${openPlayer}`
-            : `<button type="submit">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
+            : `<button type="submit" class="btn-save">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
         // The Player page order: playthrough bar, Character, Active quests, Diary, Books read, Voice, then the read-only record itself.
         const heading = playerView
             ? playerHeading(item.active === false ? '' : shellPlayerName())

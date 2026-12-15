@@ -48,6 +48,15 @@ try {
     $completionReport = array_key_exists(DialogueRechatChoice::FIELD, $input);
 
     Database::boot();
+    // A start receipt already settled this line. Its end only releases the ambient scheduling hold.
+    if (array_key_exists('multichat_ended', $input)) {
+        $session = $input['session_id'] ?? null;
+        $applied = $input['multichat_ended'] === true && is_string($session)
+            && Playthrough::companionCommentSessionMatches($receipt['playthrough_id'], $session)
+            && ContextEvent::finishMultichatPlayback($receipt, $session);
+        sendJsonResponse(200, ['type' => DialogueSpokenHandler::RECORDED, 'applied' => $applied]);
+        return;
+    }
     if (!$completionReport && array_key_exists('player_presentation', $input)) {
         $result = PlayerPresentationReceipt::record($input, $receipt);
         sendJsonResponse($result->status, $result->body);
@@ -65,8 +74,13 @@ try {
     } else {
         $handler = DialogueSpokenHandler::createDefault();
         $receipt['session_id'] = is_string($input['session_id'] ?? null) ? $input['session_id'] : null;
+        $reserved = null;
+        // The socket check cannot hold the dialogue lock. Bind the answer back to this exact open root below.
+        $candidate = DialogueRechat::root($receipt);
+        $verifiedRoot = isset($candidate['request_payload']['background_socket'])
+            && DialogueRechat::backgroundCurrent($candidate['request_payload']) ? $candidate['request_id'] : null;
         $response = Playthrough::withActivePlaythrough($receipt['playthrough_id'], static function () use (
-            $handler, $input, $receipt, $quests, $questReceipt, $completionReport, &$questEvidence
+            $handler, $input, $receipt, $quests, $questReceipt, $completionReport, $verifiedRoot, &$questEvidence, &$reserved
         ): array {
             $queued = QueuedMessage::findById($receipt['message_id']);
             $payload = $queued?->getPayload();
@@ -111,8 +125,12 @@ try {
             if ($segment !== null && $receipt['status'] === PlaybackStatus::Spoken && isset($input['rechat_hearers'])) {
                 $hearers = array_intersect_assoc(
                     DialogueRechat::audience($input['rechat_hearers']),
-                    $root['request_payload']['rechat_audience']
+                    DialogueRechat::persistedAudience($receipt['request_id']) ?? []
                 );
+            }
+            $background = isset($payload['result']['rechat']) && str_starts_with((string) $queued->getRequestScope(), 'cast:');
+            if ($background && ($segment === null || $verifiedRoot !== $root['request_id'])) {
+                return [new DialogueSpokenResult(200, ['type' => DialogueSpokenHandler::RECORDED, 'applied' => false]), null];
             }
             if ($completionReport) {
                 // A finished-playback report is never a start receipt: it records nothing and is no quest or
@@ -194,8 +212,13 @@ try {
                 && ($payload['chain_id'] ?? null) === $receipt['chain_id'] && ($payload['session_id'] ?? null) === $receipt['session_id']
                 && Playthrough::companionCommentSessionMatches($receipt['playthrough_id'], $receipt['session_id'])
                 && ($narration === null || ($narration['full'] === true && $narration['npc_speech'] === true)) ? $receipt['session_id'] : null;
+            // A delivered line can still start after its root expired. This hold grants no continuation or hearers.
+            $playing = $playbackSession !== null && ($input['multichat_playing'] ?? null) === true
+                && isset($payload['result']['rechat'], $payload['conversation_id'])
+                && $queued->getRequestScope() === 'player:' . $payload['conversation_id']
+                && ($queued->getRequestPayload()['multichat'] ?? null) === true;
             $result = $narration === null
-                ? $handler->handle($input, $hearers, $playbackSession)
+                ? $handler->handle($input, $hearers, $playbackSession, $playing, $background)
                 : $handler->settleInlineNarration(
                     $receipt,
                     $narration['full'],
@@ -226,6 +249,10 @@ try {
                     $result = new DialogueSpokenResult(200, $result->body + ['relationship_evidence' => $proof]);
                 }
             }
+            if ($background && ($result->body['applied'] ?? false) && $receipt['status'] === PlaybackStatus::Skipped) {
+                // The client abandons this reply on a failed output. Later segments cannot become witnesses.
+                DialogueRechat::retireBackground($root);
+            }
             $nextActor = null;
             if ($segment !== null && ($result->body['applied'] ?? false) && !$advanceRechat) {
                 DialogueRechat::close($receipt);
@@ -242,6 +269,11 @@ try {
                     // Every sealed part was a direction. Nothing was spoken for a successor to answer.
                     DialogueRechat::close($receipt);
                 } elseif ($state === DialogueRechat::REPLY_PLAYED && !DialogueRechat::isLastTurn($root, $segment['rechat']['ordinal'] ?? null)) {
+                    if (($root['request_payload']['turn_policy'] ?? null) === 'jev') {
+                        $reserved = DialogueRechatChoice::reserveTurn($receipt, $root, $reply);
+
+                        return [$result, null, false];
+                    }
                     $next = DialogueRechat::next($parent, $root, $reply);
                     if ($next === null) {
                         // The reply's last line found nobody to answer it, such as a follow-up spoken to the player.
@@ -264,6 +296,19 @@ try {
         ]), null]) + [2 => false];
         $status = $result->status;
         $body = $result->body;
+        if ($reserved !== null && $status === 200) {
+            // Never hold the dialogue lock over a connector request. Cancellation and load changes win.
+            $decision = DialogueRechatChoice::decide($receipt, $reserved);
+            $settled = Playthrough::withActivePlaythrough($receipt['playthrough_id'], static function () use (
+                $receipt, $reserved, $decision
+            ) {
+                return DialogueRechatChoice::settle($receipt, $reserved, $decision['rid'], $decision);
+            }, serializeDialogue: true);
+            $actor = $settled['result'] ?? null;
+            if ($actor !== null) {
+                $nextActor = ['rid' => $actor->rid, 'character_id' => $actor->stableId];
+            }
+        }
         if ($nextActor !== null) {
             $body['rechat_next'] = $nextActor;
         }

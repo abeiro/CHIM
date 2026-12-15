@@ -218,6 +218,19 @@ final class ContextEventDAO
         ) === 1;
     }
 
+    /** Release only a matching start receipt. Never create speech evidence or reopen a settled message. */
+    public static function finishMultichatPlayback(array $receipt, string $session): bool
+    {
+        return self::getInstance()->entityManager->getConnection()->executeStatement(
+            "UPDATE core_context_event SET context_metadata = context_metadata - 'multichat_playing', updated_at = NOW()
+             WHERE playthrough_id = ? AND request_id = ? AND chain_id = ? AND event_type = 'dialogue'
+             AND dialogue_status = 'spoken' AND context_metadata->'message_id' = to_jsonb(CAST(? AS bigint))
+             AND context_metadata->>'playback_session_id' = ? AND context_metadata->>'multichat' = 'true'
+             AND context_metadata->>'multichat_playing' = 'true'",
+            [$receipt['playthrough_id'], $receipt['request_id'], $receipt['chain_id'], $receipt['message_id'], $session]
+        ) === 1;
+    }
+
     /** Records the first presentation outcome without changing the original input event. */
     public static function recordPlayerPresentation(
         int $id, string $playthrough, string $request, string $chain, array $presentation
@@ -528,6 +541,21 @@ final class ContextEventDAO
             ->getQuery()
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
+    }
+
+    /**
+     * Returns the location of the playthrough's newest location event at or before a game time, or null when that
+     * event's location is not resolved or there is none. Ordered by gamets, gametm and id (core_context_event_type_idx).
+     */
+    public static function findLocationIdAt(string $playthroughId, int $gamets, int $gametm): ?int
+    {
+        $locationId = self::getInstance()->entityManager->getConnection()->fetchOne(
+            "SELECT location_id FROM core_context_event WHERE playthrough_id = :playthrough AND event_type = 'location' "
+            . 'AND (gamets < :gamets OR (gamets = :gamets AND gametm <= :gametm)) ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 1',
+            ['playthrough' => $playthroughId, 'gamets' => $gamets, 'gametm' => $gametm]
+        );
+
+        return $locationId === null || $locationId === false ? null : (int) $locationId;
     }
 
     /**

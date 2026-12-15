@@ -19,6 +19,7 @@
 #include "features/npcs/ObjectNpcs.h"
 #include "features/quests/QuestMilestones.h"
 #include "features/quests/QuestAssets.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/quests/QuestProgress.h"
 #include "features/relationships/RelationshipCheckpoint.h"
 #include "features/saves/RollbackPrompt.h"
@@ -304,6 +305,7 @@ namespace chim {
         RelationshipCheckpoint::write(*argInterface, relationships);
         QuestProgress::write(*argInterface, quests);
         QuestAssets::write(*argInterface);
+        CharacterCreator::write(*argInterface);
         VanillaVoiceMute::write(*argInterface);
         BglRoster::write(*argInterface);
         // Slots have fixed numbers across loads. Old saves only have manually driven slots.
@@ -351,6 +353,10 @@ namespace chim {
             }
             if (type == QuestProgress::RECORD_TYPE) {
                 QuestProgress::read(*argInterface, version, length);
+                continue;
+            }
+            if (type == CharacterCreator::RECORD_TYPE) {
+                CharacterCreator::read(*argInterface, version, length);
                 continue;
             }
             if (type == QuestAssets::RECORD_TYPE) {
@@ -419,6 +425,7 @@ namespace chim {
         RelationshipCheckpoint::reset();
         QuestProgress::reset();
         QuestAssets::reset();
+        CharacterCreator::reset();
         BglRoster::reset();
         BglDrive::get().automaticSlots = 0;
         NpcTravel::reset();
@@ -499,7 +506,7 @@ namespace chim {
                                         return;
                                     }
                                     const auto text = "Continuing " + continuing;
-                                    RE::DebugNotification(text.c_str(), nullptr, false);
+                                    RE::SendHUDMessage::ShowHUDMessage(text.c_str(), nullptr, false);
                                     spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
                                 }
                             });

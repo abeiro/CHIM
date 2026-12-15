@@ -84,6 +84,7 @@ namespace chim {
         std::uint64_t connectionEpoch = 0;
         std::uint64_t playbackGeneration = 0;
         std::uint32_t lineIndex = 0;
+        std::vector<std::string> hearers;
     };
 
     // Prepares one action of one completed line. Called on the playback worker, never the game thread.
@@ -109,11 +110,13 @@ namespace chim {
         static constexpr std::size_t MAX_ACTION_BYTES = 8192;
         static constexpr std::size_t MAX_REMEMBERED_SCENES = 128;
 
-        // The one playback controller. It lives for the process.
-        static DirectorScenePlayback& get();
+        // A process-lifetime playback controller for each speech queue.
+        static DirectorScenePlayback& get(std::size_t argChannel = 0);
 
         // Starts the worker. False when the thread cannot be created. A second call keeps the first worker.
         bool start();
+        // A scene may reserve this channel only after both workers have started.
+        bool available() const { return running.load(); }
 
         // Any thread. Replaces the preparer later scenes will copy. An empty preparer refuses plans
         // that carry actions. It does not change a scene already admitted.
@@ -141,7 +144,8 @@ namespace chim {
             std::uint64_t                inputFence = 0;
         };
 
-        DirectorScenePlayback() = default;
+        explicit DirectorScenePlayback(std::size_t argChannel) : channel(argChannel) {}
+        const std::size_t channel;
 
         // Worker loop. Plays one admitted plan, then waits for the next.
         void run();
@@ -158,10 +162,11 @@ namespace chim {
 
         // Game thread, or a task waited on from another thread. False when a captured actor is gone
         // or is no longer the same identity.
-        bool actorsPresent(const DirectorScenePlan& argPlan) const;
+        bool actorsPresent(const DirectorScenePlan& argPlan, std::vector<std::string>* argHearers = nullptr) const;
 
         // Worker thread. Queues one line and waits for its speech callback.
-        std::optional<SpeechOutcome> speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain);
+        std::optional<SpeechOutcome> speakLine(const Run& argRun, const DirectorSceneLine& argLine, bool& argOwnsChain,
+            const std::shared_ptr<DirectorSceneWitness>& argWitness);
 
         // Worker thread. Runs one action preparer and waits until it settles or the scene is no longer current.
         bool prepareAction(const Run& argRun, const DirectorSceneLine& argLine, const DirectorSceneAction& argAction);
@@ -175,7 +180,7 @@ namespace chim {
         std::condition_variable          fence;
         std::optional<Run>               pending;
         bool                             playing = false;
-        bool                             running = false;
+        std::atomic_bool                 running{false};
         std::atomic<std::uint64_t>       generation{0};
         std::atomic<std::uint64_t>       inputFence{0};
         std::deque<std::string>          accepted;

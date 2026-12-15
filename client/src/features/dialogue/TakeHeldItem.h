@@ -75,10 +75,17 @@ namespace chim {
         // Game thread. The taking NPC died, entered bleedout or entered combat.
         void onActorLost(RE::FormID argActorId);
 
+        // Game thread, once per direct line to argActorId. True when that NPC took the held item since the last line
+        // to it, within JUST_TOOK: thanking the player for it must not open the gift menu. Asking clears it.
+        bool consumeJustTook(RE::FormID argActorId);
+
         // Any thread. A load or a new game drops the offer and a take that has not finished.
         void clear();
 
     private:
+        // How long after a take the next line still counts as talking about that item.
+        static constexpr std::chrono::seconds JUST_TOOK{120};
+
         // The direct line that carried the flag, and the reference it exposed.
         struct Offer {
             LoadSession session;
@@ -145,6 +152,9 @@ namespace chim {
         std::string activeChain;
         std::optional<std::uint64_t> activeConnection;
         std::optional<Offer> capturedOffer;
+        // The NPC that last took a held item, until the next line to it, and when. 0 for none.
+        RE::FormID justTookActor = 0;
+        std::chrono::steady_clock::time_point justTookAt{};
         std::optional<Pending> running;
         // VR only: a take whose NPC has arrived while the item was still in the player's hand, and its deadline.
         std::optional<Pending> releaseWait;

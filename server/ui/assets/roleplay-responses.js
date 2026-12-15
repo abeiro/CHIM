@@ -216,8 +216,8 @@
         }, offset => pageUrl(offset, incoming));
         if (signal.aborted) return;
         const missing = unavailable('Clean & export: not available', [
-            ['Clean Response Log', 'No CHIM 4 contract clears recorded attempts with playthrough scope, retention and recovery.'],
-            ['Export Response Log', 'A complete export needs its own scope, redaction and size contract; prompts are private playthrough text.'],
+            ['Clean Response Log', 'Not available yet: clearing recorded attempts for a playthrough, with retention and recovery.'],
+            ['Export Response Log', 'Not available yet: a complete export needs scope, redaction and size limits; prompts are private playthrough text.'],
             ['Oghma Topic column', 'Oghma retrieval provenance is not recorded for an attempt.'],
             ['Combined LLM/TTS timing', 'Only the LLM duration is recorded; TTS time is not joined to the attempt.'],
         ]);

@@ -3,6 +3,7 @@
 // template and input count and exactly the conditions "mode is N, not in combat, not in a scene".
 
 #include "features/bgl/BglDrive.h"
+#include "features/schedule/ScheduleTask.h"
 #include "skyrim/PluginForms.h"
 
 #include "core/LoadEpoch.h"
@@ -73,7 +74,7 @@ namespace chim {
         bool packageMatches(const RE::TESPackage* argPackage, const RE::TESFile* argFile, const RE::TESQuest* argQuest,
             const RE::TESGlobal* argGlobal, BglDrive::Mode argMode, RE::FormID argTemplate, std::uint16_t argInputs) {
             if (!argPackage || !onlyFrom(*argPackage, argFile) || argPackage->ownerQuest != argQuest ||
-                argPackage->packData.packType != RE::PACKAGE_PROCEDURE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
+                argPackage->packData.packType != RE::PACKAGE_TYPE::kPackage || argPackage->packData.packFlags.underlying() != 0 ||
                 argPackage->packData.foBehaviorFlags.underlying() != 0) {
                 return false;
             }
@@ -263,6 +264,12 @@ namespace chim {
         }
     }
 
+    RE::TESObjectREFR* BglDrive::creationMarker(const nlohmann::json& location) {
+        // Only accept named locations here, never arbitrary placed references.
+        std::string error;
+        return targetOf({{"location", location}}, error);
+    }
+
     BglDrive& BglDrive::get() {
         // One instance for the process, created on first use.
         static BglDrive instance;
@@ -409,6 +416,14 @@ namespace chim {
         return false;
     }
 
+    void BglDrive::yieldAutomatic(RE::Actor& argActor) {
+        // Only relinquish the exact automatic slot, leaving unrelated actors and player marks alone.
+        auto* slot = available ? slotOf(argActor) : nullptr;
+        if (slot && slot->dialogueRequestId.empty() && (automaticSlots & (1u << slot->number)) != 0) {
+            clear(*slot, "schedule");
+        }
+    }
+
     bool BglDrive::releaseFor(RE::Actor& argActor, const char* argReason) {
         // Only the slot whose actor alias names this actor is touched.
         if (!available) {
@@ -441,8 +456,7 @@ namespace chim {
 
     RE::ObjectRefHandle BglDrive::binding(const Slot& argSlot, std::uint32_t argId) {
         // Reads the alias fill without changing it.
-        RE::ObjectRefHandle handle;
-        argSlot.quest->CreateRefHandleByAliasID(handle, argId);
+        const RE::ObjectRefHandle handle = argSlot.quest->GetAliasedRef(argId);
         return handle;
     }
 
@@ -585,6 +599,9 @@ namespace chim {
         }
         if (actor->IsPlayerTeammate()) {
             return RpcOutcome::failure("player_teammate", "The actor is following the player.");
+        }
+        if (ScheduleTask::get().controls(actor->GetFormID())) {
+            return RpcOutcome::failure("package_conflict", "This NPC is following a scheduled assignment.");
         }
         if (automatic && (actor->IsInCombat() || actor->GetCurrentScene() || hasPackageConflict(*actor, self))) {
             return RpcOutcome::failure("package_conflict", "Automatic movement yielded to another package or scene.");

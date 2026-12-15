@@ -555,6 +555,15 @@
             && typeof entry.day === 'number' && isFinite(entry.day) && typeof entry.date === 'string' && entry.date.length <= 64;
     }
 
+    // The game's own map icons, converted by the server from this game's map.swf: {"opening", "icons": {type: svg}}.
+    window.chim4BglSetMapIcons = function (json) {
+        var data;
+        try { data = JSON.parse(json); } catch (error) { return; }
+        if (!data || data.opening !== opening || !active || retired || !map || !data.icons || typeof data.icons !== 'object'
+            || Object.keys(data.icons).length > 100) { return; }
+        map.setMapIcons(data.icons);
+    };
+
     window.chim4BglSetLocalMaps = function (json) {
         var data;
         try { data = JSON.parse(json); } catch (error) { return; }

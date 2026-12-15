@@ -47,13 +47,13 @@ final class ItemDescriptionAdminDAO
                 $where .= ' AND c.origin = :origin';
                 $parameters['origin'] = $options['source'] === 'custom' ? 'import' : 'manual';
             }
-            $name = 'CASE WHEN c.plugin IS NOT NULL THEN c.name ELSE f.name END';
+            $name = "COALESCE(NULLIF(trim(c.name), ''), f.name)";
             if ($options['letter'] !== '') {
                 $where .= " AND lower({$name}) LIKE :letter";
                 $parameters['letter'] = strtolower($options['letter']) . '%';
             }
             if ($options['q'] !== '') {
-                $where .= " AND (lower(k.plugin) LIKE :q ESCAPE '!' OR lower(k.baseid) LIKE :q ESCAPE '!' OR lower({$name}) LIKE :q ESCAPE '!')";
+                $where .= " AND (lower(k.plugin) LIKE :q ESCAPE '!' OR lower(k.baseid) LIKE :q ESCAPE '!' OR lower({$name}) LIKE :q ESCAPE '!' OR lower(c.tags) LIKE :q ESCAPE '!' OR lower(c.description) LIKE :q ESCAPE '!' OR lower(f.description) LIKE :q ESCAPE '!')";
                 $parameters['q'] = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], mb_strtolower($options['q'])) . '%';
             }
             $total = (int) $connection->fetchOne('SELECT COUNT(*) FROM ' . self::COMBINED . ' WHERE ' . $where, $parameters);
@@ -63,7 +63,7 @@ final class ItemDescriptionAdminDAO
             $orderBy = $options['order'] === 'desc'
                 ? ' ORDER BY lower(COALESCE(' . $name . ", '')) DESC, k.plugin, k.baseid"
                 : ' ORDER BY lower(COALESCE(' . $name . ", '')), k.plugin, k.baseid";
-            $items = $connection->fetchAllAssociative('SELECT k.plugin, k.baseid, substr(' . $name . ', 1, 255) AS name, '
+            $items = $connection->fetchAllAssociative('SELECT k.plugin, k.baseid, c.tags, substr(' . $name . ', 1, 255) AS name, '
                 . 'CASE WHEN c.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_custom, '
                 . 'CASE WHEN f.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_supplied, c.origin AS custom_origin, '
                 . 'substr(f.description, 1, 200) AS supplied_preview, substr(c.description, 1, 200) AS custom_preview, '
@@ -118,7 +118,7 @@ final class ItemDescriptionAdminDAO
                 }
                 ItemDescriptionCustom::remove($row['plugin'], $row['baseid']);
             } else {
-                ItemDescriptionCustom::put($row['plugin'], $row['baseid'], $row['name'], $row['description'], new DateTimeImmutable('now', new DateTimeZone('UTC')));
+                ItemDescriptionCustom::put($row['plugin'], $row['baseid'], $row['name'], $row['description'], new DateTimeImmutable('now', new DateTimeZone('UTC')), 'manual', $row['tags'] ?? null);
             }
             return self::readEntry($connection, $row);
         });
@@ -141,13 +141,24 @@ final class ItemDescriptionAdminDAO
     {
         return self::transaction($apply, static function (Connection $connection) use ($rows, $apply, $reset, $expectedDigest, $replaceManual): array {
             $stored = self::snapshot($connection);
-            $digest = hash('sha256', json_encode([$reset ? 'reset' : ($replaceManual ? 'import+manual' : 'import'), $rows, $stored], JSON_THROW_ON_ERROR));
-            if ($apply && !hash_equals($digest, $expectedDigest ?? '')) {
-                throw EditError::conflict('Descriptions or import contents changed. Preview again.');
-            }
             $byKey = [];
             foreach ($stored as $item) {
                 $byKey[$item['plugin'] . '|' . $item['baseid']] = $item;
+            }
+            // Older four-column exports and creator CSVs can omit fields. Preview the exact merged values.
+            foreach ($rows as $index => $incoming) {
+                $old = $byKey[$incoming['plugin'] . '|' . $incoming['baseid']] ?? [];
+                $rows[$index] = array_replace([
+                    'plugin' => $incoming['plugin'],
+                    'baseid' => $incoming['baseid'],
+                    'name' => $old['name'] ?? null,
+                    'description' => $old['description'] ?? null,
+                    'tags' => $old['tags'] ?? '',
+                ], $incoming);
+            }
+            $digest = hash('sha256', json_encode([$reset ? 'reset' : ($replaceManual ? 'import+manual' : 'import'), $rows, $stored], JSON_THROW_ON_ERROR));
+            if ($apply && !hash_equals($digest, $expectedDigest ?? '')) {
+                throw EditError::conflict('Items or import contents changed. Preview again.');
             }
             $counts = ['inserted' => 0, 'updated' => 0, 'unchanged' => 0, 'protected' => 0, 'removed' => $reset ? count($stored) : 0];
             $protectedKeys = [];
@@ -180,7 +191,7 @@ final class ItemDescriptionAdminDAO
                     foreach ($rows as $row) {
                         $outcome = self::importOutcome($byKey[$row['plugin'] . '|' . $row['baseid']] ?? null, $row, $replaceManual);
                         if ($outcome === 'inserted' || $outcome === 'updated') {
-                            ItemDescriptionCustom::put($row['plugin'], $row['baseid'], $row['name'], $row['description'], $now, 'import');
+                            ItemDescriptionCustom::put($row['plugin'], $row['baseid'], $row['name'], $row['description'], $now, 'import', $row['tags']);
                         }
                     }
                 }
@@ -204,7 +215,7 @@ final class ItemDescriptionAdminDAO
         if ($old === null) {
             return 'inserted';
         }
-        if ($old['name'] === $row['name'] && $old['description'] === $row['description']) {
+        if ($old['name'] === $row['name'] && $old['description'] === $row['description'] && $old['tags'] === $row['tags']) {
             return 'unchanged';
         }
         if (!$replaceManual && ($old['origin'] ?? 'manual') === 'manual') {
@@ -218,13 +229,13 @@ final class ItemDescriptionAdminDAO
     private static function snapshot(Connection $connection): array
     {
         $sizes = array_map(static fn (string $field): string => 'COALESCE('
-            . (self::postgres($connection) ? "octet_length({$field})" : "length(CAST({$field} AS blob))") . ', 0)', ['plugin', 'baseid', 'name', 'description']);
+            . (self::postgres($connection) ? "octet_length({$field})" : "length(CAST({$field} AS blob))") . ', 0)', ['plugin', 'baseid', 'name', 'description', 'tags']);
         $summary = $connection->fetchAssociative('SELECT COUNT(*) AS rows, COALESCE(SUM(' . implode(' + ', $sizes)
             . '), 0) AS bytes FROM core_item_description_custom');
         if ((int) $summary['rows'] > ItemDescriptionAdmin::MAX_TRANSFER_ROWS || (int) $summary['bytes'] > ItemDescriptionAdmin::MAX_TRANSFER_BYTES) {
-            throw EditError::invalid('Complete description transfer exceeds 2000 rows or 4 MiB; no partial result is available.');
+            throw EditError::invalid('Complete description transfer exceeds 10000 rows or 4 MiB; no partial result is available.');
         }
-        $rows = $connection->fetchAllAssociative('SELECT plugin, baseid, name, description, created_at, updated_at, origin FROM core_item_description_custom ORDER BY plugin, baseid');
+        $rows = $connection->fetchAllAssociative('SELECT plugin, baseid, name, description, tags, created_at, updated_at, origin FROM core_item_description_custom ORDER BY plugin, baseid');
         if (strlen(json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) > ItemDescriptionAdmin::MAX_TRANSFER_BYTES) {
             throw EditError::invalid('Complete description transfer exceeds 4 MiB encoded; no partial result is available.');
         }
@@ -235,7 +246,7 @@ final class ItemDescriptionAdminDAO
     private static function readEntry(Connection $connection, array $key): array
     {
         $parameters = ['plugin' => $key['plugin'], 'baseid' => $key['baseid']];
-        $fields = ['f.name', 'f.description', 'f.reported_plugin', 'f.catalog_version', 'c.name', 'c.description'];
+        $fields = ['f.name', 'f.description', 'f.reported_plugin', 'f.catalog_version', 'c.name', 'c.description', 'c.tags'];
         $size = implode(' + ', array_map(static fn (string $field): string => "COALESCE(length({$field}), 0)", $fields));
         $columns = array_map(static fn (string $field): string => "CASE WHEN ({$size}) <= 262144 THEN {$field} ELSE NULL END AS "
             . str_replace('.', '_', $field), $fields);
@@ -247,7 +258,7 @@ final class ItemDescriptionAdminDAO
         }
         $supplied = $found === false || $found['supplied_key'] === null ? null : ['name' => $found['f_name'], 'description' => $found['f_description'],
             'reported_plugin' => $found['f_reported_plugin'], 'catalog_version' => $found['f_catalog_version']];
-        $custom = $found === false || $found['custom_key'] === null ? null : ['name' => $found['c_name'], 'description' => $found['c_description'],
+        $custom = $found === false || $found['custom_key'] === null ? null : ['name' => $found['c_name'], 'description' => $found['c_description'], 'tags' => $found['c_tags'],
             'created_at' => $found['created_at'], 'updated_at' => $found['updated_at']];
         // source: stock (no override), custom (uploaded) or manual (typed); kept out of the revision.
         $source = 'stock';
@@ -261,7 +272,7 @@ final class ItemDescriptionAdminDAO
     /** Removes revision metadata from portable authored data without changing nulls or whitespace. */
     private static function publicRows(array $rows): array
     {
-        return array_map(static fn (array $row): array => array_intersect_key($row, array_flip(['plugin', 'baseid', 'name', 'description'])), $rows);
+        return array_map(static fn (array $row): array => array_intersect_key($row, array_flip(['plugin', 'baseid', 'name', 'description', 'tags'])), $rows);
     }
 
     /** Provides one snapshot for reads or a lock held across revision checks and existing system writes. */

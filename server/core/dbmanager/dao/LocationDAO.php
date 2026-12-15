@@ -202,7 +202,7 @@ final class LocationDAO
      * Replaces the markers of one location with the given set and says whether the set changed.
      *
      * @param list<array{marker_type: string, plugin: string, baseid: string, cell_plugin: ?string, cell_baseid: ?string,
-     *     interior: ?bool, worldspace_id: ?int, x: ?float, y: ?float, z: ?float, disabled: bool}> $markers
+     *     interior: ?bool, worldspace_id: ?int, x: ?float, y: ?float, z: ?float, disabled: bool, map_icon: ?int}> $markers
      */
     public static function replaceMarkers(int $locationId, array $markers): bool
     {
@@ -210,7 +210,7 @@ final class LocationDAO
         $stored = array_map(
             self::markerKey(...),
             $connection->fetchAllAssociative(
-                'SELECT marker_type, plugin, baseid, cell_plugin, cell_baseid, interior, worldspace_id, x, y, z, disabled '
+                'SELECT marker_type, plugin, baseid, cell_plugin, cell_baseid, interior, worldspace_id, x, y, z, disabled, map_icon '
                 . 'FROM core_location_marker WHERE location_id = :id',
                 ['id' => $locationId]
             )
@@ -237,6 +237,7 @@ final class LocationDAO
                 'y' => $marker['y'],
                 'z' => $marker['z'],
                 'disabled' => $marker['disabled'] ? 1 : 0,
+                'map_icon' => $marker['map_icon'] ?? null,
             ]);
         }
 
@@ -354,13 +355,13 @@ final class LocationDAO
     /**
      * Returns every marker, grouped by location ID.
      *
-     * @return array<int, list<array{marker_type: string, interior: ?bool, worldspace_id: ?int, x: ?float, y: ?float, disabled: bool}>>
+     * @return array<int, list<array{marker_type: string, interior: ?bool, worldspace_id: ?int, x: ?float, y: ?float, disabled: bool, map_icon: ?int}>>
      */
     public static function allMarkersByLocation(): array
     {
         $grouped = [];
         $rows = self::getInstance()->connection()->fetchAllAssociative(
-            'SELECT location_id, marker_type, interior, worldspace_id, x, y, disabled FROM core_location_marker ORDER BY id'
+            'SELECT location_id, marker_type, interior, worldspace_id, x, y, disabled, map_icon FROM core_location_marker ORDER BY id'
         );
         foreach ($rows as $row) {
             $grouped[(int) $row['location_id']][] = [
@@ -370,6 +371,7 @@ final class LocationDAO
                 'x' => $row['x'] === null ? null : (float) $row['x'],
                 'y' => $row['y'] === null ? null : (float) $row['y'],
                 'disabled' => (bool) $row['disabled'],
+                'map_icon' => $row['map_icon'] === null ? null : (int) $row['map_icon'],
             ];
         }
 
@@ -981,7 +983,13 @@ final class LocationDAO
             'SELECT l.location_id, l.kind, l.name AS own_name, c.name AS override_name, l.plugin, l.baseid, l.editor_id, l.radius, '
             . 'l.updated_at, c.updated_at AS custom_updated_at, l.tags AS own_tags, c.tags AS override_tags, c.description, c.hidden, '
             . 'l.parent_location_id, COALESCE(pc.name, p.name) AS parent_name, p.kind AS parent_kind, l.hold_location_id, '
-            . 'COALESCE(hc.name, h.name) AS hold_name, s.cleared, l.map_worldspace_id, l.map_x, l.map_y, l.position_source '
+            . 'COALESCE(hc.name, h.name) AS hold_name, s.cleared, l.map_worldspace_id, l.map_x, l.map_y, l.position_source, '
+            // The game map icon of the location's map marker, an enabled one first. A location without one that is the
+            // inside of a same-named place (Abandoned Shack in Abandoned Shack) shows that place's icon.
+            . "COALESCE((SELECT m.map_icon FROM core_location_marker m WHERE m.location_id = l.location_id AND m.marker_type = 'map_marker' "
+            . 'AND m.map_icon IS NOT NULL ORDER BY m.disabled, m.id LIMIT 1), '
+            . "CASE WHEN lower(p.name) = lower(l.name) THEN (SELECT m.map_icon FROM core_location_marker m WHERE m.location_id = p.location_id "
+            . "AND m.marker_type = 'map_marker' AND m.map_icon IS NOT NULL ORDER BY m.disabled, m.id LIMIT 1) END) AS map_icon "
             . 'FROM core_location l LEFT JOIN core_location_custom c ON c.location_id = l.location_id '
             . 'LEFT JOIN core_location p ON p.location_id = l.parent_location_id LEFT JOIN core_location_custom pc ON pc.location_id = p.location_id '
             . 'LEFT JOIN core_location h ON h.location_id = l.hold_location_id LEFT JOIN core_location_custom hc ON hc.location_id = h.location_id '
@@ -1029,6 +1037,7 @@ final class LocationDAO
                 'hold' => $row['hold_location_id'] === null ? null
                     : ['location_id' => (string) $row['hold_location_id'], 'name' => (string) $row['hold_name']],
                 'cleared' => $row['cleared'] === null ? null : (bool) $row['cleared'],
+                'map_icon' => $row['map_icon'] === null ? null : (int) $row['map_icon'],
                 'position' => $row['map_worldspace_id'] === null || $row['map_x'] === null || $row['map_y'] === null ? null : [
                     'map_worldspace_id' => (string) $row['map_worldspace_id'],
                     'x' => round((float) $row['map_x'], 1),
@@ -1357,6 +1366,7 @@ final class LocationDAO
             $marker['cell_plugin'] ?? '', $marker['cell_baseid'] ?? '', $flag($marker['interior']),
             $marker['worldspace_id'] === null ? '' : (string) (int) $marker['worldspace_id'],
             $number($marker['x']), $number($marker['y']), $number($marker['z']), $flag($marker['disabled']),
+            ($marker['map_icon'] ?? null) === null ? '' : (string) (int) $marker['map_icon'],
         ]);
     }
 

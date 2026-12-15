@@ -12,7 +12,8 @@
  * and no command text. A targeted action keeps its normalized fields on the
  * stored plan only, and publishes target_rid for the client check. A sealed
  * room quote keeps room_offer on the stored plan and publishes cost_gold.
- * A line addressed to the player ends the scene.
+ * Each line carries an instruction for its speaker, not words to speak; DirectorScenePerformance has every NPC
+ * write its own line from it. Any line may be addressed to the player.
  */
 declare(strict_types=1);
 
@@ -76,7 +77,8 @@ final class DirectorSceneScript
         }
         $lines = $model['lines'];
         $actions = $model['actions'];
-        if (!is_array($lines) || !array_is_list($lines) || count($lines) < 1 || count($lines) > self::MAX_LINES
+        if (!is_array($lines) || !array_is_list($lines) || count($lines) < 1
+            || count($lines) > self::MAX_LINES
             || !is_array($actions) || !array_is_list($actions) || count($actions) > self::MAX_ACTIONS) {
             throw new InvalidArgumentException('The scene has too many lines or actions, or too few lines.');
         }
@@ -88,24 +90,19 @@ final class DirectorSceneScript
         $kept = [];
         foreach ($lines as $index => $line) {
             $kept[] = self::line($line, $index + 1, $byToken);
-            if ($kept[array_key_last($kept)]['listener_rid'] === null) {
-                break;
-            }
         }
 
         $boundActions = [];
         $rentalOffered = false;
         foreach ($actions as $action) {
-            $bound = self::action($action, $kept, count($lines), $byToken, $catalogs, $evidence, $planId, $sealedFees);
-            if ($bound !== null) {
-                if ($bound['action'] === RentRoomAction::ACTION) {
-                    if ($rentalOffered) {
-                        throw new InvalidArgumentException('A Director scene can prepare only one room rental.');
-                    }
-                    $rentalOffered = true;
+            $bound = self::action($action, $kept, $byToken, $catalogs, $evidence, $planId, $sealedFees);
+            if ($bound['action'] === RentRoomAction::ACTION) {
+                if ($rentalOffered) {
+                    throw new InvalidArgumentException('A Director scene can prepare only one room rental.');
                 }
-                $boundActions[] = $bound;
+                $rentalOffered = true;
             }
+            $boundActions[] = $bound;
         }
 
         $publicCast = [];
@@ -264,9 +261,9 @@ final class DirectorSceneScript
                             'properties' => [
                                 'speaker' => ['type' => 'string', 'enum' => $speakerIds],
                                 'listener' => ['type' => 'string', 'enum' => $listeners],
-                                'text' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_LINE_CHARS],
+                                'instruction' => ['type' => 'string', 'minLength' => 1, 'maxLength' => self::MAX_LINE_CHARS],
                             ],
-                            'required' => ['speaker', 'listener', 'text'],
+                            'required' => ['speaker', 'listener', 'instruction'],
                         ],
                     ],
                     'actions' => [
@@ -281,7 +278,7 @@ final class DirectorSceneScript
     }
 
     /**
-     * Checks one spoken line and binds it to the admitted actor.
+     * Checks one planned line and binds it to the admitted actor.
      *
      * @param array<string, array{token: string, order: int, rid: string, character_id: int, name: string}> $byToken
      * @return array<string, mixed>
@@ -292,22 +289,23 @@ final class DirectorSceneScript
             throw new InvalidArgumentException("Director scene line {$number} is not an object.");
         }
         foreach (array_keys($line) as $key) {
-            if (!in_array($key, ['speaker', 'listener', 'text'], true) || in_array($key, self::FORBIDDEN_KEYS, true)) {
+            if (!in_array($key, ['speaker', 'listener', 'instruction'], true) || in_array($key, self::FORBIDDEN_KEYS, true)) {
                 throw new InvalidArgumentException('The scene contains a field the plan cannot carry.');
             }
         }
         $speaker = $line['speaker'] ?? null;
         $listener = $line['listener'] ?? null;
-        $text = $line['text'] ?? null;
-        if (!is_string($speaker) || !isset($byToken[$speaker]) || !is_string($listener) || !is_string($text)) {
+        $instruction = $line['instruction'] ?? null;
+        if (!is_string($speaker) || !isset($byToken[$speaker]) || !is_string($listener) || !is_string($instruction)) {
             throw new InvalidArgumentException("Director scene line {$number} is not in the frozen cast.");
         }
-        $text = trim($text);
-        if ($text === '' || mb_strlen($text) > self::MAX_LINE_CHARS || preg_match('/\p{Cc}/u', $text) === 1) {
-            throw new InvalidArgumentException("Director scene line {$number} has text the plan cannot carry.");
+        $instruction = trim($instruction);
+        if ($instruction === '' || mb_strlen($instruction) > self::MAX_LINE_CHARS || preg_match('/\p{Cc}/u', $instruction) === 1) {
+            throw new InvalidArgumentException("Director scene line {$number} has an instruction the plan cannot carry.");
         }
         if ($listener === $speaker) {
-            throw new InvalidArgumentException("Director scene line {$number} speaks to itself.");
+            // A remark to oneself is heard by the player, who is always there. It does not cost the whole scene.
+            $listener = self::PLAYER;
         }
         $speakerActor = $byToken[$speaker];
         $listenerActor = $listener === self::PLAYER ? null : ($byToken[$listener] ?? null);
@@ -323,32 +321,31 @@ final class DirectorSceneScript
             'listener_rid' => $listenerActor['rid'] ?? null,
             'listener_character_id' => $listenerActor['character_id'] ?? null,
             'listener_name' => $listenerActor['name'] ?? self::PLAYER,
-            'text' => $text,
+            'instruction' => $instruction,
         ];
     }
 
     /**
-     * Binds one action to the actor who speaks that kept line, or drops it when the line was cut.
+     * Binds one action to the line its actor speaks there, or to that actor's nearest earlier line.
      *
-     * An action after a discarded line is not published. Any other mismatch rejects the scene.
+     * An actor with no line up to there, or any other mismatch, rejects the scene.
      *
      * @param list<array<string, mixed>> $kept
      * @param array<string, array{token: string, order: int, rid: string, character_id: int, name: string}> $byToken
      * @param array<string, list<string>> $catalogs
      * @param array<string, array<string, list<array<string, mixed>>>> $evidence
      * @param array<string, int> $sealedFees
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
      */
     private static function action(
         mixed $action,
         array $kept,
-        int $originalLines,
         array $byToken,
         array $catalogs,
         array $evidence,
         string $planId,
         array $sealedFees,
-    ): ?array {
+    ): array {
         if (!is_array($action) || array_is_list($action)) {
             throw new InvalidArgumentException('A Director scene action is not an object.');
         }
@@ -377,8 +374,13 @@ final class DirectorSceneScript
             }
             $fields = self::argumentsFor($action['arguments'], $name, $candidates);
         }
-        if ($after > count($kept) && $after <= $originalLines) {
-            return null;
+        // "Finally Nodie sits down" names the last line, whoever speaks it. The game runs an action only after its own
+        // actor's line, so it goes to that actor's nearest one before it.
+        for ($own = min($after, count($kept)); $own > 0; $own--) {
+            if ($kept[$own - 1]['speaker_rid'] === $byToken[$speaker]['rid']) {
+                $after = $own;
+                break;
+            }
         }
         $line = $kept[$after - 1] ?? null;
         if ($line === null || $line['speaker_character_id'] !== $byToken[$speaker]['character_id']
@@ -500,7 +502,7 @@ final class DirectorSceneScript
     }
 
     /**
-     * Removes stored dispatch fields so the queued plan keeps the four action keys.
+     * Removes what only the server uses: the dispatch fields of each action and how each line is said.
      *
      * @param array<string, mixed> $plan
      * @return array<string, mixed>
@@ -515,6 +517,9 @@ final class DirectorSceneScript
             $actions[] = $action;
         }
         $plan['actions'] = $actions;
+        foreach (is_array($plan['lines'] ?? null) ? array_keys($plan['lines']) : [] as $index) {
+            unset($plan['lines'][$index][DirectorScenePerformance::DELIVERY]);
+        }
 
         return $plan;
     }

@@ -73,26 +73,22 @@ namespace chim {
         // narrator line, so a pause or sparse input cannot stall it; otherwise returns after one atomic load.
         static void pollNarratorWait();
 
+        // The scripted scheduler cannot borrow a responder or member of the active player exchange.
+        static bool reservedForPlayer(const std::string& argRid);
+
         // Invalidates the exchange across new input, disconnect and load, and drops every stored
         // Rechat sleep offer, including ones kept after the exchange already ended. A direct companion
         // offer is left stored.
-        // Also stops a multi-actor Director scene admitted for that exchange.
-        static void resetRechat(bool argCloseServer = false);
+        // A player interruption preserves negotiated independent casts. Load and disconnect always reset all.
+        static void resetRechat(bool argCloseServer = false, bool argPlayerOnly = false);
 
         // Game thread, after each player cell event. Ends the exchange, on the server too, once the player has left
         // the place its root line was spoken in: an interior is its own place, and every exterior cell of one
         // worldspace is one place, so walking across a cell border in the wild keeps the conversation going.
         static void onPlayerCellChanged();
 
-        // The Rechat mode in use: "off", "tight", "conversational", "group" or "random". It is [Dialogue]
-        // RechatMode until the player picks another one in the chat; that choice lasts until the game is closed.
-        // Every mode but off is sent as the root line's rechat_mode; the server orders the follow-ups (group:
-        // the other hearers first) and turns random into tight, conversational or group once per exchange.
+        // Send the legacy ordering hint only when the server has enabled exchange admission.
         static std::string_view rechatMode();
-        // Game thread, from the chat's Rechat Mode control: uses argMode (one of rechatMode()'s values)
-        // from the next line on and ends the current follow-up exchange, as a new line
-        // does. Returns false, changing nothing, for any other value.
-        static bool setRechatMode(const std::string& argMode);
 
         // The latest ticket. A request queued now passes it to releaseOlderReplies() once the server
         // accepted it, because the server then cancelled every older undelivered player reply.
@@ -103,6 +99,8 @@ namespace chim {
         static void releaseOlderReplies(std::uint64_t argTicket);
 
     private:
+        // Poll one occupied conversation slot on the game thread.
+        static void pollExchange(std::size_t argChannel);
         // Tells the server how a reply ended (spoken, interrupted or skipped), so its context marks the
         // NPC line spoken or drops it. Called on the speaker's worker thread.
         // argOriginEpoch and argSessionId are the session the reply belongs to; a report of a replaced
@@ -133,8 +131,5 @@ namespace chim {
         // Tickets handed out by holdOlderReplies() and the highest one confirmed; the fence is up while they differ.
         static inline std::atomic<std::uint64_t> repliesHeld{0};
         static inline std::atomic<std::uint64_t> repliesReleased{0};
-        // The player's Rechat choice in the chat: -1 while [Dialogue] RechatMode applies, otherwise the
-        // index of the chosen mode in RECHAT_MODES (DialogueResults.cpp). Read on several threads.
-        static inline std::atomic<int> rechatChoice{-1};
     };
 }

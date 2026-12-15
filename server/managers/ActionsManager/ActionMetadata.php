@@ -32,6 +32,28 @@ final class ActionMetadata
     public const LABEL_MAX = 80;
     public const SUMMARY_MAX = 240;
     public const DESCRIPTION_MAX = 500;
+    public const RETURN_MESSAGE_MAX = 240;
+
+    /** The confirmation value that makes the game ask Allow or Cancel before the action runs. */
+    public const CONFIRM_ASK = 'ask';
+    /** The editable switch of a plugin content action that replaces built-ins: off keeps the built-ins offered. */
+    public const REPLACE_FIELD = 'replace_builtins';
+
+    /** Action categories, in the order the catalog shows them. Each action has one; the user may change it. */
+    public const CATEGORIES = [
+        'movement', 'companion', 'combat', 'trade', 'items', 'social', 'services', 'crime', 'books_music', 'narrator', 'custom',
+    ];
+
+    /**
+     * Built-ins whose owner class reads its own metadata, with computed suffixes such as fees, fares and targets.
+     * applyToRows() leaves their rows alone; every other built-in row takes its text and enablement from here.
+     */
+    public const SELF_MANAGED = [
+        ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION,
+        RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION,
+        CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER,
+        NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT,
+    ];
 
     /** Keys a client must not send as editable values. */
     private const IMMUTABLE = ['id', 'name', 'protocol_name'];
@@ -67,20 +89,25 @@ final class ActionMetadata
     private static bool $unreadable = false;
 
     /**
-     * Returns the definitions this server can edit: core offer_sale, core wait_here,
-     * core go_to_sleep, core take_gold_from_player, core rent_room, core hire_carriage,
-     * core hire_ferry, core cast_known_spell and the core attack, brawl and surrender switches and the three narrator actions, then each accepted plugin opt-in in owner and wire-name order.
+     * Returns the definitions this server can edit: the self-managed core actions (offer_sale, wait_here,
+     * go_to_sleep, take_gold_from_player, rent_room, hire_carriage, hire_ferry, cast_known_spell, the attack,
+     * brawl and surrender switches and the three narrator actions), every other built-in in catalog order,
+     * the plugin content actions in plugin load order, then each accepted plugin opt-in in owner and wire-name order.
      *
      * @return list<array<string, mixed>>
      */
     public static function definitions(): array
     {
         $definitions = [];
-        foreach ([ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION, RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION, ...CombatAction::ACTIONS, ...NarratorActions::ACTIONS] as $id) {
+        $ids = [...self::SELF_MANAGED, ...array_diff(ActionEligibility::actionIds(), self::SELF_MANAGED)];
+        foreach (array_unique($ids) as $id) {
             $definition = self::definition(self::OWNER, $id);
             if ($definition !== null) {
                 $definitions[] = $definition;
             }
+        }
+        foreach (ContentActions::all() as $content) {
+            $definitions[] = self::contentDefinition($content);
         }
 
         $extra = [];
@@ -130,11 +157,36 @@ final class ActionMetadata
     {
         if ($owner !== self::OWNER) {
             $contract = self::$registered[$owner . "\0" . $id] ?? null;
+            if ($contract !== null && $contract->pluginId === $owner && $contract->wireName === $id) {
+                return self::fromRegistered($contract);
+            }
+            $content = ContentActions::find($id);
 
-            return $contract !== null && $contract->pluginId === $owner && $contract->wireName === $id
-                ? self::fromRegistered($contract)
-                : null;
+            return $content !== null && $content['owner'] === $owner ? self::contentDefinition($content) : null;
         }
+        $definition = self::shippedDefinition($id);
+        $base = $definition === null ? null : ActionBase::defaults($id);
+        if ($base === null) {
+            return $definition;
+        }
+        // core_action is the source of truth for the shipped values; a value the field no longer accepts keeps the code's.
+        foreach ($definition['fields'] as $name => $field) {
+            if (array_key_exists($name, $base) && self::accepts($field, $base[$name])) {
+                $definition['fields'][$name]['default'] = $base[$name];
+            }
+        }
+
+        return $definition;
+    }
+
+    /**
+     * Returns one built-in's declaration with the defaults its code ships, or null when it is not a built-in.
+     * ActionBase::sync() stores these defaults in core_action; definition() reads them back from there.
+     *
+     * @return array{owner: string, id: string, protocol_name: string, scopes: list<string>, fields: array<string, array<string, mixed>>}|null
+     */
+    public static function shippedDefinition(string $id): ?array
+    {
         $fields = match ($id) {
             ConfirmedTrading::ACTION => self::saleFields(),
             CompanionOrders::ACTION => self::waitFields(),
@@ -146,11 +198,12 @@ final class ActionMetadata
             CastKnownSpellAction::ACTION => self::castFields(),
             CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER => self::combatFields($id),
             NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT => self::narratorFields($id),
-            default => null,
+            default => self::builtinFields($id),
         };
         if ($fields === null) {
             return null;
         }
+        $fields += self::sharedFields($id, '', self::defaultCategory($id), self::confirmable($id) ? 'none' : null);
 
         return [
             'owner' => self::OWNER,
@@ -184,13 +237,24 @@ final class ActionMetadata
                 'supplied' => array_key_exists($name, $valid) ? $valid[$name] : null,
                 'effective' => array_key_exists($name, $valid) ? $valid[$name] : $field['default'],
             ];
-            if ($field['type'] === 'string') {
+            if ($field['type'] === 'string' && isset($field['options'])) {
+                $entry['options'] = $field['options'];
+            } elseif ($field['type'] === 'string') {
                 $entry['min_length'] = $field['min_length'];
                 $entry['max_length'] = $field['max_length'];
             }
-            if ($field['type'] === 'integer') {
+            if ($field['type'] === 'integer' || $field['type'] === 'number') {
                 $entry['minimum'] = $field['minimum'];
                 $entry['maximum'] = $field['maximum'];
+            }
+            // A plugin content action's own setting carries the plugin's label and note for the editor.
+            if (($field['setting'] ?? false) === true) {
+                $entry['setting'] = true;
+                $entry['label'] = $field['label'];
+                $entry['note'] = $field['note'];
+                if (($field['optional'] ?? false) === true) {
+                    $entry['optional'] = true;
+                }
             }
             $fields[$name] = $entry;
         }
@@ -226,6 +290,10 @@ final class ActionMetadata
                 $blocked = $blocked || self::blockedByProblems($problems, HireCarriageAction::ROSTER_FIELD);
             }
             $projected['blocked_by_invalid_override'] = $blocked;
+        }
+        // A plugin content action is edited with the same fields as a built-in; the page needs to know which it is.
+        if (($definition['content'] ?? false) === true) {
+            $projected['content'] = true;
         }
         $guards = $definition['guards'] ?? null;
         if (is_array($guards) && $guards !== []) {
@@ -542,6 +610,7 @@ final class ActionMetadata
         self::$registered = [];
         self::$rows = null;
         self::$unreadable = false;
+        ActionBase::forget();
     }
 
     /**
@@ -967,6 +1036,228 @@ final class ActionMetadata
     }
 
     /**
+     * Returns the text fields of a built-in that has no fields of its own, or null when it is not a built-in.
+     *
+     * The defaults are the prompt row the action already shows. A default longer than DESCRIPTION_MAX keeps
+     * its length as the editing limit, so the shipped text stays valid.
+     *
+     * @return array<string, array<string, mixed>>|null
+     */
+    private static function builtinFields(string $id): ?array
+    {
+        if (!in_array($id, ActionEligibility::actionIds(), true)) {
+            return null;
+        }
+        $rows = $id === TakeHeldItemAction::ACTION ? TakeHeldItemAction::actions() : (ActionDefinitions::forAction($id)?->promptRows() ?? []);
+        foreach ($rows as $row) {
+            if (($row['name'] ?? null) !== $id || !is_string($row['description'] ?? null)) {
+                continue;
+            }
+            $description = trim(preg_replace('/\s+/u', ' ', $row['description']) ?? '');
+            $summary = mb_substr(DialogueActions::summaryOf(['description' => $description] + $row), 0, self::SUMMARY_MAX, 'UTF-8');
+            $fields = self::textFields($id, ['summary' => $summary, 'description' => $description]);
+            $fields['description']['max_length'] = max(self::DESCRIPTION_MAX, mb_strlen($description, 'UTF-8'));
+
+            return $fields;
+        }
+
+        return null;
+    }
+
+    /**
+     * Returns the fields every action shares beyond its text: the return message, the category and, when the
+     * action can be asked about, the confirmation.
+     *
+     * $confirmation is the default ("none" or "ask"), or null when Ask is not offered for this action.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function sharedFields(string $id, string $returnMessage, string $category, ?string $confirmation): array
+    {
+        $fields = [
+            'return_message' => [
+                'type' => 'string',
+                'default' => $returnMessage,
+                'optional' => true,
+                'min_length' => 0,
+                'max_length' => self::RETURN_MESSAGE_MAX,
+            ],
+            'category' => ['type' => 'string', 'default' => $category, 'options' => self::CATEGORIES],
+        ];
+        if ($confirmation !== null) {
+            $fields['confirmation'] = ['type' => 'string', 'default' => $confirmation, 'options' => ['none', self::CONFIRM_ASK]];
+        }
+
+        return $fields;
+    }
+
+    /**
+     * Tells whether the generic Ask can be offered for a built-in: it has no confirmation of its own, and the game
+     * receives it as a dialogue.action it reports a receipt for, so a cancel is reported like any other outcome.
+     */
+    public static function confirmable(string $id): bool
+    {
+        $definition = ActionDefinitions::forAction($id);
+
+        return $definition !== null && $definition->confirmation === ActionDefinition::CONFIRM_NONE
+            && !in_array($id, self::SELF_MANAGED, true)
+            && in_array($id, ActionDefinitions::receiptActions(), true);
+    }
+
+    /**
+     * Returns the category a built-in ships in.
+     */
+    public static function defaultCategory(string $id): string
+    {
+        return match (true) {
+            in_array($id, ['travel_to', 'move_to', 'set_pace', 'follow_actor', 'return_back_home', 'come_closer'], true) => 'movement',
+            in_array($id, ['follow_player', 'wait_here', 'end_order', 'take_seat', 'go_to_sleep', 'make_follower'], true) => 'companion',
+            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'cast_known_spell'], true) => 'combat',
+            in_array($id, ['offer_sale', 'take_gold_from_player', 'open_inventory', 'accept_gift', 'give_gold_to', 'give_item_to'], true) => 'trade',
+            in_array($id, ['equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
+            in_array($id, ['rent_room', 'hire_carriage', 'hire_ferry', 'training'], true) => 'services',
+            in_array($id, ['forgive_crime', 'add_bounty', 'pay_bounty', 'arrest_player'], true) => 'crime',
+            in_array($id, ['perform_song', 'read_book', 'resume_reading', 'stop_reading'], true) => 'books_music',
+            in_array($id, NarratorActions::ACTIONS, true) => 'narrator',
+            default => 'social',
+        };
+    }
+
+    /**
+     * Builds the editable definition of one plugin content action from the plugin's own values: the shared text and
+     * behaviour fields, then the plugin's settings.
+     *
+     * @param array<string, mixed> $content One ContentActions::all() entry.
+     * @return array{owner: string, id: string, protocol_name: string, scopes: list<string>, fields: array<string, array<string, mixed>>, content: true}
+     */
+    private static function contentDefinition(array $content): array
+    {
+        $fields = self::textFields($content['id'], [
+            'summary' => $content['summary'],
+            'description' => $content['description'],
+        ], $content['enabled']);
+        $fields['label']['default'] = $content['label'];
+
+        // A plugin action that replaces built-ins gets a switch to keep them offered, shown with its settings.
+        $replace = ($content['replaces'] ?? []) === [] ? [] : [self::REPLACE_FIELD => [
+            'type' => 'boolean',
+            'default' => true,
+            'label' => 'Replace built-in actions',
+            'note' => 'While this action is offered, hide: ' . implode(', ', $content['replaces']) . '. Off keeps them offered.',
+            'setting' => true,
+        ]];
+
+        return [
+            'owner' => $content['owner'],
+            'id' => $content['id'],
+            'protocol_name' => $content['id'],
+            'scopes' => ['npc'],
+            'content' => true,
+            'fields' => $fields + self::sharedFields(
+                $content['id'],
+                $content['return_message'],
+                $content['category'],
+                $content['confirmation']
+            ) + $content['settings'] + $replace,
+        ];
+    }
+
+    /**
+     * Returns the effective values of one action's editable fields, from the shared read, or null when it has none.
+     *
+     * blocked is true when the action must not be offered: disabled, a guarded stored value is invalid, or (for an
+     * plugin content action) the overrides could not be read. A failed read leaves a built-in at its defaults, as the
+     * offer policies do.
+     *
+     * @return array{blocked: bool, values: array<string, mixed>, supplied: array<string, mixed>}|null
+     */
+    public static function effective(string $owner, string $id): ?array
+    {
+        $definition = self::definition($owner, $id);
+        if ($definition === null) {
+            return null;
+        }
+        if (self::$rows === null) {
+            self::beginRead();
+        }
+        $row = self::$rows[$owner . "\0" . $id] ?? null;
+        $projected = self::project($definition, is_array($row) ? $row['revision'] : 0, is_array($row) ? $row['overrides'] : []);
+        $values = [];
+        $supplied = [];
+        foreach ($projected['fields'] as $name => $field) {
+            $values[$name] = $field['effective'];
+            if ($field['supplied'] !== null) {
+                $supplied[$name] = $field['supplied'];
+            }
+        }
+        $blocked = ($projected['blocked_by_invalid_override'] ?? false) === true
+            || self::blockedByProblems($projected['problems'], 'enabled')
+            || $values['enabled'] !== true
+            || ($owner !== self::OWNER && self::$unreadable);
+
+        return ['blocked' => $blocked, 'values' => $values, 'supplied' => $supplied];
+    }
+
+    /**
+     * Applies the user's enablement and text to the offered built-in rows that do not read their own metadata.
+     *
+     * A disabled action leaves the list and is named in withheld with the reason "disabled". An edited summary or
+     * description replaces the row's text; an untouched one keeps the row as its owner wrote it, including any
+     * list the server added for this line. Self-managed and plugin rows are left as they are.
+     *
+     * @param list<array<string, mixed>> $rows
+     * @return array{rows: list<array<string, mixed>>, withheld: list<array{id: string, reason: string}>}
+     */
+    public static function applyToRows(array $rows): array
+    {
+        $kept = [];
+        $withheld = [];
+        foreach ($rows as $row) {
+            $name = is_array($row) ? ($row['name'] ?? null) : null;
+            if (!is_string($name) || in_array($name, self::SELF_MANAGED, true) || ActionEligibility::ownerOf($name) !== self::OWNER) {
+                $kept[] = $row;
+                continue;
+            }
+            $effective = self::effective(self::OWNER, $name);
+            if ($effective !== null && $effective['values']['enabled'] !== true) {
+                $withheld[] = ['id' => $name, 'reason' => 'disabled'];
+                continue;
+            }
+            foreach (['description', 'summary'] as $field) {
+                if (isset($effective['supplied'][$field]) && (isset($row[$field]) || $field === 'description')) {
+                    // A row that adds a list for this line (targets, fees) after the default text keeps that list.
+                    $default = self::definition(self::OWNER, $name)['fields'][$field]['default'] ?? '';
+                    $offered = is_string($row[$field] ?? null) ? trim(preg_replace('/\s+/u', ' ', $row[$field]) ?? '') : '';
+                    $suffix = is_string($default) && $default !== '' && str_starts_with($offered, $default)
+                        ? substr($offered, strlen($default)) : '';
+                    $row[$field] = $effective['supplied'][$field] . $suffix;
+                }
+            }
+            $kept[] = $row;
+        }
+
+        return ['rows' => $kept, 'withheld' => $withheld];
+    }
+
+    /**
+     * Returns the effective return-message template of one action, or '' when the standard wording applies.
+     */
+    public static function returnMessage(string $owner, string $id): string
+    {
+        $template = self::effective($owner, $id)['values']['return_message'] ?? '';
+
+        return is_string($template) ? $template : '';
+    }
+
+    /**
+     * Tells whether the user asked the game to confirm this action before it runs.
+     */
+    public static function asksFirst(string $owner, string $id): bool
+    {
+        return (self::effective($owner, $id)['values']['confirmation'] ?? null) === self::CONFIRM_ASK;
+    }
+
+    /**
      * Returns the enabled flag, display label, description and summary shared by declared actions.
      *
      * $enabled is true for the actions that ship on. Take gold passes false.
@@ -1064,8 +1355,17 @@ final class ActionMetadata
         if ($field['type'] === 'integer') {
             return is_int($value) && $value >= $field['minimum'] && $value <= $field['maximum'];
         }
+        if ($field['type'] === 'number') {
+            return (is_int($value) || is_float($value)) && $value >= $field['minimum'] && $value <= $field['maximum'];
+        }
         if (($field['format'] ?? null) === 'driver_roster') {
             return HireCarriageAction::roster($value) !== null;
+        }
+        if (isset($field['options'])) {
+            return in_array($value, $field['options'], true);
+        }
+        if (($field['optional'] ?? false) === true && $value === '') {
+            return true;
         }
         if (!is_string($value) || trim($value) === '' || preg_match('/\p{C}/u', $value) === 1) {
             return false;
@@ -1088,8 +1388,14 @@ final class ActionMetadata
         if ($field['type'] === 'integer') {
             return $name . ' must be an integer from ' . $field['minimum'] . ' to ' . $field['maximum'] . '.';
         }
+        if ($field['type'] === 'number') {
+            return $name . ' must be a number from ' . $field['minimum'] . ' to ' . $field['maximum'] . '.';
+        }
         if (($field['format'] ?? null) === 'driver_roster') {
             return $name . ' must contain one unique driver name per line, up to ' . $field['max_length'] . ' characters total.';
+        }
+        if (isset($field['options'])) {
+            return $name . ' must be one of: ' . implode(', ', $field['options']) . '.';
         }
 
         return $name . ' must be from ' . $field['min_length'] . ' to ' . $field['max_length'] . ' characters.';
@@ -1105,7 +1411,7 @@ final class ActionMetadata
         if ($field['type'] === 'boolean') {
             return 'Stored ' . $name . ' is not a boolean.';
         }
-        if ($field['type'] === 'integer') {
+        if ($field['type'] === 'integer' || $field['type'] === 'number') {
             return 'Stored ' . $name . ' is outside the declared bounds.';
         }
 

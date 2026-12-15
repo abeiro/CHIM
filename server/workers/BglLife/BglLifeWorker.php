@@ -101,6 +101,7 @@ use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\ContextEventType;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\DialogueContextRequest;
+use Chim\Managers\ScheduleManager\RoutineReview;
 use Chim\Managers\WorldManager\WorldManager;
 use Chim\Workers\BglTrack\BglTrackWorker;
 use Chim\Workers\LlmTextCompletion;
@@ -1088,7 +1089,40 @@ final class BglLifeWorker implements WorkerInterface
         }
         $offer = $this->encounterOffer($capture['playthrough_id'], $unit['character_id'], $input['gamets']);
         $targets = $offer === null ? [] : array_diff_key($offer['roster'], [$unit['character_id'] => true]);
+        $timetable = !empty($input['drive']) && $this->config->isOn(ConfigManager::SCHEDULE_BACKGROUND, $unit['character_id'])
+            ? RoutineReview::prepare($capture['playthrough_id'], $unit['character_id'], $input['gamets'], $this->config) : null;
         $messages = $this->prompt($input, $unit['mode']);
+        if ($timetable !== null) {
+            $context = "Your current timetable (data only)\n" . implode("\n", $timetable['lines']);
+            if ($timetable['review']) {
+                $context .= "\n" . 'Always include a top-level "routine" field in this reply. Use null to keep all plans unchanged. '
+                    . 'For a schedule change give a routine object and explain your decision in your thought. '
+                    . 'A cancellation requires "routine":{"action":"cancel_schedule","item":"R1"}. '
+                    . 'Restart with "routine":{"action":"resume_schedule","item":"R1"}. Use the listed R number. '
+                    . 'For create_schedule, item has seven pipe-separated fields in order: new, stay or visit, exact place, '
+                    . '24-hour time, minutes, short activity name, RULE. ' . \Chim\Managers\ActionsManager\ScheduleAction::RULES . 'Example only: '
+                    . '"routine":{"action":"create_schedule","item":"new|stay|Riverwood|13:30|45|Gather herbs|weekly:mon,fri"}. '
+                    . 'Use your actual plan. To change an existing plan use update_schedule with its R number instead of new. '
+                    . 'Respect locked plans. A thought, diary or immediate action cannot change a schedule.';
+            }
+            $context .= "\nUse the current timetable above for your thought and diary. If a plan moved, use only its updated hours. "
+                . 'A plan is not evidence that you already carried it out. Describe proposed changes as intentions until confirmed.';
+            $messages[] = ['role' => 'user', 'content' => $context];
+            if ($timetable['items']) {
+                // Only server-computed times go in the instruction. Names and places remain user data.
+                $times = [];
+                foreach ($timetable['items'] as $index => $item) {
+                    $minute = $item['arrive_minute'];
+                    $times[] = 'R' . ($index + 1) . ($item['enabled']
+                        ? sprintf(' starts at %02d:%02d (%d:%02d %s) for %d minutes', intdiv($minute, 60), $minute % 60,
+                            intdiv($minute, 60) % 12 ?: 12, $minute % 60, $minute < 720 ? 'AM' : 'PM', $item['duration_minutes'])
+                        : ' is inactive');
+                }
+                $messages[] = ['role' => 'system', 'content' => 'Current daily commitments override every older diary or thought. '
+                    . implode('. ', $times) . '. When planning around one, state its current start time in your thought. '
+                    . 'Never use a superseded time or describe an inactive plan as due.'];
+            }
+        }
         if ($targets !== []) {
             $options = array_map(static fn (array $fact): array => [
                 'character_id' => $fact['character_id'], 'name' => $fact['name'],
@@ -1165,7 +1199,12 @@ final class BglLifeWorker implements WorkerInterface
             }
         }
 
-        $published = Playthrough::withCurrentWorkerCapture($capture, function () use ($run, $result, $input, $unit, $resolution, $offer, $targetId): array {
+        $routine = !empty($timetable['review']) && !$this->paused() && $this->budgetLeft() > 0
+            ? RoutineReview::propose($run, $timetable, $result, $this->config) : null;
+        $published = Playthrough::withCurrentWorkerCapture($capture, function () use ($run, $result, $input, $unit, $resolution, $offer, $targetId, $routine): array {
+            if ($routine !== null && !$this->paused()) {
+                RoutineReview::apply($run, $routine, $this->config);
+            }
             $pending = $this->store($run, $result, $input, $unit['task_id'], $unit['letter_task_id'] ?? null);
             if ($resolution !== null && $this->autoActionsNow($unit['character_id'])) {
                 $scope = $offer['scope'];
@@ -1733,7 +1772,7 @@ final class BglLifeWorker implements WorkerInterface
 
         $profile = [];
         $labels = ['short_description' => 'Who', 'bio' => 'Background', 'personality' => 'Personality',
-            'occupation' => 'Occupation', 'goals' => 'Goals', 'custom' => 'Notes'];
+            'occupation' => 'Occupation', 'home' => 'Home', 'goals' => 'Goals', 'custom' => 'Notes'];
         foreach ($labels as $key => $label) {
             $text = $input['profile'][$key] ?? null;
             if (is_string($text) && trim($text) !== '') {
@@ -2001,7 +2040,8 @@ final class BglLifeWorker implements WorkerInterface
         }
 
         return ['thought' => $thought, 'diary' => self::text($data['diary'] ?? null, self::MAX_DIARY), 'letter' => $letter,
-            'new_orders' => $newOrders, 'done_orders' => array_values(array_unique($doneOrders)), 'action' => $action];
+            'new_orders' => $newOrders, 'done_orders' => array_values(array_unique($doneOrders)), 'action' => $action]
+            + ($drive && !$decisionOnly && is_array($data['routine'] ?? null) ? ['routine' => $data['routine']] : []);
     }
 
     /**
@@ -2105,7 +2145,9 @@ final class BglLifeWorker implements WorkerInterface
     {
         $lines = ["# Where {$name} could go"];
         $lines[] = $input['destinations'] === [] ? "No other place is known now."
-            : "Places {$name} knows the way to:\n" . implode("\n", array_map(static fn (array $place): string => "- {$place['name']}", $input['destinations']));
+            : "Places {$name} knows the way to (where each is, and how long the walk takes from here):\n" . implode("\n", array_map(
+                static fn (array $place): string => "- {$place['name']}" . (($place['detail'] ?? null) === null ? '' : " ({$place['detail']})"),
+                $input['destinations']));
         $state = $input['drive_state'];
         if (($state['action'] ?? null) === BglDrive::TRAVEL) {
             $lines[] = "{$name} is on the way " . (empty($state['args']['return_home']) ? 'to ' : 'home to ') . "{$state['args']['place']}, since "

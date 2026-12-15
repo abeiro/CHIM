@@ -55,7 +55,8 @@ src/audio/
                     set position) go through a bounded queue; only that thread touches XAudio2.
   WavData           WAV parsing, duration, silence detection (no XAudio2, no game).
 src/features/speech/
-  SpeakerManager    Singleton. Queue of SpeechLine; plays one line at a time on its worker.
+  SpeakerManager    One ordered speech queue per active channel. The default channel handles
+                    ordinary speech. Multichat adds two Director workers sharing the audio thread.
   LipSync           Text -> viseme segments, intensity curve (flat/VR profile), frame writes
                     through an SKSE task.
   (spatial)         Game-thread snapshot of speaker/listener positions and heading each tick,
@@ -116,7 +117,7 @@ attenuation) and `_bfa_dialogue`.
 2. Vanilla voice muting is done by `VanillaVoiceMute` (2026-11-12): while an NPC speaks an AI line its
    base gets `CHIM_SilentVoiceType` (CHIM.esp, local FormID 0x801, no audio, no "allow default
    dialogue"), so the engine finds no vanilla line for it, and a vanilla line already playing or
-   beginning is stopped with `PauseCurrentDialogue`. The NPC spoken to (the line's listener) is muted
+   beginning is stopped with `StopCurrentDialogue`. The NPC spoken to (the line's listener) is muted
    too. When the line ends, speaker and listener keep the silent voice for `[Audio]
    VanillaVoiceRestoreSeconds` (default 4; 0 = at once), so they do not bark between Rechat turns; a
    new line for either in that time keeps it silent. When the time passes the voice comes back. Bases
@@ -143,6 +144,15 @@ attenuation) and `_bfa_dialogue`.
 6. The NPC the player addresses drops its vanilla chatter as soon as the words are sent
    (`ConversationManners`, `VanillaVoiceMute::hold`), before the server answers. A reply line takes over;
    a refusal, cancel, disconnect or 45 seconds without a reply gives the voice back.
+   The same NPC stops walking and faces the player as soon as the player starts talking to it: a push-to-talk
+   press, open mic speech, opening the chat or a sent line (`ConversationManners::holdListener`). It takes the
+   shared `ActorApproach` slot as `Converse` and `CHIM_Helpers.HoldForConversation` issues
+   `KeepOffsetFromActor` on the player with a follow radius no gap reaches. Any action the reply asks for
+   (Come Closer, Inspect, Give Gold and the others) takes the slot over. The hold ends
+   `[Audio] HeadTrackingReleaseSeconds` after the NPC's last reply line, 20 seconds after talking started with
+   no line sent, 45 seconds after a line with no reply, on a refusal, when the player walks about 15 m away,
+   on combat or a load, or when the chat closes with no line sent (an order, a menu or Escape) unless the
+   NPC is still answering. Only one NPC is held; seated, mounted and in-scene NPCs are left alone.
 7. Entering combat finishes the sentence being heard, drops the lines waiting after it and cancels what is
    still on its way (`[Dialogue] CancelOnPlayerCombat`, default 1). Combat barks and post-combat comments
    are not affected.

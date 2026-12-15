@@ -126,6 +126,7 @@
         }
         const save = document.createElement('button');
         save.type = 'submit';
+        save.className = 'btn-save';
         save.textContent = 'Save settings';
         const actions = document.createElement('div');
         actions.className = 'chim-settings-actions';

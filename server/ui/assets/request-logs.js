@@ -1,4 +1,4 @@
-/** Request Logs in the HerikaServer request_logs.php layout: button row, meta line, table and payload modal. Read-only; nothing is sent or replayed. */
+/** Request Logs in the HerikaServer request_logs.php layout: button row, meta line, table and payload modal, for the LLM log or the speech, transcription and vision log. Read-only; nothing is sent or replayed. */
 (() => {
     'use strict';
     if (window.ChimEditorRedirecting) return;
@@ -9,9 +9,13 @@
     const value = Number(params.get('offset'));
     const offset = Number.isSafeInteger(value) && value >= 0 ? value : 0;
     const STATUSES = ['completed', 'failed', 'running', 'cancelled'];
+    // Which log is shown: the language-model log, or the speech, transcription or vision log (one kind of media-request-log).
+    const LOGS = {'':'Language model', tts:'Speech (TTS)', stt:'Transcription (STT)', vision:'Vision'};
+    const log = Object.hasOwn(LOGS, params.get('log') ?? '') ? (params.get('log') ?? '') : '';
     const textParam = name => (params.get(name) ?? '').trim().slice(0, 200);
     // Filters the edit API accepts on this entity: exact status, exact request (correlation) ID and its text search.
-    const filters = {status: STATUSES.includes(params.get('status')) ? params.get('status') : '', q: textParam('q'), request: textParam('request')};
+    // The purpose filter applies to the language-model log only; the other logs have no purpose.
+    const filters = {status: STATUSES.includes(params.get('status')) ? params.get('status') : '', purpose: log ? '' : textParam('purpose'), q: textParam('q'), request: textParam('request')};
     const filtered = Object.values(filters).some(Boolean);
     const escape = value => String(value ?? '').replace(/[&<>"']/g,c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const build = (tab, values) => {
@@ -19,11 +23,11 @@
         Object.entries(values).forEach(([key, item]) => { if (item !== '' && item !== null && item !== undefined) query.set(key, String(item)); });
         return root.dataset.uiBase + '/?' + query;
     };
-    const url = (values = {}) => build('requests', {limit:String(limit), ...filters, ...values});
-    const clearUrl = () => url({status:'', q:'', request:''});
+    const url = (values = {}) => build('requests', {limit:String(limit), log, ...filters, ...values});
+    const clearUrl = () => url({status:'', purpose:'', q:'', request:''});
     const validId = id => /^[1-9][0-9]*$/.test(String(id)) && Number.isSafeInteger(Number(id));
     const api = async path => {
-        const response = await fetch(root.dataset.apiBase + '/llm-request-log' + path,{cache:'no-store',headers:{Accept:'application/json'}});
+        const response = await fetch(root.dataset.apiBase + (log ? '/media-request-log' : '/llm-request-log') + path,{cache:'no-store',headers:{Accept:'application/json'}});
         const data = await response.json().catch(() => null);
         if (!response.ok || data === null || typeof data !== 'object') throw new Error(data?.error || 'Request logs could not be loaded.');
         return data;
@@ -46,7 +50,10 @@
     // The open record is kept in the address, so reload reopens it and Close returns to the same filtered page.
     const remember = (id, kind) => history.replaceState(null, '', url({offset: offset ? String(offset) : '', record: id ? String(id) : '', payload: id ? kind : ''}));
     const markSelected = id => content.querySelectorAll('tr[data-record]').forEach(row => row.classList.toggle('is-selected', row.dataset.record === String(id)));
-    const payloadOf = (item, kind) => kind === 'request'
+    const payloadOf = (item, kind) => log ? (kind === 'request'
+        ? {created_at:item.created_at ?? null,kind:item.kind,input_text:item.input_text,details:item.details,correlation_id:item.correlation_id}
+        : {created_at:item.created_at ?? null,status:item.status,output_text:item.output_text,duration_ms:item.duration_ms,error_message:item.error_message})
+        : kind === 'request'
         ? {created_at:item.created_at ?? null,request:item.request,request_body:item.request_body,connector_settings:item.connector_settings,purpose:item.purpose,correlation_id:item.correlation_id,replay_of_id:item.replay_of_id}
         : {created_at:item.created_at ?? null,status:item.status,http_status:item.http_status,response_content:item.response_content,response_data:item.response_data,response_envelope:item.response_envelope,finish_reason:item.finish_reason,usage:item.usage,cost:item.cost,error_class:item.error_class,error_message:item.error_message};
     // A few recorded facts above the payload; the request ID links to the queued lines of the same dialogue request.
@@ -55,8 +62,9 @@
         const rows = [
             ['Status', `<span class="${statusClass(item.status)}">${escape(item.status)}</span> HTTP ${escape(item.http_status ?? '—')}`],
             ['Time (UTC)', escape(item.created_at)],
-            ['Connector / Model', `${escape(item.connector_settings?.label || (item.driver ? 'Unnamed · ' + item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
-            ['Purpose', escape(item.purpose ?? '—')],
+            ['Connector / Model', log ? `${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''} · <span class="mono">${escape(item.model || '—')}</span>`
+                : `${escape(item.connector_settings?.label || (item.driver ? 'Unnamed · ' + item.driver : item.connector_id === null || item.connector_id === undefined ? 'No connector' : 'Unnamed connector'))} · <span class="mono">${escape(item.model)}</span>`],
+            log ? ['Type', escape(LOGS[item.kind] ?? item.kind)] : ['Purpose', escape(item.purpose ?? '—')],
             ['Duration', item.duration_ms === null || item.duration_ms === undefined ? '—' : escape(item.duration_ms) + ' ms'],
             ['Request ID', request ? `<span class="mono">${escape(request)}</span> <a href="${escape(build('responses', {request}))}">Queued responses</a>` : '—'],
         ];
@@ -79,7 +87,7 @@
         // Switching between Request and Result reuses the record already read; nothing is sent again.
         const show = shown => {
             kind = shown;
-            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' Payload (ID ' + Number(id) + ')';
+            current.querySelector('h2').textContent = (kind === 'request' ? 'Request' : 'Result') + ' payload (ID ' + Number(id) + ')';
             current.querySelectorAll('[data-kind]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === kind)));
             if (item) current.querySelector('pre').textContent = JSON.stringify(payloadOf(item, kind),null,2);
             remember(id, kind);
@@ -107,10 +115,12 @@
 
     // Donor button row (Previous, Next, Limit 100, Limit 200) with chim's Refresh, then the GET filter form on the same line.
     // Empty filter fields are left out of the address and a new filter starts at the first page.
-    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-primary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
+    const toolbar = () => `<div class="control-toolbar"><nav class="btn-row" aria-label="Log pages">${offset > 0 ? `<a class="btn-base btn-secondary" data-page="previous" href="${escape(url({offset:String(Math.max(0,offset - limit))}))}">Previous</a>` : ''}<a class="btn-base btn-secondary" href="${escape(url({limit:'100'}))}"${limit === 100 ? ' aria-current="true"' : ''}>Limit 100</a><a class="btn-base btn-secondary" href="${escape(url({limit:'200'}))}"${limit === 200 ? ' aria-current="true"' : ''}>Limit 200</a><a class="btn-base btn-secondary" href="${escape(url({offset:offset ? String(offset) : ''}))}">Refresh</a></nav>
             <form class="control-filters" method="get" action="${escape(root.dataset.uiBase)}/" role="search" aria-label="Filter request logs">
+            <label>Log<select name="log">${Object.entries(LOGS).map(([value, label]) => `<option value="${value}"${value === log ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+            ${log ? '' : `<label>Purpose<select name="purpose"><option value="">All</option>${filters.purpose ? `<option value="${escape(filters.purpose)}" selected>${escape(filters.purpose)}</option>` : ''}</select></label>`}
             <label>Status<select name="status"><option value="">All</option>${STATUSES.map(status => `<option value="${status}"${status === filters.status ? ' selected' : ''}>${status}</option>`).join('')}</select></label>
-            <label>Search<input type="search" name="q" maxlength="200" value="${escape(filters.q)}" placeholder="Model, driver, purpose, error or reply"></label>
+            <label>Search<input type="search" name="q" maxlength="200" value="${escape(filters.q)}" placeholder="${log ? 'Model, driver, text or error' : 'Model, driver, purpose, error or reply'}"></label>
             <label>Request ID<input type="text" name="request" maxlength="200" value="${escape(filters.request)}" spellcheck="false" autocomplete="off"></label>
             <button type="submit" class="btn-base btn-secondary">Apply</button>${filtered ? `<a class="btn-base btn-secondary" href="${escape(clearUrl())}">Clear filters</a>` : ''}</form></div>`;
     // The toolbar is rendered once and stays in place from loading to settled, so a filter draft and its focus survive a
@@ -118,15 +128,30 @@
     const results = () => content.querySelector('.control-results');
     const bindFilters = () => {
         const form = content.querySelector('.control-filters');
-        form.addEventListener('submit',event => {
-            event.preventDefault();
+        const submit = () => {
             const data = new FormData(form);
-            window.location.assign(url({status:String(data.get('status') ?? ''), q:String(data.get('q') ?? '').trim(), request:String(data.get('request') ?? '').trim()}));
-        });
+            window.location.assign(url({log:String(data.get('log') ?? ''), status:String(data.get('status') ?? ''), purpose:String(data.get('purpose') ?? ''), q:String(data.get('q') ?? '').trim(), request:String(data.get('request') ?? '').trim()}));
+        };
+        form.addEventListener('submit',event => { event.preventDefault(); submit(); });
+        // Another log opens at once, keeping the filters typed so far.
+        form.querySelector('[name="log"]').addEventListener('change',submit);
+    };
+    // Fills the Purpose list with every recorded purpose. A failed read leaves only All (and any chosen purpose).
+    const loadPurposes = async () => {
+        const select = content.querySelector('select[name="purpose"]');
+        if (!select) return;
+        try {
+            const data = await api('/roleplay/purposes');
+            if (disposed || !Array.isArray(data.purposes)) return;
+            select.insertAdjacentHTML('beforeend', data.purposes.filter(purpose => typeof purpose === 'string' && purpose !== filters.purpose)
+                .map(purpose => `<option value="${escape(purpose)}">${escape(purpose)}</option>`).join(''));
+        } catch { /* The list is a convenience; filtering by a typed address still works. */ }
     };
     const listQuery = () => {
         const query = new URLSearchParams({limit:String(limit),offset:String(offset),order:'-id'});
+        if (log) query.set('filter[kind]', log);
         if (filters.status) query.set('filter[status]', filters.status);
+        if (filters.purpose) query.set('filter[purpose]', filters.purpose);
         if (filters.request) query.set('filter[correlation_id]', filters.request);
         if (filters.q) query.set('q', filters.q);
         return query;
@@ -134,22 +159,25 @@
 
     // Donor columns and order. Prompts and replies are private playthrough text, so Request and Result show only their View
     // control here (the donor's 140-character previews are left out); the payload opens in the dialog.
-    const COLUMNS = ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'];
+    // The speech, transcription and vision log has no tokens or URL; its duration takes their place.
+    const COLUMNS = log ? ['ID','Time (UTC)','Connector / Model','Status','Duration','Request','Result','Error']
+        : ['ID','Time (UTC)','Connector / Model','Status','Tokens','URL','Request','Result','Error'];
     const row = item => {
         const id = validId(item.id) ? Number(item.id) : null;
         const view = kind => id ? `<button type="button" class="btn-linklike" data-payload="${kind}" data-id="${id}" aria-label="View ${kind} payload for log ${id}">View</button>` : '';
+        if (log) return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.driver)}${item.connector_id ? ' #' + escape(item.connector_id) : ''}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${escape(item.duration_ms)} ms</td><td>${view('request')}</td><td>${view('result')}</td><td class="mono log-error">${escape(item.error_message ?? '')}</td></tr>`;
         return `<tr${id ? ` data-record="${id}"` : ''}><td class="mono">${escape(item.id)}</td><td title="${escape(item.created_at)}">${escape(time(item.created_at))}</td><td><div>${escape(item.connector_settings?.label || item.driver)}</div><div class="mono">${escape(item.model)}</div></td><td><span class="${statusClass(item.status)}">${escape(item.status)}</span></td><td class="mono">${tokens(item)}</td><td class="mono cell-url">${escape(item.connector_settings?.url ?? '')}</td><td>${view('request')}</td><td>${view('result')}</td><td class="mono log-error">${escape(item.error_message ?? '')}</td></tr>`;
     };
     const render = list => {
         const empty = offset > 0 ? '<div class="empty-state">No records on this page. Use Previous to return.</div>'
-            : filtered ? `<div class="empty-state">No request logs match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : '<div class="empty-state">No language-model request logs yet.</div>';
+            : filtered ? `<div class="empty-state">No request logs match these filters. <a href="${escape(clearUrl())}">Clear filters</a></div>` : `<div class="empty-state">No ${log ? escape(LOGS[log].toLowerCase()) : 'language-model request'} logs yet.</div>`;
         results().innerHTML = `<p class="meta-line">Showing ${list.items.length} of ${list.total} ${filtered ? 'matching ' : ''}records. Page ${Math.floor(offset / limit) + 1} / ${Math.max(1,Math.ceil(list.total / limit))}.</p>
-            <div class="table-container" role="region" tabindex="0" aria-label="LLM request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens"><col class="col-url"><col class="col-view"><col class="col-view"><col class="col-error"></colgroup><thead><tr>${COLUMNS.map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
+            <div class="table-container" role="region" tabindex="0" aria-label="${escape(LOGS[log])} request logs">${list.items.length ? `<table class="request-log-table"><colgroup><col class="col-id"><col class="col-time"><col class="col-connector"><col class="col-status"><col class="col-tokens">${log ? '' : '<col class="col-url">'}<col class="col-view"><col class="col-view"><col class="col-error"></colgroup><thead><tr>${COLUMNS.map(label => `<th scope="col"${label === 'Tokens' ? ' title="Prompt / completion / total (cached prompt tokens)"' : ''}>${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table>` : empty}</div>`;
         // Next joins the button row in the donor position (after Previous); the rest of the toolbar is left as it was.
         if (offset + list.items.length < list.total) {
             const pages = content.querySelector('.control-toolbar .btn-row');
             const previous = pages.querySelector('[data-page="previous"]');
-            const next = `<a class="btn-base btn-primary" data-page="next" href="${escape(url({offset:String(offset + limit)}))}">Next</a>`;
+            const next = `<a class="btn-base btn-secondary" data-page="next" href="${escape(url({offset:String(offset + limit)}))}">Next</a>`;
             if (previous) previous.insertAdjacentHTML('afterend', next); else pages.insertAdjacentHTML('afterbegin', next);
         }
         content.querySelectorAll('[data-payload]').forEach(button => button.addEventListener('click',() => { openPayload(button.dataset.id,button.dataset.payload,button); }));
@@ -158,6 +186,7 @@
     const start = async () => {
         content.innerHTML = `${toolbar()}<div class="control-results"><p role="status" class="meta-line">Loading requests…</p></div>`;
         bindFilters();
+        loadPurposes();
         try {
             const list = await api('?' + listQuery());
             if (disposed) return;

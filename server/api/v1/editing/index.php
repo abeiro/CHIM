@@ -114,7 +114,7 @@ declare(strict_types=1);
 use Chim\Core\DbManager\Database;
 use Chim\Core\DbManager\Editor\EditError;
 use Chim\Core\DbManager\Editor\EntityEditor;
-use Chim\Core\DbManager\Editor\NpcCatalogImport;
+use Chim\Core\DbManager\Editor\CharacterCreation;
 use Chim\Core\Entities\System\DialogueResponses;
 use Chim\Core\Entities\System\LlmRequestLogBrowser;
 use Chim\Core\Entities\System\NpcBiographyTemplate;
@@ -738,29 +738,28 @@ try {
         return;
     }
 
-    // Catalog import creates a single unbound record, separate from existing NPC edits.
-    if ($editEntity === 'npc' && ($editKey === ['import', 'preview'] || $editKey === ['import'])) {
+    // Only the game menu can initiate character creation. Web NPC editing remains available.
+    if ($editEntity === 'npc' && $editKey === ['creator']) {
         header('Cache-Control: no-store');
         requireEditMethod($editMethod, ['POST']);
-        if (!SameOriginRequest::check($_SERVER, 'npc-catalog-import')) {
-            sendJsonResponse(403, ['error' => 'invalid_origin']);
+        if (!LocalAccess::allows($_SERVER) || isset($_SERVER['HTTP_ORIGIN']) || isset($_SERVER['HTTP_SEC_FETCH_MODE'])
+            || $_GET !== [] || strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+            sendJsonResponse(403, ['error' => 'Open Create Character in the CHIM menu.']);
             return;
         }
-        if ($_GET !== []) {
-            throw EditError::invalid('NPC import does not accept query parameters.');
-        }
-        $preview = $editKey === ['import', 'preview'];
         try {
-            $result = $editor->importCatalogNpc(readEditBody(NpcCatalogImport::MAX_BODY_BYTES), $preview);
-            sendJsonResponse($preview ? 200 : 201, $result);
-        } catch (EditError|JsonException $error) {
+            $result = CharacterCreation::menu(Database::getEntityManager()->getConnection(), $editor, readEditBody(655360));
+            sendJsonResponse(200, $result);
+        } catch (EditError $error) {
             throw $error;
         } catch (Throwable $error) {
-            // Database errors can include imported text. Record only the exception class.
-            Logger::log(Logger::ERROR, 'EditApi', 'npc_catalog_import_failed (' . $error::class . ')');
-            sendJsonResponse(500, ['error' => 'The NPC import could not be confirmed.']);
+            Logger::log(Logger::ERROR, 'EditApi', 'creator_request_failed (' . $error::class . ')');
+            sendJsonResponse(503, ['error' => 'Could not confirm that request. Check saved characters before retrying.']);
         }
         return;
+    }
+    if ($editEntity === 'npc' && (($editKey[0] ?? '') === 'import' || ($editKey === [] && $editMethod === 'POST'))) {
+        throw EditError::notAllowed('Open Create Character in the CHIM menu.');
     }
 
     // Authored biography templates use revision guards and recoverable deletion, apart from generic CRUD.

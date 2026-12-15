@@ -82,8 +82,10 @@ namespace chim {
         std::function<void()> commentStarted;
         // Follow-up lines are suppressed if their exact actors cannot be checked before playback.
         bool rechatChild = false;
-        // Checks the Rechat exchange just before the line starts; true tracks the line.
-        std::function<bool()> checkRechatOutput;
+        // Stays true when a nearby turn borrows the shared overlap voice.
+        bool backgroundConversation = false;
+        // True tracks the line. A paused nearby turn returns no value and releases its start slot.
+        std::function<std::optional<bool>()> checkRechatOutput;
         std::function<bool()> rechatActorsCurrent;
         // Called on the speaker's worker thread once a tracked Rechat line starts, with or without audio.
         std::function<void()> onRechatStarted;
@@ -115,6 +117,10 @@ namespace chim {
         std::int64_t messageId = 0;
         // Extra loudness for the line, such as 1.3 for shouting.
         float       volumeBoost = 1.0f;
+        bool        extraBark = false;
+        // Wait for an authorized overlap window before competing for a voice start.
+        std::function<void(int)> waitForOverlap;
+        bool emergency = false;
         // SpeakerManager::microphoneEpoch() when the line's message was announced. A line announced
         // before or during a microphone hold is skipped, even when it is fetched after the hold.
         std::optional<std::uint64_t> microphoneEpoch;
@@ -128,6 +134,11 @@ namespace chim {
         // line under the usual stop rules. When it returns false the line is skipped or interrupted.
         // It must not touch game objects or take a lock the caller holds across say() or sayGroup().
         std::function<bool()> playbackCurrent;
+        // Game thread, after download and mouth waits, just before the actor starts the line.
+        std::function<bool()> beforePresentation;
+        // Remaining audible time for a dynamic reply, updated from actual device progress.
+        std::shared_ptr<std::atomic<int>> remainingMs;
+        std::shared_ptr<std::atomic_bool> interruptedByReply;
         // Opt-in NPC proof of observed full audio. It does not change the legacy outcome.
         std::shared_ptr<std::atomic_bool> relationshipOutputCompleted;
         // Reports only observed presentation on marked player lines.
@@ -191,7 +202,12 @@ namespace chim {
         static constexpr auto        MOUTH_BUSY_POLL = std::chrono::milliseconds(250);
 
         // Returns the shared speaker. It lives for the whole process and is never destroyed.
-        static SpeakerManager& get();
+        static SpeakerManager& get(std::size_t argChannel = 0);
+        // The foreground queue is always available. Extra queues are reserved for independent NPC casts.
+        static std::size_t queueCount();
+        // One spare voice can finish the preceding turn while its reply begins.
+        static bool extraVoiceAvailable();
+        static std::size_t voiceSlots();
 
         // Starts the worker and the audio prefetch thread. Returns false, and logs why, when the worker cannot be
         // created; without the prefetch thread each line downloads its own audio as it starts.
@@ -216,7 +232,7 @@ namespace chim {
         bool sayGroup(SpeechGroup argGroup);
 
         // Drops every queued line and ends the one being spoken (any thread).
-        void stopAll();
+        void stopAll(bool argAllChannels = true);
 
         // Combat began (any thread): the line being heard is finished, every other line waiting or still
         // being prepared is reported skipped. Companion comment and combat bark lines are left alone.
@@ -269,6 +285,8 @@ namespace chim {
         // Any thread. The actor whose line is being prepared or spoken, or 0 when none is.
         // The narrator's window returns 0. This reads the existing speak() line. It is not a new speech state.
         RE::FormID activeSpeaker();
+        // Includes a speaker preparing to play on any channel.
+        static bool isSpeaking(RE::FormID argActorId);
 
         // Name only the owner of the exact playing voice, never the next prepared line.
         RE::FormID audibleSpeaker(std::uint64_t argVoice);
@@ -289,6 +307,8 @@ namespace chim {
         std::function<bool()> activeNarrator;
         std::function<bool()> activeComment;
         bool processingOrdinaryLine = false;
+        // Guarded by mutex from dequeue to completion, including a borrowed overlap voice.
+        bool processingBackground = false;
 
         // What the game thread reports on each tick about the speaker and the listener.
         struct Snapshot {
@@ -329,7 +349,12 @@ namespace chim {
             std::shared_ptr<AudioPrefetch>                   prefetch;
         };
 
-        SpeakerManager() = default;
+        explicit SpeakerManager(std::size_t argChannel) : channel(argChannel) {}
+        const std::size_t channel;
+
+        // Owned by this queue's worker. Adjacent segments can belong to one streamed reply.
+        std::string previousRequest;
+        RE::FormID previousSpeaker = 0;
 
         // Worker loop: takes the next line and speaks it, for the whole process.
         void run();
@@ -340,8 +365,8 @@ namespace chim {
         // Speaks one line from start to end (worker thread). A group part passes argOutputProof, which is
         // set before the line's report when its audio or subtitle proved delivered. argPrefetch, when set, holds
         // the line's audio download that the prefetch thread already started.
-        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, std::atomic<SpeechOutputProof>* argOutputProof = nullptr,
-            const std::shared_ptr<AudioPrefetch>& argPrefetch = nullptr);
+        void speak(const SpeechLine& argLine, std::uint64_t argGeneration, GroupState* argGroup, std::atomic<SpeechOutputProof>* argOutputProof,
+            const std::shared_ptr<AudioPrefetch>& argPrefetch);
         void speakNarrator(const SpeechLine& argLine, std::uint64_t argGeneration);
 
         // Returns why argGroup may not be queued, or nullptr when every part is an ordinary line.
@@ -410,7 +435,7 @@ namespace chim {
         // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
         std::condition_variable prefetchWakeUp;
         std::thread             prefetcher;
-        bool                    running = false;
+        std::atomic_bool        running{false};
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
         // Incremented by dropWaitingLines(). takenDropGeneration is its value when the worker took the

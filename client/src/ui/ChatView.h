@@ -35,7 +35,6 @@ namespace chim {
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
         // The standing scene note of the playthrough: {"page", "opening", "status", "text", "director"}.
         static constexpr auto SET_STANDING_NOTE_FUNCTION = "chim4ChatSetStandingNote";
-        static constexpr auto SET_RECHAT_MODE_FUNCTION = "chim4ChatSetRechatMode";
         static constexpr auto SET_LINE_DELIVERY_FUNCTION = "chim4ChatSetLineDelivery";
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
         static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
@@ -97,7 +96,7 @@ namespace chim {
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
         // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "41";
+        static constexpr auto PAGE_VERSION = "43";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -118,6 +117,11 @@ namespace chim {
 
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
+
+        // Game thread, for [Dev] TestInputFolder only: sends argText as a plain typed line, as Send would now, to whoever
+        // the chat addresses (the NPCs, the narrator or the assistant), without the page. False with argReason when
+        // nothing was sent.
+        static bool sendTestLine(const std::string& argText, std::string& argReason);
 
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.
@@ -217,8 +221,6 @@ namespace chim {
         // Wait menu. Answered like a sent line; a refusal keeps the chat open, the text and says why.
         static void onSmartWait(const std::string& argPage, std::uint64_t argRequest, const std::string& argText, std::uint64_t argToken,
             std::uint64_t argOriginEpoch);
-        // The Rechat Mode control (game thread): uses argMode when valid and tells the page what is in use.
-        static void onRechatCommand(const std::string& argMode);
         // The Speech and Mood controls (game thread): uses each value that is valid and tells the page what is in use.
         static void onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood);
         // The LLM Model control (game thread). readModelMode asks the server for the mode in use for this

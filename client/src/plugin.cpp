@@ -5,12 +5,14 @@
 #include "core/BuildInfo.h"
 #include "core/Config.h"
 #include "core/Log.h"
+#include "skyrim/CodePatch.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/context/ItemEvents.h"
 #include "features/context/VanillaDialogue.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorScenePlayback.h"
 #include "features/dialogue/DirectorSceneRequest.h"
+#include "features/dev/TestInput.h"
 #include "features/plugins/PluginSync.h"
 #include "features/interact/InteractActions.h"
 #include "features/npcs/NpcRegistration.h"
@@ -26,6 +28,7 @@
 #include "features/rpc/InventoryRpc.h"
 #include "features/rpc/BookLookupRpc.h"
 #include "features/quests/QuestAssets.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/rpc/QuestProgressRpc.h"
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -43,7 +46,8 @@
 // functions and starts the server socket, then returns without waiting for the network. Returns
 // false only when the log cannot be opened.
 SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
-    SKSE::Init(argSkse);
+    // chim::Log owns chim.log. CommonLibSSE-NG would otherwise open its own CHIM.log, the same file.
+    SKSE::Init(argSkse, {.log = false});
 
     if (!chim::Log::open()) {
         return false;
@@ -62,8 +66,10 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     }
     // Co-save callbacks can only be registered while the plugin loads.
     chim::SaveState::install();
-    // The ContainerMenu patches are written while no game thread runs game code yet.
+    // Patches of the game's code share one trampoline and are written while no game thread runs game code yet.
+    chim::CodePatch::allocateTrampoline();
     chim::ItemEvents::get().install();
+    chim::BglLetterNotes::get().installReading();
     // The dialogue menu's choice callback is wrapped before any menu exists (player voice for menu choices).
     chim::MenuVoice::get().install();
     // Plugin sync keeps the load interface to ask SKSE which SKSE plugins are loaded.
@@ -82,6 +88,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::GameStateRpc::install();
     chim::QuestProgressRpc::install();
     chim::QuestAssets::install();
+    chim::CharacterCreator::install();
     chim::ActiveQuestsRpc::install();
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();
@@ -111,5 +118,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
             chim::GameEvents::onServerDisconnected)) {
         chim::ConnectionNotice::get().onSocketDisabled();
     }
+    // Automated testing only: starts nothing unless [Dev] TestInputFolder is set in chim.ini.
+    chim::TestInput::start();
     return true;
 }

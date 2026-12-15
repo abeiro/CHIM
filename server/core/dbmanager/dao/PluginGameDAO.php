@@ -103,16 +103,73 @@ final class PluginGameDAO
     }
 
     /**
+     * Returns one NPC's finished action pushes of one load session since a moment, newest first, at most $limit.
+     *
+     * Only the owners and actions named are read, so a plugin's own PHP actions stay out. The target and item
+     * are read back from the args_json the game received.
+     *
+     * @param list<string> $owners
+     * @param list<string> $actions
+     * @return list<array{owner: string, action: string, status: string, detail: ?string, target: string, item: string, created_at: DateTimeImmutable}>
+     */
+    public static function recentActionResults(
+        string $playthroughId,
+        string $sessionId,
+        int $characterId,
+        DateTimeImmutable $since,
+        array $owners,
+        array $actions,
+        int $limit,
+    ): array {
+        if ($owners === [] || $actions === []) {
+            return [];
+        }
+        $rows = self::connection()->fetchAllAssociative(
+            "SELECT plugin_id, action, status, detail, params->'wire'->>'args_json' AS args, created_at FROM core_plugin_request "
+            . "WHERE kind = 'action' AND playthrough_id = :playthrough AND session_id = :session AND character_id = :character "
+            . "AND created_at >= :since AND status IN ('succeeded', 'failed', 'skipped', 'expired') "
+            . 'AND plugin_id IN (:owners) AND action IN (:actions) ORDER BY created_at DESC LIMIT ' . max(1, min(16, $limit)),
+            ['playthrough' => $playthroughId, 'session' => $sessionId, 'character' => $characterId, 'since' => self::time($since),
+                'owners' => $owners, 'actions' => $actions],
+            ['owners' => ArrayParameterType::STRING, 'actions' => ArrayParameterType::STRING]
+        );
+        $found = [];
+        foreach ($rows as $row) {
+            $args = json_decode((string) ($row['args'] ?? ''), true);
+            $found[] = [
+                'owner' => (string) $row['plugin_id'],
+                'action' => (string) $row['action'],
+                'status' => (string) $row['status'],
+                'detail' => $row['detail'] === null ? null : (string) $row['detail'],
+                'target' => is_array($args) && is_string($args['target'] ?? null) ? $args['target'] : '',
+                'item' => is_array($args) && is_string($args['item'] ?? null) ? $args['item'] : '',
+                'created_at' => (new DateTimeImmutable((string) $row['created_at']))->setTimezone(new DateTimeZone('UTC')),
+            ];
+        }
+
+        return $found;
+    }
+
+    /**
      * Returns when a plugin last ran one action for one NPC, or for any NPC when $characterId is null, or null.
      *
-     * A push that never reached the game does not count.
+     * A push that never reached the game does not count. $playthroughId, when given, keeps one playthrough's pushes;
+     * $finishedOnly keeps only those the game ran (succeeded or failed), so a question the player cancelled does not.
      */
-    public static function lastActionAt(string $pluginId, string $action, ?int $characterId): ?DateTimeImmutable
-    {
+    public static function lastActionAt(
+        string $pluginId,
+        string $action,
+        ?int $characterId,
+        ?string $playthroughId = null,
+        bool $finishedOnly = false,
+    ): ?DateTimeImmutable {
         $value = self::connection()->fetchOne(
             "SELECT MAX(created_at) FROM core_plugin_request WHERE kind = 'action' AND plugin_id = :plugin "
-            . 'AND action = :action ' . ($characterId === null ? '' : 'AND character_id = :character ') . "AND status <> 'dropped'",
+            . 'AND action = :action ' . ($characterId === null ? '' : 'AND character_id = :character ')
+            . ($playthroughId === null ? '' : 'AND playthrough_id = :playthrough ')
+            . ($finishedOnly ? "AND status IN ('succeeded', 'failed')" : "AND status <> 'dropped'"),
             ['plugin' => $pluginId, 'action' => $action] + ($characterId === null ? [] : ['character' => $characterId])
+                + ($playthroughId === null ? [] : ['playthrough' => $playthroughId])
         );
 
         return is_string($value) ? new DateTimeImmutable($value) : null;
@@ -324,31 +381,76 @@ final class PluginGameDAO
     }
 
     /**
-     * Removes one actor's fact under one key in a load session; returns how many were removed.
+     * Stores one actor fact until it is cleared, for the whole playthrough, replacing the same actor's fact under the
+     * same key. A timed fact under that key in this load session is removed, so one key has one fact.
      */
-    public static function clearActorState(string $sessionId, string $rid, string $key): int
+    public static function setActorFact(string $playthroughId, string $sessionId, string $rid, string $key, string $text, DateTimeImmutable $now): void
     {
-        return self::connection()->executeStatement(
+        $connection = self::connection();
+        $connection->executeStatement(
             'DELETE FROM core_plugin_actor_state WHERE session_id = :session AND rid = :rid AND state_key = :key',
             ['session' => $sessionId, 'rid' => $rid, 'key' => $key]
+        );
+        $connection->executeStatement(
+            'INSERT INTO core_plugin_actor_fact (playthrough_id, rid, state_key, text, updated_at) '
+            . 'VALUES (:playthrough, :rid, :key, :text, :now) '
+            . 'ON CONFLICT (playthrough_id, rid, state_key) DO UPDATE SET text = EXCLUDED.text, updated_at = EXCLUDED.updated_at',
+            ['playthrough' => $playthroughId, 'rid' => $rid, 'key' => $key, 'text' => $text, 'now' => self::time($now)]
         );
     }
 
     /**
-     * Returns the live facts about some actors in one load session, oldest change first.
+     * Removes one actor's fact under one key: the timed one of the load session and the one kept until cleared.
+     * Returns how many were removed.
+     */
+    public static function clearActorState(string $playthroughId, string $sessionId, string $rid, string $key): int
+    {
+        $connection = self::connection();
+
+        return $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_state WHERE session_id = :session AND rid = :rid AND state_key = :key',
+            ['session' => $sessionId, 'rid' => $rid, 'key' => $key]
+        ) + $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_fact WHERE playthrough_id = :playthrough AND rid = :rid AND state_key = :key',
+            ['playthrough' => $playthroughId, 'rid' => $rid, 'key' => $key]
+        );
+    }
+
+    /**
+     * Removes one key from every actor of a playthrough: the timed facts of the load session and the ones kept until
+     * cleared. Returns how many were removed.
+     */
+    public static function clearActorStateForAll(string $playthroughId, string $sessionId, string $key): int
+    {
+        $connection = self::connection();
+
+        return $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_state WHERE session_id = :session AND state_key = :key',
+            ['session' => $sessionId, 'key' => $key]
+        ) + $connection->executeStatement(
+            'DELETE FROM core_plugin_actor_fact WHERE playthrough_id = :playthrough AND state_key = :key',
+            ['playthrough' => $playthroughId, 'key' => $key]
+        );
+    }
+
+    /**
+     * Returns the live facts about some actors: the timed ones of one load session and the playthrough's facts kept
+     * until cleared, oldest change first.
      *
      * @param list<string> $rids
      * @return list<array{rid: string, state_key: string, text: string}>
      */
-    public static function actorStates(string $sessionId, array $rids, DateTimeImmutable $now): array
+    public static function actorStates(string $playthroughId, string $sessionId, array $rids, DateTimeImmutable $now): array
     {
         if ($rids === []) {
             return [];
         }
         $rows = self::connection()->fetchAllAssociative(
-            'SELECT rid, state_key, text FROM core_plugin_actor_state WHERE session_id = :session AND rid IN (:rids) '
-            . 'AND expires_at > :now ORDER BY updated_at, state_key',
-            ['session' => $sessionId, 'rids' => array_values($rids), 'now' => self::time($now)],
+            'SELECT rid, state_key, text, updated_at FROM core_plugin_actor_state WHERE session_id = :session AND rid IN (:rids) '
+            . 'AND expires_at > :now '
+            . 'UNION ALL SELECT rid, state_key, text, updated_at FROM core_plugin_actor_fact '
+            . 'WHERE playthrough_id = :playthrough AND rid IN (:rids) ORDER BY updated_at, state_key',
+            ['session' => $sessionId, 'playthrough' => $playthroughId, 'rids' => array_values($rids), 'now' => self::time($now)],
             ['rids' => ArrayParameterType::STRING]
         );
 

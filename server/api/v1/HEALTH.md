@@ -168,16 +168,14 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
 - `server.capabilities.player_compliance`: the JSON literal `true` on a server
   whose `dialogue.request` accepts `dialogue.compliance` `obey` on a direct
   player line (`input_mode` `standard` or `voice`), the chat's Cheat Mode. The
-  NPC is told to go along with the line using only the actions already offered
-  on that turn; no action is added. An older server ignores or refuses the
+  NPC acts the text out as the player's direction, using only the actions already
+  offered on that turn; no action is added, and the text is never voiced, shown
+  or recorded as a player line. An older server ignores or refuses the
   field, so the game sends it only after this value is `true`.
-- `server.capabilities.cheat_console`: the JSON literal `true` on a server
-  that, on a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode`
-  `standard` or `voice`) whose request also carries the integer flag
-  `cheat_console: 1`, offers the action `run_console_command` and publishes
-  `dialogue.action` with `result.console_command`, one Skyrim console command
-  the model wrote (see [Dialogue API, "Cheat Mode console command"](./dialogue/PLAN.md#cheat-mode-console-command)).
-  The game sends the flag only after this value is `true`.
+- `server.capabilities.cheat_console` is retired and no longer reported: Cheat
+  Mode is never offered a console command. Console commands are the in-game
+  assistant's (`server.capabilities.assistant_console`). See
+  [Dialogue API, "Console commands"](./dialogue/PLAN.md#console-commands).
 - `server.capabilities.npc_hypnosis`: the JSON literal `true` on a server that
   answers `POST /api/v1/npc/hypnosis` (the chat's Hypnosis): `npc.hypnosis.apply`
   rewrites the addressed NPC's personality, speech style and active goals from the player's
@@ -288,15 +286,9 @@ handle. Adding a capability does not raise `protocol`. The server advertises:
   sends those flags only when this value is `true`. A missing value, `false`,
   `1`, `"true"` or any non-boolean leaves the flags off. Direct-line and
   single-actor Director sleep stay on `sleep_orders` and `action_receipts`.
-- `server.capabilities.director_moment`: the JSON literal `true` on a server
-  that answers `dialogue.director.moment` on
-  `POST /api/v1/dialogue/director-moment` and admits a
-  `dialogue.director.scene` that carries `moment_id` in place of `text` (see
-  [Dialogue API, "Automatic director"](./dialogue/PLAN.md#automatic-director)).
-  The game reports quiet moments only when this value is `true`. The
-  capability says the routes exist; whether automatic scenes run is the
-  server's `director.auto.enabled` setting, and a moment answered while it is
-  off is a `skipped` answer with reason `off`.
+- `server.capabilities.conversation_settings` enables the conversation settings
+  snapshot and the nearby NPC opener. Without it, new clients disable follow-ups
+  and automatic conversations. Requested scenes remain separate.
 - `server.capabilities.dialogue_target_equipment`: `true` on a server whose
   dialogue route reads `dialogue_target_equipment` (the addressed NPC's own
   equipped items) from a direct player turn, validates it against that turn

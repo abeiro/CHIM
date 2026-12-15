@@ -389,6 +389,7 @@ if ($scenario === 'worker-recovery') {
             }
             $slot = [
                 'token' => $token, 'mode' => $params['mode'], 'until_gamets' => $params['until_gamets'],
+                'stay_at' => $params['stay_at'] ?? null,
                 'actor_rid' => $params['actor']['refid'], 'target_rid' => $params['target']['refid'],
             ];
             file_put_contents($path, json_encode($slot, JSON_THROW_ON_ERROR));
@@ -410,6 +411,10 @@ if ($scenario === 'worker-recovery') {
         }
         if ($slot === null || $slot['token'] !== $token) {
             failCall($socket, $request, 'not_held');
+        } elseif (isset($slot['stay_at']) && $control['gamets'] >= $slot['until_gamets']) {
+            succeed($socket, $request, echoed($request, $slot + [
+                'state' => 'stayed', 'disposition' => 'expired', 'stay_complete' => true, 'observed_arrival' => $slot['stay_at'],
+            ]));
         } elseif ($slot['mode'] === 'stay' && $control['gamets'] >= $slot['until_gamets']) {
             $complete = $control['complete'] ?? false;
             succeed($socket, $request, echoed($request, [

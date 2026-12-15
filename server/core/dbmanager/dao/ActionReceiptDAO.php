@@ -156,6 +156,23 @@ final class ActionReceiptDAO
     }
 
     /**
+     * Returns when the game last applied one action for one NPC, in any load of $playthroughId (of any playthrough
+     * when null), or null. Generic cooldowns read it.
+     */
+    public static function lastAppliedAt(int $characterId, string $action, ?string $playthroughId = null): ?DateTimeImmutable
+    {
+        $value = self::entityManager()->getConnection()->fetchOne(
+            "SELECT MAX(created_at) FROM core_action_receipt WHERE character_id = ? AND action = ? AND outcome = 'applied'"
+            . ($playthroughId === null ? '' : ' AND playthrough_id = ?'),
+            $playthroughId === null ? [$characterId, $action] : [$characterId, $action, $playthroughId],
+            $playthroughId === null ? [ParameterType::INTEGER, ParameterType::STRING]
+                : [ParameterType::INTEGER, ParameterType::STRING, ParameterType::STRING]
+        );
+
+        return is_string($value) ? (new DateTimeImmutable($value))->setTimezone(new DateTimeZone('UTC')) : null;
+    }
+
+    /**
      * Returns one NPC's receipts of one load session stored at or after $since, newest first.
      *
      * @return list<array{action: string, outcome: string, reason: ?string, created_at: DateTimeImmutable}>

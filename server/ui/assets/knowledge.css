@@ -6,9 +6,6 @@
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css), on the Authored Transfers view too; this file
    styles what is inside them. The Factory Catalog view keeps the embed padding below and its own narrow column. */
 
-/* The donor Upload is a submit <input>, so chim-theme's submit rule made it green; the Upload JSON link gets the same colours. */
-.knowledge-page a.action-button.upload-csv { border-color: #4c996b !important; background: #2f714b !important; color: #fff !important; }
-
 /* chim: replaces the donor tab strip; a plain link under Database Management opens the authored-only list. */
 .knowledge-page .oghma-custom-link { margin: 14px 0 0; }
 .knowledge-page .content-section label,
@@ -148,6 +145,8 @@ dialog.oghma-modal .modal-container {
     border: 1px solid #3a3a3a;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
+/* Phone width: the dialog fills the screen with a small margin, as on Locations. */
+@media (max-width: 600px) { dialog.oghma-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
 dialog.oghma-modal .modal-header { display: block; padding: 20px 24px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
 dialog.oghma-modal .modal-title { color: rgb(242, 124, 17); font-family: 'MagicCards', serif; font-size: 1.4em; word-spacing: 6px; margin: 0; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); }
 dialog.oghma-modal .modal-title:focus { outline: none; }
@@ -209,8 +208,7 @@ dialog.oghma-modal .modal-footer-note { margin: 0 auto 0 0; align-self: center; 
 dialog.oghma-modal [hidden] { display: none !important; }
 
 /* Factory catalog sync: donor ui/oghma_reset.php inline <style> (.wrap, .panel, .danger, .error). */
-.oghma-catalog-page .wrap { max-width: 920px; margin: auto; padding: 24px; color: #eee; font-family: Arial, sans-serif; }
-.oghma-catalog-page .wrap h1 { font-family: Arial, sans-serif; font-size: 2em; color: #eee; word-spacing: normal; text-shadow: none; }
+.oghma-catalog-page .wrap { color: #eee; font-family: Arial, sans-serif; }
 .oghma-catalog-page .panel { background: #242424; border: 1px solid #444; border-radius: 10px; padding: 16px; margin: 12px 0; }
 .oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.25em; color: #eee; word-spacing: normal; }
 .oghma-catalog-page .danger { border-color: #9f5537; }
@@ -227,7 +225,6 @@ dialog.oghma-modal [hidden] { display: none !important; }
 .oghma-catalog-page [data-collisions] li { margin: 8px 0; }
 .oghma-catalog-page input[type="checkbox"] { width: auto; margin-right: 6px; }
 .oghma-catalog-page form[data-sync] { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-.oghma-catalog-page .oghma-back { margin: 0; }
 
 /* Authored transfers: the shared library card grid, with the reviewed write below it. */
 .oghma-authored-page .oghma-notice, .oghma-authored-page .oghma-alert { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(26, 26, 26, 0.6); }
@@ -253,7 +250,7 @@ dialog.oghma-modal [hidden] { display: none !important; }
     dialog.oghma-modal .modal-footer-note { margin: 0; max-width: 100%; }
 }
 
-/* Dynamic Oghma rules (view=dynamic): the article library's table, toolbar and modal, with the rule columns. */
+/* World Oghma rules (view=dynamic): the article library's table, toolbar and modal, with the rule columns. */
 .knowledge-page .table-container table.oghma-entries--dynamic { min-width: 1500px; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(1), .knowledge-page .oghma-entries--dynamic td:nth-child(1) { width: 11%; }
 .knowledge-page .oghma-entries--dynamic th:nth-child(2), .knowledge-page .oghma-entries--dynamic td:nth-child(2) { width: 11%; }
@@ -283,7 +280,7 @@ dialog.oghma-modal textarea.oghma-dynamic-json { font-family: Consolas, monospac
 .oghma-view-tabs .tab-button:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
 @media (max-width: 600px) { .oghma-view-tabs .tab-button { flex-basis: 100%; padding: 9px 12px; } }
 
-/* Dynamic Oghma rule form (oghma-dynamic-rules.js): three numbered steps, one card per article, a plain-language summary. */
+/* World Oghma rule form (oghma-dynamic-rules.js): three numbered steps, one card per article, a plain-language summary. */
 dialog.oghma-modal .dyn-form { padding-bottom: 4px; }
 dialog.oghma-modal .dyn-section { margin: 0 0 18px; padding: 14px 16px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.02); }
 dialog.oghma-modal .dyn-section h3 { margin: 0 0 10px; color: rgb(242, 124, 17); font-size: 15px; }
@@ -314,7 +311,7 @@ dialog.oghma-modal .dyn-conflict { margin: 10px 0 0; padding: 8px 12px; border: 
 dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 @media (max-width: 600px) { dialog.oghma-modal .dyn-require { grid-template-columns: 1fr 80px; } dialog.oghma-modal .dyn-require button { grid-column: 1 / -1; } }
 .knowledge-page .dyn-check { display: flex; align-items: center; gap: 6px; margin: 8px 0 0; color: #ccc; font-size: 0.9em; cursor: pointer; }
-/* Gameplay Dynamic Oghma tab (oghma-gameplay.js): summary strip, How It Works / Settings cards, entries table. */
+/* Dynamic Oghma tab (oghma-gameplay.js): summary strip, How It Works / Settings cards, entries table. */
 .oghma-gameplay-page .oghma-gp-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin: 0 0 14px; padding: 12px 16px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
 .oghma-gameplay-page .oghma-gp-state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; flex: 1 1 320px; }
 .oghma-gameplay-page .oghma-gp-worker { font-size: .85em; font-style: normal; }
@@ -338,13 +335,16 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-settings-group dt a:hover, .oghma-gameplay-page .oghma-gp-settings-group dt a:focus-visible { color: rgb(242, 124, 17); text-decoration: underline; }
 .oghma-gameplay-page .oghma-gp-settings-group dd { text-align: right; color: #bdbdbd; font-variant-numeric: tabular-nums; }
 .oghma-gameplay-page .oghma-gp-settings-group dd.is-changed { color: rgb(242, 124, 17); font-weight: 600; }
-.oghma-gameplay-page .table-container table.oghma-entries--gameplay { min-width: 760px; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(1), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(1) { width: 17%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(2), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(2) { width: 34%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(3), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(3) { width: 21%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(4), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(4) { width: 14%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(5), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(5) { width: 10%; }
-.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(6), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(6) { width: 104px; }
+.oghma-gameplay-page .table-container table.oghma-entries--gameplay { min-width: 980px; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(1), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(1) { width: 13%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(2), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(2) { width: 27%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(3), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(3) { width: 16%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(4), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(4) { width: 11%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(5), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(5),
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(6), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(6) { width: 8%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(7), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(7),
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(8), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(8) { width: 7%; }
+.oghma-gameplay-page .oghma-entries--gameplay th:nth-child(9), .oghma-gameplay-page .oghma-entries--gameplay td:nth-child(9) { width: 104px; }
 .oghma-gameplay-page .oghma-entries--gameplay tr.is-off > td:not(:last-child) { opacity: .5; }
 .oghma-gameplay-page .oghma-gp-kind { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: .8em; font-weight: 600; letter-spacing: .02em; }
 .oghma-gameplay-page .oghma-gp-kind.is-knows { background: rgba(110, 160, 230, .16); color: #9fc2f0; }
@@ -352,6 +352,19 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .oghma-gameplay-page .oghma-gp-kind.is-off { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 .oghma-gameplay-page .oghma-gp-kind.is-spread { background: rgba(180, 130, 220, .16); color: #cfa9ee; }
+.oghma-gameplay-page .oghma-gp-kind.is-pending { background: rgba(230, 200, 90, .16); color: #e6cf7a; }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-minor { background: rgba(160, 160, 160, .15); color: #c8c8c8; }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-notable { background: rgba(110, 160, 230, .16); color: #9fc2f0; }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-major { background: rgba(242, 124, 17, .18); color: rgb(242, 124, 17); }
+.oghma-gameplay-page .oghma-gp-kind.is-sev-legendary { background: rgba(220, 80, 80, .18); color: #f0a0a0; }
+.oghma-gameplay-page .oghma-gp-kind.is-judge-spread { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.oghma-gameplay-page .oghma-gp-kind.is-judge-none, .oghma-gameplay-page .oghma-gp-kind.is-judge-unsure { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
+.oghma-gameplay-page .oghma-gp-actions { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.oghma-gameplay-page .oghma-gp-rumor-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+.oghma-gameplay-page .oghma-gp-field { display: flex; flex-direction: column; gap: 3px; font-size: .9em; }
+.oghma-gameplay-page .oghma-gp-field--wide, .oghma-gameplay-page .oghma-gp-rumor-form .button-group, .oghma-gameplay-page .oghma-gp-rumor-form > p { grid-column: 1 / -1; }
+.oghma-gameplay-page .oghma-gp-rumor-form textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+.oghma-gameplay-page .oghma-gp-rumor-form p { margin: 0; }
 .oghma-gameplay-page .oghma-gp-sub { margin-top: 3px; color: #8f8f8f; font-size: .82em; }
 .oghma-gameplay-page .oghma-gp-fact { line-height: 1.45; }
 .oghma-gameplay-page .oghma-gp-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
@@ -367,6 +380,112 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-step { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px; }
 .oghma-gameplay-page .oghma-gp-step-when { min-width: 30px; color: #8f8f8f; font-size: .75em; font-variant-numeric: tabular-nums; }
 .oghma-gameplay-page .oghma-gp-rumor { background: rgba(180, 130, 220, .14); color: #cfa9ee; font-weight: 400; }
+/* Dynamic Oghma's Learned / Rumors switch under the centred list title. */
+.oghma-gameplay-page .oghma-gp-list-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 14px; }
+.oghma-gameplay-page .oghma-gp-list-head .chim-library-database-title { margin: 0; }
+.oghma-gameplay-page .oghma-gp-list-switch { display: flex; gap: 4px; }
+.oghma-gameplay-page .oghma-gp-list-switch .alphabet-button { margin: 0 !important; padding: 5px 14px !important; }
+.oghma-gameplay-page .oghma-gp-list-switch .alphabet-button[aria-current="page"] { border-color: rgba(242, 124, 17, 0.8) !important; background: #3a2d23 !important; color: var(--chim-accent-bright) !important; }
+/* The Rumors list: a summary bar (counts by state, today's by source), then one line per happening. */
+.oghma-gameplay-page .oghma-gp-rsummary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.oghma-gameplay-page .oghma-gp-tiles--rumors { grid-template-columns: repeat(5, minmax(84px, 1fr)); }
+.oghma-gameplay-page .oghma-gp-tile[aria-current="page"] { border-color: rgb(242, 124, 17); }
+.oghma-gameplay-page .oghma-gp-today { flex: 1 1 220px; margin: 0; font-size: .88em; }
+.oghma-gameplay-page .oghma-gp-rsearch { flex-wrap: wrap; flex-basis: 760px; }
+.oghma-gameplay-page .oghma-gp-rsearch select { flex: 0 1 150px; min-width: 0; margin: 0; }
+.oghma-gameplay-page .oghma-gp-rsearch input[type="text"] { flex: 1 1 160px; }
+.oghma-gameplay-page .table-container table.oghma-entries--rumors { min-width: 1180px; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(1), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(1) { width: 25%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(2), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(2) { width: 9%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(3), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(3),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(4), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(4),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(5), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(5),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(8), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(8) { width: 7%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(6), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(6) { width: 12%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(7), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(7) { width: 13%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(9), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(9) { width: 8%; }
+.oghma-gameplay-page .oghma-entries--rumors th:last-child, .oghma-gameplay-page .oghma-entries--rumors td:last-child { width: 104px; min-width: 96px; text-align: center; }
+.oghma-gameplay-page .oghma-entries--rumors td:last-child .action-button { margin: 0; padding: 5px 12px; font-size: .85em; }
+.oghma-gameplay-page .oghma-entries--rumors tr.is-off > td:not(:last-child) { opacity: .5; }
+.oghma-gameplay-page .oghma-gp-articles { margin-top: 5px; white-space: normal; }
+.oghma-gameplay-page .oghma-gp-articles .oghma-class { margin: 1px 2px 1px 0; padding: 1px 6px; font-size: .75em; }
+.oghma-gameplay-page .oghma-gp-articles .oghma-class.is-off { opacity: .55; text-decoration: line-through; }
+.oghma-gameplay-page .oghma-gp-reach { display: flex; justify-content: space-between; gap: 6px; font-size: .88em; white-space: nowrap; }
+.oghma-gameplay-page .oghma-gp-reach.is-due { color: #8f8f8f; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-live { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-pending { background: rgba(230, 200, 90, .16); color: #e6cf7a; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-lore { background: rgba(220, 80, 80, .18); color: #f0a0a0; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-suppressed, .oghma-gameplay-page .oghma-gp-kind.is-state-expired { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 @media (max-width: 760px) {
     .oghma-gameplay-page .oghma-gp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .oghma-gameplay-page .oghma-gp-tiles--rumors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .oghma-gameplay-page .oghma-gp-rumor-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    .oghma-gameplay-page .oghma-gp-rumor-form .oghma-gp-field:first-child { grid-column: 1 / -1; }
 }
+/* World State panel at the top of World Oghma (oghma-world-state.js): one header line, the hold strip, collapsed events. */
+.oghma-dynamic-rules-page .oghma-ws { --ws-imperial: #e3907f; --ws-imperial-bg: rgba(200, 80, 64, .14); --ws-sons: #8fb8e8; --ws-sons-bg: rgba(90, 140, 210, .14);
+    margin: 0 0 12px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(255, 255, 255, 0.03); }
+.oghma-dynamic-rules-page .oghma-ws-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.oghma-dynamic-rules-page .oghma-ws-title { margin: 0; color: #eee; font-size: 1em; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; font-size: .88em; }
+.oghma-dynamic-rules-page .oghma-ws-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-weight: 600; }
+.oghma-dynamic-rules-page .oghma-ws-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.oghma-dynamic-rules-page .oghma-ws-badge.is-war { background: rgba(242, 124, 17, .15); color: rgb(242, 124, 17); }
+.oghma-dynamic-rules-page .oghma-ws-badge.is-truce { background: rgba(160, 160, 160, .15); color: #d0d0d0; }
+.oghma-dynamic-rules-page .oghma-ws-badge.is-imperial { background: var(--ws-imperial-bg); color: var(--ws-imperial); }
+.oghma-dynamic-rules-page .oghma-ws-badge.is-sons { background: var(--ws-sons-bg); color: var(--ws-sons); }
+.oghma-dynamic-rules-page .oghma-ws-fact { color: #ddd; }
+.oghma-dynamic-rules-page .oghma-ws-fact-label { margin-right: 6px; color: #8f8f8f; }
+.oghma-dynamic-rules-page .oghma-ws-side { font-weight: 600; }
+.oghma-dynamic-rules-page .oghma-ws-side.is-imperial { color: var(--ws-imperial); }
+.oghma-dynamic-rules-page .oghma-ws-side.is-sons { color: var(--ws-sons); }
+.oghma-dynamic-rules-page .oghma-ws-error { color: #ffb5a5; }
+.oghma-dynamic-rules-page .oghma-ws-holds { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
+.oghma-dynamic-rules-page .oghma-ws-holds:empty { display: none; }
+.oghma-dynamic-rules-page .oghma-ws-hold { display: flex; flex-direction: column; min-width: 0; padding: 4px 8px; border-left: 3px solid #666; border-radius: 4px; background: #1f1f1f; cursor: default; }
+.oghma-dynamic-rules-page .oghma-ws-hold.is-imperial { border-left-color: var(--ws-imperial); }
+.oghma-dynamic-rules-page .oghma-ws-hold.is-sons { border-left-color: var(--ws-sons); }
+.oghma-dynamic-rules-page .oghma-ws-hold.is-changed.is-imperial { background: var(--ws-imperial-bg); }
+.oghma-dynamic-rules-page .oghma-ws-hold.is-changed.is-sons { background: var(--ws-sons-bg); }
+.oghma-dynamic-rules-page .oghma-ws-hold-name { overflow: hidden; color: #eee; font-size: .86em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold-side { overflow: hidden; color: #9a9a9a; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold-bounty { overflow: hidden; color: #ff9b8a; font-size: .72em; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold-jarl { overflow: hidden; color: #cfcfcf; font-size: .74em; text-overflow: ellipsis; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-hold.is-imperial .oghma-ws-hold-side { color: var(--ws-imperial); }
+.oghma-dynamic-rules-page .oghma-ws-hold.is-sons .oghma-ws-hold-side { color: var(--ws-sons); }
+.oghma-dynamic-rules-page .oghma-ws-events { margin: 10px 0 0; border-top: 1px solid #2e2e2e; padding-top: 8px; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary { display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 6px; color: #cfcfcf;
+    font-size: .86em; cursor: pointer; list-style: none; user-select: none; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary::-webkit-details-marker { display: none; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary::before { content: ""; flex: 0 0 auto; width: 6px; height: 6px; border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.oghma-dynamic-rules-page .oghma-ws-events[open] > summary::before { transform: rotate(45deg) translate(-1px, -1px); }
+.oghma-dynamic-rules-page .oghma-ws-events > summary:hover, .oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { background: rgba(242, 124, 17, .08); color: #eee; }
+.oghma-dynamic-rules-page .oghma-ws-events > summary:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 1px; }
+.oghma-dynamic-rules-page .oghma-ws-events-title { font-weight: 600; letter-spacing: .02em; }
+.oghma-dynamic-rules-page .oghma-ws-events-count { color: #9a9a9a; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-progress { position: relative; flex: 0 1 160px; height: 4px; overflow: hidden; border-radius: 2px; background: #2c2c2c; }
+.oghma-dynamic-rules-page .oghma-ws-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 2px; background: #8fcf8f; }
+.oghma-dynamic-rules-page .oghma-ws-cards { margin-top: 8px; column-width: 280px; column-gap: 8px; }
+.oghma-dynamic-rules-page .oghma-ws-card { display: inline-block; width: 100%; margin: 0 0 8px; padding: 7px 10px 8px; break-inside: avoid; border: 1px solid #2f2f2f;
+    border-radius: 6px; background: #1b1b1b; }
+.oghma-dynamic-rules-page .oghma-ws-card.has-reached { border-color: #3a3a3a; background: #1e1e1e; }
+.oghma-dynamic-rules-page .oghma-ws-card h3 { display: flex; justify-content: space-between; margin: 0; color: #d5a56f; font-size: .72em; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .05em; }
+.oghma-dynamic-rules-page .oghma-ws-card .oghma-ws-progress { display: block; height: 2px; margin: 5px 0 5px; }
+.oghma-dynamic-rules-page .oghma-ws-count { color: #8f8f8f; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.oghma-dynamic-rules-page .oghma-ws-card ul { margin: 0; padding: 0; list-style: none; }
+.oghma-dynamic-rules-page .oghma-ws-event { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; margin: 0 -4px; padding: 2px 4px; border-radius: 4px;
+    font-size: .84em; }
+.oghma-dynamic-rules-page .oghma-ws-event:hover { background: rgba(255, 255, 255, .03); }
+.oghma-dynamic-rules-page .oghma-ws-event:not(.is-reached) { color: #6f6f6f; }
+.oghma-dynamic-rules-page .oghma-ws-dot { flex: 0 0 auto; width: 7px; height: 7px; border: 1px solid #5a5a5a; border-radius: 50%; transform: translateY(-1px); }
+.oghma-dynamic-rules-page .oghma-ws-event.is-reached .oghma-ws-dot { border-color: #8fcf8f; background: #8fcf8f; }
+.oghma-dynamic-rules-page .oghma-ws-label { flex: 1 1 0; min-width: 0; }
+.oghma-dynamic-rules-page .oghma-ws-event.is-reached .oghma-ws-label { color: #e6e6e6; }
+.oghma-dynamic-rules-page .oghma-ws-when { color: #8f8f8f; font-size: .9em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.oghma-dynamic-rules-page .oghma-ws-text { flex: 1 1 100%; margin: 2px 0 4px 3px; padding-left: 9px; border-left: 2px solid #3d5a3d; color: #a3a3a3;
+    font-size: .92em; line-height: 1.4; }
+.oghma-dynamic-rules-page .oghma-ws-player { color: rgb(242, 124, 17); font-style: normal; font-weight: 600; }
+.oghma-dynamic-rules-page .oghma-ws-empty { margin: 0; color: #9e9e9e; font-size: .88em; }
+@media (max-width: 900px) { .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

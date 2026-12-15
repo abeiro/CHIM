@@ -56,7 +56,8 @@ is decoded with it.
       "interior": false,
       "worldspace": {"rid": "0000003C", "editor_id": "Tamriel", "name": "Skyrim", "parent_rid": null, "uses_parent_map": false},
       "position": [20037.6, 67241.6, 9800.0],
-      "disabled": false
+      "disabled": false,
+      "map_icon": 8
     },
     {
       "type": "location_center",
@@ -77,7 +78,7 @@ is decoded with it.
 | `parent_rid` | no | `parentLoc`. |
 | `keywords` | no | Keyword editor IDs, at most 64. |
 | `cleared` | no | `IsCleared()`. Stored for the playthrough named in the request, if it is the active one. |
-| `markers` | no | At most 32. `type` is `location_center`, `inside_entrance`, `boss_treasure`, `outside_entrance`, `map_marker` (the five `BGSLocationRefType` special refs), `world_marker` (`worldLocMarker`), `horse_marker` (`horseLocMarker`) or `outside_door`: a load door outside, in a worldspace, that leads into an interior of this location (at most 4 per location). A location with no other outdoor marker takes its first enabled `outside_door` as its own position (`position_source` `outside_door`), so a house or shop stands at its door instead of at its town. `rid` is the reference. `worldspace` is null or absent in an interior. `position` is `[x, y, z]` in the worldspace or cell. |
+| `markers` | no | At most 32. `type` is `location_center`, `inside_entrance`, `boss_treasure`, `outside_entrance`, `map_marker` (the five `BGSLocationRefType` special refs), `world_marker` (`worldLocMarker`), `horse_marker` (`horseLocMarker`) or `outside_door`: a load door outside, in a worldspace, that leads into an interior of this location (at most 4 per location). A location with no other outdoor marker takes its first enabled `outside_door` as its own position (`position_source` `outside_door`), so a house or shop stands at its door instead of at its town. `rid` is the reference. `worldspace` is null or absent in an interior. `position` is `[x, y, z]` in the worldspace or cell. `map_icon` (optional, a map marker's `ExtraMapMarker` icon type, 0–65) is the icon the game shows on its map; the Locations page draws it next to the location. |
 
 A record is the whole truth about its location: it replaces the stored name,
 keywords and markers. Send no computed coordinates, flags or tags. A marker
@@ -368,6 +369,27 @@ first-entry upserts, but no export ever reached its final batch),
 complete export) or null. The game asks after its manifest for the session was
 accepted and runs the export on its own when `needs_sync` is true; the page
 shows the same state above the list.
+
+## Map icons
+
+Each map marker's `map_icon` (its `ExtraMapMarker` type) picks the icon the
+Locations page and both Background Life maps draw. The art is the game's own,
+taken from the player's game and never shipped with CHIM:
+
+- Once per session, after the load order is accepted, the DLL (`MapIconSync`)
+  reads `interface/map.swf`, and SkyUI's `interface/skyui/mapmarkerart.swf` when
+  the load order has it, through the game's archives and loose files.
+- It posts `{"type": "locations.map_icons", "sig"}` to
+  `POST /api/v1/locations/map-icons`, where `sig` is a 64-bit FNV-1a of the two
+  files. When the server does not know that signature (`"known": false`), it
+  posts again with `map_swf` and `marker_art` in base64.
+- `MapIcons` converts each marker type's sprite (`DwemerMarker`, or SkyUI's
+  `MapMarkerArt` frame `type + 1`) to an SVG of solid-colour paths and caches
+  them in `cache/map-icons/icons.json`.
+- `GET /api/v1/locations/map-icons` serves them to this machine only
+  (`LocalAccess`). The DLL passes the same SVGs to the in-game map.
+- Until the icons exist, and for a marker type the file lacks, pages draw CHIM's
+  own glyph (`place-icons.js`).
 
 ## Where a position is
 

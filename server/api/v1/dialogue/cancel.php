@@ -19,6 +19,7 @@ use Chim\Managers\ContextManager\CombatBarkDialogue;
 use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\ContextManager\NpcGreetingDialogue;
 use Chim\Managers\ContextManager\DialogueCancelHandler;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\DialogueCancelResult;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Lib\Logger;
@@ -107,8 +108,14 @@ try {
     $outcome = Playthrough::withActivePlaythrough($cancel['playthrough_id'], static function () use (
         $cancel, $input, $handler, $rechatOnly
     ) {
-        $root = DialogueRequest::openRechat();
+        if (isset($cancel['conversation_id'], $input['session_id']) && (!is_string($input['session_id'])
+            || !Playthrough::companionCommentSessionMatches($cancel['playthrough_id'], $input['session_id']))) {
+            return new DialogueCancelResult(409, ['error' => 'stale_rechat_session']);
+        }
+        $conversation = $cancel['conversation_id'] ?? null;
+        $root = DialogueRequest::openRechat($cancel['chain_id'] ?? null, $conversation);
         if ($root !== null && $root['request_payload']['playthrough_id'] === $cancel['playthrough_id']
+            && $conversation === $root['conversation_id']
             && (!isset($cancel['chain_id']) || $cancel['chain_id'] === $root['chain_id'])) {
             $requestId = $cancel['request_id'] ?? null;
             $request = $requestId === null ? null : DialogueRequest::findByRequestId($requestId);
@@ -117,7 +124,11 @@ try {
                 if ($root['request_payload']['session_id'] !== ($input['session_id'] ?? null)) {
                     return new DialogueCancelResult(409, ['error' => 'stale_rechat_session']);
                 }
-                DialogueRequest::setRechatOpen($root['request_id'], false);
+                if (isset($root['request_payload']['background_socket'])) {
+                    DialogueRechat::retireBackground($root);
+                } else {
+                    DialogueRequest::setRechatOpen($root['request_id'], false);
+                }
             }
         }
         if ($rechatOnly) {
@@ -127,7 +138,7 @@ try {
         if ($sceneSession === null || preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/', $sceneSession) !== 1) {
             $sceneSession = null;
         }
-        DirectorScenePlan::retireOpen($cancel['playthrough_id'], $sceneSession, $cancel['chain_id'] ?? null, $cancel['request_id'] ?? null);
+        DirectorScenePlan::retireOpen($cancel['playthrough_id'], $sceneSession, $cancel['chain_id'] ?? null, $cancel['request_id'] ?? null, $conversation);
         if (is_string($input['session_id'] ?? null)) {
             CompanionReading::cancel($cancel + ['session_id' => $input['session_id']], MessageHandler::createDefault());
         }

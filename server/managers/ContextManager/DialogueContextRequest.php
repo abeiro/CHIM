@@ -52,7 +52,7 @@ final class DialogueContextRequest
      * @param bool $companionOrders Whether the game offered Follow, Wait and Release for this line, so the
      *     action list includes them.
      * @param string|null $conversationId The ordinary player conversation the line belongs to, a lowercase UUID. The
-     *     history is chosen by time alone, so it neither makes an event eligible nor reorders the history.
+     *     newest opted-in replies in this conversation have priority among witnessed events. History stays chronological.
      * @param bool $currentChainOnly Whether the history keeps only the lines of $chainId. Used when the addressed NPC is
      *     not resolved, so its prompt never falls back to the scene history of lines it may not have witnessed.
      * @param bool $includePending Whether the history adds the lines of $chainId that are still pending. False for a
@@ -110,6 +110,8 @@ final class DialogueContextRequest
      * @param bool $includeAuthoredSkills Whether the NPC's bio keeps the text of the retired skills column. False shows
      *     the stored background alone in this prompt; the NPC row, its notes and the skills text stay unchanged.
      * @param bool $includeLetterCorrespondence Whether this face-to-face dialogue may show and mark letters discussed.
+     * @param bool $withoutIdleActions Whether events that tell nothing, such as who sat down (CommentHistory::isNoise()), are
+     *     passed over when the history is chosen, so older lines that matter take their place in maxEvents.
      * @throws InvalidArgumentException When a time, ID, or limit is out of range.
      */
     public function __construct(
@@ -180,6 +182,7 @@ final class DialogueContextRequest
         public readonly bool $includeLetterCorrespondence = true,
         public readonly ?array $speakerScene = null,
         public readonly ?array $playerLook = null,
+        public readonly bool $withoutIdleActions = false,
     ) {
         if ($gamets < 0 || $gametm < 0) {
             throw new InvalidArgumentException('gamets and gametm must be non-negative.');

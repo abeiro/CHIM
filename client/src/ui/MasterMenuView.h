@@ -1,7 +1,8 @@
 // The CHIM menu, a PrismaUI web view (Data/PrismaUI/views/CHIM4/master_menu.html) laid out like the
 // original CHIM master menu. The title of the chat or of the Utilities window opens it, and so does
-// [Menu] ToggleKey when set. It hands over to the other CHIM windows and displays, shows the Recent
-// Context switch, and runs nothing itself. Everything PrismaUI-specific stays in src/ui.
+// [Menu] ToggleKey when set. A tap of that key while looking at an NPC opens the NPC wheel instead: a
+// focused ring of that NPC's actions. It hands over to the other CHIM windows and displays, shows the
+// Recent Context switch, and runs nothing itself. Everything PrismaUI-specific stays in src/ui.
 
 #pragma once
 
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // An item located for a narrator or Make this an NPC; see features/narrator/NarratorObject.h.
@@ -28,15 +30,18 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "16";
+        static constexpr auto PAGE_VERSION = "19";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
-        // Longest command the page may send; a longer one is malformed and ignored. Make this an NPC carries a name
+        // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
-        static constexpr std::size_t MAX_COMMAND_LENGTH = 8192;
+        static constexpr std::size_t MAX_COMMAND_LENGTH = 640 * 1024;
 
         // Creates the hidden view and listens to argToggleKey ([Menu] ToggleKey, DirectInput code; 0 = no
         // key). Called once at kDataLoaded, after the chat and the Utilities window.
         static void init();
+
+        // Only a focused menu can authorize one matching placement or profile write.
+        static bool consumeCreatorRequest(const std::string& requestId, const std::string& operation);
 
         // True while the menu is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
@@ -59,6 +64,13 @@ namespace chim {
         // [Menu] ToggleKey (game thread): closes an open menu, otherwise opens it as openFromWindow() does.
         static void toggleFromKey();
 
+        // A key held at least this long (seconds) opens the full menu even while looking at an NPC; a
+        // shorter tap on an NPC opens the NPC wheel when the key is released.
+        static constexpr float NPC_TAP_SECONDS = 0.3f;
+        // A press on an NPC with neither a release nor a long hold seen by then counts as a tap: the game drops a
+        // release that comes in the same poll as its press.
+        static constexpr std::chrono::milliseconds NPC_TAP_FALLBACK{350};
+
         // The Make this an NPC power (game thread): opens the menu as openFromWindow() does, on its Make this an NPC
         // section for the item under the crosshair.
         static void openForObjectNpc();
@@ -73,11 +85,20 @@ namespace chim {
         static void onTitleClosed();
 
     private:
+        // [Menu] ToggleKey press, hold and release (game thread). A press with an NPC under the crosshair
+        // waits: a release before NPC_TAP_SECONDS opens the NPC wheel, a longer hold opens the full menu
+        // at once. Any other press toggles the full menu as before. VR reports presses only.
+        static void onMenuKey(bool argDown, bool argUp, float argHeldSeconds);
+
+        // Opens the menu on the NPC wheel of argActorId, as openFromWindow() does.
+        static void openForNpc(RE::FormID argActorId);
+
         // The page was loaded or reloaded (game thread): closes an open menu and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
 
         // A command from the page (game thread): {"action": "chat" | "utilities" | "context" |
-        // "close" | another window or display, "opening"}. argOriginEpoch is
+        // "close" | another window or display, "opening"}, or from the NPC wheel {"action": "npcTab",
+        // "tab", "opening"}, {"action": "npcActivate", "opening"} and {"action": "npcPortrait", "opening"}. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it. A
         // command of an earlier opening, page or game does nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
@@ -86,7 +107,7 @@ namespace chim {
         static void close();
 
         // Tells the page its opening, whether the Recent Context and the Info HUD are on, the plugin version for the
-        // footer, and the item Make this an NPC would turn into an NPC.
+        // footer, the item Make this an NPC would turn into an NPC, and the NPC the wheel is for.
         static void sendState();
         static void checkConnection();
         static void sendConnection(std::string_view argNotice = {});
@@ -96,9 +117,9 @@ namespace chim {
         static inline std::string health;
         static inline std::string serverBuild;
 
-        // Make this an NPC (game thread): the item noted when the menu opened becomes an NPC named argName with argBio.
-        // A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
-        static void createObjectNpc(const std::string& argName, const std::string& argBio);
+        // Make this an NPC (game thread): item argIndex of the list noted when the menu opened becomes an NPC named
+        // argName with argBio. A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
+        static void createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex);
 
         // How often, and for how long, a handoff waits for the released pause to lift.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
@@ -127,11 +148,17 @@ namespace chim {
         static inline std::uint64_t openingSequence = 0;
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
-        // Make this an NPC: the item under the crosshair when the menu opened (its name, or why there is none), and
-        // whether the menu opens on that section. Game thread only.
-        static inline std::string objectNpcItem;
+        // Make this an NPC: the names of the items it offers, aimed item first (or why there is none), and whether
+        // the menu opens on that section. Game thread only.
+        static inline std::vector<std::string> objectNpcItems;
         static inline std::string objectNpcReason;
         static inline bool objectNpcOpen = false;
+        // NPC wheel: the NPC under the crosshair when the key went down, while its tap is still undecided,
+        // and the NPC the open wheel is for. 0 for none. Game thread only.
+        static inline RE::FormID tapNpcId = 0;
+        // Changes with every press, so a fallback timer of an earlier press does nothing. Game thread only.
+        static inline std::uint64_t tapTicket = 0;
+        static inline RE::FormID npcWheelId = 0;
         // Ticket of the newest handoff; the waiting thread reads it, so it is atomic.
         static inline std::atomic<std::uint64_t> handoffTicket = 0;
         // True only while a settled button handoff calls its child, so releaseFocus() answers for it.

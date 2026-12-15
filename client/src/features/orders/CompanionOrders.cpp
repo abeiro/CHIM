@@ -17,6 +17,8 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DirectorSceneActions.h"
 #include "features/references/ReferenceResolver.h"
+#include "audio/AudioManager.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/speech/SpeakerManager.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
@@ -121,8 +123,8 @@ namespace chim {
                 auto* live = resolve(member.actor, member.formId);
                 const auto agent = AgentRegistry::get().findRequest(member.rid, argCommand.session.sessionId, member.registration);
                 return live && agent && agent->active && agent->state == Agent::State::MANAGED && agent->characterId == member.characterId &&
-                    (member.joined ? DialogueRequests::isGroupMember(member.rid, member.joined)
-                                   : PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
+                    (!member.joined || DialogueRequests::isGroupMember(member.rid, member.joined)) &&
+                    ((member.joined && !member.requiresFollower) || PlayerFollowers::standingOf(*live) == PlayerFollowers::Standing::ACTIVE);
             };
             return currentMember(*argCommand.groupMember) && (!argCommand.groupTarget || currentMember(*argCommand.groupTarget));
         }
@@ -822,6 +824,47 @@ namespace chim {
                 }
                 command.verb = *verb;
             }
+            // The recipient comes from the redeemed roster, never from the audio metadata.
+            const auto clip = row.find("acknowledgement");
+            if (ConversationRegistry::enabled() && SpeakerManager::extraVoiceAvailable() &&
+                member->formId != offer.formId && clip != row.end() && clip->is_object() &&
+                clip->contains("file") && clip->at("file").is_string() && clip->contains("text") && clip->at("text").is_string()) {
+                const auto& file = clip->at("file").get_ref<const std::string&>();
+                const auto& text = clip->at("text").get_ref<const std::string&>();
+                if (file.size() == 68 && file.ends_with(".wav") && file.find_first_not_of("0123456789abcdef") == 64 &&
+                    !text.empty() && text.size() <= 64 && text.find_first_of("\r\n") == std::string::npos) {
+                    SpeechLine voice;
+                    voice.speakerId = member->formId;
+                    voice.listenerId = SpeechLine::PLAYER_ID;
+                    voice.hideSubtitle = true;
+                    voice.beforePresentation = [this, saved = command]() {
+                        // Recheck the redeemed joining on the game thread and rate-limit each recipient independently.
+                        const auto now = Clock::now();
+                        std::erase_if(nextReply, [now](const auto& entry) { return entry.second <= now; });
+                        return groupOrderCurrent(saved) && nextReply.emplace(saved.groupMember->formId, now + std::chrono::seconds(8)).second;
+                    };
+                    voice.originEpoch = offer.session.localEpoch;
+                    voice.microphoneEpoch = argLine.microphoneEpoch;
+                    voice.chainId = offer.chainId;
+                    voice.requestId = argLine.requestId;
+                    voice.utteranceId = "order-" + std::to_string(receipt->messageId);
+                    voice.text = text;
+                    voice.audioPath = file;
+                    voice.rechatTurnCurrent = argLine.rechatTurnCurrent;
+                    voice.playbackCurrent = [this, session = offer.session, generation = offer.generation, ticket = command.fence,
+                        turn = argLine.rechatTurnCurrent]() {
+                        return fence.load() == ticket && (!turn || turn()) && LoadEpoch::matches(session) &&
+                            ServerHandshake::get().groupOrdersGeneration() == generation;
+                    };
+                    // Reject late order outcomes at admission. Waiting for a line gap must not expire a queued reply.
+                    receipt->onGroupApplied = [voice = std::move(voice), used = std::make_shared<std::atomic_bool>(false),
+                        until = Clock::now() + std::chrono::seconds(6)]() mutable {
+                        if (!used->exchange(true) && Clock::now() < until && voice.playbackCurrent()) {
+                            SpeakerManager::get(AudioManager::EXTRA_VOICE).say(std::move(voice));
+                        }
+                    };
+                }
+            }
             command.receipt = std::move(receipt);
             commands.push_back(std::move(command));
         }
@@ -1054,6 +1097,7 @@ namespace chim {
         if (replaced.exchange(false)) {
             // A new world: nothing of the old one is kept, and every slot's saved aliases are scrubbed first.
             retained = false;
+            nextReply.clear();
             for (auto& slot : slots) {
                 slot.quest.disableMode();
                 slot.quest.onWorldReplaced();
@@ -1208,7 +1252,7 @@ namespace chim {
         const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
         const auto notice = touched > 0 || argOtherReleased ? "CHIM: " + name + " is back to its own behaviour."
                                                             : "CHIM: " + name + " had no CHIM packages.";
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
     }
 
     void CompanionOrders::endSlotForPlayer(Slot& argSlot, const char* argReason, RE::FormID argFormId) {
@@ -1292,7 +1336,7 @@ namespace chim {
         } else {
             notice = "CHIM: " + std::to_string(touched) + " NPCs are back to their own behaviour.";
         }
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
     }
 
     void CompanionOrders::apply(const CompanionOrderCommand& argCommand, RE::PlayerCharacter& argPlayer) {
@@ -1369,7 +1413,7 @@ namespace chim {
             if (argCommand.playerOrder && LoadEpoch::matches(argCommand.session)) {
                 const std::string name = actor ? actor->GetDisplayFullName() : "The NPC";
                 const auto notice = "CHIM: " + name + " can't take that order right now.";
-                RE::DebugNotification(notice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             }
             if (std::strcmp(refusal, "stale") == 0 && !LoadEpoch::matches(argCommand.session)) {
                 if (argCommand.receipt) {

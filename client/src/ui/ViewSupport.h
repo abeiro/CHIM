@@ -38,7 +38,22 @@ namespace chim {
                 // The VR sink delivers only bound codes, on the game thread after view initialization.
                 vrListeners.push_back(std::move(argOnKeyDown));
             } else if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
-                input->AddEventSink<RE::InputEvent*>(new KeySink(std::move(argOnKeyDown)));
+                input->AddEventSink<RE::InputEvent*>(new KeySink([argOnKeyDown = std::move(argOnKeyDown)](std::uint32_t argCode, bool argDown, bool, float) {
+                    if (argDown) {
+                        argOnKeyDown(argCode);
+                    }
+                }));
+            }
+        }
+
+        // Like listenForKeys, but also reports holds and releases, so a key can tell a tap from a hold:
+        // argOnKey gets the code, whether the key went down, whether it went up, and how long it has been
+        // held in seconds. VR delivers presses only, as a down with no hold time.
+        static void listenForKeyEdges(std::function<void(std::uint32_t, bool, bool, float)> argOnKey) {
+            if (Config::get().vr) {
+                vrListeners.push_back([argOnKey = std::move(argOnKey)](std::uint32_t argCode) { argOnKey(argCode, true, false, 0.0f); });
+            } else if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
+                input->AddEventSink<RE::InputEvent*>(new KeySink(std::move(argOnKey)));
             }
         }
 
@@ -52,24 +67,29 @@ namespace chim {
     private:
         static inline std::vector<std::function<void(std::uint32_t)>> vrListeners;
 
-        // Reports key-downs of the keyboard. Called by the game on the main thread for every batch of input events.
+        // Reports presses, holds and releases of the keyboard. Called by the game on the main thread for every
+        // batch of input events.
         class KeySink : public RE::BSTEventSink<RE::InputEvent*> {
         public:
-            explicit KeySink(std::function<void(std::uint32_t)> argOnKeyDown) : onKeyDown(std::move(argOnKeyDown)) {}
+            explicit KeySink(std::function<void(std::uint32_t, bool, bool, float)> argOnKey) : onKey(std::move(argOnKey)) {}
 
-            // Passes on each key-down and lets the game handle the events as usual.
+            // Passes on each key event and lets the game handle the events as usual. A held key repeats
+            // every frame with a growing hold time.
             RE::BSEventNotifyControl ProcessEvent(RE::InputEvent* const* argEvents, RE::BSTEventSource<RE::InputEvent*>*) override {
                 for (auto* event = argEvents ? *argEvents : nullptr; event; event = event->next) {
                     const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
-                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown()) {
-                        onKeyDown(button->GetIDCode());
+                    // A press and release in the same poll arrives as a release with no hold time, which IsUp() does
+                    // not count; it is still a release.
+                    const bool released = button && !button->IsDown() && button->Value() == 0.0f;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && (button->IsDown() || button->IsHeld() || released)) {
+                        onKey(button->GetIDCode(), button->IsDown(), released, button->HeldDuration());
                     }
                 }
                 return RE::BSEventNotifyControl::kContinue;
             }
 
         private:
-            std::function<void(std::uint32_t)> onKeyDown;
+            std::function<void(std::uint32_t, bool, bool, float)> onKey;
         };
     };
 }

@@ -51,6 +51,39 @@ final class EquipGearActionTest extends TestCase
         ], EquipGearAction::offeredForms($inventory));
     }
 
+    public function testASetKeepsEveryPieceThatFitsBesideTheOthers(): void
+    {
+        $row = static fn (string $rid, int $slots): array => ['name' => $rid, 'count' => 2, 'equipped' => false,
+            'base_rid' => $rid, 'base_plugin' => 'outfit.esp'] + ($slots === 0 ? [] : ['wear_slots' => $slots]);
+        $inventory = ['owner_rid' => '0001A694', 'gold' => 0, 'truncated' => false,
+            'items' => [$row('FE044D68', 4), $row('FE044D67', 128), $row('FE044D6A', 4 | 256), $row('00013986', 0)]];
+        $forms = EquipGearAction::offeredForms(InventoryObservation::canonical($inventory, 'listener_inventory'));
+        $rids = static fn (string $list, array $forms): array => array_column(EquipGearAction::matchSet($list, $forms), 'base_rid');
+
+        // The third piece shares a slot with the first, the dagger has none, and the last id was never offered.
+        $this->assertSame(['FE044D68', 'FE044D67'],
+            $rids('0xFE044D68, 0xFE044D67,0xFE044D6A,0x00013986,0xFE044D68,0x00099999', $forms));
+        $this->assertSame(['00013986'], $rids('0x00013986,0xFE044D68', $forms));
+        $this->assertSame([], $rids('0xFE044D68, top', $forms));
+        // A game that sends no slots puts on one piece.
+        $old = array_map(static fn (array $form): array => array_diff_key($form, ['wear_slots' => 0]), $forms);
+        $this->assertSame(['FE044D68'], $rids('0xFE044D68,0xFE044D67', $old));
+    }
+
+    public function testAWornItemKeepsItsSlotsPastThePluginFence(): void
+    {
+        $sent = InventoryObservation::canonical(['owner_rid' => '0001A694', 'gold' => 0, 'truncated' => false, 'items' => [
+            ['name' => 'Wig', 'count' => 1, 'equipped' => true, 'base_rid' => '0A000801', 'base_plugin' => 'wigs.esp', 'wear_slots' => 2],
+        ]], 'listener_inventory');
+        $fence = static fn (array $changed): array => InventoryObservation::afterPlugins(
+            EquipGearAction::freezeInventory($sent), '0001A694', $changed, '0001A694')['items'][0];
+
+        $this->assertSame(['name' => 'Wig', 'count' => 1, 'equipped' => true, 'wear_slots' => 2], $fence($sent));
+        $changed = $sent;
+        $changed['items'][0]['name'] = 'Hat';
+        $this->assertSame(['name' => 'Hat', 'count' => 1, 'equipped' => true], $fence($changed));
+    }
+
     public function testTheChatRowListsTheAcceptedFormsOnce(): void
     {
         $inventory = ['items' => [['name' => 'Hunting Bow', 'count' => 5, 'equipped' => false,

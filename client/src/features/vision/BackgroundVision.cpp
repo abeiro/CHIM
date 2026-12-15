@@ -282,7 +282,7 @@ namespace chim {
         const auto* controls = RE::ControlMap::GetSingleton();
         const auto* main = RE::Main::GetSingleton();
         const auto* camera = RE::PlayerCamera::GetSingleton();
-        if (!controls || !controls->IsMovementControlsEnabled() || !controls->IsLookingControlsEnabled() || !main || main->freezeTime ||
+        if (!controls || !controls->IsMovementControlsEnabled() || !controls->IsLookingControlsEnabled() || !main || main->GetRuntimeData().freezeTime ||
             !camera || camera->IsInFreeCameraMode()) {
             return false;
         }

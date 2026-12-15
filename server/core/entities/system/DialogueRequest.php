@@ -92,9 +92,9 @@ class DialogueRequest extends AbstractDialogueRequest
     /**
      * Marks every pending request cancelled, such as when a load discards the future they belong to.
      */
-    public static function cancelPending(DateTimeImmutable $moment): int
+    public static function cancelPending(DateTimeImmutable $moment, bool $legacyOnly = false): int
     {
-        return DialogueRequestDAO::cancelPending($moment);
+        return DialogueRequestDAO::cancelPending($moment, $legacyOnly);
     }
 
     /**
@@ -106,9 +106,33 @@ class DialogueRequest extends AbstractDialogueRequest
     }
 
     /** Reads the root currently eligible for continuation. */
-    public static function openRechat(): ?array
+    public static function openRechat(?string $chain = null, ?string $conversation = null): ?array
     {
-        return DialogueRequestDAO::openRechat();
+        return DialogueRequestDAO::openRechat($chain, $conversation);
+    }
+
+    /** A load retires all roots. A normal poll retires only abandoned Multichat roots. */
+    public static function pruneRechat(?DateTimeImmutable $cutoff = null): void
+    {
+        DialogueRequestDAO::pruneRechat($cutoff);
+    }
+
+    /** Delay background generation until the player's replies have finished. */
+    public static function playerTurnBusy(string $playthrough, string $session): bool
+    {
+        return DialogueRequestDAO::playerTurnBusy($playthrough, $session);
+    }
+
+    /** Returns the active dynamic exchanges on this playthrough. */
+    public static function openRechatChains(string $playthrough): array
+    {
+        return DialogueRequestDAO::openRechatChains($playthrough);
+    }
+
+    /** Resolves a scoped interruption without including delivered history. */
+    public static function cancellableRequests(string $playthrough, string $session, string $conversation): array
+    {
+        return DialogueRequestDAO::cancellableRequests($playthrough, $session, $conversation);
     }
 
     /** Returns when the newest request of a dialogue chain was created, or null. */
@@ -150,6 +174,16 @@ class DialogueRequest extends AbstractDialogueRequest
     public static function rechatChoice(string $requestId): ?array
     {
         return DialogueRequestDAO::rechatChoice($requestId);
+    }
+
+    /** Rank eligible listeners only by confirmed speech in this playthrough. */
+    public static function lastSpokenBy(array $ids, string $playthrough): array {
+        return DialogueRequestDAO::lastSpokenBy($ids, $playthrough);
+    }
+
+    /** Read recent witnessed dialogue in this conversation, excluding the line being decided. */
+    public static function turnHistory(string $playthrough, string $conversation, string $request): array {
+        return DialogueRequestDAO::turnHistory($playthrough, $conversation, $request);
     }
 
     /** Returns the newest request id each of these NPCs answered in the playthrough, keyed by character ID. */

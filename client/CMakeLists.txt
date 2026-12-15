@@ -12,7 +12,7 @@ endif()
 
 include(FetchContent)
 
-# cpp-httplib v0.61.0, pinned to an immutable commit. Optional TLS and
+# cpp-httplib v0.70.0, pinned to an immutable commit. Optional TLS and
 # compression backends are disabled so only plain http:// and ws:// are compiled in.
 set(HTTPLIB_USE_OPENSSL_IF_AVAILABLE OFF)
 set(HTTPLIB_USE_WOLFSSL_IF_AVAILABLE OFF)
@@ -24,7 +24,7 @@ set(HTTPLIB_INSTALL OFF)
 FetchContent_Declare(
 	httplib
 	GIT_REPOSITORY https://github.com/yhirose/cpp-httplib.git
-	GIT_TAG e4b38653876821e2c7687decc1f27b1f2a4563e2
+	GIT_TAG 1f59c57662156cc07bd7638b68534d90b430dff1
 )
 FetchContent_MakeAvailable(httplib)
 
@@ -47,13 +47,13 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(libfvad)
 
-# CommonLibSSE-NG, pinned. Its spdlog and rapidcsv dependencies come from
-# the vcpkg manifest in this repository.
+# CommonLibSSE-NG v20.1.0, pinned. The maintained fork lives in alandtse/CommonLibVR (branch ng).
+# Its spdlog, rapidcsv and directxtk dependencies come from the vcpkg manifest in this repository.
 set(BUILD_TESTS OFF)
 FetchContent_Declare(
 	commonlibsse
-	GIT_REPOSITORY https://github.com/CharmedBaryon/CommonLibSSE-NG.git
-	GIT_TAG b93280e832f263dbef44e44cbe2936622a02f91a
+	GIT_REPOSITORY https://github.com/alandtse/CommonLibVR.git
+	GIT_TAG ea5d53a6422ac604d8dbfaf245c09775ea8a9445
 )
 FetchContent_MakeAvailable(commonlibsse)
 include("${commonlibsse_SOURCE_DIR}/cmake/CommonLibSSE.cmake")
@@ -133,6 +133,8 @@ add_commonlibsse_plugin(
 		src/skyrim/ActorCondition.cpp src/skyrim/ActorCondition.h
 		src/skyrim/SpeakerEligibility.cpp src/skyrim/SpeakerEligibility.h
 		src/skyrim/MenuTargets.cpp src/skyrim/MenuTargets.h
+		src/skyrim/CodePatch.h
+		src/skyrim/BookMenuPatch.cpp src/skyrim/BookMenuPatch.h
 		src/skyrim/NearbyLooseItems.cpp src/skyrim/NearbyLooseItems.h
 		src/skyrim/PlayerGrab.cpp src/skyrim/PlayerGrab.h
 		src/skyrim/Crosshair.cpp src/skyrim/Crosshair.h
@@ -162,6 +164,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/GameStateRpc.cpp src/features/rpc/GameStateRpc.h
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
 		src/features/rpc/ActiveQuestsRpc.cpp src/features/rpc/ActiveQuestsRpc.h
+		src/features/npcs/CharacterCreator.cpp src/features/npcs/CharacterCreator.h src/features/npcs/CharacterAssets.h
 		src/features/quests/QuestAssets.cpp src/features/quests/QuestAssets.h
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
@@ -233,7 +236,6 @@ add_commonlibsse_plugin(
 		src/features/dialogue/PlayerAttention.cpp src/features/dialogue/PlayerAttention.h
 		src/features/dialogue/DirectorScenePlayback.cpp src/features/dialogue/DirectorScenePlayback.h
 		src/features/dialogue/DirectorSceneRequest.cpp src/features/dialogue/DirectorSceneRequest.h
-		src/features/dialogue/DirectorMoment.cpp src/features/dialogue/DirectorMoment.h
 		src/features/dialogue/DirectorSceneActions.cpp src/features/dialogue/DirectorSceneActions.h
 		src/features/dialogue/DialogueRequests.cpp src/features/dialogue/DialogueRequests.h
 		src/features/dialogue/PlayerLineDelivery.cpp src/features/dialogue/PlayerLineDelivery.h
@@ -248,7 +250,6 @@ add_commonlibsse_plugin(
 		src/features/dialogue/ConsumeItem.cpp src/features/dialogue/ConsumeItem.h
 		src/features/dialogue/ConsumeSelection.cpp src/features/dialogue/ConsumeSelection.h
 		src/features/dialogue/Toast.cpp src/features/dialogue/Toast.h
-		src/features/dialogue/CheatConsole.cpp src/features/dialogue/CheatConsole.h
 		src/features/dialogue/ForgiveCrime.cpp src/features/dialogue/ForgiveCrime.h
 		src/features/dialogue/CrimeGoldBinding.cpp src/features/dialogue/CrimeGoldBinding.h
 		src/features/dialogue/AddBounty.cpp src/features/dialogue/AddBounty.h
@@ -273,6 +274,7 @@ add_commonlibsse_plugin(
 		src/features/interact/InteractExecutors.cpp src/features/interact/InteractExecutors.h
 		src/features/interact/InteractSnapshot.cpp src/features/interact/InteractSnapshot.h
 		src/features/interact/InteractPower.cpp src/features/interact/InteractPower.h
+		src/features/interact/InventoryGrab.cpp src/features/interact/InventoryGrab.h
 		src/features/dialogue/DialogueTargetEquipment.cpp src/features/dialogue/DialogueTargetEquipment.h
 		src/features/dialogue/CompanionComment.cpp
 		src/features/dialogue/CombatBark.cpp src/features/dialogue/CombatBark.h
@@ -286,6 +288,7 @@ add_commonlibsse_plugin(
 		src/features/vision/NpcPerception.cpp src/features/vision/NpcPerception.h
 		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
+		src/features/vision/AutoPortraits.cpp src/features/vision/AutoPortraits.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
@@ -295,8 +298,10 @@ add_commonlibsse_plugin(
 		src/skyrim/VisibleGear.cpp src/skyrim/VisibleGear.h
 		src/features/dialogue/SceneObservation.cpp src/features/dialogue/SceneObservation.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
+		src/features/voices/VoiceArchiveIndex.cpp src/features/voices/VoiceArchiveIndex.h
 		src/features/factions/FactionExport.cpp src/features/factions/FactionExport.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
+		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
@@ -331,6 +336,9 @@ target_sources(chim PRIVATE src/skyrim/VrHaptics.cpp src/skyrim/VrWrist.cpp)
 target_link_libraries(chim PRIVATE gdiplus)
 target_precompile_headers(chim PRIVATE src/PCH.h)
 target_compile_features(chim PRIVATE cxx_std_23)
+# CommonLibSSE-NG headers include the Windows SDK in the precompiled header, so the Windows settings
+# the views need (wide API, no min/max macros) are set for the whole target.
+target_compile_definitions(chim PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN UNICODE _UNICODE)
 set_source_files_properties(src/features/connection/ServerHandshake.cpp PROPERTIES
     COMPILE_DEFINITIONS "CHIM_PRODUCT_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(chim PRIVATE src)
@@ -338,7 +346,8 @@ target_link_libraries(chim PRIVATE chim_net chim_audio chim_terrain runtimeobjec
 target_sources(chim PRIVATE src/features/narrator/NarratorDialogue.cpp src/features/narrator/NarratorDialogue.h src/features/narrator/NarratorCheckpoint.h
 	src/features/narrator/NarratorObject.cpp src/features/narrator/NarratorObject.h
 	src/features/narrator/NarratorActions.cpp src/features/narrator/NarratorActions.h)
-target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h)
+target_sources(chim PRIVATE src/features/assistant/AssistantDialogue.cpp src/features/assistant/AssistantDialogue.h
+	src/features/assistant/ConsoleCommand.cpp src/features/assistant/ConsoleCommand.h)
 target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plugins/PluginScan.h
 	src/features/plugins/PluginSync.cpp src/features/plugins/PluginSync.h
 	src/features/plugins/PluginApi.cpp src/features/plugins/PluginApi.h
@@ -347,7 +356,8 @@ target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plu
 	src/features/plugins/PluginTurns.cpp src/features/plugins/PluginTurns.h
 	src/features/plugins/NpcOverrides.cpp src/features/plugins/NpcOverrides.h
 	src/features/plugins/ChimCppApi.cpp src/features/plugins/ChimCppApi.h src/features/plugins/CHIM_API.h
-	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h)
+	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
+	src/features/dev/TestInput.cpp src/features/dev/TestInput.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)
@@ -541,18 +551,23 @@ if(Python3_Interpreter_FOUND AND EXISTS "${CHIM_SKYRIM_ESM}" AND chimBasePlugin)
 	set(consolidatedPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.esp")
 	# plugin/build_interact_records.py then adds the Interact power and effect spells to the orders
 	# output (docs/design/interact-records.md), plugin/build_object_npc_records.py the Make this an NPC
-	# power and plugin/build_speaker_records.py the narration speaker; only the last result is packaged.
+	# power and plugin/build_speaker_records.py the narration speaker, then the character presets and schedule slots; only the last result is packaged.
 	set(ordersPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.orders.esp")
 	set(interactPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.interact.esp")
+	set(creatorPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.creator.esp")
+	set(speakerPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.speaker.esp")
 	set(objectNpcPlugin "${CMAKE_BINARY_DIR}/plugin/CHIM.objectnpc.esp")
 	add_custom_command(
 		OUTPUT "${consolidatedPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${ordersPlugin}" --base "${chimBasePlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py" "${CHIM_SKYRIM_ESM}" "${interactPlugin}" --base "${ordersPlugin}"
 		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${objectNpcPlugin}" --base "${interactPlugin}"
-		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${consolidatedPlugin}" --base "${objectNpcPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py" "${speakerPlugin}" --base "${objectNpcPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${CHIM_SKYRIM_ESM}" "${speakerPlugin}" "${creatorPlugin}"
+		COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${CHIM_SKYRIM_ESM}" "${consolidatedPlugin}" --schedule-slots "${creatorPlugin}"
 		DEPENDS "${PROJECT_SOURCE_DIR}/plugin/build_companion_orders.py" "${PROJECT_SOURCE_DIR}/plugin/build_interact_records.py"
 			"${PROJECT_SOURCE_DIR}/plugin/build_object_npc_records.py" "${PROJECT_SOURCE_DIR}/plugin/build_speaker_records.py"
+			"${PROJECT_SOURCE_DIR}/plugin/build_creator_records.py" "${PROJECT_SOURCE_DIR}/../server/resources/creator.json"
 			"${CHIM_SKYRIM_ESM}" "${chimBasePlugin}"
 		COMMENT "Generating CHIM.esp with the companion order and Interact records from ${chimBasePlugin} and the Skyrim.esm templates"
 		VERBATIM

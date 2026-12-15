@@ -37,6 +37,8 @@ declare(strict_types=1);
 namespace Chim\Managers\NpcRegistration;
 
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Lib\Logger;
@@ -100,7 +102,16 @@ final class NpcRegistrar
             $result = NpcRegistrationResult::failed($request);
         }
 
-        $clients = $this->push($result->toPayload(), $request);
+        $payload = $result->toPayload();
+        // The DLL renders a headshot once for a managed NPC without a portrait; a failed read only means it asks again.
+        if ($result->status === NpcRegistrationResult::MANAGED && $result->characterId !== null) {
+            try {
+                $payload['npc']['portrait_image_id'] = SoulgazeImageDAO::portraitsOf([$result->characterId])[$result->characterId] ?? null;
+            } catch (Throwable) {
+                $payload['npc']['portrait_image_id'] = null;
+            }
+        }
+        $clients = $this->push($payload, $request);
 
         Logger::log(Logger::INFO, self::LOG_CLASSIFIER, [
             'rid' => $request->rid->value,
@@ -251,6 +262,21 @@ final class NpcRegistrar
         $base = $request->baseRid === null ? null : $this->resolver->decode($request->baseRid->value);
         $factions = NpcFactions::prepare($request->factions, $this->resolver);
 
+        // Created characters already have a profile. Never select biography or voice from a face donor.
+        if ($request->creationKey !== null) {
+            if ($base === null || $base->plugin === '') {
+                return NpcRegistrationResult::rejected($request, NpcRegistrationResult::PLUGIN_MISMATCH);
+            }
+            $characterId = NpcDAO::bindCreatedActor($request, $base->baseId, $base->plugin);
+            NpcFactions::store($characterId, $factions);
+            if ($request->essential !== null) {
+                NpcActor::setEssential(NpcActor::RUNTIME_PLUGIN, $request->rid->value, $request->essential);
+            }
+            $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);
+            $activation = $this->activate($characterId, $actor, $request);
+            return NpcRegistrationResult::managed($request, null, $base, $characterId, false,
+                $this->policy->managerFor($actor, $request), $activation['active'], $activation['reason'], null);
+        }
         $registration = Npc::registerRuntimeActor(
             $request->gamets,
             $request->name,

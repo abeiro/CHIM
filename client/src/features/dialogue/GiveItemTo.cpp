@@ -126,7 +126,7 @@ namespace chim {
 
         // One short notice. Called on the game thread after the transfer is proved.
         void notify(const std::string& argText) {
-            RE::DebugNotification(argText.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
         }
     }
 

@@ -523,6 +523,7 @@ final class ActionDefinitions
                 sceneCapability: FollowActorAction::CAPABILITY,
                 sceneAdmissionOrder: 1,
             ),
+            ...ScheduleAction::definitions(),
             new ActionDefinition(
                 family: NpcTaskAction::CREATE,
                 label: 'Create task',
@@ -788,19 +789,6 @@ final class ActionDefinitions
                 capability: NarratorActions::CAPABILITY,
             ), NarratorActions::ACTIONS),
             // Wired by hand in the dialogue route. They have no registry row, but the catalog and receipts read them.
-            new ActionDefinition(
-                family: 'cheat_console',
-                label: 'Console command (Cheat Mode)',
-                owner: CheatConsoleAction::class,
-                rows: null,
-                scopes: ['npc'],
-                requestFlag: CheatConsoleAction::CAPABILITY,
-                receipt: [CheatConsoleAction::class, 'coversReceipt'],
-                receiptField: CheatConsoleAction::RESULT_FIELD,
-                confirmation: ActionDefinition::CONFIRM_PRISMA_CONSOLE,
-                registered: false,
-                name: CheatConsoleAction::ACTION,
-            ),
             new ActionDefinition(
                 family: 'take_held_item',
                 label: 'Take held item',

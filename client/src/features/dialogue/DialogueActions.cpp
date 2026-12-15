@@ -19,7 +19,6 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/InventoryDetail.h"
 #include "features/dialogue/Toast.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/EndConversation.h"
@@ -36,6 +35,7 @@
 #include "features/dialogue/Training.h"
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/vision/UseSoulGaze.h"
+#include "ui/ConfirmationView.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/dialogue/CombatActions.h"
 #include "features/orders/FollowActor.h"
@@ -53,7 +53,9 @@
 #include "ui/ChatView.h"
 
 #include <algorithm>
+#include <format>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -185,6 +187,234 @@ namespace chim {
         return instance;
     }
 
+    void DialogueActions::askFirst(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload,
+        const std::optional<ActionReceipt>& argReceipt, const LoadSession& argSession) {
+        // Only a receipted action may ask: a cancel must be reported, or the server would wait for an outcome.
+        const auto& result = argPayload["result"];
+        const auto confirm = result["confirm"];
+        const auto label = text(confirm, "label");
+        const auto owner = ReferenceResolver::parseRid(text(result, "owner_rid"));
+        if (!argReceipt || !confirm.is_object() || label.empty() || !owner) {
+            spdlog::warn("dialogue_action_confirm_refused message_id={} reason=malformed", argMessageId);
+            if (argReceipt) {
+                ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "confirm_unavailable");
+            }
+            return;
+        }
+        Ask held;
+        held.messageId = argMessageId;
+        held.originEpoch = argOriginEpoch;
+        held.allowed = argPayload;
+        held.allowed["result"].erase("confirm");
+        held.receipt = *argReceipt;
+        held.session = argSession;
+        held.chainId = text(argPayload, "chain_id");
+        held.requestId = text(argPayload, "origin_request_id");
+        held.npcId = *owner;
+        held.label = label;
+        held.deadline = Clock::now() + CONFIRM_TIMEOUT;
+        std::optional<Ask> replaced;
+        bool unspoken = false;
+        {
+            std::lock_guard lock(mutex);
+            replaced = takeAskLocked();
+            if (askReply && askReply->chainId == held.chainId && askReply->requestId == held.requestId &&
+                askReply->sessionId == argSession.sessionId) {
+                held.replyAccepted = askReply->accepted;
+                unspoken = !askReply->accepted;
+            }
+            if (!unspoken) {
+                held.token = ++nextAskToken;
+                ask = std::move(held);
+                asking = true;
+            }
+        }
+        if (replaced) {
+            endAsk(*replaced, ActionReceipts::Outcome::CANCELLED, "superseded");
+        }
+        if (unspoken) {
+            spdlog::info("dialogue_action_confirm_cancelled message_id={} reason=unspoken", argMessageId);
+            ActionReceipts::get().report(*argReceipt, ActionReceipts::Outcome::CANCELLED, "unspoken");
+            return;
+        }
+        spdlog::info("dialogue_action_confirm_held message_id={} chain_id={}", argMessageId, text(argPayload, "chain_id"));
+    }
+
+    void DialogueActions::noteReplyQueued(const std::string& argChainId, const std::string& argRequestId, const std::string& argSessionId,
+        bool argAccepted) {
+        // The first accepted segment of a reply settles it; a later refused segment of the same reply does not undo that.
+        std::optional<Ask> unspoken;
+        {
+            std::lock_guard lock(mutex);
+            if (argRequestId.empty() || (askReply && askReply->accepted && askReply->requestId == argRequestId &&
+                askReply->chainId == argChainId && askReply->sessionId == argSessionId)) {
+                return;
+            }
+            askReply = AskReply{argChainId, argRequestId, argSessionId, argAccepted};
+            if (!ask || ask->replyAccepted || ask->chainId != argChainId || ask->requestId != argRequestId ||
+                ask->session.sessionId != argSessionId) {
+                return;
+            }
+            if (argAccepted) {
+                ask->replyAccepted = true;
+                return;
+            }
+            unspoken = takeAskLocked();
+        }
+        if (unspoken) {
+            endAsk(*unspoken, ActionReceipts::Outcome::CANCELLED, "unspoken");
+        }
+    }
+
+    void DialogueActions::onPlayerUpdate() {
+        // The CHIM dialog asks when it can own the screen; otherwise the game's box asks. A menu, a pause or another
+        // question only delays the question until its deadline.
+        if (!asking.load()) {
+            return;
+        }
+        Ask copy;
+        std::optional<Ask> ended;
+        const char* reason = nullptr;
+        auto outcome = ActionReceipts::Outcome::CANCELLED;
+        const auto now = Clock::now();
+        {
+            std::lock_guard lock(mutex);
+            if (!ask) {
+                asking = false;
+                return;
+            }
+            if (!LoadEpoch::matches(ask->session)) {
+                reason = "load";
+            } else if (now >= ask->deadline) {
+                reason = "expired";
+                outcome = ActionReceipts::Outcome::EXPIRED;
+            } else if (ask->shown && !ConfirmationView::isAnswerable(ask->token, ConfirmationView::Kind::ACTION)) {
+                reason = "dismissed";
+            } else if (ask->shown || !ask->replyAccepted || now < ask->nextTry) {
+                return;
+            }
+            if (reason) {
+                ended = takeAskLocked();
+            } else {
+                // Tried at most once a second while the screen is taken, so a long menu does not flood the log.
+                ask->nextTry = now + std::chrono::seconds(1);
+                copy = *ask;
+            }
+        }
+        if (ended) {
+            endAsk(*ended, outcome, reason);
+            return;
+        }
+        auto* npc = RE::TESForm::LookupByID<RE::Actor>(copy.npcId);
+        if (!npc) {
+            std::optional<Ask> lost;
+            {
+                std::lock_guard lock(mutex);
+                if (ask && ask->token == copy.token) {
+                    lost = takeAskLocked();
+                }
+            }
+            if (lost) {
+                endAsk(*lost, ActionReceipts::Outcome::REFUSED, "actors_unavailable");
+            }
+            return;
+        }
+        auto* ui = RE::UI::GetSingleton();
+        if (ConfirmationView::isVisible() || ConfirmationView::isInterruptingMenuOpen() || !ui || ui->GameIsPaused()) {
+            return;
+        }
+        const auto name = Text::from(npc->GetDisplayFullName());
+        const auto question = std::format("Allow {} to do this: {}?", name.empty() ? std::string("this NPC") : name, copy.label);
+        const auto epoch = copy.session.localEpoch;
+        const bool shown = ConfirmationView::openAction(copy.token, epoch, question, &DialogueActions::onAskAnswer) ||
+            (ConfirmationView::supportsNativeBox() && ConfirmationView::openNativeAction(copy.token, epoch, question, &DialogueActions::onAskAnswer));
+        if (!shown) {
+            return;
+        }
+        bool orphaned = false;
+        {
+            std::lock_guard lock(mutex);
+            if (ask && ask->token == copy.token) {
+                ask->shown = true;
+            } else {
+                orphaned = true;
+            }
+        }
+        if (orphaned) {
+            // The question was ended while its dialog opened. Its receipt was already reported.
+            ConfirmationView::close(copy.token, ConfirmationView::Kind::ACTION);
+            return;
+        }
+        spdlog::info("dialogue_action_confirm_shown message_id={}", copy.messageId);
+    }
+
+    void DialogueActions::onAskAnswer(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted) {
+        // Confirm runs the message only while the receipt, the load and the direct line it belongs to are still current.
+        auto& self = get();
+        std::optional<Ask> answered;
+        bool chainCurrent = false;
+        {
+            std::lock_guard lock(self.mutex);
+            if (!self.ask || self.ask->token != argToken || !self.ask->shown || self.ask->session.localEpoch != argEpoch) {
+                return;
+            }
+            answered = std::move(self.ask);
+            self.ask.reset();
+            self.asking = false;
+            chainCurrent = !self.activeChain || *self.activeChain == answered->chainId;
+        }
+        if (!argAccepted) {
+            endAsk(*answered, ActionReceipts::Outcome::CANCELLED, "player_cancel");
+            return;
+        }
+        if (!LoadEpoch::matches(answered->session) || !ActionReceipts::get().current(answered->receipt) || !chainCurrent) {
+            endAsk(*answered, ActionReceipts::Outcome::CANCELLED, "stale");
+            return;
+        }
+        spdlog::info("dialogue_action_confirmed message_id={}", answered->messageId);
+        // onMessage runs on the API worker side and hops to the game thread itself.
+        try {
+            std::thread([messageId = answered->messageId, originEpoch = answered->originEpoch, allowed = answered->allowed]() {
+                try {
+                    DialogueActions::get().onMessage(messageId, originEpoch, allowed);
+                } catch (const std::exception& argError) {
+                    spdlog::error("dialogue_action_confirm_failed message_id={} error={}", messageId, argError.what());
+                }
+            }).detach();
+        } catch (const std::system_error& argError) {
+            spdlog::error("dialogue_action_confirm_failed message_id={} error={}", answered->messageId, argError.what());
+            ActionReceipts::get().report(answered->receipt, ActionReceipts::Outcome::FAILED, "helper_unavailable");
+        }
+    }
+
+    std::optional<DialogueActions::Ask> DialogueActions::takeAskLocked() {
+        // A dialog on screen is closed on the game thread; a late answer of it then matches no question.
+        if (!ask) {
+            return std::nullopt;
+        }
+        auto taken = std::move(ask);
+        ask.reset();
+        asking = false;
+        if (taken->shown) {
+            if (ActorCondition::onMainThread()) {
+                ConfirmationView::close(taken->token, ConfirmationView::Kind::ACTION);
+            } else if (const auto* tasks = SKSE::GetTaskInterface()) {
+                GameTask::add(tasks, [token = taken->token]() { ConfirmationView::close(token, ConfirmationView::Kind::ACTION); });
+            }
+        }
+        return taken;
+    }
+
+    void DialogueActions::endAsk(const Ask& argAsk, ActionReceipts::Outcome argOutcome, const char* argReason) {
+        // A load or a dropped server link already ended the action, so nothing is posted for it.
+        if (!LoadEpoch::matches(argAsk.session) || !ActionReceipts::get().current(argAsk.receipt)) {
+            ActionReceipts::get().discard(argAsk.receipt);
+            return;
+        }
+        spdlog::info("dialogue_action_confirm_ended message_id={} reason={}", argAsk.messageId, argReason);
+        ActionReceipts::get().report(argAsk.receipt, argOutcome, argReason);
+    }
+
     void DialogueActions::onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload) {
         // The message must belong to the session it was fetched for; every action is then checked by its owner.
         const auto sessionId = text(argPayload, "session_id");
@@ -232,6 +462,11 @@ namespace chim {
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.
         const auto receipt = ActionReceipts::prepare(argMessageId, argPayload, *session);
+        // The user set this action to Ask first: nothing runs until the player allows it.
+        if (result.contains("confirm")) {
+            askFirst(argMessageId, argOriginEpoch, argPayload, receipt, *session);
+            return;
+        }
         // A Rechat parent is reserved for go_to_sleep. Any other action keeps its ordinary handling,
         // and the direct companion offer stays available for the player line that opened the chain.
         if (action == "go_to_sleep" && result.contains("rechat_parent_request_id")) {
@@ -370,12 +605,6 @@ namespace chim {
             }
             return;
         }
-        if (action == CheatConsole::ACTION) {
-            // Cheat Mode: the chain, NPC, load and connection are checked against the offer, then the player confirms
-            // the exact command before it runs once. The receipt follows the player's answer.
-            CheatConsole::get().onAction(argMessageId, *session, argPayload, receipt);
-            return;
-        }
         if (action == Toast::ACTION && (result.contains("rechat_parent_request_id") || argPayload.contains("action_receipt"))) {
             const auto flag = result.find(Toast::RESULT_FIELD);
             if (flag != result.end() && flag->is_boolean() && flag->get<bool>() &&
@@ -491,7 +720,7 @@ namespace chim {
             }
             return;
         }
-        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION) {
+        if (action == NpcTasks::CREATE_ACTION || action == NpcTasks::RESOLVE_ACTION || NpcTasks::isSchedule(action)) {
             // Nothing runs in the game. NpcTasks checks the shape and ignores a message without a receipt.
             if (!result.contains(CompanionOrders::RESULT_FIELD)) {
                 NpcTasks::get().onAction(argMessageId, *session, argPayload, receipt);
@@ -1297,9 +1526,13 @@ namespace chim {
             bool current = false;
         };
         std::vector<Ended> ended;
+        std::optional<Ask> endedAsk;
         {
             std::lock_guard lock(mutex);
             activeChain = argChainId;
+            if (ask && ask->chainId != argChainId) {
+                endedAsk = takeAskLocked();
+            }
             if (argChainId.empty() || candidateChain != argChainId) {
                 candidateChain.clear();
                 inspectCandidates.clear();
@@ -1318,6 +1551,9 @@ namespace chim {
         }
         // A combat question or a confirmed combat action still waiting for the dialog is hard-cancelled too.
         CombatActions::get().cancelOtherLines(argChainId, argReason);
+        if (endedAsk) {
+            endAsk(*endedAsk, ActionReceipts::Outcome::CANCELLED, argReason);
+        }
         for (auto& action : ended) {
             releaseInspectApproach(action.npcId, action.helperToken);
             if (!action.receipt) {
@@ -1385,6 +1621,10 @@ namespace chim {
         {
             std::lock_guard lock(mutex);
             activeChain.reset();
+            askReply.reset();
+            if (auto held = takeAskLocked()) {
+                dropped.push_back(std::move(held->receipt));
+            }
             candidateChain.clear();
             inspectCandidates.clear();
             for (auto& entry : pending) {

@@ -27,7 +27,7 @@ namespace chim {
         static const char* rejection(RE::Actor* argActor);
 
         // Game thread. Restores argRequest at most once when its handle resolves to that exact nonzero form.
-        // A non-finite amount is not applied. The reading is the literal actor value, added through RestoreActorValue, then read again.
+        // A non-finite amount is not applied. The reading is the literal actor value, added through ModActorValue (damage modifier), then read again.
         static Result restore(const Request& argRequest);
     };
 }

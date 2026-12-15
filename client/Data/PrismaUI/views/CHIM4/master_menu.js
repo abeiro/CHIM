@@ -24,14 +24,24 @@
  *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
+ *   {"action": "npcTab", "tab", "opening"}  an NPC wheel slot: the menu closes and CHIM Settings opens on that
+ *                                       tab of the wheel NPC's editor ("roleplay", "relationships", "history",
+ *                                       "schedules", "info" or "actions")
+ *   {"action": "npcActivate", "opening"}  the NPC wheel's Activate: the wheel NPC is made AI-driven
+ *   {"action": "npcPortrait", "opening"}  the NPC wheel's New portrait: the menu closes and a new headshot is taken
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
  * earlier opening, so a click that arrives after the menu closed does nothing.
  * Native -> web:
- *   {"action": "objectNpcCreate", "opening", "name", "bio"}  Make this an NPC's button: the item under the crosshair
- *                                       when the menu opened becomes an NPC; the menu closes once it is queued
+ *   {"action": "objectNpcCreate", "opening", "item", "name", "bio"}  Make this an NPC's button: the item at list
+ *                                       position item (a whole number) becomes an NPC; the menu closes once it is queued
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
- *     "objectNpc": {"item", "reason", "open"}}: the item's name, or why there is none, and whether the menu opens on
- *     the Make this an NPC section (the power).
+ *     "objectNpc": {"items", "reason", "open"}, "npc"}: the names of the items Make this an NPC offers (the aimed one
+ *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
+ *     npc is null for the full menu, or the NPC whose wheel opens:
+ *     {"name", "race", "location", "managed", "active", "follower", "dead", "portrait", "portraitUrl", "canRefresh"};
+ *     managed means the server has a record of them to edit in this load, active that CHIM drives them. portrait is
+ *     this session's live picture, portraitUrl the stored portrait (or race art) on the server, and canRefresh says
+ *     whether New portrait can take a headshot.
  *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
  *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
  *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
@@ -41,7 +51,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the menu: a page of another version is never focused.
-    window.chim4MasterMenuVersion = 16;
+    window.chim4MasterMenuVersion = 19;
 
     // An opening as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -63,20 +73,37 @@
     var menuGroup = document.querySelector('#master-modal .modal-content > .settings-group');
     var objectPanel = document.getElementById('object-npc-panel');
     var objectItem = document.getElementById('object-npc-item');
+    var objectItemField = document.getElementById('object-npc-item-field');
+    var objectMissing = document.getElementById('object-npc-missing');
     var objectName = document.getElementById('object-npc-name');
     var objectBio = document.getElementById('object-npc-bio');
     var objectCreate = document.getElementById('object-npc-create');
-    var objectState = {item: '', reason: ''};
+    var objectState = {items: [], reason: ''};
+    // Most items the list shows, as the plugin sends at most this many.
+    var MAX_OBJECT_ITEMS = 24;
+
+    // Fills the item list for a new opening; the first entry (the aimed item, else the nearest) is chosen.
+    function fillObjectItems() {
+        objectItem.textContent = '';
+        objectState.items.forEach(function (name, index) {
+            var option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = name;
+            objectItem.appendChild(option);
+        });
+    }
 
     // Shows the Make this an NPC section, or the menu's buttons again.
     function showObjectNpc(open) {
         objectPanel.hidden = !open;
         menuGroup.hidden = open;
         if (open) {
-            objectItem.textContent = objectState.item || objectState.reason;
-            objectItem.classList.toggle('is-missing', !objectState.item);
-            objectCreate.disabled = !objectState.item;
-            (objectState.item ? objectName : document.getElementById('object-npc-back')).focus();
+            var any = objectState.items.length > 0;
+            objectItemField.hidden = !any;
+            objectMissing.hidden = any;
+            objectMissing.textContent = any ? '' : objectState.reason;
+            objectCreate.disabled = !any;
+            (any ? objectName : document.getElementById('object-npc-back')).focus();
         } else {
             document.getElementById('object-npc-button').focus();
         }
@@ -93,6 +120,201 @@
 
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
+
+    // NPC wheel. The slots sit clockwise from the top; Talk and Interact always work, the editor slots need an
+    // NPC the server manages. Each slot names its help, with the NPC's name put in for {name}.
+    var wheel = document.getElementById('npc-wheel');
+    var wheelRing = document.getElementById('npc-wheel-ring');
+    var wheelSector = document.getElementById('npc-wheel-sector');
+    var wheelSectorEdge = document.getElementById('npc-wheel-sector-edge');
+    var wheelSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
+    var wheelActivate = document.getElementById('npc-wheel-activate');
+    var wheelRefresh = document.getElementById('npc-wheel-refresh');
+    var WHEEL_HELP = {
+        talk: 'Open the chat to talk with {name}.',
+        interact: 'Give, show, use or describe an action on {name}.',
+        roleplay: "Edit {name}'s personality, background and way of speaking.",
+        relationships: "See {name}'s bonds with you and with other people.",
+        history: 'Review what {name} remembers, or add an event to it.',
+        schedules: 'Plan where {name} goes and what they do through the day.',
+        info: "Set {name}'s voice and check what CHIM knows of them.",
+        actions: 'Visit {name}, bring them to you, or send them back.'
+    };
+    var wheelNpc = null;
+    var wheelIndex = 0;
+
+    // Point on the ring at radius r (in the art's 400-unit box) for slot i, clockwise from the top.
+    function ringPoint(r, i) {
+        var angle = i * Math.PI / 4 - Math.PI / 2;
+        return [r * Math.cos(angle), r * Math.sin(angle)];
+    }
+
+    // Draws the dividers once and centres each slot on the middle of the ring's band.
+    (function layoutWheel() {
+        var ticks = '';
+        for (var i = 0; i < wheelSlots.length; i++) {
+            var inner = ringPoint(117, i - 0.5);
+            var outer = ringPoint(183, i - 0.5);
+            ticks += '<line x1="' + inner[0] + '" y1="' + inner[1] + '" x2="' + outer[0] + '" y2="' + outer[1] + '"/>';
+            var centre = ringPoint(150, i);
+            wheelSlots[i].style.left = (50 + centre[0] / 4) + '%';
+            wheelSlots[i].style.top = (50 + centre[1] / 4) + '%';
+        }
+        document.getElementById('npc-wheel-ticks').innerHTML = ticks;
+    }());
+
+    // True when the slot cannot act for this NPC; it still shows why when selected.
+    function slotDisabled(slot) {
+        var editor = slot.getAttribute('data-slot') !== 'talk' && slot.getAttribute('data-slot') !== 'interact';
+        return editor && !(wheelNpc && wheelNpc.managed);
+    }
+
+    // Lights slot i: its sector, its focus and the caption that says what it does.
+    function selectSlot(i) {
+        wheelIndex = (i + wheelSlots.length) % wheelSlots.length;
+        var slot = wheelSlots[wheelIndex];
+        wheelSlots.forEach(function (item, j) { item.classList.toggle('is-selected', j === wheelIndex); });
+        var start = ringPoint(183, wheelIndex - 0.47);
+        var end = ringPoint(183, wheelIndex + 0.47);
+        var endIn = ringPoint(117, wheelIndex + 0.47);
+        var startIn = ringPoint(117, wheelIndex - 0.47);
+        var sector = 'M' + start + ' A183 183 0 0 1 ' + end + ' L' + endIn + ' A117 117 0 0 0 ' + startIn + 'Z';
+        [wheelSector, wheelSectorEdge].forEach(function (path) {
+            path.setAttribute('d', sector);
+            path.classList.toggle('is-disabled', slotDisabled(slot));
+        });
+        document.getElementById('npc-wheel-title').textContent = slot.textContent.trim();
+        var name = wheelNpc ? wheelNpc.name : '';
+        document.getElementById('npc-wheel-help').textContent = slotDisabled(slot)
+            ? 'CHIM does not manage ' + name + ' yet. Activate them first.'
+            : WHEEL_HELP[slot.getAttribute('data-slot')].replace('{name}', name);
+        if (document.activeElement !== slot) { slot.focus(); }
+    }
+
+    // Asks the plugin for the selected slot's window, once per opening.
+    function chooseSlot(slot) {
+        if (slotDisabled(slot)) { return; }
+        var name = slot.getAttribute('data-slot');
+        if (name === 'talk') { handOver('chat'); return; }
+        if (name === 'interact') { handOver('interact'); return; }
+        if (handedOver) { return; }
+        handedOver = true;
+        if (typeof window.chim4MasterMenuCommand === 'function' && opening !== '') {
+            window.chim4MasterMenuCommand(JSON.stringify({action: 'npcTab', tab: name, opening: opening}));
+        }
+    }
+
+    // Shows the wheel for the plugin's NPC, or the full menu when there is none.
+    function showWheel(npc) {
+        wheelNpc = npc;
+        wheel.hidden = !npc;
+        modal.hidden = !!npc;
+        if (!npc) { return; }
+        document.getElementById('npc-wheel-name').textContent = npc.name || 'Someone';
+        document.getElementById('npc-wheel-detail').textContent = [npc.race, npc.location].filter(Boolean).join(' \u00b7 ');
+        var chips = document.getElementById('npc-wheel-chips');
+        chips.textContent = '';
+        [[npc.dead, 'Dead', ''], [npc.active, 'CHIM', 'is-good'], [npc.managed && !npc.active, 'CHIM off', ''],
+            [!npc.managed, 'Not in CHIM', ''], [npc.follower, 'Follower', 'is-gold']].forEach(function (chip) {
+            if (!chip[0]) { return; }
+            var item = document.createElement('span');
+            item.className = chip[2];
+            item.textContent = chip[1];
+            chips.appendChild(item);
+        });
+        wheelActivate.hidden = npc.active || npc.dead;
+        wheelRefresh.hidden = !npc.canRefresh;
+        var portrait = document.getElementById('npc-wheel-portrait');
+        portrait.removeAttribute('src');
+        // A stored portrait that cannot load leaves the silhouette, never a broken picture.
+        portrait.onerror = function () { portrait.onerror = null; portrait.removeAttribute('src'); };
+        if (typeof window.chimPortrait === 'function') { window.chimPortrait(portrait, npc.portrait, npc.portraitUrl); }
+        wheelSlots.forEach(function (slot) { slot.setAttribute('aria-disabled', slotDisabled(slot) ? 'true' : 'false'); });
+        selectSlot(0);
+    }
+
+    // Checks the NPC the plugin sent; anything malformed is treated as no NPC.
+    function readWheelNpc(npc) {
+        if (!npc || typeof npc !== 'object' || typeof npc.name !== 'string') { return null; }
+        var text = function (value, length) { return typeof value === 'string' ? value.slice(0, length) : ''; };
+        return {name: text(npc.name, 128), race: text(npc.race, 64), location: text(npc.location, 96),
+            managed: npc.managed === true, active: npc.active === true, follower: npc.follower === true,
+            dead: npc.dead === true, portrait: text(npc.portrait, 256),
+            portraitUrl: /^http:\/\/[^\s"'<>]+$/.test(npc.portraitUrl) ? text(npc.portraitUrl, 512) : '', canRefresh: npc.canRefresh === true};
+    }
+
+    wheelSlots.forEach(function (slot, i) {
+        slot.addEventListener('mouseenter', function () { selectSlot(i); });
+        slot.addEventListener('focus', function () { if (wheelIndex !== i) { selectSlot(i); } });
+        slot.addEventListener('click', function () { chooseSlot(slot); });
+    });
+
+    // Pointing anywhere around the ring picks the slot in that direction, as a game wheel does.
+    wheel.addEventListener('mousemove', function (event) {
+        var box = wheelRing.getBoundingClientRect();
+        var x = event.clientX - (box.left + box.width / 2);
+        var y = event.clientY - (box.top + box.height / 2);
+        if (event.target.closest && event.target.closest('button') || x * x + y * y < Math.pow(box.width * 0.27, 2)) { return; }
+        var slot = Math.round((Math.atan2(y, x) + Math.PI / 2) / (Math.PI / 4));
+        if (((slot % 8) + 8) % 8 !== wheelIndex) { selectSlot(slot); }
+    });
+    // A click on the ring's open ground acts on the slot pointed at, so the mouse never has to land on a label.
+    wheel.addEventListener('click', function (event) {
+        if (event.target.closest && event.target.closest('button')) { return; }
+        var box = wheelRing.getBoundingClientRect();
+        var x = event.clientX - (box.left + box.width / 2);
+        var y = event.clientY - (box.top + box.height / 2);
+        if (x * x + y * y >= Math.pow(box.width * 0.27, 2)) { chooseSlot(wheelSlots[wheelIndex]); }
+    });
+    wheelActivate.addEventListener('click', function () {
+        if (handedOver) { return; }
+        handedOver = true;
+        sendCommand('npcActivate');
+    });
+    wheelRefresh.addEventListener('click', function () {
+        if (handedOver) { return; }
+        handedOver = true;
+        sendCommand('npcPortrait');
+    });
+    // The full menu, in the same opening; Configure NPC there still means this NPC.
+    document.getElementById('npc-wheel-menu').addEventListener('click', function () {
+        showWheel(null);
+        chatButton.focus();
+    });
+    wheel.addEventListener('keydown', function (event) {
+        var step = {ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1}[event.key];
+        if (step && event.target.classList.contains('npc-slot')) {
+            event.preventDefault();
+            event.stopPropagation();
+            selectSlot(wheelIndex + step);
+        }
+    });
+    var creator = document.getElementById('creator-panel');
+    var creatorButton = document.getElementById('creator-button');
+
+    function closeCreator() {
+        if (creator.hidden) return;
+        window.ChimCharacterCreator.close();
+        creator.hidden = true;
+        modal.classList.remove('creating-character');
+        menuGroup.hidden = false;
+        creatorButton.focus();
+    }
+
+    function leaveCreator() {
+        if (!window.ChimCharacterCreator.mayLeave()) return;
+        sendCommand('creatorBack');
+        closeCreator();
+    }
+
+    creatorButton.addEventListener('click', function () {
+        if (handedOver || !opening) return;
+        menuGroup.hidden = true;
+        creator.hidden = false;
+        modal.classList.add('creating-character');
+        window.ChimCharacterCreator.open(opening);
+    });
+    document.getElementById('creator-back').addEventListener('click', leaveCreator);
     // True once this opening asked for the chat or the Utilities window. Further clicks on the panel
     // buttons are then dropped, so a double click never asks twice. Closing always stays possible.
     var handedOver = false;
@@ -230,12 +452,19 @@
         }
         if (!data || typeof data !== 'object' || typeof data.opening !== 'string' || !NUMBER_PATTERN.test(data.opening)
             || typeof data.contextVisible !== 'boolean' || typeof data.infoHudVisible !== 'boolean' || typeof data.server !== 'boolean'
-            || typeof data.version !== 'string' || !data.objectNpc || typeof data.objectNpc.item !== 'string'
+            || typeof data.version !== 'string' || !data.objectNpc || !Array.isArray(data.objectNpc.items)
+            || data.objectNpc.items.length > MAX_OBJECT_ITEMS
+            || !data.objectNpc.items.every(function (name) { return typeof name === 'string'; })
             || typeof data.objectNpc.reason !== 'string' || typeof data.objectNpc.open !== 'boolean') {
             return;
         }
-        objectState = {item: data.objectNpc.item.slice(0, 128), reason: data.objectNpc.reason.slice(0, 200)};
+        var npc = readWheelNpc(data.npc);
         if (isNewerOpening(data.opening, opening)) {
+            // The list belongs to one opening: a later state of the same opening keeps the player's choice.
+            objectState = {items: data.objectNpc.items.map(function (name) { return name.slice(0, 128); }),
+                reason: data.objectNpc.reason.slice(0, 200)};
+            fillObjectItems();
+            closeCreator();
             opening = data.opening;
             startup.hidden = true;
             modal.hidden = false;
@@ -244,6 +473,7 @@
             objectBio.value = '';
             chatButton.focus();
             showObjectNpc(data.objectNpc.open);
+            showWheel(data.objectNpc.open ? null : npc);
         } else if (data.opening !== opening) {
             return;
         }
@@ -259,7 +489,8 @@
     document.getElementById('object-npc-button').addEventListener('click', function () { showObjectNpc(true); });
     document.getElementById('object-npc-back').addEventListener('click', function () { showObjectNpc(false); });
     objectCreate.addEventListener('click', function () {
-        if (handedOver || !objectState.item) {
+        var index = Number(objectItem.value);
+        if (handedOver || objectState.items.length === 0 || !(index >= 0 && index < objectState.items.length)) {
             return;
         }
         if (objectName.value.trim() === '') {
@@ -269,7 +500,7 @@
         if (typeof window.chim4MasterMenuCommand !== 'function' || opening === '') {
             return;
         }
-        window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening,
+        window.chim4MasterMenuCommand(JSON.stringify({action: 'objectNpcCreate', opening: opening, item: index,
             name: objectName.value.trim(), bio: objectBio.value.trim()}));
     });
 
@@ -311,6 +542,7 @@
     });
 
     closeButton.addEventListener('click', function () {
+        if (!creator.hidden && !window.ChimCharacterCreator.mayLeave()) return;
         sendCommand('close');
     });
 
@@ -336,7 +568,7 @@
         showHelpFor(null);
     });
 
-    // Esc closes the menu anywhere on the page. The key code is checked as well because the in-game
+    // Esc goes back from creation or closes the launcher. The key code is checked as well because the in-game
     // browser does not always report the key name for Esc, as in the chat.
     document.addEventListener('keydown', function (event) {
         // Do not intercept editing keys in the connection fields or the NPC form.
@@ -356,6 +588,7 @@
         }
         if (event.key === 'Escape' || event.keyCode === 27) {
             event.preventDefault();
+            if (!creator.hidden) { leaveCreator(); return; }
             sendCommand('close');
         }
     });

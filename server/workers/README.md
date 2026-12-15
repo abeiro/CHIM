@@ -130,6 +130,13 @@ is deleted; a failed one waits 1, 2, 4… minutes (at most one hour) and is
 given up after 5 failures, keeping its last error. See
 CHIM_4 `docs/plugins/`.
 
+## `npc-schedule`
+
+Checks [NPC schedules](../managers/ScheduleManager/README.md) for the active playthrough.
+One unit covers one bounded batch. The supervisor polls active schedules on its pending interval.
+It checks for a new load every ten idle seconds and wakes on editor changes.
+Use the matching client, generated plugin and per-character journal migration.
+
 ## `bgl-track`
 
 Reads from the game the positions of Background Life NPCs whose newest one is
@@ -465,7 +472,7 @@ the default (`NpcDynamicBiography::resolveFields()`). A stored retired
 an NPC takes part if it has a dynamic profile, its `lock_profile` is 0 and it is active
 with an actor link. It has a dynamic profile when its own `dynamic_profile` is
 1; when it is NULL ("Inherit") it follows `biography.dynamic.npc_default`: its
-profile level, then the NPC defaults profile, then Global, else on; 0 is an
+profile level, then the NPC defaults profile, then Global, else off; 0 is an
 explicit No. The worker reads that in SQL as ConfigManager resolves it
 (`SettingOverrideSql`), and the capture holds the profile, NPC defaults and
 Global rows, so a change there during the model calls voids the publication.

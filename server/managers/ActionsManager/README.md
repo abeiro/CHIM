@@ -295,7 +295,7 @@ Not verified with a live model or in game.
 
 ## Action metadata
 
-Authors can override a few declared fields of an action without changing its owner, its stable ID or the protocol name the model writes. The declarations include core `offer_sale`, core `wait_here` and core `go_to_sleep`. Use Edit metadata in the Action Catalog details. Dialogue reads the effective enablement, prompt text, and price cap for single-step and two-step sales. It reads Wait's enablement, summary and description the same way, on a dialogue turn and for Director, and reads that row again before sending the wait verb. It reads Go To Sleep's enablement, summary and description on a negotiated direct line, for the single-step prompt and for both two-step calls, and reads that row again before publishing the sleep receipt. Director lists `go_to_sleep` only when that instruction sends integer `sleep_orders` and `action_receipts`, and reads that row again before publishing its receipt. The display label is catalog text. When the metadata table can be read, each declared action's catalog entry gains a `metadata` object. Its effective label is shown in the catalog and does not change what the model writes. A price cap of zero disables the sale. `wait_here` and `go_to_sleep` have no price cap. Disabling Wait removes only that action; Follow, Release and Sit stay on their existing gates. Disabling Sleep removes only `go_to_sleep`. The game still applies the verb `wait` or `sleep`.
+Authors can override declared fields of an action without changing its owner, its stable ID or the protocol name the model writes. Every built-in, including `run_console_command` and `take_held_item`, declares enabled, label, summary, description, `return_message` and `category`, plus `confirmation` where Ask first applies; see [Customizing actions](#customizing-actions-context-rules-and-plugin-content-actions). The text below describes the self-managed declarations (`ActionMetadata::SELF_MANAGED`), which also carry their own typed values. They include core `offer_sale`, core `wait_here` and core `go_to_sleep`. Use Edit metadata in the Action Catalog details. Dialogue reads the effective enablement, prompt text, and price cap for single-step and two-step sales. It reads Wait's enablement, summary and description the same way, on a dialogue turn and for Director, and reads that row again before sending the wait verb. It reads Go To Sleep's enablement, summary and description on a negotiated direct line, for the single-step prompt and for both two-step calls, and reads that row again before publishing the sleep receipt. Director lists `go_to_sleep` only when that instruction sends integer `sleep_orders` and `action_receipts`, and reads that row again before publishing its receipt. The display label is catalog text. When the metadata table can be read, each declared action's catalog entry gains a `metadata` object. Its effective label is shown in the catalog and does not change what the model writes. A price cap of zero disables the sale. `wait_here` and `go_to_sleep` have no price cap. Disabling Wait removes only that action; Follow, Release and Sit stay on their existing gates. Disabling Sleep removes only `go_to_sleep`. The game still applies the verb `wait` or `sleep`.
 
 Overrides are sparse and installation-wide. They are not save data. A missing row is revision `0`, and every field is at its default. A stored value equal to the default is not kept. `false` and `0` are real values: omit a field, or list it in `reset`, to clear it. `null` is not a value.
 
@@ -338,9 +338,9 @@ A field change in a batch adds `"owner": "core"` and `"id": "offer_sale"` to the
 
 ## Offer policies and cooldowns
 
-Every built-in action can carry a sparse offer policy in `core_action_metadata.policy`
-(migration `Version20261205100000`), beside its metadata overrides and under the same row
-revision. `ActionEligibility` owns the fields and their checks:
+Every built-in action can carry a sparse offer policy in `core_action_custom.policy`
+(see Storage below), beside its metadata overrides and under the same row
+revision. A built-in with no saved policy uses the rules it ships with in `core_action.policy` (none today). `ActionEligibility` owns the fields and their checks:
 
 - `allow_npcs` / `deny_npcs`: NPC names, matched whole and without case. A deny entry wins.
 - `allow_factions` / `deny_factions`: tags matched against the NPC's stored Oghma knowledge tags.
@@ -361,10 +361,111 @@ The restrictions are a second gate: the dialogue route applies `ActionEligibilit
 after the last gate has added its row (registry rows, rides, travel/move/pace, take held item),
 so a row is removed only when the game's flag already offered it. Every registered F39 family,
 opt-in ones included, can carry a policy. The removed ids and reasons go into the offer capture as `withheld`, with the line's
-`gamets`. Director scenes and the Rechat sleep offer do not apply them yet. A policy read that
+`gamets`. Rechat rows (sleep, toast, song) take the same policies and context rules. Director scenes and group orders apply
+the NPC, faction and role lists and the enabled switch, but not the context rules or generic cooldowns. A policy read that
 fails is logged and the defaults apply. The catalog edits policies through
 `/api/v1/edit/action-policy` (`ActionPolicyEditor`), and Offer Preview uses the NPC's newest
 capture by default to say why each action was or was not offered.
+
+## Customizing actions, context rules and plugin content actions
+
+Every action can be edited in Configuration > Actions. The values are installation configuration, stored sparse in
+`core_action_custom` (text and switches in `overrides`, rules in `policy`), never in saves.
+
+**Storage.** `Version20270104090000` keeps actions in two tables, read together through one view:
+- `core_action`: one row per built-in with its shipped defaults (enabled, label, summary, description, return message,
+  category, confirmation, cooldown, default rules in `policy`, typed caps such as `max_price` or `cost_gold` in
+  `settings`) and a `defaults_hash`. It is the source of truth for shipped defaults: `ActionMetadata::definition()` takes
+  each built-in's default from here (`ActionBase::defaults()`, read once per process) and falls back to the code only
+  before the table is read. Only `ActionBase::sync()` writes it, from `ActionMetadata::shippedDefinition()`, and only rows
+  whose hash changed: in the migration's `postUp()`, in `ServerStatus::runPendingMigrations()` and when the worker
+  supervisor starts, never on a request. User edits never write it. Executors and resolvers stay in code.
+- `core_action_custom`: every user and mod row, keyed `(owner, action_id)`, with `revision` for optimistic concurrency.
+  A built-in edit is a sparse row under owner `core` (absent field = shipped default). A plugin opt-in or plugin
+  `content.actions` edit, settings included, is a sparse row under the plugin id.
+- `core_action_combined`: `core_action` full-joined with `core_action_custom`. Every read (offers, metadata and
+  eligibility, return messages, the catalog, Offer Preview, Director and group orders) goes through it; writes go to
+  `core_action_custom` only.
+- **Nothing is deleted from the catalog.** Reset to default clears an action's overrides and policy, back to
+  `core_action` or the plugin's file. A content action leaves when its plugin is disabled or uninstalled.
+- The migration copies every `core_action_metadata` row (revision, overrides, policy) into `core_action_custom`, then
+  drops the old tables, all in one transaction. `Version20270105090000` deletes any row under an `import_<source>` owner
+  (the removed CSV import) and drops the `definition`, `import_version` and `origin` columns; a second run changes
+  nothing.
+
+**Text and switches.** `ActionMetadata::definition()` declares, for every built-in: `enabled`, `label`, `summary`,
+`description`, `return_message` (empty = standard wording), `category` (one of `ActionMetadata::CATEGORIES`) and, only where
+`ActionMetadata::confirmable()` holds, `confirmation` (`none` or `ask`). Confirmable means the action has no confirmation of
+its own (`ActionDefinition::CONFIRM_NONE`), is not self-managed, and reports a receipt. The self-managed actions keep their
+own override path and computed suffixes (fees, fares, targets). For every other built-in, `ActionMetadata::applyToRows()`
+drops a disabled row (withheld reason `disabled`) and puts an edited summary or description in place of the owner's text.
+When the offered text starts with the default text, the list the server adds for the line (targets, choices) is kept after
+the edited text. `enabled = false` applies
+on dialogue, Rechat, Director scenes (single and multi-actor) and group orders.
+
+**Ask first.** When `confirmation` is `ask`, the direct-line `dialogue.action` that carries `action_receipt` gets
+`result.confirm = {"label"}` (`DialogueActions::askFirst()`). The game holds the action until its reply is accepted for
+playback, as a two-step sale does, then asks Confirm or Cancel in the CHIM confirmation view, or in the game's message box
+when that view cannot own the screen. A menu or another open question delays the question. Confirm runs the action only
+while its receipt, load and direct line are still current (otherwise `stale`). Cancel, a newer line, a reply that was not
+played or no answer within 60 seconds reports the receipt `cancelled` or `expired`, and nothing runs. An action with an
+in-game hold (`ActionEligibility::cooldownOwner()`) claims it when the message is published, before the question. The first
+recorded `cancelled` or `expired` receipt of an asked message deletes that claim (`ComeCloserIssuedDAO::release()`: the row
+of that NPC, hold and line gamets), so a cancelled question does not use up the cooldown. A later claim keeps its own row.
+
+**Return messages.** `NpcActionOutcomes` attaches each receipt's effective `return_message`. `PromptManager::actionOutcomes()`
+writes an applied action with that template instead of "x: happened". The tokens are `{npc}`, `{player}`, `{target}`,
+`{item}`, `{amount}` and `{result}`; a token with no value is left empty. A built-in receipt has no arguments.
+
+**Context rules.** `ActionEligibility::CONTEXT_FIELDS` extend the policy: `available_to` (npc, follower), `require_state` and
+`forbid_state` (`in_combat`, `weapon_drawn`, `sitting`, `sleeping`, `sneaking`), `location_type`, `allow_locations` and
+`deny_locations` (text found in the location name), `hours_from` and `hours_to` (from `BglNeeds::hour(gamets)`, wrapping
+past midnight), `rechat` (`hide` or `only`; built-ins only, because content actions are not offered on Rechat turns) and
+`require_actor_state` and `forbid_actor_state` (up to 8 keys `<plugin id>.<name>` a plugin set on the NPC with
+`CHIM_API.SetActorState`), `require_faction` and `forbid_faction` (up to 16 `<game file>:<form id>` factions from the
+answering NPC's `scene_observation` speaker row) and `require_player_state` and `forbid_player_state` (`in_combat`,
+`weapon_drawn`, `sneaking` from `scene_observation.player`, or plugin keys on the player).
+- **Replaces.** A content action's `replaces` lists built-ins it stands in for. After the rules, request.php asks
+  `ContentActions::replacements()` which offered built-ins an offered content action replaces (its `replace_builtins`
+  switch on) and withholds them with reason `replaced`. The catalog shows `replaced_by` on the built-in.
+- `ActionEligibility::turnContext()` reads them from the resolved listener's `scene_observation` speaker state, the turn
+  location (`interior`, `name`), `actors.companions` and `gamets`, and the listener's live plugin state keys from
+  `ActorStates::keysOf()`.
+- A state the game did not report fails a require rule and passes a forbid rule. An unknown location, location type or
+  hour fails the rule that needs it.
+- Rules only remove rows. They are checked in `request.php` after every gate has added its row, on dialogue and Rechat
+  lines.
+- The withheld entry keeps the rule's own words (`detail`), and Offer Preview shows them.
+
+**Cooldown for every action.** A built-in with an in-game hold keeps it. Every other built-in that reports a receipt, and
+every plugin content action, takes `cooldown_seconds` in real seconds:
+- a built-in counts from that NPC's last `applied` receipt in this playthrough;
+- a content action counts from its last `core_plugin_request` push in this playthrough that `succeeded` or `failed`, so
+  a question the player cancelled starts no cooldown.
+
+**Plugin content actions.** A plugin ships data-only actions in a JSON file named by `content.actions` in its
+`plugin.json`; a plugin with only content needs no `entry`. `ContentActionFile` checks the file whole when the manifest
+is read, and the registry keeps it (`PluginRegistry::contentActions()`), so the actions follow the plugin's state and
+version. The format is documented for modders in `client/docs/plugins/actions.md`.
+- **Owners.** Owner = plugin id; wire names are `<plugin id with "-" as "_">_<id>`. A name a built-in uses is refused.
+- **Edits.** The user edits text, enabled, Ask, category, cooldown and rules like a built-in; edits stay in
+  `core_action_custom` under the plugin id and survive plugin updates. Reset returns to the plugin's values. A content
+  action keeps its plugin's rules, and its `available_to` as a rule, until the user saves a non-empty policy. An empty
+  policy cannot be told apart from a row that holds only text edits, so saving one goes back to the plugin's rules.
+- **Settings.** An action may declare up to 8 `settings` (`integer`, `number`, `boolean`, `string`, `enum`), each an
+  editable field on Behaviour with the plugin's label and note. `ActionMetadata` checks them like every other field; a
+  stored value the plugin's new version no longer accepts falls back to the default.
+- **Offering.** `ContentActions::offeredRows()` joins an ordinary line to a resolved NPC, with `arguments` for `target`
+  and `item`, before the rules are checked.
+- **Running.** When the NPC chooses one, `ContentActions::run()` calls `GameBridge::runAction()` with
+  `confirmation: prisma_action` when it asks first. The game calls `<script>.OnChimAction` with akTarget set to the
+  loaded actor near the player named by `target` (or None) and `args_json` holding `target`, `item` and the effective `settings`; a call over the game's 4 KiB `args_json` limit is not
+  sent. The script answers with `CompleteRequest`.
+- **Results.** `NpcActionOutcomes` reads the finished push rows of content action owners
+  (`PluginGameDAO::recentActionResults`) into the next prompt, with the action's label, result text and return message.
+
+Routes: `/api/v1/edit/action-metadata/{owner}/{id}` and `/api/v1/edit/action-policy/{owner}/{id}` take a core or plugin
+owner.
 
 ## Donor action migration preview
 
@@ -441,7 +542,7 @@ Whenever the game sends `"dialogue_actions": 1` on the direct player line, the a
 in two calls. This is the only resolution path: the old per-NPC `dialogue.action_resolution`
 setting is retired, and a stored `single` or `two_step` value is kept and ignored. The single-call
 path, where the reply writes the action name and its arguments, remains only for a game that does
-not send that flag and for a Cheat Mode console line, whose command the model writes itself. Like
+not send that flag. Like
 single-call lines, these lines also get the task reminders, the requested diary entry and the
 Background Life drive, all after every plugin hook and never in the resolver's request.
 
@@ -452,6 +553,13 @@ NPC. A companion that joins in puts almost every player line in that mode, and b
 was near although its reply said yes. A Rechat continuation (`dialogue.rechat`, an NPC's
 follow-up turn) is not the player's words and resolves no action this way
 (`DialogueActions::resolverRuns()`).
+
+When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks one
+short question: which order (sit, follow, wait or sleep) the player's line asks for and the reply agrees
+to in words, such as "I'll sit". It uses the same connectors as the two-step resolver, so
+`llm.action_fallback_always` sends it to the chat connector, which gets its own prompt and must quote the
+player's request. A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
+answer sends nothing. The reply's last line waits for it.
 
 1. **The dialogue call** shows one line per action (`summary`, or the first sentence of
    `description`) and asks for `action` as a short free-text intent (`"Follow Varek"`, `"Inspect
@@ -765,15 +873,24 @@ a short or long id, two different forms, a target or an amount drops it. The for
 be one offered row. A repeated base FormID is not offered. An item a plugin adds
 or edits loses its identity at the fence and cannot be equipped.
 
-In two-step mode the first call names the item in `action_item`, usually by its
-inventory name. When that name is exactly one of the listener's item names (ignoring
-case), or a base FormID, the second call's form must be that same item; another form
-publishes nothing. A worn item is not offered, so asking an NPC to put on what it
-already wears ends with no action instead of equipping other clothes. A name the
-inventory does not hold does not limit the choice.
+In two-step mode the first call names the items in `action_item`, usually by their
+inventory names, separated by commas. When one of them can be put on, the second
+call's forms must include one of the named items and may add the rest of the outfit;
+otherwise nothing is published. A worn item is not offered. When every named item is
+already worn, the chosen clothes may go on beside it but may not share a body slot
+with it: asking for the worn dress never swaps in other clothes, while a worn wig
+named by mistake does not stop the NPC from getting dressed. A name the inventory
+does not hold does not limit the choice.
+
+Several pieces go on with one action. The item is then a comma separated list of at
+most 10 offered FormIDs (`EquipGearAction::matchSet()`). This needs the optional
+`wear_slots` the game puts on a clothing or armor row of `listener_inventory`: the
+32-bit mask of body slots that piece covers. A piece that shares a slot with an
+earlier one is left out. A game that sends no `wear_slots` gets the first piece only.
 
 The `dialogue.action` message then has `result.action` `equip_gear` and
-`result.equip_gear` `{base_rid, base_plugin}`. `base_rid` is the canonical eight
+`result.equip_gear` `{base_rid, base_plugin}`, plus `also`, the list of the other
+pieces in that same shape, when there is more than one. `base_rid` is the canonical eight
 uppercase digits. `base_plugin` is the registered wire identity from that same row.
 The message is bound to `owner_rid`, `character_id`, `origin_request_id`, `chain_id`
 and `session_id`. It does not carry a target or `closing_message_id`. A line that still
@@ -1245,15 +1362,13 @@ The three are registered in `ActionRegistry` for the catalog only; `builtinRows`
   `{rid, name, distance}` (distance from the NPC, at most 1024). The game already leaves out objects
   the player would steal and quest objects. Objects that share a name are offered once, as the
   nearest of them, so every label maps to exactly one reference. The row's description lists each
-  object with its distance (`Loose objects near you: Dreamstride (144 units away).`) before the
+  object with its distance (`Loose objects near you: Dreamstride (2 m away).`) before the
   accepted labels. The `dialogue.action` has `result.pick_up_item` = `{item_rid}` and the receipt
   mark. The game walks the NPC to the object, picks it up and reports `item_picked_up` (applied),
   `item_absent`, `out_of_reach`, `interrupted`, `actors_unavailable`, `movement_held`,
   `not_observed`, `unobservable`, `binding_mismatch`, `superseded`, `replaced`,
   `helper_unavailable` or `not_game_thread`. The object names make the turn private, as for
-  `move_to`. Unlike `travel_to`, `move_to` and `set_pace`, it is also offered on Cheat Mode's
-  console line, whose reply is a single call: the action named there still goes through the
-  resolver, which picks the object from the same closed choice.
+  `move_to`.
 
 Each is one `ActionDefinitions` entry (opt-in, bound by hand because its candidate list is frozen
 with the flag). The definitions supply the receipt allowlist (`move_to`, `pick_up_item`, `set_pace`,
@@ -1389,7 +1504,8 @@ An older game sends no flag and sees no mark. An older server does not advertise
 
 ## Narrator actions
 
-Typed, bounded replacements for the common Cheat Mode console uses, owned by `NarratorActions`.
+Typed, bounded effects the private narrator may grant, owned by `NarratorActions`. Cheat Mode is never
+offered a console command; console commands are the in-game assistant's (`AssistantManager`).
 They are offered only on a private narrator reply to the player, and all three ship **disabled**
 (catalog metadata `enabled` defaults to `false`; turn each on in Configuration → Actions).
 

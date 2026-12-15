@@ -15,6 +15,7 @@ use Doctrine\ORM\Mapping as ORM;
 #[ORM\Table(name: 'core_dialogue_request')]
 #[ORM\Index(name: 'core_dialogue_request_request_idx', columns: ['request_id'])]
 #[ORM\Index(name: 'core_dialogue_request_chain_idx', columns: ['chain_id', 'created_at'])]
+#[ORM\Index(name: 'core_dialogue_request_conversation_idx', columns: ['conversation_id'])]
 class AbstractDialogueRequest
 {
     #[ORM\Id]
@@ -39,6 +40,9 @@ class AbstractDialogueRequest
 
     #[ORM\Column(name: 'chain_id', type: 'text')]
     protected string $chainId;
+
+    #[ORM\Column(name: 'conversation_id', type: 'guid', nullable: true)]
+    protected ?string $conversationId = null;
 
     #[ORM\Column(name: 'speaker_rid', type: 'text')]
     protected string $speakerRid;
@@ -99,6 +103,10 @@ class AbstractDialogueRequest
         $this->gamets = $gamets;
         $this->gametm = $gametm;
         $this->chainId = $chainId;
+        // Older clients also send a memory label. Only an opted-in exchange reserves a live slot.
+        if (isset($requestPayload['multichat'], $requestPayload['conversation_id'])) {
+            $this->conversationId = $requestPayload['conversation_id'];
+        }
         $this->speakerRid = $speakerRid;
         $this->listenerRid = $listenerRid;
         $this->speakerCharacterId = $speakerCharacterId;

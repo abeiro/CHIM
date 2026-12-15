@@ -12,6 +12,7 @@ use Chim\Managers\ActionsManager\ActionReceipt;
 use Chim\Managers\ActionsManager\ActionRegistry;
 use Chim\Managers\ActionsManager\CompanionOrders;
 use Chim\Managers\ActionsManager\DirectorSceneCatalog;
+use Chim\Managers\ActionsManager\DirectorScenePerformance;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\ConfirmedTrading;
 use Chim\Managers\ActionsManager\FollowActorAction;
@@ -41,8 +42,8 @@ final class DirectorSceneScriptTest extends TestCase
             ['c1' => [SheatheWeaponAction::ACTION], 'c2' => []],
             [
                 'lines' => [
-                    ['speaker' => 'c2', 'listener' => 'c1', 'text' => 'Look at the gate.'],
-                    ['speaker' => 'c1', 'listener' => 'player', 'text' => 'I will.'],
+                    ['speaker' => 'c2', 'listener' => 'c1', 'instruction' => 'Look at the gate.'],
+                    ['speaker' => 'c1', 'listener' => 'player', 'instruction' => 'I will.'],
                 ],
                 'actions' => [
                     ['speaker' => 'c1', 'after_line' => 2, 'action' => SheatheWeaponAction::ACTION],
@@ -83,9 +84,10 @@ final class DirectorSceneScriptTest extends TestCase
     }
 
     /**
-     * A line to the player ends the scene, and an action on a discarded line is not published.
+     * Each NPC's words replace its instruction, a failed line goes with its action, and a line to the player does not
+     * end the scene. The game's copy has neither the instruction nor how the line is said.
      */
-    public function testStopsWhenThePlayerIsAddressed(): void
+    public function testEachSpeakerPlaysItsInstruction(): void
     {
         $plan = DirectorSceneScript::assemble(
             self::PLAN,
@@ -95,19 +97,44 @@ final class DirectorSceneScriptTest extends TestCase
             ['c1' => [SheatheWeaponAction::ACTION], 'c2' => [SheatheWeaponAction::ACTION]],
             [
                 'lines' => [
-                    ['speaker' => 'c1', 'listener' => 'player', 'text' => 'That is enough.'],
-                    ['speaker' => 'c2', 'listener' => 'c1', 'text' => 'This must not be spoken.'],
+                    ['speaker' => 'c1', 'listener' => 'player', 'instruction' => 'Complains about the ankle.'],
+                    ['speaker' => 'c1', 'listener' => 'c1', 'instruction' => 'The model fails here.'],
+                    ['speaker' => 'c2', 'listener' => 'player', 'instruction' => 'Offers to come along.'],
                 ],
                 'actions' => [
-                    ['speaker' => 'c1', 'after_line' => 1, 'action' => SheatheWeaponAction::ACTION],
-                    ['speaker' => 'c2', 'after_line' => 2, 'action' => SheatheWeaponAction::ACTION],
+                    ['speaker' => 'c1', 'after_line' => 2, 'action' => SheatheWeaponAction::ACTION],
+                    ['speaker' => 'c2', 'after_line' => 3, 'action' => SheatheWeaponAction::ACTION],
+                    ['speaker' => 'c1', 'after_line' => 3, 'action' => SheatheWeaponAction::ACTION],
                 ],
             ],
         );
+        $this->assertSame([2, 3, 2], array_column($plan['actions'], 'after_line'), 'An action goes to its own actor\'s line.');
+        $this->assertNull($plan['lines'][1]['listener_rid'], 'A remark to oneself goes to the player.');
+        $turns = [];
+        $names = array_column($this->cast(), 'name');
+        $played = DirectorScenePerformance::perform($plan, static function (array $line, array $said) use (&$turns, $names): ?array {
+            $turns[] = DirectorScenePerformance::turn($line, $said, $names, 'Varek');
+            return match ($line['line']) {
+                1 => ['message' => "My ankle hurts.\nTake me home?", 'emotion' => 'pained', 'listener' => 'nobody'],
+                2 => null,
+                default => ['message' => 'I will come with you.'],
+            };
+        }, 'Varek');
 
-        $this->assertCount(1, $plan['lines']);
-        $this->assertCount(1, $plan['actions']);
-        $this->assertSame(12, $plan['actions'][0]['speaker_character_id']);
+        $this->assertNotNull($played);
+        $this->assertSame(['My ankle hurts. Take me home?', 'I will come with you.'], array_column($played['lines'], 'text'));
+        $this->assertSame([1, 2], array_column($played['lines'], 'line'));
+        $this->assertSame([2], array_column($played['actions'], 'after_line'));
+        $this->assertSame(['emotion' => 'pained'], $played['lines'][0][DirectorScenePerformance::DELIVERY]);
+        $this->assertStringContainsString('"Complains about the ankle."', $turns[0]);
+        $this->assertStringNotContainsString('My ankle hurts', $turns[0]);
+        $this->assertStringContainsString('(to Varek (the player)): My ankle hurts. Take me home?', $turns[2]);
+        $this->assertStringNotContainsString('Complains about the ankle', $turns[2]);
+
+        $queued = DirectorSceneScript::withoutStoredFields($played);
+        $this->assertArrayNotHasKey('instruction', $queued['lines'][0]);
+        $this->assertArrayNotHasKey(DirectorScenePerformance::DELIVERY, $queued['lines'][0]);
+        $this->assertNull(DirectorScenePerformance::perform($plan, static fn (): ?array => null, 'Varek'));
     }
 
     /**
@@ -117,10 +144,10 @@ final class DirectorSceneScriptTest extends TestCase
     {
         $cast = $this->cast();
         $catalogs = ['c1' => [SheatheWeaponAction::ACTION], 'c2' => []];
-        $lines = [['speaker' => 'c1', 'listener' => 'player', 'text' => 'Hold.']];
+        $lines = [['speaker' => 'c1', 'listener' => 'player', 'instruction' => 'Hold.']];
 
         $this->expectRejection($cast, $catalogs, [
-            'lines' => [['speaker' => 'c3', 'listener' => 'player', 'text' => 'Hold.']],
+            'lines' => [['speaker' => 'c3', 'listener' => 'player', 'instruction' => 'Hold.']],
             'actions' => [],
         ]);
         $this->expectRejection($cast, $catalogs, [
@@ -131,10 +158,6 @@ final class DirectorSceneScriptTest extends TestCase
             'lines' => $lines,
             'actions' => [],
             'parameters' => ['command' => 'setstage'],
-        ]);
-        $this->expectRejection($cast, $catalogs, [
-            'lines' => [['speaker' => 'c1', 'listener' => 'c1', 'text' => 'Hold.']],
-            'actions' => [],
         ]);
     }
 
@@ -310,7 +333,7 @@ final class DirectorSceneScriptTest extends TestCase
             ],
             [
                 'lines' => [
-                    ['speaker' => 'c1', 'listener' => 'player', 'text' => 'Stay with Bren.'],
+                    ['speaker' => 'c1', 'listener' => 'player', 'instruction' => 'Stay with Bren.'],
                 ],
                 'actions' => [
                     [
@@ -372,7 +395,7 @@ final class DirectorSceneScriptTest extends TestCase
         $evidence = ['c1' => $this->evidence(), 'c2' => [
             InspectAction::ACTION => [['rid' => 'FF000099', 'name' => 'Wolf', 'dead' => true]],
         ]];
-        $line = [['speaker' => 'c1', 'listener' => 'c2', 'text' => 'Look.']];
+        $line = [['speaker' => 'c1', 'listener' => 'c2', 'instruction' => 'Look.']];
         $this->expectRejection($cast, $catalogs, [
             'lines' => $line,
             'actions' => [[
@@ -419,8 +442,8 @@ final class DirectorSceneScriptTest extends TestCase
         ], $evidence);
         $this->expectRejection($cast, $catalogs, [
             'lines' => [
-                ['speaker' => 'c1', 'listener' => 'c2', 'text' => 'Look.'],
-                ['speaker' => 'c2', 'listener' => 'c1', 'text' => 'I see Bren.'],
+                ['speaker' => 'c1', 'listener' => 'c2', 'instruction' => 'Look.'],
+                ['speaker' => 'c2', 'listener' => 'c1', 'instruction' => 'I see Bren.'],
             ],
             'actions' => [[
                 'speaker' => 'c2',
@@ -476,7 +499,7 @@ final class DirectorSceneScriptTest extends TestCase
             $this->cast(),
             ['c1' => [RentRoomAction::ACTION, SheatheWeaponAction::ACTION], 'c2' => []],
             [
-                'lines' => [['speaker' => 'c1', 'listener' => 'player', 'text' => 'The room is ready.']],
+                'lines' => [['speaker' => 'c1', 'listener' => 'player', 'instruction' => 'The room is ready.']],
                 'actions' => [[
                     'speaker' => 'c1',
                     'after_line' => 1,
@@ -513,7 +536,7 @@ final class DirectorSceneScriptTest extends TestCase
         $this->assertArrayNotHasKey(DirectorSceneScript::STORED_FIELDS, $queued['actions'][0]);
 
         $this->expectRejection($this->cast(), ['c1' => [RentRoomAction::ACTION], 'c2' => []], [
-            'lines' => [['speaker' => 'c1', 'listener' => 'player', 'text' => 'The room is ready.']],
+            'lines' => [['speaker' => 'c1', 'listener' => 'player', 'instruction' => 'The room is ready.']],
             'actions' => [[
                 'speaker' => 'c1',
                 'after_line' => 1,

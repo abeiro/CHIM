@@ -240,16 +240,20 @@ Validation rules:
   included, is `400`, and so is a request that also carries
   `dialogue.player_mood`. `dialogue.compliance` (optional) is the chat's
   Cheat Mode: `obey` only, and only on a line with `input_mode` `standard` or
-  `voice`; any other value or input mode is `400`. The ordinary turn then
-  tells the NPC to do exactly what the line asks, with no refusal, bargaining
-  or price, using an offered action when one does it; the line is not called
-  story data. The game sends it only after health reports
+  `voice`; any other value or input mode is `400`. The text is then the
+  player's direction for the NPC ("Alva feels hot"), not something the player
+  says: no `player_line` result is queued, so it gets no subtitle and no
+  voice, and no history event is recorded, so no later prompt or memory has
+  it. It stays only in the stored request. This turn's prompt gives it as a
+  direction the NPC acts out as their own idea, with no refusal, bargaining
+  or price, using an offered action when one does it
+  (`managers/PromptManager/README.md`). The game sends it only after health reports
   `server.capabilities.player_compliance`. A Cheat Mode line always offers
-  actions, whatever the action trigger decided. With the console command
-  below it is resolved in one step; otherwise, with
+  actions, whatever the action trigger decided. With
   `dialogue.action_resolution` `two_step`, only the first call carries the
-  rule and the resolver maps the intent as usual. See "Cheat Mode console
-  command". A whispered, close or shouted
+  rule and the resolver maps the intent as usual. Cheat Mode stays inside
+  the roleplay: it is never offered a console command (see "Console
+  commands"). A whispered, close or shouted
   line and a mood are named after the quoted line of the ordinary turn
   (`managers/PromptManager/README.md`, "The line the turn answers"); scene
   turns and Rechat do not use them. They are kept only in the stored request
@@ -1140,10 +1144,17 @@ fields as other actions. The result has this shape.
 }
 ```
 
+A clothing or armor row of `listener_inventory` may carry `wear_slots`, the 32-bit
+mask of the body slots it covers. It is read only beside a kept `base_rid`, is not
+stored, and tells the server that this game can put on a whole outfit. The result then
+may add `also`, a list of one to nine more `{base_rid, base_plugin}` pieces that share
+no slot with each other or with the first. A game that sends no `wear_slots` never
+receives `also`.
+
 Book `action_item` and sale fields are unchanged. Existing actor ids on the
 message are unchanged. When the original line still holds `action_receipts: 1`,
 the message also has top-level integer `action_receipt: 1`. The native peer
-revalidates the same actor and claims that receipt only after the item is
+revalidates the same actor and claims that receipt only after the first piece is
 equipped. It does not create an item. There is no observation.
 
 An older game sends no flag, so the action is never listed. An older server
@@ -2245,6 +2256,23 @@ php tests/dialogue-request-example.php --api=http://localhost/chim/api/v1
 
 ## Bounded Rechat
 
+GET dialogue/settings returns the validated client snapshot. The first POST
+imports allowlisted legacy values into unset global settings once. The game
+refreshes the snapshot after connection and while playing. The server freezes
+the turn budget and selection policy at admission.
+
+A dialogue.background request supplies a new chain, conversation ID, clock,
+session, member identities and opener. Admission verifies active registrations,
+a live game connection and nearby actors. A cast scope never takes the player
+slot. Each generated reply uses the ordinary speech and receipt path without
+a player utterance, action offers or narrator guests. Socket changes retire
+the work. A turn may refresh the cast but cannot change an earlier receipt.
+
+Jev reserves the sealed reply, chooses genre, timing and speaker or end in
+one call outside the transaction, then revalidates and stores the decision.
+System selects a random legacy ordering once per chain. Both consume only
+delivered, witnessed speech. See [Conversations](../../../../client/docs/design/multi-conversation.md).
+
 **Actions on the line that opens a Rechat.** The player's own line offers the same actions whether
 or not it carries `rechat_mode`: the NPC who answers it first may take any action the game offered
 on that line. Only a Rechat continuation (`dialogue.rechat`, `rechat_child_mode`, `rechat_root`) is
@@ -2300,12 +2328,8 @@ the client limit applies as before, including its unlimited setting.
 Replaying the same root in the same playthrough and session acknowledges
 the original admission and leaves the queue and budget alone.
 
-The global `dialogue.rechat.mode` may replace the game's mode
-when the root is admitted (`group` and `random` included). Unless it does, the
-game's mode is stored as sent, except that `random` stores `tight`,
-`conversational` or `group` for the exchange. `dialogue.rechat.mode`, when set,
-also wins over a game's `group` or `random`, and
-`dialogue.rechat.strict_reply` may store `rechat_strict: true`, which routes
+Older plugins can still send a legacy mode. On a negotiated connection the
+server chooses the order. Strict reply may store rechat_strict to route
 every follow-up line and address to the NPC it answers. The server strips a
 client or plugin `rechat_strict`. Both default to the behaviour above; see
 [ConfigManager, Dialogue](../../../managers/ConfigManager/README.md#dialogue). In a group conversation (section 19) only roster members are
@@ -2441,14 +2465,24 @@ exchange still closes it, and does not start a cooldown.
 
 ## 19. Group conversations and continuity
 
-Status (2026-11-22): **conversation continuity and explicit group
-conversations are implemented.** The private narrator is implemented apart
-from this flow, on its own checkpoints (`POST /api/v1/narrator/checkpoint`,
-`managers/Narrator/NarratorCheckpoints.php`); scene commentary by NPCs remains
-planned.
-Bounded Rechat above uses a single chain. This section records the intent
-behind the conversation model removed for issue #37 and how it is built on
-the existing flow instead. No route or table was added.
+Multichat is opt-in. A client that negotiates `conversation_scopes_v2` can
+run independent casts. The plugin owns ephemeral membership and chooses UUIDs.
+The server uses the existing request, delivery and witnessed event records.
+The legacy single exchange remains available without this capability.
+
+Requested scenes, moments and automatic idle pairs share the Director planner
+and sequential NPC performances. Idle pairs have no actions. Their four to
+eight lines cost one planning call plus one call per line. At the default
+two-generation limit both idle pairs share the second slot. Each turn checks
+the reservation again after waiting. Player requests, queued replies and
+playback defer each new idle call until one second after playback. An early
+Rechat receipt sets `multichat_playing`. Its `multichat_ended` report only
+releases that scheduling hold and supplies no new spoken evidence. Stale
+player work ages out after 90 seconds. Idle plans have a ten-minute safety
+timeout to allow for repeated player turns without reserving a generation
+slot while waiting. The game cancels on loss of hearing
+range or takeover. The scene recorder attaches the conversation UUID and
+verified nearby witnesses only to completed lines.
 
 ### Today
 
@@ -2461,36 +2495,35 @@ every player line and ties together that line, its reply and its rechats.
 
 - An ordinary typed or voice `dialogue.request` may carry an optional
   top-level `conversation_id`. A present value must be a UUID (400
-  otherwise); it is trimmed and lowercased, held apart from the
-  `dialogue.request.received` plugin filter, and kept only for a player
-  line with `input_mode` `standard` or `voice`. Soulgaze, companion comments
-  and narrator turns never have one.
-- The server never creates it. It is stored in the existing request payload
-  (`core_dialogue_request.request_payload`), copied into the existing
-  `context_metadata` of the player line and NPC reply events by
-  `DialogueEventRecorder`, and echoed top-level on every `dialogue.result`
-  of the request (player line and NPC reply).
-- `dialogue.rechat` takes the root request's stored value; a value the client
-  sends with the continuation is ignored.
-- `DialogueContextRequest::conversationId` adds a fixed preference of 2 to
-  history candidates of earlier chains with the same ID, after the existing
-  presence, status, time and playthrough filters. Candidate, event and token
-  limits are unchanged; see `managers/ContextManager/README.md`.
-- The DLL keeps the ID in memory on the game thread for one load session,
-  WebSocket connection and player cell. There is no member state, idle
-  timeout or persisted client history.
+  otherwise). The server keeps it apart from the request filter. Negotiated
+  scene, moment, companion and order work can carry the same identity.
+- The server stores it in `core_dialogue_request.conversation_id` and the
+  request payload. A partial unique index limits open roots per conversation.
+  Legacy requests share one slot. Continuations inherit the root identity.
+  The short dialogue lock still protects replacement, sealing and claims.
+- The same UUID follows results and witnessed events. For a negotiated live
+  conversation, context selection prioritizes up to eight matching witnessed
+  replies within the existing limits. Selected context remains chronological.
+  There is no fixed two-point bonus. Both context and memory grouping use
+  conversation identity before falling back to the older grouping rules.
+- Idle NPC pairs use ordered Director plans. A player addressing a participant
+  retires the remaining plan and starts a new chain under its UUID. Other
+  conversations continue. A load retires old-session work. The earlier spoken
+  lines remain available only to witnesses. Private guest invitations stay
+  under narrator checkpoint authority. Background Life IDs stay integers.
+
 - An NPC the request addresses but the server cannot resolve gets only the
   current chain as history (`currentChainOnly`), never the scene history.
 
 ### Explicit group conversations (implemented)
 
-The player chooses up to three nearby, registered and active NPCs in the CHIM 4
-chat. The DLL keeps that roster in memory on the game thread, with the same
-lifetime as `conversation_id` (load session, connection and player cell), and
-drops a member that leaves. A typed or voice line goes to a member, and a root
+The picker allows three nearby NPCs by default and up to six with Multichat.
+Membership is kept on the game thread. Direct address and sustained approaches
+can add members for the next chain. Distance and place checks remove them.
+A new joining cannot reclaim a turn sealed for an earlier joining. A typed or voice line goes to a member, and a root
 request that opts into Rechat may carry:
 
-- `rechat_roster`: a list of two or three distinct `{rid, character_id}`
+- `rechat_roster` contains two to three distinct (up to six negotiated) `{rid, character_id}`
   pairs. Each pair must be in `rechat_audience` with the same ID, and the
   request's `routing.listener_rid` must be one of them; anything else is a
   400. It is ignored without `rechat_mode`.
@@ -2537,19 +2570,18 @@ marker, cancellation, sealing and receipt rules are the existing ones. The
   from the request's rids through `core_npc_actor` exactly as
   `speaker_character_id` and `listener_character_id` are today; the player
   stays `{player: true}`. Who takes part comes from `actors.present`,
-  `routing` and the ListenerManager listener group. No member table is added
-  until the rules for joining and leaving are agreed.
+  `routing` and the ListenerManager listener group. No membership table is required.
 - **Turns.** The DLL keeps choosing the responder. A follow-up by another NPC
   is another request through the same path, with its own MessageHandler
   request context, so it can be cancelled by new player input like any other.
 - **Context (implemented).** `core_context_event` already holds every line
-  with its characters; context selection adds a bounded preference for events
-  of the same `conversation_id`, next to the existing chain score.
+  with its witnesses. Live UUIDs group interleaved exchanges separately in
+  both recent context and witnessed memory.
 - **Narrator (implemented, differently).** The private narrator speaks only to
   the player, through its own immutable checkpoints, definitions and histories
   (`core_narrator_checkpoint`, `core_narrator_definition`,
   `core_narrator_transcript`) and a `narrator` MessageHandler notice per line;
-  it is not an NPC, takes no part in conversations and needs no identity table.
+  private guests use the heard checkpoint invitation and never join an NPC cast.
   Its welcome, random, bored, quest, book, Smart Wait, cancel and retire turns
   are documented in `managers/Narrator/NarratorCheckpoints.php` and
   `api/v1/HEALTH.md`. The selected narrator is chosen per save in CHIM Chat
@@ -2898,13 +2930,18 @@ with a 15-second TTL, so new player input, Director instructions, loads and the
 scoped `companion_comment_only` cancel of its chain retire it.
 
 The Director model then gives one bounded instruction, bound to that NPC's exact
-name and to the player as the only listener; any other answer ends the line. Both
-the Director request and the NPC's own prompt carry the last 12 history lines the
-NPC witnessed (`NpcRecentHistory`: dialogue, location, actions, books, time
-skips; oldest first, each cut to 200 characters), so the line follows from the
-recent conversation and place instead of being made up from the profile alone. The
-NPC's own model writes one short speech-only line from it, and its voice is
-added as for a companion comment. The queue, the load and the expiry are checked
+name and to the player as the only listener; any other answer ends the line. It
+sees the NPC's profile as dialogue shows it, the scene and the recent history
+(`CommentHistory`), and says what the line is about, not its words. The NPC's own
+model then gets the whole dialogue prompt (`unpromptedLinePrompt()`: profile,
+memories, quests, scene and history, no actions), with that instruction in place
+of a player's line, and writes one short speech-only line. Both histories follow
+the NPC's event switches, `context.max_events` and `context.max_tokens`, and pass
+over furniture use and drawn or sheathed weapons
+(`DialogueContextRequest::$withoutIdleActions`), so a busy room does not push the
+conversation out. Stage directions are taken out of the line as out of an ordinary
+reply (`dialogue.inline_narration.mode` and `.strip_npc_marks`); companion and
+event comments do the same. The voice is added as for a companion comment. The queue, the load and the expiry are checked
 before each provider call, between the two calls, before voice and again under
 the publication lock. The result is delivered as `kind: "companion_comment"`,
 the game's single automatic line, so its playback checks, receipt and
@@ -3103,43 +3140,19 @@ message. The instruction itself is still never stored or spoken. A failed,
 refused or cancelled line falls back to `director_no_action`. A late loss of a
 Follow or Wait claim still publishes `director_no_action` with no line.
 
-## Cheat Mode console command
+## Console commands
 
-On a Cheat Mode line (`dialogue.compliance` `obey`, `input_mode` `standard`
-or `voice`) the game may also send the integer flag `cheat_console: 1`, held
-off the body like the other action flags, once health reports
-`server.capabilities.cheat_console`. The flag binds only when it is the
-integer 1 on that exact original line, which also offers dialogue actions to
-the same NPC; a rewritten line, a dropped mark, a Rechat continuation or any
-other input mode loses it.
+No dialogue line is offered a Skyrim console command, Cheat Mode
+included. Cheat Mode is a direction the NPC acts out inside the roleplay,
+with the actions the line already offers. Console commands, for things
+outside the roleplay, belong to the in-game assistant (Assistant Mode),
+which has its own `console` tool (see
+`managers/AssistantManager/README.md`, "Game").
 
-Such a line lists `run_console_command` after the actions it already offers,
-adds the reply field `console_command` and is always resolved in one step. A
-reply that names the action, with the same `console_command` in the model's
-reply and after plugins, publishes:
-
-```json
-{"type": "dialogue.action", "result": {"kind": "npc_action", "action": "run_console_command", "owner_rid": "FF000014", "character_id": 7, "console_command": "player.additem f 1000"}}
-```
-
-The command is trimmed and must be one line of 1 to 200 characters, valid
-UTF-8, without control characters. Its verb (the first word after an
-optional `reference.` prefix) may not be `qqq`, `quitgame`, `bat`,
-`runbatchscript`, `save`, `load`, `saveini`, `reloadallini`, `tm`,
-`togglemenus`, `tcl` or `togglecollision`. Anything else publishes nothing and
-the spoken reply stays. The game binds it to the offered line, accepts it at
-most once, and shows the exact command to the player before it runs (CHIM
-confirmation dialog or the game's message box, Cancel / Run). When the line
-carried `action_receipts: 1` the message is marked with `action_receipt: 1`
-(its `ActionDefinitions` receipt shape, `CheatConsoleAction::coversReceipt()`,
-accepts exactly one `console_command` that passes `acceptCommand()`), and the
-player's answer comes back as a receipt:
-`applied/command_run`, `cancelled/player_cancel` (also `new_line`,
-`push_to_talk`, `interrupted`, `expired`, `replaced`) or `refused`
-(`binding_mismatch`, `superseded`, `command_refused`, `confirm_unavailable`).
-The next ordinary turn shows the outcome in
-`<action_outcomes>`; no outcome asks for a reply. The command is logged when
-chosen, when confirmed and when run.
+The former Cheat Mode console action (`run_console_command`, request flag
+`cheat_console`, health capability `server.capabilities.cheat_console`) is
+retired: health no longer reports the capability, the flag is ignored and no
+`dialogue.action` names that action.
 
 ## Take the held item
 
@@ -3154,8 +3167,8 @@ rewritten line or a Rechat continuation loses them (`TakeHeldItemAction`). The
 player line that opens a Rechat (`rechat_mode`) keeps them, so the NPC who
 answers it first may take the item; the turns that follow do not offer it.
 
-The NPC the line was captured for reads the private fact "Right now the player
-is holding <name> in their hands, in front of you." Such a line always offers
+The turn says what the player holds (next section); the NPC the line was
+captured for also reads how to take it. Such a line always offers
 actions, whatever the action trigger decided, and lists `take_held_item` after
 the actions it already offers. The row takes no argument: a target, item or
 amount the model writes is ignored. In two-step resolution the second call
@@ -3170,6 +3183,24 @@ The game checks the captured NPC and reference again, walks a distant NPC to
 the player, plays the take animation and moves the item into the NPC's
 inventory. The message is not marked with `action_receipt`. The donor plugin's
 command was `TakeHeldItem`.
+
+## What the player is holding
+
+A direct typed or spoken line may carry `player_held_object` `{"name": "Alva's
+Journal", "owner": "Alva"}` while the player holds an object with the grab key
+or in a VR hand. It is a scene fact with no capability of its own, sent whether
+or not an NPC may take the object, and it is not checked against anything.
+`owner` is optional: the NPC the object belongs to, never the player. A missing
+or malformed value is ignored. The ordinary turn then ends, after
+`<speech_to_answer>` and its instruction, with
+
+```text
+>>Note: Varek is holding Alva's Journal in his hands right now. It belongs to Alva.
+```
+
+The pronoun follows the player's sex in `scene_observation`, "their" when the
+game did not read it (`PlayerHeldObject`). A game that sends only `held_item`
+gets the same note without the owner. Rechat follow-ups do not write it.
 
 ## Director scene notes
 
@@ -3344,11 +3375,12 @@ mode. The prefix is not an action id. The response schema, the stored plan,
 the queue message, sealed room fields, target fields, eligibility and receipts
 are unchanged. The scene is still approved by the one existing JEV call.
 
-The model then returns JSON:
+The Director model sets the scene and writes no dialogue. It turns the direction
+into beats, one instruction per line for the NPC that plays it, and returns JSON:
 
 ```json
 {
-  "lines": [{"speaker": "c1", "listener": "player", "text": "Spoken words."}],
+  "lines": [{"speaker": "c1", "listener": "player", "instruction": "c1 complains about the cold and asks for a fire."}],
   "actions": [{"speaker": "c1", "after_line": 1, "action": "sheathe_weapon"}]
 }
 ```
@@ -3356,9 +3388,10 @@ The model then returns JSON:
 `c1` is the first roster entry, then `c2`, in the request order. `listener`
 is another of those ids or `player`. The server checks the whole reply before
 it publishes anything. A speaker or listener outside the frozen cast, a line
-longer than 600 characters, control characters, more than five lines, more
+instruction longer than 600 characters, control characters, more than five lines, more
 than three actions, an action that is not on that actor's frozen list, an
-action that does not follow that actor's own line, or any field other than
+action of an actor with no line up to its `after_line` (an action placed after
+another actor's line goes to its own actor's nearest earlier one), or any field other than
 the ones above rejects the scene. An argument-free action that adds
 `arguments`, or any `parameters`, command, or script field, rejects the scene.
 `follow_actor` and `inspect` require `arguments` to be an object whose only
@@ -3368,12 +3401,22 @@ rejects the scene. The target is checked with `ActionResolver::fieldsFor()`
 and the action's existing selection. Another actor's rows do not count.
 `rent_room` takes no `arguments`. A price, a target, an item, or any other
 argument rejects the scene. The server seals `RentRoomAction::sealed()` from
-the fee frozen for that speaker. Another actor's fee does not count. A
-line whose listener is `player` ends the scene; later lines are dropped, and
-actions that belonged only to those dropped lines are not published. A
-targeted action on a dropped line is still checked, and a bad target still
-rejects the scene. No raw command, memory, biography, or inventory is
-accepted or returned.
+the fee frozen for that speaker. Another actor's fee does not count. Any line
+may be addressed to `player`, not only the last, and a line addressed to its own
+speaker counts as one to `player`. No raw command, memory,
+biography, or inventory is accepted from the Director.
+
+Each NPC then plays its part (`DirectorScenePerformance`). In plan order, the
+speaker's own dialogue model gets the full prompt of an unprompted line
+(`unpromptedLinePrompt()`: profile, memories, relationships and history), with
+the instruction, who is present and what was already said in the scene as its
+turn. Its answer becomes the line's `text`; the instruction is not stored, sent
+to the game or put in the history. The request log shows one
+`dialogue.director.scene` call for the Director and one
+`dialogue.director.scene.line` call per line. A line whose model fails is left
+out with its actions and the rest are numbered again; a scene with no line left
+is not published. The emotion, intensity and language of the answer go to the
+voice and stay on the stored plan as `delivery`, which the game does not get.
 
 The published queue message has type `dialogue.director.scene` and this body:
 
@@ -3475,6 +3518,10 @@ prepared. A second post of the same line and the same speaker is the stored
 result: it does not claim a hold and does not queue another action. That
 check happens before either side effect. A different speaker for a line
 already prepared is a 409.
+
+The first report of a line also records it in the history as a spoken dialogue
+event, with the cast and the player as witnesses, so the NPCs remember the scene
+in later turns. A line that was never delivered is not recorded.
 
 For each action whose `after_line` is this line, in plan order, the server
 publishes a `dialogue.action` only when all of these hold:
@@ -3581,63 +3628,12 @@ Answers:
   of the same line is safe: a preparation that committed is a duplicate, and
   one that did not commit has no hold and no action message.
 
-## Automatic director
+## Plugin-requested scenes
 
-The server never starts speech by itself. When Director Mode and
-`director.auto.enabled` are on, the game reports quiet moments and the server
-answers whether one becomes a Director scene. The health route advertises the
-route as `server.capabilities.director_moment` ([HEALTH.md](../HEALTH.md)); the
-game sends moments only after that value is `true`.
-
-`POST /api/v1/dialogue/director-moment` accepts one typed
-`dialogue.director.moment` request of at most 4,096 bytes:
-
-| Field | Rule |
-| --- | --- |
-| `type` | exactly `dialogue.director.moment` |
-| `playthrough_id`, `session_id` | the UUIDs of the active load |
-| `chain_id` | a new UUID. It becomes the moment id; the same id is answered `repeated` |
-| `gamets`, `gametm` | non-negative integers, as on a dialogue request |
-| `roster` | 0 to 6 nearby NPCs, each `{rid, character_id, distance, follower}`; `rid` and `character_id` are unique, `distance` is 0 to 100000 |
-
-No other field is accepted. The answer is always immediate and nothing is
-queued or spoken:
-
-- `200 {"type": "dialogue.director.moment", "status": "skipped", "reason": …}`.
-  The reasons, in the order they are checked: `off`, `director_off`,
-  `repeated`, `old_load`, `no_director_model`, `busy` (live dialogue work or a
-  pending passage), `combat`, `rechat`, `scene_open` (a scene plan pending or
-  published in the last two minutes), `player_recent` (the player spoke within
-  `director.auto.quiet_seconds`), `unprompted_gap`, `gap`
-  (`director.auto.min_gap_seconds` since the last offered scene), `hour_cap`
-  (`director.auto.max_per_hour` scenes in the last hour), then
-  `no_pair`, `chance` (`director.auto.chance`), `judgement_cap`
-  (`director.auto.max_judgements_per_hour`), `no_judgement` (no usable
-  Decisions model, or Decisions off) and `declined`.
-- `200 {"type": …, "status": "scene", "moment_id": "<uuid>", "roster": [rid, …]}`:
-  the server offers a scene for those NPCs, closest first.
-- `400` for a malformed request, `503 {"error": …}` on a server failure.
-
-A chance-gated, hourly-capped Decisions model question picks one pair of nearby NPCs, or none,
-with a 2.5-second limit. It never runs under the dialogue lock, and every gate
-is checked again before the moment is offered. Offered, claimed and declined
-moments are stored in `core_director_moment` (migration
-`Version20261208230000`).
-
-An offered moment lives 20 seconds and is used once. The game turns it into a
-scene by sending the ordinary `dialogue.director.scene` request with
-`moment_id` instead of `text`, an empty `offers` list, no evidence and exactly
-the offered roster in the offered order. The direction is the stored one, never game
-text; `input_mode` is `director_scene_auto`. A moment that expired, was used,
-or whose roster differs is refused with `This automatic scene is no longer
-available.` From there the scene plan, voices, playback and supersession are
-those of [Director scene plan](#director-scene-plan).
-
-A scene a plugin started with `game()->director()` (plugin API 1.13) is
-a moment of source `plugin`. The game starts it the same way, but its roster
-is matched by character id and order only, it may carry each actor's offers,
-and it does not need `director.auto.enabled`. See CHIM_4 `docs/plugins/`,
-"Talking to the game".
+Plugin API 1.13 keeps the single-use moment_id for an explicit scene.
+The server matches the plugin source, load and cast in order before planning.
+Automatic requests from older clients receive 410. The server retains earlier
+rows and no longer advertises automatic scenes.
 
 ## Addressed NPC equipment
 
@@ -3679,7 +3675,9 @@ private `<target_equipment>` message after the history. Hidden item names
 says the list is a sample that does not tell where an item is worn or what
 else the NPC is or is not wearing. A turn that carries it is kept out of stored
 prompts and payload logs, like the nearby sample. A line Oghma may route goes
-without it, as for the nearby sample.
+without it, as for the nearby sample. When the inventory section of the same
+prompt already lists every shown item as equipped, the section is left out as a
+repeat.
 
 `dialogue_target.equipment` in `context.prompt_excluded_sections` leaves the
 section out for that NPC and changes nothing else. `nearby_actors` and its

@@ -17,8 +17,8 @@ or deliver a Background Life subsystem.
 | npc_create GET options / POST create | `background_life_npc_creation.php` creates a game NPC, waits for a spawn status and registration/RefID, then writes role commands and enrollment/tracking metadata. | Ordinary NPC row creation and biography template creation do not spawn a game actor. Needs a runtime-owned spawn/registration/partial-failure contract and native acceptance; no spawn is attempted by this audit. |
 | history GET | Pages `bgl_history`, exact NPC-name and text filters; orders game time, timestamp and row ID descending. Returns activity categories, game/server dates, NPC choices/counts and latest row ID. | Native context events are observations, not verified simulation history. Need an actual activity producer and scoped stable identities before adapting history, counts, filters or live refresh. |
 | npc_detail GET | Reads latest 20 activities plus latest 20 letters and 20 other diary entries from `diarylog`, selected using donor name matching. | Native memory summaries, relationship current state and gameplay snapshots are not diary letters/thoughts. Need durable entry ownership, exact participants, scope and pagination; no name-substring ownership inference. |
-| rumors GET current/outdated | Reads `rumors`; expiry uses each entry's game timestamp plus lifetime in game days against the latest event-log clock. Supplies hold choices. | `RumorManager::rumorsFor()` is explicitly a placeholder returning `[]` until storage exists. It cannot produce a truthful empty-current/outdated catalog or supply authored CRUD. |
-| rumors POST create/update/delete | Validates hold/type/content/lifetime; create requires current game time, update changes authored fields, delete removes a row. | Needs authored storage, stable IDs, scope, game-clock/rewind/expiry policy, current-value guards and deletion recovery. The prompt consumer interface `{text, source}` alone does not define those administration semantics. |
+| rumors GET current/outdated | Reads `rumors`; expiry uses each entry's game timestamp plus lifetime in game days against the latest event-log clock. Supplies hold choices. | Ported to Dynamic Oghma: rumors are `core_oghma_update` facts with an expiry (`expires_gamets`, extended by renewals), listed on Oghma Infinium → Dynamic Oghma with their expiry; `RumorManager::rumorsFor()` reads the live ones. |
+| rumors POST create/update/delete | Validates hold/type/content/lifetime; create requires current game time, update changes authored fields, delete removes a row. | Ported as Add Rumor (`POST /api/v1/edit/oghma-updates/rumor`: hold or everywhere, type, text, 1 to 365 days) for the active playthrough at its current game time; it survives a load. Rumors are never edited: Suppress/Restore and Extend (a renewal) replace update and delete. |
 
 The dashboard also has local map camera/zoom/pan/reset behavior in
 `ui/js/background_life_history.js`. Those interactions can be ported only after
@@ -28,10 +28,9 @@ as the Background Life simulation would leave the required behavior missing.
 
 ## Current native source boundaries
 
-- `managers/RumorManager/RumorManager.php` explicitly says rumors are not stored
-  yet. Its interface accepts character ID/game time and returns prompt entries.
-  `ContextManager` calls that interface for the speaking NPC; it does not add an
-  administration store, history producer or expiry policy.
+- `managers/RumorManager/RumorManager.php` reads the live Dynamic Oghma rumors
+  that have reached an NPC (see `managers/OghmaManager/README.md`). Storage,
+  expiry, rewind and authoring live there, not in Background Life.
 - `workers/WorkerRegistry.php` lists extension events, memory context,
   embeddings, sources, middle-term memory and relationships. There is no core
   Background Life worker in that registry. Extensions may add workers; their

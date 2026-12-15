@@ -58,6 +58,11 @@ final class CombatBark extends AbstractCombatBark
         return $this->dao->requestId($chain, $session);
     }
 
+    /** Resolve the other fighter under the same playthrough lock as admission. */
+    public function partnerCharacter(array $input, DateTimeImmutable $now): ?int {
+        return $this->dao->partnerCharacter($input, $now);
+    }
+
     /**
      * Tells whether a bark of this playthrough and session is still queued, generating or waiting to be fetched.
      */

@@ -10,6 +10,7 @@
 // (/profile/{id}/settings/{key}/copy[/preview]) and uses /api/v1/edit/profile-settings-preset.
 // The CHIM MCM tab shows and changes the settings of CHIM's MCM page through the same Papyrus natives.
 
+#include "features/connection/ServerHandshake.h"
 #include "ui/ConfigManagerView.h"
 
 #include "core/AgentRegistry.h"
@@ -69,11 +70,11 @@ namespace chim {
             "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
         constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
-            "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
-        constexpr std::array<std::string_view, 10> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
-            "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
+            "LipSync.BetterFacialAnimations", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled"};
+        constexpr std::array<std::string_view, 9> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours"};
-        constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};
+        constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};
         // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
         constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
         constexpr std::size_t  MAX_MCM_TEXT_LENGTH = 512;
@@ -569,12 +570,12 @@ namespace chim {
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() ||
             ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) || api(prisma)->HasAnyActiveFocus()) {
-            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM Settings are unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening CHIM Settings.", nullptr, false);
             return;
         }
         session = *current;
@@ -597,7 +598,7 @@ namespace chim {
         readGlobals();
     }
 
-    void ConfigManagerView::openNpcEditorFromKey(RE::FormID argActorId) {
+    void ConfigManagerView::openNpcEditorFromKey(RE::FormID argActorId, const std::string& argTab) {
         // The same gates as the menu's Settings button, but without a menu to take the focus from: any
         // other CHIM window that owns the keyboard, a game menu or a pause refuses the key.
         auto* ui = RE::UI::GetSingleton();
@@ -607,12 +608,12 @@ namespace chim {
         if (!prisma || !view || ViewSupport::isGameMenuBlocking() || (ui && ui->GameIsPaused()) ||
             api(prisma)->HasAnyActiveFocus()) {
             spdlog::info("npc_editor_key_ignored reason=unavailable");
-            RE::DebugNotification("CHIM Settings are unavailable.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM Settings are unavailable.", nullptr, false);
             return;
         }
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!current) {
-            RE::DebugNotification("Load a game before opening CHIM Settings.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("Load a game before opening CHIM Settings.", nullptr, false);
             return;
         }
         // The NPC the CHIM menu noted when it opened, else the crosshair actor; with nobody there, the NPC the
@@ -628,7 +629,7 @@ namespace chim {
         }
         if (!actor || actor->IsDeleted() || actor->IsPlayerRef()) {
             spdlog::info("npc_editor_key_ignored reason=no_npc");
-            RE::DebugNotification("CHIM: look at an NPC, or speak to one, to edit it.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC, or speak to one, to edit it.", nullptr, false);
             return;
         }
         // Only an NPC the server manages in this load has a record to edit; the record checks are those
@@ -640,18 +641,19 @@ namespace chim {
         if (!isManaged) {
             spdlog::info("npc_editor_key_ignored reason=not_registered actor={:08X} source={}", actor->GetFormID(), source);
             const auto notice = "CHIM: " + Text::from(actor->GetDisplayFullName()) + " is not registered with the CHIM server yet.";
-            RE::DebugNotification(notice.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             return;
         }
         const auto characterId = agent->characterId;
         spdlog::info("npc_editor_key_open actor={:08X} character={} source={}", actor->GetFormID(), characterId, source);
         // Preserve the selection at key-down without carrying an actor pointer across a page load.
         UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
-            [characterId, origin = *current]() {
+            [characterId, origin = *current, argTab]() {
                 if (isOpen || !compatible || generation != latestGeneration.load() ||
                     !LoadEpoch::isReady(origin.localEpoch) || api(prisma)->HasAnyActiveFocus()) {
                     return;
                 }
+                startTab = argTab;
                 openEditorReady(origin, characterId);
             });
     }
@@ -1828,9 +1830,23 @@ namespace chim {
                     return;
                 }
                 schedules.push_back({{"id", member(item, "schedule_id")}, {"name", name}, {"kind", kind}, {"destination", destination},
-                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}});
+                    {"arrive", *arrive}, {"travel", *travel}, {"duration", *duration}, {"enabled", enabled}, {"conflict", textOf(item, "conflict")}, {"status", textOf(item, "runtime_status")}});
             }
-            sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most}});
+            // Keep read-only game observations separate from the editable CHIM count and IDs.
+            auto native = Json::array();
+            const auto& rows = member(body, "skyrim");
+            if (rows.is_array() && rows.size() <= 48) {
+                for (const auto& row : rows) {
+                    const auto minute = wholeNumber(member(row, "minute"));
+                    const auto label = textOf(row, "label");
+                    const auto detail = textOf(row, "detail");
+                    if (minute && *minute >= 0 && *minute <= 1440 && !label.empty() && label.size() <= 256 && detail.size() <= 512) {
+                        native.push_back({{"arrive", *minute}, {"label", label}, {"detail", detail}});
+                    }
+                }
+            }
+            sendRelation(SideRead::SCHEDULES, schedulesRequest, "ready", {{"schedules", std::move(schedules)}, {"max", *most},
+                {"skyrim", std::move(native)}, {"availability", textOf(body, "availability")}});
         });
     }
 
@@ -1959,6 +1975,8 @@ namespace chim {
                 const int status = argResponse.status;
                 if (speechSetting && argResponse.status == 200) {
                     OpenMic::get().refreshSettings("settings_saved");
+                } else if (intent.kind == "global" && intent.key.starts_with("conversations.") && argResponse.status == 200) {
+                    ServerHandshake::get().refreshConversations(true);
                 }
                 ViewSupport::onGameThread([token, outcome, status]() { finishWrite(token, outcome, status); });
             },
@@ -2212,12 +2230,16 @@ namespace chim {
         if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
             return;
         }
+        // The page only says the read failed, so the log names which one.
+        if (std::string_view(argStatus) == "error") {
+            spdlog::warn("config_read_failed what={} id={}", reading, readingId);
+        }
         // "write" lets a reloaded page continue the save numbers. "fenced" is true while the record
         // this read is of has a save of unknown outcome that no later read has cleared.
         const auto owner = readingOwner();
         const auto state = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(request)},
             {"write", std::to_string(write)}, {"status", argStatus},
-            {"what", reading}, {"id", readingId}, {"canSave", WRITE_AVAILABLE},
+            {"what", reading}, {"id", readingId}, {"tab", startTab}, {"canSave", WRITE_AVAILABLE},
             {"fenced", !owner.empty() && isFenced(owner)}, {"data", argData}}
                                .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());

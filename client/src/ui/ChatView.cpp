@@ -13,6 +13,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/SmartWait.h"
 #include "features/context/VanillaDialogue.h"
+#include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/PlayerLineDelivery.h"
@@ -56,6 +57,7 @@
 
 namespace chim {
     namespace {
+
         // The chat modes the server last listed for the LLM Model control, [{key, name, icon, color}], at most
         // ChatView::MAX_MODEL_MODES. Game thread only.
         nlohmann::json modelModes = nlohmann::json::array();
@@ -800,7 +802,7 @@ namespace chim {
             if (const auto session = LoadEpoch::sessionOf(argEpoch)) {
                 const bool leave = NarratorDialogue::isTarget(*session);
                 switchTarget(*session, leave ? TalkTarget::NPC : TalkTarget::NARRATOR, {});
-                RE::DebugNotification(leave ? "CHIM: NPC conversation." : "CHIM: Private narrator conversation.");
+                RE::SendHUDMessage::ShowHUDMessage(leave ? "CHIM: NPC conversation." : "CHIM: Private narrator conversation.");
             }
         } else if (!ConfirmationView::openAction(argEpoch, argEpoch, "Stop all CHIM orders and replies?",
                        [](std::uint64_t token, std::uint64_t epoch, bool accepted) {
@@ -808,7 +810,7 @@ namespace chim {
                                onOrderCommand("halt", token, epoch);
                            }
                        })) {
-            RE::DebugNotification("CHIM: Cannot confirm Halt AI Actions right now.");
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Cannot confirm Halt AI Actions right now.");
         }
     }
 
@@ -872,7 +874,7 @@ namespace chim {
         // The order applies on the next player update, so the chat gives the game back at once.
         close();
         const auto notice = "CHIM: " + name + (wait ? " will wait here." : " will follow you.");
-        RE::DebugNotification(notice.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
     }
 
     void ChatView::onContinue(std::uint64_t argToken, std::uint64_t argOriginEpoch, const std::string& argPage, std::uint64_t argNote) {
@@ -934,21 +936,10 @@ namespace chim {
         reportOutcome(argPage, argRequest, "accepted");
         PushToTalk::get().cancel("smart_wait");
         close();
-        RE::DebugNotification("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
-    }
-
-    void ChatView::onRechatCommand(const std::string& argMode) {
-        // The page shows the mode in use only after this answer, so a refused value never looks chosen.
-        if (!DialogueResults::setRechatMode(argMode)) {
-            spdlog::warn("chat_command_ignored action=rechatMode reason=unknown_mode");
-        }
-        callPage(SET_RECHAT_MODE_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
-                                                   {"mode", std::string(DialogueResults::rechatMode())}}
-                                               .dump());
+        RE::SendHUDMessage::ShowHUDMessage("CHIM: Smart Wait. Choose how long to wait.", nullptr, false);
     }
 
     void ChatView::onLineDeliveryCommand(const std::string& argSpeech, const std::string& argMood, const std::string& argCustomMood) {
-        // Like Rechat, the page shows a choice only after this answer, so a refused value never looks chosen.
         if (!argSpeech.empty() && !PlayerLineDelivery::setSpeechMode(argSpeech)) {
             spdlog::warn("chat_command_ignored action=lineDelivery reason=unknown_speech_mode");
         }
@@ -1123,15 +1114,15 @@ namespace chim {
         // Shows who will answer, then takes keyboard focus so typing goes to the page. Once open, the
         // open handler given by GameEvents runs.
         if (!prisma || !view) {
-            RE::DebugNotification("CHIM chat needs Magelight UI or PrismaUI.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat needs Magelight UI or PrismaUI.", nullptr, false);
             return;
         }
         if (!domReady || !pageChecked || !isCurrentPage(domGeneration)) {
-            RE::DebugNotification("CHIM chat is still loading.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat is still loading.", nullptr, false);
             return;
         }
         if (!pageCompatible) {
-            RE::DebugNotification("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM chat files are outdated: reinstall PrismaUI/views/CHIM4 from this CHIM version.", nullptr, false);
             return;
         }
         auto* ui = RE::UI::GetSingleton();
@@ -1204,9 +1195,7 @@ namespace chim {
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
-            // Rechat mode is shown, not stored.
             {"waitListener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
-            {"rechatMode", std::string(DialogueResults::rechatMode())},
             // How the player's next ordinary line is spoken, and their mood. Shown, not stored by the page.
             {"speechMode", std::string(PlayerLineDelivery::speechMode())}, {"playerMood", std::string(PlayerLineDelivery::mood())},
             {"playerMoodCustom", PlayerLineDelivery::customMood()},
@@ -1332,6 +1321,8 @@ namespace chim {
             api(prisma)->Unfocus(view);
         }
         isOpen = false;
+        // Queued after the opening's own hold task, so a chat closed at once still lets its NPC go.
+        GameTask::add(SKSE::GetTaskInterface(), []() { ConversationManners::onChatClosed(); });
         std::lock_guard lock(cuePage.mutex);
         cuePage.chatFocused = false;
         cuePage.available = pageCompatible && cuePage.generation == domGeneration && isCurrentPage(domGeneration);
@@ -1413,8 +1404,6 @@ namespace chim {
                 return;
             }
             onSmartWait(page, request, readText("text"), token, argOriginEpoch);
-        } else if (action == "rechatMode") {
-            onRechatCommand(readText("mode"));
         } else if (action == "lineDelivery") {
             onLineDeliveryCommand(readText("speech"), readText("mood"), readText("customMood"));
         } else if (action == "llmMode") {
@@ -1901,6 +1890,53 @@ namespace chim {
         if (outcome == "accepted" || outcome == "other_game") {
             close();
         }
+    }
+
+    bool ChatView::sendTestLine(const std::string& argText, std::string& argReason) {
+        // The same targets as onSend for an ordinary line: no Director, speech shortcut, Cheat Mode or Auto Chat.
+        // The assistant and the narrator answer while either is the target; otherwise the NPC a typed line would reach.
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        const auto text = Text::limit(argText, MAX_LINE_LENGTH);
+        if (!session || !ActorCondition::onMainThread()) {
+            argReason = "no_game";
+            return false;
+        }
+        if (text.empty()) {
+            argReason = "empty";
+            return false;
+        }
+        if (AssistantDialogue::isTarget(*session)) {
+            PushToTalk::get().cancel("typed_assistant_line");
+            std::string refusal;
+            if (AssistantDialogue::send(*session, text, "typed", refusal)) {
+                return true;
+            }
+            argReason = "assistant_refused";
+            return false;
+        }
+        if (NarratorDialogue::isTarget(*session)) {
+            const auto operation = NarratorDialogue::begin(*session);
+            if (!operation) {
+                argReason = "narrator_unavailable";
+                return false;
+            }
+            PushToTalk::get().cancel("typed_narrator_line");
+            if (NarratorDialogue::sendLine(*operation, text)) {
+                return true;
+            }
+            argReason = "narrator_refused";
+            return false;
+        }
+        PlayerLineDelivery::setComplianceNext(false);
+        PlayerLineDelivery::setAutoChat(false);
+        if (onSubmit && onSubmit(text, epoch, false)) {
+            // An NPC turn is newer than a narrator reading still waiting to start.
+            NarratorDialogue::retireBook("npc_turn");
+            return true;
+        }
+        argReason = "no_target";
+        return false;
     }
 
     void ChatView::onQuery(const std::string& argPage, std::uint64_t argRequest) {

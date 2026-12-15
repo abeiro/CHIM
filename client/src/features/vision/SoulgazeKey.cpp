@@ -45,7 +45,7 @@ namespace chim {
         const auto  target = DialogueRequests::prepareTarget(problem, true);
         if (!target || std::string(target->reason) != "crosshair") {
             spdlog::info("soulgaze_key_refused gesture=double_tap reason={}", target ? "not_crosshair" : "no_listener");
-            RE::DebugNotification("CHIM: look at an NPC, then double-tap Soulgaze to update their look.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC, then double-tap Soulgaze to update their look.", nullptr, false);
             return;
         }
         stopOthers();

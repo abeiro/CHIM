@@ -409,6 +409,12 @@ namespace chim {
         return postBinary("/api/v1/speech/target", argBody, "application/json", argStop, {}, std::chrono::milliseconds(1800), 1024);
     }
 
+    ApiResponse ApiClient::postVoiceSample(const std::string& argBody, std::stop_token argStop) const {
+        // The body holds one game voice file (at most 4 MiB, base64); the server converts it with ffmpeg and answers a short JSON object.
+        return postBinary("/api/v1/tts/voice-sample", argBody, "application/json", argStop, {}, std::chrono::seconds(VOICE_SAMPLE_TIMEOUT_SECONDS),
+            16 * 1024);
+    }
+
     ApiResponse ApiClient::postVanillaDecision(const std::string& argBody, std::stop_token argStop) const {
         // The server's whole decision is bounded at about 12 s, its model call at 4 s; the answer is small.
         return postBinary("/api/v1/quests/vanilla-decide", argBody, "application/json", argStop, {}, std::chrono::seconds(8), 64 * 1024);
@@ -417,6 +423,11 @@ namespace chim {
     ApiResponse ApiClient::postHypnosis(const std::string& argBody, std::stop_token argStop) const {
         // One profile rewrite by a model; the answer is a short JSON object.
         return postBinary("/api/v1/npc/hypnosis", argBody, "application/json", argStop, {}, std::chrono::seconds(HYPNOSIS_TIMEOUT_SECONDS), 16 * 1024);
+    }
+
+    ApiResponse ApiClient::postCharacterDraft(const std::string& argBody, std::stop_token argStop) const {
+        // Leave time for game approval and the server's 90 second connector deadline.
+        return postBinary("/api/v1/edit/npc/creator", argBody, "application/json", argStop, {}, std::chrono::seconds(110), 64 * 1024);
     }
 
     ApiResponse ApiClient::postInteractPlan(const std::string& argBody, std::stop_token argStop) const {

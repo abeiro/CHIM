@@ -21,7 +21,7 @@
 {% endfor %}
     </ul>
     <details class="chim-top-menu chim-top-all" data-chim-menu>
-        <summary class="chim-top-link">☰ Pages</summary>
+        <summary class="chim-top-link"><span aria-hidden="true">☰</span> Pages</summary>
         <div class="chim-top-panel chim-top-panel-all">
 {% for group in nav.menus|map(menu => menu.sections)|reduce((all, sections) => all|merge(sections), []) %}
             <section class="chim-top-section">

@@ -1276,8 +1276,8 @@ final class EntityEditor
     /**
      * Previews an import or creates one unbound NPC using ordinary manual-create defaults.
      */
-    public function importCatalogNpc(array $body, bool $preview): array {
-        $plan = NpcCatalogImport::plan($body);
+    public function importCatalogNpc(array $body, bool $preview, ?array $catalog = null): array {
+        $plan = NpcCatalogImport::plan($body, $catalog);
         $name = $plan['values']['canonical_name'];
         $connection = $this->entityManager->getConnection();
 
@@ -1302,12 +1302,16 @@ final class EntityEditor
         }
 
         // Serialize the name check with other core_npc writers, without making names globally unique.
-        $id = $connection->transactional(function (Connection $connection) use ($checkName, $plan): int {
+        $id = $connection->transactional(function (Connection $connection) use ($checkName, $plan, $catalog): int {
             $connection->executeStatement("SET LOCAL lock_timeout = '2s'");
             $connection->executeStatement('LOCK TABLE core_npc IN SHARE ROW EXCLUSIVE MODE');
             $checkName($connection);
 
-            return $this->create(self::NPC, $plan['values'])['character_id'];
+            $id = $this->create(self::NPC, $plan['values'])['character_id'];
+            if ($plan['creation'] !== null) {
+                CharacterCreation::save($connection, (int) $id, ['recipe' => $plan['creation'], 'revision' => 0], $catalog);
+            }
+            return $id;
         });
 
         return ['character_id' => $id, 'canonical_name' => $name, 'unbound' => true];
@@ -1373,7 +1377,8 @@ final class EntityEditor
         }
 
         if ($name === 'music-connector') {
-            MusicConnector::validate($values);
+            // Each service has one preset, seeded by migration; there is nothing to add.
+            throw EditError::conflict('Music connectors are fixed presets, one per service. Change a preset instead.');
         }
         $change = fn () => $this->entityManager->persist($record);
         // A new profile's backup connector is checked; there is no earlier value to compare.
@@ -1457,7 +1462,12 @@ final class EntityEditor
             return $this->entityManager->getConnection()->transactional(function () use ($name, $metadata, $key, $values): array {
                 $record = $this->findRecord($name, $metadata, $key);
                 $this->entityManager->refresh($record, LockMode::PESSIMISTIC_WRITE);
-                MusicConnector::validate($values + $this->toArray($name, $metadata, $record));
+                $current = $this->toArray($name, $metadata, $record);
+                // A preset keeps its service.
+                if (array_key_exists('driver', $values) && $values['driver'] !== $current['driver']) {
+                    throw EditError::invalid('A music preset keeps its service.');
+                }
+                MusicConnector::validate($values + $current);
                 return $this->changeRecord($name, $metadata, $record, $values);
             });
         }
@@ -2585,6 +2595,9 @@ final class EntityEditor
                 return $topic;
             });
             return;
+        }
+        if ($name === 'music-connector') {
+            throw EditError::conflict('Music presets cannot be deleted. Turn music off in Global Settings instead.');
         }
         $record = $this->findRecord($name, $metadata, $key);
         $change = fn () => $this->entityManager->remove($record);

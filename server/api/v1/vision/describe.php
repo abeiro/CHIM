@@ -39,6 +39,11 @@ try {
         require __DIR__ . '/perception-view.php';
         return;
     }
+    // An NPC headshot the plugin rendered: stored as the NPC's portrait without being described (portrait.php).
+    if ($mode === 'portrait') {
+        require __DIR__ . '/portrait.php';
+        return;
+    }
     if ($mode !== null) {
         require __DIR__ . '/background.php';
         return;

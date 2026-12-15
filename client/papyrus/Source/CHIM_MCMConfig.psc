@@ -5,9 +5,9 @@
 ;   also writes the line back into chim.ini. SkyUI's conflict prompt guards keys of the game and other
 ;   mods; a key another CHIM control has is moved after asking, since no two CHIM keys share a code.
 ;   The unmap button unbinds a key.
-; - Rechat mode: a menu; applies at once through setConfigText and is saved to chim.ini.
-; - On/off settings, numbers (sliders) and the server addresses (text input): saved to chim.ini through
-;   setConfigFlag, setConfigNumber and setConfigText, and used from the next time the game starts.
+; - On/off settings and numbers (sliders): saved to chim.ini through setConfigFlag and setConfigNumber, and
+;   used from the next time the game starts. The server addresses are not offered here; they are set in
+;   CHIM Settings or chim.ini.
 ;   chim.dll checks every value against the setting's range, step or allowed form before saving it.
 ; Status rows are not settings and stay read-only.
 ; - Send All Factions (Status page): sends every faction of the load order to the server, as the previous
@@ -16,10 +16,7 @@
 ;   each new load order, and notifies the end when the page was left.
 ; It overrides SkyUI's OnConfigManagerReady, which SkyUI's SDK copy of SKI_ConfigBase.psc leaves
 ; out, so it compiles against SkyUI's full script sources (see docs/build-and-deploy.md). Those sources
-; are SkyUI 4's and have no text input option; the game's SkyUI 5.2 has one (option type 8, with the
-; OnOptionInputAccept event), so the address rows are added through AddOption, which both versions
-; share. SkyUI 5.2's own setter for the input box's starting text cannot be called from here, so the
-; box opens empty.
+; are SkyUI 4's.
 Scriptname CHIM_MCMConfig extends SKI_ConfigBase
 
 ; Name of this menu in the MCM list. CHIM.esp sets no ModName on the quest, and SkyUI does not
@@ -33,16 +30,13 @@ string property PAGE_WORLD = "NPCs & World" autoReadonly
 string property PAGE_STATUS = "Status" autoReadonly
 ; Most options one page shows; the help and row lookups have room for this many. Papyrus array sizes
 ; must be literals, so OnPageReset repeats this number.
-int property MAX_PAGE_OPTIONS = 32 autoReadonly
+int property MAX_PAGE_OPTIONS = 48 autoReadonly
 
 ; Kinds of setting rows.
 int property ROW_KEY = 1 autoReadonly
 int property ROW_FLAG = 2 autoReadonly
 int property ROW_NUMBER = 3 autoReadonly
-int property ROW_ADDRESS = 4 autoReadonly
 int property ROW_MENU = 5 autoReadonly
-; SkyUI 5's text input option type (OPTION_TYPE_INPUT in its SKI_ConfigBase).
-int property OPTION_TYPE_INPUT_SKYUI5 = 8 autoReadonly
 ; Longest the Send All Factions option waits on the page for the export to end, in seconds of menu time.
 float property MAX_FACTION_WAIT = 300.0 autoReadonly
 
@@ -153,18 +147,18 @@ endEvent
 
 ; Builds one page. SkyUI passes "" before a page is chosen, so Controls is the landing page.
 event OnPageReset(string a_page)
-	helpOptions = new int[32]
-	helpTexts = new string[32]
+	helpOptions = new int[48]
+	helpTexts = new string[48]
 	helpCount = 0
-	rowOptions = new int[32]
-	rowKinds = new int[32]
-	rowSettings = new string[32]
-	rowLabels = new string[32]
-	rowMin = new float[32]
-	rowMax = new float[32]
-	rowStep = new float[32]
-	rowFormats = new string[32]
-	rowZeroTexts = new string[32]
+	rowOptions = new int[48]
+	rowKinds = new int[48]
+	rowSettings = new string[48]
+	rowLabels = new string[48]
+	rowMin = new float[48]
+	rowMax = new float[48]
+	rowStep = new float[48]
+	rowFormats = new string[48]
+	rowZeroTexts = new string[48]
 	rowCount = 0
 	leftPulse = -1
 	rightPulse = -1
@@ -250,13 +244,6 @@ event OnOptionDefault(int a_option)
 		endif
 	elseif kind == ROW_MENU && setting == "VR.TargetMode"
 		SaveTargetMode(a_option, 0)
-	elseif kind == ROW_MENU
-		SaveMenu(a_option, setting, CHIM_Functions.getConfigTextDefault(setting))
-	elseif kind == ROW_ADDRESS
-		string defaultText = CHIM_Functions.getConfigTextDefault(setting)
-		if ShowMessage("Set " + rowLabels[row] + " back to " + AddressText(defaultText) + "?\n\nIt is used from the next time the game starts.", true, "$Yes", "$No")
-			SaveAddress(setting, defaultText)
-		endif
 	endif
 endEvent
 
@@ -338,7 +325,6 @@ event OnOptionSliderAccept(int a_option, float a_value)
 	endif
 endEvent
 
-; Rechat mode: the modes the server accepts, current one selected.
 event OnOptionMenuOpen(int a_option)
 	if micPicker >= 0 && a_option == micPicker
 		SetMenuDialogOptions(CHIM_Functions.microphoneChoices())
@@ -356,9 +342,6 @@ event OnOptionMenuOpen(int a_option)
 		SetMenuDialogDefaultIndex(0)
 		return
 	endif
-	SetMenuDialogOptions(RechatModes())
-	SetMenuDialogStartIndex(RechatModeIndex(CHIM_Functions.getConfigText(rowSettings[row])))
-	SetMenuDialogDefaultIndex(RechatModeIndex(CHIM_Functions.getConfigTextDefault(rowSettings[row])))
 endEvent
 
 event OnOptionMenuAccept(int a_option, int a_index)
@@ -374,19 +357,6 @@ event OnOptionMenuAccept(int a_option, int a_index)
 	if row >= 0 && rowSettings[row] == "VR.TargetMode"
 		SaveTargetMode(a_option, a_index)
 		return
-	endif
-	string[] modes = RechatModes()
-	if row >= 0 && a_index >= 0 && a_index < modes.Length
-		SaveMenu(a_option, rowSettings[row], modes[a_index])
-	endif
-endEvent
-
-; SkyUI 5's text input dialog was accepted for a server address. An empty entry changes nothing, since
-; the box opens empty; Default restores the built-in address.
-event OnOptionInputAccept(int a_option, string a_input)
-	int row = RowOf(a_option, ROW_ADDRESS)
-	if row >= 0 && a_input != ""
-		SaveAddress(rowSettings[row], a_input)
 	endif
 endEvent
 
@@ -580,14 +550,7 @@ event OnConfigClose()
 	endif
 endEvent
 
-; Rechat follow-ups between NPCs and the Recent Context viewer.
 function ShowDialogue()
-	AddHeaderOption("Rechat")
-	AddRechatMode("Rechat", "Dialogue.RechatMode", "Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first.")
-	AddNumber("Max Follow-ups", "Dialogue.RechatMaxTurns", 0.0, 20.0, 1.0, "{0}", "Unlimited", "NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load.")
-	AddFlag("Stop While Sneaking", "Dialogue.RechatOffWhileSneaking", "No follow-up is requested while you sneak.")
-
-	SetCursorPosition(1)
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context at Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.")
 	AddFlag("Info HUD at Startup", "Menu.ShowInfoHud", "Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu's Info HUD switch still turns it on or off until you quit.")
@@ -599,6 +562,7 @@ function ShowWorld()
 	AddNumber("NPC Discovery Range", "Npcs.AddDistance", 0.0, 16384.0, 256.0, "{0} units", "No limit", "NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.")
 	AddNumber("Hearing Range", "Context.ListenDistance", 256.0, 16384.0, 128.0, "{0} units", "", "Ambient dialogue farther than this is not reported. About 70 units per metre.")
 	AddNumber("Nearby Actor Range", "Context.NearbyDistance", 512.0, 32768.0, 256.0, "{0} units", "", "Actors within this distance are sent with each of your lines, so the line can name them.")
+	AddFlag("Perception", "Perception.Enabled", "Lets NPCs use what they see when replying. NPC perception must also be on in the server settings.")
 
 	SetCursorPosition(1)
 	AddHeaderOption("Seats")
@@ -606,7 +570,7 @@ function ShowWorld()
 	AddNumber("Seat Duration", "Seat.DurationGameHours", 0.5, 72.0, 0.5, "{1} game hours", "", "How long a seated NPC stays seated, in in-game hours.")
 endFunction
 
-; The plugin's state when the page opened on the left, the server addresses on the right.
+; The plugin's state when the page opened, and the server catalog exports.
 function ShowStatus()
 	AddHeaderOption("Status When Opened")
 	AddStatus("chim.dll", CHIM_Functions.getChimVersion(), "Version and build of the running CHIM plugin.")
@@ -620,11 +584,6 @@ function ShowStatus()
 	AddHelp(exportVoicesOption, "Sends one available sample per voice type to your CHIM server. Use TTS Studio to prepare provider voices after the export finishes.")
 	sendFactionsOption = AddTextOption("Send All Factions", StatusText(progress.Length == 6 && progress[0] == 1, "Running", "Send"))
 	AddHelp(sendFactionsOption, "Sends every faction of your load order, all plugins, so the server's Factions page lists them before you meet their members. Runs once on its own for each new load order; use this after adding faction mods mid-game. Stay on this page until the final message.")
-
-	SetCursorPosition(1)
-	AddHeaderOption("Server Address")
-	AddAddress("API", "Connection.ApiUrl", "Address chim.dll sends requests to, as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.")
-	AddAddress("Socket", "Connection.SocketUrl", "Address the server pushes messages through, as ws:// or http://host[:port]/path. From API URL (empty, the default) uses the API address + /ws.")
 endFunction
 
 ; Send All Factions: starts chim.dll's faction export and waits on this page, showing the progress on the
@@ -859,80 +818,6 @@ function SaveTargetMode(int a_option, int a_index)
 			ShowMessage("Could not save the conversation target.", false)
 		endif
 	endif
-endFunction
-
-; Rechat mode as a menu of the modes the server accepts. It applies at once.
-function AddRechatMode(string a_label, string a_setting, string a_help)
-	int option = AddMenuOption(a_label, RechatModeName(CHIM_Functions.getConfigText(a_setting)))
-	AddRow(option, ROW_MENU, a_setting, a_label)
-	AddHelp(option, a_help + " Applies at once, like the chat's Rechat control, and is saved to chim.ini's " + a_setting + ". Default: Off.")
-endFunction
-
-function SaveMenu(int a_option, string a_setting, string a_mode)
-	int result = CHIM_Functions.setConfigText(a_setting, a_mode)
-	if result < 0
-		ShowMessage("chim.dll refused this mode. Check chim.log.", false)
-		return
-	elseif result == 3
-		ShowMessage("The mode works now, but chim.ini could not be saved, so it lasts only until you quit.", false)
-	endif
-	SetMenuOptionValue(a_option, RechatModeName(CHIM_Functions.getConfigText(a_setting)))
-endFunction
-
-; Rechat modes as the menu lists them; chim.dll accepts these names in any case.
-string[] function RechatModes()
-	string[] modes = new string[5]
-	modes[0] = "Off"
-	modes[1] = "Tight"
-	modes[2] = "Conversational"
-	modes[3] = "Group"
-	modes[4] = "Random"
-	return modes
-endFunction
-
-; Index of a_mode in RechatModes (case ignored, as Papyrus compares strings); 0 (Off) when unknown.
-int function RechatModeIndex(string a_mode)
-	int index = RechatModes().Find(a_mode)
-	if index < 0
-		return 0
-	endif
-	return index
-endFunction
-
-string function RechatModeName(string a_mode)
-	string[] modes = RechatModes()
-	return modes[RechatModeIndex(a_mode)]
-endFunction
-
-; A server address, edited in SkyUI 5's text input dialog and saved for the next game start.
-function AddAddress(string a_label, string a_setting, string a_help)
-	int option = AddOption(OPTION_TYPE_INPUT_SKYUI5, a_label, AddressText(CHIM_Functions.getConfigText(a_setting)), 0.0, 0)
-	AddRow(option, ROW_ADDRESS, a_setting, a_label)
-	AddHelp(option, a_help + " Select to type a new address; the box opens empty, and an empty entry changes nothing. Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini's " + a_setting + "; the connection keeps its current address until the game restarts. Default restores the built-in address.")
-endFunction
-
-; How an address shows: the empty socket address is made from the API address.
-string function AddressText(string a_address)
-	if a_address == ""
-		return "From API URL"
-	endif
-	return a_address
-endFunction
-
-function SaveAddress(string a_setting, string a_address)
-	int result = CHIM_Functions.setConfigText(a_setting, a_address)
-	if result == -2
-		ShowMessage("https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).", false)
-		return
-	elseif result < 0
-		ShowMessage("\"" + a_address + "\" is not an address chim.dll can use.\n\nType it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.", false)
-		return
-	elseif result == 0
-		ShowMessage(NotSavedText(), false)
-		return
-	endif
-	ShowMessage("Saved. Restart the game to connect to the new address.", false)
-	ForcePageReset()
 endFunction
 
 ; Help ending for a setting saved for the next start.

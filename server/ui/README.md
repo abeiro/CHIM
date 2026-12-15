@@ -23,7 +23,7 @@ separately from the main NPC Save; the displayed choices come from the server.
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 (CHIM Home), four menus from `nav.menus` in `ui/nav.php` (**Playthrough**;
-**World**: Characters and Places & Lore; **Settings**: Settings (with Prompts Manager),
+**World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and **Distro Home**, a link out to the
@@ -32,7 +32,23 @@ with their icons, its sections side by side; one opens at a time and Escape or a
 outside click closes it, and double-clicking a menu title opens its first page
 (`assets/top-nav.js`). Under the bar, a row shows the
 pages of the current page's menu, one box per section
-(`components/chim-nav.twig`). Below 1000px the menus fold into one **Pages** menu. The legacy Narration position is the Narrators
+(`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
+bar** there instead (`components/settings-nav.twig`, `assets/settings-shell.css`),
+in the top bar's format: every section of the menu side by side under a small
+heading, the current page underlined in orange, and a Search button at the right
+end. When the pages do not fit, they scroll sideways. Below 1000px the menus fold into one **Pages** menu.
+
+**Search** (Ctrl K or Cmd K on any page of the HerikaServer shell, or the
+Settings bar's Search button; `components/settings-search.twig`,
+`assets/settings-search.js`) finds settings, pages, connectors, prompts,
+plugins, profiles and NPCs, and opens the one chosen; it changes nothing. Pages
+come from `ui/nav.php`. The first time it opens it reads the setting names and
+places from `settings.js` (`ChimSettings.catalog`), the settings and their saved
+values from `/api/v1/edit` and `/api/v1/edit/config`, the connector lists, the
+prompt catalog and the installed plugins; profiles and NPCs are asked of the
+server while typing. A setting found on the Settings page opens in place through
+its row link (`#setting-global-<key>`), which keeps unsaved drafts; other
+results are links that page's unsaved-changes guard still checks. The legacy Narration position is the Narrators
 page of the World menu's Characters section (see Narrators below), a working page. The
 legacy Action Editor position now opens the read-only
 Action Catalog, and the Prompts Manager position opens the Prompts Manager
@@ -109,7 +125,7 @@ by `assets/page-shell.css`. Both shells load that file last.
   `chim-page-head-actions`). The purpose line is short and accurate; longer
   guidance goes below the bar as lead text.
 - **Where the bar goes.** It is the first thing in the page, on every page.
-  The five Global Settings categories are pages of the Settings menu, so Settings,
+  The seven Global Settings categories are pages of the Settings menu, so Settings,
   Profiles, Narrators and Player open with the bar too. On TTS pages the
   Connectors/Studio switch sits inside the bar.
 - **New tabs.** A Control Panel tab adds its purpose line to `control_notes`
@@ -127,7 +143,8 @@ scroll sideways on a phone.
 - Page titles are in Title Case and match the navigation label; section
   headings, labels, pills and buttons below them are in sentence case. A page
   has one `h1`; sections use `h2` and `h3`.
-- Green is only for buttons that save, create or upload a change. Red is only
+- Buttons follow the one family in `assets/buttons.css` (see "Buttons" below).
+  Green is only for buttons that save, create or upload a change. Red is only
   for risky actions (delete, reset, wipe). Search, filter, refresh, export,
   preview, test and paging buttons use the neutral secondary style, and Cancel
   is always neutral.
@@ -135,6 +152,33 @@ scroll sideways on a phone.
   Titles, headings, buttons and badges have none.
 - The document title is `Page · CHIM`, for example `API Keys · CHIM`; tabs that
   are separate pages (Roleplay, Control Panel) each name their own tab.
+
+### Buttons
+
+Every page shares one button family, `assets/buttons.css`, with its colours and
+sizes as `--chim-btn-*` tokens in `assets/css/tokens.css`. Both shells load it
+after the page styles. Pick a button by what it does:
+
+| Role | Class | Use |
+| --- | --- | --- |
+| Primary (green) | `btn-save` | The one main commit of a header, card or dialog: Save, Create, Upload, Apply changes. |
+| Secondary (grey) | `btn-secondary`, or none | Everything else that acts: Export, Test, Search, Apply filter, Refresh, paging, Cancel. |
+| Danger (red) | `btn-danger` | Only actions that destroy or reset. The confirm button names the thing ("Delete save"). |
+| Ghost | `btn-linklike` | Repeated row actions such as View and Copy, so tables stay calm. |
+| Selected | `aria-pressed="true"`, `aria-current` or `.active` | The chosen letter, filter or view in a group: accent outline, never a fill that reads as Save. |
+
+- Sizes: default 36px; small 30px (`btn-sm`, Control Panel `btn-base`, filter
+  letters); large 44px (`btn-lg`). They match the input heights. Server Logs'
+  inline Trace and Copy tools are the one micro size, as ghost buttons.
+- One radius (6px), one weight (600) and one focus ring for every button. Page
+  CSS sets only layout (margin, width, flex), never a button's colour or type.
+- A submit button is grey unless its class names a role, so give a real save
+  `btn-save`.
+- Footers put Cancel and secondary actions first and the primary or danger
+  button last.
+- A header with more actions than fit uses the More menu (`.chim-more`, as in
+  the NPC editor): the common actions stay visible, the rest go in the menu,
+  and risky ones sit after a rule in red text.
 
 This slice makes no provider requests and changes no database schema or API.
 It must also work below an installation prefix, e.g.
@@ -145,6 +189,23 @@ The UI is available at `/ui/` below the application path, for example
 `http://localhost/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
+Global has seven categories (the `settings_tab` keys stay as they were, so old
+links work): **Models** (`global-connectors`), **Voice** (`voice`),
+**Conversation** (`prompt-rechat`), **Knowledge** (`context-knowledge`),
+**Memory** (`ai-memory`), **World** (`world`) and **Lore** (`lore`). `settings.js`
+holds where each setting goes (`placement`), its plain label (`labels`) and its
+plain description (`descriptionText`); the server keeps its fuller description
+for the API and the assistant. Settings most players never change are marked
+advanced (`advancedSettings`) and stay hidden on Global until **Show advanced**
+(remembered in this browser); a Search or row link to one shows them. Short
+related rows (event checklists, rumor tables) share a compact card
+(`compactGroups`). Settings edited elsewhere or not by players (the assistant
+bubble's, NPC-only Background Life rules, the open mic microphone and
+calibration the game sets, test-only modes and storage caps) have no row
+(`unlistedSettings`). The **Prompt sections** list is the one control for the
+first-meeting note, player identity, power awareness, nearby and listener
+factions, ground items and active quests: the old `context.include.*` switches
+have no row and only leave a part out when a value saved earlier turned them off.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an
@@ -301,14 +362,20 @@ is included when available. Clearing a checkbox omits it. **Inherit** removes
 the NPC's list, while saving with every box checked keeps an explicit empty
 list. The ordinary **Save** applies the choice to this NPC's dialogue and Rechat.
 
-On Configuration → NPCs, **Import NPC from JSON** previews one JSON export and creates
-a new, unbound catalog record after confirmation. Use **Import Bio** in the
-editor to copy biography fields into an existing NPC. A catalog import does
-not match by name or give the new record a Skyrim actor. Administrators who
-already know an unused, verified plugin and local reference can use the
-[NPC actor edit API](../api/v1/editing/README.md#rules) to create a link to the
-new character ID. Check the actor reference first and preserve any existing
-link.
+Open **Create Character** in the in-game CHIM master menu with Magelight UI
+or PrismaUI. Start a character or paste a version 1.0 export under **Import
+character JSON**. Save the character before choosing **Spawn character**.
+In **Basic**, describe a character or leave the prompt blank for a random
+draft. Review the result before choosing **Save character** or **Save & Spawn**.
+Switch to **Advanced** for manual editing, saved profiles, JSON import, voice,
+goals, inventory and placement. Optional AI tools let you regenerate individual
+sections and lock fields. Both modes share one draft, prompt and set of locks.
+
+Generation sends the idea, current location, relevant fixed details and a
+shortlist of catalog choices to the configured biography model. It falls back
+to the large background model, then Characters & World. Manual creation works
+without a model. **Save & Spawn** saves first. If placement fails, retry from
+the saved profile. The web editor still supports **Import Bio** for existing NPCs.
 
 The profile sidebar searches and pages 50 records by ID. Previous/Next preserve the open
 editor and all drafts; record links and `profile_offset` retain the list page
@@ -771,19 +838,20 @@ Below it, the journal shows their thoughts, diary entries and letters, newest
 first; a click on a name filters it. Data comes from `GET /api/v1/bgl/journal`.
 See `managers/BglManager/README.md`.
 
-### Descriptions
+### Items
 
-Configuration → Descriptions browses supplied descriptions and custom overrides
+Configuration → Items browses supplied items and custom overrides
 by plugin/local base FormID. Search, A–Z, custom-only filtering and paging keep
 the current selection. Add/Edit reads the current saved revision before changing
-custom text; supplied text remains read-only. Blank custom text uses supplied
-text, and null values are explicit controls.
+names, descriptions and tags. Supplied records stay read-only. Blank custom
+descriptions use the stock text. Character creation can use a plugin and ID alone.
 
-Import UTF-8 donor CSV (`plugin,baseid,name,description`) or native JSON, review
+Import UTF-8 CSV (`plugin,baseid,name,description,tags`) or native JSON, review
 every affected row and replacements, then confirm one atomic apply. Export
 Custom CSV or JSON downloads the complete custom set; JSON preserves nulls.
 Reset requires a complete JSON backup download request and explicit confirmation.
-The example download uses the donor columns. Transfers are capped at 2,000 rows
+Legacy four-column exports and creator files with `form_id` work too.
+Omitted columns preserve existing values. Transfers are capped at 2,000 rows
 and 4 MiB without partial results. See [evidence and limits](evidence/descriptions.md).
 
 ### Animations
@@ -802,18 +870,36 @@ installed plugin's manifest declares (`provides.actions`), with owners,
 same-ID claims and per-turn conditions. It reads `core_plugins` rows and
 manifests only; it never runs the plugin host, hooks or providers, and it
 cannot tell whether an action is registered or offered to an NPC on a turn.
-A failed plugin read shows an alert while built-ins stay listed. Search,
-source filter and list/detail selection run locally in `action-catalog.js`;
-without JavaScript every entry is shown. Beyond declared action metadata,
-nothing on the page edits actions; the donor editor's other write operations
-remain out of scope (see [the authoring boundary](evidence/action-editor-contract.md)).
+A failed plugin read shows an alert while built-ins stay listed. One toolbar
+holds search, a status filter (All, On, Off, Changed, Built-in, Plugin),
+category chips with counts, and **Test an NPC**. `action-catalog.js` groups the
+rows by category and filters them locally; without JavaScript every entry is
+shown in one list. The page edits the metadata and offer rules of every built-in
+and plugin content action (a plugin's `content.actions`); the donor editor's
+other write operations remain out of scope (see
+[the authoring boundary](evidence/action-editor-contract.md)).
 
-A built-in action whose render carries a metadata projection shows **Edit
-metadata** in Details. A plugin declaration carries none, because the page
-render never starts the plugin host. Opening its Details reads
+Each row has an on/off switch that saves at once
+(`PUT /edit/action-metadata/{owner}/{id}` with `expected_revision`), and each
+category header's switch turns every shown action of that category on or off in
+one `POST /edit/action-metadata/batch` with fresh revisions. Clicking a row opens
+the editor: **Text** (label, summary, description, result message), **Behaviour**
+(on/off, Ask before doing this where it applies, category, the action's typed
+values such as the price cap or a content action's plugin settings, and its
+cooldown) and **When offered** (name and
+faction lists and the context rules). One **Save** writes the metadata and then
+the offer policy at the revision the first write returned, because both share one
+row revision; **Reset to default** resets both. Read-only details (wire name,
+owner, inputs, confirmation family, plugin facts) sit under **Advanced**.
+A content action has no Delete: disable or uninstall its plugin. **Test an NPC** opens
+the offer preview, which names the rule that hid an action on the recorded turn.
+Interact recipes sit in a collapsed panel at the bottom.
+
+A plugin declaration carries no metadata projection, because the page render
+never starts the plugin host. Opening its editor reads
 `GET /api/v1/edit/action-metadata` once per page (local browsers only; the route
 loads enabled plugins' registrations, never dialogue hooks, provider
-descriptions, handlers or models). A failed read is not cached: the section shows
+descriptions, handlers or models). A failed read is not cached: the editor shows
 the error and **Try again**. The section then matches the exact owner (manifest
 id, such as `rumor-desk`) and case-sensitive action ID (such as `TellSecret`):
 
@@ -909,6 +995,20 @@ When rows need human review, request that download before explicitly choosing
 to review only the compatible additions for native import. This opens the
 existing native preview; applying still requires its separate confirmation.
 Oversized native additions remain downloadable intact, with import disabled.
+
+### Home world blocks
+
+Home opens on the playthrough's world, not on server status. Under the active
+playthrough it shows the Background Life board (the same `ChimBglMap` map and
+roster panel as the Background Life page), the latest Adventure log chapter
+beside Recent dialogue, then rumors, the Civil War holds (Dynamic Oghma World
+State), the newest Background Life letter, Soulgaze picture and bard song.
+`assets/home-world.js` draws them from the GETs their own pages use
+(`bgl/maps`, `bgl/map`, `bgl/journal`, `event-calendar`, `oghma-updates`,
+`gallery`, `music/songs`) and their own markup and CSS (`roleplay.css`,
+`knowledge.css`). Each block stays hidden until it has something to show, and
+nothing on Home calls an AI provider or asks the game. Service status is one
+ribbon under the cards; shortcuts moved into "More stats & tools".
 
 ### Home Detected Mods
 

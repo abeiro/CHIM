@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager;
 
+use Chim\Core\DbManager\Dao\ActionBaseDAO;
 use Chim\Core\DbManager\Dao\ActionMetadataDAO;
 use Chim\Core\DbManager\Dao\ActionOfferCaptureDAO;
 use Chim\Core\DbManager\Dao\ActionReceiptDAO;
@@ -41,6 +42,7 @@ use Chim\Core\DbManager\Dao\QuestAuthoringDAO;
 use Chim\Core\DbManager\Dao\VanillaQuestDecisionDAO;
 use Chim\Core\DbManager\Dao\QuestMilestoneDAO;
 use Chim\Core\DbManager\Dao\OghmaGameplayDAO;
+use Chim\Core\DbManager\Dao\RumorScanDAO;
 use Chim\Core\DbManager\Dao\OghmaUpdateDAO;
 use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\DbManager\Dao\InteractCompositionDAO;
@@ -49,6 +51,7 @@ use Chim\Core\DbManager\Dao\IttConnectorDAO;
 use Chim\Core\DbManager\Dao\LlmConnectorDAO;
 use Chim\Core\DbManager\Dao\LlmRequestLogDAO;
 use Chim\Core\DbManager\Dao\LocationDAO;
+use Chim\Core\DbManager\Dao\MediaRequestLogDAO;
 use Chim\Core\DbManager\Dao\LocationCatalogReadDAO;
 use Chim\Core\DbManager\Dao\EventTypeReadDAO;
 use Chim\Core\DbManager\Dao\HomeSummaryReadDAO;
@@ -107,6 +110,7 @@ final class Database
 {
     // Every DAO that needs the shared EntityManager. A new DAO is added here and nowhere else.
     private const DAOS = [
+        ActionBaseDAO::class,
         ActionMetadataDAO::class,
         ActionOfferCaptureDAO::class,
         ActionReceiptDAO::class,
@@ -140,12 +144,14 @@ final class Database
         QuestMilestoneDAO::class,
         OghmaUpdateDAO::class,
         OghmaGameplayDAO::class,
+        RumorScanDAO::class,
         OghmaUpdateRuleDAO::class,
         InteractCompositionDAO::class,
         InteractRunDAO::class,
         IttConnectorDAO::class,
         LlmConnectorDAO::class,
         LlmRequestLogDAO::class,
+        MediaRequestLogDAO::class,
         LocationDAO::class,
         LocationCatalogReadDAO::class,
         EventTypeReadDAO::class,

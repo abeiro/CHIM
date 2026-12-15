@@ -178,7 +178,7 @@
 
 {% macro search(opts) %}
 {% set o = {class: 'list-filters', label: 'Search', id: 'search', name: 'q', placeholder: '', hidden: {},
-    button_class: 'btn-primary', button: 'Search'}|merge(opts|default({})) %}
+    button_class: 'btn-secondary', button: 'Search'}|merge(opts|default({})) %}
 <form class="{{ o.class }}" method="get" role="search" aria-label="{{ o.label }}">
 {% for name, value in o.hidden %}
                     <input type="hidden" name="{{ name }}" value="{{ value }}">

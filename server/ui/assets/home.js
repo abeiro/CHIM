@@ -67,7 +67,7 @@
         if (disposed || retireServer) return;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-server-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-server-heading');
-        dialog.innerHTML = '<header><h2 id="home-server-heading">Recorded Server</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Saved release and check information for this installation. Current service and game status are not checked here.</p><div data-record></div><nav class="home-pager" aria-label="Saved record"><p data-status role="status"></p><button type="button" data-refresh>Refresh saved record</button></nav>';
+        dialog.innerHTML = '<header><h2 id="home-server-heading">Recorded server</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Saved release and check information for this installation. Current service and game status are not checked here.</p><div data-record></div><nav class="home-pager" aria-label="Saved record"><p data-status role="status"></p><button type="button" data-refresh>Refresh saved record</button></nav>';
         document.body.append(dialog);
         let closed = false, controller = null;
         const refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -135,7 +135,7 @@
         manifestSequence++;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-mods-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-mods-heading');
-        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected Mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Latest server-wide plugin report; older plugins absent from it are excluded. Recorded state, not proof the game is running.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load Order</th><th scope="col">Plugin</th><th scope="col">FormID Prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Latest server-wide plugin report; older plugins absent from it are excluded. Recorded state, not proof the game is running.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">FormID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -197,7 +197,7 @@
     };
     const gameTime = clock => clock?.date ? clock.date + (clock.time ? ', ' + clock.time : '') : 'Not recorded';
 
-    // Saved playthroughs (donor Playthrough Saves picker), read-only: newest update first, opened in Settings › Player.
+    // Saved playthroughs (donor Playthrough Saves picker), read-only: newest update first, opened in Player.
     // The game sets the active playthrough; nothing here switches, creates, imports or deletes one.
     const savesButton = root.querySelector('[data-home-saves]');
     const SAVES_PAGE = 25;
@@ -223,8 +223,8 @@
         if (disposed || retireSaves) return;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-saves-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-saves-heading'); dialog.setAttribute('aria-describedby','home-saves-help');
-        dialog.innerHTML = '<header><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-saves-close" data-close>Close</button></header>'
-            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Settings › Player. The game decides which save is playing; this list cannot switch it.</p>'
+        dialog.innerHTML = '<header><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header>'
+            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Player. The game decides which save is playing; this list cannot switch it.</p>'
             + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
             + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created (UTC)</th><th scope="col">Updated (UTC)</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div>';
         document.body.append(dialog);
@@ -293,7 +293,7 @@
                         return `<tr${classes ? ` class="${classes}"` : ''} data-save-row="${escape(item.playthrough_id)}"><td data-label="Save"><strong>${escape(window.SaveLabel.name(item))}</strong>${detail ? `<br><small>${escape(detail)}</small>` : ''}</td>`
                             + `<td data-label="Status">${item.active ? '<strong>Playing now</strong>' : ''}</td>`
                             + `<td data-label="Created (UTC)">${escape(utc(item.created_at))}</td><td data-label="Updated (UTC)">${escape(utc(item.updated_at))}</td>`
-                            + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Settings › Player">Open in Player</a></td></tr>`;
+                            + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Player">Open in Player</a></td></tr>`;
                     }).join('');
                     offset = value.total ? requested : 0; total = value.total;
                     region.hidden = total === 0;
@@ -333,16 +333,18 @@
     const character = root.querySelector('[data-home-character]'), gameClock = root.querySelector('[data-home-gametime]');
     // home-health.js reads the active playthrough and its last activity from here instead of asking again.
     const announce = detail => root.dispatchEvent(new CustomEvent('chimhome:playthrough', {detail}));
+    // Book reads left Home's tiles for the Chronicle; a count whose element is absent is read but not shown.
     const scopedStats = ['[data-total-events]','[data-book-reads]'].map(selector => root.querySelector(selector));
     const statsProblem = message => {
-        for (const value of scopedStats) { value.textContent = '–'; value.closest('.home-stat, .hd-number').dataset.state = 'error'; }
+        for (const value of scopedStats) { if (!value) continue; value.textContent = '–'; value.closest('.home-stat, .hd-number').dataset.state = 'error'; }
         statsStatus.dataset.state = 'error'; statsStatus.textContent = message;
     };
-    // Widgets fail independently; one missing read must not erase another widget's evidence.
+    // Widgets fail independently; one missing read must not erase another widget's evidence. A widget whose card is not
+    // on Home still reads, for what it sets elsewhere (the game clock, the recorded player name).
     const widget = async (selector, read) => {
         const target = root.querySelector(selector);
-        try { const html = await read(); if (!disposed) target.innerHTML = html; }
-        catch (error) { if (!disposed) target.innerHTML = `<p data-state="error">${escape(sentence(error.message))} Refresh Home to retry.</p>`; }
+        try { const html = await read(); if (!disposed && target) target.innerHTML = html; }
+        catch (error) { if (!disposed && target) target.innerHTML = `<p data-state="error">${escape(sentence(error.message))} Refresh Home to retry.</p>`; }
     };
     // Optional saved facts populate independently of the existing Home reads.
     const renderSummary = async (scope) => {
@@ -352,15 +354,15 @@
 
         const stats = root.querySelector('[data-home-summary-stats]');
         const metrics = [
-            ['Oghma Articles', summary.oghma?.supplied_articles],
-            ['Custom Oghma Entries', summary.oghma?.custom_rows],
-            ['Shared Memory Records', summary.memory?.count],
-            ['Player Diary Entries', summary.diary?.eligible_count],
-            ['Recorded Deaths', summary.events?.death],
-            ['Recorded Player Dialogue', summary.events?.player_input],
+            ['Lore Oghma articles', summary.oghma?.supplied_articles],
+            ['Custom Oghma entries', summary.oghma?.custom_rows],
+            ['Shared memory records', summary.memory?.count],
+            ['Player diary entries', summary.diary?.eligible_count],
+            ['Recorded deaths', summary.events?.death],
+            ['Recorded player dialogue', summary.events?.player_input],
         ];
         for (const [label, count] of metrics) {
-            if (!Number.isSafeInteger(count) || count < 0) continue;
+            if (!stats || !Number.isSafeInteger(count) || count < 0) continue;
             const tile = document.createElement('div');
             tile.className = 'home-stat';
             tile.innerHTML = '<span class="home-stat-value"></span><span class="home-stat-label"></span>';
@@ -444,9 +446,9 @@
                 // The playthrough ID is in the card head; these are the remaining facts.
                 const fact = (label,value) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`;
                 return '<dl class="home-facts">'
-                    + fact('Last Recorded Activity (UTC)',utc(lastAt))
-                    + fact('Saved Conversation Mode',settings.get('llm.conversation_mode') ?? 'Unavailable')
-                    + fact('Saved Conversation History',settings.get('context.history_mode') ?? 'Unavailable')
+                    + fact('Last recorded activity (UTC)',utc(lastAt))
+                    + fact('Saved conversation mode',settings.get('llm.conversation_mode') ?? 'Unavailable')
+                    + fact('Saved conversation history',settings.get('context.history_mode') ?? 'Unavailable')
                     + '</dl>';
             }),
             widget('[data-dialogue]',async () => {
@@ -484,7 +486,7 @@
                     const [all,books] = await Promise.all([events({limit:'1'}),events({limit:'1','filter[event_type]':'book.read'})]);
                     if (disposed) return;
                     if (!Number.isSafeInteger(all.total) || !Number.isSafeInteger(books.total) || all.total < 0 || books.total < 0) throw new Error('Event counts could not be verified.');
-                    scopedStats[0].textContent = String(all.total); scopedStats[1].textContent = String(books.total);
+                    scopedStats.forEach((value, index) => { if (value) value.textContent = String([all.total, books.total][index]); });
                 } catch (error) { if (!disposed) statsProblem(sentence(error.message) + ' Refresh Home to retry.'); }
             })(),
         ]);
@@ -500,7 +502,7 @@
         window.ChimHomeSkyrimStats?.unavailable();
         status.dataset.state = 'error'; status.textContent = sentence(error.message) + ' Refresh Home to retry.';
         announce({scope: null, error: error.message});
-        for (const selector of ['[data-world]','[data-dialogue]']) root.querySelector(selector).innerHTML = '<p data-state="error">Playthrough widgets unavailable.</p>';
+        for (const selector of ['[data-world]','[data-dialogue]']) { const node = root.querySelector(selector); if (node) node.innerHTML = '<p data-state="error">Playthrough widgets unavailable.</p>'; }
         statsProblem('Playthrough counts unavailable.');
     });
 })();

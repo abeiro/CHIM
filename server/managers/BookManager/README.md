@@ -368,3 +368,14 @@ the stored content, with no older version kept. A reading therefore keeps only
 the text hash: after a change, `restore()` refuses it and the player starts the
 book again. Keeping a copy of the text in each checkpoint would let an old
 reading continue, but it would repeat up to 200,000 bytes in every save point.
+
+## Letter pages
+
+`LetterPage` draws a letter in handwriting for `POST /api/v1/books/letter-page` (`{title, text}`). The
+answer holds a transparent PNG as base64 (`png`), drawn three times larger than the `width` and `height`
+the game shows it at. The whole text goes on one page, because a note in the game has no second one:
+the writing gets smaller until it fits. `422` means the letter cannot be drawn (an alphabet the font
+lacks, or far too much text) and the game shows its plain text. Nothing is stored. The page and the font
+(Gloria Hallelujah, SIL Open Font License) are in `resources/letters/`; it needs PHP GD with FreeType.
+When the look changes, raise `PAGE_VERSION` in the plugin's `BglLetterNotes.h`, or letters already drawn
+keep the old one.

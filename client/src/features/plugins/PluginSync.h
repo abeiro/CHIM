@@ -7,6 +7,7 @@
 // docs/plugins/sync.md. The answer's removed list becomes CHIM_PluginRemoved, sent once per removal.
 // A failed upload is reported to POST plugins/sync/problem, so Server Plugins shows it. The game's own state files
 // (installed versions, announced removals, the hash cache) live in the SKSE log folder, out of the mod folders.
+// Once per game load, each enabled plugin whose manifest names a load_script has <load_script>.OnChimGameLoaded() called.
 
 #pragma once
 
@@ -48,7 +49,8 @@ namespace chim {
         static constexpr auto REMOVED_SENT_FILE = "chim_plugins_removed.json";
         static constexpr std::size_t MAX_REMOVED = 256;
         // Status codes of the sync.md state table.
-        static constexpr int STATUS_PENDING = 1;
+        static constexpr int PENDING_STATUS = 1;
+        static constexpr int ENABLED_STATUS = 2;
         static constexpr int STATUS_INCOMPATIBLE = 4;
         static constexpr int STATUS_FAILED = 5;
 
@@ -104,6 +106,14 @@ namespace chim {
         // Any thread: while a game is loaded, sends CHIM_PluginRemoved (strArg = plugin id) for each removal of the
         // last sync answer not sent before, and remembers it in REMOVED_SENT_FILE. Does nothing without a loaded game.
         void sendRemovedEvents();
+
+        // The global Papyrus function a manifest's load_script names, called with no arguments.
+        static constexpr auto LOAD_HOOK_FUNCTION = "OnChimGameLoaded";
+
+        // Any thread: while a game is loaded, calls <load_script>.OnChimGameLoaded() on the game thread for each scanned
+        // plugin with a load_script whose cached status is enabled, at most once per plugin and load. Called when a
+        // load is ready and after every status cache change, because the sync status may arrive after the load.
+        void callLoadHooks();
 
     private:
         // Why one plugin's upload stopped, or nothing when it finished.
@@ -213,5 +223,8 @@ namespace chim {
         std::vector<std::pair<std::string, std::string>> removedListed;
         std::set<std::pair<std::string, std::string>>    removedSent;
         bool                    removedLoaded = false;
+        // Under mutex: the ready load epoch the load hooks were called for, and the plugin ids called in it.
+        std::uint64_t           loadHookEpoch = 0;
+        std::set<std::string>   loadHooksCalled;
     };
 }

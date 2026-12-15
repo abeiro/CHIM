@@ -448,8 +448,9 @@ namespace chim {
         std::size_t discoveredCount = 0;
         for (const auto& marker : markers) {
             const char* kind = isCapital(marker.type) ? "capital" : (isTown(marker.type) ? "town" : "place");
-            markerList.push_back({{"name", marker.name}, {"kind", kind}, {"map", rootKey(rootOfId(marker.world))}, {"x", std::lround(marker.x)},
-                {"y", std::lround(marker.y)}, {"discovered", marker.discovered}});
+            // icon is the game's map icon (MARKER_TYPE); the page draws it as the place's symbol.
+            markerList.push_back({{"name", marker.name}, {"kind", kind}, {"icon", marker.type}, {"map", rootKey(rootOfId(marker.world))},
+                {"x", std::lround(marker.x)}, {"y", std::lround(marker.y)}, {"discovered", marker.discovered}});
             discoveredCount += marker.discovered ? 1 : 0;
         }
         auto townList = nlohmann::json::array();

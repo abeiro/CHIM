@@ -588,10 +588,10 @@
     function renderEditorCopy(override) {
         const append = modeOf(view.entry) === 'append';
         const allowed = override.limits.placeholders;
-        el.draftLabel.textContent = append ? 'Addition' : 'Custom Prompt';
+        el.draftLabel.textContent = append ? 'Addition' : 'Custom prompt';
         el.draftHelp.textContent = allowed.length ? `Variables: ${allowed.map(placeholder).join(', ')}` : 'This wording takes no variables.';
         el.draft.placeholder = append ? 'Optional text written after the default…' : 'Leave empty to use the default prompt…';
-        el.save.textContent = append ? 'Save Addition' : 'Save Custom Prompt';
+        el.save.textContent = append ? 'Save addition' : 'Save custom prompt';
         el.reset.textContent = 'Clear…';
         el.reset.setAttribute('aria-label', append ? 'Clear addition…' : 'Clear custom prompt…');
         const previousAppend = view.override?.previous_wording_mode === 'append';
@@ -1109,7 +1109,7 @@
         el.draftError.textContent = error;
         el.draftError.hidden = error === '';
         el.draft.setAttribute('aria-invalid', String(error !== ''));
-        el.save.textContent = staged.present ? 'Save Custom Prompt' : (s.scope.profileId === null ? 'Save: use default' : 'Save: inherit');
+        el.save.textContent = staged.present ? 'Save custom prompt' : (s.scope.profileId === null ? 'Save: use default' : 'Save: inherit');
         el.save.disabled = lockedNow || reviewPending || (!dirty && s.saved.valid) || error !== '';
         if (!dirty && document.activeElement === el.discard) focusSettingField();
         el.discard.hidden = !dirty;
@@ -1126,7 +1126,7 @@
     function renderSettingSource() {
         const s = view.setting;
         const global = s.scope.profileId === null;
-        el.sourceLabel.textContent = global ? 'Default Prompt' : 'Inherited Prompt';
+        el.sourceLabel.textContent = global ? 'Default prompt' : 'Inherited prompt';
         el.sourceNote.hidden = global || !s.saved;
         el.sourceNote.textContent = global ? '' : `From ${sourceName(s.inherited)}. Used while this profile has no wording of its own.`;
         const text = s.saved ? settingInheritedText() : null;
@@ -1180,7 +1180,7 @@
     /* Shows the variables and copy of a setting-owned prompt's editor. */
     function renderSettingCopy() {
         const vars = Array.isArray(view.entry.setting_variables) ? view.entry.setting_variables.filter((name) => typeof name === 'string') : [];
-        el.draftLabel.textContent = 'Custom Prompt';
+        el.draftLabel.textContent = 'Custom prompt';
         el.draftHelp.textContent = vars.length ? `Variables: ${vars.join(', ')}` : 'This wording takes no variables.';
         el.draft.placeholder = view.entry.setting_blank === 'omit' ? 'Blank leaves the guidance out…' : 'Blank uses the default prompt…';
     }
@@ -1562,7 +1562,7 @@
         el.inheritRow.hidden = true;
         el.inherit.checked = false;
         el.draft.disabled = false;
-        el.sourceLabel.textContent = 'Default Prompt';
+        el.sourceLabel.textContent = 'Default prompt';
         el.sourceNote.hidden = true;
         el.useDefault.textContent = 'Copy the default into the custom prompt';
         el.draftError.hidden = true;

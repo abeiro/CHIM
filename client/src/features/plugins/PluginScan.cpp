@@ -244,6 +244,16 @@ namespace chim {
             if (name != manifest.end() && name->is_string() && name->get_ref<const std::string&>().size() <= MAX_NAME_BYTES) {
                 argPlugin.name = name->get<std::string>();
             }
+            // An invalid load_script is only ignored here; the server judges the manifest.
+            static const std::regex SCRIPT_PATTERN("^[A-Za-z_][A-Za-z0-9_]{0,63}$");
+            const auto loadScript = manifest.find("load_script");
+            if (loadScript != manifest.end()) {
+                if (loadScript->is_string() && std::regex_match(loadScript->get_ref<const std::string&>(), SCRIPT_PATTERN)) {
+                    argPlugin.loadScript = loadScript->get<std::string>();
+                } else {
+                    spdlog::warn("plugin_load_script_ignored id={} reason=invalid", argPlugin.id);
+                }
+            }
 
             // requires.game_files, requires.skse and requires.game_api_level are checked here because only the game knows
             // what is loaded and which game API it has.

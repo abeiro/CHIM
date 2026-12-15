@@ -35,6 +35,32 @@ Without it audio.cpp answers HTTP 500 for voices such as `femalenord`. The previ
 
 - No 30 second limit: there is no Papyrus call waiting for the result.
 - The bundled sample wins over a loose file for the same voice type (before, a later loose-file upload replaced it).
-- Not migrated yet: samples taken from dialogue the player has heard (`AudioFilesBufferManager`), which covered mod
-  voices that only exist inside archives, and the per-NPC upload when an NPC is registered. Such voice types are
-  reported as "without a sample".
+- The export reports voice types whose dialogue is only inside archives as "without a sample".
+
+## Upload on NPC registration
+
+As the previous plugin did, each registered NPC's voice type gets its sample without the export
+(`VoiceExport::sendForNpc`, called after `npc.add` is queued). The first NPC of a voice type in a game session
+starts it. A voice type in the bundled list sends that sample. Any other voice type, custom ones included, has its
+best genuine line found automatically, so no hand-written voice list is needed:
+
+1. `VoiceArchiveIndex` lists the voice type's lines under every plugin folder (`Sound\Voice\<plugin>\<voice type>`),
+   loose and inside `Data/*.bsa`. Archives are indexed once per session from their headers (about 0.7 s for the
+   vanilla voice archives, on a worker thread); each line's length comes from its .fuz/.xwm/.wav header.
+2. The 24 longest lines from 3 to 14.5 s (the server keeps 15 s) whose names carry the line's form ID are ranked
+   on the game thread, one per task (a frame never reads more than one): the registered actor's own line item gives each response's text and emotion,
+   and the topic's subtype tells barks (combat, detection, crime, breathing) apart.
+3. `scoreLine` keeps full sentences (5 words or more, no stage directions) and prefers long, calm lines. The best one
+   is sent with its text as `reference_text` and its score as `auto_score`.
+
+A voice type with only short or unreadable lines sends its longest line with a low score and waits; the first
+genuine line heard in game from a speaker of that voice type (`VoiceExport::onTopicBegin`) is scored and sent too.
+This replaces the previous plugin's `needsVoiceSample`, `AudioFilesBufferManager` and `_voices.csv` lists.
+
+These uploads send `"keep_existing": true`: the server replaces only an automatic sample with a lower `auto_score`,
+never one stored by the export or TTS Studio. They run one at a time on a short thread outside the ordered request
+queue, so dialogue requests never wait for them. A failed upload is tried again the next time an NPC of that voice
+type registers.
+
+Limits: a line filed under a plugin folder other than its form's plugin is not found; lines of compressed archive
+entries have no length and are left out; reverb, music or effects baked into a line cannot be heard by the score.

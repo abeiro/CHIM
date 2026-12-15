@@ -1,6 +1,7 @@
-/* Home dashboard in the released donor shell (herika-shell.twig); no external assets. Most important first: the
-   hero (active playthrough and one overall status), alerts, service status, shortcuts, recent dialogue and key numbers;
-   everything else is in the collapsed "More" section. Flat surfaces, the chim tokens and brand orange for emphasis.
+/* Home in the released donor shell (herika-shell.twig); no external assets. Everything on one page: the hero (active
+   playthrough and one overall status), alerts, service status as one ribbon, the Chronicle of counts, the Background
+   Life board, the tale beside the player diary, the world cards, then Skyrim Stats beside the most used words.
+   Flat surfaces, the chim tokens and brand orange for emphasis.
    The donor theme styles every button, table and nav with !important or element rules, so Home's own controls restate
    their look here. Widget internals (stats tiles, dialogs, word cloud, Skyrim Stats) keep the donor home.php look. */
 
@@ -24,16 +25,14 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-social a:not(.button) { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: #9aa0a6; text-decoration: none; }
 .home-social-icon { display: block; width: 20px; height: 20px; background: center / 20px 20px no-repeat; }
 .home-social a:hover .home-social-icon { filter: brightness(1.15); }
-.home-page :focus-visible, .home-saves-dialog :focus-visible { outline: 3px solid #f7cf88; outline-offset: 3px; }
+.home-page :focus-visible, .home-saves-dialog :focus-visible { outline-offset: 3px; }
 
 /* Shared dashboard pieces. */
 .home-page { --hd-card: #1f1f1f; --hd-line: #2f2f2f; --hd-ok: var(--chim-success); --hd-set: var(--chim-gold); --hd-warn: var(--chim-accent); --hd-error: var(--chim-danger); --hd-off: #5a5a5a; padding-top: 14px; }
 .home-page > * + * { margin-top: 14px; }
-.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid #3c3c3c !important; border-radius: 6px !important; background: #272727 !important; color: var(--chim-text) !important; font: 700 13px/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
-.home-page .hd-btn:hover:not(:disabled) { border-color: var(--chim-gold) !important; background: #2e2e2e !important; color: var(--chim-text) !important; filter: none; }
-.home-page .hd-btn-primary { border-color: var(--chim-accent) !important; background: var(--chim-accent) !important; color: #1a1205 !important; }
-.home-page .hd-btn-primary:hover:not(:disabled) { border-color: var(--chim-accent-bright) !important; background: var(--chim-accent-bright) !important; color: #1a1205 !important; }
-.home-page .hd-btn-small { min-height: 28px !important; padding: 0 10px !important; font-size: 12px !important; }
+.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--chim-btn-height) !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid var(--chim-btn-border) !important; border-radius: var(--chim-btn-radius) !important; background: var(--chim-btn-bg) !important; color: var(--chim-btn-text) !important; font: var(--chim-btn-font-weight) var(--chim-btn-font-size)/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
+.home-page .hd-btn:hover:not(:disabled) { background: var(--chim-btn-bg-hover) !important; color: var(--chim-btn-text) !important; filter: none; }
+.home-page .hd-btn-small { min-height: var(--chim-btn-height-sm) !important; padding: 0 10px !important; font-size: var(--chim-btn-font-size-sm) !important; }
 .home-page .hd-btn:disabled { opacity: .55 !important; cursor: default !important; }
 .home-page a.hd-link { color: var(--chim-gold); font-size: .85rem; text-decoration: none; white-space: nowrap; }
 .home-page a.hd-link:hover { color: var(--chim-accent-bright); text-decoration: underline; }
@@ -83,31 +82,82 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .hd-alerts strong { color: var(--chim-text); font-size: .95rem; }
 .hd-alerts span { color: var(--chim-text-muted); font-size: .85rem; }
 
-/* Service status: six tiles with a coloured top rule; value on one line, detail beneath. */
-.hd-status { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+/* Service status: one ribbon of compact items, each with a state dot; the detail line shows on hover (title-free, so
+   it stays in the accessible name). Each item still opens the page that changes it. */
+.hd-status { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 8px; list-style: none; border: 1px solid var(--hd-line); border-radius: 10px; background: #1b1b1b; }
 .home-health-tile { min-width: 0; }
-.home-page .home-health-tile > a { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: start; gap: 2px 8px; height: 100%; padding: 12px 14px; border: 1px solid var(--hd-line); border-top: 3px solid var(--hd-off); border-radius: 8px; background: var(--hd-card); color: inherit; text-decoration: none; transition: border-color .12s, background .12s; }
-.home-page .home-health-tile > a:hover { border-color: #4a4a4a; background: #242424; color: inherit; }
-.home-health-tile[data-state=ok] > a { border-top-color: var(--hd-ok) !important; }
-.home-health-tile[data-state=set] > a { border-top-color: var(--hd-set) !important; }
-.home-health-tile[data-state=warn] > a { border-top-color: var(--hd-warn) !important; }
-.home-health-tile[data-state=error] > a { border-top-color: var(--hd-error) !important; background: rgba(198, 83, 83, .08); }
-.hd-status-icon { font-size: 15px; line-height: 1.3; }
-.home-health-name { align-self: center; color: var(--chim-text-muted); font: 700 11px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
-.home-health-value, .home-health-sub { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-health-value { margin-top: 6px; color: var(--chim-text); font: 700 15px/1.3 Arial, sans-serif; }
-.home-health-sub { color: #8c9096; font-size: .76rem; }
+.home-page .home-health-tile > a { display: inline-flex; align-items: baseline; gap: 6px; padding: 5px 10px; border: 1px solid transparent; border-radius: 8px; text-decoration: none; white-space: nowrap; }
+.home-page .home-health-tile > a:hover { border-color: #3a3a3a; background: #242424; color: inherit; }
+.home-health-tile > a::before { content: ""; flex: none; align-self: center; width: 8px; height: 8px; border-radius: 50%; background: var(--hd-off); }
+.home-health-tile[data-state=ok] > a::before { background: var(--hd-ok); }
+.home-health-tile[data-state=set] > a::before { background: var(--hd-set); }
+.home-health-tile[data-state=warn] > a::before { background: var(--hd-warn); }
+.home-health-tile[data-state=error] > a::before { background: var(--hd-error); box-shadow: 0 0 0 3px rgba(198, 83, 83, .25); }
+.hd-status-icon { display: none; }
+.home-health-name { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+.home-health-value { max-width: 220px; overflow: hidden; color: var(--chim-text); font: 700 13px/1.3 Arial, sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.home-health-sub { max-width: 200px; overflow: hidden; color: #8c9096; font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
 .home-health-sub:empty { display: none; }
 .home-health-tile[data-state=off] .home-health-value { color: #9a9a9a; font-weight: 400; }
 .home-health-tile[data-state=pending] .home-health-value { color: #777; font-weight: 400; }
 
-/* Shortcuts: big icon tiles for the pages people open most. */
-.hd-shortcuts { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; }
-.home-page a.hd-shortcut { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 84px; padding: 12px 8px; border: 1px solid var(--hd-line); border-radius: 10px; background: var(--hd-card); color: var(--chim-text); font: 700 13px/1.25 Arial, sans-serif; text-align: center; text-decoration: none; transition: border-color .12s, color .12s, background .12s; }
 /* The theme's body-link rule (four :not()s) would otherwise turn these labels gold. */
-.home-page a.hd-shortcut, .home-page .home-health-tile > a { color: var(--chim-text) !important; }
-.home-page a.hd-shortcut:hover { border-color: var(--chim-accent); background: #252019; color: var(--chim-accent-bright) !important; }
-.hd-shortcut-icon { font-size: 24px; line-height: 1; }
+.home-page .home-health-tile > a { color: var(--chim-text) !important; }
+
+
+/* The Background Life board (home-world.js): the Background Life page's own map and panel (roleplay.css), shorter on
+   Home so the rest of the page shows below it. */
+body.herika-pilot .home-page .hd-bgl .bgl-map,
+body.herika-pilot .home-page .hd-bgl .bgl-panel { height: 460px; min-height: 0; }
+.home-page .hd-bgl .bgl-panel h2 { font-size: 15px; }
+/* An empty roster with nothing written: the map alone, with one line under it instead of an empty panel. */
+body.herika-pilot .home-page .hd-bgl .bgl-board.hd-bgl-solo { grid-template-columns: minmax(0, 1fr); }
+body.herika-pilot .home-page .hd-bgl .hd-bgl-solo .bgl-map { height: 400px; }
+.home-page .hd-bgl .hd-bgl-note { margin: 8px 2px 0; font-size: .85rem; }
+/* Narrow: the panel stacks under the map (as on the Background Life page) and takes its own height. */
+@media (max-width: 900px) { body.herika-pilot .home-page .hd-bgl .bgl-map { height: 56vh; min-height: 320px; } body.herika-pilot .home-page .hd-bgl .bgl-panel { height: auto; } }
+
+/* The tale so far: the Adventure subtab's journal page (roleplay.css), capped so a long day scrolls inside it. */
+body.herika-pilot .home-page .hd-journal { max-height: 340px; overflow-y: auto; padding: 12px 18px 16px; }
+body.herika-pilot .home-page .hd-journal .journal-head { margin-bottom: 8px; }
+body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
+
+/* Chronicle: this playthrough in numbers. Gold title-face figures over small caps labels, each opening its page or
+   detail; the four detail counts (.hd-number) take the same figures and labels. */
+.hd-chronicle-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; }
+.hd-chronicle-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
+
+/* Two even columns: Skyrim stats beside the most used words. */
+.hd-grid-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* The Chronicle's grid holds the four detail counts (home.js buttons) and CHIM's counts (home-world.js links) alike. */
+.home-page .hd-numbers.hd-chronicle { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+.home-page .hd-chronicle-tile { display: grid; align-content: start; gap: 2px; padding: 12px 14px; border: 1px solid var(--hd-line); border-radius: 8px; background: #1b1b1b; color: var(--chim-text) !important; text-decoration: none; }
+.home-page .hd-chronicle-tile:hover { border-color: var(--chim-accent); background: #252019; }
+
+/* World cards: rumors, the war, a letter, Soulgaze, the last song and active quests. Each hides when empty; the rest share the row. */
+.hd-world { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.hd-world:not(:has(> :not([hidden]))) { display: none; }
+.hd-rumors { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.hd-rumors li { display: grid; gap: 2px; padding-left: 12px; border-left: 2px solid var(--chim-accent); }
+.hd-rumor-text { color: #e8dfcf; font: 15px/1.45 Georgia, 'Times New Roman', serif; }
+.hd-rumor-meta { color: var(--chim-text-muted); font-size: .78rem; }
+.home-page .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 6px; }
+.hd-war-count { margin: 0; font-size: .85rem; font-weight: 700; }
+.hd-letter { padding: 12px 14px; border-left: 3px solid var(--chim-gold); border-radius: 0 8px 8px 0; background: #1e1c19; color: #e8dfcf; font: 15px/1.5 Georgia, 'Times New Roman', serif; }
+.hd-letter p { margin: 0; }
+.hd-letter-title { margin-bottom: 6px !important; color: var(--chim-gold); font-weight: 600; }
+.hd-letter-text { white-space: pre-line; }
+.hd-letter-sign { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-top: 8px !important; color: #cbbfa8; font-style: italic; }
+.hd-letter-sign span { color: var(--chim-text-muted); font: .78rem Arial, sans-serif; }
+.hd-soulgaze { margin: 0; }
+.hd-soulgaze img { display: block; width: 100%; max-height: 300px; object-fit: cover; border: 1px solid #3b362e; border-radius: 8px; background: #111; }
+.hd-soulgaze figcaption { display: grid; gap: 2px; margin-top: 8px; color: #e8dfcf; font-size: .9rem; }
+.hd-soulgaze figcaption span { color: #cbbfa8; font: italic 14px/1.4 Georgia, 'Times New Roman', serif; }
+.hd-song p { margin: 0; }
+.hd-song-title { color: var(--chim-text); font: 400 20px/1.2 MagicCards, serif; word-spacing: .12em; }
+.hd-song-meta { margin-top: 2px !important; color: var(--chim-gold); font-size: .85rem; }
+.hd-song-lyrics { margin-top: 8px !important; color: #e8dfcf; font: italic 14px/1.5 Georgia, 'Times New Roman', serif; }
+.hd-song audio { display: block; width: 100%; margin-top: 10px; color-scheme: dark; }
 
 /* Recent dialogue beside the key numbers. */
 .hd-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
@@ -129,20 +179,13 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-page .hd-number { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 2px; min-width: 0; min-height: 0 !important; margin: 0 !important; padding: 12px 14px !important; border: 1px solid var(--hd-line) !important; border-radius: 8px !important; background: #191919 !important; color: #d4d4d4 !important; font: 400 13px/1.35 Arial, sans-serif !important; text-align: left; }
 .home-page button.hd-number:hover:not(:disabled) { border-color: var(--chim-accent) !important; background: #1d1a16 !important; filter: none; }
 .home-page button.hd-number:disabled { cursor: default !important; opacity: 1 !important; filter: none; }
-.hd-number-value { color: var(--chim-accent); font: 700 30px/1.1 Arial, sans-serif; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.hd-number-label { color: var(--chim-text); font-weight: 700; font-size: 13px; }
+.hd-number-value { color: var(--chim-gold); font: 400 28px/1.05 MagicCards, serif; overflow-wrap: anywhere; }
+.hd-number-label { color: var(--chim-text-muted); font: 700 10.5px/1.3 Arial, sans-serif; letter-spacing: .06em; text-transform: uppercase; }
 .hd-number-note { display: -webkit-box; overflow: hidden; color: #858585; font-size: 11px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .hd-number[data-state=error] .hd-number-value { color: #ffb8aa; }
 [data-stats-status] { margin: 0; padding: 0 16px 12px; }
 
 /* More: secondary detail behind one bar. */
-.hd-more { border: 1px solid var(--hd-line); border-radius: 10px; background: #1b1b1b; }
-.home-page .hd-more > summary { display: flex; align-items: center; gap: 10px; width: 100%; padding: 14px 16px; color: var(--chim-text); font: 700 14px/1.3 Arial, sans-serif; cursor: pointer; list-style: none; }
-.hd-more > summary::-webkit-details-marker { display: none; }
-.hd-more > summary::before { content: "▸"; color: var(--chim-accent); transition: transform .12s; }
-.hd-more[open] > summary::before { transform: rotate(90deg); }
-.hd-more-body { display: grid; gap: 14px; padding: 0 14px 14px; }
-.hd-more .home-facts { margin-top: 12px; }
 .home-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 20px; margin: 0; }
 .home-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--chim-border-soft); font-size: .84rem; }
 .home-facts dt { color: var(--chim-text-muted); }
@@ -266,8 +309,6 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 .home-catalog-dialog h2 { margin: 0 0 10px; color: var(--chim-text); font: 400 22px/1.2 Arial, sans-serif; }
 .home-catalog-dialog .home-close { min-height: 0 !important; margin: -6px -4px 0 0 !important; padding: 0 8px !important; border: 0 !important; background: none !important; color: #aaa !important; font: 700 28px/1 Arial, sans-serif; font-size: 28px !important; }
 .home-catalog-dialog .home-close:hover:not(:disabled) { color: #fff !important; filter: none; }
-/* The picker's donor Close is a text button in the theme's button style. */
-.home-saves-dialog header .home-saves-close { flex-shrink: 0; margin: 0 !important; white-space: nowrap; }
 .home-catalog-dialog p { margin: 0 0 8px; color: var(--chim-text-muted); font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
 .home-catalog-dialog [data-counts] { color: #e0e0e0; }
 .home-catalog-dialog [data-counts]:empty { display: none; }
@@ -280,11 +321,9 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 .home-kv dd { margin: 0; color: var(--chim-text); overflow-wrap: anywhere; }
 
 
-/* Narrower desktops: status in three columns, shortcuts in four, dialogue above the numbers. */
+/* Narrower desktops: paired cards stack. */
 @media (max-width: 1099px) {
-    .hd-status { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-    .hd-shortcuts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .hd-grid { grid-template-columns: minmax(0, 1fr); }
+    .hd-grid, .hd-grid-even { grid-template-columns: minmax(0, 1fr); }
     .hd-numbers { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 /* Donor picker below 700px: each saved playthrough becomes a labelled two-column card, ID on its own row. */
@@ -302,13 +341,9 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
     .hd-name { font-size: 36px; }
     .hd-hero-side { flex: 1 1 100%; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; }
     .hd-test { flex-direction: row; align-items: center; }
-    .hd-status { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .hd-numbers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     /* Long connector names wrap to two lines instead of being cut off. */
     .home-health-value { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-    .hd-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .home-page a.hd-shortcut { flex-direction: row; justify-content: flex-start; min-height: 52px; padding: 10px 12px; text-align: left; }
-    .hd-shortcut-icon { font-size: 20px; }
     .home-page .hd-btn { min-height: 44px !important; }
     .hd-actions a.hd-link, .hd-refresh, .hd-footer-links a, .hd-card-head a.hd-link { display: inline-flex; align-items: center; min-height: 44px; }
     .hd-bubble { max-width: 88%; }

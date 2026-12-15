@@ -24,7 +24,7 @@ namespace chim {
         bool  centered = true;
     };
 
-    // Single shared player for one voice line at a time. Callers set the desired state (line,
+    // Independent voice slots share one device and worker. Callers set the desired state (line,
     // paused, volume, placement); the audio thread applies it within AUDIO_TICK.
     class AudioManager {
     public:
@@ -38,18 +38,22 @@ namespace chim {
 
         // Returns the shared player. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
-        static AudioManager& get();
+        static constexpr std::size_t EXTRA_VOICE = 3;
+        static constexpr std::size_t MAX_CHANNELS = EXTRA_VOICE + 1;
+        static AudioManager& get(std::size_t argChannel = 0);
+        // Microphone gating must see all sources on the device.
+        static bool anyPlaying();
 
         // Starts the audio thread, which creates XAudio2 on itself. argDistanceScaler is X3DAudio's
         // curve distance scaler; 0 keeps the voice positioned but without distance attenuation.
         // VR can reopen a lost default output for subsequent lines.
-        bool start(float argDistanceScaler, bool argRecoverOutput = false);
+        bool start(float argDistanceScaler, bool argRecoverOutput = false, float argBackgroundGain = 0.4f);
         // Report actual output initialization separately from worker startup.
         bool outputReady() const { return initialized.load(); }
 
-        // Starts argWav from the beginning at argVolume (1 = normal), replacing any line playing.
+        // Starts argWav from the beginning at argVolume (1 = normal), replacing only this slot.
         // Returns an ID to compare with playingId().
-        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false);
+        std::uint64_t play(std::shared_ptr<const WavData> argWav, float argVolume, bool argTrackOutput = false, bool argBackground = false);
 
         // Stops and releases the current line. Returns the ID of the stop request, to compare with
         // appliedId(): playingId() alone may read 0 before an earlier play() was applied.
@@ -64,6 +68,12 @@ namespace chim {
         // Open mic: scales every line's volume by argFactor (0 to 1, 1 = no duck) from the next tick, while
         // the player may be starting to speak over an NPC. Any thread.
         void setDuck(float argFactor);
+
+        // The speaker holds the microphone token. Background voices continue at reduced volume.
+        void setMicrophoneHeld(bool argHeld) { microphoneHeld = argHeld; }
+
+        // The handshake validates this percentage before publishing it to the mixer.
+        void setBackgroundVolume(int argPercent) { backgroundGain.store(static_cast<float>(argPercent) / 100.0f); }
 
         // Moves the current line's source.
         void setPlacement(const AudioPlacement& argPlacement);
@@ -88,13 +98,14 @@ namespace chim {
         std::uint64_t appliedId() const { return applied.load(); }
 
     private:
-        // What callers asked for. Written under mutex by any thread, read by the audio thread.
+        // What callers asked for. Written under the primary mutex by any thread, read by the audio thread.
         struct Desired {
             std::shared_ptr<const WavData> wav;
             std::uint64_t                  lineId = 0;
             bool                           paused = false;
             bool                           trackOutput = false;
             float                          volume = 1.0f;
+            bool                           background = false;
             AudioPlacement                 placement;
             bool                           placementChanged = false;
         };
@@ -119,5 +130,7 @@ namespace chim {
         std::atomic<std::uint64_t> applied{0};
         std::atomic<double>        elapsed{0.0};
         std::atomic<float>         duck{1.0f};
+        std::atomic_bool           microphoneHeld{false};
+        std::atomic<float>         backgroundGain{0.4f};
     };
 }

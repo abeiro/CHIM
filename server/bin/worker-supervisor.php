@@ -14,6 +14,8 @@
  */
 declare(strict_types=1);
 
+use Chim\Core\DbManager\Database;
+use Chim\Managers\ActionsManager\ActionBase;
 use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginRegistry;
@@ -23,6 +25,7 @@ use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
 use Chim\Workers\MemorySources\MemorySourcesWorker;
 use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
 use Chim\Workers\Supervisor\PersistentWorkers;
+use Chim\Workers\NpcSchedule\NpcScheduleWorker;
 use Chim\Workers\Supervisor\WorkerScheduler;
 use Chim\Workers\Supervisor\WorkerSupervisor;
 use Chim\Workers\WorkerRegistry;
@@ -71,8 +74,8 @@ $scheduler = new WorkerScheduler(
     (int) ($options['idle-seconds'] ?? 30),
     (int) ($options['max-idle-seconds'] ?? 300)
 );
-// Plugin workers with interval_seconds (API 1.8) run on their interval.
-$scheduler->setIntervals(PluginHost::shared()->workerIntervals());
+// Recheck for a new game load after ten idle seconds. Active schedules use the normal pending interval.
+$scheduler->setIntervals([NpcScheduleWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
 // Without --workers, the list follows the plugin registry: a new generation (an install, upgrade or switch-off)
 // rebuilds it, the memory chain first. Each run is a new process, so a changed plugin's code needs no restart.
 $reloadWorkers = null;
@@ -89,12 +92,21 @@ if (!isset($options['workers'])) {
         PluginHost::setShared(null);
         $persistentNames = PluginHost::shared()->persistentWorkerNames();
         $known = array_values(array_diff(WorkerRegistry::names(), $persistentNames));
-        $scheduler->setIntervals(PluginHost::shared()->workerIntervals());
+        $scheduler->setIntervals([NpcScheduleWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
         // A new registry may hold new code or settings, or lack a switched-off plugin: restart them all.
         $persistent->replace($persistentNames, microtime(true));
 
         return [...array_values(array_intersect(MEMORY_CHAIN, $known)), ...array_values(array_diff($known, MEMORY_CHAIN))];
     };
+}
+// The supervisor starts with the server, so shipped action defaults that changed in an update reach core_action here.
+try {
+    Database::boot();
+    ActionBase::syncAtBoot('worker-supervisor');
+    // The supervisor itself does no database work; the workers it runs open their own connections.
+    Database::getEntityManager()->getConnection()->close();
+} catch (Throwable $exception) {
+    fwrite(STDERR, 'Action defaults were not checked (' . $exception::class . ').' . PHP_EOL);
 }
 $supervisor = new WorkerSupervisor($scheduler, $workers, (int) ($options['max-seconds'] ?? 120), reloadWorkers: $reloadWorkers, persistent: $persistent);
 if (!$supervisor->run()) {

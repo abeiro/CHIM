@@ -9,6 +9,7 @@ namespace Chim\Tests\ActionsManager;
 
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\Base\AbstractConfigSetting;
+use Chim\Drivers\Llm\LLMRequest;
 use Chim\Managers\ActionsManager\AcceptGiftAction;
 use Chim\Managers\ActionsManager\ActionGroups;
 use Chim\Managers\ActionsManager\ActionReceipt;
@@ -93,6 +94,56 @@ final class JevActionResolverTest extends TestCase
             ['action' => ''],
             ActionResolver::forJevDecisions()->resolve($this->actions(), 'Follow me', $this->input('Follow me.'), [], self::NPC)
         );
+    }
+
+    /**
+     * A reply that agrees in words only gives the offered order it agrees to; an unsure answer or an order not offered gives none.
+     */
+    public function testAgreedOrderNeedsAnOfferedOrderAndAClearAnswer(): void
+    {
+        $asked = false;
+        $live = static fn (): bool => false;
+        $choosing = fn (string $word, float $weight): ActionResolver => $this->resolver(static function (array $criteria) use ($word, $weight): array {
+            return array_map(static fn (string $text): float => str_contains($text, $word) ? $weight : (1.0 - $weight) / (count($criteria) - 1), $criteria);
+        }, $asked);
+        $seated = DialogueActions::resolvable(CompanionOrders::actions(true));
+
+        $this->assertSame('take_seat', $choosing('Sit down on', 1.0)->agreedOrder($seated, 'Take a seat.', "I'll sit.", $live));
+        // Waiting by mistake leaves a follower behind, so it needs a surer answer than sitting.
+        $this->assertSame('take_seat', $choosing('Sit down on', 0.8)->agreedOrder($seated, 'Take a seat.', "I'll sit.", $live));
+        $this->assertSame('', $choosing('Stay where', 0.8)->agreedOrder($seated, 'Relax.', 'I shall try.', $live));
+        $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder($seated, 'Take a seat.', "I'll sit.", static fn (): bool => true));
+
+        $asked = false;
+        $this->assertSame('', $choosing('Sit down on', 1.0)->agreedOrder(DialogueActions::resolvable(ConfirmedTrading::actions()), 'Take a seat.', "I'll sit.", $live));
+        $this->assertFalse($asked, 'Nothing is asked when the line offers no order.');
+    }
+
+    /**
+     * With only the chat connector, its own prompt asks for the order, and a request the player did not say gives none.
+     */
+    public function testAgreedOrderOnTheChatConnectorNeedsThePlayersOwnWords(): void
+    {
+        $live = static fn (): bool => false;
+        $seated = DialogueActions::resolvable(CompanionOrders::actions(true));
+        $sent = null;
+        $answering = static function (string $request, bool $accepted, string $order) use (&$sent): ActionResolver {
+            return new ActionResolver(chatComplete: static function (LLMRequest $call) use ($request, $accepted, $order, &$sent): array {
+                $sent = $call;
+
+                return ['request' => $request, 'accepted' => $accepted, 'order' => $order];
+            });
+        };
+
+        $this->assertSame('take_seat', $answering('Take a seat', true, 'take_seat')->agreedOrder($seated, 'Please, take a seat.', "I'll sit.", $live));
+        $this->assertSame('decision.dialogue.agreed_order', $sent?->meta['purpose'] ?? null);
+        $this->assertStringContainsString('take_seat: ', $sent->messages[0]['content']);
+        $this->assertStringContainsString('Please, take a seat.', $sent->messages[1]['content']);
+
+        $this->assertSame('', $answering("I'll sit", true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
+        $this->assertSame('', $answering('', true, 'take_seat')->agreedOrder($seated, 'How are you?', "I'll sit.", $live));
+        $this->assertSame('', $answering('take a seat', false, 'take_seat')->agreedOrder($seated, 'Take a seat.', 'No.', $live));
+        $this->assertSame('', $answering('take a seat', true, 'none')->agreedOrder($seated, 'Take a seat.', 'Very well.', $live));
     }
 
     /**
@@ -327,6 +378,35 @@ final class JevActionResolverTest extends TestCase
         $this->assertSame(['action' => 'equip_gear', 'action_item' => '0x000D191F'], $resolve('0x000D191F', 'tavern clothes'));
         // A name the inventory does not hold does not limit the choice.
         $this->assertSame(['action' => 'equip_gear', 'action_item' => '0x000D191F'], $resolve('0x000D191F', 'something plain'));
+    }
+
+    /**
+     * "Put on your clothes": the first call named the wig the NPC already wears (log 5709). The clothes do not
+     * take the wig off, so the whole outfit goes on. A worn dress is still never swapped for other clothes.
+     */
+    public function testEquipGearDressesTheNpcBesideAWornItemNamedByMistake(): void
+    {
+        $row = static fn (string $name, string $rid, int $slots, bool $worn = false): array => [
+            'name' => $name, 'count' => $worn ? 1 : 2, 'equipped' => $worn, 'base_rid' => $rid, 'base_plugin' => 'outfit.esp', 'wear_slots' => $slots,
+        ];
+        $resolve = function (string $chosen, string $named, array $items): array {
+            $inventory = ['owner_rid' => self::NPC, 'items' => $items, 'gold' => 0, 'truncated' => false];
+            $answer = static fn (): array => ['action' => 'equip_gear', 'target' => '', 'item' => $chosen, 'amount' => 0];
+
+            return (new ActionResolver(null, null, $answer))->resolve(
+                DialogueActions::resolvable(EquipGearAction::actions()), 'equip_gear',
+                ['listener_inventory' => $inventory] + $this->input('Put on your clothes.'),
+                ['message' => 'Aye. Ready when you are.', 'action_item' => $named], self::NPC, identifiedInventory: $inventory
+            );
+        };
+        $outfit = [$row("Ahlanna's Top", 'FE044D68', 4), $row("Ahlanna's Boots", 'FE044D67', 128), $row("Ahlanna's Skirt", 'FE044D6B', 256)];
+        $dressed = ['action' => 'equip_gear', 'action_item' => '0xFE044D68,0xFE044D67,0xFE044D6B'];
+        $all = '0xFE044D68, 0xFE044D67, 0xFE044D6B';
+
+        $this->assertSame($dressed, $resolve($all, 'KSSMP Crescent', [$row('KSSMP Crescent', '0A000801', 2, true), ...$outfit]));
+        $this->assertSame($dressed, $resolve($all, "Ahlanna's Top, Ahlanna's Boots", $outfit));
+        $this->assertSame(['action' => ''], $resolve($all, 'Blue Dress', [$row('Blue Dress', '0A000801', 4, true), ...$outfit]));
+        $this->assertSame(['action' => ''], $resolve('0xFE044D67', "Ahlanna's Top", $outfit));
     }
 
     /**

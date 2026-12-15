@@ -146,6 +146,12 @@ class ContextEvent extends AbstractContextEvent
         return ContextEventDAO::settlePendingNarration($id, $status, $text, $visible, $metadata, $hearerIds);
     }
 
+    /** End a scoped Rechat line's scheduling hold without settling speech a second time. */
+    public static function finishMultichatPlayback(array $receipt, string $session): bool
+    {
+        return ContextEventDAO::finishMultichatPlayback($receipt, $session);
+    }
+
     /** Attaches presentation evidence to the original recorded input. */
     public static function recordPlayerPresentation(
         int $id, string $playthrough, string $request, string $chain, array $presentation
@@ -220,6 +226,14 @@ class ContextEvent extends AbstractContextEvent
             static fn (AbstractContextEvent $event): self => self::copyOf($event),
             ContextEventDAO::findHappenedAfter($playthroughId, $gamets, $gametm, $id, $limit)
         );
+    }
+
+    /**
+     * Returns where the player was at a game time: the resolved location of the newest location event by then, or null.
+     */
+    public static function findLocationIdAt(string $playthroughId, int $gamets, int $gametm): ?int
+    {
+        return ContextEventDAO::findLocationIdAt($playthroughId, $gamets, $gametm);
     }
 
     /**

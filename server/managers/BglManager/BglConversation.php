@@ -61,7 +61,7 @@ final class BglConversation
     private const REGISTER_POLL_MS = 250;
     private const CONFIG_FILE = __DIR__ . '/../../config/config.inc.php';
     private const PROFILE_LABELS = ['short_description' => 'Who', 'bio' => 'Background', 'personality' => 'Personality',
-        'occupation' => 'Occupation', 'goals' => 'Goals', 'custom' => 'Notes'];
+        'occupation' => 'Occupation', 'home' => 'Home', 'goals' => 'Goals', 'custom' => 'Notes'];
 
     /**
      * Uses the given game call, reference resolver, wait and random pick, or else the application's.

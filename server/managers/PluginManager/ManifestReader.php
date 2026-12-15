@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\ContextManager\EventTypeDefinition;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use Chim\Managers\PluginManager\Api\Hooks;
@@ -42,12 +43,12 @@ final class ManifestReader
     private const ALLOWED_FIELDS = [
         '$schema', 'id', 'name', 'version', 'description', 'authors', 'license', 'homepage',
         'api', 'php', 'requires', 'suggests', 'conflicts', 'entry', 'autoload',
-        'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image',
+        'hooks', 'settings', 'event_types', 'page', 'actions', 'workers', 'content', 'image', 'load_script',
     ];
     // The highest game API level "requires.game_api_level" may ask for; the game checks the level itself.
     private const MAX_GAME_API_LEVEL = 1000;
-    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1.
-    private const CONTENT_KINDS = ['lore', 'bios'];
+    // API 1.8: content files a plugin ships under assets/, by kind; "bios" since 1.8.1, "world_rules" since 2.0.0.
+    private const CONTENT_KINDS = ['lore', 'bios', 'world_rules', 'actions'];
     private const CONTENT_PATH_PATTERN = '#\Aassets/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.json\z#';
     public const MAX_CONTENT_BYTES = 2097152;
     // API 1.9.1: the optional picture the Server Plugins page shows, a small image file under assets/.
@@ -146,11 +147,13 @@ final class ManifestReader
         $php = $this->optionalString($data, 'php', 200, $problems);
         $this->checkRange($php, 'php', $problems);
 
-        $entry = $this->requiredString($data, 'entry', 255, $problems);
-        if ($entry !== '' && preg_match(self::CLASS_PATTERN, $entry) !== 1) {
+        // A plugin that ships only content (no PHP) has no entry class and needs no autoload.
+        $entry = $this->optionalString($data, 'entry', 255, $problems) ?? '';
+        if (array_key_exists('entry', $data) && preg_match(self::CLASS_PATTERN, $entry) !== 1) {
             $problems[] = '"entry" must be a fully qualified class name with a namespace.';
         }
-        $autoload = $this->autoload($data['autoload'] ?? null, $directory, $entry, $problems);
+        $autoload = $entry === '' && !array_key_exists('autoload', $data) ? []
+            : $this->autoload($data['autoload'] ?? null, $directory, $entry, $problems);
 
         $hooks = $this->stringList($data, 'hooks', $problems);
         foreach ($hooks as $hook) {
@@ -174,8 +177,16 @@ final class ManifestReader
         $page = $this->page($data['page'] ?? null, $directory, $web, $problems);
         $actions = $this->actions($data['actions'] ?? [], $problems);
         [$workerIntervals, $persistentWorkers, $workerNames] = $this->workers($data['workers'] ?? [], $problems);
-        $content = $this->content($data['content'] ?? [], $directory, $problems);
+        $content = $this->content($data['content'] ?? [], $directory, $id, $problems);
         $image = $this->image($data['image'] ?? null, $directory, $problems);
+        // The game calls <load_script>.OnChimGameLoaded() once per game load (game API level 1); chim only checks the name.
+        if (array_key_exists('load_script', $data)
+            && (!is_string($data['load_script']) || preg_match(self::SCRIPT_PATTERN, $data['load_script']) !== 1)) {
+            $problems[] = '"load_script" must be a Papyrus script name: a letter or _, then up to 63 letters, digits or _.';
+        }
+        if (!array_key_exists('entry', $data) && ($hooks !== [] || $actions !== [] || $workerNames !== [])) {
+            $problems[] = '"entry" is required for a plugin with "hooks", "actions" or "workers".';
+        }
         $migrationProblems = PluginMigrator::problemsIn($directory);
         array_push($problems, ...$migrationProblems);
         // What the plugin offers, taken from the keys of its objects, so chim knows it without loading any code.
@@ -245,12 +256,13 @@ final class ManifestReader
      * "lore" names {"articles": [{"topic", "basic_text", "basic_tags", "advanced_text", "advanced_tags"}, ...]},
      * at most 500 articles and 2 MiB. Each article is checked against the Oghma rules when it is stored.
      * "bios" (API 1.8.1) names {"npcs": [...]}, at most 2000 NPC biographies and 2 MiB, each checked here by
-     * PluginBioPack::read().
+     * PluginBioPack::read(). "world_rules" names {"rules": [...]}, at most 500 World Oghma rules and 2 MiB, each
+     * checked here by PluginWorldRules::read() against the plugin's $id.
      *
      * @param list<string> $problems
      * @return array<string, string> Kind => path relative to the plugin folder.
      */
-    private function content(mixed $content, string $directory, array &$problems): array
+    private function content(mixed $content, string $directory, string $id, array &$problems): array
     {
         if (!is_array($content) || ($content !== [] && array_is_list($content))) {
             $problems[] = '"content" must map content kinds to files.';
@@ -277,6 +289,23 @@ final class ManifestReader
                 PluginBioPack::read($file, $where, $problems);
                 if (count($problems) === $before) {
                     $checked['bios'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'actions') {
+                // Data-only actions run by the plugin's own Papyrus script (ContentActionFile).
+                $before = count($problems);
+                ContentActionFile::read($file, $where, $id, $problems);
+                if (count($problems) === $before) {
+                    $checked['actions'] = $path;
+                }
+                continue;
+            }
+            if ($kind === 'world_rules') {
+                $before = count($problems);
+                PluginWorldRules::read($file, $where, $id, $problems);
+                if (count($problems) === $before) {
+                    $checked['world_rules'] = $path;
                 }
                 continue;
             }

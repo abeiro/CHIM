@@ -50,6 +50,39 @@ namespace chim {
         }
     }
 
+    namespace {
+        // Deepest node level searched for a physics body. Item models keep theirs on the root or one or two levels below.
+        constexpr int MAX_BODY_DEPTH = 4;
+
+        // Where CrosshairPickData keeps the grab pick on SE/AE.
+        constexpr std::ptrdiff_t FLAT_GRAB_PICK_REF = 0x0C;
+        constexpr std::ptrdiff_t FLAT_COLLISION_POINT = 0x10;
+        constexpr std::ptrdiff_t FLAT_TARGET_COLLIDER = 0x20;
+
+        // The first rigid body found on argNode or its children, depth first, or nullptr. Many models, bows among
+        // them, carry their collision on a child node rather than on the root. Game thread.
+        RE::bhkRigidBody* findRigidBody(RE::NiAVObject* argNode, int argDepth) {
+            if (!argNode || argDepth > MAX_BODY_DEPTH) {
+                return nullptr;
+            }
+            if (auto* collision = argNode->GetCollisionObject()) {
+                if (auto* body = skyrim_cast<RE::bhkRigidBody*>(collision->body.get())) {
+                    return body;
+                }
+            }
+            auto* node = argNode->AsNode();
+            if (!node) {
+                return nullptr;
+            }
+            for (auto& child : node->GetChildren()) {
+                if (auto* body = findRigidBody(child.get(), argDepth + 1)) {
+                    return body;
+                }
+            }
+            return nullptr;
+        }
+    }
+
     bool PlayerGrab::connected() {
         return higgs.load() != nullptr;
     }
@@ -191,6 +224,64 @@ namespace chim {
         // Both VR hands are checked, so an object passed from one hand to the other still counts as held.
         const auto refs = heldRefs();
         return argRef && (refs[0].get() == argRef || refs[1].get() == argRef);
+    }
+
+    bool PlayerGrab::startGrabKey(RE::TESObjectREFR& argRef) {
+        // The engine grabs what the crosshair pick offers, which it rewrites every frame. Pointing it at argRef
+        // just before the call makes that one call take argRef; the next pick update restores the real target.
+        if (REL::Module::IsVR()) {
+            return false;
+        }
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* pick = RE::CrosshairPickData::GetSingleton();
+        auto* root = argRef.Get3D();
+        if (!player || !pick || !root) {
+            return false;
+        }
+        // CommonLibSSE-NG declares this object with its VR layout, one entry per device, so past target[0] its member
+        // names land on the wrong bytes of SE/AE. These are the flat offsets.
+        REL::RelocateMember<RE::ObjectRefHandle>(pick, FLAT_GRAB_PICK_REF) = argRef.GetHandle();
+        REL::RelocateMember<RE::NiPoint3>(pick, FLAT_COLLISION_POINT) = argRef.GetPosition();
+        // The spring attaches to the picked body, so the object's own body is offered too, from the root or a child
+        // node. Without one only the reference is set, and the result check below decides.
+        if (auto* body = findRigidBody(root, 0)) {
+            REL::RelocateMember<RE::bhkRigidBody*>(pick, FLAT_TARGET_COLLIDER) = body;
+        }
+        player->StartGrabObject();
+        return grabKeyRef().get() == &argRef;
+    }
+
+    bool PlayerGrab::hasBody(const RE::TESObjectREFR& argRef) {
+        // Log detail for a refused grab.
+        return findRigidBody(argRef.Get3D(), 0) != nullptr;
+    }
+
+    nlohmann::json PlayerGrab::describeHeld() {
+        // The server reads at most this many bytes of each name.
+        constexpr std::size_t MAX_NAME_BYTES = 160;
+        const auto ref = held().ref;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!ref || !player || ref->As<RE::Actor>()) {
+            return nullptr;
+        }
+        auto name = Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES);
+        if (name.empty()) {
+            return nullptr;
+        }
+        nlohmann::json object = {{"name", std::move(name)}};
+        // A cell owner counts only when the engine would call it theft: the player's own things in an NPC's house
+        // are not the NPC's.
+        const auto* owner = ref->extraList.GetOwner();
+        if (!owner && ref->IsCrimeToActivate()) {
+            owner = ref->GetOwner();
+        }
+        const auto* npc = owner ? owner->As<RE::TESNPC>() : nullptr;
+        if (npc && npc != player->GetActorBase()) {
+            if (auto ownerName = Text::limit(Text::from(npc->GetName()), MAX_NAME_BYTES); !ownerName.empty()) {
+                object["owner"] = std::move(ownerName);
+            }
+        }
+        return object;
     }
 
     const char* PlayerGrab::handName(Hand argHand) {

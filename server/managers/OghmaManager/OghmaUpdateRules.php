@@ -26,13 +26,19 @@
  * hold must name the same starting side. The package may also list up to
  * MAX_HOLD_PROBES "hold_probes" quests (the sieges, the finale, the peace
  * council): any stage of one makes the game check the watched holds again.
+ *
+ * A house_owned trigger names a player house's interior cell. The game reports
+ * it once the player owns the cell (the purchase scripts make PlayerFaction, or
+ * the player, its owner); a house is never un-owned, so it is stored once.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\OghmaManager;
 
+use Chim\Core\DbManager\Dao\OghmaUpdateRuleDAO;
 use Chim\Core\Entities\System\OghmaValues;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\PluginManager\PluginHost;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -44,6 +50,7 @@ final class OghmaUpdateRules
     public const KIND_QUEST_STAGE = 'quest_stage';
     public const KIND_ACTOR_DEATH = 'actor_death';
     public const KIND_HOLD_OWNER = 'hold_owner';
+    public const KIND_HOUSE_OWNED = 'house_owned';
     // A hold owner as the game's CWOwner keyword data holds it, and as the milestone stage stores it.
     public const HOLD_OWNERS = ['imperial' => 1, 'sons' => 2];
     // Quests whose stages make the game check the watched holds again; bounded so the check stays cheap.
@@ -73,8 +80,11 @@ final class OghmaUpdateRules
     public const SOURCE_BUNDLED = 'bundled';
     public const SOURCE_OVERRIDE = 'override';
     public const SOURCE_AUTHORED = 'authored';
+    // A rule an enabled plugin ships ("content.world_rules"), unchanged or only turned off, and one a user replaced.
+    public const SOURCE_PLUGIN = 'plugin';
+    public const SOURCE_PLUGIN_OVERRIDE = 'plugin_override';
 
-    /** @var array<string, self> Effective rule sets by package checksum and authored rows. */
+    /** @var array<string, self> Effective rule sets by package checksum, plugin rules and authored rows. */
     private static array $effective = [];
 
     /**
@@ -85,6 +95,7 @@ final class OghmaUpdateRules
      * @param array<string, array<string, mixed>> $bundled The bundled rules by ID, as written.
      * @param list<array{plugin: string, form_id: string, editor_id: string}> $holdProbes Quests whose stages make the game check the holds.
      * @param array<string, array{plugin: string, form_id: string, topic: string}> $subjectDeaths Watched NPC deaths by trigger key; see withSubjectDeaths().
+     * @param array<string, array{plugin: string, rule: array<string, mixed>}> $pluginRules The rules enabled plugins ship by ID, as written.
      */
     private function __construct(
         public readonly string $package,
@@ -97,6 +108,7 @@ final class OghmaUpdateRules
         private readonly array $bundled = [],
         private readonly array $holdProbes = [],
         private readonly array $subjectDeaths = [],
+        private readonly array $pluginRules = [],
     ) {
     }
 
@@ -127,7 +139,7 @@ final class OghmaUpdateRules
         $version = substr(hash('sha256', $this->version . '|' . json_encode($deaths, JSON_THROW_ON_ERROR)), 0, 16);
 
         return new self($this->package, $version, $this->rulesSha256, $this->rules, $this->byKey, $this->byRequirement,
-            $this->listing, $this->bundled, $this->holdProbes, $deaths);
+            $this->listing, $this->bundled, $this->holdProbes, $deaths, $this->pluginRules);
     }
 
     /**
@@ -138,7 +150,8 @@ final class OghmaUpdateRules
     {
         $version = substr(hash('sha256', 'subject-deaths-only|' . $this->version), 0, 16);
 
-        return new self($this->package, $version, $this->rulesSha256, [], [], [], $this->listing, $this->bundled, [], $this->subjectDeaths);
+        return new self($this->package, $version, $this->rulesSha256, [], [], [], $this->listing, $this->bundled, [], $this->subjectDeaths,
+            $this->pluginRules);
     }
 
     /**
@@ -221,24 +234,46 @@ final class OghmaUpdateRules
     }
 
     /**
-     * Returns the rules that apply now: the bundled package with an author's rows laid over it.
+     * Returns the rules that apply now: the bundled package, then the rules enabled plugins ship, with the user's
+     * authored rows laid over both.
+     */
+    public static function current(): self
+    {
+        return self::effective(OghmaUpdateRuleDAO::all(), self::BUNDLED_PACKAGE, PluginHost::shared()->worldRules());
+    }
+
+    /**
+     * Returns the rules that apply with these authored rows and plugin rules: the bundled package with an author's rows laid over it.
      *
      * An authored row with a bundled rule's ID replaces it, or turns it off
-     * when disabled; any other active row is added. The version names both,
-     * so the game re-reads its watch when an author changes a rule. A stored
+     * when disabled; any other active row is added. Plugin rules follow the
+     * bundled ones in plugin order and are replaced or turned off by an
+     * authored row the same way; one with a bundled rule's ID is ignored.
+     * The version names all three, so the game re-reads its watch when an
+     * author changes a rule or a plugin with rules is turned on or off. A stored
      * row that no longer passes the checks (or repeats another rule's trigger)
      * is listed but never applied, so one bad row cannot stop the rest.
      *
      * @param array<string, array{rule: array<string, mixed>, status: string}> $authored OghmaUpdateRuleDAO::all().
+     * @param array<string, array{rules: list<array<string, mixed>>}> $plugins PluginHost::worldRules(): checked rules by plugin id.
      */
-    public static function effective(array $authored, string $directory = self::BUNDLED_PACKAGE): self
+    public static function effective(array $authored, string $directory = self::BUNDLED_PACKAGE, array $plugins = []): self
     {
         $package = self::load($directory);
-        if ($authored === []) {
+        $pluginRules = [];
+        foreach ($plugins as $pluginId => $plugin) {
+            foreach ($plugin['rules'] as $raw) {
+                $id = (string) ($raw['id'] ?? '');
+                if (!isset($package->bundled[$id]) && !isset($pluginRules[$id])) {
+                    $pluginRules[$id] = ['plugin' => (string) $pluginId, 'rule' => $raw];
+                }
+            }
+        }
+        if ($authored === [] && $pluginRules === []) {
             return $package;
         }
         ksort($authored);
-        $fingerprint = hash('sha256', $package->rulesSha256 . json_encode($authored, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        $fingerprint = hash('sha256', $package->rulesSha256 . json_encode([$authored, $pluginRules], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         if (isset(self::$effective[$fingerprint])) {
             return self::$effective[$fingerprint];
         }
@@ -260,8 +295,15 @@ final class OghmaUpdateRules
                 ? $authoredEntry($authored[$id], $authored[$id]['rule'] == $raw ? self::SOURCE_BUNDLED : self::SOURCE_OVERRIDE)
                 : ['rule' => self::rule($raw, 0), 'raw' => $raw, 'source' => self::SOURCE_BUNDLED, 'status' => 'active'];
         }
+        // A plugin rule is not malformed here: PluginWorldRules checked it when the registry was compiled.
+        foreach ($pluginRules as $id => $owned) {
+            $entries[] = (isset($authored[$id])
+                ? $authoredEntry($authored[$id], $authored[$id]['rule'] == $owned['rule'] ? self::SOURCE_PLUGIN : self::SOURCE_PLUGIN_OVERRIDE)
+                : ['rule' => self::rule($owned['rule'], 0), 'raw' => $owned['rule'], 'source' => self::SOURCE_PLUGIN, 'status' => 'active'])
+                + ['plugin' => $owned['plugin']];
+        }
         foreach ($authored as $id => $row) {
-            if (!isset($package->bundled[$id])) {
+            if (!isset($package->bundled[$id]) && !isset($pluginRules[$id])) {
                 $entries[] = $authoredEntry($row, self::SOURCE_AUTHORED);
             }
         }
@@ -273,7 +315,8 @@ final class OghmaUpdateRules
             $entries,
             $package->bundled,
             false,
-            $package->holdProbes
+            $package->holdProbes,
+            $pluginRules
         );
     }
 
@@ -291,7 +334,8 @@ final class OghmaUpdateRules
     /**
      * Returns every rule by ID with where it comes from and whether it applies, as written.
      *
-     * @return array<string, array{source: string, status: string, raw: array<string, mixed>, origin: ?string}> origin is the authored row's origin (manual or import), null for a stock rule.
+     * @return array<string, array{source: string, status: string, raw: array<string, mixed>, origin: ?string, plugin: ?string}> origin is the
+     *     authored row's origin (manual or import), null for a stock or unchanged plugin rule; plugin is the id of the plugin that ships it.
      */
     public function listing(): array
     {
@@ -306,6 +350,16 @@ final class OghmaUpdateRules
     public function bundledRule(string $id): ?array
     {
         return $this->bundled[$id] ?? null;
+    }
+
+    /**
+     * Returns the rule an enabled plugin ships under an ID as written, or null.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function pluginRule(string $id): ?array
+    {
+        return $this->pluginRules[$id]['rule'] ?? null;
     }
 
     /**
@@ -333,8 +387,10 @@ final class OghmaUpdateRules
      * @param list<array{rule: ?array<string, mixed>, raw: mixed, source: string, status: string}> $entries
      * @param array<string, array<string, mixed>> $bundled
      * @param list<array{plugin: string, form_id: string, editor_id: string}> $holdProbes
+     * @param array<string, array{plugin: string, rule: array<string, mixed>}> $pluginRules
      */
-    private static function build(string $package, string $version, string $sha, array $entries, array $bundled, bool $strict, array $holdProbes): self
+    private static function build(string $package, string $version, string $sha, array $entries, array $bundled, bool $strict, array $holdProbes,
+        array $pluginRules = []): self
     {
         $rules = [];
         $byKey = [];
@@ -379,10 +435,10 @@ final class OghmaUpdateRules
             $id = is_array($entry['raw']) && is_string($entry['raw']['id'] ?? null) ? $entry['raw']['id'] : '';
             $status = $entry['status'] === 'active' && !isset($applied[$id]) ? 'conflict' : $entry['status'];
             $listing[$id] = ['source' => $entry['source'], 'status' => $status, 'raw' => is_array($entry['raw']) ? $entry['raw'] : [],
-                'origin' => $entry['origin'] ?? null];
+                'origin' => $entry['origin'] ?? null, 'plugin' => $entry['plugin'] ?? null];
         }
 
-        return new self($package, $version, $sha, $rules, $byKey, $byRequirement, $listing, $bundled, $holdProbes);
+        return new self($package, $version, $sha, $rules, $byKey, $byRequirement, $listing, $bundled, $holdProbes, [], $pluginRules);
     }
 
     /**
@@ -431,16 +487,22 @@ final class OghmaUpdateRules
      * @return array{quests: list<array{plugin: string, form_id: string, editor_id: string, stages: list<int>, aliases: list<string>}>,
      *     actors: list<array{plugin: string, form_id: string}>,
      *     holds: list<array{plugin: string, form_id: string, editor_id: string, initial: string, owners: list<string>}>,
-     *     hold_probes: list<array{plugin: string, form_id: string, editor_id: string}>}
+     *     hold_probes: list<array{plugin: string, form_id: string, editor_id: string}>,
+     *     houses: list<array{plugin: string, form_id: string, editor_id: string}>}
      */
     public function watchSet(int $actorLimit = PHP_INT_MAX): array
     {
         $quests = [];
         $actors = [];
         $holds = [];
+        $houses = [];
         foreach ($this->rules as $rule) {
             $trigger = $rule['trigger'];
             $form = strtolower($trigger['plugin']) . ':' . $trigger['form_id'];
+            if ($trigger['kind'] === self::KIND_HOUSE_OWNED) {
+                $houses[$form] = ['plugin' => $trigger['plugin'], 'form_id' => $trigger['form_id'], 'editor_id' => $trigger['editor_id']];
+                continue;
+            }
             if ($trigger['kind'] === self::KIND_ACTOR_DEATH) {
                 $actors[$form] = ['plugin' => $trigger['plugin'], 'form_id' => $trigger['form_id']];
                 continue;
@@ -487,6 +549,7 @@ final class OghmaUpdateRules
         ksort($quests);
         ksort($actors);
         ksort($holds);
+        ksort($houses);
         foreach ($holds as &$hold) {
             // The game's order of the sides, imperial first.
             $hold['owners'] = array_values(array_filter(array_keys(self::HOLD_OWNERS), static fn (string $owner): bool => isset($hold['owners'][$owner])));
@@ -501,7 +564,7 @@ final class OghmaUpdateRules
         unset($quest);
 
         return ['quests' => array_values($quests), 'actors' => array_values($actors), 'holds' => array_values($holds),
-            'hold_probes' => $holds === [] ? [] : $this->holdProbes];
+            'hold_probes' => $holds === [] ? [] : $this->holdProbes, 'houses' => array_values($houses)];
     }
 
     /**
@@ -630,7 +693,9 @@ final class OghmaUpdateRules
             self::KIND_HOLD_OWNER => ['kind', 'plugin', 'form_id', 'editor_id', 'owner', 'initial'],
             default => ['kind', 'plugin', 'form_id', 'editor_id'],
         };
-        if (!in_array($kind, [self::KIND_QUEST_STAGE, self::KIND_ACTOR_DEATH, self::KIND_HOLD_OWNER], true) || array_diff(array_keys($trigger), $allowed) !== []) {
+        if (!in_array($kind, [self::KIND_QUEST_STAGE, self::KIND_ACTOR_DEATH, self::KIND_HOLD_OWNER, self::KIND_HOUSE_OWNED], true)
+            || array_diff(array_keys($trigger), $allowed) !== []
+        ) {
             throw new InvalidArgumentException("Rule {$id} has an unknown trigger kind or key.");
         }
         $plugin = $trigger['plugin'] ?? null;
@@ -648,6 +713,9 @@ final class OghmaUpdateRules
         $requires = [];
         $owner = null;
         $initial = null;
+        if ($kind === self::KIND_HOUSE_OWNED && !is_string($editorId)) {
+            throw new InvalidArgumentException("Rule {$id} needs the house cell's editor ID.");
+        }
         if ($kind === self::KIND_HOLD_OWNER) {
             $owner = $trigger['owner'] ?? null;
             $initial = $trigger['initial'] ?? null;

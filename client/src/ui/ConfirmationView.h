@@ -1,7 +1,7 @@
 // VR uses Skyrim message boxes for actions and arrests. The shared web view
 // (Data/PrismaUI/views/CHIM4/confirmation.html) asks Buy/Cancel for a confirmed purchase,
 // Give Gold/Cancel for a payment the player is asked to make, Submit/Resist/Cancel for an arrest,
-// Keep/Delete/Later for an archived save rollback, Run/Cancel for a Cheat Mode console command, Confirm/Cancel for an
+// Keep/Delete/Later for an archived save rollback, Confirm/Cancel for an
 // NPC action (attack, brawl, surrender), or Allow/Cancel for a typed narrator action or a plugin's CHIM_API.Confirm. It only asks: it reads no inventory, crime or jail state and
 // changes nothing. Each caller decides what the answer means and keeps its own fallback for every case
 // this view refuses. See docs/design/prisma-overlays.md.
@@ -9,6 +9,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -35,12 +36,12 @@ namespace chim {
 
         // Receives the one answer of an opening, after the dialog gave its focus back. Called on the
         // game thread with the token and load epoch given to open() or openPayment(); argAccepted is
-        // true only for Buy, Give Gold, Run, Confirm or Allow.
+        // true only for Buy, Give Gold, Confirm or Allow.
         using AnswerHandler = void (*)(std::uint64_t argToken, std::uint64_t argEpoch, bool argAccepted);
 
         // The one answer of an arrest question. DISMISS (Cancel, Escape, the close control, or a
         // Submit or Resist that no longer counts) answers nothing and must change nothing.
-        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ROLLBACK_DELETE, CONSOLE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES, NEW_PLAYTHROUGH };
+        enum class Kind { PURCHASE, PAYMENT, ARREST, ROLLBACK, ROLLBACK_DELETE, ACTION, NARRATOR, PLUGIN, VERSION, INCOMPATIBLE, PLUGIN_ISSUES, NEW_PLAYTHROUGH };
 
         // Informational only. No answer changes the save or its history.
         static bool openNewPlaythrough(const std::string& argMessage);
@@ -91,16 +92,14 @@ namespace chim {
         // take Kind::ACTION, so an action token never matches another caller's opening.
         static bool openAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
+        // The game's own Cancel/Confirm message box for an NPC action, for a caller whose CHIM dialog was refused.
+        // Refuses under a menu, a pause or another open question. isAnswerable() and close() take Kind::ACTION.
+        static bool openNativeAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
+
         // ROLLBACK asks what to do with the archive. ROLLBACK_DELETE separately confirms deletion.
         // Both focus the safe answer and fall back to the game message box when refused.
         static bool openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
             RollbackAnswerHandler argOnAnswer);
-
-        // Shows argMessage (it names the NPC and the exact command) with Run and Cancel, refusing in exactly
-        // the cases open() does, so false means the caller uses the game's message box. Cancel has the focus;
-        // Cancel, Escape and the close control answer argAccepted false. isAnswerable() and close() take
-        // Kind::CONSOLE, so a console token never matches another caller's opening.
-        static bool openConsole(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer);
 
         // Shows argMessage (it names the narrator and the exact effect) with Allow and Cancel, refusing in exactly
         // the cases open() does, so false means the caller uses the game's message box. Cancel has the focus;
@@ -118,6 +117,10 @@ namespace chim {
         // focus, a reloaded page or a load;
         // the caller must then withdraw the purchase. Never true again for that opening.
         static bool isAnswerable(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
+
+        // True when the last dialog isAnswerable() closed was closed only because PrismaUI never gave it the focus
+        // within FOCUS_GRACE, so the caller may ask the same question in the game's message box instead. Game thread.
+        static bool closedWithoutFocus();
 
         // The question of argToken was withdrawn or expired: closes its dialog without an answer.
         static void close(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
@@ -160,13 +163,14 @@ namespace chim {
 
         // An answer from the page: {"opening", "answer"}, where the answer is "buy" | "cancel" for a
         // purchase, "give" | "cancel" for a payment, "submit" | "resist" | "dismiss" for an arrest,
-        // "keep" | "delete" | "dismiss" for a rollback, "run" | "cancel" for a console command and "allow" | "cancel"
+        // "keep" | "delete" | "dismiss" for a rollback, "confirm" | "cancel" for an action and "allow" | "cancel"
         // for a narrator action. argOriginEpoch is
         // LoadEpoch::current() and argGeneration the newest page load when PrismaUI delivered it.
         static void onAnswer(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
 
-        // True while this dialog still owns the screen of the game it was opened in.
-        static bool ownsScreen();
+        // True while this dialog still owns the screen of the game it was opened in. argNeedsFocus false skips only
+        // the PrismaUI focus check, for the grace after opening.
+        static bool ownsScreen(bool argNeedsFocus = true);
 
         // Gives the keyboard back, hides and empties the page, and retires the opening.
         static void retire();
@@ -197,5 +201,10 @@ namespace chim {
         // menuInterruptions when the dialog opened, game thread only. A higher count now means a game
         // menu opened over this dialog.
         static inline std::uint64_t openInterruptions = 0;
+        // PrismaUI can grant the focus a few frames after Focus(): until FOCUS_GRACE after opening, a dialog that only
+        // lacks the focus stays open. Game thread only.
+        static constexpr auto FOCUS_GRACE = std::chrono::milliseconds(2000);
+        static inline std::chrono::steady_clock::time_point openedAt{};
+        static inline bool lastCloseWithoutFocus = false;
     };
 }

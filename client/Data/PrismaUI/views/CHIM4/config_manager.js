@@ -28,13 +28,14 @@
  *     when that is no longer its current read. One of source and target is the NPC the editor
  *     shows; the other was offered by the last "npcs" read.
  * Native -> web:
- *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "canSave",
+ *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "tab", "canSave",
  *     "fenced", "data"}
  *     status is "loading", "ready", "error" or "closed"; data of "ready" is what the read named by
  *     "what" returned. canSave is false while the plugin cannot save. fenced is true while an earlier
  *     save of the record being read has an unknown outcome; only a read that ends well clears it.
  *     When the first state of a new opening is a read of one NPC ("what": "npc", the NPC editor key),
- *     the page opens that NPC's editor at once, and closing the editor closes the window.
+ *     the page opens that NPC's editor at once, and closing the editor closes the window. Its "tab" names
+ *     the editor tab to show first (the CHIM menu's NPC wheel); an unknown or empty one shows Roleplay.
  *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
@@ -65,7 +66,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 11;
+    window.chim4ConfigVersion = 12;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -875,7 +876,7 @@
             line.parentNode.classList.toggle('error', mcm.status === 'error');
             line.textContent = mcm.status === 'loading' ? 'Loading the CHIM MCM settings...'
                 : mcm.status === 'error' ? 'The CHIM MCM settings could not be read. Press Refresh to try again.'
-                : 'Changes save automatically. Keys and Rechat apply immediately. Restart Skyrim for other changes.';
+                : 'Changes save automatically. Key changes apply immediately. Restart the game for other changes.';
             if (active) { window.chimAnnounce('settings', opening + ':mcm:' + mcm.status, line.textContent, mcm.status === 'error'); }
             byId('editor-reload').disabled = !!saving || view.status === 'loading';
             byId('save-notice').hidden = canSave;
@@ -1597,7 +1598,7 @@
         var list = byId('schedules-list');
         clear(list);
         var data = schedulesTab.status === 'ready' ? schedulesTab.data : null;
-        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' schedules' : 'Schedules';
+        byId('schedules-count').textContent = data ? data.schedules.length + ' of at most ' + data.max + ' CHIM schedules' : 'Schedules';
         byId('schedules-refresh').disabled = schedulesTab.status === 'loading';
         if (schedulesTab.status === 'loading' || schedulesTab.status === 'idle') {
             list.appendChild(el('p', 'loading-row', 'Loading schedules...'));
@@ -1608,24 +1609,35 @@
                 : 'The schedules could not be read. Press Refresh to try again.'));
             return;
         }
-        if (!data.schedules.length) {
+        if (data.availability) list.appendChild(el('p', 'field-note', data.availability));
+        if (!data.schedules.length && !(data.skyrim || []).length) {
             list.appendChild(el('p', 'field-note', 'This NPC has no schedules in this playthrough.'));
         }
-        data.schedules.forEach(function (schedule) {
+        data.schedules.concat(data.skyrim || []).sort(function (a, b) { return a.arrive - b.arrive; }).forEach(function (schedule) {
             var row = el('article', 'history-event');
             row.setAttribute('role', 'listitem');
+            if (schedule.label) {
+                var nativeHead = el('div', 'history-event-head');
+                nativeHead.appendChild(el('span', 'pill', 'Skyrim'));
+                nativeHead.appendChild(el('strong', '', schedule.label));
+                row.appendChild(nativeHead);
+                row.appendChild(el('p', 'history-event-text', schedule.detail));
+                list.appendChild(row);
+                return;
+            }
             row.id = 'schedule-' + schedule.id;
             var head = el('div', 'history-event-head');
-            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.enabled ? 'On' : 'Off'));
+            head.appendChild(el('span', 'pill' + (schedule.enabled ? ' good' : ''), schedule.status || (schedule.enabled ? 'On' : 'Off')));
             head.appendChild(el('span', 'pill nearby', schedule.kind === 'stay' ? 'Stay' : 'Visit'));
             head.appendChild(el('strong', '', schedule.name));
+            head.appendChild(el('span', 'pill', 'CHIM'));
             row.appendChild(head);
+            if (schedule.conflict) row.appendChild(el('p', 'history-event-text', schedule.conflict));
             // Sets out "travel" minutes before arriving, and leaves once the stay is over.
             var setsOut = (schedule.arrive - schedule.travel + 1440) % 1440;
             var leaves = (schedule.arrive + schedule.duration) % 1440;
             row.appendChild(el('p', 'history-event-text', 'Sets out at ' + clockOf(setsOut) + ' (' + lengthOf(schedule.travel) + ' of travel), arrives at '
-                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + ', stays ' + lengthOf(schedule.duration)
-                + ' and leaves at ' + clockOf(leaves) + '.'));
+                + clockOf(schedule.arrive) + ' at ' + destinationOf(schedule.destination) + (schedule.kind === 'stay' ? ', stays until ' : ', visit window ends at ') + clockOf(leaves) + '.'));
             list.appendChild(row);
         });
     }
@@ -2312,7 +2324,8 @@
             if (direct) {
                 page = 'npcs';
                 editorNpc = Number(state.id);
-                editorTab = 'roleplay';
+                editorTab = document.querySelector('.editor-tab[data-tab="' + (/^[a-z]+$/.test(state.tab) ? state.tab : '') + '"]')
+                    ? state.tab : 'roleplay';
                 editorSaved = false;
             } else {
                 byId('tab-globals').focus();
@@ -2423,7 +2436,7 @@
     // The options of CHIM's page in SkyUI's Mod Configuration Menu (papyrus/Source/CHIM_MCMConfig.psc),
     // with the same pages, labels, ranges and help. The plugin reads and writes each value through the
     // natives the MCM calls, so a change here is checked, saved and applied exactly as one made there:
-    // keys and the Rechat mode apply at once, the rest from the next time the game starts. Each change
+    // keys apply at once, the rest from the next time the game starts. Each change
     // is sent as soon as it is made; there is no Save button, as in the MCM.
 
     // The MCM's pages in its order. Each row: kind ("key", "flag", "number", "menu", "address"),
@@ -2461,11 +2474,6 @@
             ]}
         ]},
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
-            {title: 'Rechat', rows: [
-                {kind: 'menu', label: 'Rechat', setting: 'Dialogue.RechatMode', help: 'Off, Tight, Conversational, Group or Random: whether NPCs keep talking to each other after a reply, and who answers first.'},
-                {kind: 'number', label: 'Max Follow-ups', setting: 'Dialogue.RechatMaxTurns', min: 0, max: 20, step: 1, decimals: 0, unit: '', zero: 'Unlimited', help: 'NPC follow-ups allowed after the first reply to your line while Rechat is on. Unlimited (0): they talk until you speak, cancel or load.'},
-                {kind: 'flag', label: 'Stop While Sneaking', setting: 'Dialogue.RechatOffWhileSneaking', help: 'No follow-up is requested while you sneak.'}
-            ]},
             {title: 'HUD', rows: [
                 {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
                 {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
@@ -2475,7 +2483,8 @@
             {title: 'Ranges', rows: [
                 {kind: 'number', label: 'NPC Discovery Range', setting: 'Npcs.AddDistance', min: 0, max: 16384, step: 256, decimals: 0, unit: ' units', zero: 'No limit', help: 'NPCs farther than this are registered once they come closer. No limit (0) registers every loaded NPC at once. About 70 units per metre.'},
                 {kind: 'number', label: 'Hearing Range', setting: 'Context.ListenDistance', min: 256, max: 16384, step: 128, decimals: 0, unit: ' units', zero: '', help: 'Ambient dialogue farther than this is not reported. About 70 units per metre.'},
-                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'}
+                {kind: 'number', label: 'Nearby Actor Range', setting: 'Context.NearbyDistance', min: 512, max: 32768, step: 256, decimals: 0, unit: ' units', zero: '', help: 'Actors within this distance are sent with each of your lines, so the line can name them.'},
+                {kind: 'flag', label: 'Perception', setting: 'Perception.Enabled', optional: true, help: 'Lets NPCs use what they see when replying. NPC perception must also be on in the server settings.'}
             ]},
             {title: 'Seats', rows: [
                 {kind: 'number', label: 'Seat Search Range', setting: 'Seat.SearchRadius', min: 100, max: 8100, step: 100, decimals: 0, unit: ' units', zero: '', help: 'Seats farther than this from you are not considered for Take a seat.'},
@@ -2492,8 +2501,6 @@
             ]}
         ]}
     ];
-    // Rechat modes as the MCM's menu lists them; the plugin accepts these names in any case.
-    var RECHAT_MODES = ['Off', 'Tight', 'Conversational', 'Group', 'Random'];
     // Longest the Send All Factions row follows the export, as the MCM's wait, in milliseconds; and
     // how often it asks for the progress.
     var MCM_FACTION_WAIT = 300000;
@@ -2649,9 +2656,6 @@
         if (row.kind === 'key') {
             return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
         }
-        if (row.kind === 'menu') {
-            return row.help + ' Applies at once, like the chat\'s Rechat control, and is saved to chim.ini\'s ' + row.setting + '. Default: Off.';
-        }
         if (row.kind === 'address') {
             return row.help + ' Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini\'s ' + row.setting
                 + '; the connection keeps its current address until the game restarts. Default restores the built-in address.';
@@ -2722,24 +2726,6 @@
             line.appendChild(shownValue);
             defaultValue = stored.default;
             line.appendChild(mcmButton('Default', '', function () { setMcm('setNumber', row, defaultValue); }, !(defaultValue >= 0) || defaultValue === stored.value));
-        } else if (row.kind === 'menu') {
-            stored = values.texts[row.setting];
-            var select = el('select');
-            RECHAT_MODES.forEach(function (mode) {
-                var option = el('option', '', mode);
-                option.value = mode;
-                select.appendChild(option);
-            });
-            var indexOf = function (text) {
-                var index = RECHAT_MODES.map(function (mode) { return mode.toLowerCase(); }).indexOf(String(text).toLowerCase());
-                return index < 0 ? 0 : index;
-            };
-            select.value = RECHAT_MODES[indexOf(stored.value)];
-            select.setAttribute('data-fid', 'mcm|' + row.setting);
-            select.addEventListener('change', function () { setMcm('setText', row, select.value); });
-            line.appendChild(select);
-            line.appendChild(mcmButton('Default', '', function () { setMcm('setText', row, RECHAT_MODES[indexOf(stored.default)]); },
-                indexOf(stored.default) === indexOf(stored.value)));
         } else if (row.kind === 'address') {
             stored = values.texts[row.setting];
             var input = el('input');
@@ -2887,11 +2873,6 @@
             if (code < 0) { return {text: 'chim.dll refused this value for ' + (row ? row.label : result.setting) + '. Check chim.log.', kind: 'error'}; }
             return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
-        if (result.setting === 'Dialogue.RechatMode') {
-            if (code < 0) { return {text: 'chim.dll refused this mode. Check chim.log.', kind: 'error'}; }
-            return code === 3 ? {text: 'The mode works now, but chim.ini could not be saved, so it lasts only until you quit.', kind: 'error'}
-                : {text: 'Applies now. Saved to chim.ini.', kind: 'ok'};
-        }
         if (code === -2) { return {text: 'https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).', kind: 'error'}; }
         if (code < 0) { return {text: 'This is not an address chim.dll can use. Type it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.', kind: 'error'}; }
         return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: 'Saved. Restart the game to connect to the new address.', kind: 'ok'};
@@ -2908,6 +2889,8 @@
             var type = types[row.kind];
             if (!type) { return true; }
             var entry = values[type[0]][row.setting];
+            // Older plugins omit Perception. Keep the other settings available on those builds.
+            if (row.optional && entry === undefined) { return true; }
             return !!entry && typeof entry.value === type[1] && typeof entry.default === type[1];
         }) && typeof values.status.version === 'string';
     }
@@ -2991,6 +2974,7 @@
                 var section = el('section', 'settings-section');
                 section.appendChild(el('h2', '', card.title));
                 card.rows.forEach(function (row) {
+                    if (row.optional && mcm.values.flags[row.setting] === undefined) { return; }
                     if (row.kind === 'status') {
                         mcmStatusRows(section);
                     } else if (row.kind === 'factions') {

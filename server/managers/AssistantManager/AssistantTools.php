@@ -22,7 +22,6 @@ use Chim\Lib\LogRedactor;
 use Chim\Lib\Logger;
 use Chim\Lib\ServerBuild;
 use Chim\Lib\ServerLogTools;
-use Chim\Managers\ActionsManager\CheatConsoleAction;
 use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Doctrine\DBAL\Exception as DbalException;
@@ -36,6 +35,8 @@ final class AssistantTools
     public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console'];
     /** The most console commands one answer may run. */
     public const MAX_CONSOLE_COMMANDS = 20;
+    /** The most characters one console command may have. */
+    public const MAX_CONSOLE_LENGTH = 200;
     private const LOG_TOOLS = ['overview', 'read_log', 'trace_id', 'recent_llm_requests', 'llm_request'];
     private const VERBS = ['restart', 'start', 'stop'];
     // The CHIM server's own stack: stopping or restarting it from a CHIM turn would kill that turn mid-way.
@@ -103,7 +104,7 @@ final class AssistantTools
                     . ' formid_prefix || right(baseid, 3) when is_light (sql_read, join on plugin = canonical_name, formid_prefix not empty);'
                     . ' core_npc_actor has known NPCs (plugin, refid, base_plugin, base_formid) in the same local form (an empty plugin'
                     . ' means refid is already the full ID).',
-                'args' => ['commands' => 'list of 1-' . self::MAX_CONSOLE_COMMANDS . ' console commands, one line of at most ' . CheatConsoleAction::MAX_LENGTH . ' characters each'],
+                'args' => ['commands' => 'list of 1-' . self::MAX_CONSOLE_COMMANDS . ' console commands, one line of at most ' . self::MAX_CONSOLE_LENGTH . ' characters each'],
             ];
         }
 
@@ -566,13 +567,28 @@ final class AssistantTools
         }
         $lines = [];
         foreach ($commands as $index => $command) {
-            $lines[] = CheatConsoleAction::consoleLine($command)
-                ?? throw new InvalidArgumentException('Command ' . ($index + 1) . ' must be one line of 1 to ' . CheatConsoleAction::MAX_LENGTH . ' characters.');
+            $lines[] = self::consoleLine($command)
+                ?? throw new InvalidArgumentException('Command ' . ($index + 1) . ' must be one line of 1 to ' . self::MAX_CONSOLE_LENGTH . ' characters.');
         }
         $label = implode(' ; ', $lines);
         AssistantStore::audit($context['surface'], 'assistant', 'executed', ['kind' => 'console', 'target' => $label, 'outcome' => 'sent']);
 
         return ['summary' => 'Console: ' . $label, 'text' => 'Sent: the game runs ' . count($lines) . ' console command(s) as your answer is shown.', 'console' => $lines];
+    }
+
+    /**
+     * Returns the trimmed command when it is one line of 1 to MAX_CONSOLE_LENGTH characters, valid UTF-8 and free of
+     * control characters, else null. Any verb passes: the assistant has full console access by owner decision.
+     */
+    public static function consoleLine(mixed $value): ?string
+    {
+        if (!is_string($value) || !mb_check_encoding($value, 'UTF-8') || preg_match('/[\p{Cc}\p{Zl}\p{Zp}]/u', $value) === 1) {
+            return null;
+        }
+        $command = trim($value);
+        $length = mb_strlen($command, 'UTF-8');
+
+        return $length === 0 || $length > self::MAX_CONSOLE_LENGTH ? null : $command;
     }
 
     /**

@@ -315,6 +315,7 @@ namespace chim {
             showLines(std::move(lines));
         }
         announceReady();
+        callLoadHooks();
     }
 
     void PluginSync::mergeSettings(const nlohmann::json& argSettings) {
@@ -403,7 +404,7 @@ namespace chim {
             spdlog::warn("plugin_sync_failed {}", describe(*response));
             auto status = nlohmann::json::object();
             for (const auto& plugin : plugins) {
-                status[plugin.id] = gameStatus("pending", STATUS_PENDING, plugin.version, nullptr);
+                status[plugin.id] = gameStatus("pending", PENDING_STATUS, plugin.version, nullptr);
             }
             report(argStop, status, true);
             return;
@@ -517,6 +518,60 @@ namespace chim {
             spdlog::info("plugin_removed_announced id={}", id);
             PluginApi::sendModEvent(PluginApi::PLUGIN_REMOVED_EVENT, id, 0.0f);
         }
+    }
+
+    void PluginSync::callLoadHooks() {
+        // 1. Under the lock: the plugins due now, each marked as called for this load before it leaves.
+        const auto epoch = LoadEpoch::ready();
+        if (!LoadEpoch::isReady(epoch)) {
+            return;
+        }
+        std::vector<std::pair<std::string, std::string>> calls;
+        {
+            std::lock_guard lock(mutex);
+            if (loadHookEpoch != epoch) {
+                loadHookEpoch = epoch;
+                loadHooksCalled.clear();
+            }
+            for (const auto& plugin : plugins) {
+                if (plugin.loadScript.empty() || loadHooksCalled.contains(plugin.id)) {
+                    continue;
+                }
+                const auto found = statusCache.find(plugin.id);
+                if (found == statusCache.end() || !found->second.contains("code") || !found->second["code"].is_number_integer() ||
+                    found->second["code"].get<int>() != ENABLED_STATUS) {
+                    continue;
+                }
+                loadHooksCalled.insert(plugin.id);
+                calls.emplace_back(plugin.id, plugin.loadScript);
+            }
+        }
+        if (calls.empty()) {
+            return;
+        }
+        // 2. On the game thread, while the same load is still the one played: one static call per plugin.
+        GameTask::add(SKSE::GetTaskInterface(), [epoch, calls = std::move(calls)]() {
+            auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+            for (const auto& [id, script] : calls) {
+                const char* failure = nullptr;
+                if (!LoadEpoch::isReady(epoch)) {
+                    failure = "load";
+                } else if (!vm) {
+                    failure = "no_virtual_machine";
+                } else {
+                    auto* args = RE::MakeFunctionArguments();
+                    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+                    if (!vm->DispatchStaticCall(RE::BSFixedString(script.c_str()), RE::BSFixedString(LOAD_HOOK_FUNCTION), args, noResult)) {
+                        failure = "script_unavailable";
+                    }
+                }
+                if (failure) {
+                    spdlog::warn("plugin_load_hook_refused plugin={} script={} reason={}", id, script, failure);
+                } else {
+                    spdlog::info("plugin_load_hook_called plugin={} script={}", id, script);
+                }
+            }
+        });
     }
 
     void PluginSync::loadRemovedSent() {
@@ -909,6 +964,7 @@ namespace chim {
         if (!argSyncFailed) {
             announceReady();
         }
+        callLoadHooks();
         if (plugins.empty() || summary.empty()) {
             return;
         }
@@ -986,7 +1042,7 @@ namespace chim {
                 std::istringstream lines(message);
                 for (std::string line; std::getline(lines, line);) {
                     if (!line.empty()) {
-                        RE::DebugNotification(line.c_str(), nullptr, false);
+                        RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
                     }
                 }
                 if (kind != Kind::PLUGIN_ISSUES) {
@@ -997,7 +1053,7 @@ namespace chim {
     }
 
     void PluginSync::showLines(std::vector<std::string> argLines) {
-        // DebugNotification is engine work, so it runs as a game task, and only once a game is on screen.
+        // The HUD notification is engine work, so it runs as a game task, and only once a game is on screen.
         {
             std::lock_guard lock(mutex);
             if (!hudReady) {
@@ -1019,7 +1075,7 @@ namespace chim {
         }
         GameTask::add(tasks, [lines = std::move(argLines)]() {
             for (const auto& line : lines) {
-                RE::DebugNotification(line.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
             }
         });
     }

@@ -24,6 +24,8 @@
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "core/Config.h"
+#include "features/dialogue/ConversationRegistry.h"
+#include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "skyrim/GameEvents.h"
 
@@ -121,6 +123,8 @@ namespace chim {
             // Set only for a quest comment that reserved NPCs; its narrator reply may play only once released.
             std::shared_ptr<QuestRelease> questRelease;
             bool joining = false;
+            // Private invitation only. Never register a narrator in a nearby NPC cast.
+            std::string conversationId;
         };
 
         // What became of the newest random or bored line, by its reply id. Callbacks only record it here; the
@@ -847,7 +851,8 @@ namespace chim {
         // bored trigger's occurrence_id is also its operation_id, and it claims the lane only while no other
         // reply is pending and no manual work followed argManualSeen, the manualWork count its decision saw.
         bool generate(NarratorDialogue::Turn argTurn, Json argScene, bool argCommentary = false, bool argVoice = false, Json argTrigger = nullptr,
-            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}, std::string argInvitation = {}) {
+            std::optional<BookStep> argBook = std::nullopt, std::uint64_t argManualSeen = 0, std::function<void(int, const std::string&)> argAnswer = {}, std::string argInvitation = {},
+            std::string argPrivateConversation = {}) {
             const auto& operation = argTurn.checkpoint;
             const auto admission = argTurn.admission;
             if (!operation.applied || !NarratorCheckpoint::current(operation) || !ChatView::narratorAdmissionCurrent(admission)) {
@@ -875,6 +880,13 @@ namespace chim {
             body["narrator_id"] = argTurn.addressee.narratorId;
             if (joining) {
                 body["join_conversation"] = true;
+            } else if (!argBook && argTrigger.is_null() && argTurn.addressee.object.is_null()
+                && ConversationRegistry::enabled()) {
+                argPrivateConversation = Uuid::random();
+            }
+            if (!argPrivateConversation.empty()) {
+                body["conversation_id"] = argPrivateConversation;
+                body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
             if (!argTurn.addressee.object.is_null()) {
                 body["object"] = argTurn.addressee.object;
@@ -909,6 +921,7 @@ namespace chim {
                 reply.resultDeadline = std::chrono::steady_clock::now() + MANUAL_RESULT_WAIT;
             }
             reply.joining = joining;
+            reply.conversationId = std::move(argPrivateConversation);
             reply.book = std::move(argBook);
             if (automatic) {
                 reply.trigger = kind;
@@ -987,7 +1000,7 @@ namespace chim {
             const Operation witness{reply.operation.session, reply.operation.generation, child.token, nullptr};
             const auto operation = NarratorCheckpoint::beginIfIdle(witness, child.narratorId, child.definitionId);
             if (operation && !generate(NarratorDialogue::Turn{*operation, reply.admission, Addressee{guestId, definition, nullptr}},
-                    nullptr, false, false, nullptr, std::nullopt, 0, {}, invitation)) {
+                    nullptr, false, false, nullptr, std::nullopt, 0, {}, invitation, reply.conversationId)) {
                 NarratorCheckpoint::finish(*operation);
             }
         }
@@ -1578,7 +1591,7 @@ namespace chim {
         // The press happens in the book menu, where the chat cannot show a status, so each refusal is a short notice.
         const auto refuse = [](const char* argReason, const std::string& argText) {
             spdlog::info("narrator_book_refused reason={}", argReason);
-            RE::DebugNotification(("CHIM: " + argText).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + argText).c_str(), nullptr, false);
             return false;
         };
         const auto admission = ChatView::narratorAdmissionWitness();
@@ -1689,7 +1702,7 @@ namespace chim {
             const auto name = shown && !shown->name.empty() ? shown->name : std::string("The narrator");
             const auto text = name + " could not tell of your Smart Wait.";
             noteStatus(argSession, text);
-            RE::DebugNotification(("CHIM: " + text).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + text).c_str(), nullptr, false);
             return false;
         };
         if (!Uuid::isValid(argWaitRequestId)) {
@@ -3872,6 +3885,11 @@ namespace chim {
         // 3. Reserve the exact offered NPCs first, then, for an enabled narrator, freeze it and claim the pending
         //    reply under the occurrence, so a cancel, manual turn or load discards a late notice as for a generate.
         // 4. Post once with that same set; settleQuest handles the answer.
+        if (ConversationRegistry::enabled()) {
+            argBody["multichat"] = true;
+            argBody["conversation_id"] = Uuid::random();
+            argBody["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
+        }
         const auto occurrence = field(argBody, "chain_id");
         const auto skip = [&occurrence](const char* argReason) {
             spdlog::info("quest_comment_skipped chain_id={} reason={}", occurrence, argReason);
@@ -3923,7 +3941,7 @@ namespace chim {
         // The reservation refuses while any other narrator reply is pending and holds nothing when it refuses.
         const bool reserved = !argCandidates.empty();
         if (reserved && !DialogueRequests::reserveQuestComment(argSession, occurrence, gamets->get<std::int64_t>(), gametm->get<std::int64_t>(),
-                            argCandidates, &NarratorDialogue::hasPendingReplyOtherThan)) {
+                            argCandidates, &NarratorDialogue::hasPendingReplyOtherThan, field(argBody, "conversation_id"))) {
             return skip("reservation_refused");
         }
         // Gives the reservation back when nothing is posted after all.

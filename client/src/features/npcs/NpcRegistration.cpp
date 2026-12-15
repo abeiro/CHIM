@@ -1,6 +1,8 @@
 // NPC registration. See NpcRegistration.h.
 
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/CharacterCreator.h"
+#include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -10,6 +12,8 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/VanillaVoiceMute.h"
+#include "features/vision/AutoPortraits.h"
+#include "features/voices/VoiceExport.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorFactions.h"
@@ -260,6 +264,9 @@ namespace chim {
                 return;
             }
             spdlog::info("npc_managed rid={} character_id={} created={} request_id={}", rid, result.characterId, npc->value("created", false), requestId);
+            // An NPC without a portrait gets one automatic headshot once it is loaded near the player.
+            const auto portrait = npc->find("portrait_image_id");
+            AutoPortraits::get().onManaged(rid, sessionId, portrait != npc->end() && portrait->is_string() ? portrait->get<std::string>() : std::string{});
             reportActivation(*npc, rid, *session, requestId);
         } else if (status == "rejected") {
             result.reason = text(argData, "reason");
@@ -312,7 +319,7 @@ namespace chim {
         // server activate it, also on a repeat.
         auto agent = readActor(argActor, true);
         if (!agent) {
-            RE::DebugNotification("CHIM: this actor cannot be activated.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: this actor cannot be activated.", nullptr, false);
             return;
         }
         agent->activation = MANUAL_ACTIVATION;
@@ -322,16 +329,16 @@ namespace chim {
             registry.setManualActivation(agent->rid);
         }
         if (!SaveState::isTimelineReady()) {
-            RE::DebugNotification("CHIM is not connected to a game session yet.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM is not connected to a game session yet.", nullptr, false);
             return;
         }
         // A rename whose request never reached the server is still carried by this one.
         const auto known = registry.find(agent->rid);
         if (!send(*agent, known ? known->previousName : std::string())) {
-            RE::DebugNotification(std::format("CHIM: could not send the activation of {}. Try again.", agent->name).c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(std::format("CHIM: could not send the activation of {}. Try again.", agent->name).c_str(), nullptr, false);
             return;
         }
-        RE::DebugNotification(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
     }
 
     bool NpcRegistration::registerObject(const Agent& argAgent) {
@@ -367,7 +374,7 @@ namespace chim {
             }
             const auto message =
                 active ? std::format("CHIM: {} is now AI-driven.", current->name) : std::format("CHIM: {} was not activated ({}).", current->name, reason);
-            RE::DebugNotification(message.c_str(), nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
         });
     }
 
@@ -389,13 +396,22 @@ namespace chim {
         Agent agent;
         agent.rid = ReferenceResolver::toRid(formId);
         agent.actorHandle = argActor->GetHandle().native_handle();
+        if (runtime) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            const auto first = data ? PluginForms::formId(*data, 0x900, "CHIM.esp") : 0;
+            // The co-save owns custom placements even before the menu has scanned the installed packs.
+            agent.creationKey = CharacterCreator::keyOf(formId);
+            if (agent.creationKey.empty() && first && base->GetFormID() >= first && base->GetFormID() < first + 39 * 3) {
+                return std::nullopt;
+            }
+        }
         agent.baseRid = ReferenceResolver::toRid(base->GetFormID());
         agent.plugin = plugin;
         agent.name = Text::limit(name, MAX_NAME_LENGTH);
         if (const auto* race = argActor->GetRace()) {
             agent.race = Text::limit(race->GetFormEditorID(), MAX_DETAIL_LENGTH);
         }
-        if (runtime) {
+        if (runtime && agent.creationKey.empty()) {
             // A spawned actor's base is often an FF copy built from a leveled list; its face NPC chain
             // ends at the plugin record it was made from. Sent for information only.
             const auto* root = base->GetRootFaceNPC();
@@ -600,6 +616,9 @@ namespace chim {
         if (!argAgent.plugin.empty()) {
             npc["plugin"] = argAgent.plugin;
         }
+        if (!argAgent.creationKey.empty()) {
+            npc["creation_key"] = argAgent.creationKey;
+        }
         if (!argAgent.templateRid.empty() && !argAgent.templatePlugin.empty()) {
             npc[TEMPLATE_RID_FIELD] = argAgent.templateRid;
             npc[TEMPLATE_PLUGIN_FIELD] = argAgent.templatePlugin;
@@ -691,6 +710,8 @@ namespace chim {
             return false;
         }
         spdlog::info("npc_add_queued rid={} plugin={} name={} session_id={} request_id={}", rid, argAgent.plugin, argAgent.name, session->sessionId, requestId);
+        // As the previous plugin did on registration: the server gets this voice type's sample, so cloning TTS speaks with it.
+        VoiceExport::get().sendForNpc(argAgent.voiceId, ReferenceResolver::parseRid(argAgent.rid).value_or(0));
         return true;
     }
 }

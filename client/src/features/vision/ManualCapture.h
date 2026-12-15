@@ -3,11 +3,14 @@
 // talk to). One frame of the game window is sent to the server's vision/describe route in its manual
 // mode; the server describes it, keeps the short text for later replies and never sends it back. The
 // frame stays in memory and is never written to disk. The player is told the outcome in a notification.
+// It also renders the automatic NPC headshots (see AutoPortraits.h), which are stored without a vision model.
 
 #pragma once
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
+#include <string>
 #include <mutex>
 #include <stop_token>
 #include <string>
@@ -41,6 +44,16 @@ namespace chim {
         void onMenuOpened();
         // True while a frame is being captured or uploaded. Safe from any thread.
         bool isBusy() const { return busy.load(); }
+
+        // Mode of a headshot request: stored as the NPC's portrait without being described.
+        static constexpr auto HEADSHOT_MODE = "portrait";
+        // Game thread, once a headshot ended: the gallery image now linked as the NPC's portrait, empty when none
+        // was stored; argStored is true only for a newly stored picture (not one the server kept).
+        using HeadshotDone = std::function<void(const std::string& argImageId, bool argStored)>;
+        // Game thread: renders argActor alone with Phantasm and sends it as the NPC's portrait. With argRefresh the
+        // server replaces a linked portrait; otherwise it keeps it. Returns false and never calls argDone when nothing
+        // started: no Phantasm, another capture running, Soulgaze blocked here or no game ready.
+        bool startHeadshot(RE::Actor& argActor, bool argRefresh, HeadshotDone argDone);
 
     private:
         ManualCapture() = default;

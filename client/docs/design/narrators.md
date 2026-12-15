@@ -1,5 +1,11 @@
 # Private narrators
 
+With [Multichat](multi-conversation.md) enabled, ordinary private replies and
+scene commentary carry a private UUID through invited guest turns. The UUID
+cannot grant access. The session, heard child checkpoint, guest, preference
+revision and single-use invitation must still match. Private transcripts stay
+out of NPC memory. Nearby actors cannot join and guests never acquire order rights.
+
 Open CHIM chat and expand **Private narrator**. Create a definition with a name, personality, background, style, voice, and optional profile ID. A blank profile uses the server's default. Saving a definition creates a revision. Choose **Select narrator** to choose which narrator answers. The name (`settings.name`) is what the HUD cue, the transcript, notices and Recent Context show for that narrator; no speaker label is fixed in the plugin.
 
 The chat page this describes is version 35. The plugin opens only a page of exactly that version.
@@ -32,7 +38,7 @@ A narrator definition can opt in to a short private welcome when a save is loade
 
 Only the plugin's own resolve at load, started by the save's ready handler, can arm a welcome, and only when it restores a saved narrator checkpoint whose selected ordinary narrator has `welcome_enabled` exactly `true`. A new game, a save without a narrator checkpoint, a failed resolve and a later chat retry that restores the checkpoint never welcome. The plugin freezes the restore's load, generation and parent, and the selected narrator and definition, before waiting.
 
-The welcome then waits on the player update for the closed game world: loading finished, no menu or dialogue open, chat closed, the game in the foreground, nothing speaking or recording and no narrator reply pending. If that does not happen within 60 seconds of the restore, the welcome is dropped. Once it is safe, the welcome is used up and begins only if nothing else started since the restore: any typed or spoken turn, commentary, edit, selection, Cancel Reply, disconnect or new load wins and the welcome is never retried in that load. The player update is the existing player update hook that push-to-talk, companion orders and trading also use. It is requested at data load on its own account, so the welcome works with push-to-talk, companion orders and trading all off. It is installed only on Skyrim 1.6.1170 when the update slot still holds the game's own function; a slot already holding this plugin's hook is kept without a second write. On another runtime, or when another plugin owns the slot, the hook is not installed and no welcome is sent; the Private narrator panel then shows that automatic narrator features need Skyrim 1.6.1170 (see **Player update hook**). Orders and trading stay disabled in that case as before, and while they are disabled their part of the update returns at once.
+The welcome then waits on the player update for the closed game world: loading finished, no menu or dialogue open, chat closed, the game in the foreground, nothing speaking or recording and no narrator reply pending. If that does not happen within 60 seconds of the restore, the welcome is dropped. Once it is safe, the welcome is used up and begins only if nothing else started since the restore: any typed or spoken turn, commentary, edit, selection, Cancel Reply, disconnect or new load wins and the welcome is never retried in that load. CHIM requests player updates at data load even when push-to-talk, companion orders and trading are off. If no update source is available, the welcome, orders and trading stay disabled (see **Player update hook**).
 
 The plugin sends an ordinary `generate` for the selected narrator with `trigger: {"kind": "welcome", "occurrence_id": <session id>}`, no scene and no player input. The server decides whether this load welcomes: the definition must opt in, and its cooldown is wall-clock time since the playthrough's previous welcome of a different load, read from the database. Any refusal, a 409 or the skip answer (see **Random and bored lines**), is a quiet skip; the plugin shows no narrator error for a welcome, and logs only a reason code. An accepted welcome follows the normal private reply path: the same admission, centered audio or text-only output when there is no audio, and the saved transcript advances only after complete output while the load, definition and parent are unchanged. A cancelled, superseded or expired welcome cannot apply late.
 
@@ -114,7 +120,11 @@ When the server reports `narrator_cancel`, each of those cancels also sends `{"a
 
 ## Player update hook
 
-Every automatic narrator feature runs from the player update hook: the welcome, book readings and their next items, book summaries, random and bored lines, quest comments, the Smart Wait account and the authored sync retry. The hook is installed only on Skyrim 1.6.1170 and Skyrim VR 1.4.15 when the update slot still holds the game's own function. Without it the plugin does not arm work that would never start: Smart Wait is not offered, a Shift + chat key press is refused with a notice, the plain chat key keeps the NPC summary, and the Private narrator panel shows "Automatic narrator features (welcome, books, random/bored, quest comments, Smart Wait) need Skyrim 1.6.1170." Typed replies and scene commentary still work; push-to-talk itself is polled from the same hook.
+The player update drives push-to-talk, the welcome, book readings and summaries, random and bored lines, quest comments, Smart Wait accounts and authored sync retries.
+
+On desktop 1.6.1170, CHIM calls the previous player update first. If another plugin owns the slot, CHIM checks that the callback is executable code in a loaded plugin and keeps that module loaded for the session. The log records `player_update_hook_chained` and the module name. VR 1.4.15 keeps its input fallback for occupied slots.
+
+Without a usable update source, the desktop input fallback only services pending windows and the status HUD. Smart Wait is unavailable, Shift + chat key shows a notice, and the plain chat key keeps the NPC summary. The Private narrator panel reports the limitation. Typed replies and scene commentary still work.
 
 ## Audio and the HUD cue
 

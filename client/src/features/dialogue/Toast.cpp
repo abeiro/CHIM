@@ -785,7 +785,7 @@ namespace chim {
         if (!isCurrent(actor, token) || !ownsStartIdle(*actor)) {
             return false;
         }
-        const bool speaking = SpeakerManager::get().activeSpeaker() == actor->GetFormID();
+        const bool speaking = SpeakerManager::isSpeaking(actor->GetFormID());
         std::lock_guard lock(mutex);
         const auto found = poses.find(actor->GetFormID());
         if (found == poses.end() || found->second.token != token || !found->second.stopReason.empty() || found->second.currentIdle != START_IDLE) {

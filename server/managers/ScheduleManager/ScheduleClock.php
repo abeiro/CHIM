@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Works out when a daily NPC schedule happens, from the game clock only.
+ * Works out when an NPC schedule happens, from the game clock only.
  *
  * A schedule says at which minute of the game day the NPC arrives, how many
  * minutes of travel come before and how many minutes of activity come after.
@@ -49,14 +49,13 @@ final class ScheduleClock
      * returned is at least 0 and 'day' is never negative. 'day' is the
      * calendar day of the arrival (as WorldManager::calendarDay() counts it),
      * which, with the schedule and its revision, names the occurrence.
-     * Because an occurrence lasts at most one day, a few days from the one
-     * before $gamets always hold it.
+     * An exhausted one-time schedule returns null.
      *
      * @param array{kind: string, arrive_minute: int, travel_minutes: int, duration_minutes: int} $times
-     * @return array{day: int, kind: string, travel_starts_at: int, arrives_at: int, ends_at: int, phase: string}
+     * @return array{day: int, kind: string, travel_starts_at: int, arrives_at: int, ends_at: int, phase: string}|null
      * @throws InvalidArgumentException When the game time or the start offset is out of range.
      */
-    public static function occurrenceAt(array $times, int $gamets, int $startOffset): array
+    public static function occurrenceAt(array $times, int $gamets, int $startOffset): ?array
     {
         if ($gamets < 0 || $gamets > self::GAMETS_MAX) {
             throw new InvalidArgumentException('A schedule game time must be between 0 and ' . self::GAMETS_MAX . '.');
@@ -66,7 +65,12 @@ final class ScheduleClock
         }
 
         $day = intdiv($gamets + $startOffset, WorldManager::GAMETS_PER_DAY) - 1;
+        $rule = ScheduleRule::parse($times['recurrence'] ?? 'daily');
         do {
+            $day = $rule->next(max(0, $day));
+            if ($day === null) {
+                return null;
+            }
             $occurrence = self::occurrence($times, $day, $startOffset);
             $day++;
         } while ($occurrence['ends_at'] <= $gamets || $occurrence['travel_starts_at'] < 0);
@@ -131,10 +135,10 @@ final class ScheduleClock
     }
 
     /**
-     * Tells whether two daily schedules would ever have their travel or activity windows at the same time.
+     * Tells whether two schedules would ever have their travel or activity windows at the same time.
      *
-     * Each schedule repeats every day, and a window may cross midnight, so B
-     * is compared with A on the days around it. Windows that only touch, one
+     * A window may cross midnight, so compare nearby arrival days.
+     * Windows that only touch, one
      * ending at the minute the other starts, do not overlap.
      *
      * @param array{arrive_minute: int, travel_minutes: int, duration_minutes: int} $a
@@ -148,7 +152,10 @@ final class ScheduleClock
         $endB = $b['arrive_minute'] + $b['duration_minutes'];
         // Both spans lie within -720 and 2880 minutes, so two days either way cover every placement.
         for ($shift = -2 * self::MINUTES_PER_DAY; $shift <= 2 * self::MINUTES_PER_DAY; $shift += self::MINUTES_PER_DAY) {
-            if ($startA < $endB + $shift && $startB + $shift < $endA) {
+            if ($startA < $endB + $shift && $startB + $shift < $endA
+                && ScheduleRule::parse($a['recurrence'] ?? 'daily')->intersects(
+                    ScheduleRule::parse($b['recurrence'] ?? 'daily'), intdiv($shift, self::MINUTES_PER_DAY)
+                )) {
                 return true;
             }
         }

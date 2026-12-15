@@ -81,6 +81,8 @@ final class ContextManager
 
     // How many recent events are scored for each event that fits in the context.
     private const CANDIDATES_PER_EVENT = 4;
+    // The least events read when idle actions are passed over: a room of idle NPCs leaves hundreds after the last thing said.
+    private const CANDIDATES_WITHOUT_IDLE_ACTIONS = 600;
     private const MAX_PENDING_DIALOGUE = 10;
     // How many of the newest events of these types every history keeps, outside max_events: the location
     // changes say where the party came from, the time skips why game time jumped between two lines.
@@ -257,7 +259,7 @@ final class ContextManager
             $unresolved
         );
         $party = $this->resolveReferences($input->party, UnresolvedContextReference::FIELD_PARTY, $input->requestId, $unresolved);
-        $locationId = $input->locationId ?? $this->resolveLocation($input, $unresolved);
+        $locationId = $input->locationId ?? $this->resolveLocation($input, $characters, $unresolved);
         $subjects = $fact === null ? null : PhysicalFact::subjectsOf($characters);
         if ($subjects !== null && $subjects[0] !== null && $subjects[0] === $subjects[1]) {
             // A rid and a character_id can name the same NPC; only the resolved IDs show it.
@@ -509,7 +511,9 @@ final class ContextManager
             $request->gamets,
             $request->gametm,
             $request->oldestGamets(),
-            $request->maxEvents * self::CANDIDATES_PER_EVENT,
+            $request->withoutIdleActions
+                ? max(self::CANDIDATES_WITHOUT_IDLE_ACTIONS, $request->maxEvents * self::CANDIDATES_PER_EVENT)
+                : $request->maxEvents * self::CANDIDATES_PER_EVENT,
             // With a target NPC the history keeps only the events it was present for, or saw with the party.
             $this->eventTypesFor($request->npcCharacterId),
             $request->npcCharacterId,
@@ -518,6 +522,12 @@ final class ContextManager
             self::EVERYONE_EVENT_TYPES,
             $withoutExpiring
         );
+        if ($request->withoutIdleActions) {
+            $candidates = array_values(array_filter(
+                $candidates,
+                static fn (ContextEvent $event): bool => !CommentHistory::isNoise($event->getEventType(), trim((string) ($event->getPayload()['text'] ?? '')))
+            ));
+        }
         if ($withoutExpiring) {
             // Diaries and biographies ask for lasting lines. An editor note stays in the live prompt only.
             $candidates = array_values(array_filter(
@@ -547,8 +557,26 @@ final class ContextManager
             }
         }
 
+        // Keep the most recent replies of the addressed conversation available through a takeover.
+        // Witness eligibility and chain restrictions have already been applied. The same budgets and final
+        // chronological order apply, and other conversations can still be overheard.
+        if ($request->conversationId !== null && $request->npcCharacterId !== null) {
+            $same = [];
+            $other = [];
+            $replies = [];
+            foreach ($candidates as $candidate) {
+                $key = self::replyKey($candidate);
+                if ((count($replies) < 8 || isset($replies[$key])) && self::liveConversation($candidate) === $request->conversationId) {
+                    $same[] = $candidate;
+                    $replies[$key] = true;
+                } else {
+                    $other[] = $candidate;
+                }
+            }
+            $candidates = [...$same, ...$other];
+        }
         // Every event the NPC witnessed is history, newest first, until max_events or the token budget is
-        // reached; then the older ones stop, so the history has no gaps. Candidates arrive newest first.
+        // reached. Within each conversation candidates arrive newest first.
         // The segments of one reply count as one event toward max_events, since the prompt joins them again.
         $counted = [];
         foreach ($candidates as $event) {
@@ -794,6 +822,9 @@ final class ContextManager
     {
         $catalog = self::catalogLocation($request);
         $locationName = $catalog === null ? ($request->location['name'] ?? null) : $catalog['name'];
+        if (is_string($locationName) && trim($locationName) !== '' && $request->locationId !== null) {
+            $locationName = self::withParentPlace($request->locationId, $locationName);
+        }
         $world = $this->world->describe($request->gamets, $locationName, $request->crosshairTarget, self::withVicinity($request, self::withCatalogHold($request)), $request->nearbyItemObservation);
         // The description written on the Locations page for where the scene is: the location's, else the custom place the player stands at.
         $world['locationAbout'] = $catalog['description'] ?? self::vicinityDescription($world);
@@ -1359,6 +1390,10 @@ final class ContextManager
             'text' => $text,
             'own' => $own,
         ];
+        if (($id = self::liveConversation($event)) !== null) {
+            $line[self::CONVERSATION_ID] = $id;
+            $line['scene_line'] = $event->getContextMetadata()['scene_line'] ?? null;
+        }
         if ($text !== '' && $event->getEventType() === ContextEventType::QuestObjectiveDisplayed->value) {
             $line[QuestProgressText::LINE_KEY] = QuestProgressText::change($payload);
         }
@@ -1371,6 +1406,16 @@ final class ContextManager
         return $line;
     }
 
+    /** Only witnessed live dialogue uses this key. Background Life has a separate numeric payload ID. */
+    public static function liveConversation(ContextEvent $event): ?string
+    {
+        $metadata = $event->getContextMetadata();
+        $id = $metadata[self::CONVERSATION_ID] ?? null;
+
+        return $event->getEventType() === ContextEventType::Dialogue->value && ($metadata['multichat'] ?? null) === true
+            && DialogueContextRequest::isConversationId($id) ? $id : null;
+    }
+
     /**
      * Returns what an event counts as toward max_events: the reply it is a segment of, or the event itself.
      */
@@ -1379,7 +1424,8 @@ final class ContextManager
         if ($event->getEventType() === ContextEventType::Dialogue->value && $event->getRequestId() !== null) {
             foreach ($event->getCharactersPresent() as $entry) {
                 if (($entry['role'] ?? null) === 'speaker') {
-                    return 'reply:' . $event->getRequestId() . ':' . ($entry['character_id'] ?? (isset($entry['player']) ? 'player' : '?'));
+                    return 'reply:' . self::liveConversation($event) . ':' . $event->getRequestId() . ':'
+                        . ($event->getContextMetadata()['scene_line'] ?? '') . ':' . ($entry['character_id'] ?? (isset($entry['player']) ? 'player' : '?'));
                 }
             }
         }
@@ -1408,6 +1454,8 @@ final class ContextManager
                 && $line['event_type'] === ContextEventType::Dialogue->value
                 && $last['event_type'] === ContextEventType::Dialogue->value
                 && $line['request_id'] !== null && $line['request_id'] === $last['request_id']
+                && ($line[self::CONVERSATION_ID] ?? null) === ($last[self::CONVERSATION_ID] ?? null)
+                && ($line['scene_line'] ?? null) === ($last['scene_line'] ?? null)
                 && $line['speaker'] === $last['speaker'] && $line['listener'] === $last['listener']
                 && $line['text'] !== '' && $last['text'] !== ''
             ) {
@@ -1582,6 +1630,30 @@ final class ContextManager
     }
 
     /**
+     * Names the place a location belongs to, so NPCs can tell same-named places apart: "Abandoned Shack (inside)"
+     * for the interior of a same-named place, "Dragonsreach, in Whiterun" for a place inside another one.
+     *
+     * The hold has its own line, so a location whose parent is its hold keeps its name; so does one whose parent is
+     * hidden from prompts. A lookup failure keeps the name: the catalog is optional.
+     */
+    private static function withParentPlace(int $locationId, string $name): string
+    {
+        try {
+            $row = Location::findRow($locationId);
+            $parentId = $row['parent_location_id'] ?? null;
+            $parent = $parentId === null || $parentId === $row['hold_location_id'] ? null : Location::findRow($parentId);
+        } catch (\Throwable $exception) {
+            \Chim\Lib\SoftFailure::log('ContextManager', 'Reading the location parent', $exception);
+            return $name;
+        }
+        if ($parent === null || $parent['hidden'] || trim($parent['name']) === '') {
+            return $name;
+        }
+
+        return mb_strtolower(trim($parent['name'])) === mb_strtolower(trim($name)) ? $name . ' (inside)' : $name . ', in ' . trim($parent['name']);
+    }
+
+    /**
      * Returns the description of the custom place the player stands at, from the scene's vicinity, or null.
      *
      * @param array<string, mixed> $world
@@ -1664,16 +1736,25 @@ final class ContextManager
     }
 
     /**
-     * Finds the stable location of a location event from the BGSLocation rid the game sent.
+     * Finds the stable location of an event: a location event's from the BGSLocation rid the game sent, an action's or
+     * the player's line's from where the player was.
      *
-     * Only location events carry one, in payload.location_rid. An unknown
+     * Only location events carry a rid, in payload.location_rid. An unknown
      * location (not exported yet) is kept as an unresolved reference, so the
      * event gets its location_id once the location reaches the catalog.
+     * player.action, npc.action and a dialogue line the player speaks carry no
+     * place, so they take the resolved location of the newest location event
+     * at or before them; none, or an unresolved one, leaves them without.
      *
+     * @param list<array<string, mixed>> $characters The event's resolved characters.
      * @param array<int, UnresolvedContextReference> $unresolved Receives the location when it does not resolve.
      */
-    private function resolveLocation(ContextEventInput $input, array &$unresolved): ?int
+    private function resolveLocation(ContextEventInput $input, array $characters, array &$unresolved): ?int
     {
+        $playerSpeaks = $input->eventType === ContextEventType::Dialogue && in_array(['player' => true, 'role' => 'speaker'], $characters, true);
+        if (in_array($input->eventType, [ContextEventType::PlayerAction, ContextEventType::NpcAction], true) || $playerSpeaks) {
+            return ContextEvent::findLocationIdAt($input->playthroughId, $input->gamets, $input->gametm);
+        }
         $rid = $input->payload['location_rid'] ?? null;
         if ($input->eventType !== ContextEventType::Location || !is_string($rid)) {
             return null;

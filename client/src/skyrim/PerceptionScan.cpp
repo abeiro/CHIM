@@ -131,7 +131,7 @@ namespace chim {
             RE::bhkPickData pick{};
             pick.rayInput.from = RE::hkVector4(argEye * argScale);
             pick.rayInput.to = RE::hkVector4((argEye + delta * (1.0f + SIGHT_EXTENSION / length)) * argScale);
-            pick.rayInput.filterInfo = argFilter;
+            pick.rayInput.filterInfo.filter = argFilter;
             if (!argWorld.PickObject(pick) || !pick.rayOutput.HasHit()) {
                 return true;
             }
@@ -242,9 +242,9 @@ namespace chim {
         if (!parent || !world || !controller) {
             return std::nullopt;
         }
-        std::uint32_t actorFilter = 0;
+        RE::CFilter actorFilter{};
         controller->GetCollisionFilterInfo(actorFilter);
-        const auto systemGroup = actorFilter & HAVOK_SYSTEM_GROUP_MASK;
+        const auto systemGroup = actorFilter.filter & HAVOK_SYSTEM_GROUP_MASK;
         const auto scale = RE::bhkWorld::GetWorldScale();
         if (!systemGroup || !std::isfinite(scale) || scale <= 0.0f) {
             return std::nullopt;

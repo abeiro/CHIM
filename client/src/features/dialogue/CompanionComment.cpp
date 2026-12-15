@@ -5,12 +5,14 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/dialogue/SceneObservation.h"
@@ -63,6 +65,8 @@ namespace chim {
         struct Encounter {
             std::uint64_t epoch = 0;
             RE::TESObjectCELL* cell = nullptr;
+            // The worldspace of an outdoor cell, null indoors.
+            const RE::TESWorldSpace* world = nullptr;
             std::vector<RE::ActorHandle> companions;
             std::optional<Clock::time_point> quietSince;
             Clock::time_point nextSample{};
@@ -100,6 +104,7 @@ namespace chim {
             std::vector<RE::ActorHandle> companions;
             std::string rid;
             std::string chain;
+            std::string conversation;
             std::int64_t character = 0;
             // Idle only: the server registration the speaker was chosen under.
             std::string registration;
@@ -146,6 +151,8 @@ namespace chim {
             Clock::time_point until{};
             // location_entered only: the player's location change it belongs to.
             std::uint64_t location = 0;
+            // Set once the event was logged as waiting for an NPC who can comment on it.
+            bool waiting = false;
         };
         std::vector<HeldEvent> heldEvents;
         std::uint64_t locationGeneration = 0;
@@ -176,6 +183,11 @@ namespace chim {
             }
             return 100;
         }
+        // The events the server lets any nearby NPC comment on; every other one is for followers only.
+        bool followersOnly(std::string_view argEvent) {
+            return argEvent != "shout_learned" && argEvent != "dragon_soul" && argEvent != "level_up";
+        }
+
         // The newest idle occurrence handed to requestNpcBored; game thread only. One occurrence is used once.
         std::string lastIdleOccurrence;
 
@@ -199,11 +211,19 @@ namespace chim {
             PluginTurns::finish(comment.session, comment.turn, comment.requested ? &requested : nullptr, argResult, std::move(argReason), argReport);
         }
 
+        // Outdoors a cell border is only a line on the map, so two actors side by side may stand in different cells.
+        bool sharesSpace(const RE::Actor& argFirst, const RE::Actor& argSecond) {
+            const auto* first = argFirst.GetParentCell();
+            const auto* second = argSecond.GetParentCell();
+            return first && second && (first == second || (first->IsExteriorCell() && second->IsExteriorCell() &&
+                argFirst.GetWorldspace() == argSecond.GetWorldspace()));
+        }
+
         // Companions that leave the player or cannot be resolved are never eligible to speak.
         bool nearbyCompanion(const RE::PlayerCharacter& player, const RE::Actor& actor) {
             const float distance = Config::get().listenDistance;
             return !actor.IsPlayerRef() && !actor.IsDead() && actor.Is3DLoaded() && actor.IsPlayerTeammate() &&
-                actor.GetParentCell() == player.GetParentCell() &&
+                sharesSpace(actor, player) &&
                 actor.GetPosition().GetSquaredDistance(player.GetPosition()) <= distance * distance;
         }
 
@@ -333,10 +353,18 @@ namespace chim {
             if (inputGeneration.load() != comment->input || ServerSocket::get().connectionEpoch() != comment->connection) {
                 return false;
             }
+            if (ConversationRegistry::enabled()) {
+                comment->conversation = Uuid::random();
+            }
             pending.store(comment);
             nlohmann::json body = {{"type", type}, {"chain_id", comment->chain},
                 {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                 {"gamets", comment->gamets}, {"gametm", comment->gametm}};
+            if (!comment->conversation.empty()) {
+                body["multichat"] = true;
+                body["conversation_id"] = comment->conversation;
+                body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
+            }
             if (comment->roster.empty()) {
                 body["speaker_rid"] = comment->rid;
                 body["speaker_character_id"] = comment->character;
@@ -564,11 +592,18 @@ namespace chim {
                 }
                 return a.first.distance != b.first.distance ? a.first.distance < b.first.distance : a.first.formId < b.first.formId;
             });
-            if (found.empty()) {
+            // Followers sort first, so the first one tells whether any was found.
+            if (found.empty() || (followersOnly(held.event) && !found.front().second)) {
                 if (overheard) {
                     return dropOverheard("no_speaker");
                 }
-                return dropAll("no_speaker");
+                // A follower often arrives a little after the player, or was told to wait during the fight: the event is
+                // held until one is near, it expires or the player moves on.
+                if (!heldEvents[bestIndex].waiting) {
+                    heldEvents[bestIndex].waiting = true;
+                    spdlog::info("event_comment_waiting event={} reason=no_speaker", held.event);
+                }
+                return;
             }
             for (std::size_t index = 0; index < heldEvents.size(); ++index) {
                 if (index != bestIndex) {
@@ -786,16 +821,24 @@ namespace chim {
         const auto input = inputGeneration.load();
         const auto connection = ServerSocket::get().connectionEpoch();
         const auto cell = player.GetParentCell();
+        const auto* world = cell && cell->IsExteriorCell() ? player.GetWorldspace() : nullptr;
         if (encounter.epoch != epoch) {
             encounter = {};
             encounter.epoch = epoch;
             encounter.cell = cell;
+            encounter.world = world;
             invalidateCompanionComment();
             return;
         }
         if (encounter.cell != cell) {
-            // Keep earlier participants across adjacent cells, but retire a line pinned to the old scene.
+            // Keep earlier participants across adjacent cells, but retire a line pinned to the old scene. Walking on in
+            // the same worldspace crosses a cell border every few seconds and is no change of scene.
+            const bool walkedOn = world && world == encounter.world;
             encounter.cell = cell;
+            encounter.world = world;
+            if (walkedOn) {
+                return;
+            }
             encounter.quietSince.reset();
             invalidateCompanionComment();
             return;
@@ -804,7 +847,7 @@ namespace chim {
         const bool playerBusy = fighting(player);
         // With [Dialogue] CancelOnPlayerCombat, a comment already being heard is finished, not cut off.
         const auto finishing = [playerBusy](const Comment& argComment) {
-            return playerBusy && argComment.started.load() && Config::get().cancelOnPlayerCombat;
+            return playerBusy && argComment.started.load() && ServerHandshake::get().conversations().combat;
         };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();
@@ -934,11 +977,13 @@ namespace chim {
         {
             std::lock_guard lock(ptt.mutex);
             if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
+                spdlog::info("companion_comment_skipped reason=push_to_talk");
                 return;
             }
         }
         if (!session || pending.load() || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
             NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
+            spdlog::info("companion_comment_skipped reason=busy");
             return;
         }
 
@@ -966,6 +1011,7 @@ namespace chim {
             }
         }
         if (!selectedAgent) {
+            spdlog::info("companion_comment_skipped reason=no_speaker fought={}", companions.size());
             return;
         }
 
@@ -1064,54 +1110,6 @@ namespace chim {
         return true;
     }
 
-    // Same priority gates as an idle comment; the moment itself is sent by DirectorMoment and never takes the slot.
-    std::vector<DialogueRequests::SpeechCandidate> DialogueRequests::directorMomentRoster(const LoadSession& argSession, std::size_t argLimit,
-        std::string& argSkip) {
-        std::vector<SpeechCandidate> roster;
-        auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession)) {
-            argSkip = "session_changed";
-            return roster;
-        }
-        auto& ptt = PushToTalk::get();
-        {
-            std::lock_guard lock(ptt.mutex);
-            if (ptt.queuedPress || ptt.pending || ptt.transcript || ptt.heldTake || ptt.activeTake) {
-                argSkip = "push_to_talk";
-                return roster;
-            }
-        }
-        if (pending.load() || encounter.tracking) {
-            argSkip = "comment_owned";
-            return roster;
-        }
-        if (fighting(*player) || PushToTalk::inputBlocked() || SpeakerManager::get().busyForCompanionComment() ||
-            NarratorDialogue::hasPendingReply() || ServerSocket::get().clientId().empty()) {
-            argSkip = "busy";
-            return roster;
-        }
-        auto* process = RE::ProcessLists::GetSingleton();
-        if (!process || process->highActorHandles.size() > MAX_ACTORS_SCANNED) {
-            argSkip = "actor_census";
-            return roster;
-        }
-        for (const auto& handle : process->highActorHandles) {
-            const auto actor = handle.get();
-            auto candidate = actor && !fighting(*actor) ? idleSpeaker(actor.get(), argSession) : std::nullopt;
-            if (candidate && candidate->characterId > 0) {
-                roster.push_back(std::move(*candidate));
-            }
-        }
-        // Nearest first; equal distances go to the lower form ID, as for an idle comment.
-        std::ranges::sort(roster, [](const SpeechCandidate& argLeft, const SpeechCandidate& argRight) {
-            return argLeft.distance < argRight.distance || (argLeft.distance == argRight.distance && argLeft.formId < argRight.formId);
-        });
-        if (roster.size() > argLimit) {
-            roster.resize(argLimit);
-        }
-        return roster;
-    }
-
     bool DialogueRequests::requestPluginTurn(const LoadSession& argSession, RE::Actor* argSpeaker, const std::string& argEvent,
         nlohmann::json argDetails, PluginTurnOptions argOptions) {
         return requestPluginLine(argSession, argSpeaker, argEvent, std::move(argDetails), {}, 0, {}, std::move(argOptions));
@@ -1136,6 +1134,10 @@ namespace chim {
     }
 
     const char* DialogueRequests::unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat) {
+        // A full plugin turn resets dialogue, including during gaps between scene lines.
+        if (DirectorSceneRequest::hasConcurrentScene()) {
+            return "director_scene";
+        }
         // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ActorCondition::onMainThread() || !player) {
@@ -1182,7 +1184,7 @@ namespace chim {
         // The turn is a typed line to this NPC, so earlier automatic lines, barks and Rechat give way to it as to one.
         CombatBark::get().invalidate("plugin_turn");
         DialogueResults::resetRechat(true);
-        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, 0, {}, true,
+        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, false, 0, {}, true,
                 std::nullopt, std::nullopt, false, false, &argTurn)) {
             return skip("not_queued");
         }
@@ -1255,7 +1257,7 @@ namespace chim {
     // server. The candidates are checked and fixed here, so a reply can only ever name one of them.
     bool DialogueRequests::reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
         std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
-        bool (*argNarratorBlocks)(const std::string& argChain)) {
+        bool (*argNarratorBlocks)(const std::string& argChain), const std::string& argConversation) {
         const auto skip = [&argChain](const char* reason) {
             spdlog::info("quest_comment_reserve_skipped chain_id={} reason={}", argChain, reason);
             return false;
@@ -1319,6 +1321,7 @@ namespace chim {
         comment->roster = std::move(roster);
         comment->narratorPending = argNarratorBlocks;
         comment->chain = argChain;
+        comment->conversation = argConversation;
         comment->gamets = argGamets;
         comment->gametm = argGametm;
         comment->input = inputGeneration.load();
@@ -1380,10 +1383,11 @@ namespace chim {
 
     // Matches one result against the pinned encounter before ordinary dialogue can see it. A quest result may name
     // any reserved NPC; the first exact pair from the request's answer or this result becomes the only speaker.
-    bool DialogueRequests::bindCompanionComment(SpeechLine& line, const nlohmann::json& result) {
+    bool DialogueRequests::bindCompanionComment(SpeechLine& line, const nlohmann::json& result, const std::string& argConversation) {
         const auto comment = pending.load();
         const auto character = result.find("speaker_character_id");
-        if (!comment || !current(comment) || line.chainId != comment->chain || character == result.end() ||
+        if (!comment || !current(comment) || line.chainId != comment->chain || comment->conversation != argConversation ||
+            character == result.end() ||
             !character->is_number_integer()) {
             return false;
         }
@@ -1396,6 +1400,7 @@ namespace chim {
         }
         // Comments use their encounter witness rather than a book-reading chain.
         line.readingPassage = false;
+        line.hideSubtitle = !argConversation.empty() && line.listenerId != SpeechLine::PLAYER_ID;
         line.commentSpeaker = chosen ? chosen->handle : comment->speaker;
         line.commentCurrent = [comment]() { return current(comment); };
         line.commentActorsCurrent = [comment]() {

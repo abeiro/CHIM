@@ -32,7 +32,6 @@
 #include "features/context/CrimeEvents.h"
 #include "features/context/ContextEvents.h"
 #include "features/context/ItemEvents.h"
-#include "features/dialogue/DirectorMoment.h"
 #include "features/context/KillDetails.h"
 #include "features/context/Reanimations.h"
 #include "features/context/SmartWait.h"
@@ -40,7 +39,6 @@
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/ComeCloser.h"
 #include "features/dialogue/Toast.h"
-#include "features/dialogue/CheatConsole.h"
 #include "features/narrator/NarratorActions.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/EndConversation.h"
@@ -60,17 +58,21 @@
 #include "features/dialogue/SheatheWeapon.h"
 #include "features/dialogue/ConversationManners.h"
 #include "features/dialogue/DialogueRequests.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/DialogueResults.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
 #include "features/interact/InteractActions.h"
+#include "features/interact/InventoryGrab.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/factions/FactionExport.h"
 #include "features/locations/LocationExport.h"
+#include "features/locations/MapIconSync.h"
 #include "features/locations/NamedPlaces.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/npcs/CharacterCreator.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "features/schedule/ScheduleTask.h"
@@ -102,6 +104,7 @@
 #include "features/trading/CarriageDestinations.h"
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
+#include "features/vision/AutoPortraits.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
@@ -197,6 +200,8 @@ namespace chim {
             ConversationManners::onPlayerUpdate(*argPlayer);
             // Companion comments run without push-to-talk so NPC idle is serviced; post-combat stays voice-gated.
             if (LoadEpoch::ready()) {
+                // Idle pairs must advance even when the player sends no input.
+                ConversationRegistry::poll();
                 DialogueRequests::pollCompanionComment(*argPlayer, voicePolling.load());
             }
             if (voicePolling.load() && LoadEpoch::ready()) {
@@ -210,6 +215,8 @@ namespace chim {
             // Reanimations that began or ended are noticed here; it returns at once between its checks.
             Reanimations::get().poll();
             CompanionOrders::get().onPlayerUpdate(*argPlayer);
+            // An item sent from the inventory to the player's hands is grabbed once the game runs again.
+            InventoryGrab::get().onPlayerUpdate();
             // A seated NPC sent over with the Follow order is switched to Wait here. Returns at once when none is.
             ComeCloser::get().onPlayerUpdate(*argPlayer);
             ConfirmedTrading::get().onPlayerUpdate(*argPlayer);
@@ -226,10 +233,12 @@ namespace chim {
             CastSpellExecute::get().onPlayerUpdate();
             // An arrest dialog that lost the screen is withdrawn here. It returns at once when none is open.
             ArrestPlayer::get().onPlayerUpdate();
-            // A Cheat Mode console command waiting for the player's Run or Cancel is shown or expired here.
-            CheatConsole::get().onPlayerUpdate();
             // A combat question that lost the screen or expired is withdrawn here. It returns at once when none is open.
             CombatActions::get().onPlayerUpdate();
+            // An Ask-first action waiting for its reply, a free screen or the player's answer is shown or ended here.
+            DialogueActions::get().onPlayerUpdate();
+            // The next automatic NPC headshot starts here, at most once a second. It returns at once when there is none.
+            AutoPortraits::get().onPlayerUpdate();
             VrHaptics::poll();
             Subtitles::pollPreview();
             VrWrist::poll();
@@ -278,13 +287,10 @@ namespace chim {
                 // One attempt with the same session and occurrence_id; the consumer validates exactly one NPC.
                 DialogueRequests::requestNpcBored(candidate->session, candidate->occurrenceId);
             }
-            // The automatic director asks after the narrator and bored rolls; it returns at once unless the server
-            // advertises director_moment and the world has stayed quiet.
-            DirectorMoment::poll(idle);
             StatusHudView::poll();
         }
 
-        // Leave the original engine update first, exactly once per native call.
+        // Run the previous update (including any earlier hook) once before polling our services.
         void pollAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
             originalPlayerUpdate.load()(argPlayer, argDelta);
             pollPlayerServices(argPlayer);
@@ -323,7 +329,26 @@ namespace chim {
             return name.substr(name.find_last_of("\\/") + 1);
         }
 
-        // Only a slot conflict on a supported VR runtime can use the existing input pump.
+        // A chained callback must stay callable for the lifetime of the player update hook.
+        // Reject private trampolines, non-code pages and unexpected targets in the game or our own image.
+        bool retainUpdateHook(std::uintptr_t argAddress) {
+            const auto* target = reinterpret_cast<const char*>(argAddress);
+            MEMORY_BASIC_INFORMATION page{};
+            MEMORY_BASIC_INFORMATION ownPage{};
+            if (!argAddress || !VirtualQuery(target, &page, sizeof(page)) || page.State != MEM_COMMIT || page.Type != MEM_IMAGE ||
+                (page.Protect != PAGE_EXECUTE && page.Protect != PAGE_EXECUTE_READ &&
+                    page.Protect != PAGE_EXECUTE_READWRITE && page.Protect != PAGE_EXECUTE_WRITECOPY) ||
+                page.AllocationBase == GetModuleHandleW(nullptr) ||
+                !VirtualQuery(reinterpret_cast<const void*>(&pollAfterPlayerUpdate), &ownPage, sizeof(ownPage)) ||
+                page.AllocationBase == ownPage.AllocationBase) {
+                return false;
+            }
+            HMODULE module = nullptr;
+            constexpr auto FLAGS = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
+            return GetModuleHandleExA(FLAGS, target, &module) && module == page.AllocationBase;
+        }
+
+        // Chain a verified desktop hook. VR keeps its separate input pump for occupied slots.
         bool installPlayerUpdate(bool argVoice) {
             if (playerUpdateInstalled.load()) {
                 return true;
@@ -348,14 +373,15 @@ namespace chim {
             const auto current = slots[UPDATE_SLOT];
             const auto expected = expectedUpdate.address();
             const auto owned = reinterpret_cast<std::uintptr_t>(&pollAfterPlayerUpdate);
-            if (current == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
+            if (current == owned && originalPlayerUpdate.load()) {
                 if (argVoice) {
                     voicePolling = true;
                 }
                 spdlog::info("player_update_hook_already_installed voice={}", voicePolling.load());
                 return true;
             }
-            if (current != expected) {
+            const bool chained = current != expected;
+            if (chained && (vr || originalPlayerUpdate.load() || !retainUpdateHook(current))) {
                 spdlog::warn("player_update_hook_refused reason=slot_mismatch version={} slot={:#x} current={:#x} expected={:#x} module={}",
                     version.string("."), UPDATE_SLOT, current, expected, updateModule(current));
                 if (vr && current && current != owned && !originalPlayerUpdate.load() && GameTask::setVrUpdate(pollVrPlayerServices)) {
@@ -366,14 +392,19 @@ namespace chim {
                 return false;
             }
 
-            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
-            table.write_vfunc(UPDATE_SLOT, &pollAfterPlayerUpdate);
-            if (slots[UPDATE_SLOT] != owned) {
+            // Publish the predecessor before installing our callback. Recheck the slot at the write.
+            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(current);
+            const auto slot = reinterpret_cast<std::uintptr_t>(&slots[UPDATE_SLOT]);
+            if (!REL::safe_write(slot, &owned, sizeof(owned), &current, sizeof(current)) || slots[UPDATE_SLOT] != owned) {
                 spdlog::warn("player_update_hook_refused reason=slot_write_failed version={} slot={:#x}", version.string("."), UPDATE_SLOT);
                 return false;
             }
             voicePolling = argVoice;
-            spdlog::info("player_update_hook_installed version={} voice={}", version.string("."), argVoice);
+            if (chained) {
+                spdlog::info("player_update_hook_chained version={} module={} voice={}", version.string("."), updateModule(current), argVoice);
+            } else {
+                spdlog::info("player_update_hook_installed version={} voice={}", version.string("."), argVoice);
+            }
             return true;
         }
 
@@ -425,7 +456,7 @@ namespace chim {
             if (actor) {
                 NpcRegistration::activateManually(actor);
             } else if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
-                RE::DebugNotification("CHIM: look at an NPC to activate it.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC to activate it.", nullptr, false);
             }
         }
 
@@ -437,7 +468,7 @@ namespace chim {
             auto* ui = RE::UI::GetSingleton();
             if (!actor || actor->IsPlayerRef()) {
                 if (!(ui && ui->GameIsPaused()) && !ConfirmationView::isVisible() && !InteractView::isVisible()) {
-                    RE::DebugNotification("CHIM: look at an NPC to reset it.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: look at an NPC to reset it.", nullptr, false);
                 }
                 return;
             }
@@ -446,7 +477,7 @@ namespace chim {
                 spdlog::info("companion_orders_reset actor={:08X} slots=0 other_released={} orders=unavailable", actor->GetFormID(), bglReleased);
                 const std::string name = actor->GetDisplayFullName();
                 const auto notice = bglReleased ? "CHIM: " + name + " is back to its own behaviour." : "CHIM: " + name + " had no CHIM packages.";
-                RE::DebugNotification(notice.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
             }
         }
 
@@ -483,7 +514,7 @@ namespace chim {
                     mic.toggleMute();
                 } else if (mic.start(true)) {
                     mic.refreshSettings("vr_gesture");
-                    RE::DebugNotification("CHIM: Open mic requested for this session.");
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: Open mic requested for this session.");
                 }
             } else if (action == "CHIM_ActivateNPC") {
                 activateCrosshairActor();
@@ -491,7 +522,7 @@ namespace chim {
                 InteractPower::get().onKey();
             } else if (action == "CHIM_Soulgaze") {
                 if (!Config::key(Hotkey::Soulgaze)) {
-                    RE::DebugNotification("CHIM: bind Soulgaze in Controls first.", nullptr, false);
+                    RE::SendHUDMessage::ShowHUDMessage("CHIM: bind Soulgaze in Controls first.", nullptr, false);
                 } else if (PushToTalk::gameInForeground()) {
                     SoulgazeKey::describe();
                 }
@@ -838,6 +869,7 @@ namespace chim {
                 break;
             case SKSE::MessagingInterface::kDataLoaded:
                 spdlog::info("game_data_loaded");
+                CharacterCreator::restoreFaces();
                 GameTask::installVrPump();
                 // Plugin folders are scanned and hashed on a background thread; the sync waits for that scan.
                 PluginSync::get().startScan();
@@ -904,6 +936,14 @@ namespace chim {
                         Soulgaze::get().cancel();
                         PushToTalk::get().cancel("chat_opened");
                         ConnectionNotice::get().checkNow();
+                        // The NPC a typed line would go to stops and faces the player while the player types.
+                        GameTask::add(SKSE::GetTaskInterface(), []() {
+                            std::string problem;
+                            const auto target = DialogueRequests::prepareTarget(problem, false, true, true);
+                            if (target) {
+                                ConversationManners::holdForChat(target->listenerHandle.get().get());
+                            }
+                        });
                     });
                 initUtilities();
                 // Opened from the title of the chat or of the Utilities window, so it is created after both.
@@ -972,6 +1012,7 @@ namespace chim {
                     ReferenceResolver::sendLoadOrder([epoch = LoadEpoch::ready()]() {
                         LocationExport::get().onManifestAccepted(epoch);
                         FactionExport::get().onManifestAccepted(epoch);
+                        MapIconSync::get().onManifestAccepted(epoch);
                     });
                     // The Recent Context starts with the save's latest lines.
                     if (session) {
@@ -1031,7 +1072,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1086,7 +1126,6 @@ namespace chim {
                 EquipGear::get().clear();
                 ConsumeItem::get().clear();
                 Toast::get().clear();
-                CheatConsole::get().clear();
                 NarratorActions::get().clear();
                 ForgiveCrime::get().clear();
                 AddBounty::get().clear();
@@ -1293,6 +1332,9 @@ namespace chim {
         listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
                 VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
+                // A voice type still without a sample takes this line's voice file.
+                const auto speaker = argEvent.speakerRef.get();
+                VoiceExport::get().onTopicBegin(speaker ? speaker->GetFormID() : 0, argEvent.topicInfoFormID);
             }
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 const auto speakerRef = argEvent.speakerRef.get();
@@ -1399,6 +1441,24 @@ namespace chim {
         }
         spdlog::info("interact_key_registered key={} input={}", Config::key(Hotkey::Interact), input != nullptr);
 
+        // [Inventory] GrabKey: inside the inventory, puts one of the selected item in the player's hands. The press
+        // is only matched here; the game-thread task checks that the inventory is open and does the rest.
+        if (input) {
+            input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const& argEvents) {
+                const auto grabKey = static_cast<std::uint32_t>(Config::get().inventoryGrabKey);
+                if (grabKey == 0) {
+                    return;
+                }
+                for (auto* event = argEvents; event; event = event->next) {
+                    const auto* button = event->GetEventType() == RE::INPUT_EVENT_TYPE::kButton ? event->AsButtonEvent() : nullptr;
+                    if (button && event->GetDevice() == RE::INPUT_DEVICE::kKeyboard && button->IsDown() && button->GetIDCode() == grabKey) {
+                        InventoryGrab::get().onKey();
+                    }
+                }
+            }));
+        }
+        spdlog::info("inventory_grab_key_registered key={} input={}", Config::get().inventoryGrabKey, input != nullptr);
+
         // [Voice] PushToTalkKey: held to speak to the NPC. IsDown is only the first press (repeats are
         // held events), so holding the key never starts a second take.
         if (input && !Config::get().vr) {
@@ -1484,8 +1544,10 @@ namespace chim {
                 } else if (argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
                     BookReads::onBookMenuOpened();
                 } else if (!argEvent.opening && argEvent.menuName == RE::BookMenu::MENU_NAME) {
-                    // A letter note closed to show its letter opens again with that text.
+                    // Without BookMenuPatch, a letter note closed to show its letter opens again with that text.
                     BglLetterNotes::get().onBookMenuClosed();
+                } else if (!argEvent.opening && argEvent.menuName == RE::InventoryMenu::MENU_NAME) {
+                    BglLetterNotes::showDropped(BglLetterNotes::INVENTORY_CLOSED);
                 } else if (!argEvent.opening && argEvent.menuName == RE::LoadingMenu::MENU_NAME) {
                     // The HUD is visible again, so a connection notice can now be seen.
                     ConnectionNotice::get().onLoadingFinished();
@@ -1723,6 +1785,10 @@ namespace chim {
             // The player dropped a world reference: the nearby-items scan offers it first while it lies in range.
             if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.reference) {
                 NearbyLooseItems::noteDropped(argEvent.reference.native_handle());
+            }
+            if (argEvent.oldContainer == PLAYER_FORM_ID && argEvent.newContainer == 0 && argEvent.baseObj == BglLetterNotes::NOTE_BOOK) {
+                // Letters already on the ground near the player are fixed too, so they are looked for.
+                BglLetterNotes::showDropped(argEvent.reference ? "drop_with_reference" : "drop_without_reference");
             }
             if (argEvent.oldContainer != 0|| argEvent.newContainer != PLAYER_FORM_ID || argEvent.itemCount <= 0) {
                 return;

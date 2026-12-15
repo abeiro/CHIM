@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -146,15 +147,17 @@ namespace chim {
         // voice, profile and per-NPC settings) of the NPC under the crosshair, or of the NPC last spoken to when
         // none is (76 = Numpad 5, the default; 0 = no key). It must differ from every other CHIM key.
         float npcEditKey = 76.0f;
+        // [Inventory] GrabKey: inside the inventory, drops one of the selected item and puts it in the player's
+        // hands with the vanilla grab, on SE/AE (0 = no key, the default). Read at startup only, and only while the
+        // inventory is open, so it may share a code with a key used outside menus.
+        float inventoryGrabKey = 0.0f;
+        // [Dev] TestInputFolder: for automated testing only. A folder whose .txt files are sent as typed chat lines
+        // (TestInput); empty, the default, turns it off. UTF-8 as written in chim.ini. Read at startup only.
+        std::string devTestInputFolder;
 
-        // [Dialogue] RechatMode: off, tight, conversational, group or random.
-        std::string rechatMode = "off";
-        // [Dialogue] RechatMaxTurns: NPC follow-ups allowed per player line; 0 means no limit.
-        float rechatMaxTurns = 2.0f;
-        // [Dialogue] RechatOffWhileSneaking: no Rechat turn is requested while the player is sneaking.
-        bool rechatOffWhileSneaking = true;
-        // [Dialogue] CancelOnPlayerCombat: entering combat finishes the sentence being spoken and drops the rest.
-        bool cancelOnPlayerCombat = true;
+        // Explicit values only. Imported once by a compatible server, never used for local decisions.
+        std::map<std::string, std::string> legacyConversation;
+
         // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
         // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
         std::string playerMood = "neutral";
@@ -204,6 +207,9 @@ namespace chim {
         // [Vision] UseSoulGaze: lets an original direct line offer use_soulgaze so the action can capture
         // one Skyrim window frame. Off by default. It does not change the Soulgaze key or Background.
         bool visionUseSoulGaze = false;
+        // [Vision] AutoPortraits: renders a headshot of each NPC CHIM manages, once, the first time it is loaded
+        // near the player, and stores it as the NPC's portrait. Needs Phantasm; on by default.
+        bool visionAutoPortraits = true;
 
         // [Voice]: push-to-talk and open mic speech input. Push-to-talk is off unless PushToTalkKey is set;
         // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.

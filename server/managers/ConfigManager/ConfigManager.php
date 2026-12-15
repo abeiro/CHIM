@@ -50,14 +50,6 @@ final class ConfigManager
     // Ordinary NPC, profile, NPC defaults and Global switch. Off leaves Rotate on Standard.
     public const DIALOGUE_CONNECTOR_ROTATE = 'dialogue.connector.rotate';
     public const LLM_DECISIONS = 'llm.decisions_connector_id';
-    public const DIRECTOR_ENABLED = 'director.enabled';
-    // Automatic director (managers/DialogueManager/DirectorMoments.php): quiet moments may start short NPC scenes.
-    public const DIRECTOR_AUTO_ENABLED = 'director.auto.enabled';
-    public const DIRECTOR_AUTO_CHANCE = 'director.auto.chance';
-    public const DIRECTOR_AUTO_MIN_GAP_SECONDS = 'director.auto.min_gap_seconds';
-    public const DIRECTOR_AUTO_MAX_PER_HOUR = 'director.auto.max_per_hour';
-    public const DIRECTOR_AUTO_MAX_JUDGEMENTS_PER_HOUR = 'director.auto.max_judgements_per_hour';
-    public const DIRECTOR_AUTO_QUIET_SECONDS = 'director.auto.quiet_seconds';
     // Interact (managers/InteractManager): the power, the free-text planner, its reach, plan size, NPC reaction and rate.
     public const INTERACT_ENABLED = 'interact.enabled';
     public const INTERACT_FREETEXT = 'interact.freetext';
@@ -176,14 +168,10 @@ final class ConfigManager
     public const INLINE_NARRATION_MODES = ['disabled', 'text_only', 'npc', 'narrator'];
     public const INLINE_NARRATION_STRIP_NPC_MARKS = 'dialogue.inline_narration.strip_npc_marks';
     public const INLINE_NARRATION_PRESERVE_IN_CONTEXT = 'dialogue.inline_narration.preserve_in_context';
-    // Rechat responder policy over the game's opted-in exchange; game keeps the mode the game sent.
-    public const RECHAT_MODE = 'dialogue.rechat.mode';
-    public const RECHAT_MODES = ['game', 'tight', 'conversational', 'group', 'random'];
+    // Turn selection uses the decision connector only. A missing override follows Decisions.
+    public const TURN_CONNECTOR = 'conversations.connector_id';
     // Follow-ups speak to the NPC they answer; read when an exchange opens, off leaves routing as without it.
     public const RECHAT_STRICT_REPLY = 'dialogue.rechat.strict_reply';
-    // Global and profile Rechat follow-up budget, frozen per exchange by DialogueRechatPolicy; unset leaves the game's limit and every follow-up.
-    public const RECHAT_FOLLOW_UP_LIMIT = 'dialogue.rechat.follow_up_limit';
-    public const RECHAT_FOLLOW_UP_CHANCE = 'dialogue.rechat.follow_up_chance';
     // Profile-only permission for a Rechat continuation to list Go To Sleep or Toast. Default false.
     // The donor catalog types RECHAT_ALLOW_ACTIONS as Profile scope and does not add an NPC scope.
     // The donor seed stores allow_actions on. This default stays false: an unset profile is speech-only.
@@ -268,6 +256,54 @@ final class ConfigManager
     public const OGHMA_GAMEPLAY_RUMORS_COMMON_DAYS = 'oghma.gameplay.rumors.common_days';
     public const OGHMA_GAMEPLAY_RUMORS_IN_PROMPT = 'oghma.gameplay.rumors.in_prompt';
     public const OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS = 'oghma.gameplay.rumors.max_age_days';
+    public const OGHMA_GAMEPLAY_RUMORS_JUDGE = 'oghma.gameplay.rumors.judge';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_MINOR = 'oghma.gameplay.rumors.lifetime.minor';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_NOTABLE = 'oghma.gameplay.rumors.lifetime.notable';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_MAJOR = 'oghma.gameplay.rumors.lifetime.major';
+    public const OGHMA_GAMEPLAY_RUMORS_LIFETIME_LEGENDARY = 'oghma.gameplay.rumors.lifetime.legendary';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_MINOR = 'oghma.gameplay.rumors.reach.minor';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_NOTABLE = 'oghma.gameplay.rumors.reach.notable';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_MAJOR = 'oghma.gameplay.rumors.reach.major';
+    public const OGHMA_GAMEPLAY_RUMORS_REACH_LEGENDARY = 'oghma.gameplay.rumors.reach.legendary';
+    public const OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE = 'oghma.gameplay.rumors.legendary_lore';
+    public const OGHMA_GAMEPLAY_RUMORS_RETIRE_AFTER_DAYS = 'oghma.gameplay.rumors.retire_after_days';
+    public const OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE = 'oghma.gameplay.rumors.threshold.notable';
+    public const OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR = 'oghma.gameplay.rumors.threshold.major';
+    public const OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY = 'oghma.gameplay.rumors.threshold.legendary';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_DEATH = 'oghma.gameplay.rumors.points.death';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_MURDER = 'oghma.gameplay.rumors.points.murder';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_CRIME = 'oghma.gameplay.rumors.points.crime';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_ASSAULT = 'oghma.gameplay.rumors.points.assault';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_FIGHT = 'oghma.gameplay.rumors.points.fight';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_FOLLOWER = 'oghma.gameplay.rumors.points.follower';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_FAMOUS = 'oghma.gameplay.rumors.points.famous';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_SETTLEMENT = 'oghma.gameplay.rumors.points.settlement';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_WITNESSED = 'oghma.gameplay.rumors.points.witnessed';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_CROWD = 'oghma.gameplay.rumors.points.crowd';
+    public const OGHMA_GAMEPLAY_RUMORS_CROWD_SIZE = 'oghma.gameplay.rumors.crowd_size';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_BOUNTY = 'oghma.gameplay.rumors.points.bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_BIG_BOUNTY = 'oghma.gameplay.rumors.points.big_bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_BOUNTY = 'oghma.gameplay.rumors.bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY = 'oghma.gameplay.rumors.big_bounty';
+    public const OGHMA_GAMEPLAY_RUMORS_GROUP_WINDOW_HOURS = 'oghma.gameplay.rumors.group.window_hours';
+    public const OGHMA_GAMEPLAY_RUMORS_GROUP_MIN_DEATHS = 'oghma.gameplay.rumors.group.min_deaths';
+    public const OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED = 'oghma.gameplay.rumors.scanner.enabled';
+    public const OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_LOG_CHARS = 'oghma.gameplay.rumors.scanner.max_log_chars';
+    public const OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_PER_DAY = 'oghma.gameplay.rumors.scanner.max_per_day';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_EXTRA_DEATH = 'oghma.gameplay.rumors.points.extra_death';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_KILL = 'oghma.gameplay.rumors.points.dragon_kill';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_STRONGER_KILL = 'oghma.gameplay.rumors.points.stronger_kill';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_SOUL = 'oghma.gameplay.rumors.points.dragon_soul';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_SHOUT = 'oghma.gameplay.rumors.points.shout';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_TRANSFORM = 'oghma.gameplay.rumors.points.transform';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_REANIMATE = 'oghma.gameplay.rumors.points.reanimate';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_JARL_CHANGE = 'oghma.gameplay.rumors.points.jarl_change';
+    public const OGHMA_GAMEPLAY_RUMORS_POINTS_HOLD_SIDE = 'oghma.gameplay.rumors.points.hold_side';
+    // Rumor settings whose values must rise in this order; set() refuses a value that breaks it.
+    private const OGHMA_GAMEPLAY_RUMORS_ASCENDING = [
+        [self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE, self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR, self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY],
+        [self::OGHMA_GAMEPLAY_RUMORS_BOUNTY, self::OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY],
+    ];
     public const OGHMA_GAMEPLAY_NPC_LEARNS = 'oghma.gameplay.npc.learns';
     public const OGHMA_GAMEPLAY_NPC_TRACKED = 'oghma.gameplay.npc.tracked';
     public const OGHMA_GAMEPLAY_WORKER_BATCH = 'oghma.gameplay.worker.batch';
@@ -303,7 +339,10 @@ final class ConfigManager
     public const CONTEXT_HISTORY_MODE = 'context.history_mode';
     // standard: one message per line, the answering NPC's own lines as assistant JSON; compact: one narrative block.
     public const HISTORY_MODES = ['standard', 'compact'];
-    // Dates the history from its rows' game times: an index in the system message (standard) or dividers (compact).
+    // How far a rumor of a severity travels; RumorSeverity maps each to its rumor steps.
+    public const RUMOR_REACHES = ['witnesses', 'hold', 'neighbours', 'skyrim'];
+    private const RUMOR_REACH_LABELS = ['Witnesses', 'Hold', 'Neighbouring holds', 'All of Skyrim'];
+    // Dates the history from its rows' game times: Markdown day and time headers inside the history, in either mode.
     public const CONTEXT_EXACT_TIMESTAMPS = 'context.exact_timestamps';
     // The Skyrim date and time at gamets 0; every written game date counts from it, the stored game times never change.
     public const CONTEXT_SKYRIM_START_DATE = 'context.skyrim_start_date';
@@ -369,6 +408,7 @@ final class ConfigManager
         'character.skills' => "the NPC's authored skills text stored apart from its background, keeping the background",
         'character.listener_skills' => "the game's private reading of the NPC's own level and skills on a typed line",
         'character.occupation' => "the NPC's occupation",
+        'character.home' => "the NPC's home, as set in Background Life",
         'character.groups' => 'the factions the game says the NPC belongs to',
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
@@ -376,10 +416,13 @@ final class ConfigManager
         'relationships' => "the author's relationships of the NPC to the people present",
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
+        'first_meeting' => 'the note that the NPC and the player have only just met',
         'player_identity' => "the player's race, sex and visible gear, read from the game",
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
         'quest_journal' => "the player's tracked quests, for a follower who was with the player",
+        // Also skips the game read of the journal objectives (activeQuestsEnabled()).
+        'active_quests' => "the player's current journal objectives, for a follower spoken to directly",
         'letter_correspondence' => 'letters the player and the NPC exchanged by courier and have not talked through yet',
         'task_reminders' => "the author's open reminders for the NPC on a direct line",
         'action_outcomes' => "what the game did with the NPC's recent actions, and actions it named that were never carried out",
@@ -404,6 +447,8 @@ final class ConfigManager
         // Leaves out both kinds of description below; it stays as it was, so a stored list keeps its meaning.
         'nearby_items.item_descriptions' => 'descriptions of both the crosshair object and nearby loose objects, keeping their names',
         'nearby_items.crosshair_description' => 'the description of the object under the crosshair, keeping its name',
+        // Also skips the game read of nearby loose objects (nearbyItemsEnabled()).
+        'ground_items' => 'loose objects lying near the NPC',
         'ground_items.item_descriptions' => 'descriptions of nearby loose objects, keeping their names',
         'adventuring_party' => "the player's companions",
         'points_of_interest' => 'the doors and passages the game lists',
@@ -534,6 +579,14 @@ final class ConfigManager
         'minime.action_trigger',
     ];
     public const RETIRED_SETTING_KEYS = [
+        'director.auto.enabled',
+        'director.auto.chance',
+        'director.auto.min_gap_seconds',
+        'director.auto.max_per_hour',
+        'director.auto.max_judgements_per_hour',
+        'director.auto.quiet_seconds',
+        // Director Mode is always on; nothing read this switch.
+        'director.enabled',
         'biography.generation.enabled',
         'biography.auto_lock.enabled',
         'dialogue.connector.compatibility',
@@ -551,6 +604,9 @@ final class ConfigManager
         'dialogue.lines.max_characters',
         'dialogue.lines.min_cut_characters',
         'npc.voice.automatic_actor_effects',
+        'dialogue.rechat.mode',
+        'dialogue.rechat.follow_up_limit',
+        'dialogue.rechat.follow_up_chance',
         'dialogue.rechat.jev_decision',
         'dialogue.rechat.jev_connector_id',
         'dialogue.rechat.end_conversation_cooldown',
@@ -659,6 +715,10 @@ final class ConfigManager
     public const BGL_HOME = 'bgl.home';
     public const BGL_DIALOGUE_RETURN_HOME = 'bgl.dialogue_return_home';
     // Dialogue travel_to: the NPC may lead the player to a place the game attested, through a Background Life drive.
+    public const SCHEDULE_DIALOGUE = 'schedules.dialogue';
+    public const SCHEDULE_BACKGROUND = 'schedules.background';
+    public const SCHEDULE_AUTHOR = 'schedules.author';
+    public const SCHEDULE_NOTIFY = 'schedules.notify';
     public const BGL_DIALOGUE_TRAVEL_TO = 'bgl.dialogue_travel_to';
     // Encounter consent. NPC-only, default off, and unpublished until a native pairing can apply them.
     public const BGL_ENCOUNTER_PARTICIPATE = 'bgl.encounter.participate';
@@ -881,37 +941,9 @@ final class ConfigManager
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Jev decision connector for scene classification while Decisions and scene classification are both on. Empty uses the Decisions connector. A saved chat connector is left as stored and is not asked.',
         ],
-        self::DIRECTOR_ENABLED => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY, 'published' => false,
-            'description' => 'Director Mode is always on; no runtime reads this any more. Kept so a stored value stays readable.',
-        ],
         self::LLM_DIRECTOR => [
             'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Model that interprets Director instructions. Requires an explicit selection.',
-        ],
-        self::DIRECTOR_AUTO_ENABLED => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Lets quiet moments start short scenes between nearby NPCs. Requires a Director model and a Decisions model.',
-        ],
-        self::DIRECTOR_AUTO_CHANCE => [
-            'type' => 'int', 'range' => [0, 100], 'default' => 25, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Chance in percent that a quiet moment asks the Decisions model whether to start a scene. 0 disables automatic scenes.',
-        ],
-        self::DIRECTOR_AUTO_MIN_GAP_SECONDS => [
-            'type' => 'int', 'range' => [60, 3600], 'default' => 300, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Least real time, in seconds, between two automatic scenes.',
-        ],
-        self::DIRECTOR_AUTO_MAX_PER_HOUR => [
-            'type' => 'int', 'range' => [0, 30], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Most automatic scenes in any hour of real time. 0 starts none.',
-        ],
-        self::DIRECTOR_AUTO_MAX_JUDGEMENTS_PER_HOUR => [
-            'type' => 'int', 'range' => [0, 120], 'default' => 12, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Most Decisions model calls the automatic director makes in any hour of real time. 0 asks the model never.',
-        ],
-        self::DIRECTOR_AUTO_QUIET_SECONDS => [
-            'type' => 'int', 'range' => [0, 600], 'default' => 60, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Seconds after the last line or Director request of the player before an automatic scene may start.',
         ],
         self::INTERACT_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
@@ -1105,7 +1137,7 @@ final class ConfigManager
         ],
         self::DIALOGUE_REPLY_WORD_TARGET => [
             'type' => 'int', 'range' => [0, 200], 'default' => 0, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Approximate words in each NPC reply. Set to 0 for no additional target.',
+            'description' => 'No longer read: NPC replies have no extra word target. Kept so a stored value stays readable; Settings shows no row.',
         ],
         self::DIALOGUE_ROLEPLAY_GUIDANCE => [
             'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],
@@ -1141,31 +1173,88 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Keep delivered narration and asterisk formatting in dialogue history so eligible NPCs can recall them.',
         ],
-        self::RECHAT_MODE => [
-            'type' => 'choice', 'choices' => self::RECHAT_MODES, 'default' => 'game', 'scopes' => self::GLOBAL_ONLY,
-            'choice_labels' => ['Decision', 'Tight', 'Conversational', 'Group', 'Random'],
-            'description' => "Who answers each Rechat follow-up. Decision follows the mode the game sends from chim.ini. Tight keeps to the NPC just spoken to. Conversational tries the invited NPC, then the one spoken to, then other hearers. Group tries other hearers first, then the invited and addressed NPCs. Random picks Tight, Conversational or Group for each exchange. The game's audience and group conversation still limit who may answer.",
+        'conversations.enabled' => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let NPCs talk to one another and reply to each other in your conversations.',
+        ],
+        'conversations.max_turns' => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Follow-ups after the opening line. Zero is unlimited and may cause ongoing model charges.',
+        ],
+        'conversations.background' => [
+            'type' => 'int', 'range' => [0, 2], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Nearby conversations in addition to your own. Zero stops new background conversations.',
+        ],
+        'conversations.delay' => [
+            'type' => 'int', 'range' => [0, 900], 'default' => 180, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds after a nearby conversation ends before another may start.',
+        ],
+        'conversations.volume' => [
+            'type' => 'int', 'range' => [1, 60], 'default' => 40, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Percent volume while your conversation is speaking or your microphone is open.',
+        ],
+        'conversations.next_speaker' => [
+            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['Jev', 'System'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev can select a listener or end the exchange. System chooses a turn order once per conversation.',
+        ],
+        'conversations.group_size' => [
+            'type' => 'int', 'range' => [2, 6], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum NPCs per nearby conversation.',
+        ],
+        'conversations.members' => [
+            'type' => 'int', 'range' => [1, 6], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum NPCs in your conversation.',
+        ],
+        'conversations.orders' => [
+            'type' => 'int', 'range' => [1, 5], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum companions you can give a group order to.',
+        ],
+        'conversations.gap' => [
+            'type' => 'float', 'range' => [0, 3], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds between spoken lines starting on any channel, before timing variation.',
+        ],
+        'conversations.variation' => [
+            'type' => 'int', 'range' => [0, 50], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Random variation in line start gaps and overlap length, in percent.',
+        ],
+        'conversations.overlap' => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Percent of replies eligible for overlap when the decision permits it.',
+        ],
+        'conversations.overlap_ms' => [
+            'type' => 'int', 'range' => [0, 400], 'default' => 400, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum milliseconds a reply can begin before the previous line ends.',
+        ],
+        'conversations.voices' => [
+            'type' => 'int', 'range' => [1, 4], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum voices playing at once, including short reactions.',
+        ],
+        'conversations.generations' => [
+            'type' => 'int', 'range' => [1, 2], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Concurrent dialogue requests. One slot gives your conversation priority.',
+        ],
+        'conversations.sneaking' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Stop NPC follow-ups and nearby talk while you sneak.',
+        ],
+        'conversations.combat' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Finish the current sentence and cancel pending turns when you enter combat.',
+        ],
+        self::TURN_CONNECTOR => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev connector for selecting a listener. Leave empty to use the Decisions connector.',
         ],
         self::RECHAT_STRICT_REPLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Each Rechat follow-up addresses the NPC whose line it answers, whatever listener the model names. Off leaves routing unchanged. Applies to exchanges that start after the change.',
-        ],
-        // null (unset at every profile level) keeps the game's turn limit; 0 stops every NPC follow-up.
-        self::RECHAT_FOLLOW_UP_LIMIT => [
-            'type' => 'int', 'range' => [0, 1000], 'default' => null, 'scopes' => self::GLOBAL_AND_PROFILE,
-            'description' => "Caps NPC follow-ups after the first reply to your line. With no server value, the game’s maximum applies. The game’s 0 means unlimited. A server value can lower the maximum, and 0 here stops follow-ups.",
-        ],
-        // null behaves as 100; rolled once per exchange when its first line is accepted.
-        self::RECHAT_FOLLOW_UP_CHANCE => [
-            'type' => 'int', 'range' => [0, 100], 'default' => null, 'scopes' => self::GLOBAL_AND_PROFILE,
-            'description' => "Chance of each NPC follow-up. The server rolls when the exchange starts and stops at the first miss. With no server value, the chance is 100%. 0% stops follow-ups. The first reply is unaffected.",
         ],
         // False is this server's default. The donor catalog types the switch as Profile and its seed stores it on.
         // True lets a qualified continuation list go_to_sleep, toast, or both. One turn publishes at most one.
         // Follow, Wait, Sit and Release stay off. The follow-up budget frozen on the root is not read or rewritten.
         self::RECHAT_ALLOW_ACTIONS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
-            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
+            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only.',
         ],
         self::RELATIONSHIP_UPDATE_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
@@ -1200,7 +1289,8 @@ final class ConfigManager
         ],
         self::EVENT_COMMENTS_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 50, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'How readily this NPC comments on game events. 50 uses each event\'s own chance, 0 never comments, '
+            'description' => 'How readily this NPC comments on game events. This is not the percent chance itself: 50 uses each event\'s own chance '
+                . '(Chance and cooldown per game event), such as 5% for entering a named place and 20% for a level-up; 0 never comments, '
                 . '100 doubles the chance (at most 100%).',
         ],
         self::EVENT_COMMENTS_RULES => [
@@ -1274,11 +1364,11 @@ final class ConfigManager
         // A value someone saved is kept: only an absent row takes this default.
         self::OGHMA_UPDATES_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'On by default: the game reports the quest stages and deaths the dynamic Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
+            'description' => 'On by default: the game reports the quest stages and deaths the World Oghma rules watch, and each one appends what this playthrough\'s world now knows to existing articles. Off, the game reports nothing and no append reaches a prompt.',
         ],
         self::OGHMA_UPDATES_SHADOW => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Off by default. On, quest milestones and their dynamic Oghma appends are still recorded and listed, but no append reaches a prompt.',
+            'description' => 'Off by default. On, quest milestones and their World Oghma appends are still recorded and listed, but no append reaches a prompt.',
         ],
         // Gameplay Dynamic Oghma. The worker reads these on each run, so a change applies to what happens next.
         self::OGHMA_GAMEPLAY_ENABLED => [
@@ -1375,7 +1465,183 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_RUMORS_MAX_AGE_DAYS => [
             'type' => 'int', 'range' => [1, 60], 'default' => 10, 'scopes' => self::EVERY_SCOPE,
-            'description' => "How many game days old a rumor may be and still be added to dialogue.",
+            'description' => "How many game days old a rumor may be and still be added to dialogue. A rumor with a severity lives as long as its severity allows instead.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_JUDGE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "The Decisions model judges each new rumor: whether people would spread it, and how big it is. Off, or with Decisions off, a rumor spreads by its score.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_MINOR => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a minor rumor is told as news.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_NOTABLE => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 7, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a notable rumor is told as news.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_MAJOR => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a major rumor is told as news.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LIFETIME_LEGENDARY => [
+            'type' => 'int', 'range' => [1, 365], 'default' => 90, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days a legendary rumor is told as news. With Legendary rumors become lore on, it then stays in its articles for good.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_MINOR => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'witnesses',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a minor rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_NOTABLE => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'hold',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a notable rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_MAJOR => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'neighbours',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a major rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_REACH_LEGENDARY => [
+            'type' => 'choice', 'choices' => self::RUMOR_REACHES, 'choice_labels' => self::RUMOR_REACH_LABELS, 'default' => 'skyrim',
+            'scopes' => self::GLOBAL_ONLY,
+            'description' => "How far a legendary rumor travels. Witnesses: only those who saw it. Hold: also the hold and the person's factions. Neighbouring holds: also the holds next to it. All of Skyrim: everyone, unless Big news: game days to all of Skyrim is 0.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_LEGENDARY_LORE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "On by default: a legendary rumor stays in its articles' text for good after it stops being told, and is never deleted. Off, it ends and is deleted like any other rumor.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_RETIRE_AFTER_DAYS => [
+            'type' => 'int', 'range' => [0, 365], 'default' => 90, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game days after a rumor stops being told before it is deleted; 0 never deletes.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_NOTABLE => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Lowest score of a notable rumor; below it a rumor is minor. Must stay below the major score.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_MAJOR => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Lowest score of a major rumor. Must stay between the notable and legendary scores.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_THRESHOLD_LEGENDARY => [
+            'type' => 'int', 'range' => [1, 50], 'default' => 9, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Lowest score of a legendary rumor. Must stay above the major score.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_DEATH => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a death.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_MURDER => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a murder by you (instead of the death points).",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_CRIME => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a witnessed theft or pickpocketing.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_ASSAULT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a witnessed assault.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_FIGHT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a Background Life fight.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_FOLLOWER => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a follower joining or leaving, or a follower's death.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_FAMOUS => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 7, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a famous person: a Jarl, or a great faction's leader or officer.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_SETTLEMENT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a happening in a city or town.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_WITNESSED => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a happening someone saw.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_CROWD => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a happening a crowd saw (Crowd size or more witnesses).",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_CROWD_SIZE => [
+            'type' => 'int', 'range' => [2, 50], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Witnesses that make a crowd.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_BOUNTY => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a crime with a bounty of Bounty gold or more.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_BIG_BOUNTY => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a crime with a bounty of Big bounty gold or more (instead of the bounty points).",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_BOUNTY => [
+            'type' => 'int', 'range' => [1, 100000], 'default' => 40, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Bounty gold that makes a crime bigger news. Must stay below Big bounty.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_BIG_BOUNTY => [
+            'type' => 'int', 'range' => [1, 100000], 'default' => 1000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Bounty gold that makes a crime much bigger news. Must stay above Bounty.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_GROUP_WINDOW_HOURS => [
+            'type' => 'int', 'range' => [1, 168], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Game hours in which deaths at one place count as one group rumor.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_GROUP_MIN_DEATHS => [
+            'type' => 'int', 'range' => [2, 50], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Deaths at one place within the group window that make a group rumor.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_SCANNER_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "On by default: once each game day ends, the background model reads that day and proposes rumors people would spread, for the rumor judge. Off, no day is read.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_LOG_CHARS => [
+            'type' => 'int', 'range' => [1000, 20000], 'default' => 6000, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most characters of the day's log the daily scanner sends; the most important lines are kept.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_SCANNER_MAX_PER_DAY => [
+            'type' => 'int', 'range' => [1, 10], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Most rumors the daily scanner proposes for one game day.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_EXTRA_DEATH => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for each death of a group past the first.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_KILL => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a dragon slain.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_STRONGER_KILL => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a far stronger foe killed.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_DRAGON_SOUL => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a dragon's soul absorbed.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_SHOUT => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a shout by you in a city or town.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_TRANSFORM => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a werewolf, werebear or vampire lord transformation.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_REANIMATE => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for raising someone from the dead.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_JARL_CHANGE => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 7, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a new Jarl.",
+        ],
+        self::OGHMA_GAMEPLAY_RUMORS_POINTS_HOLD_SIDE => [
+            'type' => 'int', 'range' => [0, 20], 'default' => 9, 'scopes' => self::GLOBAL_ONLY,
+            'description' => "Advanced. Score points for a hold changing sides.",
         ],
         self::OGHMA_GAMEPLAY_NPC_LEARNS => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
@@ -1423,7 +1689,7 @@ final class ConfigManager
         ],
         self::OGHMA_GAMEPLAY_WORKER_BATCH => [
             'type' => 'int', 'range' => [50, 2000], 'default' => 500, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Game events the Gameplay Dynamic Oghma worker reads in one batch.",
+            'description' => "Game events the Dynamic Oghma worker reads in one batch.",
         ],
         self::CONTEXT_MAX_EVENTS => [
             'type' => 'int', 'range' => [1, 200], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
@@ -1434,13 +1700,13 @@ final class ConfigManager
             'description' => 'Limits how much past history is included. Pending lines count toward the budget and are always kept.',
         ],
         self::CONTEXT_HISTORY_MODE => [
-            'type' => 'history_mode', 'default' => 'standard', 'scopes' => self::EVERY_SCOPE,
+            'type' => 'history_mode', 'default' => 'compact', 'scopes' => self::EVERY_SCOPE,
             'description' => "How the history is written in the prompt. Standard: one message per line, the NPC's own replies as its earlier JSON answers. Compact: the whole history as one narrative block.",
         ],
         // Read for the answering NPC, like context.history_mode. Off leaves the prompt exactly as without the setting.
         self::CONTEXT_EXACT_TIMESTAMPS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Adds in-game dates and times to conversation history. Labels start on a new day or after an in-game hour. The oldest labels are dropped when space runs out.',
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Adds in-game dates and times to conversation history as headers: the date when the day changes, and the time whenever an in-game hour or more has passed.',
         ],
         // WorldManager reads it once per process; an unreadable or invalid stored value dates from the default.
         self::CONTEXT_SKYRIM_START_DATE => [
@@ -1465,9 +1731,13 @@ final class ConfigManager
         ],
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
-            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions'], 'scopes' => self::EVERY_SCOPE,
+            'type' => 'prompt_section_list',
+            'default' => ['nearby_actors.equipment_descriptions', 'nearby_actors.power_awareness', 'nearby_actors.factions', 'active_quests'],
+            'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'By default only the descriptions of nearby NPCs\' equipped items are omitted; their names stay. '
+                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay), how strong nearby actors look, nearby people\'s '
+                . 'groups and a follower\'s view of your journal are omitted. This list is the one control for those parts; the context.include '
+                . 'switches only leave a part out when a value saved earlier turned them off. '
                 . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
@@ -1545,7 +1815,7 @@ final class ConfigManager
             'description' => 'Only include nearby loose items with a description in dialogue.',
         ],
         self::CONTEXT_INCLUDE_POWER_AWARENESS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Give the answering NPC a rough comparison of its strength and the strength of nearby actors in direct dialogue.',
         ],
         self::CONTEXT_INCLUDE_PLAYER_IDENTITY => [
@@ -1573,13 +1843,13 @@ final class ConfigManager
         ],
         // Off until chosen. It does not change the NPC's own guilds or the profile group guidance.
         self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Tells the answering NPC the public factions of the people near it, as the Factions page shows them. '
                 . 'Secret and hidden factions are never told. The NPC\'s own factions are unchanged.',
         ],
         // Off by default and separate from the excluded prompt sections, so a stored record without this key never opts in.
         self::CONTEXT_INCLUDE_ACTIVE_QUESTS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => "Include the player's current journal objectives when you speak directly to a follower. "
                 . 'You can still ask a follower about the current objective with this off.',
         ],
@@ -1727,6 +1997,22 @@ final class ConfigManager
         self::BGL_DIALOGUE_RETURN_HOME => [
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
             'description' => 'Lets this NPC decide to return home during dialogue while Background Life can move them.',
+        ],
+        self::SCHEDULE_DIALOGUE => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this NPC to agree to one-time or repeating plans during direct conversations.',
+        ],
+        self::SCHEDULE_BACKGROUND => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Let this driven NPC review shared CHIM commitments during Background Life reflection.',
+        ],
+        self::SCHEDULE_AUTHOR => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Allow this NPC to change player-authored CHIM routines in conversation or Background Life.',
+        ],
+        self::SCHEDULE_NOTIFY => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'Show schedule proposals when the NPC agrees to change a routine.',
         ],
         self::BGL_DIALOGUE_TRAVEL_TO => [
             'type' => 'bool', 'default' => false, 'scopes' => [self::SCOPE_NPC],
@@ -1877,13 +2163,14 @@ final class ConfigManager
             'description' => 'Middle-term summaries kept per NPC.',
         ],
         // Dynamic updates require global opt-in. Biography autofill runs independently.
+        // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
         self::BIOGRAPHY_DYNAMIC_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => "Updates the selected profile fields and a short text of recent developments for NPCs whose Dynamic profile flag is set and whose profile is not locked. The backstory is never changed.",
         ],
-        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> on; NpcDynamicBiographyDAO reads the same in SQL.
+        // NPC (its own dynamic_profile column) -> profile -> NPC defaults -> Global -> off; NpcDynamicBiographyDAO reads the same in SQL.
         self::BIOGRAPHY_DYNAMIC_NPC_DEFAULT => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_AND_PROFILE,
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_AND_PROFILE,
             'description' => 'Gives a dynamic profile to the NPCs whose own Dynamic Profile is Inherit. An NPC set to Yes or No keeps its own choice.',
         ],
         self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [
@@ -2389,6 +2676,41 @@ final class ConfigManager
         return $settings;
     }
 
+    /** Return only game-facing tuning. Model identities and decision policy stay on the server. */
+    public function conversationSettings(?array $legacy = null): array {
+        $fields = ['enabled', 'max_turns', 'background', 'delay', 'volume', 'group_size', 'members', 'orders',
+            'gap', 'variation', 'overlap', 'overlap_ms', 'voices', 'generations', 'sneaking', 'combat'];
+        if ($legacy !== null) {
+            // An explicit old mode is the only way the importer can enable conversations.
+            // Never accept model IDs, arbitrary setting names or a later overwrite from the game.
+            $values = [];
+            foreach ($legacy as $field => $raw) {
+                if ($field === 'mode' && in_array($raw, ['off', 'tight', 'conversational', 'group', 'random'], true)) {
+                    $values['conversations.enabled'] = $raw !== 'off';
+                    if ($raw !== 'off') {
+                        $values['conversations.next_speaker'] = 'system';
+                    }
+                } elseif ($field === 'total' && is_int($raw)) {
+                    $values['conversations.background'] = max(0, min(2, $raw - 1));
+                } elseif (in_array($field, $fields, true) && !in_array($field, ['enabled', 'background', 'group_size'], true)) {
+                    $key = 'conversations.' . $field;
+                    try {
+                        $values[$key] = $this->validateValue($key, $raw);
+                    } catch (InvalidArgumentException) {
+                        // One malformed old slider must not disable the client's settings fetch.
+                        error_log('Ignoring invalid legacy value for ' . $key);
+                    }
+                } else {
+                    throw new InvalidArgumentException('Invalid legacy conversation setting.');
+                }
+            }
+            ConfigSettingDAO::importConversations($values);
+        }
+        $keys = array_map(static fn (string $field): string => 'conversations.' . $field, $fields);
+
+        return array_combine($fields, $this->getMany(...$keys));
+    }
+
     /**
      * Returns the MiniMe base URL when MiniMe is switched on and has a URL, or null when it is off.
      */
@@ -2519,25 +2841,42 @@ final class ConfigManager
     /** Reads the current inheritance chain together, bypassing request and entity caches around a live read. */
     public function listenerFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId)
+            && !$this->promptSectionLeftOut('character.groups', $characterId);
     }
 
     /** Checks the current inherited opt-in before requesting or using the follower's automatic journal objectives. */
     public function activeQuestsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_ACTIVE_QUESTS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_ACTIVE_QUESTS, $characterId)
+            && !$this->promptSectionLeftOut('active_quests', $characterId);
     }
 
     /** Checks the current inherited setting before requesting or using nearby item context. */
     public function nearbyItemsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId)
+            && !$this->promptSectionLeftOut('ground_items', $characterId);
     }
 
     /** Checks the current inherited switch before using nearby public group names. Off leaves that reading out. */
     public function nearbyActorFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId)
+            && !$this->promptSectionLeftOut('nearby_actors.factions', $characterId);
+    }
+
+    /**
+     * Tells whether the NPC's Prompt sections list leaves this part out, so the game is not asked for data the prompt drops.
+     *
+     * The list is the one control for these parts; the old context.include switches only add an Off saved earlier.
+     */
+    private function promptSectionLeftOut(string $section, int $characterId): bool
+    {
+        $candidate = $this->explain(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $characterId)['value'];
+        $sections = $this->appliedOverride(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, [self::OVERRIDES_FIELD => [self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => $candidate]]);
+
+        return is_array($sections) && in_array($section, $sections, true);
     }
 
     /** Bypass request and entity caches when an optional observation can be disabled mid-turn. */
@@ -3113,6 +3452,7 @@ final class ConfigManager
             self::BIOGRAPHY_GENERATION_CONNECTOR_ID => 'llm',
             self::QUEST_CREATION_CONNECTOR_ID => 'llm',
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
+            self::TURN_CONNECTOR => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::MUSIC_CONNECTOR_ID => 'music',
@@ -3167,6 +3507,7 @@ final class ConfigManager
         self::LLM_DECISIONS,
         self::SPEECH_TARGET_CONNECTOR_ID,
         self::SCENE_CLASSIFIER_CONNECTOR_ID,
+        self::TURN_CONNECTOR,
         self::OGHMA_ROUTING_CONNECTOR_ID,
         self::QUEST_ENGINE_CONNECTOR_ID,
     ];
@@ -3273,6 +3614,9 @@ final class ConfigManager
             throw new InvalidArgumentException("Configuration '{$key}' cannot be set at " . self::SCOPE_GLOBAL . ' scope.');
         }
         $value = $present ? $this->validateValue($key, $value) : null;
+        if ($present) {
+            $this->checkAscending($key, $value);
+        }
         ConfigSetting::saveValue($key, $value, $expected, $present);
         if ($key === self::CONTEXT_SKYRIM_START_DATE) {
             // Dates written later in this process count from the new start.
@@ -3280,6 +3624,29 @@ final class ConfigManager
         }
 
         return $value;
+    }
+
+    /**
+     * Refuses a value that would break the rising order of its group in OGHMA_GAMEPLAY_RUMORS_ASCENDING,
+     * checked against the other members' current values.
+     */
+    private function checkAscending(string $key, mixed $value): void
+    {
+        foreach (self::OGHMA_GAMEPLAY_RUMORS_ASCENDING as $group) {
+            if (!in_array($key, $group, true)) {
+                continue;
+            }
+            $values = $this->getMany(...$group);
+            $values[$key] = $value;
+            $keys = array_keys($values);
+            for ($index = 1; $index < count($keys); $index++) {
+                $lower = (int) $values[$keys[$index - 1]];
+                $higher = (int) $values[$keys[$index]];
+                if ($lower >= $higher) {
+                    throw new InvalidArgumentException("Configuration '{$keys[$index - 1]}' ({$lower}) must stay below '{$keys[$index]}' ({$higher}).");
+                }
+            }
+        }
     }
 
     /**

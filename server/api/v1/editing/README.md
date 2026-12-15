@@ -372,17 +372,151 @@ exception class, because notes are private text.
   relationships are the exceptions (see below).
 
 
-### Catalog NPC JSON import
+### In-game character creation
 
-`POST /api/v1/edit/npc/import/preview` and `POST /api/v1/edit/npc/import`
-accept `{"name":"New NPC","document":{...}}` with a version 1.0 NPC export.
-Both require same-origin JSON and `X-Chim-Request: npc-catalog-import`.
-The request limit is 513 KiB, including the envelope around the 512 KiB file.
-Preview returns the chosen name, the fields to be stored, warnings and
-`unbound: true` without creating a record. Create returns 201 with the new
-`character_id`, the canonical name and `unbound: true`. An existing name
-after trimming and case-insensitive comparison returns 409. Create repeats
-the check in the same transaction as the insert.
+The CHIM master menu sends JSON to `POST /api/v1/edit/npc/creator` through
+the native client. The service checks local access and the loaded session.
+Generating, creating, saving and spawning require a one-use request confirmed
+by the game. The generate operation returns a validated, unsaved draft.
+Only the requested unlocked fields go into the text patch. The appearance and
+inventory use the same validated recipe as manual creation. The game supplies
+its [installed CSV packs](../../../../client/docs/character-assets/README.md)
+for this request only. Vanilla item IDs keep their six hex digits. Custom
+items use a lowercased plugin filename, a colon and six uppercase local hex
+digits. Only the native game can authorize the actual records for placement.
+Dedicated face packs use the same plugin-local notation for their normal actor base.
+CSV appearance donors use `donor/plugin.esp:000ABC` as the stable recipe key.
+Their three placement bases belong to CHIM.esp in aligned triples from 000A00
+through 000B7F. The client checks the requested donor against the scanned slot
+before placement. Registration checks the CHIM base even without the CSV.
+The scan supplies the supported protection variants. Placement pins the
+selected local ID and registration verifies the plugin against the saved face.
+Vanilla faces retain their original numeric placement mapping.
+The recipe stores the individual pieces, so it survives changes to outfit labels.
+The creator migration Version20261231190050 stores one versioned starting
+recipe per character in core_character_creation. After placement Skyrim
+owns the actor's current inventory. A retry only attempts registration.
+
+On refresh, the server joins supplied and custom Items records to the
+active game files. It checks up to 8,192 mod keys, authored first, through
+`character.items` in batches of 512. Outfit packs supply their own pieces. An Items entry needs no description.
+The full catalog reports excess pack folders in `skippedPacks` and rejected
+items in `itemSkips` (null or a count and up to 32 ID-to-reason examples).
+Inactive authored plugins and invalid light IDs are reported before game lookup. The game
+keeps the resolved FormIDs and checks eligibility again at placement.
+Migration `Version20261231190100` adds a disposable, single-row PostgreSQL
+cache for the resolved metadata, keyed by session and scan. Refresh after
+changing Items, changing the load order or losing the cache.
+Descriptions and character inventories remain in their existing stores.
+
+Catalog pages and selected pieces include a descriptions map keyed by item
+ID. Nonblank authored text overrides the supplied description. Picker searches match description phrases. Drafts use up to 24 prompt and occupation
+keywords to rank eligible items by distinct matches in the first 2,048 characters.
+Only shortlisted excerpts reach the model, up to 96 characters per item and 480 in total. Descriptions are never stored in the recipe. An unavailable piece
+remains visible by ID until restored, replaced or removed. A draft with
+unresolved items cannot be saved or placed.
+A full draft uses a single model request. CHIM narrows the catalog locally
+to at most six faces, eight outfits, eighteen carried item options and five
+named locations plus the player. Trade, wealth and matching CSV tags guide
+optional inventory. Blank full drafts get a suggested trade when occupation
+is unlocked. The manual pickers retain the full catalog.
+
+Before drafting, CHIM filters known gear exclusions, including lists such as
+"no hat or armour" and "no helmet or shield". It prioritizes explicit item
+names over tag matches. Unambiguous requested counts take priority over
+optional model suggestions within the eight-item draft limit. Inventory locks
+preserve the existing items. Manual editing retains its own quantity limits.
+Magelight and PrismaUI compose complete vanilla outfit previews from local
+PNG layers using the face preset and outfit ID. The face portrait stays
+uncovered. Headgear can hide hair or the whole face in the outfit preview.
+CSV outfits may include a fourth field with a local PNG name or a .layers
+selector. The optional fifth field is a single-line visual description up to
+240 UTF-8 bytes. Use an empty fourth field for a description without an image.
+Vanilla outfits use the same fields, keyed by outfit ID in creator-outfits.json.
+Draft selection uses eligible outfits' names, tags and descriptions. Images
+stay on the client. Saved recipes retain the selected piece IDs.
+Custom equipment combinations remain editable without a preview.
+
+**Internal character drafts for quest authors**
+
+Use the same catalog for drafting and validation. Only pass assets from the
+native scan for the intended installation. Omit the argument to
+`CharacterCatalog::load()` for vanilla content. The following example prepares an
+unsaved courier with a required roll of paper.
+
+```php
+use Chim\Core\DbManager\Editor\NpcCatalogImport;
+use Chim\Core\Entities\System\ItemDescription;
+use Chim\Core\DbManager\Dao\ItemDescriptionDAO;
+use Chim\Managers\CharacterManager\CharacterCatalog;
+use Chim\Managers\CharacterManager\CharacterDraft;
+
+$catalog = CharacterCatalog::forDraft($db, CharacterCatalog::load($resolvedAssets));
+$generator = new CharacterDraft(
+    descriptions: ItemDescription::forCreator(...),
+    descriptionMatches: static fn (array $ids, array $terms): array => ItemDescriptionDAO::creatorMatches($db, $ids, $terms, true)
+);
+$body = $generator->forRole(
+    prompt: 'A female Bosmer courier in brown leather with a russet shoulder mantle.',
+    catalog: $catalog,
+    place: 'Whiterun',
+    ticket: $requestId,
+    name: 'Sira',
+    occupation: 'Courier',
+    requiredItems: [['id' => '033761', 'count' => 1]]
+);
+$plan = NpcCatalogImport::plan($body, $catalog);
+```
+
+The caller authorizes the model request and runs it outside write transactions.
+Supply only public character details. Fixed names and occupations cannot be
+replaced by the model. Required items must be ordinary resolved catalog
+records, not quest asset slugs. They occupy up to eight carried slots and
+are withheld from the model's choices. The recipe has no placement target.
+
+For a linked cast, draft one role at a time. Pass the other roles in
+`cast` as a list of NPC documents. For example, after drafting Sira above,
+a second call can include these named arguments in addition to its own
+prompt, catalog, place, ticket, name and occupation.
+
+```php
+cast: [
+    $body['document'],
+    ['npc_name' => 'Dralvi Saren', 'occupation' => 'Jeweller'],
+],
+fixedProfile: [
+    'npc_static_bio' => 'A retired guard who runs an inn in Riften.',
+    'goal' => 'Help Sira trace the delivery without starting a rumour.',
+]
+```
+
+Include only identities this role may know. Each other role supplies a
+unique name and occupation. Only those two fields reach the model. Supply
+the full draft document for assigned roles so the server can prefer the
+least-used face of the same race and sex. Drafts share no global state.
+Exclude the role being drafted or replaced from the list.
+
+The roster can identify a goal target. It does not establish a relationship.
+Generated biography, personality and speech style cannot introduce a cast
+member by full or given name unless the prompt or fixed biography names
+them. This check cannot infer every implied tie. Lock established history
+in the biography. Importing a profile does not create relationship records.
+
+Locked public text (`npc_static_bio`, `goal`, `personality`, `speechstyle`)
+is supplied to the model as context. A reply that tries to set a locked
+field is rejected. Unlocked prose can still invent details. Keep clues,
+solutions and stage-dependent facts out of prompts and permanent profiles.
+Give them to the quest system separately.
+
+Drafting and import planning neither write a profile nor place an actor.
+The quest caller must recheck the active playthrough and pinned quest
+revision before persisting a result. Keep the accepted draft or character
+ID against the quest role for retries. Quest-only knowledge, unique props,
+activation, actor binding and cleanup remain the quest engine's responsibility.
+No quest action or public route is added by this interface.
+
+The web editor cannot create characters through the NPC collection or the old
+import and preview routes. Existing NPC edits are still available.
 
 The import writes only portable authored fields plus Favorite and Lock This
 NPC. Missing or null values keep the underlying record defaults. Skills become
@@ -1585,13 +1719,21 @@ are GET-only. Digest reads and the summary create, replace and clear are
 `no-store`. None of these routes call workers, embeddings, providers, or the
 dialogue path.
 
-## Item description administration
+## Items
+
+The dashboard keeps the existing `/item-descriptions` routes and JSON format.
+Migration `Version20261231190200` adds optional single-line tags (120 UTF-8 bytes)
+to custom rows. The uploader also accepts CSVs with either `baseid` or
+`form_id`. Local IDs of 1–6 hex digits are padded to eight digits. Eight-digit
+IDs must start with `00`. Import previews
+merge omitted name, description and tags fields with the saved values.
+
 
 `GET /item-descriptions` also takes `source` (empty, `stock` for keys without an override, `custom` for overrides
 stored from an upload, `manual` for overrides typed in the editor), and each item has `source` and `replaces_stock`.
 Overrides record their origin in `core_item_description_custom.origin` (`manual` or `import`).
 `GET /item-descriptions` pages combined supplied/authored keys. Options: `q`
-(literal case-insensitive plugin/baseid/display-name search, up to 128 characters),
+(literal case-insensitive plugin/baseid/display-name/description/tag search, up to 128 characters),
 `letter` (empty or A–Z), `scope` (`all` or `custom`), `limit` (1–200, default 50),
 and `offset` (0–1,000,000). The displayed name is the authored name whenever an
 authored row exists, including null/blank; otherwise it is the supplied name.
@@ -1605,7 +1747,7 @@ uses the complete stored text. Only the bounded previews are returned.
 layers and an authored `revision` (null if absent). Unknown keys return empty
 layers, permitting new authoring. Detail refuses more than 262,144 combined
 characters before fetching text; it returns no partial content. `PUT /entry`
-accepts `{plugin,baseid,name,description,expected_revision}`; both text fields
+accepts `{plugin,baseid,name,description,expected_revision}` with optional `tags`. Name and description
 must be present and may be null. Names are limited to 255 characters and
 descriptions to 4,000. Text, nulls, blank and whitespace are preserved. `DELETE
 /entry` accepts `{plugin,baseid,expected_revision}` and removes only the custom
@@ -1618,8 +1760,8 @@ Existing prompt fallback remains unchanged: nonblank custom description wins;
 blank/null/missing custom description falls back to supplied text.
 
 `GET /item-descriptions/export` exports the complete authored set as
-`{format:"chim-item-descriptions-1",rows:[{plugin,baseid,name,description}]}`.
-`POST /import/preview` below `/item-descriptions` accepts that format and 1–2,000
+`{format:"chim-item-descriptions-1",rows:[{plugin,baseid,name,description,tags}]}`.
+`POST /import/preview` below `/item-descriptions` accepts that format and 1–10,000
 rows; duplicate canonical keys, unknown fields and unsupported text are refused.
 The review returns normalized rows, inserted/updated/unchanged/kept counts, a
 complete portable `backup`, and `preview_digest`. `POST /import` with the same
@@ -1634,7 +1776,7 @@ authored set, atomically. It never deletes supplied catalog data. A changed set
 returns 409. Reset is permanent; a downloaded portable backup can be reviewed
 and imported again, restoring authored fields but creating new timestamps.
 
-Complete transfers/reset reviews refuse more than 2,000 saved rows or 4 MiB of
+Complete transfers/reset reviews refuse more than 10,000 saved rows or 4 MiB of
 stored/encoded snapshot data, with SQL size checks before full reads. Imports
 also refuse merged sets above the complete transfer limit. Larger existing
 stores remain pageable; they do not receive a partial export/reset. Transfer
@@ -1777,10 +1919,13 @@ Reads are local or web-server authenticated.
 | Route | Answer |
 |---|---|
 | `GET /api/v1/edit/oghma-updates?limit=1..100&offset&filter[status]=active\|suppressed\|pending&filter[topic]` | `{playthrough_id, items, has_more}`; each item: `update_id`, `topic`, the four text and tag values, `source`, `rule_id`, `status`, `gamets` and its `milestone` (`kind`, `plugin`, `form_id`, `editor_id`, `stage`, `log_entry`, `detected_by`) or null for a manual append. |
+| `GET /api/v1/edit/oghma-updates/rumors?limit=1..100&offset&q&filter[status]=live,pending,suppressed,expired,lore&filter[source]&filter[severity]&filter[hold]` | `{playthrough_id, now_gamets, items, total, has_more, summary}`: rumors, one per happening, newest first. `filter[status]` is a comma list (none: every state); `source` a trigger (`death`, `crime`, `group_deaths`, `daily_scan`, `manual_rumor`, ...); `hold` a hold tag. Each item: `happening`, `update_ids`, `articles` (`update_id`, `topic`, `status`), `text`, `source`, `by_hand`, `state`, `gamets`, `expires_gamets`, `witnesses`, `reason`, `judge`, `reach` (`step`, `tags`, `gamets` when reached or `due_gamets`, null until the verdict), `next` and `renewals`. `summary`: `states` (counts), `today` (counts by source) and `sources`. |
 | `GET /api/v1/edit/oghma-updates/milestones?limit&offset` | `{playthrough_id, items, has_more}`; each item: `milestone_id`, `kind`, form, `editor_id`, `stage`, `log_entry`, `gamets`, `detected_by` and `appends` (how many it caused). |
 | `POST /api/v1/edit/oghma-updates/<id>/suppress` and `/restore` | `{update_id, status}`; needs `X-Chim-Request: oghma-updates`, a same-origin JSON body (`{}`), and an append of the active playthrough (404 otherwise). |
 
 | `POST /api/v1/edit/oghma-updates/manual` `{topic, basic_text?, basic_tags?, advanced_text?, advanced_tags?}` | 201 `{update_id}`: one fact appended by hand for the active playthrough; 404 with no active playthrough. |
+| `POST /api/v1/edit/oghma-updates/rumor` `{where, type?, text, lifetime_days?}` | 201 `{update_id}`: a rumor by hand, heard at once in one hold (`where`: a hold tag) or `everywhere`, for 1 to 365 game days (default 7); `type` is one short word (default `general`). 409 while Dynamic Oghma is off or in shadow mode; 404 with no active playthrough. |
+| `POST /api/v1/edit/oghma-updates/<id>/extend` `{days}` | `{update_id, extended}`: a live rumor is told 1 to 365 more game days from now (a renewal; one per rumor and game day, an author's or a repeat's); `extended` is false when it already lives longer, has no lifetime or was renewed that day. 404 for an expired rumor; 409 while Dynamic Oghma is off or in shadow mode. |
 | `GET /api/v1/edit/oghma-updates/rules?q&filter[source]=bundled\|override\|authored&filter[state]=applies\|off\|reached\|waiting&limit&offset` | `{items, total, has_more, version}`; each item: `id`, `source`, `status` (`active`, `disabled`, `invalid`, `conflict`), `reached`, `appended`, `rule`. |
 | `POST /api/v1/edit/oghma-updates/rules` `{rule}` | `{rule, source, reapplied}`; 400 with the reason for a malformed rule, an unknown topic or a repeated trigger. |
 | `POST /api/v1/edit/oghma-updates/rules/<rule id>/disable` and `/enable` | `{id, status, reapplied}`. |

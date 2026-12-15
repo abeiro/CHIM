@@ -10,7 +10,7 @@
   previews and runs a factory reset of the game data (POST .../reset/preview, then POST .../reset with RESET).
   Opening the page never starts a backup. The page shell is static; the script fills the forms and the list after each read.
 #}
-<p class="control-meta db-backup-intro">A backup is a compressed copy of the whole chim database: playthroughs, NPCs, memories, events, profiles and settings. API keys, voice samples, the audio cache and the configuration file are kept elsewhere and are not included. The game can keep running while a backup is made.</p>
+<p class="control-meta db-backup-intro">A backup is a compressed copy of the whole CHIM database: playthroughs, NPCs, memories, events, profiles and settings. API keys, voice samples, the audio cache and the configuration file are kept elsewhere and are not included. The game can keep running while a backup is made.</p>
 <form class="btn-row db-backup-form" data-db-form novalidate>
 <label>Label <input type="text" name="label" maxlength="80" autocomplete="off" placeholder="Optional, for example Before new mods"></label>
 <label class="db-backup-check"><input type="checkbox" name="include_request_logs" checked> Include LLM request logs</label>
@@ -19,7 +19,7 @@
 </form>
 <form class="btn-row db-backup-upload" data-db-upload novalidate>
 <label>Upload a backup <input type="file" name="file" accept=".chim-backup,application/x-tar"></label>
-<button type="submit" class="btn-base" data-db-upload-button disabled>Upload</button>
+<button type="submit" class="btn-base btn-save" data-db-upload-button disabled>Upload</button>
 </form>
 <p class="db-backup-status" data-db-status role="status" tabindex="-1"></p>
 <p class="db-backup-error error" data-db-error role="alert" tabindex="-1"></p>
@@ -39,4 +39,4 @@
 </div>
 </section>
 <dialog class="db-restore-dialog" data-db-restore-dialog aria-labelledby="db-restore-title"></dialog>
-<p class="control-meta db-backup-next">Restoring replaces the whole chim database with the backup. A safety backup of the current database is made first, and the previous database is kept until you delete it. Scheduled backups run from cron with <code>bin/db-backup.php --scheduled</code> (see <code>examples/services/chim-db-backup.cron</code>); protect a backup to keep it out of their retention.</p>
+<p class="control-meta db-backup-next">Restoring replaces the whole CHIM database with the backup. A safety backup of the current database is made first, and the previous database is kept until you delete it. Scheduled backups run from cron with <code>bin/db-backup.php --scheduled</code> (see <code>examples/services/chim-db-backup.cron</code>); protect a backup to keep it out of their retention.</p>

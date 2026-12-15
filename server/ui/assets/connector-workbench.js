@@ -1081,7 +1081,7 @@ window.ChimApiDetails = window.ChimApiDetails || (() => {
                 <p class="cw-wiz-guard" hidden></p>
                 <p class="cw-wiz-note">Nothing is saved here. Continue to Setup fills a new draft; Create saves it.</p>
                 <div class="cw-wiz-foot"><button type="button" class="btn-cancel" data-wiz-cancel>Cancel</button>
-                <span class="cw-wiz-foot-end"><button type="button" class="btn-primary" data-wiz-back hidden>Back</button><button type="submit" class="btn-save save-button" data-wiz-next>Next: Model</button></span></div></form>`;
+                <span class="cw-wiz-foot-end"><button type="button" class="btn-secondary" data-wiz-back hidden>Back</button><button type="submit" class="btn-save save-button" data-wiz-next>Next: Model</button></span></div></form>`;
             const artSlots = dialog.querySelectorAll('.cw-wiz-service .cw-wiz-art');
             services.forEach((service,index) => artSlots[index].append(art(service,'-w')));
             const wizardForm = dialog.querySelector('form');

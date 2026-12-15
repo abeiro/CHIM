@@ -13,7 +13,7 @@ Keys are dotted and lowercase. The first part is the setting's group:
 | Group | Settings |
 | --- | --- |
 | `player` | `player.tts`, `player.tts_connector_id`, `player.voice_id`, `player.tts_filter_preset`, `player.elevenlabs.*` |
-| `director` | `director.enabled` and `llm.director_connector_id` are global. Director Mode starts off and requires its own explicit model. The switch also gates Director scene notes, which need no model. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
+| `director` | `llm.director_connector_id` is global. Director Mode is always on and requires its own explicit model. The retired `director.enabled` switch is no longer defined. `director.auto.enabled` (off by default), `director.auto.chance`, `director.auto.min_gap_seconds`, `director.auto.max_per_hour`, `director.auto.max_judgements_per_hour` and `director.auto.quiet_seconds` set the [automatic director](../../api/v1/dialogue/PLAN.md#automatic-director). |
 | `dialogue` | `dialogue.reply_language`, `dialogue.reply_word_target`, `dialogue.emotions`, `dialogue.rechat.*` |
 | `context` | `context.max_events`, `context.max_tokens`, `context.history_mode`, `context.include.*` |
 | `memory` | `memory.compact_scene_history`, `memory.compact_scene_history.limit`, `memory.gap_memories.limit`, `memory.summary.enabled`, `memory.middle_term.*`, `memory.recall.enabled`, `memory.recall.limit` |
@@ -101,7 +101,7 @@ the fewest new events for any update but Force update; 0 turns it off), `max_eve
 `biography.dynamic.min_memories` is retired and ignored when stored.
 `biography.dynamic.enabled` is off by default. A saved Global value takes
 precedence on upgrade. Biography autofill stays on by default.
-`biography.dynamic.npc_default` (bool, Global and profile scopes, on by
+`biography.dynamic.npc_default` (bool, Global and profile scopes, off by
 default) gives a dynamic profile to NPCs whose own `core_npc.dynamic_profile`
 is NULL ("Inherit"); an NPC set to 1 or 0 keeps its own choice. It resolves
 profile, NPC defaults, Global, default like other profile settings, and
@@ -224,7 +224,7 @@ profile override, the global value applies.
   voice codes map to these: XTTS `zh-cn` to `zh`, OmniVoice `pt-br` to `pt`,
   and Inworld's regional codes (such as `it-IT`, `pt-BR` or `ko-KR`) to their
   base code.
-- `dialogue.reply_word_target` accepts 0 to 200 words. The default is 0.
+- `dialogue.reply_word_target` is no longer read: replies have no extra word target. It stays defined (0 to 200) so a stored value is still readable, and Settings shows no row for it.
   Set an explicit 0 to turn off an inherited target.
 
 These settings guide ordinary NPC replies and automatic Rechat. Voice-based
@@ -243,7 +243,7 @@ stays in the table and is ignored. Every direct player line from a game that
 sends `dialogue_actions: 1` lets the reply name its intent in free text, and a
 short second call resolves it (see
 [Two-step actions](../ActionsManager/README.md#two-step-actions)). An older
-game, and a Cheat Mode console line, keep the single-call path.
+game keeps the single-call path.
 
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is
@@ -291,30 +291,14 @@ preset write that names one is refused. Rechat order, strict replies and
 in-game authority are unchanged. See
 [Retired finished-playback reports](../../api/v1/dialogue/PLAN.md#retired-finished-playback-reports).
 
-- `dialogue.rechat.mode` (global) is `game` by default, labelled Decision.
-  The game's `tight`, `conversational` or `group` (from `chim.ini` or the chat's Rechat Mode) is stored
-  unchanged, and the game's `random` stores one of those three for the exchange. `tight`, `conversational` or `group`
-  replaces it. `random` stores one of those three for the exchange. `group`
-  tries the other hearers first (distance band, then least recently
-  answered, as in Conversational), then the invited and addressed NPCs, and
-  lets the reply invite the next speaker like Conversational. The game's
-  audience, group-conversation roster, hearer receipts, turn limit and
-  exclusions still decide who may answer. See
-  [Bounded Rechat](../../api/v1/dialogue/PLAN.md#bounded-rechat).
+- Settings → Global → Conversations controls NPC turns and nearby groups.
+  Mode, follow-up limit and chance rows remain stored for rollback.
+  See [Conversations](../../../client/docs/design/multi-conversation.md).
 - `dialogue.rechat.strict_reply` (global, off by default) stores
   `rechat_strict: true` with the root line. Each follow-up is then asked to
   answer the NPC it answers directly, and all its lines and its Rechat
   address go to that NPC whatever listener the model names. An invited next
   speaker is still kept. Off, nothing is stored and routing is unchanged.
-- `dialogue.rechat.follow_up_limit` (global or profile, 0 to 1000) caps the
-  NPC follow-ups after the first reply. Unset uses the game's maximum. A value
-  below it tightens it. The game's 0 means unlimited, while a stored 0 here
-  stops every follow-up. A profile value overrides Global, and removing it
-  restores inheritance. See `DialogueRechatPolicy`.
-- `dialogue.rechat.follow_up_chance` (global or profile, 0 to 100) is the
-  percent chance of each follow-up. They are rolled in turn when the root is
-  admitted, and the first miss ends the exchange. Unset is 100 and 0 stops
-  every follow-up.
 - `dialogue.rechat.allow_actions` is profile-only and off by default. It
   allows Go To Sleep and Toast when the game offers the corresponding action
   for the current responder. Chim reads the setting again before publishing
@@ -348,11 +332,12 @@ Rechat and book comments keep their own prompt paths. The segments of one
 NPC reply count as one event, and the three newest location changes are
 always kept outside the limit (they still count toward the token budget).
 
-**History mode** (`context.history_mode`, every scope) is `standard`
-(default) or `compact`. Standard writes one message per history line, with
-the answering NPC's own replies as assistant messages holding the JSON answer
-it gave. Compact writes the whole history as one `<conversation_history>`
-user message. See [PromptManager](../PromptManager/README.md#history).
+**History mode** (`context.history_mode`, every scope) is `compact`
+(default) or `standard`. Compact writes the whole history as one user message,
+`## Conversation history` with one `- ` line per event and the NPC's own lines
+as plain text. Standard writes one message per history line, with the
+answering NPC's own replies as assistant messages holding the JSON answer it
+gave. See [PromptManager](../PromptManager/README.md#history).
 
 **Short-term memory in compact chat** (`memory.compact_scene_history`,
 boolean, every scope, default `true`) adds recent scene summaries before the
@@ -365,6 +350,11 @@ integer 0 to 10, every scope, default `2`) is the standard-history
 counterpart: the newest memories between the middle-term summary and the
 first history line, added to the memories section right after the summary.
 0 adds none. See [MemoryManager](../MemoryManager/README.md#the-memories-section).
+
+**Exact timestamps** (`context.exact_timestamps`, boolean, every scope,
+default `true`) adds Markdown date and time headers to the conversation
+history, built only from each row's stored game time so the history stays a
+stable cached prefix. See [PromptManager](../PromptManager/README.md#history).
 
 **Rough timestamps** (`context.rough_timestamps`, boolean, every scope,
 default `false`) labels the history with rough in-game "how long ago" ages,
@@ -473,8 +463,9 @@ Settings page shows both under Context & Knowledge, "History and event
 context".
 
 **Excluded prompt sections** (`context.prompt_excluded_sections`, type
-`prompt_section_list`, every scope, default `["nearby_actors.equipment_descriptions"]`,
-so nearby NPCs' equipped items keep their names without descriptions) is a JSON list of prompt
+`prompt_section_list`, every scope, default `["nearby_actors.equipment_descriptions", "first_meeting"]`,
+so nearby NPCs' equipped items keep their names without descriptions and the
+first-meeting note is left out) is a JSON list of prompt
 sections and `<character>` fields that NPC dialogue prompts leave out, read
 for the answering NPC like the history exclusions (`[]` clears an inherited
 list; an absent key inherits). Only the keys of
@@ -500,7 +491,7 @@ and `character.basic_summary`, `character.personality`, `character.appearance`,
 retired skills text stored apart from the background; the background and a
 generated expertise note stay), `character.listener_skills` (only the private
 current-turn level and skills message; the turn stays private),
-`character.occupation`, `character.groups`, `character.goals`, `character.recent_developments`
+`character.occupation`, `character.home`, `character.groups`, `character.goals`, `character.recent_developments`
 (what has changed lately, noted from the NPC's memories), and `character.observed_appearance` (the stored look,
 apart from the written appearance), `character.in_sight` (what the NPC can see from its own eyes, from the game's
 point-of-view scan) and `character.middle_term_memory`
@@ -546,7 +537,7 @@ server that does not list it. The same applies to `shared_roleplay_guidance`, `p
 back to a server that does not list them.
 
 **Player race and visible gear** (`context.include.player_identity`, every
-scope, on by default) adds `<player_identity>`: the player's race, sex,
+scope, on by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
 visibly worn and wielded gear and whether they sneak, as the game read them
 for that line (`scene_observation`, see the ContextManager's
 `SCENE-OBSERVATION.md`). Off leaves the block out for that NPC. The background
@@ -1096,14 +1087,19 @@ post-combat comment settings. See [Dialogue API, "NPC auto greeting"](../../api/
 `dialogue.companion_comments.chance` (0–100, default 50) can be set through the
 existing editing API at the global, profile, or NPC scope. Post-combat
 comments, game event comments and bored lines share the unprompted-speech
-limits below.
+limits below. A refusal is logged and returned with its reason (`stale`,
+`no_model`, `disabled`, `gap_or_budget`, `busy`, `chance`).
+
+The prompts of comments, bored lines, greetings and barks ask for one brief
+sentence, but the answer is spoken however long it is; only an empty one is
+dropped (`UnpromptedLine`). A plugin's line keeps the limit its plugin set.
 
 ## Unprompted speech limits
 
 | Setting | Type | Default | Scopes | Meaning |
 | --- | --- | --- | --- | --- |
 | `dialogue.unprompted.min_gap_seconds` | int 10–600 | `30` | global | Seconds between two unprompted lines (post-combat and event comments, interjections, bored lines), counted from the admitted attempt. Replaces the fixed 30 seconds. |
-| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. |
+| `dialogue.unprompted.max_per_10_minutes` | int 0–60 | `3` | global | Most unprompted lines admitted in any 10 real minutes of a playthrough. A failed or cancelled attempt does not count. `0` sets no cap. With a low cap, one bored line can use up the place of the comments that follow it. |
 
 Combat barks keep their own `dialogue.combat_barks.cooldown_seconds`, and NPC
 quest comments keep `quest.npc_comments.cooldown_minutes`.

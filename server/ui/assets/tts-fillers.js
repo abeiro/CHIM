@@ -48,7 +48,7 @@
                         if (action === 'Edit') {
                             if (editing?.id === row.id) input.focus();
                             else if (!input.value || confirm('Discard the unsaved line?')) edit(row);
-                        } else if (confirm('Delete this custom line?\\n' + row.line)) {
+                        } else if (confirm('Delete this custom line?\n' + row.line)) {
                             request('delete', row);
                         }
                     });

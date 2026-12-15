@@ -136,6 +136,7 @@ use Chim\Managers\BookManager\BookSummary;
 use Chim\Managers\BookManager\CompanionReading;
 use Chim\Managers\BookManager\NarratorBookSequence;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\SmartWaitScene;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
 use Chim\Managers\PluginManager\Api\TurnKind;
@@ -485,9 +486,12 @@ final class NarratorCheckpoints
             $manifest = $dao->manifest($parent);
             $joining = ($input['join_conversation'] ?? false) === true;
             $invite = $manifest['invitation'] ?? [];
+            // Private correlation only. The heard checkpoint and its single-use operation still authorize each guest.
+            $conversationId = isset($input['conversation_id']) ? self::id($input['conversation_id']) : null;
             $prefs = NarratorConversation::read($playthrough);
             if ($joining && (($invite['token'] ?? null) !== $parent || $invite['session'] !== $session
                 || $invite['operation'] !== $operation || $invite['speaker'] !== $narrator
+                || ($invite['conversation_id'] ?? null) !== $conversationId
                 || $invite['revision'] !== $prefs['revision'] || !in_array($narrator, $prefs['included'], true)
                 || !Playthrough::companionCommentSessionMatches($playthrough, $session)
                 || array_intersect(array_keys($input), ['scene', 'commentary', 'object', 'book', 'book_summary', 'trigger', 'narrator_actions', SmartWaitScene::FIELD])
@@ -588,6 +592,8 @@ final class NarratorCheckpoints
                 'candidates' => $candidates,
                 'prefs' => $prefs,
                 'joining' => $joining,
+                'conversation_id' => $conversationId,
+                'generations' => $input['generations'] ?? 2,
                 'background' => $background,
                 'object' => isset($entry['object']),
                 'book' => $reading,
@@ -658,8 +664,26 @@ final class NarratorCheckpoints
             // Only an ordinary narrator's reply or requested commentary may read Skyrim knowledge; an object has no tags,
             // and a welcome, random or bored cue keeps only its own sources.
             $knowledge = $prepared['object'] || $trigger !== null || $wait !== null ? [] : self::knowledge($prepared['settings'], $prepared['history'], $scene, $commentary);
-            $text = NarratorReply::generate($prepared['settings'], $prepared['context'], $scene, $prepared['background'], $commentary, $prepared['object'], $trigger,
-                knowledge: $knowledge, wait: $wait, turnHooks: $turnHooks, requestId: $operation);
+            // Share only the generation budget with other casts, outside both checkpoint transactions.
+            $release = null;
+            if ($prepared['conversation_id'] !== null) {
+                $branch = NarratorBranches::open($playthrough);
+                $release = DialogueRechat::acquireGeneration([
+                    'multichat' => true,
+                    'playthrough_id' => $playthrough,
+                    'conversation_id' => $prepared['conversation_id'],
+                    'generations' => $prepared['generations'],
+                ], static fn (): bool => !Playthrough::companionCommentSessionMatches($playthrough, $session)
+                    || $branch->generationCancelled($operation));
+            }
+            try {
+                $text = NarratorReply::generate($prepared['settings'], $prepared['context'], $scene, $prepared['background'], $commentary, $prepared['object'], $trigger,
+                    knowledge: $knowledge, wait: $wait, turnHooks: $turnHooks, requestId: $operation);
+            } finally {
+                if ($release !== null) {
+                    $release();
+                }
+            }
         } elseif ($item['kind'] === 'line') {
             $text = $item['text'];
         } else {
@@ -695,6 +719,9 @@ final class NarratorCheckpoints
                 $guest = $prepared['candidates'][array_rand($prepared['candidates'])];
                 $manifest['invitation'] = ['token' => $token, 'session' => $session, 'operation' => self::newId(),
                     'speaker' => $guest, 'spoken' => [...$spoken, $guest], 'revision' => $prefs['revision']];
+                if ($prepared['conversation_id'] !== null) {
+                    $manifest['invitation']['conversation_id'] = $prepared['conversation_id'];
+                }
             }
             // A summary carries the parent's reading over unchanged; only its action tells it apart, and its
             // answer repeats that reading so the game can match it to the applied parent.

@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use RuntimeException;
 
@@ -155,6 +156,10 @@ final class PluginRegistry
                 'persistent_workers' => $manifest->persistentWorkers,
                 // API 1.8.1: the NPC biographies of "content.bios" by NPC key, read once here so a request never opens the file.
                 'npc_bios' => self::npcBios($manifest),
+                // The World Oghma rules of "content.world_rules" and their panel labels, read once here as well.
+                'world_rules' => self::readWorldRules($manifest),
+                // The data-only actions of "content.actions", checked and read once here as well.
+                'content_actions' => self::readContentActions($manifest),
             ];
         }
 
@@ -214,6 +219,53 @@ final class PluginRegistry
         $problems = [];
 
         return PluginBioPack::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['bios'], '"content.bios"', $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.world_rules" file, already checked when its manifest was read; none without one.
+     *
+     * @return array{rules: list<array<string, mixed>>, labels: array<string, string>}
+     */
+    private static function readWorldRules(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['world_rules'])) {
+            return ['rules' => [], 'labels' => []];
+        }
+        $problems = [];
+
+        return PluginWorldRules::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['world_rules'], '"content.world_rules"', $manifest->id, $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.actions" file, already checked when its manifest was read; none without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readContentActions(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['actions'])) {
+            return [];
+        }
+        $problems = [];
+
+        return ContentActionFile::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
+    }
+
+    /**
+     * Returns the data-only actions of every enabled plugin, by plugin id, in load order.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function contentActions(): array
+    {
+        $actions = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['content_actions'] ?? []) !== []) {
+                $actions[(string) $id] = $plugin['content_actions'];
+            }
+        }
+
+        return $actions;
     }
 
     /**
@@ -374,6 +426,25 @@ final class PluginRegistry
         }
 
         return false;
+    }
+
+    /**
+     * Returns the World Oghma rules the enabled plugins ship, by plugin id in load order, each with its plugin's name.
+     *
+     * A registry compiled before plugins could ship rules has none.
+     *
+     * @return array<string, array{name: string, rules: list<array<string, mixed>>, labels: array<string, string>}>
+     */
+    public function worldRules(): array
+    {
+        $rules = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['world_rules']['rules'] ?? []) !== []) {
+                $rules[(string) $id] = ['name' => (string) $plugin['name']] + $plugin['world_rules'];
+            }
+        }
+
+        return $rules;
     }
 
     /**

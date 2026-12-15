@@ -41,7 +41,7 @@ window.ChimProfileRules = (() => {
             dialog = document.createElement('dialog');
             dialog.className = 'chim-settings profile-rules-dialog';
             dialog.setAttribute('aria-labelledby','profile-rules-heading');
-            dialog.innerHTML = `<header class="rules-header"><h2 id="profile-rules-heading">Profile Rules</h2><button type="button" data-close>Close</button></header><p>Rules choose profiles only when NPCs first register. Existing NPCs keep their profiles.</p><p>All filled conditions must match. Text matches are exact, ignoring case and surrounding spaces. Highest priority wins, then lowest rule ID. Saving does not check for concurrent edits. Deletion is refused if the saved rule has changed.</p><div class="rules-layout"><section><button type="button" data-new>+ New Rule</button><nav class="rules-actions" aria-label="Rule pages"><button type="button" data-rules-prev disabled>Previous</button><button type="button" data-rules-next disabled>Next</button><button type="button" data-rules-refresh disabled>Refresh List</button></nav><p data-rules-page role="status">Loading rules…</p><div data-rules-list></div></section><section data-rule-editor></section></div><p><a href="${escape(uiBase)}/entity/npc-profile-rule" target="_blank" rel="noopener">Open existing rule editor in another tab</a></p><p class="hint">Regex, multiple alternatives in one field, name matches and metadata actions from older rules are not supported by CHIM 4 registration rules.</p>`;
+            dialog.innerHTML = `<header class="rules-header"><h2 id="profile-rules-heading">Profile rules</h2><button type="button" data-close>Close</button></header><p>Rules choose profiles only when NPCs first register. Existing NPCs keep their profiles.</p><p>All filled conditions must match. Text matches are exact, ignoring case and surrounding spaces. Highest priority wins, then lowest rule ID. Saving does not check for concurrent edits. Deletion is refused if the saved rule has changed.</p><div class="rules-layout"><section><button type="button" data-new>+ New rule</button><nav class="rules-actions" aria-label="Rule pages"><button type="button" data-rules-prev disabled>Previous</button><button type="button" data-rules-next disabled>Next</button><button type="button" data-rules-refresh disabled>Refresh list</button></nav><p data-rules-page role="status">Loading rules…</p><div data-rules-list></div></section><section data-rule-editor></section></div><p><a href="${escape(uiBase)}/entity/npc-profile-rule" target="_blank" rel="noopener">Open existing rule editor in another tab</a></p><p class="hint">Regex, multiple alternatives in one field, name matches and metadata actions from older rules are not supported by CHIM 4 registration rules.</p>`;
             document.body.append(dialog);
             const instance = dialog;
             const current = () => !disposed && dialog === instance;
@@ -76,12 +76,12 @@ window.ChimProfileRules = (() => {
                     if (!current() || sequence !== listSequence) return;
                     if (!Number.isSafeInteger(rules.total) || rules.total < 0 || rules.offset !== requestedOffset || rules.limit !== 50 || !Array.isArray(rules.items) || rules.items.length > 50) throw new Error('The rule page could not be verified.');
                     if (rules.total > 0 && requestedOffset >= rules.total) {
-                        if (repositioned) throw new Error('The rule list changed. Refresh List to reload it.');
+                        if (repositioned) throw new Error('The rule list changed. Refresh list to reload it.');
                         return await refresh(Math.floor((rules.total - 1) / 50) * 50,true);
                     }
                     if (rules.items.length !== Math.min(50,Math.max(0,rules.total - requestedOffset))
                         || !rules.items.every(rule => rule && Number.isSafeInteger(rule.id) && rule.id > 0 && typeof rule.label === 'string' && typeof rule.enabled === 'boolean' && Number.isInteger(rule.priority))
-                        || new Set(rules.items.map(rule => rule.id)).size !== rules.items.length) throw new Error('The rule list changed or returned an incomplete page. Refresh List to reload it.');
+                        || new Set(rules.items.map(rule => rule.id)).size !== rules.items.length) throw new Error('The rule list changed or returned an incomplete page. Refresh list to reload it.');
                     offset = rules.total === 0 ? 0 : requestedOffset;
                     total = rules.total;
                 } catch (error) {

@@ -1,4 +1,4 @@
-// Purchase, payment, arrest, rollback, console and narrator action confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
+// Purchase, payment, arrest, rollback, NPC action and narrator action confirmation dialog. See ConfirmationView.h. Built like the other views: the PrismaUI
 // SDK header needs <Windows.h> with the Unicode API, so it is only included here.
 
 #include "skyrim/VrHaptics.h"
@@ -52,7 +52,7 @@ namespace chim {
         class VrBoxCallback final : public RE::IMessageBoxCallback {
         public:
             explicit VrBoxCallback(std::shared_ptr<std::atomic<int>> argChoice) : choice(std::move(argChoice)) {
-                unk0C = 0;
+                pad0C = 0;
             }
 
             // A box destroyed without an answer counts as Cancel.
@@ -63,7 +63,7 @@ namespace chim {
 
             // Match the page's 400 ms guard against input already in flight. A native click
             // closes the box, so an early or unknown choice must cancel.
-            void Run(Message argMessage) override {
+            void operator()(std::uint8_t argMessage) override {
                 const int index = static_cast<int>(argMessage);
                 int expected = WAITING_FOR_BUTTON;
                 const bool armed = std::chrono::steady_clock::now() >= acceptAfter;
@@ -106,11 +106,10 @@ namespace chim {
             }
         }
 
-        // The one answer that accepts a purchase, a payment, a console question or a narrator action.
+        // The one answer that accepts a purchase, a payment, an NPC action or a narrator action.
         const char* acceptWord(ConfirmationView::Kind argKind) {
             switch (argKind) {
                 case ConfirmationView::Kind::PAYMENT: return "give";
-                case ConfirmationView::Kind::CONSOLE: return "run";
                 case ConfirmationView::Kind::ACTION: return "confirm";
                 case ConfirmationView::Kind::NARRATOR: return "allow";
                 case ConfirmationView::Kind::PLUGIN: return "allow";
@@ -131,7 +130,6 @@ namespace chim {
                 case ConfirmationView::Kind::ARREST: return "arrest";
                 case ConfirmationView::Kind::ROLLBACK: return "rollback";
                 case ConfirmationView::Kind::ROLLBACK_DELETE: return "rollbackDelete";
-                case ConfirmationView::Kind::CONSOLE: return "console";
                 case ConfirmationView::Kind::ACTION: return "action";
                 default: return "purchase";
             }
@@ -247,15 +245,6 @@ namespace chim {
         return true;
     }
 
-    bool ConfirmationView::openConsole(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
-        // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
-        if (!show(Kind::CONSOLE, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
-            return false;
-        }
-        onAnswered = argOnAnswer;
-        return true;
-    }
-
     bool ConfirmationView::openNarrator(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
         // The same checks, focus, lifecycle and handler shape as a purchase; only the buttons differ.
         if (!show(Kind::NARRATOR, argToken, argEpoch, argMessage, argOnAnswer != nullptr)) {
@@ -322,7 +311,7 @@ namespace chim {
         auto choice = std::make_shared<std::atomic<int>>(WAITING_FOR_BUTTON);
         box->callback = RE::BSTSmartPointer<RE::IMessageBoxCallback>(new VrBoxCallback(choice));
         vrPrompt = VrPrompt{kind, argToken, argEpoch, interruptions, argAction, argArrest, std::move(choice)};
-        box->QueueMessage();
+        RE::MessageBoxMenu::QueueMessage(box);
         VrHaptics::play(VrHaptics::Cue::QUESTION);
         spdlog::info("confirmation_queued token={} kind={} source=vr_menu", argToken, kindName(kind));
         return true;
@@ -375,6 +364,11 @@ namespace chim {
         }
         onAnswered = argOnAnswer;
         return true;
+    }
+
+    bool ConfirmationView::openNativeAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same native prompt VR uses for every action question; pollVrPrompt() delivers its answer on any runtime.
+        return openVrPrompt(argToken, argEpoch, argMessage, argOnAnswer, nullptr);
     }
 
     bool ConfirmationView::openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
@@ -436,18 +430,24 @@ namespace chim {
         token = argToken;
         openEpoch = argEpoch;
         openInterruptions = interruptionsBefore;
+        openedAt = std::chrono::steady_clock::now();
+        lastCloseWithoutFocus = false;
         spdlog::info("confirmation_opened token={} kind={} opening={}", token, kind, openingSequence);
         return true;
     }
 
-    bool ConfirmationView::ownsScreen() {
+    bool ConfirmationView::ownsScreen(bool argNeedsFocus) {
         // A visible flag is not proof: the focus, the page, the game and the absence of any game menu
         // or pause are all checked again. A menu that opened and closed again in between is no longer
         // on screen, so the count of menu openings taken by open() must also be unchanged.
         auto* ui = RE::UI::GetSingleton();
         return isOpen && prisma && view && ui && menuInterruptions.load() == openInterruptions && !ui->GameIsPaused() &&
-            !ViewSupport::isGameMenuBlocking() && api(prisma)->HasFocus(view) && domGeneration == latestDomGeneration.load() &&
-            openEpoch == LoadEpoch::current() && LoadEpoch::isReady(openEpoch);
+            !ViewSupport::isGameMenuBlocking() && (!argNeedsFocus || api(prisma)->HasFocus(view)) &&
+            domGeneration == latestDomGeneration.load() && openEpoch == LoadEpoch::current() && LoadEpoch::isReady(openEpoch);
+    }
+
+    bool ConfirmationView::closedWithoutFocus() {
+        return lastCloseWithoutFocus;
     }
 
     bool ConfirmationView::isAnswerable(std::uint64_t argToken, Kind argKind) {
@@ -465,7 +465,13 @@ namespace chim {
             return false;
         }
         if (!ownsScreen()) {
-            spdlog::info("confirmation_closed token={} reason=interrupted", token);
+            // Only the focus is missing and the dialog is new: PrismaUI may still be granting it, so it stays open.
+            const bool focusOnly = ownsScreen(false);
+            if (focusOnly && std::chrono::steady_clock::now() - openedAt < FOCUS_GRACE) {
+                return true;
+            }
+            lastCloseWithoutFocus = focusOnly;
+            spdlog::info("confirmation_closed token={} reason={}", token, focusOnly ? "focus_never_granted" : "interrupted");
             retire();
             return false;
         }
@@ -579,7 +585,6 @@ namespace chim {
             case Kind::PAYMENT: known = choice == "give" || choice == "cancel"; break;
             case Kind::ROLLBACK_DELETE: known = choice == "confirmDelete" || choice == "dismiss"; break;
             case Kind::ROLLBACK: known = choice == "keep" || choice == "delete" || choice == "dismiss"; break;
-            case Kind::CONSOLE: known = choice == "run" || choice == "cancel"; break;
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
             case Kind::NEW_PLAYTHROUGH:
@@ -593,7 +598,7 @@ namespace chim {
             spdlog::warn("confirmation_answer_ignored reason=unknown_answer");
             return;
         }
-        // Buy, Give Gold, Submit, Resist, Keep, Delete, Run and Allow count only from a dialog that was clicked in its own game and still
+        // Buy, Give Gold, Submit, Resist, Keep, Delete, Confirm and Allow count only from a dialog that was clicked in its own game and still
         // owns the screen now, with no game menu opened over it since open(); anything else is a
         // Cancel or a Dismiss. The screen is checked before retire() gives the focus back.
         const bool effective = choice != "cancel" && choice != "dismiss" && argOriginEpoch == openEpoch && ownsScreen();
@@ -621,7 +626,7 @@ namespace chim {
             return;
         }
         if (answeredKind != Kind::ARREST) {
-            // A purchase accepts only Buy, a payment only Give Gold, a console question only Run, an action only Confirm
+            // A purchase accepts only Buy, a payment only Give Gold, an action only Confirm
             // and a narrator action only Allow; all report to onAnswered.
             const bool accepted = effective && choice == acceptWord(answeredKind);
             spdlog::info("confirmation_answered token={} kind={} answer={} accepted={}", answeredToken, kindName(answeredKind), choice,

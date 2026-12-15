@@ -1,5 +1,7 @@
 # CHIM 4 (SKSE plugin)
 
+See [character asset packs](docs/character-assets/README.md) for the working Trail Trader outfit, the face template and instructions for importing inventory through Items.
+
 Ask a [bard](../server/managers/Bard/README.md) for a song in normal typed or voice dialogue.
 
 `chim.dll` is a 64-bit SKSE plugin for Skyrim built on CommonLibSSE-NG. The project is being
@@ -30,6 +32,14 @@ focus repeats the footer help in the CHIM menu and Utilities. Escape closes to g
 shows or hides the Context Window during play. The Chat and Utilities shortcuts still open their
 own windows.
 
+A tap of `[Menu] ToggleKey` while looking at an NPC opens the NPC wheel instead: a ring of that
+NPC's actions (Talk, Interact, Profile, Bonds, Memory, Schedule, Voice and Travel) around a card with
+their name, portrait and CHIM state, plus Activate when CHIM does not drive them yet. The editor
+slots open CHIM Settings on that tab of the NPC's editor. Holding the key for 0.3 seconds or more
+always opens the full menu, and the wheel's All CHIM options button switches to it. VR keeps the
+full menu.
+
+- [Daily NPC schedules](docs/design/npc-schedule.md)
 - Build and deploy: [docs/build-and-deploy.md](docs/build-and-deploy.md).
 - [Bounded Rechat](docs/design/bounded-rechat.md).
 - Choosing up to three NPCs in the chat for a group conversation: [docs/design/group-conversations.md](docs/design/group-conversations.md).
@@ -47,6 +57,8 @@ own windows.
 - Health, stamina and magicka sent with a player line: [docs/design/condition-snapshot.md](docs/design/condition-snapshot.md).
 - The server build and protocol check behind `getChimServerVersion()`: [docs/design/server-version-handshake.md](docs/design/server-version-handshake.md).
 - Watched quest stages and deaths reported for the server's dynamic lore: [docs/design/quest-milestones.md](docs/design/quest-milestones.md).
+- Putting an item from the inventory straight into the player's hands (`[Inventory] GrabKey`, prototype): [docs/design/inventory-grab.md](docs/design/inventory-grab.md).
+- Bard songs (design draft): [docs/design/bard-songs.md](docs/design/bard-songs.md).
 
 Save and load sessions: each load or new game starts a new local load epoch (`core/LoadEpoch`) and,
 once the load is set up, a new random `session_id` (`saves/SaveState`). The chat and NPC registration

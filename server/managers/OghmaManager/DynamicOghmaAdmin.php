@@ -4,9 +4,10 @@
  * Lets an author browse, write, override, turn off, import and export dynamic Oghma rules, and add one fact by hand.
  *
  * Rules an author writes live in core_oghma_update_rule beside the bundled
- * package (OghmaUpdateRules::effective()); the package file is never changed.
+ * package and the rules enabled plugins ship (OghmaUpdateRules::current());
+ * neither the package file nor a plugin's file is ever changed.
  * Every rule is checked exactly as the bundled ones are, its target topics
- * must be articles of the imported catalog, and a rule may not repeat
+ * must be existing supplied or custom articles, and a rule may not repeat
  * another applying rule's trigger. After a change, the rules are matched
  * again against the milestones the active playthrough already holds, so a
  * new or changed rule applies to stages already reached. Appends already
@@ -29,11 +30,13 @@ final class DynamicOghmaAdmin
     public const EXPORT_FORMAT = 'chim-oghma-update-rules';
     public const MAX_IMPORT_RULES = 500;
     private const MAX_LIST = 200;
-    // Where a rule comes from, as the library pages name it: shipped with the install, uploaded in a file, or written in the form.
+    // Where a rule comes from, as the library pages name it: shipped with the install, shipped by an enabled plugin,
+    // uploaded in a file, or written in the form.
     public const SOURCE_STOCK = 'stock';
+    public const SOURCE_PLUGIN = 'plugin';
     public const SOURCE_CUSTOM = 'custom';
     public const SOURCE_MANUAL = 'manual';
-    public const SOURCES = [self::SOURCE_STOCK, self::SOURCE_CUSTOM, self::SOURCE_MANUAL];
+    public const SOURCES = [self::SOURCE_STOCK, self::SOURCE_PLUGIN, self::SOURCE_CUSTOM, self::SOURCE_MANUAL];
 
     /**
      * Returns what the rule form offers to pick from: every article topic, and the quests (with the stages rules
@@ -103,8 +106,8 @@ final class DynamicOghmaAdmin
     /**
      * Lists the rules that apply or are kept, filtered and paged, with whether each has fired in the active playthrough.
      *
-     * Each item's "source" is stock, custom or manual (source()); "overrides_stock" says a custom or manual rule
-     * replaces the stock rule of its ID.
+     * Each item's "source" is stock, plugin, custom or manual (source()); "overrides_stock" and "overrides_plugin" say
+     * a custom or manual rule replaces the stock or plugin rule of its ID, and "plugin" names the plugin that ships it.
      *
      * @return array{items: list<array<string, mixed>>, total: int, has_more: bool, version: string, counts: array<string, int>}
      */
@@ -114,7 +117,7 @@ final class DynamicOghmaAdmin
         $use = QuestMilestoneDAO::activeRuleUse();
         $needle = $query === null ? '' : mb_strtolower(trim($query), 'UTF-8');
         $items = [];
-        $counts = ['stock' => 0, 'custom' => 0, 'manual' => 0, 'overrides' => 0, 'off' => 0, 'reached' => 0];
+        $counts = ['stock' => 0, 'plugin' => 0, 'custom' => 0, 'manual' => 0, 'overrides' => 0, 'off' => 0, 'reached' => 0];
         foreach ($rules->listing() as $id => $entry) {
             $raw = $entry['raw'];
             $trigger = is_array($raw['trigger'] ?? null) ? $raw['trigger'] : [];
@@ -129,13 +132,15 @@ final class DynamicOghmaAdmin
                 'id' => $id,
                 'source' => $shown,
                 'overrides_stock' => $entry['source'] === OghmaUpdateRules::SOURCE_OVERRIDE,
+                'overrides_plugin' => $entry['source'] === OghmaUpdateRules::SOURCE_PLUGIN_OVERRIDE,
+                'plugin' => $entry['plugin'] ?? null,
                 'status' => $entry['status'],
                 'reached' => $reached,
                 'appended' => $use['appends'][$id] ?? 0,
                 'rule' => $raw,
             ];
             $counts[$shown]++;
-            $counts['overrides'] += $item['overrides_stock'] ? 1 : 0;
+            $counts['overrides'] += $item['overrides_stock'] || $item['overrides_plugin'] ? 1 : 0;
             $counts['off'] += $entry['status'] === 'active' ? 0 : 1;
             $counts['reached'] += $reached ? 1 : 0;
             if ($source !== null && $shown !== $source) {
@@ -161,8 +166,9 @@ final class DynamicOghmaAdmin
     }
 
     /**
-     * Names where a listed rule comes from: stock (the bundled package, unchanged or only turned off), custom (stored
-     * from an uploaded rules file) or manual (written in the rule form).
+     * Names where a listed rule comes from: stock (the bundled package, unchanged or only turned off), plugin (an
+     * enabled plugin's rule, unchanged or only turned off), custom (stored from an uploaded rules file) or manual
+     * (written in the rule form).
      *
      * @param array{source: string, origin?: ?string} $entry An OghmaUpdateRules::listing() entry.
      */
@@ -171,6 +177,9 @@ final class DynamicOghmaAdmin
         if ($entry['source'] === OghmaUpdateRules::SOURCE_BUNDLED) {
             return self::SOURCE_STOCK;
         }
+        if ($entry['source'] === OghmaUpdateRules::SOURCE_PLUGIN) {
+            return self::SOURCE_PLUGIN;
+        }
 
         return ($entry['origin'] ?? null) === OghmaUpdateRuleDAO::ORIGIN_IMPORT ? self::SOURCE_CUSTOM : self::SOURCE_MANUAL;
     }
@@ -178,18 +187,20 @@ final class DynamicOghmaAdmin
     /**
      * Checks and stores one rule written in the rule form (new, or replacing the stock rule of the same ID), then applies it to stages already reached.
      *
-     * @return array{rule: array<string, mixed>, source: string, overrides_stock: bool, reapplied: int}
+     * @return array{rule: array<string, mixed>, source: string, overrides_stock: bool, overrides_plugin: bool, reapplied: int}
      * @throws InvalidArgumentException When the rule is malformed, names an unknown topic or repeats another rule's trigger.
      */
     public static function saveRule(mixed $raw): array
     {
         $rule = self::checkAgainst($raw, self::rules());
         OghmaUpdateRuleDAO::saveAll([$raw], [], OghmaUpdateRuleDAO::ORIGIN_MANUAL);
+        $rules = self::rules();
 
         return [
             'rule' => $raw,
             'source' => self::SOURCE_MANUAL,
-            'overrides_stock' => self::rules()->bundledRule($rule['id']) !== null,
+            'overrides_stock' => $rules->bundledRule($rule['id']) !== null,
+            'overrides_plugin' => $rules->pluginRule($rule['id']) !== null,
             'reapplied' => self::reapply(),
         ];
     }
@@ -202,9 +213,11 @@ final class DynamicOghmaAdmin
      */
     public static function setRuleStatus(string $id, bool $active): array
     {
-        $bundled = self::rules()->bundledRule($id);
+        // A stock or plugin rule is turned off by storing it unchanged with the disabled status.
+        $rules = self::rules();
+        $shipped = $rules->bundledRule($id) ?? $rules->pluginRule($id);
         $status = $active ? OghmaUpdateRuleDAO::STATUS_ACTIVE : OghmaUpdateRuleDAO::STATUS_DISABLED;
-        if (!OghmaUpdateRuleDAO::setStatus($id, $status, $bundled)) {
+        if (!OghmaUpdateRuleDAO::setStatus($id, $status, $shipped)) {
             throw new OutOfBoundsException('No such rule.');
         }
 
@@ -212,7 +225,7 @@ final class DynamicOghmaAdmin
     }
 
     /**
-     * Deletes a custom or manual rule, or one that replaces a stock rule so the stock rule applies again.
+     * Deletes a custom or manual rule, or one that replaces a stock or plugin rule so that rule applies again.
      *
      * @return array{id: string, reverted_to: ?string, reapplied: int}
      * @throws OutOfBoundsException When the rule has no authored row.
@@ -222,9 +235,15 @@ final class DynamicOghmaAdmin
         if (!OghmaUpdateRuleDAO::delete($id)) {
             throw new OutOfBoundsException('No authored rule with this ID.');
         }
-        $bundled = self::rules()->bundledRule($id) !== null;
+        $rules = self::rules();
+        $revertedTo = null;
+        if ($rules->bundledRule($id) !== null) {
+            $revertedTo = self::SOURCE_STOCK;
+        } elseif ($rules->pluginRule($id) !== null) {
+            $revertedTo = self::SOURCE_PLUGIN;
+        }
 
-        return ['id' => $id, 'reverted_to' => $bundled ? self::SOURCE_STOCK : null, 'reapplied' => $bundled ? self::reapply() : 0];
+        return ['id' => $id, 'reverted_to' => $revertedTo, 'reapplied' => $revertedTo !== null ? self::reapply() : 0];
     }
 
     /**
@@ -366,7 +385,7 @@ final class DynamicOghmaAdmin
      */
     private static function rules(): OghmaUpdateRules
     {
-        return OghmaUpdateRules::effective(OghmaUpdateRuleDAO::all());
+        return OghmaUpdateRules::current();
     }
 
     /**
@@ -397,15 +416,17 @@ final class DynamicOghmaAdmin
     }
 
     /**
-     * Requires every append target to be an article of the imported catalog.
+     * Check the same supplied and custom topics the rule editor offers.
      *
      * @param array{appends: list<array{topic: string}>} $rule
      */
     private static function requireTopics(array $rule): void
     {
-        foreach ($rule['appends'] as $append) {
-            if (OghmaArticleDAO::find($append['topic']) === null) {
-                throw new InvalidArgumentException("The topic {$append['topic']} is not an article of the catalog; dynamic facts only extend existing articles.");
+        $topics = array_column($rule['appends'], 'topic');
+        $articles = OghmaArticleDAO::findCombined($topics);
+        foreach ($topics as $topic) {
+            if (!isset($articles[$topic])) {
+                throw new InvalidArgumentException("The topic {$topic} has no article. Dynamic facts only extend existing articles.");
             }
         }
     }

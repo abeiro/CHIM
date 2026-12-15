@@ -143,8 +143,9 @@ namespace chim {
             return;
         }
         // The nested object has exactly the fields its action names, each in range.
-        const bool creating = action == CREATE_ACTION;
-        const auto task = result.find(creating ? CREATE_ACTION : RESOLVE_ACTION);
+        const bool schedule = isSchedule(action);
+        const bool creating = schedule || action == CREATE_ACTION;
+        const auto task = result.find(action);
         const bool isObject = (creating || action == RESOLVE_ACTION) && task != result.end() && task->is_object();
         const auto taskId = isObject ? text(*task, "task_id") : std::string();
         const auto taskText = isObject ? text(*task, "text") : std::string();
@@ -152,7 +153,8 @@ namespace chim {
         const auto outcome = isObject && !creating ? text(*task, "outcome") : std::string();
         bool shaped = isObject && lowerUuid(taskId) && validTaskText(taskText, MAX_TEXT_CHARACTERS);
         if (shaped && creating) {
-            shaped = task->size() == 2;
+            shaped = schedule ? task->size() == 4 && task->contains("proposal") && task->at("proposal").is_object() &&
+                task->contains("notify") && task->at("notify").is_boolean() : task->size() == 2;
         } else if (shaped) {
             shaped = task->size() == 4 && revision && *revision > 0 && (outcome == "done" || outcome == "dropped");
         }
@@ -180,7 +182,11 @@ namespace chim {
                     accepted.push_back(argMessageId);
                     const auto shown = Text::limit(InventoryDetail::cleanName(taskText, taskText.size()), MAX_NOTICE_TEXT_BYTES);
                     std::string notice;
-                    if (creating) {
+                    if (schedule) {
+                        if (task->at("notify").get<bool>()) {
+                            notice = std::format("{} proposes: {}", capturedOffer->npcName, shown);
+                        }
+                    } else if (creating) {
                         notice = std::format("{} will remember: {}", capturedOffer->npcName, shown);
                     } else if (outcome == "done") {
                         notice = std::format("{}: done - {}", capturedOffer->npcName, shown);
@@ -228,7 +234,9 @@ namespace chim {
             return;
         }
         spdlog::info("npc_task_applied message_id={} action={} chain_id={}", argPending.messageId, argPending.receipt.action, argPending.chainId);
-        RE::DebugNotification(argPending.notice.c_str(), nullptr, false);
+        if (!argPending.notice.empty()) {
+            RE::SendHUDMessage::ShowHUDMessage(argPending.notice.c_str(), nullptr, false);
+        }
         ActionReceipts::get().report(argPending.receipt, ActionReceipts::Outcome::APPLIED, "task_confirmed");
     }
 

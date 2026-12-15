@@ -71,7 +71,8 @@ What the player gives in the GiftMenu is sent as `items_transferred` too, for an
 without the patches. The receiver's handle is copied when the menu opens, item moves from the player are
 collected as plain FormIDs, and at the close the receiver is checked on the game thread and the moves to it
 are queued. What the NPC then wears is not followed, nor is a GiftMenu where the player receives. Each close
-logs `item_gift_closed` with the number of facts. Not verified in game.
+logs `item_gift_closed` with the number of facts. Not verified in game. A held item the NPC took
+(`take_held_item`) is sent the same way and logs `item_given_reported`.
 
 Not covered: equipment changed in an exchange before its first transfer or in an exchange without a
 transfer, changes after a menu closed, hotkey or Favorites equipment, an InventoryMenu change without an

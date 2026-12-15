@@ -143,22 +143,22 @@ namespace chim {
         const char* what = isPortrait ? "portrait" : "place";
         const auto* renderer = isPortrait ? actorRenderer() : nullptr;
         if (REL::Module::IsVR() && isPortrait && !renderer) {
-            RE::DebugNotification("CHIM: install Phantasm for VR portraits.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: install Phantasm for VR portraits.", nullptr, false);
             return;
         }
         const bool mirror = REL::Module::IsVR() && !isPortrait;
         if (mirror && !Soulgaze::mirrorAvailable()) {
-            RE::DebugNotification("CHIM: location capture needs a single-eye VR mirror.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: location capture needs a single-eye VR mirror.", nullptr, false);
             return;
         }
         if (Soulgaze::inputBlocked()) {
             spdlog::info("manual_capture_refused subject={} reason=blocked", what);
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
         if (busy.load() || Soulgaze::get().isBusy()) {
             spdlog::info("manual_capture_refused subject={} reason=busy", what);
-            RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is already running.", nullptr, false);
             return;
         }
         const auto readyEpoch = LoadEpoch::ready();
@@ -167,7 +167,7 @@ namespace chim {
         const auto* window = RE::BSGraphics::Renderer::GetCurrentRenderWindow();
         const auto* tasks = SKSE::GetTaskInterface();
         if (!session || !player || !window || !window->hWnd || !tasks) {
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
             return;
         }
 
@@ -202,13 +202,13 @@ namespace chim {
             const auto pinned = argNpc ? argNpc->listenerHandle.get() : RE::NiPointer<RE::Actor>();
             if (!argNpc || !pinned || argNpc->session != *session || RE::TESForm::LookupByID<RE::Actor>(argNpc->listenerId) != pinned.get()) {
                 spdlog::info("manual_capture_refused subject=portrait reason=target_changed");
-                RE::DebugNotification("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: the Soulgaze target changed; nothing was captured.", nullptr, false);
                 return;
             }
             name = argNpc->listenerName;
             if (!npcInView) {
                 spdlog::info("manual_capture_refused subject=portrait reason=not_in_view listener={:08X}", argNpc->listenerId);
-                RE::DebugNotification(("CHIM: look at " + Text::limit(name, 64) + " to update their portrait.").c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(("CHIM: look at " + Text::limit(name, 64) + " to update their portrait.").c_str(), nullptr, false);
                 return;
             }
             subjectId = argNpc->listenerId;
@@ -216,7 +216,7 @@ namespace chim {
             const auto* location = player->GetCurrentLocation();
             if (!location) {
                 spdlog::info("manual_capture_refused subject=place reason=no_location");
-                RE::DebugNotification("CHIM: this place has no location to describe.", nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: this place has no location to describe.", nullptr, false);
                 return;
             }
             subjectId = location->GetFormID();
@@ -226,7 +226,7 @@ namespace chim {
             visibleRids = {ReferenceResolver::toRid(subjectId)};
         }
         if (busy.exchange(true)) {
-            RE::DebugNotification("CHIM: Soulgaze is already running.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is already running.", nullptr, false);
             return;
         }
         // The key-press capture keeps the window: an autonomous Soulgaze in flight is stopped first.
@@ -303,8 +303,78 @@ namespace chim {
         } catch (const std::system_error&) {
             busy.store(false);
             spdlog::warn("manual_capture_failed reason=thread_start");
-            RE::DebugNotification("CHIM: Soulgaze is unavailable here.", nullptr, false);
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: Soulgaze is unavailable here.", nullptr, false);
         }
+    }
+
+    bool ManualCapture::startHeadshot(RE::Actor& argActor, bool argRefresh, HeadshotDone argDone) {
+        // Shares the one-capture-at-a-time rule with the Soulgaze actions; nothing is shown to the player here, so
+        // the caller decides what to say.
+        const auto* renderer = actorRenderer();
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto* tasks = SKSE::GetTaskInterface();
+        if (!renderer || !session || !tasks || Soulgaze::inputBlocked() || Soulgaze::get().isBusy() || busy.exchange(true)) {
+            return false;
+        }
+        const auto formId = argActor.GetFormID();
+        const auto handle = argActor.GetHandle();
+        const ApiClient::Headers headers{
+            {"X-Chim-Vision-Mode", HEADSHOT_MODE},
+            {"X-Chim-Playthrough-Id", session->playthroughId},
+            {"X-Chim-Subject-Rid", ReferenceResolver::toRid(formId)},
+            {"X-Chim-Portrait-Refresh", argRefresh ? "1" : "0"},
+        };
+        std::stop_token token;
+        {
+            std::lock_guard lock(stopMutex);
+            stop = std::stop_source{};
+            token = stop.get_token();
+        }
+        spdlog::info("npc_headshot_started rid={} refresh={}", ReferenceResolver::toRid(formId), argRefresh);
+        try {
+            const bool preview = UiHost::supportsPortraits();
+            std::thread([this, renderer, formId, handle, headers, token, tasks, origin = *session, preview, argDone = std::move(argDone)] {
+                PortraitPixels pixels;
+                std::string imageId;
+                std::string outcome;
+                int status = 0;
+                try {
+                    // The render lives only in this block: it is sent once and released, never written to disk.
+                    const auto image = actorStill(*renderer, formId, handle, token, preview ? &pixels : nullptr);
+                    if (image && !image->empty() && !token.stop_requested() && LoadEpoch::matches(origin)) {
+                        const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
+                        status = answer.status;
+                        if (answer.body.is_object()) {
+                            outcome = answer.body.value("outcome", std::string{});
+                            const auto id = answer.body.find("portrait_image_id");
+                            if (id != answer.body.end() && id->is_string() && id->get_ref<const std::string&>().size() == 36) {
+                                imageId = id->get<std::string>();
+                            }
+                        }
+                    }
+                } catch (...) {
+                    spdlog::warn("npc_headshot_failed reason=worker");
+                }
+                GameTask::add(tasks, [this, formId, handle, status, token, origin, preview, outcome = std::move(outcome),
+                    imageId = std::move(imageId), pixels = std::move(pixels), argDone] {
+                    busy.store(false);
+                    const bool current = !token.stop_requested() && LoadEpoch::matches(origin);
+                    const bool stored = current && status == 200 && outcome == "stored" && !imageId.empty();
+                    const bool kept = current && status == 200 && outcome == "kept" && !imageId.empty();
+                    spdlog::info("npc_headshot_finished rid={} status={} outcome={} current={}", ReferenceResolver::toRid(formId), status, outcome, current);
+                    // Only a new picture replaces the live preview; a kept one may show a different look.
+                    if (stored && preview && handle.get()) {
+                        UiHost::updatePortrait(handle.native_handle(), imageId, pixels);
+                    }
+                    argDone(stored || kept ? imageId : std::string{}, stored);
+                });
+            }).detach();
+        } catch (const std::system_error&) {
+            busy.store(false);
+            spdlog::warn("npc_headshot_failed reason=thread_start");
+            return false;
+        }
+        return true;
     }
 
     void ManualCapture::report(Subject argSubject, const std::string& argName, int argStatus, const std::string& argType, const std::string& argReason) {
@@ -332,6 +402,6 @@ namespace chim {
         } else {
             message = "CHIM: Soulgaze could not store the capture.";
         }
-        RE::DebugNotification(message.c_str(), nullptr, false);
+        RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
     }
 }

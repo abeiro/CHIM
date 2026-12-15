@@ -9,6 +9,7 @@
 
 #include "net/ApiClient.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -112,8 +113,6 @@ namespace chim {
             bool        chatDeliveryExtras = false;
             // server.capabilities.player_compliance: dialogue.request accepts dialogue.compliance "obey".
             bool        playerCompliance = false;
-            // server.capabilities.cheat_console: a Cheat Mode line may carry cheat_console and get run_console_command.
-            bool        cheatConsole = false;
             // server.capabilities.take_held_item: a direct line may carry take_held_item and held_item.
             bool        takeHeldItem = false;
             // server.capabilities.narrator_actions: a narrator reply generate may carry narrator_actions and get one
@@ -141,9 +140,8 @@ namespace chim {
             // server.capabilities.smart_wait: context/event accepts smart_wait {"text"} on a finished time.skip wait.
             bool        smartWait = false;
             bool        directorScene = false;
+            bool        multichat = false;
             bool        directorSceneSleep = false;
-            // server.capabilities.director_moment: the server answers quiet moments for the automatic director.
-            bool        directorMoment = false;
             bool        inlineNarrationParts = false;
             bool        inlineNarrationPartReceipts = false;
             bool        actionReceipts = false;
@@ -324,8 +322,6 @@ namespace chim {
         // True only while the current connection explicitly accepts dialogue.compliance "obey" (the chat's Cheat Mode).
         bool playerCompliance() const;
 
-        // Any thread: the current generation while this connection reports cheat_console as JSON true, else nothing.
-        std::optional<std::uint64_t> cheatConsoleGeneration() const;
 
         // Any thread: the current generation while this connection reports narrator_actions as JSON true, else nothing.
         std::optional<std::uint64_t> narratorActionsGeneration() const;
@@ -391,12 +387,37 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
+        // A complete validated snapshot. An old or unreachable server never starts NPC conversations.
+        struct Conversations {
+            bool ready = false;
+            bool enabled = false;
+            bool sneaking = true;
+            bool combat = true;
+            int maxTurns = 2;
+            int background = 1;
+            int delay = 180;
+            int volume = 40;
+            int groupSize = 3;
+            int members = 6;
+            int orders = 5;
+            int voices = 4;
+            int generations = 2;
+            int variation = 20;
+            int overlap = 10;
+            int overlapMs = 400;
+            float gap = 1.0f;
+        };
+
+        // All threads read by value. A reconnect clears the previous server's tuning.
+        Conversations conversations() const;
+        // Fetch after negotiation and periodically while connected for external settings edits.
+        void refreshConversations(bool argImmediate = false);
+        // The scoped protocol is independent of support for requested scenes.
+        bool multichatAvailable() const;
 
         // Identifies the current connection only if it explicitly accepts per-actor Go To Sleep on a Director scene roster.
         std::optional<std::uint64_t> directorSceneSleepGeneration() const;
 
-        // Identifies the current connection only if it accepts dialogue.director.moment and a Director scene.
-        std::optional<std::uint64_t> directorMomentGeneration() const;
 
         // Any thread: the current generation when the current connection's compatible health answer
         // accepts inline_narration_parts, else nothing. An ordinary direct line asks before it sets the
@@ -603,6 +624,9 @@ namespace chim {
         // Writes argResult to the log when it differs from what was logged before. stateMutex held.
         void logChangeLocked(const Result& argResult);
 
+        Conversations conversationSettings;
+        std::chrono::steady_clock::time_point nextSettingsRead{};
+        std::uint64_t settingsTicket = 0;
         mutable std::mutex stateMutex;
         // Raised by every connect, disconnect and API failure, so an answer can be matched to the
         // state it was asked in.

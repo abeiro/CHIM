@@ -109,7 +109,7 @@ final class PickUpItemActionTest extends TestCase
         $this->assertSame('pick_up_item', $row['name']);
         $this->assertSame(['Iron Sword', 'Dreamstride'], ActionChoices::of($row));
         $this->assertStringContainsString(
-            'Loose objects near you: Iron Sword (80 units away), Dreamstride (144 units away).',
+            'Loose objects near you: Iron Sword (1 m away), Dreamstride (2 m away).',
             $row['description']
         );
         $this->assertStringContainsString('Accepted objects: ["Iron Sword","Dreamstride"].', $row['description']);
@@ -164,23 +164,5 @@ final class PickUpItemActionTest extends TestCase
         $this->assertTrue(ActionDefinitions::capabilities()['pick_up_item'] ?? false);
         $this->assertTrue(ActionDefinitions::acceptsReceipt('pick_up_item'));
         ActionDefinitions::assertValid();
-    }
-
-    /**
-     * A one-call (Cheat Mode) line keeps the pick up choice and drops the movement actions that stay two-step.
-     */
-    public function testOneCallChoicesKeepOnlyPickUpItem(): void
-    {
-        $objects = [['rid' => 'FF000ABC', 'name' => 'Salmon Steak', 'distance' => 102.0]];
-        $choices = [
-            'travel_to' => [['location_id' => 1, 'name' => 'Whiterun']],
-            'move_to' => [['rid' => '0001A694', 'name' => 'Lydia']],
-            'pick_up_item' => $objects,
-            'set_pace' => ['walk'],
-        ];
-
-        $this->assertSame(['pick_up_item' => $objects], PickUpItemAction::oneCallChoices($choices));
-        $this->assertSame([], PickUpItemAction::oneCallChoices(['move_to' => $choices['move_to']]));
-        $this->assertSame([], PickUpItemAction::oneCallChoices([]));
     }
 }

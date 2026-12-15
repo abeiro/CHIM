@@ -58,6 +58,11 @@ namespace chim {
         // be queued.
         static bool comeCloser(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.HoldForConversation(npc, player, token). The helper stops npc
+        // where it stands, facing the player, under the approach slot argToken. Returns false when it could
+        // not be queued.
+        static bool holdForConversation(RE::Actor* argNpc, RE::Actor* argPlayer, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.<argFunction>(npc, target, token) for a confirmed combat action:
         // CombatAttack, CombatBrawl or CombatSurrender. Each helper calls notifyCombatAction once with what it
         // observed, and brawl and surrender restore what they changed. Returns false when it could not be queued.
@@ -308,11 +313,7 @@ namespace chim {
         // UNKNOWN_SETTING_NUMBER for any other name.
         static float getConfigNumberDefault(RE::StaticFunctionTag*, std::string argSetting);
 
-        // CHIM_Functions.setConfigText(setting, value): Dialogue.RechatMode (Off, Tight, Conversational,
-        // Group or Random) applies at once and is saved; Connection.ApiUrl (http) and Connection.SocketUrl
-        // (http or ws; empty makes it from ApiUrl) are saved for the next start. Returns 2 when applied
-        // and saved, 3 when applied but not saved, 1 when saved for the next start, 0 when chim.ini could
-        // not be written, -1 when refused, -2 for an https or wss address, which this build cannot use.
+        // Save a validated connection address. Negative results indicate invalid addresses.
         static std::int32_t setConfigText(RE::StaticFunctionTag*, std::string argSetting, std::string argValue);
 
         // CHIM_Functions.getConfigTextDefault(setting): the built-in value of an editable text setting.

@@ -1,21 +1,15 @@
 <?php
 
-/**
- * Compatibility for a Rechat exchange that was already stored with finished-playback reports.
- *
- * New exchanges never store rechat_completion and never advertise it. The game may still send the optional
- * boolean offer, and dialogue.spoken may still send a report shaped {"count": N}. Neither calls a connector
- * and neither starts a cooldown. A report continues an open exchange only when that exchange stored the
- * opt-in and the delivered line already advertised completion. The next speaker is the first NPC of the
- * usual DialogueRechat order. A speaker already stored on the reply stays the only accepted follow-up while
- * that NPC still qualifies; the report cannot name a different one. A stored speaker or end is not reserved again.
- */
+/** Reserve a sealed turn, choose outside the dialogue lock and bind the one accepted responder. */
 declare(strict_types=1);
 
 namespace Chim\Managers\ContextManager;
 
 use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\NpcActor;
+use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\DecisionManager\SceneClassifier;
 use Chim\Managers\ReferenceResolver\ReferenceResolution;
 
 final class DialogueRechatChoice
@@ -81,6 +75,12 @@ final class DialogueRechatChoice
             return null;
         }
         $reply['hearers'] = array_intersect_assoc($reply['hearers'], $hearers);
+        return self::reserveTurn($receipt, $root, $reply, true);
+    }
+
+    /** Only legacy completion reports may reuse an unanswered reservation. Never dispatch a second decision. */
+    public static function reserveTurn(array $receipt, array $root, array $reply, bool $legacy = false): ?array {
+        $parent = $receipt + ['parent_request_id' => $receipt['request_id']];
         $turn = DialogueRechat::eligible($parent, $root, $reply);
         // The end of the conversation and the last turn were already settled by the start receipts.
         if ($turn === null) {
@@ -90,7 +90,7 @@ final class DialogueRechatChoice
         $stored = DialogueRequest::rechatChoice($receipt['request_id']);
         $state = is_array($stored) ? ($stored['state'] ?? null) : null;
         // A speaker or an end is already decided. A reservation left at "asking" can still be settled.
-        if (!$reserved && $state !== 'asking') {
+        if (!$reserved && (!$legacy || $state !== 'asking')) {
             return null;
         }
         if ($turn['actors'] === []) {
@@ -106,12 +106,84 @@ final class DialogueRechatChoice
 
         return [
             'request_id' => $receipt['request_id'],
+            'root' => $root['request_id'],
+            'policy' => $root['request_payload']['turn_policy'] ?? null,
             'ordinal' => $turn['ordinal'],
             'hearers' => $reply['hearers'],
             'speaker' => self::name((int) $turn['speaker_id']),
             'lines' => $turn['lines'],
             'candidates' => $candidates,
         ];
+    }
+
+    /** Ask once outside the lock. Missing, tied or unusable results keep the deterministic choice and wait. */
+    public static function decide(array $receipt, array $offer): array {
+        $fallback = ['rid' => self::usualSpeaker($offer), 'timing' => 'wait', 'cue' => null];
+        $end = ['rid' => self::END, 'timing' => 'wait', 'cue' => null];
+        $root = DialogueRechat::root($receipt);
+        if (($root['request_id'] ?? null) !== $offer['root']) {
+            return $end;
+        }
+        $input = $root['request_payload'];
+        if (!DialogueRechat::backgroundCurrent($input)) {
+            return $end;
+        }
+        $config = new ConfigManager();
+        $connector = $config->decisionConnectorId(ConfigManager::TURN_CONNECTOR);
+        if (!$connector) {
+            return $fallback;
+        }
+        $listeners = [];
+        $rids = [];
+        $line = trim(implode(' ', $offer['lines']));
+        $races = [];
+        foreach ($offer['candidates'] as $index => $actor) {
+            if ($actor['name'] === null) {
+                return $fallback;
+            }
+            $token = 'n' . ($index + 1);
+            $listeners[$token] = $actor['name'];
+            $rids[$token] = $actor['rid'];
+            $race = trim((string) ((NpcActor::findByCharacterId($actor['character_id'])[0] ?? null)?->getRace()));
+            if ($race !== '' && preg_match('/^' . preg_quote($race, '/') . '\s*[,!]/iu', $line)) {
+                if (isset($races[mb_strtolower($race)])) {
+                    return $end;
+                }
+                $races[mb_strtolower($race)] = true;
+            }
+        }
+        $history = DialogueRequest::turnHistory($input['playthrough_id'], $input['conversation_id'], $offer['request_id']);
+        $history[] = mb_substr($offer['speaker'] . ': ' . $line, 0, SceneClassifier::MAX_LINE_CHARS);
+        $cancelled = static fn (): bool => (DialogueRechat::root($receipt)['request_id'] ?? null) !== $offer['root'];
+        $release = null;
+        try {
+            $release = DialogueRechat::acquireGeneration($input, $cancelled, !isset($input['background_socket']), false);
+            if (!$release || !DialogueRechat::backgroundCurrent($input)) {
+                return $release ? $end : $fallback;
+            }
+            $timing = 'wait';
+            $choice = null;
+            $cue = SceneClassifier::cue(
+                ['lane' => SceneClassifier::LANE_SCENE, 'connector_id' => $connector],
+                null, $history, $offer['request_id'], $cancelled, null, mb_substr($line, 0, SceneClassifier::MAX_LINE_CHARS),
+                $timing, $listeners, $choice
+            );
+        } catch (GenerationCancelled) {
+            return $end;
+        } finally {
+            $release?->__invoke();
+        }
+        if (!DialogueRechat::backgroundCurrent($input) || $choice === self::END) {
+            return $end;
+        }
+        if (!isset($rids[$choice])) {
+            return $fallback;
+        }
+        if (count(array_keys(array_map('mb_strtolower', $listeners), mb_strtolower($listeners[$choice]), true)) !== 1) {
+            return $end;
+        }
+
+        return ['rid' => $rids[$choice], 'timing' => $timing, 'cue' => $config->isOn(ConfigManager::SCENE_CLASSIFIER_ENABLED) ? $cue : null];
     }
 
     /** The first offered NPC: the one DialogueRechat's usual order picks. */
@@ -127,13 +199,13 @@ final class DialogueRechatChoice
      * its reservation. The NPC must still qualify with the hearers the report named; when it no longer does, the
      * exchange ends rather than pass the turn to an NPC nobody picked. END ends it too.
      */
-    public static function settle(array $receipt, array $offer, string $answer): ?ReferenceResolution
+    public static function settle(array $receipt, array $offer, string $answer, ?array $decision = null): ?ReferenceResolution
     {
         $root = DialogueRechat::root($receipt);
         $parent = $receipt + ['parent_request_id' => $offer['request_id']];
         $reply = $root === null ? null : DialogueRechat::reply($parent, $root);
         $stored = DialogueRequest::rechatChoice($offer['request_id']);
-        if ($reply === null || $reply['state'] !== DialogueRechat::REPLY_PLAYED
+        if ($reply === null || $root['request_id'] !== $offer['root'] || $reply['state'] !== DialogueRechat::REPLY_PLAYED
             || !is_array($stored) || ($stored['state'] ?? null) !== 'asking') {
             return null;
         }
@@ -142,6 +214,10 @@ final class DialogueRechatChoice
         $chosen = $turn !== null && $turn['ordinal'] === $offer['ordinal'] ? ($turn['actors'][0] ?? null) : null;
         $choice = $chosen === null ? ['state' => self::END]
             : ['state' => 'speaker', 'rid' => $chosen->rid, 'character_id' => (int) $chosen->stableId];
+        if ($chosen && $decision !== null) {
+            $choice['timing'] = $decision['timing'];
+            $choice['cue'] = $decision['cue'];
+        }
         if (!DialogueRequest::settleRechatChoice($offer['request_id'], $choice) || $chosen === null) {
             DialogueRechat::close($receipt);
 
@@ -166,7 +242,7 @@ final class DialogueRechatChoice
         $turn = DialogueRechat::eligible($input, $root, null, 1, $choice['rid']);
         $actor = $turn['actors'][0] ?? null;
 
-        return $actor !== null && $actor->stableId === ($choice['character_id'] ?? null) ? ['actor' => $actor] + $turn : null;
+        return $actor !== null && $actor->stableId === ($choice['character_id'] ?? null) ? ['actor' => $actor, 'choice' => $choice] + $turn : null;
     }
 
     /** Returns an NPC's display name for the stored offer, or null when it has none that can be kept. */

@@ -21,6 +21,8 @@ use Chim\Drivers\Llm\LLMDriverInterface;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMResponse;
 use Chim\Drivers\Llm\Logging\PrivateReplyAudit;
+use Chim\Drivers\Llm\Response\BoredInstructionParser;
+use Chim\Drivers\Llm\Response\DialogueResponseParser;
 use Chim\Drivers\Llm\Response\ParserUpdate;
 use Chim\Drivers\Llm\StreamHandle;
 use Chim\Drivers\Llm\StreamResult;
@@ -34,6 +36,8 @@ class OpenAiJsonDriver implements LLMDriverInterface
     private const MAX_ERROR_DETAIL_LENGTH = 600;
     // Request body keys that connector or request options must never replace.
     private const PROTECTED_BODY_KEYS = ['model', 'messages', 'stream'];
+    // PromptManager already includes a tailored answer format for these turns, including Rechat.
+    private const FORMATTED_TURNS = ['dialogue', 'plugin_turn', 'npc_bored', 'dialogue.director.scene.line'];
 
     /**
      * Creates the driver and rejects settings it cannot work with.
@@ -65,6 +69,21 @@ class OpenAiJsonDriver implements LLMDriverInterface
     {
         $parser = $request->responseParser === null ? null : clone $request->responseParser;
         $messages = $request->messages;
+        // Neither JSON object mode nor a prefilled brace tells the model which fields to write.
+        if (!$this->settings->jsonSchema && $request->jsonMode
+            && ($parser instanceof DialogueResponseParser || $parser instanceof BoredInstructionParser)
+            && !in_array($request->meta['purpose'] ?? null, self::FORMATTED_TURNS, true)) {
+            $example = [];
+            foreach ($parser->getFieldDefinitions() as $name => $field) {
+                $example[$name] = count($field->allowedValues ?? []) === 1 ? $field->allowedValues[0] : $field->description;
+            }
+            $messages[] = [
+                'role' => 'user',
+                'content' => "## Response format\n\nUse ONLY this JSON object to give your answer. "
+                    . "Do not send any characters outside of this JSON structure:\n\n```json\n"
+                    . $this->encodeRequestBody($example) . "\n```",
+            ];
+        }
         $prefill = $this->settings->prefillJson && $request->jsonMode ? '{' : '';
         if ($prefill !== '') {
             $messages[] = ['role' => 'assistant', 'content' => $prefill];

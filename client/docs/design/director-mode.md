@@ -4,6 +4,23 @@ In chim Global Settings, open Task connectors, choose a Director model, and
 enable Director Mode. In CHIM chat, choose Direct to give the current eligible
 companion an order. Send and Enter continue to submit normal dialogue.
 
+## Concurrent scenes
+
+Select two or more NPCs and use Direct. A disjoint cast can use another
+available channel. Each performer speaks in plan order with the earlier
+performances in context. A player turn preserves unrelated casts. A scene
+reserves its actors from planning through playback. Nearby NPC conversations
+use [Rechat](multi-conversation.md) independently of the Director.
+
+Before planning a scoped scene the server asks the game for up to 40 people
+within 1,024 units of the first cast member. A playback report can name only
+cast members and these bystanders, and their active registrations must still
+match. If the nearby read fails or the game reconnects during it, only the
+cast is eligible. Someone arriving later can hear audio but gains no memory
+from that plan.
+
+## Director orders
+
 Director supports Follow, Wait, Release and Sit when CHIM can offer a seat
 order. It also sends `sleep_orders: 1` and `action_receipts: 1` together when
 that same listener can be sent to bed and both capabilities are the same live
@@ -49,7 +66,13 @@ own target list. Follow uses the existing nearby follow scan. Inspect uses
 the existing nearby actor scan, measured from that actor. The spoken plan
 does not carry the chosen target. Each line is spoken through the existing speech path. The
 plan's text is the line. An `audio_file` name is used when the plan includes
-one. Addressing the player ends the scripted dialogue.
+one. Any line may address the player; the next line follows it.
+
+An earlier rule, "Addressing the player ends the scripted dialogue", was wrong
+and is gone from the server and the DLL. The user may explicitly want several
+NPCs to talk to them, so ending the scene there was arbitrary. The Director
+decides how long the scene is. Only the player cuts it short, by speaking or
+starting something else.
 
 Only a delivered line is reported to the server as complete. Its response lists
 the eligible action messages in dispatch order. Playback fetches each message by
@@ -69,22 +92,10 @@ is not opened while one room request is already waiting.
 Skipped or interrupted output stops the scene. New dialogue, a replacement
 Director request, disconnect, or changing loads invalidates pending work.
 
-## Automatic director
+## Plugin scenes
 
-When the server advertises `server.capabilities.director_moment` (and
-`director_scene`), `DirectorMoment::poll` runs on the player update after the
-narrator's idle roll. Once the world has been quiet for 10 seconds, and at most
-every 30 seconds, it sends `dialogue.director.moment` with up to six nearby idle
-speakers (rid, character id, distance, follower). It asks only when an idle NPC
-comment could run now: no push-to-talk, no owned automatic comment, no combat,
-no busy speaker and no pending narrator reply.
-
-The server answers at once. A skip is logged; `off`, `director_off` and
-`no_director_model` (and a server without the route) pause the requests for
-five minutes. An offered scene names a subset of the reported NPCs. The next
-quiet poll sends it as a normal Director scene request with `moment_id` instead
-of text and no action offers (`DirectorSceneRequest::sendMoment`); one actor is
-allowed. The offer is dropped if the world is no longer quiet, the load or
-connection changed, 12 seconds passed, or another scene request is still being
-planned. Refusals go to the log, never to the chat. Planning, voices, playback
-and supersession are those of a scene the player asked for.
+A plugin can request a scene through the existing game API. The game sends
+the offered cast and the single-use moment ID. The server verifies the
+source, the current load and the ordered character IDs before using the
+stored direction. The usual offer checks, receipts and cast reservations
+apply. Idle time never requests a plan.

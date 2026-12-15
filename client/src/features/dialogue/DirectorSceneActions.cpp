@@ -299,8 +299,9 @@ namespace chim {
         // The previous scene's tickets must not authorize an action from this plan.
         // argConnection stays the socket epoch. The offer generation is copied from the action.
         std::lock_guard lock(mutex);
-        armed.clear();
-        tickets.clear();
+        // A different cast can still be waiting for its own single-use action.
+        std::erase_if(armed, [&](const Armed& row) { return row.ticket.chainId == argPlan.chainId; });
+        std::erase_if(tickets, [&](const SceneTicket& ticket) { return ticket.chainId == argPlan.chainId; });
         for (const auto& line : argPlan.lines) {
             for (const auto& action : line.actions) {
                 Armed row;

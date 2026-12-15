@@ -51,7 +51,7 @@ final class ConfigManagerTest extends TestCase
         self::assertTrue($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_ENABLED));
         self::assertNull($manager->get(ConfigManager::RELATIONSHIP_EVALUATION_CONNECTOR_ID));
         self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED));
-        self::assertTrue($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT));
+        self::assertFalse($manager->get(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT));
         self::assertTrue($manager->get(ConfigManager::BIOGRAPHY_AUTOFILL_ENABLED));
         self::assertNull($manager->get(ConfigManager::BIOGRAPHY_GENERATION_CONNECTOR_ID));
         $connectors = ConfigManager::connectorSettings();
@@ -581,8 +581,10 @@ final class ConfigManagerTest extends TestCase
     {
         $manager = new ConfigManager();
         $definitions = array_column($manager->definitions(), null, 'key');
-        $keys = [ConfigManager::RECHAT_FOLLOW_UP_LIMIT, ConfigManager::RECHAT_FOLLOW_UP_CHANCE,
-            ConfigManager::BORED_EVENT_CHANCE, ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS];
+        self::assertSame([ConfigManager::SCOPE_GLOBAL], $definitions['conversations.max_turns']['scopes']);
+        self::assertArrayNotHasKey('dialogue.rechat.follow_up_limit', $definitions);
+        self::assertArrayNotHasKey('dialogue.rechat.follow_up_chance', $definitions);
+        $keys = [ConfigManager::BORED_EVENT_CHANCE, ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS];
         foreach ($keys as $key) {
             self::assertSame([ConfigManager::SCOPE_GLOBAL, ConfigManager::SCOPE_PROFILE], $definitions[$key]['scopes'], $key);
         }
@@ -591,26 +593,18 @@ final class ConfigManagerTest extends TestCase
         self::assertSame([ConfigManager::SCOPE_PROFILE], $definitions[ConfigManager::DIARY_LATEST_CONTEXT_ENABLED]['scopes']);
 
         // Unset everywhere: the built-in defaults, as before the Global scope existed.
-        self::assertNull($manager->getForProfile(ConfigManager::RECHAT_FOLLOW_UP_LIMIT, []));
-        self::assertNull($manager->getForProfile(ConfigManager::RECHAT_FOLLOW_UP_CHANCE, []));
         self::assertSame(0, $manager->getForProfile(ConfigManager::BORED_EVENT_CHANCE, []));
         self::assertSame(NpcDynamicBiography::DEFAULT_FIELDS, $manager->getForProfile(ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS, []));
-        self::assertSame('default', $manager->explain(ConfigManager::RECHAT_FOLLOW_UP_LIMIT)['source']);
 
-        $manager->set(ConfigManager::RECHAT_FOLLOW_UP_LIMIT, 3);
         $manager->set(ConfigManager::BORED_EVENT_CHANCE, 40);
         $manager->set(ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS, ['personality']);
-        self::assertSame(['key' => ConfigManager::RECHAT_FOLLOW_UP_LIMIT, 'value' => 3, 'source' => 'global', 'profile_id' => null],
-            $manager->explain(ConfigManager::RECHAT_FOLLOW_UP_LIMIT));
-        self::assertSame(3, $manager->getForProfile(ConfigManager::RECHAT_FOLLOW_UP_LIMIT, []));
         self::assertSame(40, $manager->getForProfile(ConfigManager::BORED_EVENT_CHANCE, ['settings' => []]));
         self::assertSame(['personality'], $manager->getForProfile(ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS, null));
         // A profile's exact 0 and empty list are its own differences and still win over Global.
-        self::assertSame(0, $manager->getForProfile(ConfigManager::RECHAT_FOLLOW_UP_LIMIT, ['settings' => [ConfigManager::RECHAT_FOLLOW_UP_LIMIT => 0]]));
         self::assertSame(0, $manager->getForProfile(ConfigManager::BORED_EVENT_CHANCE, ['settings' => [ConfigManager::BORED_EVENT_CHANCE => 0]]));
         self::assertSame([], $manager->getForProfile(ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS, ['settings' => [ConfigManager::BIOGRAPHY_DYNAMIC_FIELDS => []]]));
         // An invalid profile value is skipped, so Global decides.
-        self::assertSame(3, $manager->getForProfile(ConfigManager::RECHAT_FOLLOW_UP_LIMIT, ['settings' => [ConfigManager::RECHAT_FOLLOW_UP_LIMIT => 5000]]));
+        self::assertSame(40, $manager->getForProfile(ConfigManager::BORED_EVENT_CHANCE, ['settings' => [ConfigManager::BORED_EVENT_CHANCE => 5000]]));
 
         // The dynamic profile resolver reads Global last, only when one is stored and valid, then the default fields.
         $none = static fn (): mixed => null;

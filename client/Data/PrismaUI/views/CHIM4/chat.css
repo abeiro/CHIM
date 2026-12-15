@@ -1568,8 +1568,7 @@ body {
 }
 
 .chatbox-tile-options.chat-mood-options,
-.chatbox-tile-options.chat-model-options,
-.chatbox-tile-options.chat-rechat-options {
+.chatbox-tile-options.chat-model-options {
     right: 0;
     left: auto;
 }
@@ -2860,10 +2859,6 @@ body {
 #chat-rechat-toggle .chat-chip-icon .chat-icon {
     width: 16px;
     height: 16px;
-}
-
-#chat-rechat-toggle .mode-badge {
-    margin-right: auto;
 }
 
 /* Toolbar: Continue Speaking, Soulgaze and More as icon buttons, no taller than the text buttons were. */

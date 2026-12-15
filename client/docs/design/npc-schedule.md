@@ -1,9 +1,8 @@
-# NPC schedule quest
+# NPC schedules
 
-Status: records are generated with the companion-order plugin. The native clock, apply, status
-and release calls are registered and stay dormant until `CHIM.esp` qualifies. The player update
-ends a Stay whose time has passed without a server call. Nothing here has been run in game. No
-server calls these methods. The reset key does not release a schedule task.
+The game qualifies up to ten independent quests from the generated `CHIM.esp`. Each NPC has
+one movement owner. The server stores daily definitions and checks the load, actor and revision
+before dispatch. See [ScheduleManager](../../../server/managers/ScheduleManager/README.md).
 
 ## Records
 
@@ -18,7 +17,7 @@ any older FormID:
 | 0x87C | `CHIM_ScheduleTravel1` | PACK | Travel template `0x16FAA`, 3 inputs, location alias 1 radius 0, no target selector, owned by this quest, mode 1, not in combat, not in a scene. |
 | 0x87D | `CHIM_ScheduleStay1` | PACK | Sandbox template `0x1C254`, 12 inputs, location alias 1 radius 512, no target selector, owned by this quest, mode 2, not in combat, not in a scene. |
 
-The header's next object ID is `0x87E`. Legacy `CHIM_CompanionOrders.esp` does not contain this quest.
+The original slot ends at `0x87D`. Slots 2–10 occupy `0x8C0` through `0x8E3` between the creator item list and character presets. The creator build sets the next object ID. Legacy `CHIM_CompanionOrders.esp` does not contain this quest.
 `chim.dll` still checks owner, template, input count, conditions, alias names and flags. It cannot
 read the location input through the pinned SDK, so a plugin that skips the generator can pass the
 runtime check with a wrong radius. The generator refuses that plugin before it is written.
@@ -30,7 +29,7 @@ All four run on the game thread and require the ready load's `playthrough_id` an
 | Method | Extra params | Result |
 | --- | --- | --- |
 | `schedule.clock.get` | none | `{gamets}` from `SaveState::exactGamets()`. No actor is moved. |
-| `schedule.task.apply` | `operation_token`, `actor {plugin, refid}`, `target {plugin, refid}`, `mode` (`travel` or `stay`), `until_gamets` | Fills the one slot. `until_gamets` is null for travel. For stay it is an integer after the current gamets and at most two game days ahead (`20,000,000`). |
+| `schedule.task.apply` | `operation_token`, `actor {plugin, refid}`, `target {plugin, refid}`, `mode` (`travel` or `stay`), `until_gamets` | Fills an available slot. Legacy travel sends a null deadline. Daily schedules send the end time and `stay_at` (null for Visit or the activity start for Stay). For stay it is an integer after the current gamets and at most two game days ahead (`20,000,000`). |
 | `schedule.task.status` | `operation_token` | The observed state. |
 | `schedule.task.release` | `operation_token` | Empties the slot only for the owning token. |
 
@@ -39,12 +38,12 @@ a parent cell. `refid` must be exactly the resolved form's local id. A longer he
 accepted when lookup would keep only the low 24 bits, or the low 12 for a light plugin, and bind
 a different record. The actor must be a placed NPC that is not the player, dead, disabled, commanded,
 an active follower, already held by a companion order or Background Life alias, or already in
-another quest's alias.
+another quest's movement package.
 
 `stay_complete` is stored when the Stay ends, and later calls report that stored value. It becomes
 true only when the NPC is first seen on the Stay package at its marker before the deadline and
-within 2000 gamets of apply (about seventeen game seconds). The worker must first observe arrival with Travel and release that operation. Then it applies Stay
-at the scheduled activity start, when the NPC should already be at the marker. From that first sample to the deadline every subsequent sample must
+within 2000 gamets of apply (about seventeen game seconds). For daily schedules the game observes Travel, then switches to Stay on the same aliases when the NPC is at the marker and the activity has started. The original token covers both phases. A Visit releases on observed arrival. The terminal receipt includes the actor, marker and observed arrival time.
+From that first sample to the deadline every subsequent sample must
 still see the NPC on the Stay package at the marker. A lost observation, backwards game clock,
 or gap greater than 2000 gamets permanently disqualifies that operation. The NPC cannot earn
 credit by returning before the deadline. A missing marker or unavailable game clock releases
@@ -60,9 +59,7 @@ or another quest has taken. A new game or a successful load still clears a saved
 load changes nothing.
 
 The same token with the same actor, marker, mode and `until_gamets` answers `unchanged: true` and
-the stored `stay_complete`. Any difference is `token_conflict`. Another token gets `slot_held`
-until release. A token whose task ended is remembered for 10 minutes of real time, up to 32
-entries. A later apply does not fill the slot. It answers `token_retired: true` with that token's
+the stored `stay_complete`. Any difference is `token_conflict`. Other actors may use the remaining free slots. A token whose task ended is remembered for 10 minutes of real time, up to 32 entries per slot. A later apply does not fill the slot. It answers `token_retired: true` with that token's
 stored `stay_complete`. Status and release of the ended token answer the same stored value.
 
 ## Who wins
@@ -71,9 +68,9 @@ An admitted companion order, an admitted own-follower Follow, or a recruit that 
 stock follower faction releases this slot and does not touch the other system's package. A refused
 order does not. The schedule quest priority is 99, below an order quest. Alias packages are chosen
 by list order, not by that priority, so apply does not move this alias ahead of a quest that
-already holds the actor, and such an actor is refused with `in_other_quest_alias`. Background Life
-already treats any other `CHIM.esp` alias as `has_order`, so it does not drive an NPC this slot
-holds. `OrderQuest` does not count this quest as foreign, so the NPC can still be offered an order.
+owns the current package or supplies alias packages. A tracking alias alone is allowed.
+A schedule can release automatic Background Life movement for the same actor. Dialogue and
+direct assignments keep ownership. Background Life waits until the schedule releases the actor. `OrderQuest` does not count this quest as foreign, so the NPC can still be offered an order.
 
 On a new game or a successful load the mode is set to 0 and a saved alias fill is cleared before
 another apply. A failed load changes nothing. The owner and the ended-token list are not saved.
@@ -85,6 +82,6 @@ are bound tasks. The dispatcher keeps the connection the call arrived on and ski
 before it runs when that connection has been replaced. The JSON fields, the save and load checks,
 and the player update are unchanged.
 
-A missing server while the slot holds Travel is a separate gap. The player update returns before
-any Travel deadline, and disconnect does not clear the slot. No lease is added in this slice. A
-Stay still ends at `until_gamets` on that same update.
+The player update releases Travel and Stay at the authored deadline, even during a disconnect.
+Legacy travel without a deadline expires after two game days. Clock rollback or an unavailable
+clock also releases the assignment. A load clears cached receipts and saved alias fills.

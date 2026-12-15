@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Tts;
 
+use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\MediaRequestLog;
 use Chim\Lib\SharedKeyUnavailableException;
 use Chim\Core\Entities\System\TtsConnector;
 use Chim\Drivers\Tts\Audio\VoiceFilter;
@@ -28,6 +30,7 @@ use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
 use Chim\Drivers\Tts\Storage\AudioCache;
 use Chim\Drivers\Tts\Storage\AudioCacheInterface;
 use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
@@ -178,13 +181,16 @@ final class TTSWrapper
     /**
      * Stores a voice sample sent by the game, converted to WAV, so providers that speak from samples can use it.
      *
-     * The sample replaces any earlier one for the voice. It does not depend on a
-     * connector: every connector whose provider speaks from samples finds it by
-     * the voice name in later requests.
+     * The sample replaces any earlier one for the voice, unless $keepExisting is
+     * set (the DLL's automatic upload on NPC registration): then it is stored
+     * with $autoScore and replaces only an automatic sample that scored lower,
+     * never one exported or chosen in TTS Studio; otherwise the result says
+     * "kept". It does not depend on a connector: every connector whose
+     * provider speaks from samples finds it by the voice name in later requests.
      *
      * @param string $format The game file's type: "fuz", "xwm" or "wav".
      * @param array<string, scalar|null> $details Where the sample came from, such as "source_path".
-     * @return array{voice_id: string, path: string, bytes: int, duration_seconds: float, replaced: bool}
+     * @return array{voice_id: string, path?: string, bytes?: int, duration_seconds?: float, replaced: bool, kept?: true}
      * @throws InvalidArgumentException When the voice name, format or audio is not valid.
      * @throws TTSException When the audio cannot be converted or stored.
      */
@@ -195,15 +201,30 @@ final class TTSWrapper
         array $details = [],
         ?VoiceSampleCache $voiceSamples = null,
         ?VoiceSampleConverter $converter = null,
+        bool $keepExisting = false,
+        float $autoScore = 0.0,
     ): array {
         $voiceSamples ??= new VoiceSampleCache(VoiceSampleCache::getDefaultDirectory());
         $converter ??= new VoiceSampleConverter();
         $voiceId = VoiceSampleCache::normalizeVoiceId($voiceId);
+        $kept = ['voice_id' => $voiceId, 'replaced' => false, 'kept' => true];
+        // Checked before converting, so a voice whose sample stays costs no ffmpeg run.
+        if ($keepExisting && !$voiceSamples->wouldReplace($voiceId, $autoScore)) {
+            return $kept;
+        }
 
         try {
             $wav = $converter->convert($audio, $format);
             $replaced = $voiceSamples->find($voiceId) !== null;
-            $path = $voiceSamples->store($voiceId, $wav, ['format' => strtolower(trim($format))] + $details);
+            $sampleDetails = ['format' => strtolower(trim($format))] + $details;
+            if ($keepExisting) {
+                // Compared again under the samples lock, so a sample stored meanwhile is not lost.
+                $path = $voiceSamples->storeIfBetter($voiceId, $wav, $autoScore, $sampleDetails);
+            } else {
+                $path = $voiceSamples->store($voiceId, $wav, $sampleDetails);
+            }
+        } catch (VoiceSampleConflictException) {
+            return $kept;
         } catch (InvalidArgumentException | TTSException $exception) {
             Logger::log(Logger::ERROR, 'TTSWrapper', "Voice sample for \"{$voiceId}\" not stored: {$exception->getMessage()}");
             throw $exception;
@@ -364,10 +385,12 @@ final class TTSWrapper
             $request = $request->withText($text);
         }
 
+        $started = microtime(true);
         try {
             $job = $this->driver->open($this->addVoiceSample($request));
         } catch (TTSException $exception) {
             $this->journalFailure($exception);
+            $this->recordCall($request, $started, null, $exception);
             throw $exception;
         }
         if ($voiceParams !== []) {
@@ -385,12 +408,15 @@ final class TTSWrapper
      */
     public function process(TTSJob $job): TTSProcessResult
     {
+        $started = microtime(true) - $job->getSecondsSinceStart();
         try {
             $result = $this->driver->process($job);
         } catch (TTSException $exception) {
             $this->journalFailure($exception);
+            $this->recordCall($job->getRequest(), $started, null, $exception, $job->getVoiceUsed());
             throw $exception;
         }
+        $this->recordCall($job->getRequest(), $started, $result, null, $job->getVoiceUsed());
         if (is_string($result->audioPath) && $result->audioPath !== '') {
             DiagnosticEvents::recover(DiagnosticEvents::TTS_RECOVERED, ['connector_id' => $this->settings->connectorId]);
         }
@@ -441,6 +467,23 @@ final class TTSWrapper
             $code = DiagnosticEvents::TTS_TIMEOUT;
         }
         DiagnosticEvents::failure($code, ['connector_id' => $this->settings->connectorId]);
+    }
+
+    /**
+     * Stores the spoken text and how the call ended in the speech, transcription and vision log.
+     *
+     * The text is the one sent to the provider, after pronunciation rules and plugins changed it.
+     */
+    private function recordCall(TTSRequest $request, float $started, ?TTSProcessResult $result, ?TTSException $error, string $voiceUsed = ''): void
+    {
+        $details = ['voice' => $request->voiceId, 'voice_used' => $voiceUsed, 'language' => $request->language, 'cache_key' => $request->cacheKey];
+        if ($result !== null) {
+            $details += ['state' => $result->state->value, 'from_cache' => $result->fromCache, 'http_status' => $result->httpStatus,
+                'audio_bytes' => $result->audioBytes];
+        }
+        $model = $this->settings->metadata['model'] ?? '';
+        MediaRequestLog::record(AbstractMediaRequestLog::KIND_TTS, $started, $this->settings->connectorId, $this->getDriverName(),
+            is_string($model) ? $model : '', $request->text, null, $details, $error);
     }
 
     /**
