@@ -9,7 +9,7 @@
  * BglMapTiles::MAX_BYTES once decoded). The worldspace is resolved through the load order to the map that
  * draws it (BglMapRegistry); a walled city's tiles would go to its parent's map. A tile the map already has is
  * unchanged; a newer one of the same place and level replaces it (BglMapTiles::store()). A tile that is malformed is
- * refused and the others are kept. The tiles never leave this machine: GET /bgl/map-tile serves them only locally.
+ * refused and the others are kept. GET /bgl/map-tile serves them to any browser that reaches the server.
  *
  *   200  {"type": "bgl.map.tiles.stored", "map": id, "stored": N, "unchanged": N, "refused": N}
  *   400  malformed request

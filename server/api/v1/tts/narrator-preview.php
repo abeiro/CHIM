@@ -3,8 +3,7 @@
 /**
  * Serves a read-only voice readiness check and one explicit narrator audition.
  *
- * Access matches NPC voice preview: LocalAccess allows this machine, or
- * REMOTE_USER and AUTH_TYPE set by the web server. A POST also needs the
+ * Access matches NPC voice preview: LocalAccess allows any browser. A POST also needs the
  * voice-preview marker and this server's own page. Speech uses the saved
  * narrator only and holds VoicePreview's lock, so a second preview is refused
  * at once. This route keeps its shorter provider timeouts.

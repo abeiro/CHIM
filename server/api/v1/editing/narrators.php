@@ -35,8 +35,7 @@
  *
  * Voice preview is not this path. It is GET and POST /api/v1/tts/narrator-preview
  * (NarratorVoicePreview): saved settings only, X-Chim-Request: voice-preview
- * on POST, and the same LocalAccess rule as this leaf (this machine, or
- * REMOTE_USER and AUTH_TYPE set by the web server). A body sent here cannot
+ * on POST, and the same LocalAccess rule as this leaf (open to any browser). A body sent here cannot
  * speak, and a preview filter is not stored on the narrator.
  */
 declare(strict_types=1);

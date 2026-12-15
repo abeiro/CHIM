@@ -4,8 +4,7 @@
  * Answers POST /api/v1/npc-info: one active managed NPC's live measurements, read from the game.
  *
  * Answered before the plugin host is built, so no request or response
- * filter sees it. Only a browser on this machine may use it (LocalAccess with
- * a web-server login ignored). The body is JSON from a page of this server
+ * filter sees it. Any browser that reaches the server may use it. The body is JSON from a page of this server
  * (SameOriginRequest, X-Chim-Request: npc-info) and names exactly
  * playthrough_id, session_id and character_id. No answer may be cached.
  * Nothing stored is returned as a measurement, and a playthrough that is not

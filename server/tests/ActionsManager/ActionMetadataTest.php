@@ -191,7 +191,7 @@ final class ActionMetadataTest extends TestCase
         ];
 
         $this->assertNull(ActionMetadataEditor::refusal($local, 'GET'));
-        $this->assertSame('forbidden', ActionMetadataEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'], 'GET'));
+        $this->assertNotSame('forbidden', ActionMetadataEditor::refusal(['REMOTE_ADDR' => '192.168.1.20', 'HTTP_HOST' => 'localhost'], 'GET'));
         $this->assertSame('invalid_origin', ActionMetadataEditor::refusal($local, 'PUT'));
         $this->assertNull(ActionMetadataEditor::refusal($page, 'POST'));
         $this->assertSame('invalid_origin', ActionMetadataEditor::refusal(['HTTP_X_CHIM_REQUEST' => 'npc-schedules'] + $page, 'PUT'));

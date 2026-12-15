@@ -4,8 +4,7 @@
  * Answers GET /api/v1/player-summary?playthrough_id=<uuid>: the current load's player, read live from the game.
  *
  * Answered before the plugin host is built, so no request or response
- * filter sees it. Only a browser on this machine may use it (LocalAccess with
- * a web-server login ignored, the same test as the Player page). The only
+ * filter sees it. Any browser that reaches the server may use it. The only
  * query is playthrough_id, and no answer may be cached. Nothing stored is
  * used, and a playthrough that is not the current load is inactive rather
  * than answered from another load (PlayerSummaryRead). The game's own error
@@ -35,7 +34,7 @@ require_once __DIR__ . '/../../vendor/autoload.php';
 
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
-if (!LocalAccess::allows(array_diff_key($_SERVER, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]))) {
+if (!LocalAccess::allows($_SERVER)) {
     sendJsonResponse(403, ['error' => 'forbidden']);
     return;
 }

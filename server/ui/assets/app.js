@@ -168,7 +168,7 @@
         return `<img class="npc-race-art" ${source} width="140" height="140" alt="" loading="lazy" decoding="async">`;
     };
     // The portrait picked in the Soulgaze gallery (portrait_image_id), else the race art. Gallery files are served to
-    // this machine only, so a remote browser falls back to the race art when the picture does not load.
+    // the server, and a browser falls back to the race art when the picture does not load.
     const npcPortrait = item => {
         const id = typeof item.portrait_image_id === 'string' && /^[0-9a-f-]{36}$/.test(item.portrait_image_id) ? item.portrait_image_id : '';
         if (!id) return npcRaceArt(item.portrait_race);
@@ -437,7 +437,7 @@
                     headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store',
                 });
                 reply = await response.json().catch(() => null);
-                if (response.status === 403) failure = 'Only on this machine.';
+                if (response.status === 403) failure = 'Refused by the server.';
                 else if (!response.ok) failure = (reply && typeof reply.error === 'string' && reply.error) || `HTTP ${response.status}`;
             } catch {
                 failure = 'The server could not be reached.';
@@ -4930,7 +4930,7 @@ ${escapeHtml(value)}</textarea>`;
         if (playerView) window.ChimActiveQuests?.mount(page.querySelector('#player-quests-container'), { apiRoot, uiBase, historical: item.active === false });
         // player-books.js lists this playthrough's book reads (the old Roleplay > Books tab).
         if (playerView) window.ChimPlayerBooks?.mount(page.querySelector('#player-books-container'), { playthroughId: String(item.playthrough_id), apiBase });
-        // player-diary.js shows the full panel only for the active playthrough's current load on this machine.
+        // player-diary.js shows the full panel only for the active playthrough's current load.
         if (playerView && withBackground) window.ChimPlayerDiary?.mount(page.querySelector('#player-diary-container'), { playthroughId: String(item.playthrough_id), apiRoot, uiBase });
         if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
         // In the dialog, a successful Generate biography or profile restore reads this NPC again in place instead of reloading the page.

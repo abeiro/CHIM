@@ -168,7 +168,7 @@
     const BGL_INCEPTION_MAX = 500;
     // General > Auto Diary Wait: this NPC's standing wait-diary consent in the loaded game (api/v1/diary/wait-consent,
     // managers/Diary/WAIT.md). ui/public/index.php gives the NPC page's script tag the active playthrough and its load
-    // session for a browser on this machine only: data-diary-state local-active | remote | inactive | unavailable, with
+    // session: data-diary-state local-active | remote | inactive | unavailable, with
     // data-diary-playthrough-id and data-diary-session-id when local-active. Read once, while this script is the current one.
     const WAIT_DIARY_CONTEXT = (() => {
         const data = document.currentScript?.dataset ?? {};
@@ -183,7 +183,7 @@
     // The diary routes' same-origin marker (RequestedDiaries::MARKER); a grant or revoke is never retried on its own.
     const WAIT_DIARY_MARKER = 'requested-diary', WAIT_DIARY_WAIT_MS = 20000;
     const WAIT_DIARY_CONTEXT_TEXT = {
-        remote:'Auto Diary Wait can be read and changed only on the NPC page, in a browser on the computer running CHIM.',
+        remote:'Auto Diary Wait is not available on this page.',
         inactive:'No game is loaded, so Auto Diary Wait cannot be read or changed. Load a save, then reload this page.',
         unavailable:'The server could not read the loaded game, so Auto Diary Wait cannot be read now. Reload the page to try again.',
         missing:'This page did not receive the loaded game, so Auto Diary Wait cannot be read. Reload the page.',
@@ -192,7 +192,7 @@
     const WAIT_DIARY_ERRORS = {
         network:'No answer from the CHIM server.',
         invalid:'The server sent an answer this page cannot read.',
-        forbidden:'Wait diaries answer only a browser on the computer running CHIM.',
+        forbidden:'The server refused the wait diary request.',
         invalid_origin:'Wait diaries accept requests only from this server\'s own pages. Reload the page.',
         invalid_input:'The server did not accept this request. Reload the page and try again.',
         length_required:'The server did not accept this request. Reload the page and try again.',
@@ -2287,7 +2287,7 @@
                 const blockedWord = () => {
                     if (reloadNeeded) return 'Reload page';
                     if (contextState === 'inactive') return 'No game loaded';
-                    if (contextState === 'remote') return 'CHIM PC only';
+                    if (contextState === 'remote') return 'Unavailable';
                     return 'Not read';
                 };
                 const toggleWord = (on,off) => {
@@ -5057,7 +5057,7 @@
                 const refusal = answer => {
                     const error = answer.data?.error;
                     if (error === 'invalid_origin') return 'This server takes this change only from its own pages.';
-                    if (answer.status === 403) return 'This server refused the request (it takes edits only from this computer).';
+                    if (answer.status === 403) return 'This server refused the request.';
                     if (error === 'no_game_time') return 'This playthrough has no game time yet, so the event has no moment to go at. Play a little and try again.';
                     if (error === 'referenced') return 'A diary, memory or other saved record still points at this event, so it cannot be deleted.';
                     if (answer.status === 404 || error === 'not_found') return 'The playthrough or an NPC was not found.';
@@ -6058,7 +6058,7 @@
                 const each = action => { for (const part of Object.values(live)) action(part); };
                 if (!liveOk) {
                     const why = characterId === null ? 'This NPC has no character ID, so nothing is read from the game.'
-                        : GAME.state === 'remote' ? 'Readings from the game are shown only in a browser on the computer running CHIM.'
+                        : GAME.state === 'remote' ? 'Readings from the game are not available.'
                         : GAME.state === 'inactive' ? 'No game is loaded, so nothing is read from the game. Load a save, then reload this page.'
                         : 'This page did not receive the loaded game, so nothing is read from the game. Reload the page.';
                     each(part => { part.status.textContent = why; });

@@ -45,7 +45,7 @@ require_once __DIR__ . '/../../../vendor/autoload.php';
 
 // Refusals by code: HTTP status and the fixed text shown.
 const PRIVATE_THOUGHT_ERRORS = [
-    'forbidden' => [403, 'Private thoughts can be read only from this machine or by a logged-in user.'],
+    'forbidden' => [403, 'The server refused this request.'],
     'not_found' => [404, 'There is no private thought for this event.'],
     'method_not_allowed' => [405, 'This method is not allowed here. Use GET.'],
     'invalid_query' => [400, 'The only query parameter must be playthrough_id, a playthrough UUID.'],

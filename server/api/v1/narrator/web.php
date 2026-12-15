@@ -1,18 +1,14 @@
 <?php
 
 /**
- * Bridges a local browser and the game plugin to notify-server's internal /narration/ routes.
+ * Bridges a browser and the game plugin to notify-server's internal /narration/ routes.
  *
  * api/index.php dispatches here early, only for the exact canonical path, before PluginHost::shared()
  * is built and before any API_REQUEST filter runs, so no plugin sees its body, cookie or answer.
  * Unlike narrator/checkpoint, which is reached only after those filters, it never passes through them.
  *
- * Every request must come straight from this machine: a loopback peer, a loopback Host and no
- * forwarding header (LocalNarrationBroker::isStrictlyLoopback). A web server login changes
- * nothing: REMOTE_USER is never read, so the remote login LocalAccess accepts is refused here. A
- * loopback peer proves only the last hop, never where a page came from: a reverse proxy on this
- * machine that strips forwarding headers makes every remote client look local and is not
- * supported in front of this route.
+ * Any browser or game that can reach the server may use it: the game PC and the server may be different
+ * machines. Only this script's own hop to notify-server's internal listener stays on loopback.
  *
  * Both callers post application/json and are told apart by their exact body:
  * - The game plugin (CHIM NarratorWeb::PAIR_PATH) posts exactly {"action":"pair","proof","code"},
@@ -73,10 +69,6 @@ $length = (string) ($_SERVER['CONTENT_LENGTH'] ?? '');
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST');
     $answer(405, ['error' => 'method_not_allowed']);
-    return;
-}
-if (!LocalNarrationBroker::isStrictlyLoopback('[' . (is_string($_SERVER['REMOTE_ADDR'] ?? null) ? $_SERVER['REMOTE_ADDR'] : '') . ']:0', $browserHeaders)) {
-    $answer(403, ['error' => 'local_only']);
     return;
 }
 if (($_SERVER['QUERY_STRING'] ?? '') !== '' || $contentType !== 'application/json') {

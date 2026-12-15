@@ -280,7 +280,7 @@
                     if (draft?.phase === 'unknown' && draft.revision !== null) { draft.phase = 'reviewed'; draft.sync(); }
                     status.textContent = (note ? note + ' ' : '') + `${items.length} of ${max} CHIM schedules.` + (items.length >= max ? ' Edit an existing entry to reuse its slot.' : '');
                 } else if (answer.status === 404) status.textContent = 'This playthrough or NPC is not known to the schedule editor.';
-                else if (answer.status === 403) status.textContent = 'Schedules can be read and changed only from this computer.';
+                else if (answer.status === 403) status.textContent = 'The server refused the schedule request.';
                 else status.textContent = 'Schedules could not be read. Reload schedules to retry.';
                 render();
             };
@@ -290,7 +290,7 @@
                 const body = answer.body || {};
                 const reason = body.error;
                 if (answer.status === 400) return `Not saved: ${typeof reason === 'string' ? reason : 'the values were refused.'}`;
-                if (answer.status === 403) return 'Not saved: schedules can be changed only from this page on this computer.';
+                if (answer.status === 403) return 'Not saved: the server refused the change.';
                 if (reason === 'not_found') return 'Not saved: the schedule, playthrough or NPC no longer exists. Reload schedules.';
                 if (reason === 'stale_revision') return `Not saved: this schedule changed elsewhere${validItem(body.item) ? ` and is now at revision ${body.item.revision}` : ''}. Your draft is kept.`;
                 if (reason === 'limit_reached') return `Not saved: this NPC already has ${max} schedules.`;
@@ -540,7 +540,7 @@
                         + (witness ? '' : ' This playthrough is not the active one, so tasks cannot be marked complete.')
                         + (body.truncated ? ' The list is incomplete.' : '');
                 } else if (answer.status === 404) status.textContent = 'This playthrough is not known to the task editor.';
-                else if (answer.status === 403) status.textContent = 'Tasks can be read and changed only from this computer.';
+                else if (answer.status === 403) status.textContent = 'The server refused the task request.';
                 else status.textContent = 'Tasks could not be read. Reload tasks to retry.';
                 render();
             };
@@ -564,7 +564,7 @@
                     busy: 'the NPC was being changed. Nothing was written; try again.',
                 };
                 if (answer.status === 400) return `Not saved: ${typeof reason === 'string' ? reason : 'the values were refused.'}`;
-                if (answer.status === 403) return 'Not saved: tasks can be changed only from this page on this computer.';
+                if (answer.status === 403) return 'Not saved: the server refused the change.';
                 if (answer.status === 413 || answer.status === 415) return 'Not saved: the request was refused.';
                 return 'Not saved: ' + (messages[reason] || `the server refused it (${typeof reason === 'string' ? reason : 'HTTP ' + answer.status}).`);
             };

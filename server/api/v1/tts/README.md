@@ -54,13 +54,7 @@ Lists the stored samples: `{"voice_samples":[{"voice_id","bytes","sha256","store
 
 For the configuration UI's Studio page (`TtsStudio`, script `studio.php`).
 The application has no login, so every Studio request, reads included, is
-answered only for a user the web server authenticated (`REMOTE_USER` and
-`AUTH_TYPE`, set by the server; nginx must pass `AUTH_TYPE` itself, and only
-where a login is on) or for a browser on the same machine: a loopback peer
-address and a loopback `Host` (`localhost`, `127.x.x.x`, `[::1]`). A
-loopback request with any forwarding header (`Forwarded`, `X-Forwarded-*`,
-`X-Real-IP`, `Via`, ...) is refused: behind a proxy, add a web server login.
-Otherwise the answer is `403 {"code":"forbidden"}` (`LocalAccess`). Every
+answered for any browser that reaches the server, from any machine. Every
 POST also needs the header `X-Chim-Request: tts-studio`, JSON, and the page's
 own origin (`SameOriginRequest`), or it gets `403 {"code":"invalid_origin"}`.
 These checks run in `api/index.php` before any plugin sees the request, and
@@ -105,10 +99,7 @@ local service, the voice name on a remote one).
 ## Voice preview: `GET` and `POST /api/v1/tts/voice-preview`
 
 The configuration UI uses this to check an NPC's saved voice without the game.
-Both methods are answered only where TTS Studio is (`LocalAccess`): for a user
-the web server authenticated, or for a browser on the same machine with a
-loopback peer and `Host` and no forwarding header; anything else is `403
-{"code":"forbidden"}`. This runs in `api/index.php` before any plugin sees
+Both methods are answered for any browser that reaches the server. This runs in `api/index.php` before any plugin sees
 the request and before a body is read or bounded, and again in the route
 (`VoicePreview::refusal()`).
 The code is `managers/CharacterManager/VoicePreview.php`; the connector is
@@ -226,8 +217,7 @@ line to speak). It is not TTS Studio. Studio still refuses a voice the
 connector does not really speak (`voice_not_spoken`) and never substitutes the
 provider default. This route asks for the voice the user typed.
 
-There is no GET. The POST is answered only where voice preview is
-(`LocalAccess`), and only from the UI page: `X-Chim-Request: voice-preview`,
+There is no GET. The POST is answered only from the UI page: `X-Chim-Request: voice-preview`,
 JSON, and the server's own origin (`VoicePreview::refusal()`). These checks
 run before plugin request and response filters. A POST without `Content-Length`, or with one larger than 4096 bytes, is
 refused (411, 413) before the body is read.

@@ -4,7 +4,7 @@
  * Serves the distro assistant web widget: /api/v1/assistant/{status,settings,conversations,turns,audit}.
  *
  * Answered before the plugin host is built, so no plugin sees questions or answers.
- * Every method needs LocalAccess (a web-server-authenticated user, or a direct loopback browser);
+ * Every method is open to any browser that reaches the server (LocalAccess);
  * every POST also needs SameOriginRequest with X-Chim-Request: assistant and a JSON body of at most
  * MAX_BODY bytes, all checked before the database opens. A turn answers 202 at once; the DwemerDistro assistant
  * (AssistantRelay, through the assistant worker) or the local loop (after the response) finishes it, changes

@@ -56,7 +56,7 @@ final class TtsStudio
 
     // HTTP status and fixed wording of every failure; the message of a DomainException names one.
     public const ERRORS = [
-        'forbidden' => [403, 'TTS Studio only answers this machine (localhost) or a user the web server has logged in.'],
+        'forbidden' => [403, 'The server refused this request.'],
         'invalid_origin' => [403, 'TTS Studio only accepts changes from this server\'s own Studio page.'],
         'not_found' => [404, 'Route not found.'],
         'method_not_allowed' => [405, 'Method not allowed.'],

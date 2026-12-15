@@ -172,14 +172,11 @@ final class NpcInfoRead
     /**
      * Returns why a request is refused before any database or game work, or null when it may go on.
      *
-     * A web-server login is ignored: edit privileges from another machine do not grant this read.
-     *
      * @param array<string, mixed> $server The request's $_SERVER values.
      */
     public static function refusal(array $server, string $method): ?string
     {
-        $local = array_diff_key($server, ['REMOTE_USER' => true, 'AUTH_TYPE' => true]);
-        if (!LocalAccess::allows($local)) {
+        if (!LocalAccess::allows($server)) {
             return 'forbidden';
         }
         if ($method !== 'POST') {

@@ -14,7 +14,7 @@
  *   200  {"type": "bgl.game.journal", "playthrough_id", "session_id", "character_id", "name": string|null,
  *         "on_roster": bool, "offset", "entries": [BglGameJournal::entry() rows], "next_offset": int|null, "capped": bool}
  *   400  {"error": "bad_request"}
- *   403  {"error": "forbidden"}            from anywhere but this machine or a logged-in user
+ *   403  {"error": "forbidden"}            (no longer sent: LocalAccess is open)
  *   405  {"error": "method_not_allowed"}   Allow: POST
  *   409  {"error": "inactive_session"}     the load is not (or no longer) the one the server follows
  *   503  {"error": "unavailable"}
