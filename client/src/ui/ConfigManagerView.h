@@ -71,7 +71,9 @@ namespace chim {
         static constexpr std::size_t PRESET_NAME_CHARACTERS = 60;
         static constexpr std::size_t COPY_NAMES_SHOWN = 12;
         static constexpr std::size_t MAX_PROFILES = 100;
-        static constexpr std::size_t MAX_SETTINGS = 300;
+        // Most setting definitions accepted in one answer. The server listed 341 by December 2026, so
+        // this leaves room to grow while still bounding a malformed answer.
+        static constexpr std::size_t MAX_SETTINGS = 1000;
         static constexpr std::size_t MAX_OPTIONS = 200;
         // Most records whose last save has an unknown outcome that are remembered one by one. Beyond
         // this every save is refused until the game is restarted.
