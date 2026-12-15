@@ -537,6 +537,7 @@ namespace chim {
                     // Post before the reply can start. Never reserve a voice or advance the line-start gap.
                     const auto* tasks = SKSE::GetTaskInterface();
                     const auto generation = stopGeneration.load();
+                    const auto drop = dropGeneration.load();
                     if (!running || !tasks || pendingEchoes >= MAX_QUEUED_LINES) {
                         lock.unlock();
                         report(argLine, SpeechOutcome::SKIPPED);
@@ -544,10 +545,11 @@ namespace chim {
                     }
                     ++pendingEchoes;
                     lock.unlock();
-                    if (GameTask::add(tasks, [this, line = argLine, generation, epoch]() {
+                    if (GameTask::add(tasks, [this, line = argLine, generation, drop, epoch]() {
                         --pendingEchoes;
                         std::atomic_bool shown{false};
-                        if (generation != stopGeneration.load() || epoch != microphoneEpoch() || !beginOnGameThread(line, &shown)) {
+                        if (generation != stopGeneration.load() || drop != dropGeneration.load() ||
+                            epoch != microphoneEpoch() || !beginOnGameThread(line, &shown)) {
                             report(line, SpeechOutcome::SKIPPED);
                             return;
                         }
