@@ -83,7 +83,7 @@
         const search = el('input', {type: 'search', class: 'oghma-map-search', placeholder: 'Search articles', 'aria-label': 'Search the articles this NPC knows', autocomplete: 'off', spellcheck: 'false'});
         const onlyPlay = el('input', {type: 'checkbox'});
         const onlyAdvanced = el('input', {type: 'checkbox'});
-        const refresh = el('button', {type: 'button', class: 'secondary', text: 'Refresh'});
+        const refresh = el('button', {type: 'button', class: 'secondary chim-btn-sm', text: 'Refresh'});
         const trail = el('nav', {class: 'oghma-map-trail', 'aria-label': 'Oghma map level'});
         const web = svg('svg', {viewBox: `0 0 ${W} ${H}`, class: 'oghma-map-web', role: 'group', 'aria-label': 'Oghma map'});
         // The fixed backdrop: a soft orange glow in the middle and the centre's fill.
@@ -109,20 +109,20 @@
             key('Recent', svg('circle', {cx: 10, cy: 10, r: 5, class: 'oghma-map-key-gain'}), svg('circle', {cx: 10, cy: 10, r: 8.5, class: 'oghma-map-key-halo'})),
             key('Advanced', svg('circle', {cx: 10, cy: 10, r: 5.5, class: 'oghma-map-key-advanced'})),
             key('Has learned items', svg('circle', {cx: 10, cy: 10, r: 5.5, class: 'oghma-map-key-hub'}), svg('circle', {cx: 10, cy: 10, r: 8.5, class: 'oghma-map-key-ring'})));
+        // One toolbar above the web; the level trail and the legend sit on the web itself. The tab names the map, so
+        // its heading is for assistive technology only.
         host.append(
             el('section', {class: 'npc-tab-section oghma-map', 'aria-labelledby': 'npc-oghma-map-title'},
-                el('div', {class: 'npc-tab-section-head'},
-                    el('div', {}, el('h3', {id: 'npc-oghma-map-title', text: 'Oghma map'}),
-                        el('p', {text: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'})),
-                    refresh),
+                el('h3', {id: 'npc-oghma-map-title', class: 'visually-hidden', text: 'Oghma map'}),
                 notices,
-                el('div', {class: 'oghma-map-tools'}, search,
+                el('div', {class: 'oghma-map-tools', title: 'Every Oghma article this NPC can read in the active playthrough, grouped by why.'},
+                    search,
                     el('label', {class: 'oghma-map-toggle'}, onlyPlay, ' Learned in play only'),
-                    el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced only')),
-                el('div', {class: 'oghma-map-bar'}, summary, legend),
+                    el('label', {class: 'oghma-map-toggle'}, onlyAdvanced, ' Advanced only'),
+                    summary, refresh),
                 status,
                 el('div', {class: 'oghma-map-body'},
-                    el('div', {class: 'oghma-map-stage'}, trail, web, more),
+                    el('div', {class: 'oghma-map-stage'}, web, trail, legend, more),
                     el('aside', {class: 'oghma-map-side'}, details, listTitle, list))));
 
         let data = null, commonLoaded = false, generation = 0, articleGeneration = 0;
