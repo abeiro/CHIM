@@ -23,7 +23,7 @@ separately from the main NPC Save; the displayed choices come from the server.
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 (CHIM Home), four menus from `nav.menus` in `ui/nav.php` (**Playthrough**;
-**World**: Characters and Places & Lore; **Settings**: Settings (with Prompts Manager),
+**World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and **Distro Home**, a link out to the
@@ -125,7 +125,7 @@ by `assets/page-shell.css`. Both shells load that file last.
   `chim-page-head-actions`). The purpose line is short and accurate; longer
   guidance goes below the bar as lead text.
 - **Where the bar goes.** It is the first thing in the page, on every page.
-  The five Global Settings categories are pages of the Settings menu, so Settings,
+  The seven Global Settings categories are pages of the Settings menu, so Settings,
   Profiles, Narrators and Player open with the bar too. On TTS pages the
   Connectors/Studio switch sits inside the bar.
 - **New tabs.** A Control Panel tab adds its purpose line to `control_notes`
@@ -161,6 +161,23 @@ The UI is available at `/ui/` below the application path, for example
 `http://localhost/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
+Global has seven categories (the `settings_tab` keys stay as they were, so old
+links work): **Models** (`global-connectors`), **Voice** (`voice`),
+**Conversation** (`prompt-rechat`), **Knowledge** (`context-knowledge`),
+**Memory** (`ai-memory`), **World** (`world`) and **Lore** (`lore`). `settings.js`
+holds where each setting goes (`placement`), its plain label (`labels`) and its
+plain description (`descriptionText`); the server keeps its fuller description
+for the API and the assistant. Settings most players never change are marked
+advanced (`advancedSettings`) and stay hidden on Global until **Show advanced**
+(remembered in this browser); a Search or row link to one shows them. Short
+related rows (event checklists, rumor tables) share a compact card
+(`compactGroups`). Settings edited elsewhere or not by players (the assistant
+bubble's, NPC-only Background Life rules, the open mic microphone and
+calibration the game sets, test-only modes and storage caps) have no row
+(`unlistedSettings`). The **Prompt sections** list is the one control for the
+first-meeting note, player identity, power awareness, nearby and listener
+factions, ground items and active quests: the old `context.include.*` switches
+have no row and only leave a part out when a value saved earlier turned them off.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an

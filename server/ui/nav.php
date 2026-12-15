@@ -9,7 +9,7 @@
  *
  * Hrefs are relative to the UI base path (/ui). Icons are shown in navigation only.
  *
- * settings.js keeps its own copy of the five Global category keys and labels (its `categories` object), because it
+ * settings.js keeps its own copy of the seven Global category keys and labels (its `categories` object), because it
  * switches those categories in place; keep the two in step.
  *
  */
@@ -49,15 +49,17 @@ $navigation = [
         ]],
     ],
 
-    // The Settings sections: the five Global categories (settings_tab), then Profiles, Narrators and Player, which are
+    // The Settings sections: the seven Global categories (settings_tab), then Profiles, Narrators and Player, which are
     // their own pages (`page`). The CHIM menus show the categories in their Settings group and the pages under Characters.
     // The category keys stay as they were so saved links keep working.
     'settings' => [
-        ['key' => 'prompt-rechat', 'icon' => '💬', 'label' => 'Dialogue', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
         ['key' => 'global-connectors', 'icon' => '🔌', 'label' => 'Models', 'href' => '/configuration?tab=settings&settings_tab=global-connectors'],
+        ['key' => 'voice', 'icon' => '🔊', 'label' => 'Voice', 'href' => '/configuration?tab=settings&settings_tab=voice'],
+        ['key' => 'prompt-rechat', 'icon' => '💬', 'label' => 'Conversation', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
+        ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Knowledge', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
         ['key' => 'ai-memory', 'icon' => '🧠', 'label' => 'Memory', 'href' => '/configuration?tab=settings&settings_tab=ai-memory'],
-        ['key' => 'context-knowledge', 'icon' => '📚', 'label' => 'Context', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
-        ['key' => 'world', 'icon' => '🌍', 'label' => 'World rules', 'href' => '/configuration?tab=settings&settings_tab=world'],
+        ['key' => 'world', 'icon' => '🌍', 'label' => 'World', 'href' => '/configuration?tab=settings&settings_tab=world'],
+        ['key' => 'lore', 'icon' => '📜', 'label' => 'Lore', 'href' => '/configuration?tab=settings&settings_tab=lore'],
         ['key' => 'profiles', 'icon' => '🗃️', 'label' => 'Profiles', 'href' => '/configuration?tab=profiles', 'page' => true, 'page_first' => true],
         ['key' => 'narration', 'icon' => '🗣️', 'label' => 'Narrators', 'href' => '/configuration?tab=narration', 'page' => true],
         ['key' => 'player', 'icon' => '🎮', 'label' => 'Player', 'href' => '/configuration?tab=player', 'page' => true],
@@ -170,14 +172,13 @@ $navigation['chim'] = [
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
     ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
         ['oghma', 'items', 'animations', 'actions', 'locations'])],
-    // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
+    // The seven Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section.
-    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => array_merge(
-        $pick(['settings'], array_keys($categories), $categories),
-        $pick(['hub'], ['prompts', 'serverplugins'])
-    )],
+    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], array_keys($categories), $categories)],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
         ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
+    // Prompts Manager and Server Plugins: their own small section, so the Settings bar fits two lines on a laptop.
+    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick(['hub'], ['prompts', 'serverplugins'])],
 ];
 
 $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (array $section): bool => $section['items'] !== []));
