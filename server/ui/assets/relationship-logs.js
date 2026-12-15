@@ -17,8 +17,8 @@
     const FAILED = 'Relationship history could not be loaded.';
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     // Donor type filter: evaluations toward the player and NPC-to-NPC. Authored "Build with AI" edits are not save history.
-    const TYPE_FILTERS = [['', 'All Types'], ['player', 'Evaluations'], ['npc', 'NPC-to-NPC']];
-    const CHANGE_FILTERS = [['', 'All Changes'], ['up', 'Affinity increased'], ['down', 'Affinity decreased'], ['type', 'Relationship type changed']];
+    const TYPE_FILTERS = [['', 'All types'], ['player', 'Evaluations'], ['npc', 'NPC-to-NPC']];
+    const CHANGE_FILTERS = [['', 'All changes'], ['up', 'Affinity increased'], ['down', 'Affinity decreased'], ['type', 'Relationship type changed']];
 
     const el = (tag, props = {}, ...children) => {
         const node = document.createElement(tag);
@@ -109,7 +109,7 @@
             el('strong', {text: targetName(item)}), ': ',
             el('span', {className: `rel-log-delta rel-log-delta-${tone}`, 'aria-label': `Affinity change ${signed(delta)}`, text: signed(delta)}),
             typeChanged ? el('span', {className: 'rel-log-type-change', 'aria-label': `Type ${item.before_type} to ${item.after_type}`},
-                el('span', {'aria-hidden': 'true', text: '📋 '}), `${item.before_type} → ${item.after_type}`) : null,
+                `${item.before_type} → ${item.after_type}`) : null,
             el('div', {className: 'rel-log-values', text: values}));
     };
 
@@ -129,7 +129,7 @@
             ['Recorded (UTC)', recorded ?? 'Not recorded'],
         ];
         const toggle = el('button', {type: 'button', className: 'rel-log-context-toggle', 'aria-expanded': open ? 'true' : 'false', 'aria-controls': id},
-            el('span', {'aria-hidden': 'true', text: '📋 '}), open ? 'Hide Context' : 'Show Context');
+            open ? 'Hide context' : 'Show context');
         const panel = el('div', {className: 'rel-log-context', id, hidden: !open},
             el('dl', {}, facts.map(([label, value]) => el('div', {}, el('dt', {text: label}), el('dd', {text: value})))),
             el('p', {className: 'rel-log-context-note', text: 'Dialogue and evaluator replies are not stored with relationship changes.'}));
@@ -139,7 +139,7 @@
             if (show) expanded.add(index);
             else expanded.delete(index);
             toggle.setAttribute('aria-expanded', show ? 'true' : 'false');
-            toggle.lastChild.textContent = show ? 'Hide Context' : 'Show Context';
+            toggle.lastChild.textContent = show ? 'Hide context' : 'Show context';
         });
         return el('div', {className: 'rel-log-context-wrapper'}, toggle, panel);
     };
@@ -177,8 +177,8 @@
             el('span', {className: 'rel-log-stat-label', text: label}),
             el('div', {className: 'rel-log-stat-value', text: value}));
         return el('div', {className: 'rel-log-stats', role: 'group', 'aria-label': 'Relationship change counts'},
-            stat('Recorded Changes', data.items.length + (capped ? '+' : '')),
-            stat('Last Hour', recent + (capped && recent === data.items.length && recent > 0 ? '+' : '')));
+            stat('Recorded changes', data.items.length + (capped ? '+' : '')),
+            stat('Last hour', recent + (capped && recent === data.items.length && recent > 0 ? '+' : '')));
     };
     const scopeLine = data => el('p', {className: 'meta-line'}, 'Playthrough: ', el('span', {className: 'mono', text: data.playthrough_id}));
     const endNote = (data, count) => {

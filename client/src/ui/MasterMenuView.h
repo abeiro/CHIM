@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // An item located for a narrator or Make this an NPC; see features/narrator/NarratorObject.h.
@@ -29,7 +30,7 @@ namespace chim {
         static constexpr auto SET_STATE_FUNCTION = "chim4MasterMenuSetState";
         // master_menu.js sets window.chim4MasterMenuVersion; the plugin only opens a page with this
         // version. The check script gets the page load's generation appended when it is run.
-        static constexpr auto PAGE_VERSION = "18";
+        static constexpr auto PAGE_VERSION = "19";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4MasterMenuVersion)";
         // Allow one JSON character import. Ordinary commands retain the smaller bound for a name
         // and a short bio (ObjectNpcs::MAX_NAME_BYTES and MAX_BIO_BYTES), escaped as JSON.
@@ -116,9 +117,9 @@ namespace chim {
         static inline std::string health;
         static inline std::string serverBuild;
 
-        // Make this an NPC (game thread): the item noted when the menu opened becomes an NPC named argName with argBio.
-        // A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
-        static void createObjectNpc(const std::string& argName, const std::string& argBio);
+        // Make this an NPC (game thread): item argIndex of the list noted when the menu opened becomes an NPC named
+        // argName with argBio. A refusal is told in a notification and keeps the menu open; once queued, the menu closes.
+        static void createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex);
 
         // How often, and for how long, a handoff waits for the released pause to lift.
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
@@ -147,9 +148,9 @@ namespace chim {
         static inline std::uint64_t openingSequence = 0;
         // The game being played when the menu opened; its buttons do nothing for another game.
         static inline std::uint64_t openEpoch = 0;
-        // Make this an NPC: the item under the crosshair when the menu opened (its name, or why there is none), and
-        // whether the menu opens on that section. Game thread only.
-        static inline std::string objectNpcItem;
+        // Make this an NPC: the names of the items it offers, aimed item first (or why there is none), and whether
+        // the menu opens on that section. Game thread only.
+        static inline std::vector<std::string> objectNpcItems;
         static inline std::string objectNpcReason;
         static inline bool objectNpcOpen = false;
         // NPC wheel: the NPC under the crosshair when the key went down, while its tap is still undecided,

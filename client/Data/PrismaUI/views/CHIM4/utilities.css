@@ -687,9 +687,12 @@ body {
     letter-spacing: 0.06em;
 }
 
-.object-npc-item strong.is-missing {
+.object-npc-item.is-missing {
     color: #e07a6a;
-    font-weight: 400;
+}
+
+.object-npc-field[hidden] {
+    display: none;
 }
 
 .object-npc-field {
@@ -701,6 +704,7 @@ body {
 }
 
 .object-npc-field input,
+.object-npc-field select,
 .object-npc-field textarea {
     width: 100%;
     box-sizing: border-box;
@@ -711,6 +715,11 @@ body {
     color: #e9e5dc;
     font: inherit;
     font-size: 1em;
+}
+
+.object-npc-field select option {
+    background: #1d1f22;
+    color: #e9e5dc;
 }
 
 .object-npc-actions {

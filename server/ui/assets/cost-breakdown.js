@@ -377,7 +377,7 @@
     };
 
     const failure = error => {
-        const retry = el('button', {type:'button', class:'btn-base btn-primary', 'data-cost-retry':''}, 'Try again');
+        const retry = el('button', {type:'button', class:'btn-base btn-secondary', 'data-cost-retry':''}, 'Try again');
         retry.addEventListener('click', () => load(true));
         const message = el('p', {class:'error', role:'alert'}, error.message);
         content.replaceChildren(message, el('div', {class:'btn-row'}, retry, error.status === 400 ? el('a', {class:'btn-base', href: pageUrl({period:'day'})}, 'Today') : null));

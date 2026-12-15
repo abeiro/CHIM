@@ -21,7 +21,7 @@ can run on VR are listed below with their VR status.
 
 | Feature | Before | Now on VR | What it needs |
 | --- | --- | --- | --- |
-| Player update hook | 1.6.1170 only | Installed on VR 1.4.15 | `PlayerCharacter` table slot 0xAF (0xAD on SE/AE) holding SE ID 39375. Read offline from SkyrimVR.exe: slot 0xAF holds 0x1406BEC10, the VR address of 39375. Same slot-owner check as 1.6.1170. |
+| Player update hook | 1.6.1170 only | Installed on VR 1.4.15 | `PlayerCharacter` table slot 0xAF (0xAD on SE/AE) holding SE ID 39375. The verified VR slot holds 0x1406BEC10, the VR address of 39375. VR uses the input fallback for an occupied slot. Desktop can chain an existing hook. |
 | Open mic, companion comments, combat barks, bound game calls, Toast release, narrator welcome, book readings, random and bored lines | Off on VR (no player update) | On | The player update hook or the VR input fallback. Each feature's own runtime gate still applies. |
 | Smart Wait | Refused on VR | Offered | The hook, and `ToggleOpenSleepWaitMenu` (SE 51618, bit-identical in VR) and `CanSleepWait` (SE 39371). |
 | Toast | Not offered on VR | Offered | `AIProcess::SetupSpecialIdle` (38290) and `Actor::CanUseIdle` (36224), both bit-identical in VR. |

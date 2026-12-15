@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace chim {
     // Plain snapshot of the single world reference aimed at before the paused chat takes focus.
@@ -38,13 +39,21 @@ namespace chim {
         // additionally requires a loaded, attached world reference and freezes its exact cell and position.
         static nlohmann::json capture(std::string& argReason, NarratorObjectSelection* argSelection = nullptr, bool argRecent = false);
 
+        // capture()'s checks for one given reference instead of the crosshair's.
+        static nlohmann::json bind(RE::TESObjectREFR* argReference, std::string& argReason, NarratorObjectSelection* argSelection = nullptr);
+
+        // Named items within argRadius of the player that capture() would accept, nearest first, at most argLimit.
+        // Each comes with its opening snapshot, as capture() with a selection gives.
+        static std::vector<NarratorObjectSelection> nearby(float argRadius, std::size_t argLimit);
+
         // Game thread, from the crosshair change event: remembers argReference, when it is an item rather than an
         // actor, as the item last aimed at. capture() with argRecent uses it for a few seconds once the crosshair
         // shows nothing, as while a power is cast or a menu opens.
         static void noteAimed(RE::TESObjectREFR* argReference);
 
-        // Revalidates the same world instance during the paused opening; never adopts another target.
-        static bool revalidate(const NarratorObjectSelection& argSelection);
+        // Revalidates the same world instance during the paused opening; never adopts another target. argChosen
+        // is set for an item the player picked from a list, which need not be the one under the crosshair.
+        static bool revalidate(const NarratorObjectSelection& argSelection, bool argChosen = false);
 
         // Finds the exact bound reference and confirms the player can address it now: it is under the
         // crosshair, held as the one count-1 inventory entry that names it, or revalidated from the current

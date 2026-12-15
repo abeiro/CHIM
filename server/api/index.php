@@ -827,6 +827,7 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             $decoded = (object) array_intersect_key((array) $decoded, array_flip([
                 'type', 'playthrough_id', 'session_id', 'chain_id', 'gamets', 'gametm',
                 'speaker_rid', 'speaker_character_id', 'load_generation', 'client_load_id',
+                'multichat', 'conversation_id', 'generations', 'partner_chain',
             ]));
             $body = json_encode($decoded, JSON_THROW_ON_ERROR);
         }

@@ -45,7 +45,6 @@ final class DirectorMomentsTest extends TestCase
         Playthrough::restoreLoad(self::PLAYTHROUGH, 1000, null, self::SESSION);
         $this->settings = [
             ConfigManager::DIRECTOR_AUTO_ENABLED => true,
-            ConfigManager::DIRECTOR_ENABLED => true,
             ConfigManager::DIRECTOR_AUTO_CHANCE => 100,
             ConfigManager::DIRECTOR_AUTO_MIN_GAP_SECONDS => 300,
             ConfigManager::DIRECTOR_AUTO_MAX_PER_HOUR => 4,

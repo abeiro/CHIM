@@ -294,7 +294,7 @@ namespace chim {
             StatusHudView::poll();
         }
 
-        // Leave the original engine update first, exactly once per native call.
+        // Run the previous update (including any earlier hook) once before polling our services.
         void pollAfterPlayerUpdate(RE::PlayerCharacter* argPlayer, float argDelta) {
             originalPlayerUpdate.load()(argPlayer, argDelta);
             pollPlayerServices(argPlayer);
@@ -333,7 +333,26 @@ namespace chim {
             return name.substr(name.find_last_of("\\/") + 1);
         }
 
-        // Only a slot conflict on a supported VR runtime can use the existing input pump.
+        // A chained callback must stay callable for the lifetime of the player update hook.
+        // Reject private trampolines, non-code pages and unexpected targets in the game or our own image.
+        bool retainUpdateHook(std::uintptr_t argAddress) {
+            const auto* target = reinterpret_cast<const char*>(argAddress);
+            MEMORY_BASIC_INFORMATION page{};
+            MEMORY_BASIC_INFORMATION ownPage{};
+            if (!argAddress || !VirtualQuery(target, &page, sizeof(page)) || page.State != MEM_COMMIT || page.Type != MEM_IMAGE ||
+                (page.Protect != PAGE_EXECUTE && page.Protect != PAGE_EXECUTE_READ &&
+                    page.Protect != PAGE_EXECUTE_READWRITE && page.Protect != PAGE_EXECUTE_WRITECOPY) ||
+                page.AllocationBase == GetModuleHandleW(nullptr) ||
+                !VirtualQuery(reinterpret_cast<const void*>(&pollAfterPlayerUpdate), &ownPage, sizeof(ownPage)) ||
+                page.AllocationBase == ownPage.AllocationBase) {
+                return false;
+            }
+            HMODULE module = nullptr;
+            constexpr auto FLAGS = GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN;
+            return GetModuleHandleExA(FLAGS, target, &module) && module == page.AllocationBase;
+        }
+
+        // Chain a verified desktop hook. VR keeps its separate input pump for occupied slots.
         bool installPlayerUpdate(bool argVoice) {
             if (playerUpdateInstalled.load()) {
                 return true;
@@ -358,14 +377,15 @@ namespace chim {
             const auto current = slots[UPDATE_SLOT];
             const auto expected = expectedUpdate.address();
             const auto owned = reinterpret_cast<std::uintptr_t>(&pollAfterPlayerUpdate);
-            if (current == owned && originalPlayerUpdate.load() == reinterpret_cast<PlayerUpdate>(expected)) {
+            if (current == owned && originalPlayerUpdate.load()) {
                 if (argVoice) {
                     voicePolling = true;
                 }
                 spdlog::info("player_update_hook_already_installed voice={}", voicePolling.load());
                 return true;
             }
-            if (current != expected) {
+            const bool chained = current != expected;
+            if (chained && (vr || originalPlayerUpdate.load() || !retainUpdateHook(current))) {
                 spdlog::warn("player_update_hook_refused reason=slot_mismatch version={} slot={:#x} current={:#x} expected={:#x} module={}",
                     version.string("."), UPDATE_SLOT, current, expected, updateModule(current));
                 if (vr && current && current != owned && !originalPlayerUpdate.load() && GameTask::setVrUpdate(pollVrPlayerServices)) {
@@ -376,14 +396,19 @@ namespace chim {
                 return false;
             }
 
-            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(expected);
-            table.write_vfunc(UPDATE_SLOT, &pollAfterPlayerUpdate);
-            if (slots[UPDATE_SLOT] != owned) {
+            // Publish the predecessor before installing our callback. Recheck the slot at the write.
+            originalPlayerUpdate = reinterpret_cast<PlayerUpdate>(current);
+            const auto slot = reinterpret_cast<std::uintptr_t>(&slots[UPDATE_SLOT]);
+            if (!REL::safe_write(slot, &owned, sizeof(owned), &current, sizeof(current)) || slots[UPDATE_SLOT] != owned) {
                 spdlog::warn("player_update_hook_refused reason=slot_write_failed version={} slot={:#x}", version.string("."), UPDATE_SLOT);
                 return false;
             }
             voicePolling = argVoice;
-            spdlog::info("player_update_hook_installed version={} voice={}", version.string("."), argVoice);
+            if (chained) {
+                spdlog::info("player_update_hook_chained version={} module={} voice={}", version.string("."), updateModule(current), argVoice);
+            } else {
+                spdlog::info("player_update_hook_installed version={} voice={}", version.string("."), argVoice);
+            }
             return true;
         }
 

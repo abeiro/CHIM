@@ -833,20 +833,6 @@ namespace chim {
         return false;
     }
 
-    // Sample only physical output from this load. Never publish a partial line as a receipt.
-    void SpeakerManager::sampleBackground(std::uint64_t argEpoch, std::vector<std::string>& argLines) {
-        for (std::size_t i = 1; i < queueCount() && argLines.size() < 12; ++i) {
-            auto& speaker = get(i);
-            auto& audio = AudioManager::get(i);
-            std::lock_guard lock(speaker.mutex);
-            if (speaker.speaking && speaker.sceneEpoch == argEpoch && !speaker.sceneText.empty() &&
-                speaker.speakerVoice && audio.playingId() == speaker.speakerVoice && audio.outputStartedId() == speaker.speakerVoice &&
-                std::ranges::find(argLines, speaker.sceneText) == argLines.end()) {
-                argLines.push_back(speaker.sceneText);
-            }
-        }
-    }
-
     bool SpeakerManager::hasLineFor(RE::FormID argActorId) {
         if (channel == 0) {
             for (std::size_t i = 1; i < voiceSlots(); ++i) {
@@ -1404,13 +1390,6 @@ namespace chim {
                 lineId = player.play(wav, volume, replayable || argLine.bardSong || trackRechat || trackScene ||
                     trackPresentation || trackRelationship || argLine.commentCurrent || argOutputProof);
                 speakerVoice = lineId;
-                if (channel && trackScene && lineId) {
-                    sceneEpoch = originEpoch;
-                    sceneText = argLine.text;
-                } else {
-                    sceneEpoch = 0;
-                    sceneText.clear();
-                }
                 aborted = argLine.bardSong && !lineId;
             }
         }

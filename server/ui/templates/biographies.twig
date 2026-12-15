@@ -16,8 +16,8 @@
 {% block library_title %}NPC Biographies{% endblock %}
 {% block library_intro %}Create custom character profiles for AI NPCs during roleplay{% endblock %}
 {% block library_batch %}
-            <h3><strong>Names are labels. A template applies only through its stable plugin and local FormID binding.</strong></h3>
-            <h4>Uploaded rows are reviewed first and saved as new, unbound, disabled authored templates.</h4>
+            <p><strong>Names are labels. A template applies only through its stable plugin and local FormID binding.</strong></p>
+            <p>Uploaded rows are reviewed first and saved as new, unbound, disabled authored templates.</p>
             <div>
                 <label for="csv_file">Select .csv or native .json file to upload:</label>
                 <br>
@@ -25,17 +25,17 @@
             </div>
             <div class="button-group">
                 <button type="button" class="action-button upload-csv" data-bio-transfer="import" disabled>Upload CSV</button>
-                <button type="button" class="action-button download-csv" data-bio-transfer="example" disabled>Download Example CSV</button>
-                <button type="button" class="action-button bio-export" data-bio-transfer="export-csv" disabled>Export My Templates (CSV)</button>
-                <button type="button" class="action-button bio-export" data-bio-transfer="export-json" disabled>Export My Templates (JSON)</button>
+                <button type="button" class="action-button download-csv" data-bio-transfer="example" disabled>Download example CSV</button>
+                <button type="button" class="action-button bio-export" data-bio-transfer="export-csv" disabled>Export my templates (CSV)</button>
+                <button type="button" class="action-button bio-export" data-bio-transfer="export-json" disabled>Export my templates (JSON)</button>
             </div>
             <p class="bio-transfer-status" role="status" data-bio-transfer-status></p>
             <p><strong>Relationships column:</strong> Relationship text is kept with the template as seed notes. It does not create directed relationships.</p>
             <p>Uploaded templates show as <strong>Custom</strong>; templates you type or copy here show as <strong>Manual</strong>. Uploads never change <strong>Stock</strong> biographies or existing NPCs. Each upload is validated as a whole, and a repeated name or an enabled binding conflict refuses the complete batch.</p>
             <p>Stock biographies stay read-only. <strong>Edit copy</strong> on a Stock row creates a Manual copy, which you can bind and enable for future registrations.</p>
-            <p><strong>Export My Templates:</strong> Download all your Custom and Manual templates for backup or sharing. CSV matches the classic column order. Native JSON also keeps bindings, enabled state and structured goals.</p>
+            <p><strong>Export my templates:</strong> Download all your Custom and Manual templates for backup or sharing. CSV matches the classic column order. Native JSON also keeps bindings, enabled state and structured goals.</p>
             <p>You can download a backup of the full character database in the
-            <a href="https://discord.gg/NDn9qud2ug" target="_blank" rel="noopener">csv files channel in our discord</a>.
+            <a href="https://discord.gg/NDn9qud2ug" target="_blank" rel="noopener">CSV files channel in our Discord</a>.
             </p>
 {% endblock %}
 {# biographies.js fills the list links and opens the Database Management card while Recently deleted is in use. #}
@@ -44,18 +44,18 @@
             <p class="bio-manage-label" id="bio-stores-label">Manage biographies:</p>
             <nav class="bio-stores" aria-labelledby="bio-stores-label" data-bio-stores></nav>
             <div class="button-group bio-store-reset">
-                <button type="button" class="btn-danger" data-bio-transfer="delete" disabled>Delete All Custom &amp; Manual Templates</button>
-                <button type="button" class="btn-base" data-bio-transfer="restore" disabled>Restore All Deleted Templates</button>
+                <button type="button" class="btn-danger" data-bio-transfer="delete" disabled>Delete all Custom &amp; Manual templates</button>
+                <button type="button" class="btn-base" data-bio-transfer="restore" disabled>Restore all deleted templates</button>
             </div>
             <p>Delete moves every Custom and Manual template to Recently deleted. Nothing is erased, and Restore brings them back under the same IDs.</p>
 {% endblock %}
-{% block library_database_title %}NPC Bio Templates Database{% endblock %}
+{% block library_database_title %}NPC bio templates database{% endblock %}
 {% block library_database_body %}
         {# Shared library toolbar (herika/shell-pilot.css): filters, then Add New Entry and Search, in visual and Tab order. biographies.js fills the letters and the Sort Order links (as on Oghma). #}
         <div class="chim-library-toolbar">
             <div class="chim-library-filters">
                 <div class="chim-library-filter">
-                    <strong class="chim-library-filter-label" id="bio-letter-label">Filter by Name:</strong>
+                    <strong class="chim-library-filter-label" id="bio-letter-label">Filter by name:</strong>
                     <nav class="filter-buttons bio-alphabet" aria-labelledby="bio-letter-label" data-bio-letters></nav>
                 </div>
                 <div class="chim-library-filter chim-library-filter--fixed">
@@ -63,12 +63,12 @@
                     <div class="filter-buttons" role="group" aria-labelledby="bio-source-label" data-library-source></div>
                 </div>
                 <div class="chim-library-filter chim-library-filter--fixed">
-                    <strong class="chim-library-filter-label" id="bio-sort-label">Sort Order:</strong>
+                    <strong class="chim-library-filter-label" id="bio-sort-label">Sort order:</strong>
                     <div class="filter-buttons" role="group" aria-labelledby="bio-sort-label" data-bio-sort></div>
                 </div>
             </div>
             <div class="action-container">
-                <button type="button" class="action-button add-new" data-bio-add disabled>Add New Entry</button>
+                <button type="button" class="action-button add-new" data-bio-add disabled>Add new entry</button>
                 <form class="search-container" role="search" data-bio-search>
                     <input type="text" id="searchBox" name="q" maxlength="128" placeholder="Search NPC names..." aria-label="Search NPC names">
                     <button type="submit" class="action-button edit">Search</button>

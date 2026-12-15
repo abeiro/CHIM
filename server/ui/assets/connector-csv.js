@@ -107,7 +107,7 @@ window.ChimConnectorCSV = (() => {
                     }));
                     if (left || locked() || !root.isConnected) return;
                     const dialog = document.createElement('dialog'); dialog.className = 'connector-action-dialog connector-import-dialog'; dialog.setAttribute('aria-labelledby','connector-import-title');
-                    dialog.innerHTML = '<form><h2 id="connector-import-title">Import Connectors</h2><p>Each file creates a new connector. Review its name, driver and local shared key. Saved IDs are not reused. No provider is called.</p><div data-rows></div><p role="status"></p><div class="btn-row"><button type="button" class="btn-cancel">Cancel</button><button type="submit" class="btn-save">Import Connectors</button></div></form>';
+                    dialog.innerHTML = '<form><h2 id="connector-import-title">Import connectors</h2><p>Each file creates a new connector. Review its name, driver and local shared key. Saved IDs are not reused. No provider is called.</p><div data-rows></div><p role="status"></p><div class="btn-row"><button type="button" class="btn-cancel">Cancel</button><button type="submit" class="btn-save">Import connectors</button></div></form>';
                     const form = dialog.querySelector('form'); const cancel = form.querySelector('[type=button]'); const apply = form.querySelector('[type=submit]'); const notice = form.querySelector('[role=status]');
                     const field = (parent,title,control) => { const label = document.createElement('label'); label.append(document.createTextNode(title),control); parent.append(label); return control; };
                     for (const row of rows) {

@@ -68,9 +68,15 @@ namespace chim {
             return static_cast<PRISMA_UI_API::IVPrismaUI1*>(argPrisma);
         }
 
-        // The item Make this an NPC binds: the one under the crosshair when the menu opened. The type belongs to the
-        // narrator feature, so it stays out of the header. Game thread only.
-        std::optional<NarratorObjectSelection> objectNpcTarget;
+        // The items Make this an NPC offers, in the page's list order: the one under the crosshair when the menu
+        // opened first, then named items nearby, nearest first. The type belongs to the narrator feature, so it stays
+        // out of the header. Game thread only.
+        std::vector<NarratorObjectSelection> objectNpcChoices;
+        // How far the list looks for items (about 15 m), and how many it offers.
+        constexpr float       OBJECT_NPC_RADIUS = 1024.0f;
+        constexpr std::size_t MAX_OBJECT_NPC_CHOICES = 24;
+        // Skyrim units in one metre, for the distances the list shows.
+        constexpr float UNITS_PER_METRE = 70.0f;
         // The item the chat handed over and when, for the opening that follows its title press.
         std::optional<NarratorObjectSelection> handedObject;
         std::chrono::steady_clock::time_point handedAt;
@@ -121,8 +127,10 @@ namespace chim {
         // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
         // without a key, since the MCM can bind [Menu] ToggleKey while the game runs.
         ViewSupport::listenForKeyEdges([](std::uint32_t argKey, bool argDown, bool argUp, float argHeldSeconds) {
+            // On 1.6.1170 the input sink can run off the game thread, where the Make this an NPC item capture
+            // refuses to read anything, so the key is handled as a game task, as the Interact key is.
             if (const auto toggleKey = Config::key(Hotkey::MenuToggle); toggleKey != 0 && argKey == toggleKey) {
-                onMenuKey(argDown, argUp, argHeldSeconds);
+                ViewSupport::onGameThread([argDown, argUp, argHeldSeconds]() { onMenuKey(argDown, argUp, argHeldSeconds); });
             }
         });
         prisma = UiHost::request();
@@ -323,9 +331,9 @@ namespace chim {
         handoffTicket.fetch_add(1);
         ++openingSequence;
         openEpoch = LoadEpoch::current();
-        // The item under the crosshair now is the one Make this an NPC offers, named as the game shows it.
-        objectNpcTarget.reset();
-        objectNpcItem.clear();
+        // The item under the crosshair now is the one Make this an NPC offers first, named as the game shows it.
+        objectNpcChoices.clear();
+        objectNpcItems.clear();
         objectNpcReason.clear();
         configureNpcId = npcWheelId;
         if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton()); aimed && configureNpcId == 0) {
@@ -345,23 +353,42 @@ namespace chim {
         }
         handedObject.reset();
         if (found) {
-            objectNpcReason.clear();
             auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(selection.reference);
-            objectNpcItem = reference ? Text::limit(Text::from(reference->GetDisplayFullName()), 128) : std::string();
-            if (objectNpcItem.empty()) {
-                objectNpcItem = "this item";
+            auto name = reference ? Text::limit(Text::from(reference->GetDisplayFullName()), 100) : std::string();
+            objectNpcItems.push_back((name.empty() ? std::string("This item") : name) + " (aimed at)");
+            objectNpcChoices.push_back(std::move(selection));
+        }
+        // Then the named items around, so an item the crosshair will not pick can still be chosen. One already an
+        // object NPC is left out; a talking object is refused when the player presses Create.
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        for (auto& nearby : NarratorObject::nearby(OBJECT_NPC_RADIUS, MAX_OBJECT_NPC_CHOICES)) {
+            if (objectNpcChoices.size() >= MAX_OBJECT_NPC_CHOICES) {
+                break;
             }
-            objectNpcTarget = std::move(selection);
+            const bool listed = std::ranges::any_of(objectNpcChoices, [&nearby](const NarratorObjectSelection& argChoice) {
+                return argChoice.reference == nearby.reference;
+            });
+            auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(nearby.reference);
+            if (listed || !reference || !player || ObjectNpcs::isBound(nearby.binding)) {
+                continue;
+            }
+            const auto metres = std::max(1L, std::lround(player->GetPosition().GetDistance(reference->GetPosition()) / UNITS_PER_METRE));
+            objectNpcItems.push_back(Text::limit(Text::from(reference->GetDisplayFullName()), 100) + ", " + std::to_string(metres) + " m away");
+            objectNpcChoices.push_back(std::move(nearby));
+        }
+        if (!objectNpcChoices.empty()) {
+            objectNpcReason.clear();
         } else if (objectNpcReason.empty()) {
-            objectNpcReason = "Aim at one item, then open the CHIM menu.";
+            objectNpcReason = "No item here can become an NPC. Aim at one item, then open the CHIM menu.";
         }
         if (!found) {
             const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton());
             const auto* aimedBase = aimed ? aimed->GetBaseObject() : nullptr;
-            spdlog::info("object_npc_no_item reason=\"{}\" power={} crosshair={:08X} base_type={}", objectNpcReason, objectNpcOpen,
-                aimed ? aimed->GetFormID() : 0, aimedBase ? static_cast<int>(aimedBase->GetFormType()) : -1);
+            spdlog::info("object_npc_no_item reason=\"{}\" power={} crosshair={:08X} base_type={} nearby={}", objectNpcReason, objectNpcOpen,
+                aimed ? aimed->GetFormID() : 0, aimedBase ? static_cast<int>(aimedBase->GetFormType()) : -1, objectNpcChoices.size());
         } else {
-            spdlog::info("object_npc_item_found reference={:08X} power={}", objectNpcTarget ? objectNpcTarget->reference : 0, objectNpcOpen);
+            spdlog::info("object_npc_item_found reference={:08X} power={} nearby={}", objectNpcChoices.front().reference, objectNpcOpen,
+                objectNpcChoices.size() - 1);
         }
         sendState();
         api(prisma)->Show(view);
@@ -448,7 +475,7 @@ namespace chim {
         checking = false;
         ++openingSequence;
         objectNpcOpen = false;
-        objectNpcTarget.reset();
+        objectNpcChoices.clear();
         npcWheelId = 0;
     }
 
@@ -526,8 +553,8 @@ namespace chim {
             {"infoHudVisible", StatusHudView::isEnabled()},
             // A socket client id means the plugin is connected to the CHIM server now.
             {"server", !ServerSocket::get().clientId().empty()},
-            // Make this an NPC: the item's name, or why there is none, and whether the page opens on that section.
-            {"objectNpc", {{"item", objectNpcItem}, {"reason", objectNpcTarget ? std::string() : objectNpcReason}, {"open", objectNpcOpen}}},
+            // Make this an NPC: the items it offers, or why there is none, and whether the page opens on that section.
+            {"objectNpc", {{"items", objectNpcItems}, {"reason", objectNpcReason}, {"open", objectNpcOpen}}},
             {"npc", npc}, {"version", version}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
@@ -777,7 +804,10 @@ namespace chim {
         } else if (action == "settings") {
             handOff("settings", []() { ConfigManagerView::openFromMenu(); });
         } else if (action == "objectNpcCreate") {
-            createObjectNpc(readText("name"), readText("bio"));
+            // The list position the page chose; anything but a whole number in the list is refused by createObjectNpc.
+            const auto item = command.find("item");
+            const auto index = item != command.end() && item->is_number_unsigned() ? item->get<std::size_t>() : objectNpcChoices.size();
+            createObjectNpc(readText("name"), readText("bio"), index);
         } else if (action == "context") {
             // Only the passive viewer is shown or hidden; the menu stays open and shows the new state.
             ChatView::setContextVisible(!ChatView::isContextVisible());
@@ -850,22 +880,28 @@ namespace chim {
         argOpen();
     }
 
-    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio) {
-        // The item noted at opening is checked again now; a talking object keeps its private definition.
+    void MasterMenuView::createObjectNpc(const std::string& argName, const std::string& argBio, std::size_t argIndex) {
+        // The item chosen from the list noted at opening is checked again now; a talking object keeps its private
+        // definition. A listed item need not be the one under the crosshair.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
-        if (!session || !objectNpcTarget || !NarratorObject::revalidate(*objectNpcTarget)) {
+        if (!session || argIndex >= objectNpcChoices.size()) {
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
+            return;
+        }
+        const auto target = objectNpcChoices[argIndex];
+        if (!NarratorObject::revalidate(target, true)) {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: aim at one item, then open the CHIM menu to make it an NPC.", nullptr, false);
             return;
         }
         if (const auto view = NarratorCheckpoint::view(*session)) {
             for (const auto& entry : view->narrators) {
-                if (entry.is_object() && entry.contains("object") && entry["object"] == objectNpcTarget->binding) {
+                if (entry.is_object() && entry.contains("object") && entry["object"] == target.binding) {
                     RE::SendHUDMessage::ShowHUDMessage("CHIM: this item is a talking object already.", nullptr, false);
                     return;
                 }
             }
         }
-        const auto problem = ObjectNpcs::create(*session, objectNpcTarget->binding, argName, argBio);
+        const auto problem = ObjectNpcs::create(*session, target.binding, argName, argBio);
         if (!problem.empty()) {
             RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
             return;

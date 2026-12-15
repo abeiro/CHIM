@@ -1,6 +1,6 @@
 # Object NPCs
 
-Aim at one item, such as a skull on a table, and open the CHIM menu (or cast the **Make this an NPC** power, which opens it there). Under **Make this an NPC**, which names the item, type a name and a short bio, then press **Make this an NPC**. The item becomes a real NPC: the server registers it like any NPC, it hears the player and the events around it, other NPCs know it is there, and it builds memories across saves.
+Aim at one item, such as a skull on a table, and open the CHIM menu (or cast the **Make this an NPC** power, which opens it there). Under **Make this an NPC**, choose the item from the list, type a name and a short bio, then press **Make this an NPC**. The list offers the aimed item first, then up to 24 named items within about 15 m that pass the same binding rules, nearest first; items already object NPCs are left out. The item becomes a real NPC: the server registers it like any NPC, it hears the player and the events around it, other NPCs know it is there, and it builds memories across saves.
 
 An object NPC is not a talking object. A talking object (`narrators.md`) is a private narrator definition bound to an item; its text never reaches NPC prompts. An object NPC is public, like any NPC. The two refuse each other: an object that is one can never become the other.
 

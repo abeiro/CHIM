@@ -8,6 +8,7 @@
 #include "features/references/ReferenceResolver.h"
 #include "skyrim/ActorCondition.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -217,7 +218,15 @@ namespace chim {
         if (!aimed && argRecent) {
             aimed = lookedAtItem();
         }
-        auto* reference = aimed.get();
+        return bind(aimed.get(), argReason, argSelection);
+    }
+
+    Json NarratorObject::bind(RE::TESObjectREFR* argReference, std::string& argReason, NarratorObjectSelection* argSelection) {
+        if (!ActorCondition::onMainThread()) {
+            argReason = "The object cannot be read right now.";
+            return nullptr;
+        }
+        auto* reference = argReference;
         const auto* base = reference ? reference->GetBaseObject() : nullptr;
         if (!reference || !base || reference->As<RE::Actor>() || reference->IsDisabled() || reference->IsDeleted()) {
             argReason = "Look at an item first. Stand close enough to see its name under the crosshair.";
@@ -278,7 +287,51 @@ namespace chim {
         recentAimedAt = std::chrono::steady_clock::now();
     }
 
-    bool NarratorObject::revalidate(const NarratorObjectSelection& argSelection) {
+    std::vector<NarratorObjectSelection> NarratorObject::nearby(float argRadius, std::size_t argLimit) {
+        // Every candidate passes the same checks as an aimed item, so a listed item can always be bound.
+        std::vector<std::pair<float, NarratorObjectSelection>> found;
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* tes = RE::TES::GetSingleton();
+        if (!ActorCondition::onMainThread() || !player || !tes || argLimit == 0) {
+            return {};
+        }
+        const auto origin = player->GetPosition();
+        std::size_t visits = 0;
+        const auto visit = [&](RE::TESObjectREFR* argCandidate) {
+            if (++visits > MAX_LOOK_VISITS) {
+                return RE::BSContainer::ForEachResult::kStop;
+            }
+            const auto* base = argCandidate ? argCandidate->GetBaseObject() : nullptr;
+            // Unnamed references are mostly triggers and markers, which the player could not pick from a list.
+            const char* name = base ? argCandidate->GetDisplayFullName() : nullptr;
+            if (!base || !lookable(*base) || !argCandidate->Is3DLoaded() || !name || *name == '\0') {
+                return RE::BSContainer::ForEachResult::kContinue;
+            }
+            std::string reason;
+            NarratorObjectSelection selection;
+            if (!bind(argCandidate, reason, &selection).is_null()) {
+                found.emplace_back(origin.GetDistance(argCandidate->GetPosition()), std::move(selection));
+            }
+            return RE::BSContainer::ForEachResult::kContinue;
+        };
+        for (auto* cell : LoadedCells::aroundPlayer(*tes, *player, argRadius)) {
+            if (visits > MAX_LOOK_VISITS) {
+                break;
+            }
+            cell->ForEachReferenceInRange(origin, argRadius, visit);
+        }
+        std::ranges::sort(found, {}, &std::pair<float, NarratorObjectSelection>::first);
+        std::vector<NarratorObjectSelection> nearest;
+        for (auto& entry : found) {
+            if (nearest.size() >= argLimit) {
+                break;
+            }
+            nearest.push_back(std::move(entry.second));
+        }
+        return nearest;
+    }
+
+    bool NarratorObject::revalidate(const NarratorObjectSelection& argSelection, bool argChosen) {
         // Focus may remove the live crosshair pick. Its absence never authorizes a new object:
         // the original reference, base, cell and position must still match while the game is paused.
         if (!ActorCondition::onMainThread()) {
@@ -310,6 +363,9 @@ namespace chim {
         if (std::array<float, 3>{playerPosition.x, playerPosition.y, playerPosition.z} != argSelection.playerPosition ||
             std::array<float, 3>{playerAngle.x, playerAngle.y, playerAngle.z} != argSelection.playerAngle) {
             return false;
+        }
+        if (argChosen) {
+            return true;
         }
         auto* pick = RE::CrosshairPickData::GetSingleton();
         const auto aimed = Crosshair::target(pick);

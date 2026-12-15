@@ -78,7 +78,7 @@
     max-height: 94vh;
     padding: 0;
     border: 1px solid rgba(242, 124, 17, 0.5);
-    border-radius: 6px;
+    border-radius: 12px;
     background: #1b1b1b;
     color: inherit;
 }
@@ -111,4 +111,4 @@ body.herika-pilot .roleplay-page [data-soulgaze] button.sg-filter[aria-pressed="
 /* Upload is a label around a file input, so it gets the button look here. */
 body.herika-pilot .roleplay-page [data-soulgaze] .sg-upload { padding: 4px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; background: #383838; font-weight: 600; }
 body.herika-pilot .roleplay-page [data-soulgaze] .sg-upload:hover { border-color: rgb(242, 124, 17); }
-[data-soulgaze] .sg-subhead { margin: 16px 0 4px; font-size: 1rem; color: rgb(242, 124, 17); }
+[data-soulgaze] .sg-subhead { margin: 16px 0 4px; font-family: 'MagicCards', sans-serif; font-size: 1rem; letter-spacing: 1.5px; word-spacing: 0.35em; color: rgb(242, 124, 17); }

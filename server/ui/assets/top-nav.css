@@ -95,6 +95,9 @@ summary.chim-top-link::after { content: '▾'; color: var(--chim-text-muted, #aa
     background: #1a1a1a;
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
 }
+/* A bar menu's panel is as wide as its widest page: positioned from a narrow title, it would otherwise keep each column
+   at its minimum and long names (Playthrough Management) would run past the edge. The Pages menu keeps its own width. */
+.chim-top-menus .chim-top-panel { width: max-content; max-width: calc(100vw - 24px); gap: 10px 20px; padding: 12px; }
 /* A closed menu's panel takes no room: Chrome still lays out closed <details> content that sets its own display. */
 .chim-top-menu:not([open]) > .chim-top-panel { display: none; }
 /* A menu's sections sit side by side (--chim-panel-columns); later menus open leftwards from their right edge. */

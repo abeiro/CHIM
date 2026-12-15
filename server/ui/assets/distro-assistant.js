@@ -71,8 +71,10 @@
     panel.id = 'chim-assistant-panel';
     panel.hidden = true;
     panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-labelledby', 'chim-assistant-title');
     var top = el('div', 'da-top');
     var title = el('h2', 'da-title', 'Assistant');
+    title.id = 'chim-assistant-title';
     var chip = el('span', 'da-chip', '…');
     var gear = iconButton('gear', 'Assistant settings', function () { showView(state.view === 'settings' ? 'chat' : 'settings'); });
     top.appendChild(title);

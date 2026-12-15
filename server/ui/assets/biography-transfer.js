@@ -269,7 +269,7 @@ window.ChimBiographyTransfer = (() => {
             let inFlight = false, unknown = false, applied = false, preview = null, page = 0;
             const restore = operation === 'restore';
             setDirty(true);
-            const {body,footer,cancel,close} = makeDialog(restore ? 'Restore All Deleted Templates' : 'Delete All Custom & Manual Templates',opener,()=>!inFlight,()=>setDirty(false));
+            const {body,footer,cancel,close} = makeDialog(restore ? 'Restore all deleted templates' : 'Delete all custom & manual templates',opener,()=>!inFlight,()=>setDirty(false));
             body.innerHTML = '<p data-scope></p><p data-summary></p><div class="button-group bio-pager"><button type="button" class="action-button" data-previous>Previous review page</button><button type="button" class="action-button" data-next>Next review page</button><span data-page></span></div><ul data-rows class="bio-review-list"></ul><label class="bio-check"><input type="checkbox" data-confirm> I reviewed this complete set and its saved enabled states.</label><p role="status" class="bio-status"></p>';
             footer.insertAdjacentHTML('afterbegin','<button type="button" class="action-button" data-refresh>Refresh review</button><button type="button" class="' + (restore ? 'btn-save' : 'btn-danger') + '" data-apply></button>');
             body.querySelector('[data-scope]').textContent = restore

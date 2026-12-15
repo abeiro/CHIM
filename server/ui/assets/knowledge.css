@@ -6,9 +6,6 @@
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css), on the Authored Transfers view too; this file
    styles what is inside them. The Factory Catalog view keeps the embed padding below and its own narrow column. */
 
-/* The donor Upload is a submit <input>, so chim-theme's submit rule made it green; the Upload JSON link gets the same colours. */
-.knowledge-page a.action-button.upload-csv { border-color: #4c996b !important; background: #2f714b !important; color: #fff !important; }
-
 /* chim: replaces the donor tab strip; a plain link under Database Management opens the authored-only list. */
 .knowledge-page .oghma-custom-link { margin: 14px 0 0; }
 .knowledge-page .content-section label,
@@ -148,6 +145,8 @@ dialog.oghma-modal .modal-container {
     border: 1px solid #3a3a3a;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
+/* Phone width: the dialog fills the screen with a small margin, as on Locations. */
+@media (max-width: 600px) { dialog.oghma-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
 dialog.oghma-modal .modal-header { display: block; padding: 20px 24px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
 dialog.oghma-modal .modal-title { color: rgb(242, 124, 17); font-family: 'MagicCards', serif; font-size: 1.4em; word-spacing: 6px; margin: 0; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); }
 dialog.oghma-modal .modal-title:focus { outline: none; }
@@ -209,8 +208,7 @@ dialog.oghma-modal .modal-footer-note { margin: 0 auto 0 0; align-self: center; 
 dialog.oghma-modal [hidden] { display: none !important; }
 
 /* Factory catalog sync: donor ui/oghma_reset.php inline <style> (.wrap, .panel, .danger, .error). */
-.oghma-catalog-page .wrap { max-width: 920px; margin: auto; padding: 24px; color: #eee; font-family: Arial, sans-serif; }
-.oghma-catalog-page .wrap h1 { font-family: Arial, sans-serif; font-size: 2em; color: #eee; word-spacing: normal; text-shadow: none; }
+.oghma-catalog-page .wrap { color: #eee; font-family: Arial, sans-serif; }
 .oghma-catalog-page .panel { background: #242424; border: 1px solid #444; border-radius: 10px; padding: 16px; margin: 12px 0; }
 .oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.25em; color: #eee; word-spacing: normal; }
 .oghma-catalog-page .danger { border-color: #9f5537; }
@@ -227,7 +225,6 @@ dialog.oghma-modal [hidden] { display: none !important; }
 .oghma-catalog-page [data-collisions] li { margin: 8px 0; }
 .oghma-catalog-page input[type="checkbox"] { width: auto; margin-right: 6px; }
 .oghma-catalog-page form[data-sync] { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-.oghma-catalog-page .oghma-back { margin: 0; }
 
 /* Authored transfers: the shared library card grid, with the reviewed write below it. */
 .oghma-authored-page .oghma-notice, .oghma-authored-page .oghma-alert { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(26, 26, 26, 0.6); }

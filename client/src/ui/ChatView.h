@@ -40,6 +40,7 @@ namespace chim {
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
         static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
         static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
+        static constexpr auto SET_MULTICHAT_FUNCTION = "chim4ChatSetMultichat";
         static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
         // The server setting behind the LLM Model control, the one the Info HUD shows as LLM mode.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
@@ -97,7 +98,8 @@ namespace chim {
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
         // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "41";
+        // Version 42 adds the saved Multichat switch.
+        static constexpr auto PAGE_VERSION = "42";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,

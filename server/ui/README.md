@@ -23,7 +23,7 @@ separately from the main NPC Save; the displayed choices come from the server.
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 (CHIM Home), four menus from `nav.menus` in `ui/nav.php` (**Playthrough**;
-**World**: Characters and Places & Lore; **Settings**: Settings (with Prompts Manager),
+**World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and **Distro Home**, a link out to the
@@ -32,7 +32,23 @@ with their icons, its sections side by side; one opens at a time and Escape or a
 outside click closes it, and double-clicking a menu title opens its first page
 (`assets/top-nav.js`). Under the bar, a row shows the
 pages of the current page's menu, one box per section
-(`components/chim-nav.twig`). Below 1000px the menus fold into one **Pages** menu. The legacy Narration position is the Narrators
+(`components/chim-nav.twig`). The pages of the Settings menu show one **Settings
+bar** there instead (`components/settings-nav.twig`, `assets/settings-shell.css`),
+in the top bar's format: every section of the menu side by side under a small
+heading, the current page underlined in orange, and a Search button at the right
+end. When the pages do not fit, they scroll sideways. Below 1000px the menus fold into one **Pages** menu.
+
+**Search** (Ctrl K or Cmd K on any page of the HerikaServer shell, or the
+Settings bar's Search button; `components/settings-search.twig`,
+`assets/settings-search.js`) finds settings, pages, connectors, prompts,
+plugins, profiles and NPCs, and opens the one chosen; it changes nothing. Pages
+come from `ui/nav.php`. The first time it opens it reads the setting names and
+places from `settings.js` (`ChimSettings.catalog`), the settings and their saved
+values from `/api/v1/edit` and `/api/v1/edit/config`, the connector lists, the
+prompt catalog and the installed plugins; profiles and NPCs are asked of the
+server while typing. A setting found on the Settings page opens in place through
+its row link (`#setting-global-<key>`), which keeps unsaved drafts; other
+results are links that page's unsaved-changes guard still checks. The legacy Narration position is the Narrators
 page of the World menu's Characters section (see Narrators below), a working page. The
 legacy Action Editor position now opens the read-only
 Action Catalog, and the Prompts Manager position opens the Prompts Manager
@@ -109,7 +125,7 @@ by `assets/page-shell.css`. Both shells load that file last.
   `chim-page-head-actions`). The purpose line is short and accurate; longer
   guidance goes below the bar as lead text.
 - **Where the bar goes.** It is the first thing in the page, on every page.
-  The five Global Settings categories are pages of the Settings menu, so Settings,
+  The seven Global Settings categories are pages of the Settings menu, so Settings,
   Profiles, Narrators and Player open with the bar too. On TTS pages the
   Connectors/Studio switch sits inside the bar.
 - **New tabs.** A Control Panel tab adds its purpose line to `control_notes`
@@ -145,6 +161,23 @@ The UI is available at `/ui/` below the application path, for example
 `http://localhost/chim/ui/`.
 
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
+Global has seven categories (the `settings_tab` keys stay as they were, so old
+links work): **Models** (`global-connectors`), **Voice** (`voice`),
+**Conversation** (`prompt-rechat`), **Knowledge** (`context-knowledge`),
+**Memory** (`ai-memory`), **World** (`world`) and **Lore** (`lore`). `settings.js`
+holds where each setting goes (`placement`), its plain label (`labels`) and its
+plain description (`descriptionText`); the server keeps its fuller description
+for the API and the assistant. Settings most players never change are marked
+advanced (`advancedSettings`) and stay hidden on Global until **Show advanced**
+(remembered in this browser); a Search or row link to one shows them. Short
+related rows (event checklists, rumor tables) share a compact card
+(`compactGroups`). Settings edited elsewhere or not by players (the assistant
+bubble's, NPC-only Background Life rules, the open mic microphone and
+calibration the game sets, test-only modes and storage caps) have no row
+(`unlistedSettings`). The **Prompt sections** list is the one control for the
+first-meeting note, player identity, power awareness, nearby and listener
+factions, ground items and active quests: the old `context.include.*` switches
+have no row and only leave a part out when a value saved earlier turned them off.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an

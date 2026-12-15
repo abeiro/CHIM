@@ -103,14 +103,14 @@ window.ChimGlobalConnectorTest = (() => {
             current.setAttribute('aria-describedby', id + '-desc');
             // Long route, connector and model names wrap in a narrow dialog instead of overflowing it.
             current.style.overflowWrap = 'anywhere';
-            current.innerHTML = `<h2 id="${id}-title">Test Global Connectors</h2>
+            current.innerHTML = `<h2 id="${id}-title">Test global connectors</h2>
 <p id="${id}-desc" class="setting-desc">Uses saved settings.</p>
 <label>Route<select data-route><option value="" selected disabled>Choose a route</option></select></label>
 <div class="pf-lines" data-details hidden></div>
 <p class="hint" data-cost>Run live test sends one short request with this route's saved connector. The provider may charge for it.</p>
 <p role="alert" class="error" data-error hidden></p>
 <p role="status" aria-atomic="true" tabindex="-1" data-status></p>
-<div class="transfer-actions"><button type="button" data-refresh>Refresh</button><button type="button" class="btn-primary" data-run>Run live test</button><button type="button" data-close>Close</button></div>`;
+<div class="transfer-actions"><button type="button" data-refresh>Refresh</button><button type="button" class="btn-secondary" data-run>Run live test</button><button type="button" data-close>Close</button></div>`;
             const $ = (name) => current.querySelector('[data-' + name + ']');
             const select = $('route'), details = $('details'), error = $('error'), status = $('status');
             const refresh = $('refresh'), run = $('run'), close = $('close');

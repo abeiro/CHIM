@@ -935,3 +935,13 @@ dialog.chim-settings.cx-picker[open] { display: flex; flex-direction: column; ga
 .chim-settings .settings-diary-help p { margin: 0 0 2px; }
 .chim-settings .settings-diary-help ul { margin: 0; padding-left: 18px; }
 .chim-settings .settings-diary-help li { margin: 1px 0; }
+/* Global: settings most players never change stay hidden until Show advanced (settings.js advancedSettings); a card
+   left with only advanced rows hides with them. Profiles and NPC pages always list every row they hold. */
+[data-settings-page="globals"] [data-settings-editor]:not(.show-advanced) .setting-row.is-advanced { display: none; }
+[data-settings-page="globals"] [data-settings-editor]:not(.show-advanced) .settings-group:has(.setting-row):not(:has(.setting-row:not(.is-advanced))) { display: none; }
+.chim-settings .settings-advanced-toggle[aria-pressed="true"] { border-color: var(--chim-accent); color: var(--chim-accent-bright); }
+/* Checklists and tables (settings.js compactGroups): short rows several to a line. */
+:where(.herika-pilot [data-settings-page="globals"]) .settings-group.is-compact .provider-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+/* In a compact card each row stacks, as the two-column connector cards do: name and control, then its description. */
+[data-settings-page="globals"] .settings-group.is-compact .provider-card { grid-template-columns: minmax(0, 1fr); align-content: start; align-items: start; }
+[data-settings-page="globals"] .settings-group.is-compact .provider-card > * { grid-column: 1 / -1; grid-row: auto; width: auto; max-width: none; min-width: 0; }

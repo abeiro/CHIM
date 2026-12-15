@@ -57,10 +57,10 @@ ChimUi.page('oghma-dynamic', ctx => {
 
     const toolbar = () => {
         const views = h('nav', {class: 'btn-row', 'aria-label': 'Playthrough Oghma views'},
-            h('a', {class: `btn-base ${view === 'appends' ? 'btn-primary' : 'btn-secondary'}`, href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic'}),
-                'aria-current': view === 'appends' ? 'page' : null, text: 'Appends'}),
-            h('a', {class: `btn-base ${view === 'milestones' ? 'btn-primary' : 'btn-secondary'}`, href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic', view: 'milestones'}),
-                'aria-current': view === 'milestones' ? 'page' : null, text: 'Quest milestones'}),
+            h('a', {class: 'btn-base btn-secondary', href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic'}),
+                'aria-current': view === 'appends' ? 'true' : null, text: 'Appends'}),
+            h('a', {class: 'btn-base btn-secondary', href: ctx.url.ui('/', {section: 'control', tab: 'oghmadynamic', view: 'milestones'}),
+                'aria-current': view === 'milestones' ? 'true' : null, text: 'Quest milestones'}),
             offset > 0 ? h('a', {class: 'btn-base btn-secondary', 'data-page': 'previous', href: url({offset: Math.max(0, offset - CONTRACT.limit) || ''}), text: 'Newer'}) : null,
             h('a', {class: 'btn-base btn-secondary', href: url({offset: offset || ''}), text: 'Refresh'}));
         if (view !== 'appends') return h('div', {class: 'control-toolbar'}, views);
@@ -187,7 +187,7 @@ ChimUi.page('oghma-dynamic', ctx => {
         area.append(h('div', {class: 'table-container', role: 'region', tabindex: 0, 'aria-label': view === 'milestones' ? 'Quest milestones' : 'Playthrough Oghma appends'}, table));
         if (page.more) {
             const pager = content.querySelector('.control-toolbar .btn-row');
-            pager.append(h('a', {class: 'btn-base btn-primary', 'data-page': 'next', href: url({offset: offset + CONTRACT.limit}), text: 'Older'}));
+            pager.append(h('a', {class: 'btn-base btn-secondary', 'data-page': 'next', href: url({offset: offset + CONTRACT.limit}), text: 'Older'}));
         }
     };
 
