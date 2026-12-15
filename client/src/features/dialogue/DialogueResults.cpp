@@ -1868,7 +1868,7 @@ namespace chim {
                 fresh.audience.size(), turnIds({}, chainId, sessionId));
             return;
         }
-        // A group conversation needs its answering member and at least one other member who can hear.
+        // Restrict follow-ups only when at least two group members are present.
         auto roster = nlohmann::json::array();
         if (!argGroup.empty()) {
             for (const auto& [rid, joined] : argGroup) {
@@ -1876,9 +1876,11 @@ namespace chim {
                     fresh.roster.emplace(rid, joined);
                 }
             }
-            if (!fresh.roster.contains(fresh.responder) || fresh.roster.size() < 2) {
-                spdlog::info("rechat_not_started reason={} members={} {}", fresh.roster.contains(fresh.responder) ? "group_too_small" : "responder_not_in_group",
-                    fresh.roster.size(), turnIds({}, chainId, sessionId));
+            if (fresh.roster.size() < 2) {
+                // An empty roster keeps both the root and later turns open to actual hearers.
+                fresh.roster.clear();
+            } else if (!fresh.roster.contains(fresh.responder)) {
+                spdlog::info("rechat_not_started reason=responder_not_in_group members={} {}", fresh.roster.size(), turnIds({}, chainId, sessionId));
                 return;
             }
             for (const auto& [rid, joined] : fresh.roster) {
@@ -2641,6 +2643,7 @@ namespace chim {
         const auto result = payload->value("result", nlohmann::json::object());
         const auto kind = text(result, "kind");
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
+        line->silentPlayerEcho = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID && line->audioPath.empty() && !line->audio;
         const bool playerPresentation = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID &&
             result.contains("player_presentation") && result["player_presentation"].is_object();
         const auto load = LoadEpoch::sessionOf(argOriginEpoch);
