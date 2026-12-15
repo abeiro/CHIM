@@ -848,6 +848,9 @@ endFunction
 function SaveFlag(int a_option, string a_setting, bool a_value)
 	if CHIM_Functions.setConfigFlag(a_setting, a_value)
 		SetToggleOptionValue(a_option, a_value)
+		if a_setting == "Audio.Multichat"
+			ForcePageReset()
+		endif
 	else
 		ShowMessage(NotSavedText(), false)
 	endif
