@@ -257,7 +257,7 @@ namespace chim {
             // The next automatic NPC headshot starts here, at most once a second. It returns at once when there is none.
             AutoPortraits::get().onPlayerUpdate();
             VrHaptics::poll();
-            Subtitles::pollPreview();
+            Subtitles::pollTimedSubtitles();
             VrWrist::poll();
             ConfirmationView::pollVrPrompt();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.

@@ -136,7 +136,7 @@
     // Profile names seen on profile choice pages already read this session; cards never fetch names of their own.
     const npcProfileNames = new Map();
     const npcProfileText = id => {
-        if (id === null || id === undefined || id === '') return 'None · uses Global';
+        if (id === null || id === undefined || id === '') return 'Global';
         const name = npcProfileNames.get(String(id));
         return name || 'Selected profile';
     };
@@ -217,7 +217,7 @@
         const current = () => token === pageToken && details.isConnected;
         const editable = () => !recordControl || !recordControl.disabled;
         const controls = () => { previous.disabled = reading || !editable() || offset === 0; next.disabled = reading || !editable() || offset+50 >= total; refresh.disabled = reading || !editable(); if (recordControl) select.disabled = !editable(); };
-        const emptyLabel = recordControl ? 'No profile (uses Global)' : 'Any profile';
+        const emptyLabel = recordControl ? 'Global' : 'Any profile';
         const syncSelection = () => {
             if (!recordControl || !current()) return;
             const value = recordControl.value;
@@ -816,9 +816,10 @@
                         <div class="npc-divider"></div>
                         <div class="npc-row"><div class="npc-fields">
                             ${npcRaceLabel(item.portrait_race) ? `<p class="npc-line"><span class="npc-muted">Race:</span> ${escapeHtml(npcRaceLabel(item.portrait_race))}</p>` : ''}
+                            ${typeof item.actor_gender === 'string' && item.actor_gender ? `<p class="npc-line"><span class="npc-muted">Gender:</span> ${escapeHtml(item.actor_gender.charAt(0).toUpperCase() + item.actor_gender.slice(1))}</p>` : ''}
                             <p class="npc-line"><span class="npc-muted">Profile:</span> <span data-npc-profile-label="${escapeHtml(item.profile_id ?? '')}">${escapeHtml(npcProfileText(item.profile_id))}</span></p>
                             <p class="npc-line"><span class="npc-muted">Voice:</span> ${escapeHtml(item.voiceid || 'Not set')}</p>
-                            <p class="npc-line"><span class="npc-muted">Oghma tags:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'None')}</p>
+                            <p class="npc-line"><span class="npc-muted">Oghma:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'No extra tags')}</p>
                         </div><div class="npc-right">${npcPortrait(item)}</div></div>
                     </a>${operationAllowed(entity,'update') ? `<button type="button" class="npc-favorite-action" data-npc-favorite-id="${escapeHtml(item.character_id)}" aria-label="Favorite NPC #${escapeHtml(item.character_id)}" aria-describedby="npc-favorite-status-${escapeHtml(item.character_id)}" disabled>${Number(item.npc_favorite) === 1 ? '★' : '☆'}</button><p id="npc-favorite-status-${escapeHtml(item.character_id)}" class="npc-favorite-status" data-npc-favorite-status="${escapeHtml(item.character_id)}" role="status" hidden></p>` : ''}</div>`).join('')}</div>` : '<p class="panel">No NPCs found. Clear search or filters, or create an NPC to begin.</p>'}` : `
                 <div class="page-heading generic-page-head">
@@ -4984,7 +4985,7 @@ ${escapeHtml(value)}</textarea>`;
             ? page.querySelector('#record-form [name="profile_id"]') : null;
         if (assignedProfile) {
             const details = document.createElement('details'); details.setAttribute('data-npc-assigned-profiles','');
-            details.innerHTML = '<summary>Assigned profile</summary><label>Choose by name<select><option value="">No profile (uses Global)</option></select></label><div class="pagination" aria-label="Assigned profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div><p class="muted">Choosing a name changes only this draft. Saved settings and connectors update after Save. No profile clears the assignment.</p><p role="status">Loading 50 profiles by ID…</p>';
+            details.innerHTML = '<summary>Assigned profile</summary><label>Choose by name<select><option value="">Global</option></select></label><div class="pagination" aria-label="Assigned profile choice pages"><button type="button" data-prev disabled>Previous Profiles</button><button type="button" data-next disabled>Next Profiles</button><button type="button" data-refresh>Refresh Profiles</button></div><p class="muted">Choosing a name changes only this draft. Saved settings and connectors update after Save. No profile clears the assignment.</p><p role="status">Loading 50 profiles by ID…</p>';
             assignedProfile.closest('label').before(details);
             npcProfilePicker = bindNpcProfileChoices(token,details,assignedProfile);
             // Open by default so names load once; an ID outside the loaded pages stays selected as unresolved.

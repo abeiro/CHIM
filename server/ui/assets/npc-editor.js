@@ -26,7 +26,7 @@
     const backgroundLifeFields = new Set(['background_life_goals']);
     const roleplay = new Set(['core','npc_static_bio','appearance','public_summary','public_appearance','personality','occupation','speechstyle','goals','custom']);
     // Donor field labels where the native field means the same; native-only meanings keep their own names.
-    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma Tags',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
+    const labels = {canonical_name:'NPC Name',profile_id:'Profile ID',lock_profile:'Lock This NPC',npc_favorite:'Favorite',base:'Base description',oghma_knowledge_tags:'Oghma',voiceid:'Voice ID',voicefilter:'Voice Filter',dynamic_profile:'Dynamic Profile',individual_memory_enabled:'Individual Memory Bank',prompt_head:'Prompt Head',core:'Core',npc_static_bio:'Backstory',appearance:'Appearance',public_summary:'Public summary',public_appearance:'Observable appearance',personality:'Personality',occupation:'Occupation',speechstyle:'Speech Style',goals:'Goals',custom:'Custom guidance',background_life_goals:'Background Life Goals',relationships:'Relationships (legacy text)',emote_moods:'Emote Moods',created_gamets:'Created game time',gamets_last_updated:'Last updated game time',character_id:'Character ID',plugins_data:'Plugin-owned data',metadata:'Metadata',tags:'Tags',extended_data:'Extended data'};
     // Donor control order: General runs name, profile, lock, favorite, base, tags, voice, filter, dynamic, prompt head;
     // Roleplay runs core, backstory, appearance, public summary, observable appearance, personality, occupation, speech style, goals.
     // Info runs the donor's Emote Moods first, then the stored data, then the server-set record facts. Other fields keep their order.
@@ -48,7 +48,7 @@
         canonical_name:'The character\'s name, as it appears in Skyrim.',
         lock_profile:'Stops biography imports and templates from changing this NPC.',
         base:'A short description such as "Nord, male". Generate biography reads it.',
-        oghma_knowledge_tags:'Comma-separated tags that decide which Oghma knowledge this NPC can use.',
+        oghma_knowledge_tags:'Extra comma-separated tags, on top of the ones the Oghma catalog gives this NPC by itself (its name, hold and factions).',
         voiceid:'Voice ID for TTS.',
         voicefilter:'Audio effect applied to everything this NPC says. Presets are fixed and cannot be edited.',
         dynamic_profile:'Yes updates the picked profile fields of this NPC from what it lived and keeps a short "recent developments" note in its prompt; the Backstory is never changed. Inherit follows "Dynamic profile for NPCs" of its Profile, then NPC defaults, then Global (off unless set).',
@@ -257,20 +257,40 @@
         // The entity's generic description is replaced by the notes beside each field.
         pageHeading?.classList.add('npc-editor-heading');
         pageHeading?.querySelector('p.muted')?.remove();
-        // Donor title: "Edit NPC". The name stays in the accessible name (it also names the dialog), not on screen,
-        // since the NPC Name field shows it; the character ID is in the Info tab.
+        // The title names the NPC under a small "Edit NPC" line, so every tab shows whose record is open; the
+        // heading also names the dialog. The character ID is in the Info tab.
         const showTitle = () => {
             if (!heading) return;
             if (!saved && mode === 'create') { heading.textContent = 'Create NPC'; return; }
             if (!saved) return;
-            const name = document.createElement('span'); name.className = 'visually-hidden'; name.textContent = ': '+literal(saved.canonical_name);
-            heading.replaceChildren(mode === 'view' ? 'View NPC' : 'Edit NPC',name);
+            const eyebrow = document.createElement('span'); eyebrow.className = 'npc-editor-eyebrow'; eyebrow.textContent = mode === 'view' ? 'View NPC' : 'Edit NPC';
+            const gap = document.createElement('span'); gap.className = 'visually-hidden'; gap.textContent = ': ';
+            const name = document.createElement('span'); name.className = 'npc-editor-name'; name.textContent = literal(saved.canonical_name);
+            heading.replaceChildren(eyebrow,gap,name);
         };
         showTitle();
+        // The NPC's portrait beside the title: the Soulgaze picture chosen for it, else the art on its card in the list
+        // under the dialog, else the default art. A picture that does not load (gallery files are served to this
+        // machine only) falls back to the default art.
+        if (heading && saved) {
+            const bases = (page.closest('.shell') ?? document.querySelector('.shell[data-api-root]'))?.dataset ?? {};
+            const fallback = (bases.uiBase ?? '') + '/assets/npc-default.png';
+            const cardArt = page.ownerDocument.querySelector(`.npc-card[data-character-id="${CSS.escape(String(saved.character_id))}"] img.npc-race-art`);
+            let source = cardArt?.getAttribute('src') || fallback;
+            if (typeof saved.portrait_image_id === 'string' && /^[0-9a-f-]{36}$/.test(saved.portrait_image_id) && bases.apiRoot) {
+                source = bases.apiRoot + '/gallery/file/' + saved.portrait_image_id;
+            }
+            const portrait = document.createElement('img');
+            portrait.className = 'npc-editor-portrait'; portrait.alt = ''; portrait.width = 52; portrait.height = 52; portrait.decoding = 'async';
+            portrait.addEventListener('error',() => { if (!portrait.src.endsWith('/npc-default.png')) portrait.src = fallback; },{once:true});
+            portrait.src = source;
+            const titleRow = document.createElement('div'); titleRow.className = 'npc-editor-title';
+            heading.before(titleRow); titleRow.append(portrait,heading);
+        }
         let defaultProfileId = null, voiceInfo, observed = null;
         const tabs = document.createElement('div');
         tabs.className = 'npc-editor-tabs'; tabs.setAttribute('role','tablist'); tabs.setAttribute('aria-label','NPC editor categories');
-        // The tabs and the header proxies (My tags, the Favorite star) share one row above the form.
+        // The tab row above the form; it holds My tags and the Favorite star only when the header cannot.
         const nav = document.createElement('div'); nav.className = 'npc-editor-nav'; nav.append(tabs);
         form.before(summary,nav);
         form.classList.add('npc-editor-form');
@@ -281,7 +301,7 @@
         for (const [key,title,glyph] of categories) {
             const button = document.createElement('button'), icon = document.createElement('span');
             icon.className = 'npc-editor-tab-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent = glyph;
-            button.type = 'button'; button.className = 'npc-editor-tab chim-btn-ghost';
+            button.type = 'button'; button.className = 'npc-editor-tab chim-btn-ghost chim-btn-sm';
             // The title and its dirty marker share one label, so eight tabs can stack the icon above whole words.
             const text = document.createElement('span'); text.className = 'npc-editor-tab-label'; text.append(title); if (glyph) button.append(icon); button.append(text); button.id = 'npc-editor-tab-'+key; button.dataset.npcEditorTab = key;
             button.setAttribute('role','tab'); button.setAttribute('aria-controls','npc-editor-panel-'+key); tabs.append(button); buttons.set(key,button);
@@ -452,7 +472,7 @@
             found.control.closest('label').after(note);
             found.control.setAttribute('aria-describedby',[found.control.getAttribute('aria-describedby'),note.id].filter(Boolean).join(' '));
         }
-        // Donor header row: "Tags:" and the Favorite star, beside the tabs. Both are proxies: the record's own tags and
+        // Donor header row: "Tags:" and the Favorite star, in the header beside Save. Both are proxies: the record's own tags and
         // npc_favorite controls stay the submitted ones, so Save, the draft check and the leave guard are unchanged.
         const headerProxies = new Map();
         const meta = document.createElement('div'); meta.className = 'npc-editor-meta';
@@ -461,7 +481,7 @@
         if (tagsControl && !/[\r\n]/.test(tagsControl.value)) {
             const tagsLabel = document.createElement('label'); tagsLabel.className = 'npc-meta-tags'; tagsLabel.htmlFor = 'npc-meta-tags'; tagsLabel.textContent = 'My tags:';
             // Not the Oghma Tags in General: these are the user's own labels for the record.
-            const tagsInput = document.createElement('input'); tagsInput.type = 'text'; tagsInput.id = 'npc-meta-tags'; tagsInput.placeholder = 'your own labels, not Oghma tags';
+            const tagsInput = document.createElement('input'); tagsInput.type = 'text'; tagsInput.id = 'npc-meta-tags'; tagsInput.placeholder = 'your own labels, not Oghma';
             tagsInput.autocomplete = 'off'; tagsInput.spellcheck = false; tagsInput.dataset.npcTagsProxy = '';
             tagsInput.title = 'Your own labels for this NPC; stored with the record.';
             tagsInput.value = tagsControl.value;
@@ -505,7 +525,11 @@
                 star.setAttribute('aria-pressed',String(usable && favorite.box.checked));
             });
         }
-        if (meta.childElementCount) nav.append(meta);
+        // My tags and the star sit in the header beside Save, so the tab row keeps its whole width.
+        if (meta.childElementCount) {
+            if (pageHeading && footer?.parentElement === pageHeading) footer.before(meta);
+            else nav.append(meta);
+        }
         // Voice Filter: the donor's preset select over the server's catalogue (schema voice_filter.options). It writes
         // the existing voicefilter field: None clears it (or keeps a stored "none"). A stored value that is not a
         // catalogue ID keeps its text box, as the server reads an unknown value as none.
@@ -6340,7 +6364,7 @@
         const profileText = id => {
             if (id === null || id === undefined || id === '') return defaultProfileId
                 ? 'None · uses the legacy fallback profile ('+(profileName(defaultProfileId) || 'name not loaded')+') until the settings migration, then Global'
-                : 'None · uses Global';
+                : 'Global';
             const loaded = pickerSelect()?.querySelector('option:not([value=""]):not([data-current-pinned])');
             return profileName(id) || 'Selected profile'+(loaded ? ' · name not on loaded profile pages' : '');
         };

@@ -146,6 +146,8 @@ namespace chim {
         static constexpr int RELATIONSHIP_OUTPUT_AUDIO = 1;
         static constexpr int RELATIONSHIP_OUTPUT_SUBTITLE = 2;
         std::shared_ptr<std::atomic<int>> relationshipOutputCompleted;
+        // A text-only player echo has no playback slot or voice start time.
+        bool silentPlayerEcho = false;
         // Reports only observed presentation on marked player lines.
         std::function<void(const char*, bool)> onPresentation;
 
@@ -440,6 +442,7 @@ namespace chim {
         // Woken when the line at the front of the queue may have changed: a line was queued or the worker took one.
         std::condition_variable prefetchWakeUp;
         std::thread             prefetcher;
+        std::atomic<std::size_t> pendingEchoes{0};
         std::atomic_bool        running{false};
         // Incremented by stopAll() and holdForMicrophone(); the line being spoken stops when it changes.
         std::atomic<std::uint64_t> stopGeneration{0};
