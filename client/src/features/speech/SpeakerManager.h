@@ -287,9 +287,6 @@ namespace chim {
         // Includes a speaker preparing to play on any channel.
         static bool isSpeaking(RE::FormID argActorId);
 
-        // A microphone take can hear a script before the completed-line receipt reaches the server.
-        static void sampleBackground(std::uint64_t argEpoch, std::vector<std::string>& argLines);
-
         // Name only the owner of the exact playing voice, never the next prepared line.
         RE::FormID audibleSpeaker(std::uint64_t argVoice);
 
@@ -446,9 +443,6 @@ namespace chim {
         // Under mutex with speaking. The actor of that window. 0 for the narrator and when the window is empty.
         RE::FormID              speakingActor = 0;
         std::uint64_t           speakerVoice = 0;
-        // Guarded by mutex. Only the matching audible script voice can be sampled.
-        std::uint64_t           sceneEpoch = 0;
-        std::string             sceneText;
         // Under mutex. Set for the whole of speak(), including the download before sound starts.
         RE::FormID              preparedSpeaker = 0;
         // Under mutex. The serial of the line in speak(), 0 when none; lineSerials hands out the next one.

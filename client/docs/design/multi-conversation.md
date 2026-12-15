@@ -58,13 +58,8 @@ These controls appear only when enabled. The keys below belong to `[Audio]`.
    Leaving earshot or joining another conversation cancels
    the remaining turns. Only confirmed lines enter the witnessed history.
 
-   Multichat push-to-talk signals `X-Chim-Multichat: 1` on ordinary NPC speech.
-   With echo protection enabled the server compares whole words with recent
-   spoken NPC lines. The plugin also checks audible script lines sampled during
-   this take, before their completion receipts arrive. An echo returns no input.
-   Speech that recognition lost under loud NPC audio cannot be recovered by
-   text matching. The active playback check folds ASCII case only. Open mic keeps
-   its existing filler and echo filters. Private speech never uses NPC context.
+   Holding push-to-talk lowers background volume. Only open mic applies the
+   filler and echo filters. Private speech never uses NPC context.
 4. [Rechat](bounded-rechat.md) owns dynamic follow-ups. Its normal next reply
    can start generation while the parent plays. The existing scene decision
    asks for genre and timing together. Missing or uncertain choices wait.
