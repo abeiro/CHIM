@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace Chim\Drivers\Tts;
 
+use Chim\Core\Entities\Base\AbstractMediaRequestLog;
 use Chim\Core\Entities\System\ApiBadge;
+use Chim\Core\Entities\System\MediaRequestLog;
 use Chim\Lib\SharedKeyUnavailableException;
 use Chim\Core\Entities\System\TtsConnector;
 use Chim\Drivers\Tts\Audio\VoiceFilter;
@@ -382,10 +384,12 @@ final class TTSWrapper
             $request = $request->withText($text);
         }
 
+        $started = microtime(true);
         try {
             $job = $this->driver->open($this->addVoiceSample($request));
         } catch (TTSException $exception) {
             $this->journalFailure($exception);
+            $this->recordCall($request, $started, null, $exception);
             throw $exception;
         }
         if ($voiceParams !== []) {
@@ -403,12 +407,15 @@ final class TTSWrapper
      */
     public function process(TTSJob $job): TTSProcessResult
     {
+        $started = microtime(true) - $job->getSecondsSinceStart();
         try {
             $result = $this->driver->process($job);
         } catch (TTSException $exception) {
             $this->journalFailure($exception);
+            $this->recordCall($job->getRequest(), $started, null, $exception, $job->getVoiceUsed());
             throw $exception;
         }
+        $this->recordCall($job->getRequest(), $started, $result, null, $job->getVoiceUsed());
         if (is_string($result->audioPath) && $result->audioPath !== '') {
             DiagnosticEvents::recover(DiagnosticEvents::TTS_RECOVERED, ['connector_id' => $this->settings->connectorId]);
         }
@@ -459,6 +466,23 @@ final class TTSWrapper
             $code = DiagnosticEvents::TTS_TIMEOUT;
         }
         DiagnosticEvents::failure($code, ['connector_id' => $this->settings->connectorId]);
+    }
+
+    /**
+     * Stores the spoken text and how the call ended in the speech, transcription and vision log.
+     *
+     * The text is the one sent to the provider, after pronunciation rules and plugins changed it.
+     */
+    private function recordCall(TTSRequest $request, float $started, ?TTSProcessResult $result, ?TTSException $error, string $voiceUsed = ''): void
+    {
+        $details = ['voice' => $request->voiceId, 'voice_used' => $voiceUsed, 'language' => $request->language, 'cache_key' => $request->cacheKey];
+        if ($result !== null) {
+            $details += ['state' => $result->state->value, 'from_cache' => $result->fromCache, 'http_status' => $result->httpStatus,
+                'audio_bytes' => $result->audioBytes, 'audio_seconds' => round($result->durationSeconds, 3)];
+        }
+        $model = $this->settings->metadata['model'] ?? '';
+        MediaRequestLog::record(AbstractMediaRequestLog::KIND_TTS, $started, $this->settings->connectorId, $this->getDriverName(),
+            is_string($model) ? $model : '', $request->text, null, $details, $error);
     }
 
     /**

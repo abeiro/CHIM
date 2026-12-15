@@ -206,7 +206,7 @@ $configurationPages = [
     'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-Speech Setup Options.']],
     'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connector', 'description' => 'Speech-to-Text Setup Options.']],
     'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connector', 'description' => 'Image-to-Text Setup Options.']],
-    'musiccfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'music-connector', 'title' => 'Music Connector', 'description' => 'Save a music service and select one in Global Settings → Connectors.']],
+    'musiccfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'music-connector', 'title' => 'Music Connector', 'description' => 'Music Setup Options.']],
     'npcbio' => ['template' => 'biographies.twig'],
     'oghma' => ['template' => 'knowledge.twig'],
     'items' => ['template' => 'descriptions.twig'],

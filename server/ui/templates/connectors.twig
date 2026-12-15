@@ -28,16 +28,18 @@
 
         <div class="{{ connector_entity == 'llm-connector' ? 'llm-layout' : 'layout' }} connector-layout">
             <div class="{{ connector_entity == 'llm-connector' ? 'llm-left' : 'left-col' }} connector-list-panel">
-                {% if single %}<div class="summary-note" data-active-summary>Loading the connector in use…</div>{% endif %}
-                {# STT keeps one preset per service (connector-presets.js) instead of New. #}
-                {% if connector_entity != 'stt-connector' %}
+                {% if single and connector_entity != 'music-connector' %}<div class="summary-note" data-active-summary>Loading the connector in use…</div>{% endif %}
+                {# STT (connector-presets.js) and Music (music-connectors.js) keep one preset per service instead of New. #}
+                {% if connector_entity not in ['stt-connector', 'music-connector'] %}
                 <div class="btn-row sidebar-action-grid{{ transfer ? '' : ' single-action' }}">
                     <a class="btn-save" data-new href="{{ ui_base_path|e }}/configuration?tab={{ connector_tab|e }}&amp;new=1">New</a>
                     {% if transfer %}<button type="button" class="btn-primary" data-import>Import</button>{% endif %}
                 </div>
                 {% endif %}
                 <p class="connector-transfer-status" data-transfer-status role="status"></p>
+                {% if connector_entity != 'music-connector' %}
                 {{ ui.search({label: 'Search connectors', id: 'connector-search', hidden: {tab: connector_tab}, placeholder: 'Search connectors'}) }}
+                {% endif %}
                 <div class="{{ connector_entity == 'llm-connector' ? 'conn-list' : 'list-wrap' }} connector-list" id="connector-list" aria-busy="true">
                     {{ ui.loading('Loading connectors…', {class: 'connector-list-status'}) }}
                 </div>
