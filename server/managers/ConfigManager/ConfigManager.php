@@ -432,6 +432,8 @@ final class ConfigManager
         'player_identity.equipment' => "the player's visibly worn and wielded gear",
         'standing_orders' => 'lasting orders the player gave the NPC that it is still carrying out',
         'quest_journal' => "the player's tracked quests, for a follower who was with the player",
+        // Also skips the game read of the journal objectives (activeQuestsEnabled()).
+        'active_quests' => "the player's current journal objectives, for a follower spoken to directly",
         'letter_correspondence' => 'letters the player and the NPC exchanged by courier and have not talked through yet',
         'task_reminders' => "the author's open reminders for the NPC on a direct line",
         'action_outcomes' => "what the game did with the NPC's recent actions, and actions it named that were never carried out",
@@ -456,6 +458,8 @@ final class ConfigManager
         // Leaves out both kinds of description below; it stays as it was, so a stored list keeps its meaning.
         'nearby_items.item_descriptions' => 'descriptions of both the crosshair object and nearby loose objects, keeping their names',
         'nearby_items.crosshair_description' => 'the description of the object under the crosshair, keeping its name',
+        // Also skips the game read of nearby loose objects (nearbyItemsEnabled()).
+        'ground_items' => 'loose objects lying near the NPC',
         'ground_items.item_descriptions' => 'descriptions of nearby loose objects, keeping their names',
         'adventuring_party' => "the player's companions",
         'points_of_interest' => 'the doors and passages the game lists',
@@ -1158,8 +1162,8 @@ final class ConfigManager
             'description' => 'When Reply language is Automatic, ask the NPC to use the selected voice connector’s configured language if supported.',
         ],
         self::DIALOGUE_REPLY_WORD_TARGET => [
-            'type' => 'int', 'range' => [0, 200], 'default' => 0, 'scopes' => self::EVERY_SCOPE, 'published' => false,
-            'description' => 'No longer read: NPC replies have no extra word target. Kept so a stored value stays readable.',
+            'type' => 'int', 'range' => [0, 200], 'default' => 0, 'scopes' => self::EVERY_SCOPE,
+            'description' => 'No longer read: NPC replies have no extra word target. Kept so a stored value stays readable; Settings shows no row.',
         ],
         self::DIALOGUE_ROLEPLAY_GUIDANCE => [
             'type' => 'multiline_text', 'default' => '', 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],
@@ -1696,9 +1700,13 @@ final class ConfigManager
         ],
         // Read for the answering NPC like the history exclusions; [] clears what a level would inherit.
         self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => [
-            'type' => 'prompt_section_list', 'default' => ['nearby_actors.equipment_descriptions', 'first_meeting'], 'scopes' => self::EVERY_SCOPE,
+            'type' => 'prompt_section_list',
+            'default' => ['nearby_actors.equipment_descriptions', 'nearby_actors.power_awareness', 'nearby_actors.factions', 'active_quests'],
+            'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
-                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay) and the first-meeting note are omitted. '
+                . 'By default the descriptions of nearby NPCs\' equipped items (their names stay), how strong nearby actors look, nearby people\'s '
+                . 'groups and a follower\'s view of your journal are omitted. This list is the one control for those parts; the context.include '
+                . 'switches only leave a part out when a value saved earlier turned them off. '
                 . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
@@ -1776,7 +1784,7 @@ final class ConfigManager
             'description' => 'Only include nearby loose items with a description in dialogue.',
         ],
         self::CONTEXT_INCLUDE_POWER_AWARENESS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Give the answering NPC a rough comparison of its strength and the strength of nearby actors in direct dialogue.',
         ],
         self::CONTEXT_INCLUDE_PLAYER_IDENTITY => [
@@ -1804,13 +1812,13 @@ final class ConfigManager
         ],
         // Off until chosen. It does not change the NPC's own guilds or the profile group guidance.
         self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Tells the answering NPC the public factions of the people near it, as the Factions page shows them. '
                 . 'Secret and hidden factions are never told. The NPC\'s own factions are unchanged.',
         ],
         // Off by default and separate from the excluded prompt sections, so a stored record without this key never opts in.
         self::CONTEXT_INCLUDE_ACTIVE_QUESTS => [
-            'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => "Include the player's current journal objectives when you speak directly to a follower. "
                 . 'You can still ask a follower about the current objective with this off.',
         ],
@@ -2767,25 +2775,42 @@ final class ConfigManager
     /** Reads the current inheritance chain together, bypassing request and entity caches around a live read. */
     public function listenerFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId)
+            && !$this->promptSectionLeftOut('character.groups', $characterId);
     }
 
     /** Checks the current inherited opt-in before requesting or using the follower's automatic journal objectives. */
     public function activeQuestsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_ACTIVE_QUESTS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_ACTIVE_QUESTS, $characterId)
+            && !$this->promptSectionLeftOut('active_quests', $characterId);
     }
 
     /** Checks the current inherited setting before requesting or using nearby item context. */
     public function nearbyItemsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId)
+            && !$this->promptSectionLeftOut('ground_items', $characterId);
     }
 
     /** Checks the current inherited switch before using nearby public group names. Off leaves that reading out. */
     public function nearbyActorFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId);
+        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId)
+            && !$this->promptSectionLeftOut('nearby_actors.factions', $characterId);
+    }
+
+    /**
+     * Tells whether the NPC's Prompt sections list leaves this part out, so the game is not asked for data the prompt drops.
+     *
+     * The list is the one control for these parts; the old context.include switches only add an Off saved earlier.
+     */
+    private function promptSectionLeftOut(string $section, int $characterId): bool
+    {
+        $candidate = $this->explain(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $characterId)['value'];
+        $sections = $this->appliedOverride(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, [self::OVERRIDES_FIELD => [self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => $candidate]]);
+
+        return is_array($sections) && in_array($section, $sections, true);
     }
 
     /** Bypass request and entity caches when an optional observation can be disabled mid-turn. */

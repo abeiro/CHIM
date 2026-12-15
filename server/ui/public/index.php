@@ -512,8 +512,9 @@ $render = static function (
         $requestedCategory = $query['settings_tab'] ?? null;
         // The Global categories are the nav.settings sections that are not pages of their own (ui/nav.php).
         $settingsCategories = array_column(array_filter($navigation['settings'], static fn (array $section): bool => !($section['page'] ?? false)), 'key');
+        // Without a category the page opens the first one, as settings.js does.
         $settingsSection = in_array($requestedCategory, $settingsCategories, true)
-            ? $requestedCategory : 'prompt-rechat';
+            ? $requestedCategory : $settingsCategories[0];
     } elseif ($onConfiguration && in_array($tab, ['player', 'narration'], true)) {
         $settingsSection = $tab;
     }

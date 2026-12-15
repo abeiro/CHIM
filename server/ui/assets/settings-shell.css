@@ -26,7 +26,7 @@
     gap: 0 14px;
     min-width: 0;
 }
-.chim-settings-nav-group { display: flex; flex: 0 0 auto; align-items: stretch; height: 40px; }
+.chim-settings-nav-group { display: flex; flex: 0 1 auto; align-items: stretch; min-width: 0; min-height: 40px; }
 .chim-settings-nav-head {
     display: flex;
     flex: 0 0 auto;
@@ -39,7 +39,9 @@
     text-transform: uppercase;
     white-space: nowrap;
 }
-.chim-settings-nav ul { display: flex; align-items: stretch; margin: 0; padding: 0; list-style: none; }
+/* A section too long for the line wraps its own pages, so the bar never scrolls the page sideways. */
+.chim-settings-nav ul { display: flex; flex-wrap: wrap; align-items: stretch; margin: 0; padding: 0; list-style: none; }
+.chim-settings-nav li { min-height: 40px; }
 .chim-settings-nav li { display: flex; }
 .chim-settings-nav a.chim-settings-nav-link {
     display: flex;
@@ -90,6 +92,7 @@
 }
 @media (max-width: 760px) {
     .chim-settings-nav-groups { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .chim-settings-nav ul { flex-wrap: nowrap; }
     .chim-settings-nav-head, .chim-settings-nav-search kbd, .chim-settings-nav-search-text { display: none; }
 }
 

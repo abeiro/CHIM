@@ -224,7 +224,7 @@ profile override, the global value applies.
   voice codes map to these: XTTS `zh-cn` to `zh`, OmniVoice `pt-br` to `pt`,
   and Inworld's regional codes (such as `it-IT`, `pt-BR` or `ko-KR`) to their
   base code.
-- `dialogue.reply_word_target` is unpublished and no longer read: replies have no extra word target. It stays defined so a stored value (0 to 200) is still readable.
+- `dialogue.reply_word_target` is no longer read: replies have no extra word target. It stays defined (0 to 200) so a stored value is still readable, and Settings shows no row for it.
   Set an explicit 0 to turn off an inherited target.
 
 These settings guide ordinary NPC replies and automatic Rechat. Voice-based
