@@ -43,7 +43,7 @@ namespace chim {
         // Native -> web answer of a command of the CHIM MCM tab, with every value that tab shows.
         static constexpr auto MCM_RESULT_FUNCTION = "chim4ConfigMcmResult";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "11";
+        static constexpr auto PAGE_VERSION = "12";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -87,7 +87,8 @@ namespace chim {
         // crosshair, or of the NPC last spoken to when the crosshair is on no actor. The NPC must be one
         // the server manages in this load; otherwise the player is told why and nothing opens. Esc or
         // the editor's close button then closes the whole window, asking first about unsaved edits.
-        static void openNpcEditorFromKey(RE::FormID argActorId = 0);
+        // argTab names the editor tab to show first (the CHIM menu's NPC wheel); empty shows Roleplay.
+        static void openNpcEditorFromKey(RE::FormID argActorId = 0, const std::string& argTab = {});
         // A load or new game closes the window, withdraws a save not yet sent and retires every answer.
         static void onGameEnding();
         // True while the window is shown and owns the keyboard (game thread).
@@ -276,6 +277,8 @@ namespace chim {
         // What the current read is of ("globals", "profile", ...) and the record it names, if any.
         static inline std::string   reading;
         static inline std::int64_t  readingId = 0;
+        // The editor tab a direct NPC opening shows first; the page checks it against its own tabs.
+        static inline std::string   startTab;
         // The game the window was opened in.
         static inline LoadSession   session;
         static inline Loaded        loaded;
