@@ -512,6 +512,8 @@ try {
         && $castSpellBinding === CastKnownSpellAction::origin($input)
         ? $castSpellBinding : null;
     $castSpellOffer = $castSpellOrigin === null ? null : ($castSpellOfferSnapshot ?? null);
+    $serverPolicy = ($input['conversation_settings'] ?? false) === true;
+    unset($input['conversation_settings'], $input['turn_policy']);
     $rechatMode = $input['rechat_mode'] ?? null;
     // The game may ask for any Rechat order but Decision (game), which only the server setting names.
     if ($rechatMode !== null && !in_array($rechatMode, DialogueRechat::REQUESTED_MODES, true)) {
@@ -1086,11 +1088,22 @@ try {
         && is_string($input['dialogue']['text'] ?? null)) {
         MemoryManager::prefetchIntent(trim($input['dialogue']['text']));
     }
-    // An admitted Rechat root stores the dialogue.rechat.mode policy in place of the game's mode, and
-    // dialogue.rechat.strict_reply only when on; every follow-up of the exchange reads both from the root.
+    // Only negotiated roots use the new global policy. Freeze the cap and ordering once per exchange.
+    unset($input['conversation_settings'], $input['turn_policy']);
+    if ($serverPolicy && isset($input['rechat_mode'])) {
+        $policy = (new ConfigManager())->getMany('conversations.enabled', 'conversations.max_turns', 'conversations.next_speaker');
+        if (!$policy['conversations.enabled']) {
+            unset($input['rechat_mode'], $input['rechat_roster'], $input['rechat_audience'], $input['rechat_max_turns'], $input['rechat_streaming']);
+        } else {
+            $input['turn_policy'] = $policy['conversations.next_speaker'];
+            $input['rechat_mode'] = $input['turn_policy'] === 'system' ? 'random' : 'conversational';
+            $input['rechat_max_turns'] = $policy['conversations.max_turns'];
+        }
+    }
+    // Legacy plugins still supply their order. Random is resolved once for the whole exchange.
     if (isset($input['rechat_mode'])) {
         $rechatConfig = new ConfigManager();
-        $input['rechat_mode'] = DialogueRechat::effectiveMode($input['rechat_mode'], (string) $rechatConfig->get(ConfigManager::RECHAT_MODE));
+        $input['rechat_mode'] = DialogueRechat::effectiveMode($input['rechat_mode'], 'game');
         if ($rechatConfig->isOn(ConfigManager::RECHAT_STRICT_REPLY)) {
             $input['rechat_strict'] = true;
         }
@@ -1684,13 +1697,9 @@ function admitDialogue(
         $supersededMessageIds = array_merge($supersededMessageIds, $messages->cancelInScopes(['companion_comment']));
         NpcGreetingDAO::releaseUnconfirmed();
 
-        // Only a root whose listener is the exact active audience NPC opens an exchange; its profile budget is
-        // rolled here, once, and stored with the root before anything reads it.
+        // Freeze the validated root budget once. Only a registered member opens an exchange.
         $opensRechat = $listenerRid !== null && isset($input['rechat_audience'][$listenerRid])
             && DialogueRechat::resolve($listenerRid, $input['rechat_audience'][$listenerRid]) !== null;
-        if ($opensRechat) {
-            $input = array_replace($input, DialogueRechatPolicy::snapshot($input['rechat_max_turns'], $input['rechat_audience'][$listenerRid]));
-        }
         // After the duplicate, identity and exclusion checks. Only an ordinary typed or spoken
         // player line to an NPC, including a Rechat root, may roll Rotate. Books, observations
         // and scene turns keep the concrete mode. The stored role is one of the four slots.

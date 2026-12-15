@@ -1,6 +1,7 @@
 // SpeakerManager implementation. The flow of one line (speak) replaces the old plugin's
 // DownloadAndPlay: download, begin on the game thread, play, then tick until the line ends.
 
+#include "features/connection/ServerHandshake.h"
 #include "features/speech/SpeakerManager.h"
 #include "features/dialogue/ConversationRegistry.h"
 #include "features/dialogue/DirectorSceneRequest.h"
@@ -207,12 +208,12 @@ namespace chim {
             // Vary only the duration already authorized for this handoff.
             static int overlap() {
                 std::lock_guard lock(startMutex);
-                return vary(std::clamp(static_cast<int>(Config::get().audio.multiOverlapMs), 0, 400), false);
+                return vary(std::clamp(static_cast<int>(ServerHandshake::get().conversations().overlapMs), 0, 400), false);
             }
 
             // Each worker can have just one candidate. Give simultaneous player speech one audio tick to register.
             bool wait(bool argPlayer, bool argEmergency, const std::function<bool()>& argCancelled) {
-                if (!ConversationRegistry::enabled() || Config::get().audio.multiStartGap <= 0) {
+                if (!ConversationRegistry::enabled() || ServerHandshake::get().conversations().gap <= 0) {
                     return true;
                 }
                 const auto ready = Clock::now() + (argPlayer ? Clock::duration::zero() : AudioManager::AUDIO_TICK);
@@ -253,7 +254,7 @@ namespace chim {
                 }
                 std::lock_guard lock(startMutex);
                 if (argId && (argAudio.playingId() == argId || argAudio.completedId() == argId)) {
-                    const int gap = static_cast<int>(std::lround(Config::get().audio.multiStartGap * 1000));
+                    const int gap = static_cast<int>(std::lround(ServerHandshake::get().conversations().gap * 1000));
                     nextStart = Clock::now() + std::chrono::milliseconds(vary(gap, true));
                 }
                 starting = false;
@@ -263,7 +264,7 @@ namespace chim {
         private:
             // Called under startMutex. Integer millisecond bounds keep overlap at or below its maximum.
             static int vary(int argDuration, bool argSymmetric) {
-                const int spread = argDuration * static_cast<int>(Config::get().audio.multiTimingVariation) / 100;
+                const int spread = argDuration * static_cast<int>(ServerHandshake::get().conversations().variation) / 100;
                 if (!spread) {
                     return argDuration;
                 }
@@ -359,10 +360,9 @@ namespace chim {
     };
 
     std::size_t SpeakerManager::queueCount() {
-        // Config is captured at startup and remains immutable until the next game launch.
-        const auto& audio = Config::get().audio;
-        return audio.multichat ? std::min(AudioManager::EXTRA_VOICE,
-            static_cast<std::size_t>(std::min(audio.multiConversations, audio.multiVoices))) : 1;
+        // Allocate workers once, but only admit work to channels allowed by the current settings.
+        const auto policy = ServerHandshake::get().conversations();
+        return policy.ready ? static_cast<std::size_t>(std::min(1 + policy.background, policy.voices)) : 1;
     }
 
     SpeakerManager& SpeakerManager::get(std::size_t argChannel) {
@@ -379,12 +379,13 @@ namespace chim {
 
     // The discretionary voice is available only once its worker has started.
     bool SpeakerManager::extraVoiceAvailable() {
-        return get(AudioManager::EXTRA_VOICE).running.load();
+        return get(AudioManager::EXTRA_VOICE).running.load() &&
+            ServerHandshake::get().conversations().voices > static_cast<int>(queueCount());
     }
 
     // Cleanup must include a started extra worker even after a disconnect.
     std::size_t SpeakerManager::voiceSlots() {
-        return extraVoiceAvailable() ? AudioManager::MAX_CHANNELS : queueCount();
+        return get(AudioManager::EXTRA_VOICE).running.load() ? AudioManager::MAX_CHANNELS : queueCount();
     }
 
     bool SpeakerManager::start() {
@@ -394,7 +395,7 @@ namespace chim {
             return true;
         }
         const auto& audio = Config::get().audio;
-        if (!AudioManager::get().start(audio.distanceScaler, Config::get().vr, audio.multiBackgroundVolume / 100.0f)) {
+        if (!AudioManager::get().start(audio.distanceScaler, Config::get().vr, static_cast<float>(ServerHandshake::get().conversations().volume) / 100.0f)) {
             return false;
         }
         try {
@@ -795,7 +796,7 @@ namespace chim {
             || !running || microphoneHolder || preparedLine || speaking || !queue.empty()) {
             return false;
         }
-        if (ConversationRegistry::enabled() && Config::get().audio.multiStartGap > 0) {
+        if (ConversationRegistry::enabled() && ServerHandshake::get().conversations().gap > 0) {
             // The input callback cannot sleep. The worker rechecks the idle slot after waiting.
             if (replayPending || AudioManager::get(channel).playingId()) {
                 return false;

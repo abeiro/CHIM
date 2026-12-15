@@ -410,7 +410,7 @@ namespace chim {
             const bool foreground = (slots[0].voice && !slots[0].voicePaused) ||
                 (slots[EXTRA_VOICE].voice && !slots[EXTRA_VOICE].voicePaused);
             const bool priority = microphoneHeld.load() || duck.load() < 1.0f || foreground;
-            const float target = priority ? backgroundGain : 1.0f;
+            const float target = priority ? backgroundGain.load() : 1.0f;
             background += std::clamp(target - background, -step, step);
             for (std::size_t i = 1; i < slots.size(); ++i) {
                 tick(get(i), slots[i], std::move(lines[i]));

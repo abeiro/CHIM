@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -153,6 +154,9 @@ namespace chim {
         // [Dev] TestInputFolder: for automated testing only. A folder whose .txt files are sent as typed chat lines
         // (TestInput); empty, the default, turns it off. UTF-8 as written in chim.ini. Read at startup only.
         std::string devTestInputFolder;
+
+        // Explicit values only. Imported once by a compatible server, never used for local decisions.
+        std::map<std::string, std::string> legacyConversation;
 
         // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";

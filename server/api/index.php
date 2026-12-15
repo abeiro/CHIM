@@ -15,6 +15,7 @@ use Chim\Lib\Logger;
 use Chim\Drivers\Itt\SceneDescription;
 use Chim\Drivers\Stt\SpeechWav;
 use Chim\Lib\RequestBody;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PromptManager\PromptTemplateEndpoint;
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use Chim\Managers\TtsStudio\TtsStudio;
@@ -1507,6 +1508,35 @@ if ($route === 'bgl/letter/write') {
 // access, origin and its small JSON body before it opens the database.
 if ($route === 'speech/test') {
     require __DIR__ . '/v1/speech/test.php';
+    return;
+}
+
+// The first fetch carries explicit legacy values. Later reads have no side effects.
+if ($route === 'dialogue/settings') {
+    RequestBody::limit(1024);
+    if (!in_array($method, ['GET', 'POST'], true)) {
+        header('Allow: GET, POST');
+        sendJsonResponse(405, ['error' => 'Method not allowed']);
+        return;
+    }
+    try {
+        $legacy = null;
+        if ($method === 'POST') {
+            $body = RequestBody::read();
+            $input = is_string($body) && strlen($body) <= 1024 ? json_decode($body, false, 4, JSON_THROW_ON_ERROR) : null;
+            if (!$input instanceof stdClass || array_keys((array) $input) !== ['legacy'] || !$input->legacy instanceof stdClass) {
+                throw new InvalidArgumentException('Invalid settings import.');
+            }
+            $legacy = (array) $input->legacy;
+        }
+        Database::boot();
+        sendJsonResponse(200, ['type' => 'dialogue.settings'] + (new ConfigManager())->conversationSettings($legacy));
+    } catch (InvalidArgumentException | JsonException $error) {
+        sendJsonResponse(400, ['error' => 'Invalid conversation settings.']);
+    } catch (Throwable $error) {
+        error_log('Conversation settings unavailable: ' . get_class($error));
+        sendJsonResponse(503, ['error' => 'Conversation settings unavailable.']);
+    }
     return;
 }
 

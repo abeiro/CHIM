@@ -175,14 +175,10 @@ final class ConfigManager
     public const INLINE_NARRATION_MODES = ['disabled', 'text_only', 'npc', 'narrator'];
     public const INLINE_NARRATION_STRIP_NPC_MARKS = 'dialogue.inline_narration.strip_npc_marks';
     public const INLINE_NARRATION_PRESERVE_IN_CONTEXT = 'dialogue.inline_narration.preserve_in_context';
-    // Rechat responder policy over the game's opted-in exchange; game keeps the mode the game sent.
-    public const RECHAT_MODE = 'dialogue.rechat.mode';
-    public const RECHAT_MODES = ['game', 'tight', 'conversational', 'group', 'random'];
+    // Turn selection uses the decision connector only. A missing override follows Decisions.
+    public const TURN_CONNECTOR = 'conversations.connector_id';
     // Follow-ups speak to the NPC they answer; read when an exchange opens, off leaves routing as without it.
     public const RECHAT_STRICT_REPLY = 'dialogue.rechat.strict_reply';
-    // Global and profile Rechat follow-up budget, frozen per exchange by DialogueRechatPolicy; unset leaves the game's limit and every follow-up.
-    public const RECHAT_FOLLOW_UP_LIMIT = 'dialogue.rechat.follow_up_limit';
-    public const RECHAT_FOLLOW_UP_CHANCE = 'dialogue.rechat.follow_up_chance';
     // Profile-only permission for a Rechat continuation to list Go To Sleep or Toast. Default false.
     // The donor catalog types RECHAT_ALLOW_ACTIONS as Profile scope and does not add an NPC scope.
     // The donor seed stores allow_actions on. This default stays false: an unset profile is speech-only.
@@ -609,6 +605,9 @@ final class ConfigManager
         'dialogue.lines.max_characters',
         'dialogue.lines.min_cut_characters',
         'npc.voice.automatic_actor_effects',
+        'dialogue.rechat.mode',
+        'dialogue.rechat.follow_up_limit',
+        'dialogue.rechat.follow_up_chance',
         'dialogue.rechat.jev_decision',
         'dialogue.rechat.jev_connector_id',
         'dialogue.rechat.end_conversation_cooldown',
@@ -1199,31 +1198,88 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Keep delivered narration and asterisk formatting in dialogue history so eligible NPCs can recall them.',
         ],
-        self::RECHAT_MODE => [
-            'type' => 'choice', 'choices' => self::RECHAT_MODES, 'default' => 'game', 'scopes' => self::GLOBAL_ONLY,
-            'choice_labels' => ['Decision', 'Tight', 'Conversational', 'Group', 'Random'],
-            'description' => "Who answers each Rechat follow-up. Decision follows the mode the game sends from chim.ini. Tight keeps to the NPC just spoken to. Conversational tries the invited NPC, then the one spoken to, then other hearers. Group tries other hearers first, then the invited and addressed NPCs. Random picks Tight, Conversational or Group for each exchange. The game's audience and group conversation still limit who may answer.",
+        'conversations.enabled' => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Let NPCs talk to one another and reply to each other in your conversations.',
+        ],
+        'conversations.max_turns' => [
+            'type' => 'int', 'range' => [0, 1000], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Follow-ups after the opening line. Zero is unlimited and may cause ongoing model charges.',
+        ],
+        'conversations.background' => [
+            'type' => 'int', 'range' => [0, 2], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Nearby conversations in addition to your own. Zero stops new background conversations.',
+        ],
+        'conversations.delay' => [
+            'type' => 'int', 'range' => [0, 900], 'default' => 180, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds after a nearby conversation ends before another may start.',
+        ],
+        'conversations.volume' => [
+            'type' => 'int', 'range' => [1, 60], 'default' => 40, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Percent volume while your conversation is speaking or your microphone is open.',
+        ],
+        'conversations.next_speaker' => [
+            'type' => 'choice', 'choices' => ['jev', 'system'], 'choice_labels' => ['Jev', 'System'], 'default' => 'jev', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev can select a listener or end the exchange. System chooses a turn order once per conversation.',
+        ],
+        'conversations.group_size' => [
+            'type' => 'int', 'range' => [2, 6], 'default' => 3, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum NPCs per nearby conversation.',
+        ],
+        'conversations.members' => [
+            'type' => 'int', 'range' => [1, 6], 'default' => 6, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum NPCs in your conversation.',
+        ],
+        'conversations.orders' => [
+            'type' => 'int', 'range' => [1, 5], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum companions you can give a group order to.',
+        ],
+        'conversations.gap' => [
+            'type' => 'float', 'range' => [0, 3], 'default' => 1, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Seconds between spoken lines starting on any channel, before timing variation.',
+        ],
+        'conversations.variation' => [
+            'type' => 'int', 'range' => [0, 50], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Random variation in line start gaps and overlap length, in percent.',
+        ],
+        'conversations.overlap' => [
+            'type' => 'int', 'range' => [0, 100], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Percent of replies eligible for overlap when the decision permits it.',
+        ],
+        'conversations.overlap_ms' => [
+            'type' => 'int', 'range' => [0, 400], 'default' => 400, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum milliseconds a reply can begin before the previous line ends.',
+        ],
+        'conversations.voices' => [
+            'type' => 'int', 'range' => [1, 4], 'default' => 4, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Maximum voices playing at once, including short reactions.',
+        ],
+        'conversations.generations' => [
+            'type' => 'int', 'range' => [1, 2], 'default' => 2, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Concurrent dialogue requests. One slot gives your conversation priority.',
+        ],
+        'conversations.sneaking' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Stop NPC follow-ups and nearby talk while you sneak.',
+        ],
+        'conversations.combat' => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Finish the current sentence and cancel pending turns when you enter combat.',
+        ],
+        self::TURN_CONNECTOR => [
+            'type' => 'int', 'range' => [1, 2147483647], 'default' => null, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Jev connector for selecting a listener. Leave empty to use the Decisions connector.',
         ],
         self::RECHAT_STRICT_REPLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Each Rechat follow-up addresses the NPC whose line it answers, whatever listener the model names. Off leaves routing unchanged. Applies to exchanges that start after the change.',
-        ],
-        // null (unset at every profile level) keeps the game's turn limit; 0 stops every NPC follow-up.
-        self::RECHAT_FOLLOW_UP_LIMIT => [
-            'type' => 'int', 'range' => [0, 1000], 'default' => null, 'scopes' => self::GLOBAL_AND_PROFILE,
-            'description' => "Caps NPC follow-ups after the first reply to your line. With no server value, the game’s maximum applies. The game’s 0 means unlimited. A server value can lower the maximum, and 0 here stops follow-ups.",
-        ],
-        // null behaves as 100; rolled once per exchange when its first line is accepted.
-        self::RECHAT_FOLLOW_UP_CHANCE => [
-            'type' => 'int', 'range' => [0, 100], 'default' => null, 'scopes' => self::GLOBAL_AND_PROFILE,
-            'description' => "Chance of each NPC follow-up. The server rolls when the exchange starts and stops at the first miss. With no server value, the chance is 100%. 0% stops follow-ups. The first reply is unaffected.",
         ],
         // False is this server's default. The donor catalog types the switch as Profile and its seed stores it on.
         // True lets a qualified continuation list go_to_sleep, toast, or both. One turn publishes at most one.
         // Follow, Wait, Sit and Release stay off. The follow-up budget frozen on the root is not read or rewritten.
         self::RECHAT_ALLOW_ACTIONS => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
-            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only. The NPC who answered the player sets the follow-up limit and chance.',
+            'description' => 'Let NPCs using this profile sleep, toast or perform an enabled autonomous bard song in a Rechat follow-up when the game confirms the action is available. Off keeps follow-ups speech-only.',
         ],
         self::RELATIONSHIP_UPDATE_CHANCE => [
             'type' => 'int', 'range' => [0, 100], 'default' => 100, 'scopes' => self::GLOBAL_ONLY,
@@ -2645,6 +2701,41 @@ final class ConfigManager
         return $settings;
     }
 
+    /** Return only game-facing tuning. Model identities and decision policy stay on the server. */
+    public function conversationSettings(?array $legacy = null): array {
+        $fields = ['enabled', 'max_turns', 'background', 'delay', 'volume', 'group_size', 'members', 'orders',
+            'gap', 'variation', 'overlap', 'overlap_ms', 'voices', 'generations', 'sneaking', 'combat'];
+        if ($legacy !== null) {
+            // An explicit old mode is the only way the importer can enable conversations.
+            // Never accept model IDs, arbitrary setting names or a later overwrite from the game.
+            $values = [];
+            foreach ($legacy as $field => $raw) {
+                if ($field === 'mode' && in_array($raw, ['off', 'tight', 'conversational', 'group', 'random'], true)) {
+                    $values['conversations.enabled'] = $raw !== 'off';
+                    if ($raw !== 'off') {
+                        $values['conversations.next_speaker'] = 'system';
+                    }
+                } elseif ($field === 'total' && is_int($raw)) {
+                    $values['conversations.background'] = max(0, min(2, $raw - 1));
+                } elseif (in_array($field, $fields, true) && !in_array($field, ['enabled', 'background', 'group_size'], true)) {
+                    $key = 'conversations.' . $field;
+                    try {
+                        $values[$key] = $this->validateValue($key, $raw);
+                    } catch (InvalidArgumentException) {
+                        // One malformed old slider must not disable the client's settings fetch.
+                        error_log('Ignoring invalid legacy value for ' . $key);
+                    }
+                } else {
+                    throw new InvalidArgumentException('Invalid legacy conversation setting.');
+                }
+            }
+            ConfigSettingDAO::importConversations($values);
+        }
+        $keys = array_map(static fn (string $field): string => 'conversations.' . $field, $fields);
+
+        return array_combine($fields, $this->getMany(...$keys));
+    }
+
     /**
      * Returns the MiniMe base URL when MiniMe is switched on and has a URL, or null when it is off.
      */
@@ -3386,6 +3477,7 @@ final class ConfigManager
             self::BIOGRAPHY_GENERATION_CONNECTOR_ID => 'llm',
             self::QUEST_CREATION_CONNECTOR_ID => 'llm',
             self::SCENE_CLASSIFIER_CONNECTOR_ID => 'llm',
+            self::TURN_CONNECTOR => 'llm',
             self::QUEST_ENGINE_CONNECTOR_ID => 'llm',
             self::STT_CONNECTOR_ID => 'stt',
             self::MUSIC_CONNECTOR_ID => 'music',
@@ -3440,6 +3532,7 @@ final class ConfigManager
         self::LLM_DECISIONS,
         self::SPEECH_TARGET_CONNECTOR_ID,
         self::SCENE_CLASSIFIER_CONNECTOR_ID,
+        self::TURN_CONNECTOR,
         self::OGHMA_ROUTING_CONNECTOR_ID,
         self::QUEST_ENGINE_CONNECTOR_ID,
     ];

@@ -363,7 +363,7 @@ namespace chim {
             if (!comment->conversation.empty()) {
                 body["multichat"] = true;
                 body["conversation_id"] = comment->conversation;
-                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+                body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
             if (comment->roster.empty()) {
                 body["speaker_rid"] = comment->rid;
@@ -847,7 +847,7 @@ namespace chim {
         const bool playerBusy = fighting(player);
         // With [Dialogue] CancelOnPlayerCombat, a comment already being heard is finished, not cut off.
         const auto finishing = [playerBusy](const Comment& argComment) {
-            return playerBusy && argComment.started.load() && Config::get().cancelOnPlayerCombat;
+            return playerBusy && argComment.started.load() && ServerHandshake::get().conversations().combat;
         };
         if (const auto comment = pending.load()) {
             const auto request = comment->validationRequested.load();

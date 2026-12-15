@@ -10,6 +10,7 @@
 // (/profile/{id}/settings/{key}/copy[/preview]) and uses /api/v1/edit/profile-settings-preset.
 // The CHIM MCM tab shows and changes the settings of CHIM's MCM page through the same Papyrus natives.
 
+#include "features/connection/ServerHandshake.h"
 #include "ui/ConfigManagerView.h"
 
 #include "core/AgentRegistry.h"
@@ -1979,6 +1980,8 @@ namespace chim {
                 const int status = argResponse.status;
                 if (speechSetting && argResponse.status == 200) {
                     OpenMic::get().refreshSettings("settings_saved");
+                } else if (intent.kind == "global" && intent.key.starts_with("conversations.") && argResponse.status == 200) {
+                    ServerHandshake::get().refreshConversations(true);
                 }
                 ViewSupport::onGameThread([token, outcome, status]() { finishWrite(token, outcome, status); });
             },

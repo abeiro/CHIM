@@ -74,6 +74,9 @@ namespace chim {
         // The speaker holds the microphone token. Background voices continue at reduced volume.
         void setMicrophoneHeld(bool argHeld) { microphoneHeld = argHeld; }
 
+        // The handshake validates this percentage before publishing it to the mixer.
+        void setBackgroundVolume(int argPercent) { backgroundGain.store(static_cast<float>(argPercent) / 100.0f); }
+
         // Moves the current line's source.
         void setPlacement(const AudioPlacement& argPlacement);
 
@@ -129,6 +132,6 @@ namespace chim {
         std::atomic<double>        elapsed{0.0};
         std::atomic<float>         duck{1.0f};
         std::atomic_bool           microphoneHeld{false};
-        float                      backgroundGain = 0.4f;
+        std::atomic<float>         backgroundGain{0.4f};
     };
 }

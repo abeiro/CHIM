@@ -86,7 +86,7 @@ namespace chim {
             if (argScene.ambient) {
                 ambientEpoch = argScene.session.localEpoch;
                 nextAmbientStart = std::chrono::steady_clock::now() +
-                    std::chrono::seconds(static_cast<int>(Config::get().audio.multiNextDelay));
+                    std::chrono::seconds(static_cast<int>(ServerHandshake::get().conversations().delay));
             }
         }
 
@@ -798,21 +798,19 @@ namespace chim {
         if (!ConversationRegistry::enabled()) {
             return;
         }
-        for (std::size_t i = 1; i < SpeakerManager::queueCount(); ++i) {
+        for (std::size_t i = 1; i < AudioManager::EXTRA_VOICE; ++i) {
             if (!SpeakerManager::get(i).start() || !DirectorScenePlayback::get(i).start()) {
                 spdlog::error("multichat_queue_unavailable channel={}", i);
             }
         }
-        const auto& audio = Config::get().audio;
-        if (audio.multiVoices > static_cast<float>(SpeakerManager::queueCount()) &&
-            !SpeakerManager::get(AudioManager::EXTRA_VOICE).start()) {
+        if (!SpeakerManager::get(AudioManager::EXTRA_VOICE).start()) {
             spdlog::error("multichat_extra_voice_unavailable");
         }
     }
 
     void DirectorSceneRequest::install() {
         // The playback worker calls these. The line request finishes before the next line starts.
-        for (std::size_t i = 0; i < SpeakerManager::queueCount(); ++i) {
+        for (std::size_t i = 0; i < AudioManager::EXTRA_VOICE; ++i) {
             DirectorScenePlayback::get(i).setLineCompletion([](const DirectorSceneWitness& argWitness, DirectorSceneLine& argLine) {
                 return completeLine(argWitness, argLine);
             });
@@ -1037,7 +1035,7 @@ namespace chim {
             body["conversation_id"] = scene.conversationId;
             body["multichat"] = 1;
             body["connection_epoch"] = scene.connection;
-            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
         }
         while (true) {
             try {
@@ -1212,7 +1210,7 @@ namespace chim {
             }
         }
         return scenes.size() + 1 < SpeakerManager::queueCount() &&
-            generating < static_cast<unsigned>(Config::get().audio.multiGenerations);
+            generating < static_cast<unsigned>(ServerHandshake::get().conversations().generations);
     }
 
     bool DirectorSceneRequest::sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster,
@@ -1278,7 +1276,7 @@ namespace chim {
             body["multichat"] = 1;
             body["conversation_id"] = scene.conversationId;
             body["connection_epoch"] = scene.connection;
-            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
         }
         if (argAmbient) {
             const auto& audio = Config::get().audio;

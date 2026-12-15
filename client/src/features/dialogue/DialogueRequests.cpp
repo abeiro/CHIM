@@ -107,7 +107,7 @@
 namespace chim {
     // Queue allocation is fixed at startup. The server capability belongs to the current connection.
     bool ConversationRegistry::enabled() {
-        return Config::get().audio.multichat && ServerHandshake::get().multichatAvailable();
+        return ServerHandshake::get().multichatAvailable();
     }
 
     namespace {
@@ -324,7 +324,7 @@ namespace chim {
 
         // The larger roster is valid only on a negotiated connection.
         std::size_t memberLimit() {
-            return ConversationRegistry::enabled() ? static_cast<std::size_t>(Config::get().audio.multiMembers) : 3;
+            return ConversationRegistry::enabled() ? static_cast<std::size_t>(ServerHandshake::get().conversations().members) : 3;
         }
 
         // argActor as a group member for argSession, or nothing unless it is a loaded, living NPC within
@@ -589,7 +589,7 @@ namespace chim {
 
     // Sample a bounded slice on the game thread. Only stable, mutually audible pairs can trigger generation.
     void ConversationRegistry::poll() {
-        if (!Config::get().audio.multichat || !ActorCondition::onMainThread()) {
+        if (!ActorCondition::onMainThread()) {
             return;
         }
         auto& player = playerConversation;
@@ -599,6 +599,7 @@ namespace chim {
             return;
         }
         nextSample = now + std::chrono::milliseconds(150);
+        ServerHandshake::get().refreshConversations();
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         auto* listener = RE::PlayerCharacter::GetSingleton();
         auto* processes = RE::ProcessLists::GetSingleton();
@@ -653,7 +654,7 @@ namespace chim {
             spdlog::info("multichat_ready channels={}", SpeakerManager::queueCount());
         }
         std::vector<RE::FormID> reserved;
-        const bool available = DirectorSceneRequest::availableForPair(reserved, epoch, nextStart);
+        const bool available = ServerHandshake::get().conversations().enabled && DirectorSceneRequest::availableForPair(reserved, epoch, nextStart);
         const auto cooldown = std::chrono::seconds(static_cast<int>(Config::get().audio.multiPairCooldown));
         // Measure from the last active sample of the pair, including generation and playback.
         for (auto& [pair, until] : cooldowns) {
@@ -827,7 +828,7 @@ namespace chim {
                 playerConversation.reservedUntil = Clock::now() + std::chrono::seconds(90);
                 body["conversation_id"] = id;
                 body["multichat"] = true;
-                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+                body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             }
         }
         DialogueResults::beginRechat(body, argSession, nullptr, groupRids, std::nullopt, &argObject);
@@ -986,7 +987,7 @@ namespace chim {
                 return false;
             }
             body["multichat"] = true;
-            body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
             body["conversation_id"] = id;
         }
         if (orders.supportsSit()) {
@@ -1804,7 +1805,7 @@ namespace chim {
                 body["conversation_id"] = conversationId;
                 if (ConversationRegistry::enabled()) {
                     body["multichat"] = true;
-                    body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+                    body["generations"] = static_cast<int>(ServerHandshake::get().conversations().generations);
                     // A solo listener the player actually selected can anchor a later approach. Proximity alone cannot.
                     if (playerConversation.group.empty() && !argOpenMic && !argPluginTurn && directPlayerLine &&
                         (std::string_view(argReason) == "chosen" || std::string_view(argReason) == "crosshair") &&
@@ -2154,7 +2155,7 @@ namespace chim {
                 if (!actor || ((selected.empty() || member.automatic) && PlayerFollowers::standingOf(*actor) != PlayerFollowers::Standing::ACTIVE)) {
                     continue;
                 }
-                const auto limit = ConversationRegistry::enabled() ? static_cast<std::size_t>(Config::get().audio.multiOrders) : OrderQuest::SLOTS;
+                const auto limit = ConversationRegistry::enabled() ? static_cast<std::size_t>(ServerHandshake::get().conversations().orders) : OrderQuest::SLOTS;
                 // With group orders limited to one, still send two names for scope detection. Overflow
                 // disables the entire actionable roster, so a collective order asks for clarification.
                 if (members.size() >= limit) {

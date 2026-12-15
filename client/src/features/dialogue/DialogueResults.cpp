@@ -786,7 +786,7 @@ namespace chim {
 
         // Game thread only. True when [Dialogue] RechatOffWhileSneaking holds Rechat back because the player sneaks.
         bool rechatHeldBySneaking(RE::PlayerCharacter* argPlayer) {
-            return Config::get().rechatOffWhileSneaking && argPlayer && argPlayer->IsSneaking();
+            return ServerHandshake::get().conversations().sneaking && argPlayer && argPlayer->IsSneaking();
         }
 
         // Called only while holding rechatMutex. Drops every stored Rechat sleep offer and every stored
@@ -1676,29 +1676,12 @@ namespace chim {
     }
 
     std::string_view DialogueResults::rechatMode() {
-        // No copy: the input poll asks on every tick. Config's text lives as long as the plugin.
-        const auto choice = rechatChoice.load();
-        if (choice >= 0 && choice < static_cast<int>(RECHAT_MODES.size())) {
-            return RECHAT_MODES[static_cast<std::size_t>(choice)];
-        }
-        return Config::get().rechatMode;
+        // The new protocol lets the server choose the order and decline further turns.
+        return ServerHandshake::get().conversations().enabled ? "random" : "off";
     }
 
     bool DialogueResults::setRechatMode(const std::string& argMode) {
-        // Only the values the server accepts. The plugin captures the same audience for each; the server picks
-        // who answers, so Group and Random differ from Conversational only on the server.
-        const auto found = std::find(RECHAT_MODES.begin(), RECHAT_MODES.end(), argMode);
-        if (found == RECHAT_MODES.end()) {
-            return false;
-        }
-        const auto previous = rechatMode();
-        rechatChoice = static_cast<int>(found - RECHAT_MODES.begin());
-        if (previous != *found) {
-            // A follow-up of the old mode must not go on under the new one: the exchange ends as on a new line.
-            resetRechat(false, true);
-            spdlog::info("rechat_mode_changed mode={} previous={} source=chat", *found, previous);
-        }
-        return true;
+        return false;
     }
 
     std::uint64_t DialogueResults::holdOlderReplies() {
@@ -1737,7 +1720,7 @@ namespace chim {
             fresh.conversationId = text(argRequest, "conversation_id");
         }
         fresh.responder = argResponder ? ReferenceResolver::toRid(argResponder->GetFormID()) : argObjectResponder->rid;
-        fresh.maxTurns = static_cast<unsigned>(Config::get().rechatMaxTurns);
+        fresh.maxTurns = static_cast<unsigned>(ServerHandshake::get().conversations().maxTurns);
         fresh.gamets = argRequest.value("gamets", std::int64_t{0});
         fresh.gametm = argRequest.value("gametm", std::int64_t{0});
         fresh.place = playerPlace();
@@ -1831,6 +1814,7 @@ namespace chim {
                 sentMode = "conversational";
             }
             argRequest["rechat_mode"] = sentMode;
+            argRequest["conversation_settings"] = true;
             argRequest["rechat_audience"] = std::move(audience);
             argRequest["rechat_max_turns"] = fresh.maxTurns;
             // This plugin accepts reply lines before their count is known. The server applies it to the
@@ -2617,11 +2601,11 @@ namespace chim {
                             exchange->line->reported && exchange->line->remainingMs && exchange->line->ordinal + 1 == index &&
                             !exchange->line->completion && !exchange->line->narrationReceipts) {
                             const auto timing = text(*rechat, "timing");
-                            const auto& audio = Config::get().audio;
+                            const auto policy = ServerHandshake::get().conversations();
                             playback->emergency = timing == "interrupt";
                             line->emergency = playback->emergency;
-                            if (timing == "overlap" && audio.multiOverlapMs > 0 &&
-                                std::hash<std::string>{}(line->requestId) % 100 < static_cast<unsigned>(audio.multiOverlap)) {
+                            if (timing == "overlap" && policy.overlapMs > 0 &&
+                                std::hash<std::string>{}(line->requestId) % 100 < static_cast<unsigned>(policy.overlap)) {
                                 line->waitForOverlap = [playback](int earlyMs) { waitForOverlap(*playback, earlyMs); };
                             }
                             if (playback->emergency || line->waitForOverlap) {

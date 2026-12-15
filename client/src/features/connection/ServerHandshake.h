@@ -9,6 +9,7 @@
 
 #include "net/ApiClient.h"
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <mutex>
@@ -388,7 +389,32 @@ namespace chim {
 
         // Identifies the current connection only if it explicitly accepts a multi-actor Director scene.
         std::optional<std::uint64_t> directorSceneGeneration() const;
-        // True only on the negotiated socket that accepts independent Director casts.
+        // A complete validated snapshot. An old or unreachable server never starts NPC conversations.
+        struct Conversations {
+            bool ready = false;
+            bool enabled = false;
+            bool sneaking = true;
+            bool combat = true;
+            int maxTurns = 2;
+            int background = 1;
+            int delay = 180;
+            int volume = 40;
+            int groupSize = 3;
+            int members = 6;
+            int orders = 5;
+            int voices = 4;
+            int generations = 2;
+            int variation = 20;
+            int overlap = 10;
+            int overlapMs = 400;
+            float gap = 1.0f;
+        };
+
+        // All threads read by value. A reconnect clears the previous server's tuning.
+        Conversations conversations() const;
+        // Fetch after negotiation and periodically while connected for external settings edits.
+        void refreshConversations(bool argImmediate = false);
+        // The scoped protocol is independent of support for requested scenes.
         bool multichatAvailable() const;
 
         // Identifies the current connection only if it explicitly accepts per-actor Go To Sleep on a Director scene roster.
@@ -602,6 +628,9 @@ namespace chim {
         // Writes argResult to the log when it differs from what was logged before. stateMutex held.
         void logChangeLocked(const Result& argResult);
 
+        Conversations conversationSettings;
+        std::chrono::steady_clock::time_point nextSettingsRead{};
+        std::uint64_t settingsTicket = 0;
         mutable std::mutex stateMutex;
         // Raised by every connect, disconnect and API failure, so an answer can be matched to the
         // state it was asked in.
