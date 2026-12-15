@@ -36,7 +36,7 @@ namespace chim {
             auto* api = getApi ? static_cast<const ph::Interface1*>(getApi(ph::kInterface1)) : nullptr;
             if (!api || api->size < offsetof(ph::Interface1, RequestStillHinted) + sizeof(api->RequestStillHinted) ||
                 api->interfaceVersion != ph::kInterface1 || api->pluginVersion < 200 ||
-                !api->RegisterClient || !api->RequestStill || !api->CancelStill) {
+                !api->RegisterClient || !api->RequestStillHinted || !api->CancelStill) {
                 return nullptr;
             }
             return api;
@@ -78,35 +78,81 @@ namespace chim {
             shot.ready.notify_one();
         }
 
-        // The worker waits at most one render timeout. Late callbacks cannot satisfy another request.
+        // Ignore isolated translucent pixels. Locate the first substantial row of the silhouette.
+        unsigned crownRow(const std::string& argPixels, unsigned argWidth, unsigned argHeight) {
+            for (unsigned y = 0; y < argHeight; ++y) {
+                unsigned solid = 0;
+                for (unsigned x = 0; x < argWidth; ++x) {
+                    if (static_cast<unsigned char>(argPixels[(y * argWidth + x) * 4 + 3]) >= 128 &&
+                        ++solid > argWidth / 24) {
+                        return y;
+                    }
+                }
+            }
+            return argHeight;
+        }
+
+        // Both attempts share one deadline. Late callbacks cannot satisfy another request.
         std::optional<std::string> actorStill(const ph::Interface1& argApi, RE::FormID argActor, RE::ActorHandle argHandle,
             std::stop_token argStop, PortraitPixels* argPreview) {
             static ph::ClientId client = 0;
             if (!client && argApi.RegisterClient("chim", [](const ph::Event*, void*) {}, nullptr, &client) != ph::Result::Ok) {
                 return std::nullopt;
             }
-            std::unique_lock lock(shot.mutex);
-            shot.handle = argHandle;
-            shot.actor = argActor;
-            shot.rgba.clear();
-            if (argStop.stop_requested() || argApi.RequestStill(client, argActor, 768, 1024, ph::Framing::Portrait,
-                receiveStill, nullptr, &shot.request) != ph::Result::Ok) {
-                return std::nullopt;
-            }
-            if (!shot.ready.wait_for(lock, argStop, std::chrono::seconds(12), [] { return !shot.request; })) {
-                const auto id = std::exchange(shot.request, 0);
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+            for (int attempt = 0; attempt < 2 && !argStop.stop_requested(); ++attempt) {
+                std::unique_lock lock(shot.mutex);
+                shot.handle = argHandle;
+                shot.actor = argActor;
+                shot.rgba.clear();
+                // Match the rendered head's forward and up axes. The still has its own neutral gaze, so neither
+                // live look-at nor actor rotation needs to be changed or restored on cancellation.
+                const auto* hints = attempt == 0 ? "aim=face;turn=0;pitch=0" : "aim=face;turn=0;pitch=0;zoom=0.5";
+                const auto result = argApi.RequestStillHinted(client, argActor, 768, 1024, ph::Framing::Portrait,
+                    hints, receiveStill, nullptr, &shot.request);
+                if (result != ph::Result::Ok) {
+                    return std::nullopt;
+                }
+                if (!shot.ready.wait_until(lock, argStop, deadline, [] { return !shot.request; })) {
+                    const auto id = std::exchange(shot.request, 0);
+                    lock.unlock();
+                    argApi.CancelStill(client, id);
+                    return std::nullopt;
+                }
+                if (argStop.stop_requested() || shot.rgba.empty()) {
+                    return std::nullopt;
+                }
+                auto rgba = std::move(shot.rgba);
+                const auto width = shot.width;
+                const auto height = shot.height;
                 lock.unlock();
-                argApi.CancelStill(client, id);
-                return std::nullopt;
+
+                // Some poses put only the crown in the portrait. Re-render wider, then frame the actual silhouette.
+                const auto top = crownRow(rgba, width, height);
+                if (attempt == 0 && top > height / 4) {
+                    spdlog::info("portrait_reframe actor={:08X} top={} height={}", argActor, top, height);
+                    if (argApi.pluginVersion < 10100) {
+                        return std::nullopt;
+                    }
+                    continue;
+                }
+                if (attempt != 0) {
+                    const auto side = std::min(width, height) / 2;
+                    const auto y = top > side / 10 ? top - side / 10 : 0;
+                    if (side < 1 || y + side > height) {
+                        spdlog::warn("portrait_clipped actor={:08X} top={} height={}", argActor, top, height);
+                        return std::nullopt;
+                    }
+                    std::string crop;
+                    crop.reserve(side * side * 4);
+                    for (unsigned row = y; row < y + side; ++row) {
+                        crop.append(rgba, (row * width + (width - side) / 2) * 4, side * 4);
+                    }
+                    return encodeActorStill(std::move(crop), side, side, argPreview);
+                }
+                return encodeActorStill(std::move(rgba), width, height, argPreview);
             }
-            if (argStop.stop_requested() || shot.rgba.empty()) {
-                return std::nullopt;
-            }
-            auto rgba = std::move(shot.rgba);
-            const auto width = shot.width;
-            const auto height = shot.height;
-            lock.unlock();
-            return encodeActorStill(std::move(rgba), width, height, argPreview);
+            return std::nullopt;
         }
     }
 
