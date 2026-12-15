@@ -92,6 +92,7 @@
 }
 @media (max-width: 760px) {
     .chim-settings-nav-groups { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+    .chim-settings-nav-group { flex-shrink: 0; }
     .chim-settings-nav ul { flex-wrap: nowrap; }
     .chim-settings-nav-head, .chim-settings-nav-search kbd, .chim-settings-nav-search-text { display: none; }
 }

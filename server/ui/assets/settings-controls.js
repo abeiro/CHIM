@@ -9,6 +9,7 @@ window.ChimSettingControls = (() => {
         element.textContent = text;
         return element;
     };
+    // Control actions must never submit their enclosing form.
     const button = (text, label, action) => {
         const element = node('button', 'btn-linklike', text);
         element.type = 'button';
@@ -24,6 +25,7 @@ window.ChimSettingControls = (() => {
         input.dispatchEvent(new Event('input', {bubbles:true}));
         input.dispatchEvent(new Event('change', {bubbles:true}));
     };
+    // Use the same chance descriptions for exact values and presets.
     const frequency = (n) => {
         if (n === 0) return 'Never';
         if (n <= 3) return 'Very rare';

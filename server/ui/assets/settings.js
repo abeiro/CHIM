@@ -1704,8 +1704,7 @@ window.ChimSettings = (() => {
     };
     // Two stored switches shown as one choice. Each option is the explicit [first, second] pair it saves; the readers
     // let the first switch win. The effective choice is shown without changing a mixed or inherited stored pair.
-    // The raw keys keep their own revisions, presets,
-    // import and export. Only history timestamps support a combined write.
+    // The raw keys keep their own revisions, presets, import and export.
     const settingPairs = [
         {id:'context.history_timestamps',label:'History timestamps',keys:['context.exact_timestamps','context.rough_timestamps'],
             description:'Time labels in conversation history: Relative adds rough labels such as “About an hour ago”, Exact adds in-game dates and times. The oldest labels are dropped when space runs out.',
@@ -2065,12 +2064,12 @@ window.ChimSettings = (() => {
                     return true;
                 } catch (error) {
                     uncertain = !error.status || error.status >= 500;
-                    status.textContent = uncertain ? `${error.settingsPartial ? 'One value was saved. ' : ''}Save outcome unknown. Copy your draft, then reload to check saved values. No automatic retry.`
+                    status.textContent = uncertain ? `${error.settingsPartial ? 'One imported value was saved. ' : ''}Save outcome unknown. Copy your draft, then reload to check saved values. No automatic retry.`
                         // A revision conflict: someone saved this value after the page read it, so nothing was written.
                         : error.status === 409 ? error.settingsPartial
-                            ? 'One value was saved. Another changed elsewhere after the page was read. Copy the remaining draft, then reload.'
+                            ? 'One imported value was saved. Another changed elsewhere after the page was read. Copy the remaining draft, then reload.'
                             : 'Not saved: this value changed elsewhere after the page was read. Your draft is kept; copy it, then reload to see the saved value.'
-                        : `${error.settingsPartial ? 'One value was saved. ' : ''}${error.message} Your draft is kept.`;
+                        : `${error.settingsPartial ? 'One imported value was saved. ' : ''}${error.message} Your draft is kept.`;
                     return false;
                 } finally {
                     pending = false;
@@ -2619,16 +2618,12 @@ window.ChimSettings = (() => {
                     return saved ? !sameState(saved,target[part.key]) : via === 'pair' || importedKeys.has(part.key);
                 });
                 if (!changed.length) return;
-                const quest = pair.id === 'quest.vanilla.mode';
-                if (!quest && via === 'pair' && pairCanonical(pair,target)) {
+                if (via === 'pair' && pairCanonical(pair,target)) {
                     const changes = Object.fromEntries(parts.map((part) => [part.key,{...target[part.key],expected:guard(part)}]));
                     const result = await api(path,{changes});
                     if (disposed) return;
                     for (const part of parts) adoptPart(part,result,target[part.key],global,profileId,ownSources,false);
                 } else {
-                    // Quest switches only support individual writes. Set Watch only before enabling,
-                    // or turn the feature off first, so an interrupted change cannot switch it to Live.
-                    if (quest && choiceIn(target)[0] === 'watch') changed.reverse();
                     let savedCount = 0;
                     try {
                         for (const part of changed) {

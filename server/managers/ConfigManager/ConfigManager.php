@@ -358,6 +358,8 @@ final class ConfigManager
      */
     public const BOOLEAN_SETTING_PAIRS = [
         [self::CONTEXT_EXACT_TIMESTAMPS, self::CONTEXT_ROUGH_TIMESTAMPS],
+        // The global quest mode must guard both switches so Watch only cannot become Live.
+        [self::QUEST_VANILLA_ENABLED, self::QUEST_VANILLA_SHADOW],
     ];
     // Event types left out of the dialogue prompt's history only; capture, storage, memories and workers are unchanged.
     public const CONTEXT_HISTORY_EXCLUDED_EVENT_TYPES = 'context.history_excluded_event_types';
