@@ -493,6 +493,28 @@ namespace chim {
         return cuePage.voiceAllowed() && cuePage.admissionCurrent(cuePage.admission) ? cuePage.admission : 0;
     }
 
+    std::string ChatView::narratorVoiceBlocker() {
+        // The same checks as narratorVoiceAdmission, named in order; every menu still counted as open is listed.
+        std::lock_guard lock(cuePage.mutex);
+        if (!cuePage.menusKnown) {
+            return "menus_unknown";
+        }
+        if (!cuePage.blockingMenus.empty()) {
+            std::string names;
+            for (const auto& name : cuePage.blockingMenus) {
+                names += (names.empty() ? "" : "+") + name;
+            }
+            return "menus:" + names;
+        }
+        if (!cuePage.available) {
+            return "page_unavailable";
+        }
+        if (cuePage.chatFocused) {
+            return "chat_focused";
+        }
+        return cuePage.admissionCurrent(cuePage.admission) ? std::string() : std::string("foreground");
+    }
+
     bool ChatView::narratorVoiceAdmissionCurrent(std::uint64_t argGeneration) {
         std::lock_guard lock(cuePage.mutex);
         return cuePage.voiceAllowed() && cuePage.admissionCurrent(argGeneration);

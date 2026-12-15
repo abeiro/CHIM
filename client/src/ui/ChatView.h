@@ -180,6 +180,9 @@ namespace chim {
         static std::uint64_t narratorAdmission();
         static bool narratorAdmissionCurrent(std::uint64_t argGeneration);
         static std::uint64_t narratorVoiceAdmission();
+        // Any thread: why narratorVoiceAdmission() is 0 now ("menus:<names>", "chat_focused", "page_unavailable",
+        // "menus_unknown" or "foreground"), or empty while it is admitted. Read only for diagnostic logs.
+        static std::string narratorVoiceBlocker();
         static bool narratorVoiceAdmissionCurrent(std::uint64_t argGeneration);
         // Any thread: the admission generation as it is now, even while a menu blocks narration, or 0 while the
         // game window is not owned. Work frozen behind a menu compares it later: any menu that opened, focus
