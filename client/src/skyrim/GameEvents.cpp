@@ -801,7 +801,7 @@ namespace chim {
         });
     }
 
-    void GameEvents::onServerDisconnected(bool argWasOpen) {
+    void GameEvents::onServerDisconnected(bool argWasOpen, const std::string& argDetail) {
         DialogueRequests::invalidateCompanionComment();
         CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
@@ -827,15 +827,15 @@ namespace chim {
                 AssistantDialogue::cancel(*session, "disconnect");
             }
         }
-        ConnectionNotice::get().onSocketDisconnected(argWasOpen);
+        ConnectionNotice::get().onSocketDisconnected(argWasOpen, argDetail);
         if (argWasOpen) {
             PluginApi::get().onServerLost();
         }
     }
 
-    void GameEvents::onApiResult(bool argReachable) {
+    void GameEvents::onApiResult(const ApiResponse& argResponse, const std::string& argPath) {
         // Only the on-screen notice reacts; ApiClient already logged a failed request.
-        ConnectionNotice::get().onApiResult(argReachable);
+        ConnectionNotice::get().onApiResult(argResponse, argPath);
     }
 
     bool GameEvents::playerUpdateHooked() {

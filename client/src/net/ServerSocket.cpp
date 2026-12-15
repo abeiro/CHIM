@@ -84,6 +84,7 @@ namespace chim {
         unsigned attempt = 0;
         while (true) {
             bool wasOpen = false;
+            std::string detail;
             try {
                 httplib::ws::WebSocketClient socket(url);
                 socket.set_connection_timeout(CONNECT_TIMEOUT);
@@ -96,6 +97,8 @@ namespace chim {
                 ++attempt;
                 const auto result = socket.connect();
                 if (!result) {
+                    // Only the transport's fixed error text or numeric status is safe to display.
+                    detail = result.status() > 0 ? "HTTP " + std::to_string(result.status()) : httplib::to_string(result.error());
                     spdlog::warn("socket_connect_failed attempt={} error={} http_status={}", attempt, httplib::to_string(result.error()), result.status());
                 } else {
                     spdlog::info("socket_connected attempt={}", attempt);
@@ -133,6 +136,10 @@ namespace chim {
                         }
                     }
                     setClientId({});
+                    const auto code = socket.close_status();
+                    detail = code == httplib::ws::CloseStatus::Abnormal ? "Closed without a close frame" :
+                        code == httplib::ws::CloseStatus::NoStatus ? "Closed without a status code" :
+                        "Closed with code " + std::to_string(static_cast<unsigned>(code));
                     spdlog::warn("socket_disconnected");
                 }
             } catch (const std::exception& argError) {
@@ -141,7 +148,7 @@ namespace chim {
             }
             if (onDisconnected) {
                 try {
-                    onDisconnected(wasOpen);
+                    onDisconnected(wasOpen, detail);
                 } catch (const std::exception& argError) {
                     spdlog::error("socket_disconnect_handler_failed error={}", argError.what());
                 }

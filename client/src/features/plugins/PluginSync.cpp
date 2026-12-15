@@ -986,16 +986,16 @@ namespace chim {
         showLines(std::move(lines));
     }
 
-    void PluginSync::setConnectionWarning(const std::string& argMessage) {
+    void PluginSync::setConnectionWarning(std::function<std::string()> argWarning) {
         // A failure can precede the first handshake. Recovery withdraws only our own dialog.
-        if (argMessage.empty()) {
-            connectionWarning.clear();
+        if (!argWarning) {
+            connectionWarning = {};
             warningEpoch = 0;
             ConfirmationView::close(0, ConfirmationView::Kind::CONNECTION);
         } else if (warningEpoch != LoadEpoch::current()) {
             // Chat checks may repeat the text, but only a new load or outage can pause again.
             warningEpoch = LoadEpoch::current();
-            connectionWarning = argMessage;
+            connectionWarning = std::move(argWarning);
             compatibilityPending = true;
         }
     }
@@ -1007,10 +1007,15 @@ namespace chim {
         }
         compatibilityPending = false;
         const auto checkNext = []() { PluginSync::get().queueCompatibilityNotice(); };
-        if (!connectionWarning.empty() && warningEpoch == LoadEpoch::current()) {
-            const auto message = std::exchange(connectionWarning, {});
+        if (connectionWarning && warningEpoch == LoadEpoch::current()) {
+            const auto readWarning = std::exchange(connectionWarning, {});
+            const auto message = readWarning();
+            if (message.empty()) {
+                checkNext();
+                return;
+            }
             if (!ConfirmationView::openCompatibility(message, ConfirmationView::Kind::CONNECTION, checkNext)) {
-                RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
+                RE::SendHUDMessage::ShowHUDMessage(message.substr(0, message.find('\n')).c_str(), nullptr, false);
                 checkNext();
             }
             return;

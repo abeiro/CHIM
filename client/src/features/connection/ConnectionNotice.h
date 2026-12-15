@@ -38,14 +38,14 @@ namespace chim {
         void onSocketConnected();
 
         // Socket thread: a connection attempt failed (argWasOpen false) or an open link dropped.
-        void onSocketDisconnected(bool argWasOpen);
+        void onSocketDisconnected(bool argWasOpen, const std::string& argDetail);
 
         // API worker: a queued request found the server up (true) or down (false). ServerHandshake
         // hears every result too, before the request's own callback runs. argProbeGeneration, when
         // set, is a health probe. argReceiptProbe is true only for a sealed-receipt probe. A receipt
         // probe whose generation is no longer current changes neither side. A reachable probe's
         // success can still clear an outage after another failure moved the generation.
-        void onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration = std::nullopt, bool argReceiptProbe = false);
+        void onApiResult(const ApiResponse& argResponse, const std::string& argPath, std::optional<std::uint64_t> argProbeGeneration = std::nullopt, bool argReceiptProbe = false);
 
         // Plugin load: the socket client refused to start (bad URL in chim.ini), so that link stays
         // down for the whole session.
@@ -86,7 +86,14 @@ namespace chim {
         // stateMutex held.
         void showLocked(const std::string& argText);
 
+        // Snapshot only transport facts for the dialog. Chat and logs keep the original short text.
+        std::string warningMessage() const;
+
         mutable std::mutex stateMutex;
+        std::string socketDetail;
+        std::string apiDetail;
+        std::chrono::steady_clock::time_point healthAnsweredAt;
+        std::chrono::steady_clock::time_point apiAnsweredAt;
         bool               socketDown = false;
         // True once any socket connection opened, so a later failure reads as "lost".
         bool               socketEverOpen = false;

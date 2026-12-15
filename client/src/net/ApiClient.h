@@ -62,9 +62,9 @@ namespace chim {
         // Called on the worker thread once the request finished. It must not touch game objects;
         // use the SKSE task interface to get back to the game thread.
         using Callback = std::function<void(const ApiResponse&)>;
-        // Called on the worker thread after every queued request with ApiResponse::connected. Must
+        // Called on the worker thread after each request with its result and route. Must
         // return quickly.
-        using LinkHandler = std::function<void(bool argReachable)>;
+        using LinkHandler = std::function<void(const ApiResponse&, const std::string&)>;
         // Called on the worker right before a queued POST body is written, to remove a field that is
         // no longer allowed. It must not touch game objects; if it throws, the request is withdrawn.
         using PrepareBody = std::function<void(nlohmann::json& argBody)>;
