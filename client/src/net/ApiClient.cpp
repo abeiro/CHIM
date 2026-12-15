@@ -409,6 +409,12 @@ namespace chim {
         return postBinary("/api/v1/speech/target", argBody, "application/json", argStop, {}, std::chrono::milliseconds(1800), 1024);
     }
 
+    ApiResponse ApiClient::postVoiceSample(const std::string& argBody, std::stop_token argStop) const {
+        // The body holds one game voice file (at most 4 MiB, base64); the server converts it with ffmpeg and answers a short JSON object.
+        return postBinary("/api/v1/tts/voice-sample", argBody, "application/json", argStop, {}, std::chrono::seconds(VOICE_SAMPLE_TIMEOUT_SECONDS),
+            16 * 1024);
+    }
+
     ApiResponse ApiClient::postVanillaDecision(const std::string& argBody, std::stop_token argStop) const {
         // The server's whole decision is bounded at about 12 s, its model call at 4 s; the answer is small.
         return postBinary("/api/v1/quests/vanilla-decide", argBody, "application/json", argStop, {}, std::chrono::seconds(8), 64 * 1024);

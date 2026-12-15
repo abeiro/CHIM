@@ -28,6 +28,7 @@ use Chim\Drivers\Tts\Http\TTSHttpTransportInterface;
 use Chim\Drivers\Tts\Storage\AudioCache;
 use Chim\Drivers\Tts\Storage\AudioCacheInterface;
 use Chim\Drivers\Tts\Storage\VoiceSampleCache;
+use Chim\Drivers\Tts\Storage\VoiceSampleConflictException;
 use Chim\Lib\DiagnosticEvents;
 use Chim\Lib\Logger;
 use Chim\Lib\PronunciationDictionary;
@@ -178,13 +179,16 @@ final class TTSWrapper
     /**
      * Stores a voice sample sent by the game, converted to WAV, so providers that speak from samples can use it.
      *
-     * The sample replaces any earlier one for the voice. It does not depend on a
-     * connector: every connector whose provider speaks from samples finds it by
-     * the voice name in later requests.
+     * The sample replaces any earlier one for the voice, unless $keepExisting is
+     * set: then a voice that already has a sample keeps it, and the result says
+     * "kept" (the DLL's automatic upload on NPC registration, which must never
+     * replace a sample exported or chosen in TTS Studio). It does not depend on
+     * a connector: every connector whose provider speaks from samples finds it
+     * by the voice name in later requests.
      *
      * @param string $format The game file's type: "fuz", "xwm" or "wav".
      * @param array<string, scalar|null> $details Where the sample came from, such as "source_path".
-     * @return array{voice_id: string, path: string, bytes: int, duration_seconds: float, replaced: bool}
+     * @return array{voice_id: string, path?: string, bytes?: int, duration_seconds?: float, replaced: bool, kept?: true}
      * @throws InvalidArgumentException When the voice name, format or audio is not valid.
      * @throws TTSException When the audio cannot be converted or stored.
      */
@@ -195,15 +199,29 @@ final class TTSWrapper
         array $details = [],
         ?VoiceSampleCache $voiceSamples = null,
         ?VoiceSampleConverter $converter = null,
+        bool $keepExisting = false,
     ): array {
         $voiceSamples ??= new VoiceSampleCache(VoiceSampleCache::getDefaultDirectory());
         $converter ??= new VoiceSampleConverter();
         $voiceId = VoiceSampleCache::normalizeVoiceId($voiceId);
+        $kept = ['voice_id' => $voiceId, 'replaced' => false, 'kept' => true];
+        // Checked before converting, so a voice that already has a sample costs no ffmpeg run.
+        if ($keepExisting && $voiceSamples->find($voiceId) !== null) {
+            return $kept;
+        }
 
         try {
             $wav = $converter->convert($audio, $format);
             $replaced = $voiceSamples->find($voiceId) !== null;
-            $path = $voiceSamples->store($voiceId, $wav, ['format' => strtolower(trim($format))] + $details);
+            $sampleDetails = ['format' => strtolower(trim($format))] + $details;
+            if ($keepExisting) {
+                // Compared and stored under the samples lock, so a sample stored meanwhile is kept.
+                $path = $voiceSamples->storeIfCurrent($voiceId, $wav, null, $sampleDetails);
+            } else {
+                $path = $voiceSamples->store($voiceId, $wav, $sampleDetails);
+            }
+        } catch (VoiceSampleConflictException) {
+            return $kept;
         } catch (InvalidArgumentException | TTSException $exception) {
             Logger::log(Logger::ERROR, 'TTSWrapper', "Voice sample for \"{$voiceId}\" not stored: {$exception->getMessage()}");
             throw $exception;

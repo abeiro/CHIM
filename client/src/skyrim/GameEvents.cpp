@@ -1315,6 +1315,9 @@ namespace chim {
         listen<RE::TESTopicInfoEvent>([](const RE::TESTopicInfoEvent& argEvent) {
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicBegin) {
                 VanillaVoiceMute::onTopicInfoBegin(argEvent.speakerRef.get());
+                // A voice type still without a sample takes this line's voice file.
+                const auto speaker = argEvent.speakerRef.get();
+                VoiceExport::get().onTopicBegin(speaker ? speaker->GetFormID() : 0, argEvent.topicInfoFormID);
             }
             if (argEvent.type == RE::TESTopicInfoEvent::TopicInfoEventType::kTopicEnd) {
                 const auto speakerRef = argEvent.speakerRef.get();

@@ -6,6 +6,8 @@
  * The body is {"type": "tts.voice_sample", "voice_id", "format", "audio",
  * "source_path"?, "reference_text"?}: the audio is the game file, base64
  * encoded. TTSWrapper converts it to WAV and keeps it under the voice name.
+ * "keep_existing": true (the DLL's upload on NPC registration) never replaces
+ * a stored sample; the answer is then "tts.voice_sample.kept".
  */
 declare(strict_types=1);
 
@@ -47,9 +49,13 @@ try {
         ['source_path' => $input['source_path'] ?? null, 'reference_text' => $input['reference_text'] ?? null],
         static fn (?string $value): bool => $value !== null && $value !== ''
     );
-    $stored = TTSWrapper::storeVoiceSample($input['voice_id'], $audio, $input['format'], $details);
+    if (isset($input['keep_existing']) && !is_bool($input['keep_existing'])) {
+        throw new InvalidArgumentException('The field "keep_existing" must be true or false.');
+    }
+    $stored = TTSWrapper::storeVoiceSample($input['voice_id'], $audio, $input['format'], $details, keepExisting: $input['keep_existing'] ?? false);
     unset($stored['path']);
-    sendJsonResponse(200, ['type' => 'tts.voice_sample.stored'] + $stored);
+    $type = ($stored['kept'] ?? false) ? 'tts.voice_sample.kept' : 'tts.voice_sample.stored';
+    sendJsonResponse(200, ['type' => $type] + $stored);
 } catch (JsonException|InvalidArgumentException $exception) {
     sendJsonResponse(400, ['error' => $exception->getMessage()]);
 } catch (TTSException $exception) {

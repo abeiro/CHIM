@@ -35,6 +35,15 @@ Without it audio.cpp answers HTTP 500 for voices such as `femalenord`. The previ
 
 - No 30 second limit: there is no Papyrus call waiting for the result.
 - The bundled sample wins over a loose file for the same voice type (before, a later loose-file upload replaced it).
-- Not migrated yet: samples taken from dialogue the player has heard (`AudioFilesBufferManager`), which covered mod
-  voices that only exist inside archives, and the per-NPC upload when an NPC is registered. Such voice types are
-  reported as "without a sample".
+- The export reports voice types whose dialogue is only inside archives as "without a sample".
+
+## Upload on NPC registration
+
+As the previous plugin did, each registered NPC's voice type gets its sample without the export
+(`VoiceExport::sendForNpc`, called after `npc.add` is queued). The first NPC of a voice type in a game session
+starts it: the bundled sample, else the largest loose file. A voice type with neither waits, and the first line
+heard in game from a speaker of that voice type supplies the sample, with its text as `reference_text`
+(`VoiceExport::onTopicBegin`). This replaces the previous plugin's `needsVoiceSample` and `AudioFilesBufferManager`.
+These uploads send `"keep_existing": true`, so a sample already stored by the export or TTS Studio is never replaced.
+They run one at a time on a short thread outside the ordered request queue, so dialogue requests never wait for them.
+A failed upload is tried again the next time an NPC of that voice type registers.
