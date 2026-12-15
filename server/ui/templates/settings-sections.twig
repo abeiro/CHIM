@@ -4,7 +4,7 @@
 
   Inputs:
     settings_section  The section this page shows: a global category key, 'profiles', 'narration' or 'player'.
-                      On the Global page settings.js switches the five categories in place and marks the active one.
+                      On the Global page settings.js switches the seven categories in place and marks the active one.
     settings_page     'globals' or 'profiles' on a Settings editor page, else null. Links that leave a Settings
                       editor carry data-settings-destination, so settings-page.js offers Save All, Discard or Stay first.
                       Narrators (key 'narration', URL tab=narration) and Player keep their own unsaved-change guards.
@@ -23,7 +23,7 @@
 {% if settings_page == 'profiles' %}{% set guard = 'all' %}{% elseif settings_page == 'globals' %}{% set guard = 'pages' %}{% endif %}
 {% import 'components/ui.twig' as ui %}
 {# In the pilot shell a div, as in config_hub.php: a <nav> element would take the donor's global nav font size.
-   Profiles, Narrators and Player follow the five Global tabs on their own row, outlined as separate pages. #}
+   Profiles, Narrators and Player follow the seven Global tabs on their own row, outlined as separate pages. #}
 {{ ui.section_tabs(nav.settings, settings_section|default(null), {style: 'pills', base: ui_base_path, element: herika_tabs ? 'div' : 'nav',
     class: 'settings-tabs settings-sections' ~ (herika_tabs ? ' herika-settings-tabs' : ''), label: 'Settings sections',
     data: 'settings-section', icons: herika_tabs, guard: guard}) }}

@@ -349,7 +349,7 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'connector-action-dialog connector-delete-dialog';
         dialog.setAttribute('aria-labelledby','connector-delete-title');
-        dialog.innerHTML = '<form><h2 id="connector-delete-title">Delete Connector</h2><p data-question></p><p>Deletion cannot be undone. A connector still referenced by a profile or setting cannot be deleted.</p><p role="status"></p><div class="btn-row"><button type="button" class="btn-cancel">Cancel</button><button type="submit" class="btn-danger">Delete Connector</button></div></form>';
+        dialog.innerHTML = '<form><h2 id="connector-delete-title">Delete connector</h2><p data-question></p><p>Deletion cannot be undone. A connector still referenced by a profile or setting cannot be deleted.</p><p role="status"></p><div class="btn-row"><button type="button" class="btn-cancel">Cancel</button><button type="submit" class="btn-danger">Delete connector</button></div></form>';
         dialog.querySelector('[data-question]').textContent = `Are you sure you want to delete “${label || 'Connector'}” (#${targetId})?${draftNote ? ' Unsaved edits will be discarded only if deletion succeeds.' : ''}`;
         const cancel = dialog.querySelector('.btn-cancel');
         const submit = dialog.querySelector('[type=submit]');
@@ -551,7 +551,7 @@
             placed.add('service');
             html = `<div class="form-container wide-centered"><form id="connector-form" novalidate>${unknownDriver}
                 <div class="two-col-llm"><div>
-                    <div class="top-actions btn-row"><button type="submit" class="btn-save">${saveLabel}</button>${id ? '<button type="button" class="btn-primary" data-export>Export CSV</button><button type="button" class="btn-primary" data-clone>Clone</button><button type="button" class="btn-danger" data-delete aria-haspopup="dialog">Delete</button>' : `<a class="btn-cancel" data-cancel href="${escape(listUrl())}">Cancel</a>`}</div>
+                    <div class="top-actions btn-row"><button type="submit" class="btn-save">${saveLabel}</button>${id ? '<button type="button" class="btn-secondary" data-export>Export CSV</button><button type="button" class="btn-secondary" data-clone>Clone</button><button type="button" class="btn-danger" data-delete aria-haspopup="dialog">Delete</button>' : `<a class="btn-cancel" data-cancel href="${escape(listUrl())}">Cancel</a>`}</div>
                     ${readinessNote}<p class="connector-save-status" data-save-status role="status"></p>${id ? '<section data-llm-test data-cw-test-host aria-label="Test the saved connector"></section>' : ''}
                     ${has('label') ? `<label for="c-label">Name</label>${text('label')}` : ''}
                     ${has('service') ? `<label id="service_label">Service</label>
@@ -585,7 +585,7 @@
             const keyBlock = has('api_badge_id') ? `<div class="field-block" id="api_badge_block"><label for="api_badge_id">API Badge</label>${keySelect()}${help('api_badge_id')}</div>` : '';
             const setups = id ? [] : presets.filter((preset) => setup.drivers.includes(preset.values.driver));
             html = `<form id="connector-form" novalidate>${unknownDriver}
-                <div class="btn-row"><button type="submit" class="btn-save">${saveLabel}</button>${id ? `${isTts ? '<button type="button" class="btn-primary" data-export>Export CSV</button>' : ''}<button type="button" class="btn-primary" data-clone>Clone</button><button type="button" class="btn-danger" data-delete aria-haspopup="dialog">Delete</button>` : `<a class="btn-cancel" data-cancel href="${escape(listUrl())}">Cancel</a>`}</div>
+                <div class="btn-row"><button type="submit" class="btn-save">${saveLabel}</button>${id ? `${isTts ? '<button type="button" class="btn-secondary" data-export>Export CSV</button>' : ''}<button type="button" class="btn-secondary" data-clone>Clone</button><button type="button" class="btn-danger" data-delete aria-haspopup="dialog">Delete</button>` : `<a class="btn-cancel" data-cancel href="${escape(listUrl())}">Cancel</a>`}</div>
                 ${readinessNote}<p class="connector-save-status" data-save-status role="status"></p>
                 ${isItt ? '<div id="custom_note" class="orm-note" hidden>Custom is for local or unsupported OpenAI-compatible vision services. Set the service URL directly and only choose an API badge if that backend requires authentication.</div>' : ''}
                 <div class="editor-grid">

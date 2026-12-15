@@ -259,18 +259,17 @@
 }
 
 .pron-btn {
-    font-size: 13px;
     margin: 0;
-    padding: 6px 12px;
 }
 
 .pron-btn.delete {
-    background-color: #8c2f2a;
-    border-color: rgba(244, 67, 54, 0.35);
+    border-color: var(--chim-btn-danger-border) !important;
+    background: var(--chim-btn-danger-bg) !important;
+    color: var(--chim-btn-danger-text) !important;
 }
 
 .pron-btn.delete:hover {
-    background-color: #73241f;
+    background: var(--chim-btn-danger-bg-hover) !important;
 }
 
 .pron-input-row,

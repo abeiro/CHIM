@@ -1,5 +1,5 @@
 Scriptname CHIM_API Hidden
-{Game API for CHIM 4 plugins, game API 2, level 0. chim.dll registers these natives.
+{Game API for CHIM 4 plugins, game API 2, level 2. chim.dll registers these natives.
 Compile against this file; never ship CHIM_API.pex, the CHIM 4 mod ships it.
 Spec: docs/plugins/game-api.md}
 
@@ -8,7 +8,9 @@ Spec: docs/plugins/game-api.md}
 ; Returns 2, or 0 when chim.dll is not loaded.
 Int Function GetApiVersion() Global Native
 
-; Returns the additive level within version 2. Level 0 is the first release of version 2.
+; Returns the additive level within version 2. Level 0 is the first release of version 2; level 1 added
+; FindNearbyActor, action targets, SetActorState ttlSeconds 0, the load hook and the argument readers; level 2
+; added ClearActorStateForAll.
 Int Function GetApiLevel() Global Native
 
 ; ----- Events and turns -----
@@ -72,18 +74,42 @@ String Function GetPluginSetting(String id, String key) Global Native
 
 ; ----- Live actor state -----
 
-; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600).
+; Shows a short fact (1-160 characters) about npc in nearby NPCs' prompts for ttlSeconds (1-3600), or with
+; ttlSeconds 0 until ClearActorState: the server keeps it for the whole playthrough, across loads (level 1).
 ; key is "<plugin id>.<name>". npc may be the player. Returns True when set.
 Bool Function SetActorState(Actor npc, String key, String text, Int ttlSeconds) Global Native
 
-; Removes a fact set by SetActorState. Returns True when it was set.
+; Removes a fact set by SetActorState, also one kept from an earlier load. Returns True when the removal was
+; queued, False for a bad npc or key.
 Bool Function ClearActorState(Actor npc, String key) Global Native
+
+; Removes key from every actor of the playthrough, kept and timed facts alike (level 2). Call it in a load
+; script before publishing the loaded save's states again. Returns True when queued, False for a bad key.
+Bool Function ClearActorStateForAll(String key) Global Native
 
 ; ----- Actions -----
 
 ; Reports the outcome of a plugin action chim.dll passed to <script>.OnChimAction. status is
 ; succeeded, failed, skipped or unknown; detail at most 200 bytes. Exactly one call returns True.
 Bool Function CompleteRequest(String requestId, String status, String detail) Global Native
+
+; Returns the top-level string value name of argsJson, such as "target" or "item", or "" when it is missing,
+; not a string, or argsJson is bad or longer than 4096 bytes (level 1).
+String Function GetArgString(String argsJson, String name) Global Native
+
+; Each returns setting name from the "settings" object of argsJson, or default when it is missing, of another type,
+; or argsJson is bad or longer than 4096 bytes (level 1). Int takes a whole number, Float any number, Bool only
+; true or false.
+String Function GetSettingString(String argsJson, String name, String default) Global Native
+Int Function GetSettingInt(String argsJson, String name, Int default) Global Native
+Float Function GetSettingFloat(String argsJson, String name, Float default) Global Native
+Bool Function GetSettingBool(String argsJson, String name, Bool default) Global Native
+
+; ----- Load hook (level 1) -----
+
+; A plugin whose plugin.json names "load_script" gets that script's global function called once per game
+; load while the plugin is enabled, also when its status arrives after the load:
+;   Function OnChimGameLoaded() Global
 
 ; ----- Interact chooser actions (game only) -----
 
@@ -128,6 +154,11 @@ Bool Function CompleteInteractAction(Form handler, String requestId, Int step, S
 ; Returns how many living actors within radius game units of the player are hostile to the player or in
 ; combat. radius is 1 to 8192. Returns -1 for a radius out of range or while no game is loaded.
 Int Function GetHostilesNearPlayer(Float radius) Global Native
+
+; Returns the loaded actor nearest the player whose name is name (case and outer spaces ignored): in the player's
+; interior cell, or outdoors within radius game units (1 to 8192). "player" or the player's own name returns the player.
+; A living actor wins over a dead one. Returns None when none matches, for a bad name or radius, or while no game is loaded.
+Actor Function FindNearbyActor(String name, Float radius) Global Native
 
 ; Returns True while a CHIM window (chat, prompts, menus) has the keyboard, so hotkeys should not act.
 Bool Function IsInputCaptured() Global Native

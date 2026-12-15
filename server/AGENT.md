@@ -71,6 +71,16 @@ component you work on.
 - [`managers/SaveState/PLAN.md`](./managers/SaveState/PLAN.md): **SaveState plan.** Save points, NPC history, restoring on load, retention and status.
 - [`managers/WorldManager/README.md`](./managers/WorldManager/README.md): **WorldManager.** Location, game date/time and crosshair item for the prompt; hold and weather pending.
 
+## Plugin answer limits and the default profile
+
+- The CHIM 4 plugin (`client/`) refuses an answer whose list is longer than its limit, such as
+  `ConfigManagerView::MAX_SETTINGS` in `client/src/ui/ConfigManagerView.h`. When a change adds
+  settings or grows any list the plugin reads, check that limit in the same change and keep at least
+  double the new count as headroom. Raise it in a paired plugin PR when it is short.
+- The profile named by `default_profile_id` (1) is the fallback for every NPC without a profile.
+  Cleanup and test scripts must never delete it; they remove only rows they created. Check after any
+  cleanup: `GET /chim/api/v1/edit/profile/1/settings` answers 200.
+
 ## Testing budget and shared test resources
 
 These rules keep one change from blocking every other change on the same machine.

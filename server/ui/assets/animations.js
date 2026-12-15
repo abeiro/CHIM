@@ -67,7 +67,7 @@
         wrap.hidden = empty;
         none.hidden = !empty;
         if (empty) {
-            let text = `No variants ${scope}. Try All Categories, another category, a cue such as applause, an event such as IdleWave or a FormID such as 000D8730.`;
+            let text = `No variants ${scope}. Try All categories, another category, a cue such as applause, an event such as IdleWave or a FormID such as 000D8730.`;
             if (source === 'custom') {
                 text = `No variants ${scope}. Add a pack with Batch Upload.`;
             } else if (source === 'manual' && query === '' && category === '') {

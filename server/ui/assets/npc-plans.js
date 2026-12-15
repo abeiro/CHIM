@@ -329,7 +329,7 @@
                 const rebind = el('input', {type: 'checkbox'});
                 const rebindRow = el('label', {class: 'npc-plans-check', hidden: true}, rebind, el('span', {}));
                 const error = el('p', {role: 'alert', class: 'npc-plans-error'});
-                const save = el('button', {type: 'submit', text: isNew ? 'Create schedule' : 'Save schedule'});
+                const save = el('button', {type: 'submit', class: 'btn-save', text: isNew ? 'Create schedule' : 'Save schedule'});
                 const cancel = el('button', {type: 'button', class: 'secondary', text: 'Cancel'});
                 const adopt = el('button', {type: 'button', class: 'secondary', hidden: true});
                 const values = item || {name: '', kind: 'visit', destination_location_id: '', arrive_minute: 480, travel_minutes: 30, duration_minutes: 60, enabled: true};
@@ -597,7 +597,7 @@
                 const destinationPart = el('div', {}, el('label', {}, 'Game location ID', destination),
                     locationPicker(destination, [['game', 'Game locations']], 'Only game locations of the catalog are accepted; named places are refused for tasks for now.'));
                 const error = el('p', {role: 'alert', class: 'npc-plans-error'});
-                const save = el('button', {type: 'submit', text: isNew ? 'Assign task' : 'Save task'});
+                const save = el('button', {type: 'submit', class: 'btn-save', text: isNew ? 'Assign task' : 'Save task'});
                 const cancel = el('button', {type: 'button', class: 'secondary', text: 'Cancel'});
                 if (task) {
                     kind.value = task.task.kind; kind.disabled = true;

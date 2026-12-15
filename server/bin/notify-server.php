@@ -573,6 +573,14 @@ function startRpcRequest($socket, string $body, array $clients, array &$pendingR
     $method = is_array($call) ? ($call['method'] ?? null) : null;
     $params = is_array($call) ? ($call['params'] ?? []) : null;
     $timeoutMs = is_array($call) ? ($call['timeout_ms'] ?? DEFAULT_RPC_TIMEOUT_MS) : null;
+    // Only the broker knows the live socket witness. Never send this check to the game or return the witness.
+    if ($method === 'game.socket.current') {
+        $key = newestGameClientKey($clients);
+        $witness = $call['witness'] ?? null;
+        $current = $key !== null && is_string($witness) && hash_equals($clients[$key]['witness'], $witness);
+        writeHttpResponse($socket, 200, ['ok' => true, 'result' => ['current' => $current]]);
+        return false;
+    }
     if (!is_string($method) || !in_array($method, RPC_METHODS, true)) {
         writeHttpResponse($socket, 400, ['error' => 'method must be one of: ' . implode(', ', RPC_METHODS)]);
         return false;

@@ -40,6 +40,7 @@ namespace chim {
         static constexpr auto SET_MODEL_FUNCTION = "chim4ChatSetModel";
         static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
         static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
+        static constexpr auto SET_MULTICHAT_FUNCTION = "chim4ChatSetMultichat";
         static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
         // The server setting behind the LLM Model control, the one the Info HUD shows as LLM mode.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
@@ -97,7 +98,8 @@ namespace chim {
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
         // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "41";
+        // Version 42 adds the saved Multichat switch.
+        static constexpr auto PAGE_VERSION = "42";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -118,6 +120,11 @@ namespace chim {
 
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
+
+        // Game thread, for [Dev] TestInputFolder only: sends argText as a plain typed line, as Send would now, to whoever
+        // the chat addresses (the NPCs, the narrator or the assistant), without the page. False with argReason when
+        // nothing was sent.
+        static bool sendTestLine(const std::string& argText, std::string& argReason);
 
         // Opens the chat in place of the CHIM menu, which gives up its focus first. Returns false, and
         // does nothing, unless the menu owned the keyboard.

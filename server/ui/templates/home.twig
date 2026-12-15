@@ -24,8 +24,8 @@
             <p class="hd-welcome" data-home-welcome hidden>Load a save in Skyrim to begin.</p>
             <p class="hd-meta" data-home-scoped><span data-home-gametime></span><span class="hd-activity" data-home-activity></span></p>
             <nav class="hd-actions" aria-label="Playthrough links">
-                <a class="hd-btn hd-btn-primary" data-event-log data-home-scoped hidden href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
-                <a class="hd-btn hd-btn-primary" href="{{ ui_base_path|e }}/?section=home&amp;quickstart=1">Quickstart</a>
+                <a class="hd-btn" data-event-log data-home-scoped hidden href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
+                <a class="hd-btn" href="{{ ui_base_path|e }}/?section=home&amp;quickstart=1">Quickstart</a>
                 <a class="hd-btn" href="{{ ui_base_path|e }}/configuration?tab=player">Player</a>
                 <button type="button" class="hd-btn home-playthrough-browse" data-home-saves aria-haspopup="dialog">Browse saves</button>
                 <a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=storage">Manage saves</a>
@@ -76,17 +76,17 @@
 
     <div class="hd-grid">
         <section class="hd-card" data-home-scoped aria-labelledby="home-dialogue-heading">
-            <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent Dialogue</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
+            <div class="hd-card-head"><h2 id="home-dialogue-heading">Recent dialogue</h2><a class="hd-link" href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">All events</a></div>
             <div class="hd-card-body" data-dialogue><p class="home-muted">Loading…</p></div>
         </section>
         <div class="hd-stack">
         {# The quests the loaded save tracks (active-quests.js); the full list with quest IDs is on the Player page. #}
         <section class="hd-card" data-home-scoped aria-labelledby="home-quests-heading">
-            <div class="hd-card-head"><h2 id="home-quests-heading">Active Quests</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player#active-quests">All quests</a></div>
+            <div class="hd-card-head"><h2 id="home-quests-heading">Active quests</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player#active-quests">All quests</a></div>
             <div class="hd-card-body" data-home-quests><p class="home-muted">Reading the journal…</p><noscript><p class="error">Active quests need JavaScript.</p></noscript></div>
         </section>
         <section class="hd-card" aria-labelledby="home-numbers-heading">
-            <div class="hd-card-head"><h2 id="home-numbers-heading">At a Glance</h2></div>
+            <div class="hd-card-head"><h2 id="home-numbers-heading">At a glance</h2></div>
             <div class="hd-numbers">
                 <button type="button" class="hd-number home-stat-pick" data-home-scoped data-home-event-types aria-haspopup="dialog" disabled><span class="hd-number-value" data-total-events>–</span><span class="hd-number-label">Events</span></button>
                 <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests completed (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
@@ -105,16 +105,16 @@
         <summary>More stats &amp; tools</summary>
         <div class="hd-more-body">
             <section class="hd-card" aria-labelledby="home-stats-heading">
-                <div class="hd-card-head"><h2 id="home-stats-heading">CHIM Stats</h2><span class="hd-card-tools"><a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=responses">Response Queue</a><button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button></span></div>
+                <div class="hd-card-head"><h2 id="home-stats-heading">CHIM stats</h2><span class="hd-card-tools"><a class="hd-link" href="{{ ui_base_path|e }}/?section=control&amp;tab=responses">Response Queue</a><button type="button" class="home-textbutton" data-llm-refresh>Refresh request counts</button></span></div>
                 <div class="hd-card-body">
                     <div class="home-stats" data-home-summary-stats>
-                        <div class="home-stat" data-home-scoped><span class="home-stat-value" data-book-reads>–</span><span class="home-stat-label">Book-Read Events</span></div>
+                        <div class="home-stat" data-home-scoped><span class="home-stat-value" data-book-reads>–</span><span class="home-stat-label">Book-read events</span></div>
                     </div>
                     <div data-world data-home-scoped></div>
                 </div>
             </section>
             <section class="hd-card" data-home-diary data-home-scoped aria-labelledby="home-diary-heading" hidden>
-                <div class="hd-card-head"><h2 id="home-diary-heading">Latest Player Diary Entry</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player">Open Player Diary</a></div>
+                <div class="hd-card-head"><h2 id="home-diary-heading">Latest player diary entry</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player">Open player diary</a></div>
                 <div class="hd-card-body">
                     <p class="home-muted" data-home-diary-date></p>
                     <p data-home-diary-text></p>
@@ -122,7 +122,7 @@
             </section>
             {# Donor home.php Skyrim Stats. Saved counters only; Refresh rereads the server and never asks the game. #}
             <section class="hd-card" data-home-scoped data-home-skyrim aria-labelledby="home-skyrim-heading">
-                <div class="hd-card-head"><h2 id="home-skyrim-heading">Skyrim Stats</h2><button type="button" class="hd-btn hd-btn-small" data-skyrim-refresh disabled>Refresh</button></div>
+                <div class="hd-card-head"><h2 id="home-skyrim-heading">Skyrim stats</h2><button type="button" class="hd-btn hd-btn-small" data-skyrim-refresh disabled>Refresh</button></div>
                 <div class="hd-card-body">
                     <p class="home-skyrim-captured" data-skyrim-captured>Captured (UTC): not recorded</p>
                     <p data-skyrim-status role="status">Waiting for playthrough scope…</p>
@@ -131,7 +131,7 @@
                 </div>
             </section>
             <section class="hd-card" data-home-scoped data-home-words aria-labelledby="home-words-heading">
-                <div class="hd-card-head"><h2 id="home-words-heading">Most Used Words</h2><button type="button" class="hd-btn hd-btn-small" disabled>Refresh</button></div>
+                <div class="hd-card-head"><h2 id="home-words-heading">Most used words</h2><button type="button" class="hd-btn hd-btn-small" disabled>Refresh</button></div>
                 <div class="hd-card-body">
                     <p data-status role="status">Waiting for playthrough scope…</p>
                     <div class="home-cloud-box">
@@ -155,7 +155,7 @@
             <a href="https://docs.google.com/spreadsheets/d/1UtAR_r18wskmTMMsg8IlhVvr1Fn9tHvRJT8drH6RuzY/edit?gid=1257158105#gid=1257158105" target="_blank" rel="noopener noreferrer">AI/LLM Tier List<span class="visually-hidden"> (opens in new tab)</span></a>
         </nav>
         <nav class="home-social" aria-label="Dwemer Dynamics channels">
-            <a href="https://www.youtube.com/@DwemerDynamics" target="_blank" rel="noopener noreferrer" title="Checkout our YouTube channel"><span class="home-social-icon home-social-youtube" aria-hidden="true"></span><span class="visually-hidden">YouTube (opens in new tab)</span></a>
+            <a href="https://www.youtube.com/@DwemerDynamics" target="_blank" rel="noopener noreferrer" title="Check out our YouTube channel"><span class="home-social-icon home-social-youtube" aria-hidden="true"></span><span class="visually-hidden">YouTube (opens in new tab)</span></a>
             <a href="https://discord.gg/NDn9qud2ug" target="_blank" rel="noopener noreferrer" title="Join us on Discord"><span class="home-social-icon home-social-discord" aria-hidden="true"></span><span class="visually-hidden">Discord (opens in new tab)</span></a>
             <a href="https://patreon.com/DwemerDynamics" target="_blank" rel="noopener noreferrer" title="Join our Patreon"><span class="home-social-icon home-social-patreon" aria-hidden="true"></span><span class="visually-hidden">Patreon (opens in new tab)</span></a>
         </nav>

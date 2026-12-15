@@ -95,7 +95,7 @@ final class ActionOfferPreviewTest extends TestCase
         $this->assertSame(ActionOfferPreview::GATE_CLOSED, $byId[CompanionOrders::SLEEP_ACTION]['metadata_gate']);
         $this->assertSame(ActionOfferPreview::GATE_CLOSED, $byId[TakeGoldFromPlayerAction::ACTION]['metadata_gate']);
         $this->assertSame(ActionOfferPreview::GATE_OPEN, $byId[CompanionOrders::ACTION]['metadata_gate']);
-        $this->assertSame(ActionOfferPreview::GATE_NONE, $byId[InspectAction::ACTION]['metadata_gate']);
+        $this->assertSame(ActionOfferPreview::GATE_OPEN, $byId[InspectAction::ACTION]['metadata_gate']);
         $this->assertSame(ActionOfferPreview::GATE_UNKNOWN, $byId[InspectAction::ACTION]['turn_conditions']);
         $encoded = json_encode($closed, JSON_THROW_ON_ERROR);
         $this->assertStringNotContainsString('ZzPreviewDriverOnly', $encoded);
@@ -103,7 +103,7 @@ final class ActionOfferPreviewTest extends TestCase
         $unknown = ActionOfferPreview::currentActions([], false);
         $unknownById = array_column($unknown, null, 'id');
         $this->assertSame(ActionOfferPreview::GATE_UNKNOWN, $unknownById[CompanionOrders::SLEEP_ACTION]['metadata_gate']);
-        $this->assertSame(ActionOfferPreview::GATE_NONE, $unknownById[InspectAction::ACTION]['metadata_gate']);
+        $this->assertSame(ActionOfferPreview::GATE_UNKNOWN, $unknownById[InspectAction::ACTION]['metadata_gate']);
     }
 
     public function testCapturedTurnIsUsedOnlyWhenIdentityMatches(): void

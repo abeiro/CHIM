@@ -23,11 +23,11 @@
 {% if roleplay_scope_present %}
 <div class="table-container roleplay-table-empty"><p>Diary entries are asked for and read in the active playthrough only, so an earlier playthrough has no diary page. <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Open the diaries of the active playthrough</a></p></div>
 {% elseif not rd.local|default(false) %}
-<section class="roleplay-gap" aria-labelledby="rd-refused"><h3 id="rd-refused">Only on this machine</h3><p>Diary entries are asked for and read only from a browser on the computer running CHIM. Open this page there; a web server login is not enough. No diary is read and no diary request is offered here.</p></section>
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">Only on this machine</h2><p>Diary entries are asked for and read only from a browser on the computer running CHIM. Open this page there; a web server login is not enough. No diary is read and no diary request is offered here.</p></section>
 {% elseif rd.unavailable|default(false) %}
-<section class="roleplay-gap" aria-labelledby="rd-refused"><h3 id="rd-refused">Diaries cannot be read now</h3><p>CHIM could not open its database for this page. Check that the CHIM server is running, then reload this page. No diary is read and no diary request is offered.</p></section>
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">Diaries cannot be read now</h2><p>CHIM could not open its database for this page. Check that the CHIM server is running, then reload this page. No diary is read and no diary request is offered.</p></section>
 {% elseif not rd.playthrough_id|default(null) or not rd.session_id|default(null) %}
-<section class="roleplay-gap" aria-labelledby="rd-refused"><h3 id="rd-refused">No active playthrough</h3><p>Load a save in Skyrim, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">No active playthrough</h2><p>Load a save in Skyrim, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
 {% else %}
 <section class="requested-diary" aria-labelledby="rd-title" data-requested-diary
     data-ui-base="{{ ui_base_path|e }}" data-api-root="{{ api_root_path|e }}"

@@ -34,9 +34,10 @@
 {# The page header bar (page-shell.css): the tab title and a one-line purpose. #}
 {% set roleplay_notes = {
     eventlog: 'What happened in the selected playthrough: inspect every recorded event, or read it day by day',
-    responselog: 'AI generation attempts in the selected playthrough, with the prompt the recorder kept',
+    responselog: 'AI generation attempts in the selected playthrough, with the prompt that was recorded',
     memory: 'What NPCs remember in the selected playthrough, with the evidence behind each memory',
     diaries: 'Diary entries NPCs write in the active playthrough',
+    bardsongs: 'Songs bards performed in this playthrough, with lyrics and audio',
     soulgaze: 'What Soulgaze saw: the gallery of captured, uploaded and reimagined pictures, and the stored look of each NPC and place',
     questgen: 'Write, generate, save and activate CHIM dialogue quests for the current playthrough',
     backgroundlife: 'Where your roster NPCs are and what they do while you are away',
@@ -58,7 +59,7 @@
 {% if page_tab == 'adventure' %}
         <div id="roleplay-content"><p role="status">Loading the journal…</p></div>
 {% else %}
-        <div class="event-log-note">ℹ️ <strong>Note:</strong> Not every event reaches AI context. Prompt status follows the global settings and is not exactly what the AI received. People and location labels are current catalog names; search covers recorded text fields, not payload JSON.</div>
+        <div class="event-log-note"><strong>Note:</strong> Not every event reaches AI context. Prompt status follows the global settings and is not exactly what the AI received. People and location labels are current catalog names; search covers recorded text fields, not payload JSON.</div>
         <div id="roleplay-content"><p role="status">Loading events…</p></div>
 {% endif %}
 {% elseif roleplay_tab == 'responselog' %}
@@ -76,7 +77,7 @@
 {% elseif roleplay_tab == 'diaries' %}{% include 'roleplay-diaries.twig' %}
 {% elseif roleplay_tab == 'soulgaze' %}{% include 'roleplay-soulgaze.twig' %}
 {% else %}
-        <section class="roleplay-gap" aria-labelledby="roleplay-unavailable"><h3 id="roleplay-unavailable">Unavailable in CHIM 4</h3><p>{{ roleplay_gap }}</p></section>
+        <section class="roleplay-gap" aria-labelledby="roleplay-unavailable"><h2 id="roleplay-unavailable">Unavailable in CHIM 4</h2><p>{{ roleplay_gap }}</p></section>
 {% endif %}
 </div>
 {% endblock %}
@@ -87,7 +88,7 @@
 {% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-ratings.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>
 {% elseif roleplay_tab == 'memory' %}<script src="{{ ui_base_path|e }}/assets/roleplay-memories.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memory-edits.js"></script>
 {% elseif page_tab == 'adventure' %}<script src="{{ ui_base_path|e }}/assets/roleplay-adventure.js"></script>
-{% elseif roleplay_tab == 'backgroundlife' %}<script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl.js"></script>
+{% elseif roleplay_tab == 'backgroundlife' %}<script src="{{ ui_base_path|e }}/assets/place-icons.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl.js"></script>
 {% elseif roleplay_tab == 'questgen' %}<script src="{{ ui_base_path|e }}/assets/quest-authoring.js"></script>
 {% elseif roleplay_tab == 'soulgaze' %}<script src="{{ ui_base_path|e }}/assets/roleplay-soulgaze-gallery.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-soulgaze.js"></script>
 {% elseif roleplay_tab == 'diaries' and not roleplay_scope_present and requested_diary.local|default(false) and requested_diary.playthrough_id|default(null) and requested_diary.session_id|default(null) %}<script src="{{ ui_base_path|e }}/assets/roleplay-diaries.js"></script>{% endif %}

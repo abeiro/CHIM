@@ -34,7 +34,14 @@
 [data-npc-profiles] { position:relative; min-width:0; }
 .npc-library-pills > [data-npc-profiles] { flex:0 1 auto; max-width:15rem; }
 [data-npc-profiles] > summary { padding:8px 12px; border:1px solid #4a4a4a; border-radius:6px; background:#2a2a2a; color:#e9efff; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.npc-library-pills > [data-npc-profiles] > summary { min-height:30px; box-sizing:border-box; padding:5px 10px; font-size:13px; }
+.npc-library-pills > [data-npc-profiles] > summary { display:flex; align-items:center; gap:6px; min-height:30px; box-sizing:border-box; padding:4px 10px; font-size:13px; font-weight:600; list-style:none; }
+/* The profile choice reads as one more pill: a chevron in place of the disclosure triangle, and the applied-filter look once
+   a profile is chosen or the panel is open. */
+.npc-library-pills > [data-npc-profiles] > summary::-webkit-details-marker { display:none; }
+.npc-library-pills > [data-npc-profiles] > summary::after { content:"▾"; color:#9a9a9a; font-size:11px; transition:transform .15s ease; }
+.npc-library-pills > [data-npc-profiles][open] > summary::after { transform:rotate(180deg); }
+.npc-library-pills > [data-npc-profiles] > summary:hover { border-color:#5a5a5a; background:#333; }
+.npc-library-pills > [data-npc-profiles]:is([open], :has(option:checked:not([value=""]))) > summary { border-color:rgba(242, 124, 17, .8); background:#3a2d23; color:#ff9738; }
 [data-npc-profiles][open] > :not(summary) { position:absolute; top:calc(100% + 6px); right:0; z-index:5; box-sizing:border-box; width:min(30rem, calc(100vw - 3rem)); margin:0; padding:10px; border:1px solid #4a4a4a; border-radius:8px; background:#262626; box-shadow:0 8px 24px rgba(0, 0, 0, .5); }
 .npc-library-pills > [data-npc-profiles][open] > :not(summary) { right:auto; left:0; }
 [data-npc-profiles] .npc-drop-panel > :is(label, .pagination, p) { margin:0 0 8px; }
@@ -49,7 +56,7 @@
 .npc-list-status { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin:0 0 12px; }
 .npc-list-summary { margin:0; color:#b9b9b9; font-size:14px; }
 .npc-list-summary strong { color:#f27c11; }
-/* Old CHIM's emoji before a toolbar button, a Show pill, the NPC count and a Bulk tools operation. Decorative (aria-hidden). */
+/* Old CHIM's emoji before a Show pill and the NPC count. Decorative (aria-hidden). */
 .npc-glyph { display:inline-block; font-weight:400; line-height:1; }
 .npc-list-status > .pagination { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:0; }
 .npc-list-status > .pagination button { min-width:2em; }
@@ -153,11 +160,13 @@
 .npc-sal-icon { margin-left:6px; color:#ffb347; opacity:0.95; }
 .npc-blc-icon { margin-left:6px; color:#8db4e2; opacity:0.95; }
 .npc-gps-icon { margin-left:6px; color:#ff6b6b; opacity:0.95; }
-.npc-divider { height:1px; background: linear-gradient(90deg, transparent, rgba(242, 124, 17, 0.3) 50%, transparent); margin:6px 0 10px; }
+.npc-divider { height:1px; background: linear-gradient(90deg, transparent, rgba(242, 124, 17, 0.3) 50%, transparent); margin:0; }
 .npc-fields { display:flex; flex-direction:column; gap:8px; }
 .npc-knowledge-dialog { width:min(850px,calc(100vw - 2rem)); max-height:85vh; overflow-wrap:anywhere; }
 .npc-knowledge-dialog form, .npc-knowledge-dialog nav { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin:1rem 0; }
 .npc-knowledge-dialog pre { white-space:pre-wrap; overflow-wrap:anywhere; }
+.npc-knowledge-dialog .npc-knowledge-head { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+.npc-knowledge-dialog .npc-knowledge-head h2 { margin:0; }
 .npc-knowledge-dialog input, .npc-knowledge-dialog select { max-width:100%; }
 .npc-knowledge-dialog label { min-width:0; max-width:100%; }
 .npc-line { color:#e0e0e0; font-size:13px; line-height:1.35; }
@@ -228,25 +237,18 @@
     .npc-editor-tabs [role="tab"] { flex-direction:row; gap:6px; padding:.3rem .55rem; }
     .panel.npc-editor-form { padding:.6rem; }
     .npc-editor-form label { margin:.75rem 0; }
-    .npc-editor-heading .npc-editor-actions { width:100%; }
-    .npc-editor-heading .npc-editor-actions button { flex:1 1 0; padding:.4rem .6rem; }
-    /* Narrow: Save and Cancel share the first row; Generate biography takes its own row under them. */
-    .npc-editor-heading .npc-editor-actions { flex-wrap:wrap; }
-    .npc-editor-heading .npc-editor-actions [data-npc-biography-generate] { flex-basis:100%; order:1; }
+    /* Narrow: Close, Save and More share one row across the full width. */
+    .npc-editor-heading .npc-editor-actions { width:100%; flex-wrap:nowrap; gap:6px; }
+    .npc-editor-heading .npc-editor-actions > :is(button, .chim-more) { flex:1 1 0; }
+    .npc-editor-heading .npc-editor-actions > .chim-more > summary { width:100%; justify-content:center; margin:0; }
     .npc-outcome thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
     .npc-outcome tr, .npc-outcome th, .npc-outcome td { display:block; }
     .npc-outcome tr { margin-bottom:8px; }
     .npc-outcome td::before { content:attr(data-label); display:block; color:#f27c11; font-size:12px; }
 }
-/* Narrow screens: the header actions and the eight tabs each become one row that scrolls sideways, so the first field
-   shows on the first screen. Every button keeps its place and tab order; Save stays pinned at the row's left edge and
-   Close (Cancel) at its right edge, so both are always in view. */
+/* Narrow screens: the eight tabs become one row that scrolls sideways, so the first field shows on the first screen.
+   The header actions are only Close, Save and More, so they fit without scrolling (a scrolling row would clip the menu). */
 @media (max-width: 720px) {
-    .npc-editor-heading .npc-editor-actions { flex-wrap:nowrap; gap:6px; overflow-x:auto; padding-bottom:4px; scrollbar-width:thin; }
-    .npc-editor-heading .npc-editor-actions button { flex:0 0 auto; padding:.35rem .7rem; white-space:nowrap; }
-    .npc-editor-heading .npc-editor-actions [data-npc-biography-generate] { flex-basis:auto; order:0; }
-    .npc-editor-heading .npc-editor-actions button[type="submit"] { position:sticky; left:0; z-index:1; box-shadow:6px 0 8px #232323; }
-    .npc-editor-heading .npc-editor-actions #cancel-form { position:sticky; right:0; z-index:1; box-shadow:-6px 0 8px #232323; }
     .npc-editor-tabs { display:flex; gap:6px; overflow-x:auto; scrollbar-width:thin; }
     .npc-editor-tabs [role="tab"] { flex:0 0 auto; white-space:nowrap; }
 }
@@ -513,13 +515,13 @@
     .npc-rel-history, .npc-rel-history-badge { border-color:CanvasText !important; }
     .npc-rel-history-item { border-left-color:Highlight !important; }
 }
-/* Donor modals: #1a1a1a card, 8px radius, orange title, labelled #262626 fields, right-aligned flat buttons. */
-.npc-rel-dialog { box-sizing:border-box; width:90%; max-width:500px; max-height:90vh; overflow-y:auto; padding:20px; border:1px solid #4a4a4a; border-radius:8px; background:#1a1a1a; color:#e9efff; }
+/* Donor modals: #1a1a1a card, 12px radius (the shared dialog radius), orange title, labelled #262626 fields, right-aligned flat buttons. */
+.npc-rel-dialog { box-sizing:border-box; width:90%; max-width:500px; max-height:90vh; overflow-y:auto; padding:20px; border:1px solid #4a4a4a; border-radius:12px; background:#1a1a1a; color:#e9efff; }
 .npc-rel-dialog::backdrop { background:rgba(0, 0, 0, .7); }
 .npc-rel-dialog h3 { margin:0 0 8px; color:#f27c11; font-size:1.17rem; overflow-wrap:anywhere; }
 .npc-rel-dialog-note { margin:0 0 12px; color:#9a9a9a; font-size:.8rem; }
 .npc-rel-dialog > label, .npc-rel-emoji > legend { display:block; margin:10px 0 4px; color:#ccc; font-size:.85rem; font-weight:400; }
-.npc-rel-dialog :is(input:not([type="checkbox"]), textarea) { box-sizing:border-box; width:100%; max-width:none; margin:0; padding:8px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e9efff; font:inherit; font-size:.875rem; }
+.npc-rel-dialog :is(input:not([type="checkbox"], [type="radio"]), textarea) { box-sizing:border-box; width:100%; max-width:none; margin:0; padding:8px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e9efff; font:inherit; font-size:.875rem; }
 .npc-rel-dialog textarea { min-height:70px !important; resize:vertical; }
 .npc-rel-dialog :is(input, textarea):focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
 .npc-rel-detail-line { display:flex; gap:6px; }
@@ -543,6 +545,52 @@
 .npc-rel-dialog .npc-rel-secondary { color:#e9efff !important; }
 .npc-rel-dialog button:disabled { opacity:.5; cursor:not-allowed; }
 .npc-rel-dialog button:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
+/* Bulk tools: the operation as a stack of choice rows (the chosen one takes the applied-filter look, Delete turns red),
+   From -> To side by side, a scrolling review list and the typed confirmation on one line. Preview is neutral; Apply is
+   green, or red for Delete. */
+.npc-bulk-dialog { max-width:540px; }
+.npc-bulk-dialog :is(h3, h4):focus { outline:none; }
+.npc-bulk-operations { display:grid; gap:6px; margin:4px 0 12px; padding:0; border:0; }
+.npc-bulk-operations > legend { margin:0 0 6px; padding:0; color:#ccc; font-size:.85rem; font-weight:400; }
+.npc-rel-dialog label.npc-bulk-option { display:flex; align-items:center; gap:10px; margin:0; padding:9px 12px; border:1px solid #3a3a3a; border-radius:6px; background:#222; color:#e9efff; font-size:.9rem; font-weight:600; cursor:pointer; transition:border-color .15s ease, background .15s ease; }
+.npc-rel-dialog label.npc-bulk-option:hover { border-color:#5a5a5a; background:#2a2a2a; }
+.npc-bulk-option > input { width:16px; height:16px; margin:0; flex:0 0 auto; accent-color:#f27c11; cursor:inherit; }
+.npc-rel-dialog label.npc-bulk-option:has(input:checked) { border-color:rgba(242, 124, 17, .8); background:#3a2d23; color:#ff9738; }
+.npc-rel-dialog label.npc-bulk-option-danger:has(input:checked) { border-color:#bd5858; background:#3a1d1d; color:#fca5a5; }
+.npc-bulk-option-danger > input { accent-color:#ef4444; }
+.npc-rel-dialog label.npc-bulk-option:has(input:focus-visible) { outline:2px solid #f27c11; outline-offset:1px; }
+.npc-rel-dialog label.npc-bulk-option:has(input:disabled) { opacity:.6; cursor:not-allowed; }
+.npc-bulk-switch { display:grid; grid-template-columns:minmax(0, 1fr) auto minmax(0, 1fr); align-items:end; gap:6px 10px; margin:0 0 4px; }
+.npc-bulk-switch[hidden] { display:none; }
+.npc-rel-dialog .npc-bulk-switch > label:not(.npc-rel-dialog-check) { display:grid; gap:4px; min-width:0; margin:0; color:#ccc; font-size:.85rem; font-weight:400; }
+.npc-bulk-switch select { box-sizing:border-box; width:100%; max-width:none; min-width:0; margin:0; padding:7px 8px; border:1px solid #4a4a4a; border-radius:4px; background:#262626; color:#e9efff; font:inherit; font-size:.875rem; }
+.npc-bulk-switch select:focus-visible { outline:2px solid #f27c11; outline-offset:1px; }
+.npc-bulk-arrow { padding-bottom:8px; color:#f27c11; font-size:1.1rem; line-height:1; }
+.npc-rel-dialog .npc-bulk-switch > label.npc-rel-dialog-check { grid-column:1 / -1; margin:6px 0 0; }
+.npc-bulk-help { margin:8px 0 0; padding:6px 10px; border-left:3px solid #5a5a5a; background:rgba(255, 255, 255, .03); color:#b9b9b9; font-size:.8rem; line-height:1.4; }
+.npc-bulk-help.is-danger { border-left-color:#ef4444; background:rgba(239, 68, 68, .07); color:#fecaca; }
+.npc-bulk-review { margin:14px 0 0; padding:10px 12px; border:1px solid #3a3a3a; border-radius:8px; background:#222; }
+.npc-bulk-review[hidden] { display:none; }
+.npc-bulk-review h4 { margin:0 0 8px; color:#e9efff; font-size:.9rem; font-weight:600; }
+.npc-bulk-names { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 12rem), 1fr)); gap:4px 12px; max-height:180px; margin:0; padding:0; overflow-y:auto; list-style:none; font-size:.85rem; overflow-wrap:anywhere; }
+.npc-bulk-names > li { padding:3px 0 3px 8px; border-left:2px solid #4a4a4a; }
+.npc-bulk-names > li.npc-bulk-more { border-left-color:transparent; color:#9a9a9a; font-style:italic; }
+.npc-bulk-confirm { display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; margin:10px 0 0; padding-top:10px; border-top:1px solid #333; }
+.npc-bulk-confirm > label { flex:0 0 auto; color:#ccc; font-size:.85rem; }
+.npc-rel-dialog .npc-bulk-confirm > input { flex:1 1 8rem; width:auto; min-width:0; padding:6px 8px; }
+.npc-bulk-dialog .npc-rel-build-status:not(:empty) { margin-top:10px; }
+.npc-rel-dialog .npc-bulk-danger { border-color:#bd5858 !important; background:var(--chim-danger-dark, #8f3939) !important; color:#fff !important; }
+.npc-rel-dialog .npc-bulk-danger:not(:disabled):hover { background:#a34242 !important; }
+@media (max-width: 480px) {
+    .npc-bulk-switch { grid-template-columns:minmax(0, 1fr); }
+    .npc-bulk-arrow { display:none; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .npc-rel-dialog label.npc-bulk-option, .npc-library-pills > [data-npc-profiles] > summary::after { transition:none; }
+}
+@media (forced-colors: active) {
+    .npc-rel-dialog label.npc-bulk-option:has(input:checked) { outline:2px solid Highlight; outline-offset:-2px; }
+}
 .npc-rel-emoji { margin:0; padding:0; border:0; }
 .npc-rel-emoji-picker { display:flex; flex-wrap:wrap; gap:6px; max-height:120px; overflow-y:auto; }
 .npc-rel-emoji-picker > button { padding:8px !important; background:#262626 !important; font-size:1.2em !important; line-height:1 !important; }

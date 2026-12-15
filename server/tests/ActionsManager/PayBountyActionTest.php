@@ -43,7 +43,7 @@ final class PayBountyActionTest extends TestCase
         $this->assertNotContains(EndConversationAction::ACTION, array_column($pay, 'name'));
         $this->assertArrayNotHasKey('arguments', PayBountyAction::actions()[0]);
         $this->assertSame('bounty', ActionRegistry::find(PayBountyAction::ACTION)?->resolution);
-        $this->assertNull(ActionMetadata::definition(ActionMetadata::OWNER, PayBountyAction::ACTION));
+        $this->assertNotNull(ActionMetadata::definition(ActionMetadata::OWNER, PayBountyAction::ACTION));
         $this->assertNull(PayBountyAction::origin(['type' => 'dialogue.request']));
         $this->assertNull(PayBountyAction::origin(['type' => 'dialogue.rechat', 'dialogue' => ['text' => 'I will pay.']]));
         $this->assertNull(PayBountyAction::origin(['type' => 'dialogue.director', 'dialogue' => ['text' => 'I will pay.']]));

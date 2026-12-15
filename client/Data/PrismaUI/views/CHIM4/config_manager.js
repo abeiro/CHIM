@@ -28,13 +28,14 @@
  *     when that is no longer its current read. One of source and target is the NPC the editor
  *     shows; the other was offered by the last "npcs" read.
  * Native -> web:
- *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "canSave",
+ *   window.chim4ConfigSetState(json) {"opening", "request", "write", "status", "what", "id", "tab", "canSave",
  *     "fenced", "data"}
  *     status is "loading", "ready", "error" or "closed"; data of "ready" is what the read named by
  *     "what" returned. canSave is false while the plugin cannot save. fenced is true while an earlier
  *     save of the record being read has an unknown outcome; only a read that ends well clears it.
  *     When the first state of a new opening is a read of one NPC ("what": "npc", the NPC editor key),
- *     the page opens that NPC's editor at once, and closing the editor closes the window.
+ *     the page opens that NPC's editor at once, and closing the editor closes the window. Its "tab" names
+ *     the editor tab to show first (the CHIM menu's NPC wheel); an unknown or empty one shows Roleplay.
  *   window.chim4ConfigSaveResult(json) {"opening", "write", "outcome"}
  *     outcome is "saved", "conflict", "refused", "not_sent", "unknown", "unreconciled", "unavailable",
  *     "busy" or "invalid".
@@ -65,7 +66,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 11;
+    window.chim4ConfigVersion = 12;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -2323,7 +2324,8 @@
             if (direct) {
                 page = 'npcs';
                 editorNpc = Number(state.id);
-                editorTab = 'roleplay';
+                editorTab = document.querySelector('.editor-tab[data-tab="' + (/^[a-z]+$/.test(state.tab) ? state.tab : '') + '"]')
+                    ? state.tab : 'roleplay';
                 editorSaved = false;
             } else {
                 byId('tab-globals').focus();
@@ -2460,6 +2462,18 @@
         ]},
         {id: 'voice', label: 'Voice & Audio', columns: [
             {title: 'Playback', rows: [
+                {kind: 'flag', label: 'Multichat (Experimental)', setting: 'Audio.Multichat', help: 'Restart to apply.'},
+                {kind: 'number', label: 'Group members', setting: 'Audio.MultiMembers', min: 1, max: 6, step: 1, decimals: 0, unit: '', zero: '', help: 'Maximum NPCs in your conversation.'},
+                {kind: 'number', label: 'Order recipients', setting: 'Audio.MultiOrders', min: 1, max: 5, step: 1, decimals: 0, unit: '', zero: '', help: 'Maximum companions in one order.'},
+                {kind: 'number', label: 'Dynamic overlap', setting: 'Audio.MultiOverlap', min: 0, max: 100, step: 1, decimals: 0, unit: '%', zero: '', help: 'Chance to offer an early start in dynamic dialogue.'},
+                {kind: 'number', label: 'Maximum overlap', setting: 'Audio.MultiOverlapMs', min: 0, max: 400, step: 1, decimals: 0, unit: ' ms', zero: '', help: 'Maximum early start for a dynamic line.'},
+                {kind: 'number', label: 'Conversations', setting: 'Audio.MultiConversations', min: 1, max: 3, step: 1, decimals: 0, unit: '', zero: '', help: 'Includes your own conversation.'},
+                {kind: 'number', label: 'Simultaneous voices', setting: 'Audio.MultiVoices', min: 1, max: 4, step: 1, decimals: 0, unit: '', zero: '', help: 'Total voices, including short reactions.'},
+                {kind: 'number', label: 'Concurrent generations', setting: 'Audio.MultiGenerations', min: 1, max: 2, step: 1, decimals: 0, unit: '', zero: '', help: 'Limit simultaneous dialogue requests.'},
+                {kind: 'number', label: 'Background volume', setting: 'Audio.MultiBackgroundVolume', min: 1, max: 60, step: 1, decimals: 0, unit: '%', zero: '', help: 'Other voices while you speak or listen to your group.'},
+                {kind: 'number', label: 'Minimum idle lines', setting: 'Audio.MultiMinLines', min: 4, max: 8, step: 1, decimals: 0, unit: '', zero: '', help: 'Fewest lines in a nearby conversation.'},
+                {kind: 'number', label: 'Maximum idle lines', setting: 'Audio.MultiMaxLines', min: 4, max: 8, step: 1, decimals: 0, unit: '', zero: '', help: 'Most lines in a nearby conversation. The minimum cannot exceed this limit.'},
+                {kind: 'number', label: 'Pair cooldown', setting: 'Audio.MultiPairCooldown', min: 1, max: 900, step: 1, decimals: 0, unit: ' s', zero: '', help: 'Seconds before the same pair may start again.'},
                 {kind: 'number', label: 'Main Volume', setting: 'Audio.Volume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Volume of every AI voice line. chim.ini allows up to 500%.'},
                 {kind: 'number', label: 'Head Voice Volume', setting: 'Audio.HeadVoiceVolume', min: 0, max: 200, step: 5, decimals: 0, unit: '%', zero: '', help: 'Applied on top of Main Volume to the narrator\'s and your own lines. chim.ini allows up to 500%.'},
                 {kind: 'flag', label: 'Directional Audio', setting: 'Audio.Spatial', help: 'Places each voice at the speaker. Off plays every voice centred.'},
@@ -3002,6 +3016,7 @@
                 var section = el('section', 'settings-section');
                 section.appendChild(el('h2', '', card.title));
                 card.rows.forEach(function (row) {
+                    if (row.kind === 'number' && row.setting.indexOf('Audio.Multi') === 0 && !mcm.values.flags['Audio.Multichat'].value) return;
                     if (row.kind === 'status') {
                         mcmStatusRows(section);
                     } else if (row.kind === 'factions') {

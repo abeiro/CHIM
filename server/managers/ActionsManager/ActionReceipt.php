@@ -20,6 +20,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
 use Chim\Core\Entities\Base\AbstractQueuedMessage;
 use Chim\Core\Entities\System\ActionReceipt as StoredActionReceipt;
 use Chim\Core\Entities\System\Playthrough;
@@ -161,6 +162,14 @@ final class ActionReceipt
             // A replay cannot create a second routine, even if the original was later disabled.
             if ($stored === StoredActionReceipt::RECORDED && isset(ScheduleAction::ACTIONS[$receipt['action']])) {
                 ScheduleAction::confirm($receipt, $message->getPayload()['result'] ?? []);
+            }
+            // An Ask that ended without running the action gives back the hold its publication claimed.
+            $hold = ActionEligibility::cooldownOwner($receipt['action']);
+            $gamets = $message->getRequestPayload()['gamets'] ?? null;
+            if ($stored === StoredActionReceipt::RECORDED && $hold !== null && is_int($gamets) && $receipt['character_id'] !== null
+                && in_array($receipt['outcome'], ['cancelled', 'expired'], true)
+                && isset($message->getPayload()['result']['confirm'])) {
+                ComeCloserIssuedDAO::release($receipt['playthrough_id'], $receipt['character_id'], $gamets, $hold);
             }
 
             return [

@@ -366,6 +366,11 @@ namespace chim {
         return true;
     }
 
+    bool ConfirmationView::openNativeAction(std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage, AnswerHandler argOnAnswer) {
+        // The same native prompt VR uses for every action question; pollVrPrompt() delivers its answer on any runtime.
+        return openVrPrompt(argToken, argEpoch, argMessage, argOnAnswer, nullptr);
+    }
+
     bool ConfirmationView::openRollback(Kind argKind, std::uint64_t argToken, std::uint64_t argEpoch, const std::string& argMessage,
         RollbackAnswerHandler argOnAnswer) {
         // The same checks, focus and lifecycle as a purchase; only the buttons and the handler differ.
@@ -425,18 +430,24 @@ namespace chim {
         token = argToken;
         openEpoch = argEpoch;
         openInterruptions = interruptionsBefore;
+        openedAt = std::chrono::steady_clock::now();
+        lastCloseWithoutFocus = false;
         spdlog::info("confirmation_opened token={} kind={} opening={}", token, kind, openingSequence);
         return true;
     }
 
-    bool ConfirmationView::ownsScreen() {
+    bool ConfirmationView::ownsScreen(bool argNeedsFocus) {
         // A visible flag is not proof: the focus, the page, the game and the absence of any game menu
         // or pause are all checked again. A menu that opened and closed again in between is no longer
         // on screen, so the count of menu openings taken by open() must also be unchanged.
         auto* ui = RE::UI::GetSingleton();
         return isOpen && prisma && view && ui && menuInterruptions.load() == openInterruptions && !ui->GameIsPaused() &&
-            !ViewSupport::isGameMenuBlocking() && api(prisma)->HasFocus(view) && domGeneration == latestDomGeneration.load() &&
-            openEpoch == LoadEpoch::current() && LoadEpoch::isReady(openEpoch);
+            !ViewSupport::isGameMenuBlocking() && (!argNeedsFocus || api(prisma)->HasFocus(view)) &&
+            domGeneration == latestDomGeneration.load() && openEpoch == LoadEpoch::current() && LoadEpoch::isReady(openEpoch);
+    }
+
+    bool ConfirmationView::closedWithoutFocus() {
+        return lastCloseWithoutFocus;
     }
 
     bool ConfirmationView::isAnswerable(std::uint64_t argToken, Kind argKind) {
@@ -454,7 +465,13 @@ namespace chim {
             return false;
         }
         if (!ownsScreen()) {
-            spdlog::info("confirmation_closed token={} reason=interrupted", token);
+            // Only the focus is missing and the dialog is new: PrismaUI may still be granting it, so it stays open.
+            const bool focusOnly = ownsScreen(false);
+            if (focusOnly && std::chrono::steady_clock::now() - openedAt < FOCUS_GRACE) {
+                return true;
+            }
+            lastCloseWithoutFocus = focusOnly;
+            spdlog::info("confirmation_closed token={} reason={}", token, focusOnly ? "focus_never_granted" : "interrupted");
             retire();
             return false;
         }

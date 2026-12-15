@@ -55,7 +55,8 @@ src/audio/
                     set position) go through a bounded queue; only that thread touches XAudio2.
   WavData           WAV parsing, duration, silence detection (no XAudio2, no game).
 src/features/speech/
-  SpeakerManager    Singleton. Queue of SpeechLine; plays one line at a time on its worker.
+  SpeakerManager    One ordered speech queue per active channel. The default channel handles
+                    ordinary speech. Multichat adds two Director workers sharing the audio thread.
   LipSync           Text -> viseme segments, intensity curve (flat/VR profile), frame writes
                     through an SKSE task.
   (spatial)         Game-thread snapshot of speaker/listener positions and heading each tick,

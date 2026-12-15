@@ -20,6 +20,7 @@ use Chim\Lib\DiagnosticEvents;
 use Chim\Core\Entities\System\LlmConnector;
 use Chim\Core\Entities\System\Memory;
 use Chim\Core\Entities\System\Server;
+use Chim\Managers\ActionsManager\ActionBase;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginState;
@@ -411,6 +412,8 @@ final class ServerStatus
             $pending = $factory->getMigrationStatusCalculator()->getNewMigrations();
             if ($pending->getItems() === []) {
                 DiagnosticEvents::recover(DiagnosticEvents::MIGRATION_RECOVERED);
+                // An update can ship new action defaults without a migration.
+                ActionBase::syncAtBoot('migrations');
                 return [];
             }
 
@@ -424,6 +427,7 @@ final class ServerStatus
             throw $exception;
         }
 
+        ActionBase::syncAtBoot('migrations');
         $applied = array_map(
             static fn ($migration): string => self::shortVersion((string) $migration->getVersion()),
             $pending->getItems()

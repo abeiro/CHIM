@@ -290,6 +290,10 @@ namespace chim {
             marker["position"] = {position.x, position.y, position.z};
         }
         marker["disabled"] = reference->IsDisabled();
+        // A map marker carries the icon the game shows for it on the world map (city, cave, Dwarven ruin and so on).
+        if (const auto* mapMarker = reference->extraList.GetByType<RE::ExtraMapMarker>(); mapMarker && mapMarker->mapData) {
+            marker["map_icon"] = mapMarker->mapData->type.underlying();
+        }
         return marker;
     }
 

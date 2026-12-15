@@ -38,6 +38,7 @@ namespace Chim\Managers\NpcRegistration;
 
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\DbManager\Dao\NpcDAO;
+use Chim\Core\DbManager\Dao\SoulgazeImageDAO;
 use Chim\Core\Entities\System\NpcActor;
 use Chim\Drivers\Tts\TTSWrapper;
 use Chim\Lib\Logger;
@@ -101,7 +102,16 @@ final class NpcRegistrar
             $result = NpcRegistrationResult::failed($request);
         }
 
-        $clients = $this->push($result->toPayload(), $request);
+        $payload = $result->toPayload();
+        // The DLL renders a headshot once for a managed NPC without a portrait; a failed read only means it asks again.
+        if ($result->status === NpcRegistrationResult::MANAGED && $result->characterId !== null) {
+            try {
+                $payload['npc']['portrait_image_id'] = SoulgazeImageDAO::portraitsOf([$result->characterId])[$result->characterId] ?? null;
+            } catch (Throwable) {
+                $payload['npc']['portrait_image_id'] = null;
+            }
+        }
+        $clients = $this->push($payload, $request);
 
         Logger::log(Logger::INFO, self::LOG_CLASSIFIER, [
             'rid' => $request->rid->value,

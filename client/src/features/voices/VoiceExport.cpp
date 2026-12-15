@@ -8,14 +8,18 @@
 
 #include "core/Text.h"
 #include "features/speech/VanillaVoiceMute.h"
+#include "features/voices/VoiceArchiveIndex.h"
 #include "features/voices/VoiceSampleList.h"
 #include "net/ApiClient.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
 #include <filesystem>
 #include <format>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <system_error>
@@ -308,5 +312,339 @@ namespace chim {
         if (onProgress) {
             onProgress(progress);
         }
+    }
+
+    void VoiceExport::sendForNpc(const std::string& argVoiceId, RE::FormID argActorId) {
+        // Registration may run outside the game thread, so the lookup runs in a game-thread task. A
+        // bundled sample is sent as it is; any other voice type has its lines ranked, so the best
+        // genuine line becomes its sample without the player having to hear one.
+        if (argVoiceId.empty()) {
+            return;
+        }
+        onGameThread([voiceId = voiceKey(argVoiceId), argActorId]() {
+            auto& self = get();
+            if (!self.npcVoicesHandled.insert(voiceId).second) {
+                return;
+            }
+            NpcSample  sample;
+            const auto bundled = std::ranges::find_if(VoiceSampleList::SAMPLES, [&voiceId](const auto& argEntry) { return argEntry.first == voiceId; });
+            if (bundled != VoiceSampleList::SAMPLES.end()) {
+                sample.candidate = {voiceId, std::string("Sound\\Voice\\") + std::string(bundled->second)};
+                sample.score = BUNDLED_SCORE;
+                self.npcQueue.push_back(std::move(sample));
+                self.sendNextNpcSample();
+                return;
+            }
+            if (auto* dataHandler = RE::TESDataHandler::GetSingleton()) {
+                for (auto* voiceType : dataHandler->GetFormArray<RE::BGSVoiceType>()) {
+                    const std::string editorId = voiceType ? Text::from(voiceType->GetFormEditorID()) : std::string();
+                    if (!editorId.empty() && voiceKey(editorId) == voiceId) {
+                        sample.folder = {voiceId, std::string(), editorId};
+                        sample.actorId = argActorId;
+                        self.npcQueue.push_back(std::move(sample));
+                        self.sendNextNpcSample();
+                        return;
+                    }
+                }
+            }
+            spdlog::info("npc_voice_sample_waiting voice={} reason=no_voice_type", voiceId);
+            self.npcVoicesWaiting.insert(voiceId);
+            self.anyVoiceWaiting = true;
+        });
+    }
+
+    void VoiceExport::onTopicBegin(RE::FormID argSpeakerId, RE::FormID argInfoId) {
+        // Called for every line said in game, so it ends at one atomic read while no voice type waits.
+        if (!anyVoiceWaiting || argSpeakerId == 0 || argInfoId == 0) {
+            return;
+        }
+        onGameThread([argSpeakerId, argInfoId]() { get().captureFromLine(argSpeakerId, argInfoId); });
+    }
+
+    float VoiceExport::scoreLine(float argSeconds, const LineFacts& argFacts) {
+        // Combat barks, grunts, stage directions and short lines make poor samples; among the rest a
+        // calm, full sentence that speaks for long (the server keeps 15 s) wins.
+        if (argFacts.bark || (argSeconds > 0.0f && argSeconds < MIN_LINE_SECONDS)) {
+            return -1.0f;
+        }
+        const auto first = argFacts.text.find_first_not_of(" \t\"'");
+        if (first == std::string::npos || argFacts.text[first] == '(' || argFacts.text[first] == '[' || argFacts.text.find('*') != std::string::npos) {
+            return -1.0f;
+        }
+        std::size_t words = 0;
+        bool        inWord = false;
+        for (const unsigned char character : argFacts.text) {
+            const bool letter = std::isalnum(character) || character >= 0x80;
+            words += letter && !inWord ? 1 : 0;
+            inWord = letter;
+        }
+        if (words < MIN_LINE_WORDS) {
+            return -1.0f;
+        }
+        const float seconds = argSeconds > 0.0f ? argSeconds : UNKNOWN_LINE_SECONDS;
+        return std::min(seconds, 12.0f) + static_cast<float>(std::min<std::size_t>(words, 30)) * 0.1f + (argFacts.strongEmotion ? -4.0f : 2.0f);
+    }
+
+    VoiceExport::LineFacts VoiceExport::factsOf(const RE::DialogueResponse& argResponse, const RE::TESTopic* argTopic) {
+        // Combat, detection, crime and breathing topics only hold barks; idle chatter and shared lines stay.
+        using Subtype = RE::DIALOGUE_DATA::Subtype;
+        const auto subtype = argTopic ? argTopic->data.subtype.get() : Subtype::kCustom;
+        const bool bark = (subtype >= Subtype::kAttack && subtype <= Subtype::kDetectFriendDie) ||
+                          (subtype >= Subtype::kSwingMeleeWeapon && subtype != Subtype::kSharedInfo && subtype != Subtype::kIdle);
+        const bool emotional = argResponse.animFaceArchType.get() != RE::EmotionType::kNeutral && argResponse.percent > STRONG_EMOTION_PERCENT;
+        return {Text::from(argResponse.text.c_str()), emotional, bark};
+    }
+
+    std::optional<VoiceExport::LineFacts> VoiceExport::readLine(RE::Actor* argActor, RE::TESTopicInfo* argInfo, std::size_t argResponse) {
+        // The game's own line item gives each response's text and emotion; argResponse counts from 1,
+        // as voice file names do.
+        // A line whose topic has no owning quest is skipped: building it outside its scene is not known to be safe.
+        if (!argActor || !argInfo || !argInfo->parentTopic || !argInfo->parentTopic->ownerQuest || argResponse == 0) {
+            return std::nullopt;
+        }
+        std::optional<LineFacts> facts;
+        auto*                    item = new RE::DialogueItem(argInfo->parentTopic->ownerQuest, argInfo->parentTopic, argInfo, argActor);
+        item->IncRef();
+        std::size_t index = 0;
+        for (const auto* response : item->responses) {
+            if (++index == argResponse && response) {
+                facts = factsOf(*response, argInfo->parentTopic);
+                break;
+            }
+        }
+        if (item->DecRef() == 0) {
+            delete item;
+        }
+        return facts;
+    }
+
+    void VoiceExport::sendNextNpcSample() {
+        // One NPC sample at a time. A known file is uploaded at once; a voice type's lines are listed
+        // first on a thread of its own (archive headers and file starts), then ranked here in batches.
+        if (npcBusy || npcQueue.empty()) {
+            return;
+        }
+        auto next = std::move(npcQueue.front());
+        npcQueue.pop_front();
+        if (!next.candidate.resourcePath.empty()) {
+            uploadNpcSample(std::move(next));
+            return;
+        }
+        npcBusy = true;
+        std::thread([folder = std::move(next.folder), actorId = next.actorId]() {
+            std::vector<VoiceLine> lines;
+            try {
+                lines = VoiceArchiveIndex::linesOf(folder.editorId);
+            } catch (const std::exception& argError) {
+                // Names the game cannot convert to text (rare characters) end up here.
+                spdlog::warn("npc_voice_sample_listing_failed voice={} error={}", folder.voiceId, argError.what());
+            }
+            // The longest lines within the sample length are ranked, preferring those named as the game
+            // names them (<...>_<line form ID>_<response>), whose text can be read, and at least
+            // MIN_LINE_SECONDS long. A voice type with only short or oddly named lines still gets its
+            // longest one, unranked.
+            const auto total = lines.size();
+            std::erase_if(lines, [](const VoiceLine& argLine) { return argLine.seconds <= 0.0f || argLine.seconds > MAX_LINE_SECONDS; });
+            std::ranges::sort(lines, [](const VoiceLine& argLeft, const VoiceLine& argRight) { return argLeft.seconds > argRight.seconds; });
+            std::vector<VoiceLine> shortlist;
+            for (const bool needLength : {true, false}) {
+                for (const auto& line : lines) {
+                    if (shortlist.size() < MAX_RANKED_LINES && parseLineName(line.resourcePath) && (!needLength || line.seconds >= MIN_LINE_SECONDS)) {
+                        shortlist.push_back(line);
+                    }
+                }
+                if (!shortlist.empty()) {
+                    break;
+                }
+            }
+            if (shortlist.empty() && !lines.empty()) {
+                shortlist.push_back(lines.front());
+            }
+            auto ranking = std::make_shared<Ranking>(Ranking{folder.voiceId, actorId, std::move(shortlist)});
+            spdlog::info("npc_voice_lines_listed voice={} lines={} ranked={}", folder.voiceId, total, ranking->lines.size());
+            if (!onGameThread([ranking]() { get().rankNextLines(ranking); })) {
+                spdlog::error("npc_voice_sample_failed voice={} reason=no_task_interface", folder.voiceId);
+            }
+        }).detach();
+    }
+
+    std::optional<std::pair<RE::FormID, std::size_t>> VoiceExport::parseLineName(const std::string& argPath) {
+        // "..._000C88ED_1.fuz": the line's form ID inside its plugin and the response number.
+        const auto dot = argPath.find_last_of('.');
+        const auto responseStart = argPath.find_last_of('_', dot);
+        if (dot == std::string::npos || responseStart == std::string::npos || responseStart < 9 || argPath[responseStart - 9] != '_' ||
+            responseStart + 1 == dot) {
+            return std::nullopt;
+        }
+        const auto idText = argPath.substr(responseStart - 8, 8);
+        const auto responseText = argPath.substr(responseStart + 1, dot - responseStart - 1);
+        if (!std::ranges::all_of(idText, [](unsigned char argChar) { return std::isxdigit(argChar); }) ||
+            !std::ranges::all_of(responseText, [](unsigned char argChar) { return std::isdigit(argChar); }) || responseText.size() > 2) {
+            return std::nullopt;
+        }
+        return std::pair{static_cast<RE::FormID>(std::stoul(idText, nullptr, 16)), static_cast<std::size_t>(std::stoul(responseText))};
+    }
+
+    void VoiceExport::rankNextLines(std::shared_ptr<Ranking> argRanking) {
+        // One line per game-thread task, as each one reads its responses from the plugin file. The
+        // best genuine line is sent; without one (no actor to read with, only barks) the longest line
+        // is sent with a low score and the voice type waits for a heard line to replace it.
+        auto*       dataHandler = RE::TESDataHandler::GetSingleton();
+        auto*       actor = RE::TESForm::LookupByID<RE::Actor>(argRanking->actorId);
+        const auto  end = std::min(argRanking->next + RANK_BATCH, argRanking->lines.size());
+        for (; actor && dataHandler && argRanking->next < end; ++argRanking->next) {
+            const auto& line = argRanking->lines[argRanking->next];
+            // Sound\Voice\<plugin>\...: the line belongs to the plugin its folder names.
+            const auto  name = parseLineName(line.resourcePath);
+            const auto  plugin = line.resourcePath.substr(12, line.resourcePath.find('\\', 12) - 12);
+            auto*       info = name ? dataHandler->LookupForm<RE::TESTopicInfo>(name->first & 0x00FFFFFF, plugin) : nullptr;
+            auto        facts = readLine(actor, info, name ? name->second : 0);
+            const auto  score = facts ? scoreLine(line.seconds, *facts) : -1.0f;
+            if (score > argRanking->bestScore) {
+                argRanking->bestScore = score;
+                argRanking->best = NpcSample{{argRanking->voiceId, line.resourcePath}, {}, 0, std::move(facts), score};
+            }
+        }
+        if (actor && argRanking->next < argRanking->lines.size()) {
+            onGameThread([argRanking]() { get().rankNextLines(argRanking); });
+            return;
+        }
+
+        npcBusy = false;
+        if (argRanking->best) {
+            spdlog::info("npc_voice_line_chosen voice={} path={} score={:.1f} text={}", argRanking->voiceId, argRanking->best->candidate.resourcePath,
+                argRanking->bestScore, argRanking->best->facts ? argRanking->best->facts->text : std::string());
+            uploadNpcSample(std::move(*argRanking->best));
+            return;
+        }
+        npcVoicesWaiting.insert(argRanking->voiceId);
+        anyVoiceWaiting = true;
+        if (argRanking->lines.empty()) {
+            spdlog::info("npc_voice_sample_waiting voice={} reason=no_usable_line", argRanking->voiceId);
+            sendNextNpcSample();
+            return;
+        }
+        const auto& longest = argRanking->lines.front();
+        spdlog::info("npc_voice_line_unranked voice={} path={} reason={}", argRanking->voiceId, longest.resourcePath, actor ? "no_genuine_line" : "actor_unloaded");
+        uploadNpcSample(NpcSample{{argRanking->voiceId, longest.resourcePath}, {}, 0, std::nullopt, std::min(longest.seconds, 12.0f) * UNRANKED_SCORE_FACTOR});
+    }
+
+    void VoiceExport::uploadNpcSample(NpcSample argSample) {
+        // The file is read here, on the game thread; the upload runs on its own thread outside the
+        // ordered request queue, so dialogue never waits while the server converts the sample.
+        auto&       candidate = argSample.candidate;
+        std::string bytes;
+        std::string failure;
+        if (!readResource(candidate.resourcePath, bytes, failure)) {
+            spdlog::warn("npc_voice_sample_read_failed voice={} path={} reason={}", candidate.voiceId, candidate.resourcePath, failure);
+            npcVoicesWaiting.insert(candidate.voiceId);
+            anyVoiceWaiting = true;
+            sendNextNpcSample();
+            return;
+        }
+        // A captured line's score needs its length, known only now; one too short keeps the voice type waiting.
+        if (argSample.facts && argSample.score == 0.0f) {
+            argSample.score = scoreLine(VoiceArchiveIndex::durationOf(bytes), *argSample.facts);
+            if (argSample.score < 0.0f) {
+                spdlog::info("npc_voice_sample_skipped voice={} path={} reason=too_short", candidate.voiceId, candidate.resourcePath);
+                npcVoicesWaiting.insert(candidate.voiceId);
+                anyVoiceWaiting = true;
+                sendNextNpcSample();
+                return;
+            }
+        }
+        nlohmann::json body{{"type", "tts.voice_sample"},
+            {"voice_id", candidate.voiceId},
+            {"format", extensionOf(candidate.resourcePath)},
+            {"source_path", candidate.resourcePath},
+            {"keep_existing", true},
+            {"auto_score", std::round(argSample.score * 10.0f) / 10.0f},
+            {"audio", Text::base64(bytes)}};
+        if (argSample.facts && !argSample.facts->text.empty()) {
+            body["reference_text"] = Text::limit(argSample.facts->text, MAX_REFERENCE_TEXT_BYTES);
+        }
+        npcBusy = true;
+        std::thread([voiceId = candidate.voiceId, body = body.dump()]() {
+            const auto response = ApiClient::get().postVoiceSample(body, {});
+            const auto type = response.body.is_object() ? response.body.value("type", std::string()) : std::string();
+            auto       error = response.body.is_object() ? response.body.value("error", std::string()) : std::string();
+            if (error.empty()) {
+                error = response.error;
+            }
+            onGameThread([voiceId, status = response.status, type, error = std::move(error)]() { get().onNpcUploaded(voiceId, status, type, error); });
+        }).detach();
+    }
+
+    void VoiceExport::onNpcUploaded(const std::string& argVoiceId, int argStatus, const std::string& argType, const std::string& argError) {
+        // A failed upload (server away, conversion failed) is forgotten, so the next NPC of this voice type tries again.
+        npcBusy = false;
+        if (argStatus == 200) {
+            spdlog::info("npc_voice_sample_sent voice={} result={}", argVoiceId, argType);
+        } else {
+            spdlog::warn("npc_voice_sample_upload_failed voice={} status={} error={}", argVoiceId, argStatus, argError);
+            npcVoicesHandled.erase(argVoiceId);
+        }
+        sendNextNpcSample();
+    }
+
+    void VoiceExport::captureFromLine(RE::FormID argSpeakerId, RE::FormID argInfoId) {
+        // The game builds each response's voice path for the speaker's voice type, as the previous
+        // plugin read it. A speaker CHIM keeps silent has the silent voice's path, so it is skipped.
+        // Only a genuine line is taken; a bark leaves the voice type waiting for a better one.
+        auto* actor = RE::TESForm::LookupByID<RE::Actor>(argSpeakerId);
+        auto* info = RE::TESForm::LookupByID<RE::TESTopicInfo>(argInfoId);
+        auto* base = actor ? actor->GetActorBase() : nullptr;
+        if (!info || !info->parentTopic || !base || actor->IsPlayerRef() || VanillaVoiceMute::isSilentVoice(base->voiceType)) {
+            return;
+        }
+        const auto* voice = VanillaVoiceMute::originalVoice(base);
+        const auto  voiceId = voice ? voiceKey(Text::from(voice->GetFormEditorID())) : std::string();
+        if (!npcVoicesWaiting.contains(voiceId)) {
+            return;
+        }
+
+        std::optional<NpcSample> sample;
+        auto*                    item = new RE::DialogueItem(info->parentTopic->ownerQuest, info->parentTopic, info, actor);
+        item->IncRef();
+        for (const auto* response : item->responses) {
+            std::string path = response && response->voice.c_str() ? response->voice.c_str() : "";
+            std::replace(path.begin(), path.end(), '/', '\\');
+            if (path.size() > 5 && _strnicmp(path.c_str(), "data\\", 5) == 0) {
+                path.erase(0, 5);
+            }
+            // Sound\Voice\<plugin>\<voice type>\<line>: only a file in this voice type's own folder is its voice.
+            const auto fileSlash = path.find_last_of('\\');
+            const auto folderSlash = fileSlash == std::string::npos || fileSlash == 0 ? std::string::npos : path.find_last_of('\\', fileSlash - 1);
+            if (folderSlash == std::string::npos || voiceKey(path.substr(folderSlash + 1, fileSlash - folderSlash - 1)) != voiceId) {
+                continue;
+            }
+            auto facts = factsOf(*response, info->parentTopic);
+            if (scoreLine(0.0f, facts) < 0.0f) {
+                continue;
+            }
+            const auto dot = path.find_last_of('.');
+            const auto stem = dot != std::string::npos && dot > fileSlash ? path.substr(0, dot) : path;
+            for (const auto* extension : std::array{".fuz", ".xwm", ".wav"}) {
+                RE::BSResourceNiBinaryStream resource(stem + extension);
+                if (resource.good() && resource.stream) {
+                    sample = NpcSample{{voiceId, stem + extension}, {}, 0, std::move(facts), 0.0f};
+                    break;
+                }
+            }
+            if (sample) {
+                break;
+            }
+        }
+        if (item->DecRef() == 0) {
+            delete item;
+        }
+        if (!sample) {
+            return;
+        }
+        spdlog::info("npc_voice_sample_captured voice={} path={}", voiceId, sample->candidate.resourcePath);
+        npcVoicesWaiting.erase(voiceId);
+        anyVoiceWaiting = !npcVoicesWaiting.empty();
+        npcQueue.push_back(std::move(*sample));
+        sendNextNpcSample();
     }
 }

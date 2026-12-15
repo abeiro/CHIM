@@ -1,65 +1,80 @@
-/* Locations: the "Available Locations" modal styles of HerikaServer 47eaae92 ui/home.php (.modal, .modal-content, .close-btn,
-   .modal-table; MIT, see herika/LICENSE-HerikaServer) for the list and the record modal, and the Oghma page's tab strip
-   (ui/oghma_upload.php) for the record kind. Scoped to .locations-page; main.css, chim-theme.css and fonts come from the shell.
-   Marked "chim:" where CHIM 4 adds something the donor's read-only modal did not have. */
-.locations-page #title-text { font-family: 'MagicCards', serif; }
+/* Locations: the library layout of Oghma and Items (library-page.twig, .chim-library-* and .table-container in
+   herika/shell-pilot.css) for the page, and the "Available Locations" modal styles of HerikaServer 47eaae92 ui/home.php
+   (.modal-content, .close-btn; MIT, see herika/LICENSE-HerikaServer) for the record modal. Scoped to .locations-page and
+   dialog.locations-modal; main.css, chim-theme.css and fonts come from the shell. */
+.locations-page [hidden] { display: none !important; }
 
-.locations-page .tab-navigation {
-    display: flex;
-    max-width: 600px;
-    margin: 0 auto 20px;
-    background: linear-gradient(180deg, rgba(42, 42, 42, 0.95), rgba(34, 34, 34, 0.98));
-    border-radius: 10px 10px 0 0;
-    border: 1px solid #3a3a3a;
-    border-bottom: none;
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
-}
-.locations-page .tab-navigation .tab-button { flex: 1; color: rgb(242, 124, 17); font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.5); }
-.locations-page .tab-navigation .tab-button:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: -3px; }
+/* The game sync state: one quiet line under the page head, with a warning when a resync is needed. */
+.locations-page .locations-sync { margin: 0 0 15px; color: #b8b8b8; font-size: 0.9em; }
+.locations-page .locations-sync p { margin: 0; }
+.locations-page .locations-sync-warning { margin-top: 6px !important; padding: 8px 10px; border: 1px solid #8b6a2f; border-radius: 6px; background: #3a2f1c; color: #ffd9a0; }
+.locations-page .locations-sub { margin: 0 0 10px; color: #b8b8b8; font-size: 0.9em; text-align: center; }
+.locations-page .locations-sub:empty { display: none; }
 
-/* The list is the donor modal's content box, shown in the page. */
-.locations-page .locations-panel {
-    background-color: #2d2d2d;
-    margin: 0 auto;
-    padding: 20px;
-    border: 1px solid #1a1a1a;
-    max-width: 600px;
-    border-radius: 8px;
-    position: relative;
+/* Toolbar: Source buttons mark the applied one like the library pages' aria-current links; Hold, Type and Cleared are
+   compact selects beside them. The toolbar is the filter form, so Search submits the selects with the text. */
+body.herika-pilot .locations-page .chim-library-toolbar { margin: 0; }
+body .locations-page .chim-library-toolbar .alphabet-button[aria-pressed="true"] {
+    border-color: rgba(242, 124, 17, 0.8) !important;
+    background: #3a2d23 !important;
+    color: var(--chim-accent-bright, #f4b36f) !important;
 }
-.locations-page .locations-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.locations-page h3 { margin: 0; font-size: 1.5rem; color: #f8f9fa; }
-.locations-page .locations-sub { color: #aaa; margin: 4px 0 0; }
-.locations-page .locations-status { margin: 10px 0 0; color: #ccc; }
+@media (forced-colors: active) {
+    body .locations-page .chim-library-toolbar .alphabet-button[aria-pressed="true"] { border: 2px solid Highlight !important; }
+}
+.locations-page .locations-selects { flex-wrap: wrap; gap: 6px 14px; }
+.locations-page .locations-selects label { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+body .locations-page .locations-selects select { width: auto; min-width: 120px; max-width: 200px; min-height: 0; margin: 0; padding: 5px 8px; }
+body.herika-pilot .locations-page .chim-library-toolbar .action-container > button { margin: 0 !important; }
+/* Search has a Clear button beside it, so the field gets no intrinsic width: on a phone the wrapped column would
+   otherwise widen to the field's natural size and push the row past the toolbar. */
+body.herika-pilot .locations-page .chim-library-toolbar .search-container input[type="text"] { width: 0; }
+
+/* Count line and pager, as library-list.js draws them on the other library pages. */
+.locations-page .locations-status { margin: 15px 0 0; color: #b8b8b8; font-size: 0.9em; }
 .locations-page .locations-status:empty { display: none; }
-.locations-page .modal-table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-.locations-page .modal-table th, .locations-page .modal-table td { padding: 8px; text-align: left; border-bottom: 1px solid #3a3a3a; color: #d4d4d4; overflow-wrap: anywhere; }
-.locations-page .modal-table th { background: #1a1a1a; color: #f8f9fa; }
-/* chim: each name opens its record, so the name cell is a full-width button that reads as the donor's plain cell. */
-body .locations-page .modal-table .location-open {
-    display: block;
-    width: 100%;
+.locations-page [data-location-retry] { margin-top: 8px; }
+/* An empty list shows only the status line, as on the other library pages. */
+.locations-page .table-container:has(tbody:empty), .locations-page .table-container:has(tbody:empty) + .catalog-pagination { display: none; }
+.locations-page .catalog-pagination { color: #b8b8b8; }
+body .locations-page .catalog-pagination button { min-width: 36px; min-height: 0; margin: 0; padding: 6px 10px; font-size: 0.85rem; }
+.locations-page .catalog-pagination [data-location-range]:empty { display: none; }
+body.herika-pilot .locations-page .catalog-pagination [data-location-range] { border-color: transparent; background: none; color: #b8b8b8; font-weight: 400; }
+
+/* Each name opens its record, so the name cell is a plain text button that turns orange on hover. */
+body .locations-page .table-container .location-open {
+    display: inline;
     min-height: 0 !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;
     background: none !important;
-    color: #d4d4d4 !important;
+    color: #e9efff !important;
     font-size: inherit !important;
-    font-weight: 400;
+    font-weight: 600;
     text-align: left;
-    justify-content: flex-start;
 }
-.locations-page .modal-table tr:hover td { background: rgba(242, 124, 17, 0.05); }
-body .locations-page .modal-table .location-open:hover { color: rgb(242, 124, 17) !important; text-decoration: underline !important; }
-.locations-page .modal-table .location-open:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
-.locations-page .modal-table tr[aria-current="true"] td { background: rgba(242, 124, 17, 0.12); }
-.locations-page .catalog-pagination { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 15px; color: #b8b8b8; font-size: 0.9em; }
+body .locations-page .table-container .location-open:hover { color: rgb(242, 124, 17) !important; text-decoration: underline !important; }
+.locations-page .table-container .location-open:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
+.locations-page .table-container tbody tr:hover td { background: rgba(242, 124, 17, 0.05); }
+.locations-page .table-container tr[aria-current="true"] td { background: rgba(242, 124, 17, 0.12); }
+.locations-page .locations-muted { display: block; color: #999; font-size: 0.75rem; }
+/* Under the name, past the 22px icon and its 8px gap. */
+.locations-page .table-container td:first-child .locations-muted { margin-left: 30px; }
+/* The location's map icon (place-icons.js) before its name; the name and badges wrap beside it. */
+.locations-page .locations-icon { display: inline-block; margin-right: 8px; vertical-align: middle; line-height: 0; }
+.locations-page .locations-icon svg, .locations-page .locations-icon img { display: block; }
+.locations-page .locations-icon img { object-fit: contain; }
+.locations-page .table-container td:first-child { padding-left: 8px !important; }
 
-.locations-badge { display: inline-block; border: 1px solid #555; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 600; background: #303030; color: #ddd; }
-.locations-badge-game { border-color: rgba(242, 124, 17, 0.4); background: rgba(242, 124, 17, 0.14); color: rgb(242, 124, 17); }
-.locations-badge-curated { border-color: #8b6a2f; background: #3a2f1c; }
-.locations-badge-player { border-color: rgba(126, 200, 255, 0.4); background: rgba(126, 200, 255, 0.12); color: #7ec8ff; }
+/* Source and state badges in the library-source shape (shell-pilot.css): Game reads as Stock, shared as Custom and
+   this playthrough's as Manual. */
+.locations-badge { display: inline-block; padding: 2px 8px; border: 1px solid #4a4a4a; border-radius: 4px; font-size: 0.8rem; font-weight: 700; line-height: 1.4; white-space: nowrap; background: rgba(160, 160, 160, 0.12); color: #cfcfcf; }
+.locations-badge-curated { border-color: rgba(110, 160, 230, 0.5); background: rgba(110, 160, 230, 0.14); color: #a9c8f2; }
+.locations-badge-player { border-color: rgba(242, 124, 17, 0.55); background: rgba(242, 124, 17, 0.14); color: rgb(255, 170, 90); }
+.locations-badge-override { border-color: #6a8b2f; background: #26331a; color: #c9e59a; }
+.locations-badge-hidden { border-color: #6b6b6b; background: #2a2a2a; color: #aaa; }
+.locations-page .table-container td .locations-badge-override, .locations-page .table-container td .locations-badge-hidden { margin-left: 6px; }
 
 /* The record modal: donor .modal over the content frame (locations.js sizes it), .modal-content and .close-btn. */
 dialog.locations-modal { position: fixed; margin: 0; padding: 0; border: 0; border-radius: 8px; max-width: none; max-height: none; overflow: auto; background-color: rgba(0,0,0,0.7); color: var(--chim-text, #e9efff); }
@@ -101,42 +116,6 @@ dialog.locations-modal [data-location-editor-status] { margin: 10px 0 0; color: 
 dialog.locations-modal [data-location-editor-status]:empty { display: none; }
 dialog.locations-modal [hidden], .locations-page [hidden] { display: none !important; }
 
-/* chim: one list of game and custom locations. The donor's 600px modal box is widened for the five columns. */
-.locations-page .tab-navigation { max-width: none; }
-.locations-page .locations-panel-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.locations-page .locations-table { overflow-x: auto; }
-.locations-page .locations-table:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: 2px; }
-.locations-page .locations-muted { display: block; color: #999; font-size: 12px; }
-.locations-page .modal-table td .locations-badge { margin-left: 4px; }
-
-/* chim: the game sync state, above the list. */
-.locations-page .locations-sync { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: #262626; color: #d4d4d4; }
-.locations-page .locations-sync p { margin: 0; }
-.locations-page .locations-sync-warning { margin-top: 6px !important; padding: 8px 10px; border: 1px solid #8b6a2f; border-radius: 6px; background: #3a2f1c; color: #ffd9a0; }
-
-/* chim: Source buttons (the library pages' filter-buttons idiom) and the search, hold, type and cleared filters. */
-.locations-page .locations-filters { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
-.locations-page .locations-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.locations-page .locations-source strong { color: #f8f9fa; }
-.locations-page .locations-source .filter-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-/* The applied source borrows the library toolbar's applied-filter look (shell-pilot.css, animations.css). */
-body .locations-page .locations-source .alphabet-button[aria-pressed="true"] {
-    border-color: rgba(242, 124, 17, 0.8) !important;
-    background: #3a2d23 !important;
-    color: var(--chim-accent-bright, #f4b36f) !important;
-}
-@media (forced-colors: active) {
-    body .locations-page .locations-source .alphabet-button[aria-pressed="true"] { border: 2px solid Highlight !important; }
-}
-.locations-page .locations-filter-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 0; }
-.locations-page .locations-filter-field { display: flex; flex-direction: column; gap: 4px; color: #bbb; font-size: 13px; min-width: 140px; flex: 1 1 140px; }
-.locations-page .locations-filter-search { flex: 2 1 220px; }
-.locations-page .locations-filter-field input, .locations-page .locations-filter-field select { width: 100%; margin: 0; background-color: rgba(26, 26, 26, 0.8); color: #e9efff; border: 1px solid #3a3a3a; padding: 8px 10px; border-radius: 6px; }
-.locations-page .locations-filter-buttons { display: flex; gap: 8px; }
-
-.locations-badge-override { border-color: #6a8b2f; background: #26331a; color: #c9e59a; }
-.locations-badge-hidden { border-color: #6b6b6b; background: #2a2a2a; color: #aaa; }
-
 /* chim: the editor's description, type, parent and placement fields. */
 dialog.locations-modal .modal-content { max-width: 760px; }
 dialog.locations-modal .locations-form textarea,
@@ -163,10 +142,6 @@ dialog.locations-modal .locations-xy label { display: flex; align-items: center;
 dialog.locations-modal textarea[aria-invalid="true"], dialog.locations-modal select[aria-invalid="true"] { border-color: #c96a58; }
 
 @media (max-width: 640px) {
-    .locations-page .locations-panel { padding: 12px; }
-    .locations-page .locations-panel-head { flex-wrap: wrap; }
-    .locations-page .modal-table { min-width: 560px; }
-    .locations-page .locations-filter-field { flex-basis: 100%; }
     dialog.locations-modal .modal-content { width: auto; margin: 12px; padding: 14px; }
     dialog.locations-modal .locations-map { min-width: 480px; }
 }

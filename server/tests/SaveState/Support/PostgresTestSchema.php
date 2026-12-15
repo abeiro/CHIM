@@ -199,6 +199,14 @@ final class PostgresTestSchema
         'Version20261231200500' => [],
         // Widens the milestone kind check to house_owned and hold_bounty and keys them; no new table.
         'Version20261231210000' => [],
+        // Imported action definitions from CSV files, written with raw SQL; their checks have no mapping.
+        'Version20270103090000' => ['core_action_import'],
+        // Moves both action tables into core_action (shipped defaults) and core_action_custom, with a combined view.
+        'Version20270104090000' => ['core_action', 'core_action_custom'],
+        // Deletes imported CSV actions and drops their columns from core_action_custom; no new table.
+        'Version20270105090000' => [],
+        // Plugin actor facts kept until cleared, per playthrough.
+        'Version20270114090000' => ['core_plugin_actor_fact'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
@@ -397,6 +405,7 @@ final class PostgresTestSchema
                 foreach ($migration->getSql() as $query) {
                     $connection->executeStatement($query->getStatement(), $query->getParameters(), $query->getTypes());
                 }
+                $migration->postUp(new Schema());
             };
             if ($migration->isTransactional()) {
                 $connection->transactional($run);

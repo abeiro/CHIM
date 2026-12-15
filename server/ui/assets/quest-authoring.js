@@ -223,7 +223,7 @@
     const statusBadge = el('span', {class: 'badge'});
     const statusDetail = el('span');
     const editorMount = el('div');
-    const saveButton = el('button', {type: 'submit', class: 'btn-save', text: 'Save Draft'});
+    const saveButton = el('button', {type: 'submit', class: 'btn-save', text: 'Save draft'});
     const activateButton = el('button', {type: 'button', class: 'primary', text: 'Activate', 'aria-describedby': 'qa-activate-help'});
     const activateHelp = el('p', {id: 'qa-activate-help', class: 'muted'});
     const discardButton = el('button', {type: 'button', class: 'secondary', text: 'Discard changes'});
@@ -237,7 +237,7 @@
         const dirty = isDirty(), {quest_id, revision, active} = state.current;
         let badge, detail;
         if (quest_id == null) { badge = 'New quest'; detail = dirty ? 'Not saved yet.' : 'Nothing written yet.'; }
-        else if (dirty) { badge = `Revision ${revision ?? '?'} · unsaved changes`; detail = 'Save Draft to keep these edits. Activation uses the last saved revision only.'; }
+        else if (dirty) { badge = `Revision ${revision ?? '?'} · unsaved changes`; detail = 'Save draft to keep these edits. Activation uses the last saved revision only.'; }
         else if (active) { badge = `Active · revision ${revision ?? '?'}`; detail = 'This revision is available to CHIM in the current playthrough.'; }
         else { badge = `Saved draft · revision ${revision ?? '?'}`; detail = 'Saved, not active. CHIM does not use it until you activate it.'; }
         statusBadge.textContent = badge;
@@ -247,7 +247,7 @@
         discardButton.disabled = state.busy || !dirty;
         activateButton.disabled = blocked || dirty || quest_id == null || revision == null || active;
         activateHelp.textContent = quest_id == null || revision == null ? 'Save the draft first; then Activate becomes available.'
-            : dirty ? 'You have unsaved edits. Save Draft first so the activated revision matches what you see.'
+            : dirty ? 'You have unsaved edits. Save draft first so the activated revision matches what you see.'
             : active ? 'This revision is already active in the current playthrough.'
             : `Activate makes revision ${revision} available to CHIM in the current playthrough. The active revision is read-only.`;
         for (const control of [newButton, ...savedList.querySelectorAll('button')]) control.disabled = state.busy;
@@ -317,7 +317,7 @@
         if (!loaded) { aside.replaceChildren(); return; }
         aside.replaceChildren(
             el('section', {class: 'quest-aside-panel', 'aria-labelledby': 'qa-saved-title'},
-                el('header', {}, el('h2', {id: 'qa-saved-title', text: 'Saved Quests'}), newButton), savedList),
+                el('header', {}, el('h2', {id: 'qa-saved-title', text: 'Saved quests'}), newButton), savedList),
             el('section', {class: 'quest-aside-panel', 'aria-labelledby': 'qa-progress-title'},
                 el('header', {}, el('h2', {id: 'qa-progress-title', text: 'Quest progress'}), progressButton), progressStatus, progressList));
     };
@@ -615,7 +615,7 @@
             for (const {box} of boxes) { box.checked = state.generateIds.has(box.value); box.disabled = state.busy || (full && !box.checked); }
             count.textContent = `${state.generateIds.size} of ${LIMITS.npcs} NPCs selected.${full ? ' Clear one to choose another.' : ''}`;
         };
-        const generate = el('button', {type: 'button', class: 'primary', text: 'Generate Draft'});
+        const generate = el('button', {type: 'button', class: 'primary', text: 'Generate draft'});
         generate.addEventListener('click', () => {
             if (!prompt.value.trim() || state.generateIds.size === 0) {
                 say('Enter a quest idea and choose at least one NPC.', 'error');
@@ -635,14 +635,14 @@
                 fieldErrors = new Map();
                 renderDraftOptions();
                 renderEditor('title');
-                say('Draft generated. Review and edit it below, then Save Draft. Nothing is saved or active yet.', 'success');
+                say('Draft generated. Review and edit it below, then Save draft. Nothing is saved or active yet.', 'success');
             }).then(syncBoxes);
             syncBoxes();
         });
         syncBoxes();
         return el('details', {class: 'panel'},
             el('summary', {text: 'Generate a draft from an idea'}),
-            el('p', {class: 'muted', text: `Describe the quest and choose one to ${LIMITS.npcs} NPCs. The generated draft replaces the editor contents and is not saved until you choose Save Draft. NPCs chosen here are not added to the Current Quest cast.`}),
+            el('p', {class: 'muted', text: `Describe the quest and choose one to ${LIMITS.npcs} NPCs. The generated draft replaces the editor contents and is not saved until you choose Save draft. NPCs chosen here are not added to the Current Quest cast.`}),
             promptField,
             state.characters.length ? el('fieldset', {}, el('legend', {text: 'NPCs to involve'}), count, boxes.map(item => item.label))
                 : el('p', {class: 'muted', text: 'No NPCs are known in this playthrough yet.'}),
@@ -682,7 +682,7 @@
         progressStatus.textContent = 'Not checked yet. Check progress asks the game for the current step of each active quest; nothing is changed.';
         renderAside(true);
         form.append(
-            el('h2', {id: 'qa-editor-title', text: 'Quest Manager'}),
+            el('h2', {id: 'qa-editor-title', text: 'Quest editor'}),
             el('p', {}, statusBadge, statusDetail),
             el('div', {class: 'form-actions'}, saveButton, activateButton, discardButton),
             activateHelp,

@@ -36,6 +36,14 @@ function handleActionPolicyEdit(string $method, array $key): void
         sendJsonResponse(403, ['error' => 'forbidden']);
         return;
     }
+    // Action overrides are stored in the database, so it is booted before the path and body are checked.
+    try {
+        Database::boot();
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'EditApi', 'action_policy_edit_failed (' . $exception::class . ')');
+        sendJsonResponse(500, ['error' => 'The action policy could not be read or saved.']);
+        return;
+    }
     $path = ActionPolicyEditor::path($key);
     if ($path === null) {
         sendJsonResponse(404, ['error' => 'Unknown action policy path.']);

@@ -4,6 +4,7 @@
 #include "ui/ChatView.h"
 #include "ui/ConfirmationView.h"
 #include "skyrim/GameTask.h"
+#include "skyrim/Papyrus.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -57,6 +58,8 @@
 
 namespace chim {
     namespace {
+        constexpr auto MULTICHAT_SETTING = "Audio.Multichat";
+
         // The chat modes the server last listed for the LLM Model control, [{key, name, icon, color}], at most
         // ChatView::MAX_MODEL_MODES. Game thread only.
         nlohmann::json modelModes = nlohmann::json::array();
@@ -1202,6 +1205,8 @@ namespace chim {
                              {"listener", soulgazeListener ? Text::limit(soulgazeListener->listenerName, MAX_LABEL_LENGTH) : std::string()},
                              {"capture", captureProblem.empty()}, {"captureReason", captureProblem},
                              {"portrait", soulgazeListener && portraitProblem.empty()}, {"portraitReason", portraitProblem}}},
+            // Read the saved MCM choice on each opening. Speech workers keep the startup setting.
+            {"multichat", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)},
             // The per-save Vanilla Dialogue switch, unknown (null) until a game is being played.
             {"vanillaDialogue", readySession ? nlohmann::json(VanillaDialogue::isEnabled()) : nlohmann::json()},
             // Wait Here and Follow Me name the NPC they would go to (empty when nobody would answer). The
@@ -1382,6 +1387,13 @@ namespace chim {
             MasterMenuView::openAfterHandoff();
         } else if (action == "soulgaze") {
             onSoulgaze(readText("kind"), token, argOriginEpoch);
+        } else if (action == "multichat") {
+            // Use the same INI writer and saved flag as the MCM. Report the stored value even on a failed write.
+            const auto enabled = command.find("enabled");
+            const bool saved = enabled != command.end() && enabled->is_boolean() &&
+                Papyrus::setConfigFlag(nullptr, MULTICHAT_SETTING, enabled->get<bool>());
+            callPage(SET_MULTICHAT_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                {"enabled", Papyrus::getConfigFlag(nullptr, MULTICHAT_SETTING)}, {"saved", saved}}.dump());
         } else if (action == "vanillaDialogue") {
             const auto enabled = command.find("enabled");
             onVanillaDialogue(enabled != command.end() ? *enabled : nlohmann::json());
@@ -1904,6 +1916,53 @@ namespace chim {
         if (outcome == "accepted" || outcome == "other_game") {
             close();
         }
+    }
+
+    bool ChatView::sendTestLine(const std::string& argText, std::string& argReason) {
+        // The same targets as onSend for an ordinary line: no Director, speech shortcut, Cheat Mode or Auto Chat.
+        // The assistant and the narrator answer while either is the target; otherwise the NPC a typed line would reach.
+        const auto epoch = LoadEpoch::ready();
+        const auto session = LoadEpoch::sessionOf(epoch);
+        const auto text = Text::limit(argText, MAX_LINE_LENGTH);
+        if (!session || !ActorCondition::onMainThread()) {
+            argReason = "no_game";
+            return false;
+        }
+        if (text.empty()) {
+            argReason = "empty";
+            return false;
+        }
+        if (AssistantDialogue::isTarget(*session)) {
+            PushToTalk::get().cancel("typed_assistant_line");
+            std::string refusal;
+            if (AssistantDialogue::send(*session, text, "typed", refusal)) {
+                return true;
+            }
+            argReason = "assistant_refused";
+            return false;
+        }
+        if (NarratorDialogue::isTarget(*session)) {
+            const auto operation = NarratorDialogue::begin(*session);
+            if (!operation) {
+                argReason = "narrator_unavailable";
+                return false;
+            }
+            PushToTalk::get().cancel("typed_narrator_line");
+            if (NarratorDialogue::sendLine(*operation, text)) {
+                return true;
+            }
+            argReason = "narrator_refused";
+            return false;
+        }
+        PlayerLineDelivery::setComplianceNext(false);
+        PlayerLineDelivery::setAutoChat(false);
+        if (onSubmit && onSubmit(text, epoch, false)) {
+            // An NPC turn is newer than a narrator reading still waiting to start.
+            NarratorDialogue::retireBook("npc_turn");
+            return true;
+        }
+        argReason = "no_target";
+        return false;
     }
 
     void ChatView::onQuery(const std::string& argPage, std::uint64_t argRequest) {

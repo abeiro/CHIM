@@ -173,7 +173,7 @@
             if (!data.restore_ready) blocked = 'Restoring needs the database helper installed on this server.';
             else if (isNewer(backup)) blocked = 'This backup is from a newer chim than this server.';
             else if (activeJob()) blocked = 'Wait for the running job to finish.';
-            cell.append(button('Restore…', previewRestore, {className: 'btn-base btn-primary', disabled: busy || Boolean(blocked), title: blocked}));
+            cell.append(button('Restore…', previewRestore, {className: 'btn-base btn-secondary', disabled: busy || Boolean(blocked), title: blocked}));
             cell.append(button('Download', download));
             cell.append(button(backup.protected ? 'Unprotect' : 'Protect', protect, {'aria-pressed': backup.protected ? 'true' : 'false'}));
         }
@@ -340,13 +340,13 @@
             el('p', {text: contents(backup)}),
             el('p', {text: relation}),
             el('ul', {},
-                el('li', {text: 'Everything in the current chim database is replaced: playthroughs, NPCs, memories, events, profiles and settings.'}),
+                el('li', {text: 'Everything in the current CHIM database is replaced: playthroughs, NPCs, memories, events, profiles and settings.'}),
                 el('li', {text: 'A safety backup of the current database is made first, and the current database is kept until you delete it.'}),
                 el('li', {text: 'API keys, voice samples, the audio cache and the configuration file are not touched.'}),
                 el('li', {text: 'Stop playing first. Requests from the game fail for a few seconds while the database is switched.'})),
             canRestore ? el('label', {}, 'Type RESTORE to confirm ', input) : el('p', {className: 'db-backup-muted', text: value.restore_ready ? '' : 'The database helper is not installed on this server.'}),
             el('p', {id: 'db-restore-help', className: 'db-backup-muted', text: canRestore ? 'This confirmation expires in 15 minutes.' : ''}),
-            el('div', {className: 'btn-row'}, canRestore ? confirmButton : null, cancelButton));
+            el('div', {className: 'btn-row'}, cancelButton, canRestore ? confirmButton : null));
         cancelButton.addEventListener('click', () => restoreDialog.close());
         dialogForm.addEventListener('submit', event => {
             event.preventDefault();
@@ -563,7 +563,7 @@
             el('p', {text: 'Stop playing first. The game starts a new playthrough the next time a save is loaded.'}),
             el('label', {}, 'Type RESET to confirm ', input),
             el('p', {className: 'db-backup-muted', text: 'This confirmation expires in 15 minutes.'}),
-            el('div', {className: 'btn-row'}, confirmButton, cancelButton));
+            el('div', {className: 'btn-row'}, cancelButton, confirmButton));
         cancelButton.addEventListener('click', () => restoreDialog.close());
         dialogForm.addEventListener('submit', event => {
             event.preventDefault();

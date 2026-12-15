@@ -89,7 +89,7 @@
             : '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(administrator view)</small></span>';
 
         content.innerHTML = `<div class="memory-overview">
-<div class="memory-overview-head"><div class="memory-overview-main"><h2 class="memory-overview-title">Memories</h2><p class="memory-overview-desc">🧠 <span class="memory-overview-term">Memories:</span> stored long-term memory records in this timeline. Choose an NPC to see the memories it knows: its private memories and shared ones it took part in. Without an NPC, this administrator view lists every record, including private ones. Names are current labels, not historical snapshots.</p></div></div>
+<div class="memory-overview-head"><div class="memory-overview-main"><p class="memory-overview-desc"><span class="memory-overview-term">Memories:</span> stored long-term memory records in this timeline. Choose an NPC to see the memories it knows: its private memories and shared ones it took part in. Without an NPC, this administrator view lists every record, including private ones. Names are current labels, not historical snapshots.</p></div></div>
 <form class="memory-filters" action="${escape(uiBase + '/')}" method="get" novalidate>
 <input type="hidden" name="section" value="roleplay"><input type="hidden" name="tab" value="memory">
 <input type="hidden" name="known_by" value="${escape(knownBy)}"><input type="hidden" name="npc" value="${escape(npcName)}">

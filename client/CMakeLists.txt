@@ -289,6 +289,7 @@ add_commonlibsse_plugin(
 		src/features/vision/NpcPerception.cpp src/features/vision/NpcPerception.h
 		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
+		src/features/vision/AutoPortraits.cpp src/features/vision/AutoPortraits.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
@@ -298,8 +299,10 @@ add_commonlibsse_plugin(
 		src/skyrim/VisibleGear.cpp src/skyrim/VisibleGear.h
 		src/features/dialogue/SceneObservation.cpp src/features/dialogue/SceneObservation.h
 		src/features/voices/VoiceExport.cpp src/features/voices/VoiceExport.h src/features/voices/VoiceSampleList.h
+		src/features/voices/VoiceArchiveIndex.cpp src/features/voices/VoiceArchiveIndex.h
 		src/features/factions/FactionExport.cpp src/features/factions/FactionExport.h
 		src/features/locations/LocationExport.cpp src/features/locations/LocationExport.h
+		src/features/locations/MapIconSync.cpp src/features/locations/MapIconSync.h
 		src/features/locations/NamedPlaces.cpp src/features/locations/NamedPlaces.h
 		src/ui/ChatView.cpp src/ui/ChatView.h
 		src/ui/ChatProfilePanel.cpp src/ui/ChatProfilePanel.h
@@ -354,7 +357,8 @@ target_sources(chim PRIVATE src/features/plugins/PluginScan.cpp src/features/plu
 	src/features/plugins/PluginTurns.cpp src/features/plugins/PluginTurns.h
 	src/features/plugins/NpcOverrides.cpp src/features/plugins/NpcOverrides.h
 	src/features/plugins/ChimCppApi.cpp src/features/plugins/ChimCppApi.h src/features/plugins/CHIM_API.h
-	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h)
+	src/features/npcs/NpcControl.cpp src/features/npcs/NpcControl.h
+	src/features/dev/TestInput.cpp src/features/dev/TestInput.h)
 set_property(SOURCE src/features/vision/WindowCapture.cpp PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_options(chim PRIVATE /utf-8 /permissive- /Zc:preprocessor)
 set_target_properties(chim PROPERTIES OUTPUT_NAME chim)

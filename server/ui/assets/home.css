@@ -24,16 +24,14 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-social a:not(.button) { display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; color: #9aa0a6; text-decoration: none; }
 .home-social-icon { display: block; width: 20px; height: 20px; background: center / 20px 20px no-repeat; }
 .home-social a:hover .home-social-icon { filter: brightness(1.15); }
-.home-page :focus-visible, .home-saves-dialog :focus-visible { outline: 3px solid #f7cf88; outline-offset: 3px; }
+.home-page :focus-visible, .home-saves-dialog :focus-visible { outline-offset: 3px; }
 
 /* Shared dashboard pieces. */
 .home-page { --hd-card: #1f1f1f; --hd-line: #2f2f2f; --hd-ok: var(--chim-success); --hd-set: var(--chim-gold); --hd-warn: var(--chim-accent); --hd-error: var(--chim-danger); --hd-off: #5a5a5a; padding-top: 14px; }
 .home-page > * + * { margin-top: 14px; }
-.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid #3c3c3c !important; border-radius: 6px !important; background: #272727 !important; color: var(--chim-text) !important; font: 700 13px/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
-.home-page .hd-btn:hover:not(:disabled) { border-color: var(--chim-gold) !important; background: #2e2e2e !important; color: var(--chim-text) !important; filter: none; }
-.home-page .hd-btn-primary { border-color: var(--chim-accent) !important; background: var(--chim-accent) !important; color: #1a1205 !important; }
-.home-page .hd-btn-primary:hover:not(:disabled) { border-color: var(--chim-accent-bright) !important; background: var(--chim-accent-bright) !important; color: #1a1205 !important; }
-.home-page .hd-btn-small { min-height: 28px !important; padding: 0 10px !important; font-size: 12px !important; }
+.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--chim-btn-height) !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid var(--chim-btn-border) !important; border-radius: var(--chim-btn-radius) !important; background: var(--chim-btn-bg) !important; color: var(--chim-btn-text) !important; font: var(--chim-btn-font-weight) var(--chim-btn-font-size)/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
+.home-page .hd-btn:hover:not(:disabled) { background: var(--chim-btn-bg-hover) !important; color: var(--chim-btn-text) !important; filter: none; }
+.home-page .hd-btn-small { min-height: var(--chim-btn-height-sm) !important; padding: 0 10px !important; font-size: var(--chim-btn-font-size-sm) !important; }
 .home-page .hd-btn:disabled { opacity: .55 !important; cursor: default !important; }
 .home-page a.hd-link { color: var(--chim-gold); font-size: .85rem; text-decoration: none; white-space: nowrap; }
 .home-page a.hd-link:hover { color: var(--chim-accent-bright); text-decoration: underline; }
@@ -266,8 +264,6 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 .home-catalog-dialog h2 { margin: 0 0 10px; color: var(--chim-text); font: 400 22px/1.2 Arial, sans-serif; }
 .home-catalog-dialog .home-close { min-height: 0 !important; margin: -6px -4px 0 0 !important; padding: 0 8px !important; border: 0 !important; background: none !important; color: #aaa !important; font: 700 28px/1 Arial, sans-serif; font-size: 28px !important; }
 .home-catalog-dialog .home-close:hover:not(:disabled) { color: #fff !important; filter: none; }
-/* The picker's donor Close is a text button in the theme's button style. */
-.home-saves-dialog header .home-saves-close { flex-shrink: 0; margin: 0 !important; white-space: nowrap; }
 .home-catalog-dialog p { margin: 0 0 8px; color: var(--chim-text-muted); font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
 .home-catalog-dialog [data-counts] { color: #e0e0e0; }
 .home-catalog-dialog [data-counts]:empty { display: none; }

@@ -130,6 +130,7 @@
     width: 90% !important;
 }
 .bio-modal.bio-modal-wide .modal-container { max-width: 1000px !important; }
+@media (max-width: 600px) { .bio-modal .modal-container { width: auto !important; margin: 12px !important; padding: 14px; } }
 .bio-modal .modal-header { padding-bottom: 10px; margin-bottom: 10px; }
 .bio-modal .modal-title { margin: 0; font-size: 1.5em; color: rgb(242, 124, 17); overflow-wrap: anywhere; font-family: 'MagicCards', serif; word-spacing: 6px; }
 .bio-modal .modal-body { max-height: calc(100vh - 300px); overflow-y: auto; padding-right: 15px; }

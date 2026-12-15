@@ -12,6 +12,8 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/speech/VanillaVoiceMute.h"
+#include "features/vision/AutoPortraits.h"
+#include "features/voices/VoiceExport.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorFactions.h"
@@ -262,6 +264,9 @@ namespace chim {
                 return;
             }
             spdlog::info("npc_managed rid={} character_id={} created={} request_id={}", rid, result.characterId, npc->value("created", false), requestId);
+            // An NPC without a portrait gets one automatic headshot once it is loaded near the player.
+            const auto portrait = npc->find("portrait_image_id");
+            AutoPortraits::get().onManaged(rid, sessionId, portrait != npc->end() && portrait->is_string() ? portrait->get<std::string>() : std::string{});
             reportActivation(*npc, rid, *session, requestId);
         } else if (status == "rejected") {
             result.reason = text(argData, "reason");
@@ -705,6 +710,8 @@ namespace chim {
             return false;
         }
         spdlog::info("npc_add_queued rid={} plugin={} name={} session_id={} request_id={}", rid, argAgent.plugin, argAgent.name, session->sessionId, requestId);
+        // As the previous plugin did on registration: the server gets this voice type's sample, so cloning TTS speaks with it.
+        VoiceExport::get().sendForNpc(argAgent.voiceId, ReferenceResolver::parseRid(argAgent.rid).value_or(0));
         return true;
     }
 }

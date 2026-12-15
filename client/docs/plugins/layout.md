@@ -127,8 +127,8 @@ General rules:
 | `image` | no | A `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` under `assets/`, at most 1 MiB, shown on Server Plugins. |
 | `api` | yes | A version range of plugin API versions, such as `^2.0`. |
 | `php` | no | A version range of the server's PHP version. |
-| `entry` | yes | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. |
-| `autoload` | yes | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chim\` is reserved. Folders must exist in the plugin. |
+| `entry` | with PHP | The fully qualified class that implements `PluginInterface`, inside an `autoload` namespace. Required when the plugin has `hooks`, `actions` or `workers`; a plugin that ships only content leaves it out ([actions.md](actions.md)). |
+| `autoload` | with `entry` | Exactly `{"psr-4": {"Vendor\\Name\\": "src/"}}`. Prefixes end with `\`. `Chim\` is reserved. Folders must exist in the plugin. |
 | `hooks` | no | Every hook the entry class uses ([server-api.md](server-api.md#hooks)). |
 | `requires`, `suggests`, `conflicts` | no | [Below](#requires-suggests-and-conflicts). |
 | `settings` | no | [Below](#settings). |
@@ -136,6 +136,7 @@ General rules:
 | `actions` | no | [Below](#actions). |
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
+| `load_script` | no | [Below](#load_script). |
 | `content` | no | [Below](#content). |
 
 Version ranges work like Composer: `^2.0`, `~2.1`, `>=2.0 <3`, `2.0.0`, `*`, and alternatives joined
@@ -270,6 +271,19 @@ The plugin's one page. Server Plugins opens it with **Open**.
 
 How to write the page: [server-api.md](server-api.md#pages).
 
+### load_script
+
+A Papyrus script of your game half, 1 to 64 characters of `[A-Za-z0-9_]`, not starting with a digit:
+
+```json
+"load_script": "MyMod_Loader"
+```
+
+Once per game load or new game, while the plugin is enabled, the game calls the script's global
+`Function OnChimGameLoaded()` with no arguments ([game-api.md](game-api.md#load-hook-level-1)). It
+needs game API level 1, so set `"requires": {"game_api_level": 1}` too. Ship the script's `.pex` in
+your mod's `Scripts/` folder.
+
 ### content
 
 Data files under `assets/` that chim uses while the plugin is enabled. No PHP needed.
@@ -290,6 +304,9 @@ Each is a `.json` file under `assets/`, at most 2 MiB.
   (each optional, at most 8,000 characters): `core`, `npc_static_bio`, `personality`, `occupation`,
   `appearance`, `speechstyle`. The prompt uses a field only where the NPC's own profile field is empty.
   Nothing is written into the profile.
+- **`actions`:** NPC actions run by your own Papyrus script, without PHP, `{"actions": [{"id",
+  "description", "script", ...}]}`, at most 64, each with optional player-editable `settings`. See
+  [actions.md](actions.md).
 - **`world_rules`:** World Oghma rules for your mod's quests, deaths and houses,
   `{"rules": [{"id", "label", "note", "trigger", "appends"}]}`, at most 500. Each rule has the format
   of the stock rules in `server/resources/oghma/updates/skyrim-vanilla-v1/rules.json`. Its `trigger`

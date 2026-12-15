@@ -150,6 +150,9 @@ namespace chim {
         // hands with the vanilla grab, on SE/AE (0 = no key, the default). Read at startup only, and only while the
         // inventory is open, so it may share a code with a key used outside menus.
         float inventoryGrabKey = 0.0f;
+        // [Dev] TestInputFolder: for automated testing only. A folder whose .txt files are sent as typed chat lines
+        // (TestInput); empty, the default, turns it off. UTF-8 as written in chim.ini. Read at startup only.
+        std::string devTestInputFolder;
 
         // [Dialogue] RechatMode: off, tight, conversational, group or random.
         std::string rechatMode = "off";
@@ -171,6 +174,18 @@ namespace chim {
             bool  cameraHeading = false;     // CameraHeading: turn with the camera, not the body (old _camera_based_audio)
             bool  invertHeading = false;     // InvertHeading: swap left and right (old _invertheadingstate)
             float distanceScaler = 2.0f;     // DistanceScaler: X3DAudio distance curve, 0 = no attenuation (old _sound_ds)
+            bool  multichat = false;        // Independent Director conversations, selected on restart.
+            float multiMembers = 6.0f;
+            float multiOrders = 5.0f;
+            float multiOverlap = 10.0f;
+            float multiOverlapMs = 400.0f;
+            float multiConversations = 3.0f;
+            float multiVoices = 4.0f;
+            float multiGenerations = 2.0f;
+            float multiBackgroundVolume = 40.0f;
+            float multiMinLines = 4.0f;
+            float multiMaxLines = 8.0f;
+            float multiPairCooldown = 120.0f;
             bool  pauseWithMenus = false;    // PauseWithMenus: pause speech while the game is paused (old _pause_dialogue_when_menu_open)
             float preClip = 0.1f;            // PreClip, seconds of lead-in (old _sound_preclip)
             float postClip = 0.1f;           // PostClip, seconds cut from the end (old _sound_postclip)
@@ -208,6 +223,9 @@ namespace chim {
         // [Vision] UseSoulGaze: lets an original direct line offer use_soulgaze so the action can capture
         // one Skyrim window frame. Off by default. It does not change the Soulgaze key or Background.
         bool visionUseSoulGaze = false;
+        // [Vision] AutoPortraits: renders a headshot of each NPC CHIM manages, once, the first time it is loaded
+        // near the player, and stores it as the NPC's portrait. Needs Phantasm; on by default.
+        bool visionAutoPortraits = true;
 
         // [Voice]: push-to-talk and open mic speech input. Push-to-talk is off unless PushToTalkKey is set;
         // open mic support is off unless OpenMicKey is set, and then follows the server's open mic settings.

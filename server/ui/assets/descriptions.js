@@ -148,7 +148,7 @@
                 + '<div id="item-table-container" class="table-container" tabindex="0" role="region" aria-label="Items database"><table><thead><tr><th scope="col">Base ID</th><th scope="col">Plugin</th><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>'
                 + result.items.map((item, index) => '<tr><td>' + escape(item.baseid) + '</td><td>' + escape(item.plugin) + '</td><td>' + (item.name ? escape(item.name) : '<span class="desc-none">(unnamed)</span>') + (item.tags ? '<br><small>' + escape(item.tags) + '</small>' : '') + '</td>' + listedText(item) + '<td>' + sources.badgeHtml(item.source, item.replaces_stock ? 'replaces stock' : '') + '</td><td><button type="button" class="action-button edit" data-edit="' + index + '" aria-label="Edit ' + escape(item.name || item.baseid) + ' (' + escape(item.plugin) + ' ' + escape(item.baseid) + ')">Edit</button></td></tr>').join('')
                 + '</tbody></table></div>'
-                + (!result.items.length ? '<p>' + (filtered ? 'No items found.' : 'No items are stored yet. Use Add New Entry or Upload Items to add your own.') + '</p>' + (filtered ? '<p><a href="' + escape(url({q: '', letter: '', source: '', offset: '0'}) + '#entries') + '">Clear search and show all</a></p>' : '') : '')
+                + (!result.items.length ? '<p>' + (filtered ? 'No items found.' : 'No items are stored yet. Use Add new entry or Upload items to add your own.') + '</p>' + (filtered ? '<p><a href="' + escape(url({q: '', letter: '', source: '', offset: '0'}) + '#entries') + '">Clear search and show all</a></p>' : '') : '')
                 + lists.pagerHtml({offset, size: PAGE, total: result.total, label: 'Item pages', hrefFor: start => url({offset: String(start)}) + '#entries'});
             content.querySelectorAll('[data-edit]').forEach(button => { button.disabled = uncertain; button.addEventListener('click', () => openEditor(button, result.items[Number(button.dataset.edit)])); });
             // After a save the edited row keeps focus when it is still on this page; otherwise Add New Entry does.
@@ -166,7 +166,7 @@
     // Edit Item (key fixed, current revision read first) or Add New Item (key typed, then checked).
     async function openEditor(opener, key = null) {
         if (blocked()) return;
-        const m = modal(key ? 'Edit Item' : 'Add New Item', opener);
+        const m = modal(key ? 'Edit item' : 'Add new item', opener);
         if (!key) {
             // Two steps: which item, then what NPCs know about it. Saved as your own (Manual) description.
             m.body.innerHTML = '<form data-new novalidate>'
@@ -179,7 +179,7 @@
                 + '<label for="new_name">Name <span class="chim-edit-optional">optional</span></label><small>The item\'s name as NPCs say it.</small><input type="text" name="name" id="new_name" maxlength="510">'
                 + '<label for="new_tags">Tags (optional)</label><small>Separate inventory hints with |, for example merchant|trader. Up to 120 UTF-8 bytes.</small><input type="text" name="tags" id="new_tags" maxlength="120">'
                 + '<label for="new_description">Description</label><small>One or two sentences: what it looks like and anything notable about it.</small><textarea name="description" id="new_description" rows="5" maxlength="8000"></textarea></fieldset>'
-                + footer('Add Item') + '</form>';
+                + footer('Add item') + '</form>';
             const form = m.body.querySelector('form');
             form.querySelector('[data-cancel]').addEventListener('click', m.close);
             form.addEventListener('input', () => { dirty = true; });
@@ -240,7 +240,7 @@
         if (item.custom && item.supplied) yours = 'NPCs use your version instead of the stock text. Remove it to go back to the stock text.';
         else if (item.custom) yours = 'There is no stock text for this item, so NPCs use only your description.';
         let removeButton = '';
-        if (item.custom) removeButton = '<button type="button" class="btn-danger" data-remove>' + (item.supplied ? 'Remove My Version' : 'Delete') + '</button>';
+        if (item.custom) removeButton = '<button type="button" class="btn-danger" data-remove>' + (item.supplied ? 'Remove my version' : 'Delete') + '</button>';
         m.body.innerHTML = '<form data-editor novalidate>'
             + '<p class="chim-edit-item"><strong>' + escape(title) + '</strong><span>' + escape(item.plugin) + ' &middot; ' + escape(item.baseid) + '</span></p>'
             + (item.supplied ? '<fieldset class="chim-edit-section chim-edit-section--stock"><legend>Stock text <span class="chim-edit-optional">read-only</span></legend>'
@@ -251,7 +251,7 @@
             + '<label for="edit_tags">Tags (optional)</label><small>Separate inventory hints with |, for example merchant|trader. Up to 120 UTF-8 bytes.</small><input type="text" name="tags" id="edit_tags" maxlength="120">'
             + '<label for="edit_description">Description</label><small>One or two sentences: what it looks like and anything notable about it.' + (item.supplied ? ' Leave it blank to use the stock description.' : '') + '</small>'
             + '<textarea name="description" id="edit_description" rows="5" maxlength="8000"></textarea></fieldset>'
-            + footer('Save Changes', removeButton) + '</form>';
+            + footer('Save changes', removeButton) + '</form>';
         const form = m.body.querySelector('form'), baseline = {};
         for (const field of ['name', 'description', 'tags']) {
             form.elements.namedItem(field).value = source[field] ?? '';
@@ -345,7 +345,7 @@
     // Reviewed upload or removal of all your items: the complete affected rows, a JSON backup, and an explicit confirmation.
     async function reviewTransfer(opener, input = null) {
         if (blocked()) return;
-        const reset = input === null, m = modal(reset ? 'Remove All Custom & Manual Items' : 'Review Item Upload', opener, true);
+        const reset = input === null, m = modal(reset ? 'Remove all Custom & Manual items' : 'Review item upload', opener, true);
         m.status('Loading complete review…');
         try {
             const body = reset ? {} : input.body;
@@ -362,7 +362,7 @@
                 + '<div data-review></div><div class="desc-review-pages"><button type="button" data-prev>Previous</button><span data-page></span><button type="button" data-next>Next</button></div>'
                 + '<p class="desc-status" role="status"></p>'
                 + '<div class="modal-footer"><label class="desc-check"><input type="checkbox" data-confirm> I reviewed the affected rows' + (reset ? ' and want to remove all custom items.' : ' and want to apply this upload.') + '</label>'
-                + '<button type="button" data-backup>Download JSON Backup</button><button type="button" class="' + (reset ? 'btn-danger' : 'btn-save') + '" data-apply disabled>' + (reset ? 'Remove All' : 'Apply Upload') + '</button><button type="button" data-again hidden>Review Again</button><button type="button" class="btn-cancel" data-cancel>Cancel</button></div>';
+                + '<button type="button" data-backup>Download JSON backup</button><button type="button" class="' + (reset ? 'btn-danger' : 'btn-save') + '" data-apply disabled>' + (reset ? 'Remove all' : 'Apply upload') + '</button><button type="button" data-again hidden>Review again</button><button type="button" class="btn-cancel" data-cancel>Cancel</button></div>';
             let offset = 0, backupRequested = false, expired = false;
             const apply = m.body.querySelector('[data-apply]'), confirm = m.body.querySelector('[data-confirm]');
             const page = () => {

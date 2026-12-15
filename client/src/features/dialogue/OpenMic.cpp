@@ -454,7 +454,7 @@ namespace chim {
             speechLevel = settings.segmenter.speechLevelDbfs;
         }
         const auto now = std::chrono::steady_clock::now();
-        if (AudioManager::get().playingId() != 0) {
+        if (AudioManager::anyPlaying()) {
             npcAudioUntil = now + NPC_TAIL;
         }
         const bool npcSpeaking = now < npcAudioUntil;
@@ -832,7 +832,7 @@ namespace chim {
             next = State::TRANSCRIBING;
         } else if (hearing) {
             next = State::HEARING;
-        } else if (pausedNow || !streaming.load() || (AudioManager::get().playingId() != 0 && !bargeInAllowed)) {
+        } else if (pausedNow || !streaming.load() || (AudioManager::anyPlaying() && !bargeInAllowed)) {
             next = State::PAUSED;
         }
         state = static_cast<int>(next);

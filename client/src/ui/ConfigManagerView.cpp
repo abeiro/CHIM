@@ -68,9 +68,14 @@ namespace chim {
         constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
             "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
-        constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+        constexpr std::array<std::string_view, 8> MCM_FLAGS = {"Audio.Multichat", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "Dialogue.RechatOffWhileSneaking", "Chat.ShowRecentContext", "Menu.ShowInfoHud"};
-        constexpr std::array<std::string_view, 10> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+        constexpr std::array<std::string_view, 21> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+            "Audio.MultiMembers", "Audio.MultiOrders",
+            "Audio.MultiOverlap", "Audio.MultiOverlapMs",
+            "Audio.MultiConversations", "Audio.MultiVoices", "Audio.MultiGenerations",
+            "Audio.MultiBackgroundVolume", "Audio.MultiMinLines", "Audio.MultiMaxLines",
+            "Audio.MultiPairCooldown",
             "LipSync.Intensity", "Dialogue.RechatMaxTurns", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours"};
         constexpr std::array<std::string_view, 3> MCM_TEXTS = {"Dialogue.RechatMode", "Connection.ApiUrl", "Connection.SocketUrl"};
@@ -597,7 +602,7 @@ namespace chim {
         readGlobals();
     }
 
-    void ConfigManagerView::openNpcEditorFromKey(RE::FormID argActorId) {
+    void ConfigManagerView::openNpcEditorFromKey(RE::FormID argActorId, const std::string& argTab) {
         // The same gates as the menu's Settings button, but without a menu to take the focus from: any
         // other CHIM window that owns the keyboard, a game menu or a pause refuses the key.
         auto* ui = RE::UI::GetSingleton();
@@ -647,11 +652,12 @@ namespace chim {
         spdlog::info("npc_editor_key_open actor={:08X} character={} source={}", actor->GetFormID(), characterId, source);
         // Preserve the selection at key-down without carrying an actor pointer across a page load.
         UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
-            [characterId, origin = *current]() {
+            [characterId, origin = *current, argTab]() {
                 if (isOpen || !compatible || generation != latestGeneration.load() ||
                     !LoadEpoch::isReady(origin.localEpoch) || api(prisma)->HasAnyActiveFocus()) {
                     return;
                 }
+                startTab = argTab;
                 openEditorReady(origin, characterId);
             });
     }
@@ -2226,12 +2232,16 @@ namespace chim {
         if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
             return;
         }
+        // The page only says the read failed, so the log names which one.
+        if (std::string_view(argStatus) == "error") {
+            spdlog::warn("config_read_failed what={} id={}", reading, readingId);
+        }
         // "write" lets a reloaded page continue the save numbers. "fenced" is true while the record
         // this read is of has a save of unknown outcome that no later read has cleared.
         const auto owner = readingOwner();
         const auto state = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(request)},
             {"write", std::to_string(write)}, {"status", argStatus},
-            {"what", reading}, {"id", readingId}, {"canSave", WRITE_AVAILABLE},
+            {"what", reading}, {"id", readingId}, {"tab", startTab}, {"canSave", WRITE_AVAILABLE},
             {"fenced", !owner.empty() && isFenced(owner)}, {"data", argData}}
                                .dump(-1, ' ', false, Json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());

@@ -10,7 +10,7 @@
 <div class="herika-embed-main voice-management">
     {% import 'components/ui.twig' as ui %}
     {% set sections %}{% include 'tts-sections.twig' with {tts_section: 'studio', tts_exact: false} %}{% endset %}
-    {{ ui.page_head('Filler Voices', 'Short hesitations NPCs can use while a reply is pending.', {actions_html: sections, focusable: true}) }}
+    {{ ui.page_head('Filler Voices', 'Short hesitations NPCs can use while a reply is pending', {actions_html: sections, focusable: true}) }}
     {% include 'tts-studio-tabs.twig' with {studio_tab: 'fillers'} %}
     <div id="tts-fillers" class="tab-content active" data-url="{{ tts_api_path|e }}/studio/fillers">
         <p class="page-note">All voices share these lines. CHIM generates enabled clips in the background as you meet NPCs. Paid providers may charge per clip. Turn playback on or off in Connectors under Voice.</p>

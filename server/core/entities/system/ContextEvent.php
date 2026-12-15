@@ -146,6 +146,12 @@ class ContextEvent extends AbstractContextEvent
         return ContextEventDAO::settlePendingNarration($id, $status, $text, $visible, $metadata, $hearerIds);
     }
 
+    /** End a scoped Rechat line's scheduling hold without settling speech a second time. */
+    public static function finishMultichatPlayback(array $receipt, string $session): bool
+    {
+        return ContextEventDAO::finishMultichatPlayback($receipt, $session);
+    }
+
     /** Attaches presentation evidence to the original recorded input. */
     public static function recordPlayerPresentation(
         int $id, string $playthrough, string $request, string $chain, array $presentation

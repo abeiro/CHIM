@@ -75,6 +75,7 @@ final class PlaythroughDeleteDAO
         'core_director_scene_note',
         'core_director_scene_plan',
         'core_edit_audit',
+        'core_plugin_actor_fact',
         'core_plugin_actor_state',
         'core_plugin_override',
         'core_plugin_request',

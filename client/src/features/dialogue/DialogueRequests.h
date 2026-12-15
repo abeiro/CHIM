@@ -8,6 +8,7 @@
 
 #include "core/LoadEpoch.h"
 #include "features/dialogue/ActionReceipts.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 
 #include <nlohmann/json.hpp>
 
@@ -44,6 +45,7 @@ namespace chim {
         std::string objectRid;
         // Absent outside VR voice. An empty captured handle means no unambiguous offer.
         std::optional<RE::ObjectRefHandle> heldAtStart;
+        DirectorSceneRequest::HeldCast heldCast;
 
         // Use the same initial listener and group count in the recording notice and on the wrist.
         std::string listenerLabel() const {
@@ -102,7 +104,7 @@ namespace chim {
         static bool companionCommentPending();
 
         // API worker: bind a fetched result to its single qualified encounter.
-        static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result);
+        static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result, const std::string& argConversation);
 
         // Game thread, right after NarratorDialogue::pollIdle offered an idle moment to the NPCs: asks the
         // nearest eligible NPC to speak once, as dialogue.npc_bored with chain_id argOccurrenceId in argSession.
@@ -183,7 +185,7 @@ namespace chim {
         // is checked here and replaces the ordinary narrator test for this comment, before and after binding.
         static bool reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
             std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
-            bool (*argNarratorBlocks)(const std::string& argChain));
+            bool (*argNarratorBlocks)(const std::string& argChain), const std::string& argConversation);
 
         // Any thread: the server chose the reserved candidate argRid with argCharacterId to speak for argChain. The
         // first choice is kept; the same pair again, after its line was already bound, is confirmed with true only
@@ -332,7 +334,6 @@ namespace chim {
         // Group conversation: at most this many NPCs the player chose in the chat, and at most this many
         // nearby NPCs offered there to choose from. Each member keeps the number of its joining
         // (isGroupMember), and a list names the server connection and player cell it was made for.
-        static constexpr std::size_t MAX_GROUP_MEMBERS = 3;
         static constexpr std::size_t MAX_GROUP_CHOICES = 8;
 
         // Game thread. The chat's group list for argSession: {"limit", "choices": [{"rid", "name", "selected"}],
@@ -367,7 +368,7 @@ namespace chim {
         // sending nothing, when another load began, that NPC can no longer listen, it is no longer the group
         // member of the captured joining, or a group conversation now leaves it out: the line is never
         // given to a different NPC or session.
-        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId);
+        static bool sendPlayerLine(const std::string& argText, const DialogueTarget& argTarget, std::uint64_t argTakeId, bool argOpenMic);
 
         struct SpeechCandidate {
             RE::FormID formId;
@@ -503,7 +504,7 @@ namespace chim {
         // server's answer goes to its answer instead of the chat.
         static bool sendTo(RE::Actor* argListener, const char* argReason, const std::string& argText, const char* argInputMode,
             const LoadSession& argSession, std::uint64_t argVoiceTakeId = 0,
-            std::optional<RE::ObjectRefHandle> argHeldAtStart = std::nullopt, std::int64_t argActionMessageId = 0,
+            std::optional<RE::ObjectRefHandle> argHeldAtStart = std::nullopt, bool argOpenMic = false, std::int64_t argActionMessageId = 0,
             std::string_view argActionChain = {}, bool argReadInventory = true,
             std::optional<nlohmann::json> argInventoryObservation = std::nullopt,
             std::optional<std::uint64_t> argInventoryDetailGeneration = std::nullopt, bool argFreshGuardOffer = false,

@@ -25,6 +25,7 @@ use Chim\Managers\ActionsManager\DirectorSceneLine;
 use Chim\Managers\ActionsManager\DirectorSceneScript;
 use Chim\Managers\ActionsManager\RentRoomAction;
 use Chim\Managers\ContextManager\DialogueEventRecorder;
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
@@ -62,6 +63,8 @@ try {
             && is_array($payload)
             && ($payload['plan_id'] ?? null) === $planId
             && ($payload['chain_id'] ?? null) === $completion['chain_id']
+            && ($completion['conversation_id'] ?? null) === ($stored['conversation_id'] ?? null)
+            && ($payload['conversation_id'] ?? null) === ($stored['conversation_id'] ?? null)
             && DirectorSceneLine::matchesDelivered($stored, $payload, $completion);
         $request = is_string($requestId) ? DialogueRequest::findByRequestId($requestId) : null;
         if ($request === null || $request->getRequestId() !== $requestId) {
@@ -116,6 +119,30 @@ try {
         if (($prepared['duplicate'] ?? false) === true) {
             return sceneLineAnswer($completion, true, $prepared['actions']);
         }
+        $line = $stored['lines'][$completion['line_index'] - 1];
+        $hearers = null;
+        if (isset($stored['conversation_id'])) {
+            // The recorder always includes the speaker and listener, even without optional hearers.
+            $cast = array_column($stored['cast'], 'character_id', 'rid');
+            foreach (['speaker', 'listener'] as $role) {
+                $rid = $line[$role . '_rid'];
+                if ($rid === null && $role === 'listener') {
+                    continue; // Addressed to the player.
+                }
+                $id = $line[$role . '_character_id'];
+                if (!isset($cast[$rid]) || $cast[$rid] !== $id || DialogueRechat::resolve($rid, $id) === null) {
+                    return ['http' => 409, 'error' => 'The Director scene participants have changed.'];
+                }
+            }
+            $hearers = [];
+            $allowed = $cast + ($stored['nearby'] ?? []);
+            unset($allowed[$line['speaker_rid']], $allowed[$line['listener_rid']]);
+            foreach (array_unique(array_column($completion['hearers'] ?? [], 'rid')) as $rid) {
+                if (isset($allowed[$rid]) && DialogueRechat::resolve($rid, $allowed[$rid]) !== null) {
+                    $hearers[] = ['rid' => $rid];
+                }
+            }
+        }
         // The repeat check has already returned. Reserve this line before any hold or queue write.
         $owned = MessageRequest::owned(
             $requestId,
@@ -134,12 +161,14 @@ try {
         if (!DirectorScenePlan::writePublished($playthrough, $session, $planId, $reserved)) {
             return ['http' => 409, 'error' => 'The Director scene is not the delivered plan for this load.'];
         }
-        // The line was heard, so the cast remembers it in later turns. A line the history cannot take never stops the scene.
         try {
             DialogueEventRecorder::createDefault()->recordSceneLine(
-                $stored, $stored['lines'][$completion['line_index'] - 1], $requestId, $request->getGamets(), $request->getGametm()
+                $stored, $line, $requestId, $request->getGamets(), $request->getGametm(), $hearers
             );
         } catch (InvalidArgumentException $exception) {
+            if ($hearers !== null) {
+                throw $exception;
+            }
             Logger::log(Logger::ERROR, 'DirectorSceneLine', 'Line not recorded: ' . $exception->getMessage());
         }
         $published = [];

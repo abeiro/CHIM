@@ -16,13 +16,13 @@
 <div class="herika-embed-main chim-settings" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}"
      data-settings-page="{{ settings_page|e }}">
     {% import 'components/ui.twig' as ui %}
-    {# The five global categories, Profiles, Narrators and Player are pages of the shell's menus; the page opens with
+    {# The seven global categories, Profiles, Narrators and Player are pages of the shell's menus; the page opens with
        its header bar (page-shell.css). #}
     {% set actions %}<div class="chim-page-head-actions"><div class="settings-toolbar-actions" data-settings-toolbar></div></div>{% endset %}
     {% if settings_page == 'profiles' %}
-    {{ ui.page_head('CHIM Profiles', 'Manage NPC profiles with LLM, TTS, and ITT connectors', {class: 'settings-toolbar', actions_html: actions}) }}
+    {{ ui.page_head('Profiles', 'Manage NPC profiles with LLM, TTS, and ITT connectors', {class: 'settings-toolbar', actions_html: actions}) }}
     {% else %}
-    {{ ui.page_head('Settings', 'Global defaults for dialogue, models, memory, context and the world; profiles can override them', {class: 'settings-toolbar', actions_html: actions}) }}
+    {{ ui.page_head('Settings', 'Global defaults for every NPC. Profiles and NPCs can change some of them', {class: 'settings-toolbar', actions_html: actions}) }}
     {% endif %}
     <div data-settings-editor><p role="status">Loading settings…</p></div>
 </div>

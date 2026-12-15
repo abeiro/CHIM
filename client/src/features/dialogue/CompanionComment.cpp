@@ -5,12 +5,14 @@
 
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "features/dialogue/ConversationRegistry.h"
 #include "core/Text.h"
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ContextEvents.h"
 #include "features/dialogue/CombatBark.h"
 #include "features/dialogue/DialogueResults.h"
+#include "features/dialogue/DirectorSceneRequest.h"
 #include "features/plugins/PluginTurns.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/dialogue/SceneObservation.h"
@@ -102,6 +104,7 @@ namespace chim {
             std::vector<RE::ActorHandle> companions;
             std::string rid;
             std::string chain;
+            std::string conversation;
             std::int64_t character = 0;
             // Idle only: the server registration the speaker was chosen under.
             std::string registration;
@@ -350,10 +353,18 @@ namespace chim {
             if (inputGeneration.load() != comment->input || ServerSocket::get().connectionEpoch() != comment->connection) {
                 return false;
             }
+            if (ConversationRegistry::enabled()) {
+                comment->conversation = Uuid::random();
+            }
             pending.store(comment);
             nlohmann::json body = {{"type", type}, {"chain_id", comment->chain},
                 {"playthrough_id", comment->session.playthroughId}, {"session_id", comment->session.sessionId},
                 {"gamets", comment->gamets}, {"gametm", comment->gametm}};
+            if (!comment->conversation.empty()) {
+                body["multichat"] = true;
+                body["conversation_id"] = comment->conversation;
+                body["generations"] = static_cast<int>(Config::get().audio.multiGenerations);
+            }
             if (comment->roster.empty()) {
                 body["speaker_rid"] = comment->rid;
                 body["speaker_character_id"] = comment->character;
@@ -1171,6 +1182,10 @@ namespace chim {
     }
 
     const char* DialogueRequests::unpromptedFloorBusy(const LoadSession& argSession, bool argInCombat) {
+        // A full plugin turn resets dialogue, including during gaps between scene lines.
+        if (DirectorSceneRequest::hasConcurrentScene()) {
+            return "director_scene";
+        }
         // Same priority rules as a bored line: any speech, capture, narrator reply or owned comment wins.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!ActorCondition::onMainThread() || !player) {
@@ -1217,7 +1232,7 @@ namespace chim {
         // The turn is a typed line to this NPC, so earlier automatic lines, barks and Rechat give way to it as to one.
         CombatBark::get().invalidate("plugin_turn");
         DialogueResults::resetRechat(true);
-        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, 0, {}, true,
+        if (!sendTo(argSpeaker, "plugin", argTurn.line, "standard", argSession, 0, std::nullopt, false, 0, {}, true,
                 std::nullopt, std::nullopt, false, false, &argTurn)) {
             return skip("not_queued");
         }
@@ -1290,7 +1305,7 @@ namespace chim {
     // server. The candidates are checked and fixed here, so a reply can only ever name one of them.
     bool DialogueRequests::reserveQuestComment(const LoadSession& argSession, const std::string& argChain, std::int64_t argGamets,
         std::int64_t argGametm, const std::vector<QuestCommentCandidate>& argCandidates,
-        bool (*argNarratorBlocks)(const std::string& argChain)) {
+        bool (*argNarratorBlocks)(const std::string& argChain), const std::string& argConversation) {
         const auto skip = [&argChain](const char* reason) {
             spdlog::info("quest_comment_reserve_skipped chain_id={} reason={}", argChain, reason);
             return false;
@@ -1354,6 +1369,7 @@ namespace chim {
         comment->roster = std::move(roster);
         comment->narratorPending = argNarratorBlocks;
         comment->chain = argChain;
+        comment->conversation = argConversation;
         comment->gamets = argGamets;
         comment->gametm = argGametm;
         comment->input = inputGeneration.load();
@@ -1415,10 +1431,11 @@ namespace chim {
 
     // Matches one result against the pinned encounter before ordinary dialogue can see it. A quest result may name
     // any reserved NPC; the first exact pair from the request's answer or this result becomes the only speaker.
-    bool DialogueRequests::bindCompanionComment(SpeechLine& line, const nlohmann::json& result) {
+    bool DialogueRequests::bindCompanionComment(SpeechLine& line, const nlohmann::json& result, const std::string& argConversation) {
         const auto comment = pending.load();
         const auto character = result.find("speaker_character_id");
-        if (!comment || !current(comment) || line.chainId != comment->chain || character == result.end() ||
+        if (!comment || !current(comment) || line.chainId != comment->chain || comment->conversation != argConversation ||
+            character == result.end() ||
             !character->is_number_integer()) {
             return false;
         }
@@ -1431,6 +1448,7 @@ namespace chim {
         }
         // Comments use their encounter witness rather than a book-reading chain.
         line.readingPassage = false;
+        line.hideSubtitle = !argConversation.empty() && line.listenerId != SpeechLine::PLAYER_ID;
         line.commentSpeaker = chosen ? chosen->handle : comment->speaker;
         line.commentCurrent = [comment]() { return current(comment); };
         line.commentActorsCurrent = [comment]() {

@@ -72,7 +72,7 @@
         + (entry.kind === 'letter' ? ` <strong>${escape(entry.title)}</strong><br><small class="bgl-meta">${entry.character_id === null ? 'From the player · ' : ''}To ${entry.recipient_character_id === null ? 'the player' : escape(entry.recipient_name || '#' + entry.recipient_character_id)} · ${escape(LETTER_STATUS[entry.letter_status] || entry.delivery)}</small>` : '')
         + ((entry.kind === 'deal' || entry.kind === 'move') && entry.reason ? `<br><small class="bgl-meta">Reason: ${escape(entry.reason)}</small>` : '')
         + (entry.kind === 'inception' ? ` <small class="bgl-meta">Planted by the player · ${escape(INCEPTION_STATES[entry.status] || entry.status)}</small>` : '')
-        + (entry.kind === 'conversation' ? ` <small class="bgl-meta">💬 with ${escape(entry.partner_name)}${entry.occasion === 'trade' ? ' · after a deal' : ''}</small>` : '')
+        + (entry.kind === 'conversation' ? ` <small class="bgl-meta">with ${escape(entry.partner_name)}${entry.occasion === 'trade' ? ' · after a deal' : ''}</small>` : '')
         + `<p class="bgl-text">${escape(entry.text)}</p>`
         // A conversation's lines, each with its speaker, under its summary.
         + (entry.kind === 'conversation' && Array.isArray(entry.lines) && entry.lines.length
@@ -158,7 +158,7 @@
             <h2>${escape(npc.name)}</h2><span class="bgl-chip bgl-${stateOf(npc)}">${STATES[stateOf(npc)]}</span>
             <dl class="bgl-facts">
                 <dt>Where</dt><dd>${escape(whereText(npc))}${path ? `<br><small>${path}</small>` : ''}</dd>
-                <dt>Doing</dt><dd>${escape(doing(npc))}${pkg ? `<br><small class="bgl-muted">📦 ${escape(pkg)}</small>` : ''}</dd>
+                <dt>Doing</dt><dd>${escape(doing(npc))}${pkg ? `<br><small class="bgl-muted">${escape(pkg)}</small>` : ''}</dd>
                 <dt>Seen</dt><dd>${npc.seen ? `${when(npc.seen)}${npc.seen.near_player ? ' · near the player' : ''}` : 'No position yet'}</dd>
                 <dt>Last run</dt><dd>${run === null ? 'Never' : `${run.status === 'done' ? (run.trigger === 'manual' ? 'Done (Run now)' : 'Done') : 'Invalid answer'}, ${when(run)}${run.error ? `<br><small>${escape(run.error)}</small>` : ''}`}</dd>
                 <dt>Lives</dt><dd class="bgl-muted">${[npc.schedule, npc.control, npc.relation].map(escape).join(' · ')}${npc.economy && npc.economy !== 'off' ? ` · economy ${escape(npc.economy)}${npc.job && npc.job !== 'none' ? ` (${escape(npc.job)})` : ''}` : ''}${npc.trading_suspended ? '<br><span class="bgl-warn">Trading suspended (anomaly)</span>' : ''}</dd>
@@ -168,7 +168,7 @@
                 ${npc.drive ? `<button type="button" data-drive="resend" data-index="${index}" title="Send the travel or stay to the game again and re-evaluate the package">Re-send</button><button type="button" class="danger" data-drive="release" data-index="${index}" title="Free the game slot and drop the travel or stay">Release…</button>` : ''}</div>
             <form id="bgl-thought" class="bgl-thought" data-inception="${index}" hidden><label for="bgl-thought-text">A thought ${escape(npc.name)} takes as its own. Its next run follows it.</label>
                 <textarea id="bgl-thought-text" name="thought" rows="3" maxlength="${INCEPTION_MAX}" placeholder="I should go to Whiterun and sell the gems to Belethor."></textarea><button type="submit" class="primary">Plant and run</button></form>
-            ${npc.inception ? `<p class="bgl-planted">💭 Planted: “${escape(npc.inception)}”</p>` : ''}
+            ${npc.inception ? `<p class="bgl-planted">Planted: “${escape(npc.inception)}”</p>` : ''}
             <p role="status" class="bgl-status" data-run-status></p>
             <h3>Recent</h3>${feed(state.entries.filter(entry => entry.character_id === npc.character_id).slice(0, 5), false)}
             <p><a href="${escape(pageUrl(String(npc.character_id)))}">All of ${escape(npc.name)}'s history →</a></p>`;
@@ -313,6 +313,7 @@
             },
             places: Array.isArray(mapData.places) ? mapData.places : [],
             terrain: Array.isArray(mapData.terrain) ? mapData.terrain : [],
+            apiRoot: root.dataset.apiRoot,
             tileUrl: name => root.dataset.apiRoot + '/bgl/map-tile/' + encodeURIComponent(state.mapId) + '/' + encodeURIComponent(name),
             onSelect: (next, refreshOnly) => { if (refreshOnly) renderPanel(); else select(next, true); },
         });

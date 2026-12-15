@@ -105,17 +105,17 @@
     // topic, and a new topic. One short note says what saving does; the fields say the rest.
     const MODES = {
         factory: {
-            title: 'Add to Stock Article',
+            title: 'Add to stock article',
             note: 'This article ships with CHIM and stays as it is. What you write here is saved as your own <strong>Manual</strong> text and added after the stock text.',
-            save: 'Save My Addition'
+            save: 'Save my addition'
         },
         override: {
-            title: 'Edit Your Addition',
+            title: 'Edit your addition',
             note: 'Your text is added after this stock article. The stock text stays as shipped; delete your addition to go back to it.',
-            save: 'Save Changes'
+            save: 'Save changes'
         },
-        custom: {title: 'Edit Oghma Entry', note: 'Your own topic. Topics cannot be renamed; to rename one, add a new entry and delete this one.', save: 'Save Changes'},
-        new: {title: 'Add New Oghma Entry', note: 'A new topic NPCs can know about. Your entry is saved as <strong>Manual</strong>.', save: 'Add Entry'}
+        custom: {title: 'Edit Oghma entry', note: 'Your own topic. Topics cannot be renamed; to rename one, add a new entry and delete this one.', save: 'Save changes'},
+        new: {title: 'Add new Oghma entry', note: 'A new topic NPCs can know about. Your entry is saved as <strong>Manual</strong>.', save: 'Add entry'}
     };
     // Per-level help. Standalone entries save a blank "who knows it" as common (every NPC); an addition's blank keeps the stock list.
     const levelHelp = {
@@ -165,7 +165,7 @@
             ${backed ? `<details class="chim-edit-details"><summary>Stock details (read-only)</summary>${readOnly('Aliases', supplied?.aliases)}${readOnly('Tags', supplied?.keywords)}${readOnly('Category', supplied?.category)}</details>` : ''}
             <p class="oghma-status" role="status"></p>
             <div class="modal-footer">
-                ${mode === 'override' || mode === 'custom' ? `<button type="button" class="btn-danger" data-delete>${mode === 'override' ? 'Delete My Addition' : 'Delete'}</button>` : ''}
+                ${mode === 'override' || mode === 'custom' ? `<button type="button" class="btn-danger" data-delete>${mode === 'override' ? 'Delete my addition' : 'Delete'}</button>` : ''}
                 <button type="button" class="btn-base btn-cancel" data-cancel>Cancel</button>
                 <button type="submit" class="btn-save">${escape(m.save)}</button>
             </div>
@@ -419,10 +419,10 @@
                     <div class="chim-library-filter"><strong class="chim-library-filter-label" id="oghma-category-label">Filter by Category:</strong>
                         <form class="filter-buttons" role="group" aria-labelledby="oghma-category-label" data-category><a class="alphabet-button" href="${escape(url({...filters, category: ''}) + '#entries')}"${filters.category ? '' : ' aria-current="page"'}>All Categories</a>${categoryOptions()}</form></div>
                     <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-source-label">Source:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-source-label">${sources.filterHtml(filters.source, value => url({...filters, source: value}) + '#entries')}</div></div>
-                    <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort Order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
+                    <div class="chim-library-filter chim-library-filter--fixed"><strong class="chim-library-filter-label" id="oghma-sort-label">Sort order:</strong><div class="filter-buttons" role="group" aria-labelledby="oghma-sort-label"><a class="alphabet-button" href="${sortLink('asc')}"${filters.order === 'asc' ? ' aria-current="page"' : ''}>Ascending</a><a class="alphabet-button" href="${sortLink('desc')}"${filters.order === 'desc' ? ' aria-current="page"' : ''}>Descending</a></div></div>
                 </div>
                 <div class="action-container">
-                    <button type="button" class="action-button add-new" data-entry-new>Add New Entry</button>
+                    <button type="button" class="action-button add-new" data-entry-new>Add new entry</button>
                     <form class="search-container" role="search" data-search><input type="text" id="searchBox" name="q" value="${escape(filters.q)}" placeholder="Search topics, aliases, or tags..." aria-label="Search entries" maxlength="256"><button type="submit" class="action-button edit">Search</button></form>
                 </div>
             </div>

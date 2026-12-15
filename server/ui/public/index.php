@@ -69,6 +69,9 @@ if (is_string($requestHost) && preg_match('/^(?:[A-Za-z0-9](?:[A-Za-z0-9.-]{0,25
 $twig->getEnvironment()->addGlobal('distro_home_url', 'http://' . $distroHost . ':8081/Dwemer-Dashboard/index.php');
 // The distro assistant widget (components/distro-assistant.twig) on every page of both shells talks to these routes.
 $twig->getEnvironment()->addGlobal('assistant_api_path', $apiRootPath . '/assistant');
+// The search dialog (components/settings-search.twig) on every page of the HerikaServer shell reads these APIs.
+$twig->getEnvironment()->addGlobal('search_api_base', $apiBasePath);
+$twig->getEnvironment()->addGlobal('search_api_root', $apiRootPath);
 $app->add(TwigMiddleware::create($app, $twig));
 
 // Old bookmarks the UI still answers. Each redirects (302, Cache-Control: no-store) before any page is chosen; query
@@ -200,10 +203,10 @@ $configurationPages = [
     'keys' => ['template' => 'keys.twig', 'no_store' => true],
     'serverplugins' => ['template' => 'plugins.twig'],
     'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Configure Language Model connectors for AI dialogue generation']],
-    'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-Speech Setup Options.']],
-    'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connector', 'description' => 'Speech-to-Text Setup Options.']],
-    'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connector', 'description' => 'Image-to-Text Setup Options.']],
-    'musiccfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'music-connector', 'title' => 'Music Connector', 'description' => 'Save a music service and select one in Global Settings → Connectors.']],
+    'ttscfg' => ['template' => 'tts-connectors.twig', 'connector' => ['entity' => 'tts-connector', 'title' => 'TTS Connectors', 'description' => 'Text-to-speech connectors for NPC voices']],
+    'sttcfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'stt-connector', 'title' => 'STT Connectors', 'description' => 'Speech-to-text connectors for the player\'s microphone']],
+    'ittcfg' => ['template' => 'itt-connector.twig', 'connector' => ['entity' => 'itt-connector', 'title' => 'ITT Connectors', 'description' => 'Image-to-text connectors for Soulgaze and vision']],
+    'musiccfg' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'music-connector', 'title' => 'Music Connectors', 'description' => 'Music connectors for bard songs']],
     'npcbio' => ['template' => 'biographies.twig'],
     'oghma' => ['template' => 'knowledge.twig'],
     'items' => ['template' => 'descriptions.twig'],
@@ -509,8 +512,9 @@ $render = static function (
         $requestedCategory = $query['settings_tab'] ?? null;
         // The Global categories are the nav.settings sections that are not pages of their own (ui/nav.php).
         $settingsCategories = array_column(array_filter($navigation['settings'], static fn (array $section): bool => !($section['page'] ?? false)), 'key');
+        // Without a category the page opens the first one, as settings.js does.
         $settingsSection = in_array($requestedCategory, $settingsCategories, true)
-            ? $requestedCategory : 'prompt-rechat';
+            ? $requestedCategory : $settingsCategories[0];
     } elseif ($onConfiguration && in_array($tab, ['player', 'narration'], true)) {
         $settingsSection = $tab;
     }
@@ -560,6 +564,8 @@ $render = static function (
         'knowledge_authored_page' => ($query['view'] ?? null) === 'authored-admin',
         'knowledge_dynamic_page' => ($query['view'] ?? null) === 'dynamic',
         'knowledge_gameplay_page' => ($query['view'] ?? null) === 'gameplay',
+        // Dynamic Oghma's list: what was learned (the default) or the rumors made, one per happening.
+        'knowledge_rumors_list' => ($query['view'] ?? null) === 'gameplay' && ($query['list'] ?? null) === 'rumors',
         'player_page' => $onConfiguration && $tab === 'player',
         'player_name' => '',
         'music_models' => ($connectorPage['entity'] ?? null) === 'music-connector' ? \Chim\Core\Entities\System\MusicConnector::MODELS : [],

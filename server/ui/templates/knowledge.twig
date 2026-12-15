@@ -8,7 +8,7 @@
   authored-admin views keep their own scripts (oghma-catalog.js, oghma-authored.js).
 #}
 {% extends 'library-page.twig' %}
-{% set oghma_title = knowledge_gameplay_page ? 'Dynamic Oghma' : (knowledge_dynamic_page ? 'World Oghma' : (knowledge_catalog_page ? 'Oghma Stock Catalog' : (knowledge_authored_page ? 'Custom & Manual Oghma Entries' : 'Lore Oghma'))) %}
+{% set oghma_title = knowledge_gameplay_page ? 'Dynamic Oghma' : (knowledge_dynamic_page ? 'World Oghma' : (knowledge_catalog_page ? 'Oghma Stock Catalog' : (knowledge_authored_page ? 'Custom & Manual Oghma Entries' : 'Oghma Infinium'))) %}
 {% set library_page_class = 'knowledge-page' ~ (knowledge_authored_page ? ' oghma-authored-page' : '') ~ (knowledge_dynamic_page ? ' oghma-dynamic-rules-page' : '') ~ (knowledge_gameplay_page ? ' oghma-gameplay-page' : '') %}
 {# The authored view's cards are the #import / #remove deep-link targets of the Oghma cards; oghma-authored.js binds #import > .batch-upload. #}
 {% set library_batch_id = knowledge_authored_page ? 'import' : null %}
@@ -22,8 +22,9 @@
 <div class="herika-embed-main knowledge-page oghma-catalog-page" tabindex="-1" data-api-base="{{ api_base_path|e }}" data-ui-base="{{ ui_base_path|e }}">
     {# Donor ui/oghma_reset.php: a narrow column of panels, reached from "Sync Stock Catalog". #}
     <div class="wrap">
-        <h1>Oghma Stock Catalog</h1>
-        <p class="oghma-back"><a href="{{ ui_base_path|e }}/configuration?tab=oghma">&larr; Back to Lore Oghma</a></p>
+        {% import 'components/ui.twig' as ui %}
+        {% set back %}<div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">&larr; Back to Oghma Infinium</a></div>{% endset %}
+        {{ ui.page_head('Oghma Stock Catalog', 'Review and sync the stock catalog packaged with this install', {actions_html: back}) }}
         <p data-catalog-uncertain class="panel error" role="alert" hidden></p>
         <div class="panel">
             <p>The catalog packaged with this install is the only stock dataset. There is no separate catalog history to choose from.</p>
@@ -46,9 +47,9 @@
 {# chim's reviewed transfer page has no toast; the donor did these transfers from the Batch Upload and Database Management cards in one POST. #}
 {% block library_toast %}{% if not knowledge_authored_page %}{{ parent() }}{% endif %}{% endblock %}
 {% block library_title %}{{ oghma_title }}{% endblock %}
-{% block library_intro %}{% if knowledge_gameplay_page %}What NPCs learn from play: who they've met, what they witnessed and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}What has happened in this playthrough's world, and the lore it adds: quest stages, deaths and Civil War holds append to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change.{% else %}Lore NPCs can draw on: the stock catalog plus your own Custom and Manual entries{% endif %}{% endblock %}
+{% block library_intro %}{% if knowledge_gameplay_page %}What NPCs learn from play: who they've met, what they witnessed and the rumors that spread through the holds{% elseif knowledge_dynamic_page %}What has happened in this playthrough's world, and the lore it adds: quest stages, deaths and Civil War holds append to existing articles{% elseif knowledge_authored_page %}Import, export, recover and remove your Custom and Manual entries. Every write is reviewed first; stock articles never change{% else %}Lore NPCs can draw on: the stock catalog plus your own Custom and Manual entries{% endif %}{% endblock %}
 {% block library_head_actions %}{% if knowledge_authored_page %}
-        <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">Back to Lore Oghma</a></div>{% endif %}{% endblock %}
+        <div class="chim-page-head-actions"><a class="action-button edit" href="{{ ui_base_path|e }}/configuration?tab=oghma">Back to Oghma Infinium</a></div>{% endif %}{% endblock %}
 {% block library_notices %}{% if not knowledge_authored_page %}{% include 'oghma-tabs.twig' with {oghma_tab: knowledge_gameplay_page ? 'gameplay' : (knowledge_dynamic_page ? 'dynamic' : 'articles')} %}{% endif %}{% if knowledge_gameplay_page %}
     <p data-gp-alert class="oghma-alert" role="alert" hidden></p>
     {% endif %}{% if knowledge_dynamic_page %}
@@ -56,7 +57,7 @@
     {# World State panel (oghma-world-state.js): where the playthrough stands, from the same milestones these rules match. #}
     <section class="oghma-ws" aria-labelledby="ws-title">
         <div class="oghma-ws-head">
-            <h2 id="ws-title" class="oghma-ws-title">&#x1F5FA;&#xFE0F; World State</h2>
+            <h2 id="ws-title" class="oghma-ws-title">World state</h2>
             <div class="oghma-ws-status" data-ws-status><span class="oghma-muted" role="status">Loading…</span></div>
         </div>
         <ul class="oghma-ws-holds" data-ws-holds aria-label="Civil War holds"></ul>
@@ -184,6 +185,13 @@
 {% block library_database %}{% if knowledge_authored_page %}
     <section data-authored-review aria-label="Custom and Manual entry transfer review"></section>
     {% else %}{{ parent() }}{% endif %}{% endblock %}
-{% block library_database_heading %}{% if knowledge_gameplay_page %}<h2 id="entries" class="chim-library-database-title" tabindex="-1">&#x1F578;&#xFE0F; Learned This Playthrough</h2>{% endif %}{% endblock %}
-{% block library_database_body %}{% if knowledge_gameplay_page %}<div data-gp-rows><p role="status">Loading gameplay knowledge…</p></div>{% else %}<p role="status">{{ knowledge_dynamic_page ? 'Loading rules…' : 'Loading knowledge…' }}</p>{% endif %}{% endblock %}
+{# Dynamic Oghma's two lists share this section: Learned (who knows whom and facts) and Rumors (one line per happening). #}
+{% block library_database_heading %}{% if knowledge_gameplay_page %}<div class="oghma-gp-list-head">
+        <h2 id="entries" class="chim-library-database-title" tabindex="-1">{% if knowledge_rumors_list %}Rumors{% else %}Learned this playthrough{% endif %}</h2>
+        <nav class="oghma-gp-list-switch" aria-label="Dynamic Oghma lists">
+            <a class="alphabet-button" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay#entries"{% if not knowledge_rumors_list %} aria-current="page"{% endif %}>Learned</a>
+            <a class="alphabet-button" href="{{ ui_base_path|e }}/configuration?tab=oghma&amp;view=gameplay&amp;list=rumors#entries"{% if knowledge_rumors_list %} aria-current="page"{% endif %}>Rumors</a>
+        </nav>
+    </div>{% endif %}{% endblock %}
+{% block library_database_body %}{% if knowledge_gameplay_page %}<div data-gp-rows{% if knowledge_rumors_list %} data-gp-list="rumors"{% endif %}><p role="status">{{ knowledge_rumors_list ? 'Loading rumors…' : 'Loading gameplay knowledge…' }}</p></div>{% else %}<p role="status">{{ knowledge_dynamic_page ? 'Loading rules…' : 'Loading knowledge…' }}</p>{% endif %}{% endblock %}
 {% block scripts %}<script src="{{ ui_base_path|e }}/assets/library-source.js"></script><script src="{{ ui_base_path|e }}/assets/library-list.js"></script>{% if knowledge_dynamic_page %}<script src="{{ ui_base_path|e }}/assets/oghma-world-state.js"></script>{% endif %}<script src="{{ ui_base_path|e }}/assets/{{ knowledge_gameplay_page ? 'oghma-gameplay.js' : (knowledge_dynamic_page ? 'oghma-dynamic-rules.js' : (knowledge_catalog_page ? 'oghma-catalog.js' : (knowledge_authored_page ? 'oghma-authored.js' : 'knowledge.js'))) }}"></script>{% endblock %}

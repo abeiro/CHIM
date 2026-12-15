@@ -109,7 +109,7 @@
             +'<p>Your Custom and Manual entries remain unchanged. Collisions with your own topics block the whole sync.</p>'
             +(plan.collisions.length ? '<h3>'+plan.collisions.length+' custom-only collision(s)</h3><ol data-collisions></ol><div class="knowledge-toolbar"><button type="button" data-prev>Previous</button><span data-page></span><button type="button" data-next>Next</button></div>' : '')
             +(value.in_sync ? '<p>Package marker and stored checksums already match. No changes are needed.</p>' : '')
-            +'<form data-sync><label><input type="checkbox" data-confirm>I reviewed this package and want to sync it while preserving my Custom and Manual entries.</label><button type="submit" disabled>'+ (value.in_sync ? 'Already in Sync' : 'Sync Factory Catalog')+'</button></form></section>';
+            +'<form data-sync><label><input type="checkbox" data-confirm>I reviewed this package and want to sync it while preserving my Custom and Manual entries.</label><button type="submit" class="btn-save" disabled>'+ (value.in_sync ? 'Already in Sync' : 'Sync Factory Catalog')+'</button></form></section>';
         let offset=0;
         if(plan.collisions.length){
             const page=()=>{

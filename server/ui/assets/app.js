@@ -774,7 +774,7 @@
                 <div class="npc-toolbar">
                     <div class="npc-library-filters">
                         <div class="npc-library-filter">
-                            <strong class="npc-library-label" id="npc-letter-label">Filter by Name:</strong>
+                            <strong class="npc-library-label" id="npc-letter-label">Filter by name:</strong>
                             <nav class="npc-alphabet" aria-labelledby="npc-letter-label">${['',...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(letter => `<button type="button" data-npc-letter="${letter}" aria-pressed="${letter === state.npcLetter}">${letter || 'All'}</button>`).join('')}</nav>
                         </div>
                         <div class="npc-library-filter">
@@ -787,7 +787,7 @@
                         </div>
                     </div>
                     <form id="search-form" class="npc-library-actions">
-                        ${operationAllowed(entity, 'update') && operationAllowed(entity, 'delete') ? '<button type="button" class="button" data-npc-bulk-open aria-haspopup="dialog"><span class="npc-glyph" aria-hidden="true">🧰</span> Bulk tools…</button>' : ''}
+                        ${operationAllowed(entity, 'update') && operationAllowed(entity, 'delete') ? '<button type="button" class="button" data-npc-bulk-open aria-haspopup="dialog">Bulk tools…</button>' : ''}
                         <div class="npc-search" role="search">
                             <label><span class="visually-hidden">Search NPCs</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search NPCs…" aria-label="Search NPCs"></label>
                             <button type="submit" class="secondary">Search</button>
@@ -818,7 +818,7 @@
                             ${npcRaceLabel(item.portrait_race) ? `<p class="npc-line"><span class="npc-muted">Race:</span> ${escapeHtml(npcRaceLabel(item.portrait_race))}</p>` : ''}
                             <p class="npc-line"><span class="npc-muted">Profile:</span> <span data-npc-profile-label="${escapeHtml(item.profile_id ?? '')}">${escapeHtml(npcProfileText(item.profile_id))}</span></p>
                             <p class="npc-line"><span class="npc-muted">Voice:</span> ${escapeHtml(item.voiceid || 'Not set')}</p>
-                            <p class="npc-line"><span class="npc-muted">Oghma Tags:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'None')}</p>
+                            <p class="npc-line"><span class="npc-muted">Oghma tags:</span> ${escapeHtml(previewValue(item.oghma_knowledge_tags) || 'None')}</p>
                         </div><div class="npc-right">${npcPortrait(item)}</div></div>
                     </a>${operationAllowed(entity,'update') ? `<button type="button" class="npc-favorite-action" data-npc-favorite-id="${escapeHtml(item.character_id)}" aria-label="Favorite NPC #${escapeHtml(item.character_id)}" aria-describedby="npc-favorite-status-${escapeHtml(item.character_id)}" disabled>${Number(item.npc_favorite) === 1 ? '★' : '☆'}</button><p id="npc-favorite-status-${escapeHtml(item.character_id)}" class="npc-favorite-status" data-npc-favorite-status="${escapeHtml(item.character_id)}" role="status" hidden></p>` : ''}</div>`).join('')}</div>` : '<p class="panel">No NPCs found. Clear search or filters, or create an NPC to begin.</p>'}` : `
                 <div class="page-heading generic-page-head">
@@ -2172,8 +2172,8 @@
             </div>
             <div class="npc-rel-quick">
                 ${buildCap
-                    ? `<button type="button" class="npc-rel-quick-ai" data-build-ai aria-haspopup="dialog" aria-describedby="${uid}-build-note">\u{1F916} Build with AI</button>`
-                    : '<button type="button" class="npc-rel-quick-ai" data-unsupported="build" aria-disabled="true">\u{1F916} Build with AI</button>'}
+                    ? `<button type="button" class="npc-rel-quick-ai" data-build-ai aria-haspopup="dialog" aria-describedby="${uid}-build-note">Build with AI</button>`
+                    : '<button type="button" class="npc-rel-quick-ai" data-unsupported="build" aria-disabled="true">Build with AI</button>'}
                 <button type="button" class="npc-rel-quick-type" data-custom-type>\u{1F3F7}️ Add Custom Type</button>
                 ${canClear
                     ? `<button type="button" class="npc-rel-quick-clear" data-clear-all aria-describedby="${uid}-clear-note">\u{1F5D1}️ Clear All</button>
@@ -2193,7 +2193,7 @@
                 <ol class="npc-rel-history-list" data-history-list aria-labelledby="${uid}-history-title" hidden></ol>
             </section>
             <dialog class="npc-rel-dialog" data-details-dialog aria-labelledby="${uid}-details-title">
-                <h3 id="${uid}-details-title">✏️ Details: <span data-details-name></span></h3>
+                <h3 id="${uid}-details-title">Details: <span data-details-name></span></h3>
                 <p class="npc-rel-dialog-note">Relationship Detail and Prompt Notes are used in this NPC's dialogue. Custom Info is player-only and is never sent to dialogue.</p>
                 <label for="${uid}-detail">Relationship Detail</label>
                 <div class="npc-rel-detail-line"><input id="${uid}-detail" data-field="relation_detail" placeholder="son, ex-wife, employer" autocomplete="off">
@@ -2236,7 +2236,7 @@
                 <p class="npc-rel-dialog-error" data-type-error role="alert" hidden></p>
                 <div class="npc-rel-dialog-actions">
                     <button type="button" class="npc-rel-cancel" data-type-cancel>Cancel</button>
-                    <button type="button" class="npc-rel-type-add" data-type-add>Add Type</button>
+                    <button type="button" class="npc-rel-type-add" data-type-add>Add type</button>
                 </div>
             </dialog>
             ${buildCap ? `<dialog class="npc-rel-dialog npc-rel-build" data-build-dialog aria-labelledby="${uid}-build-title" aria-describedby="${uid}-build-intro">
@@ -4113,7 +4113,6 @@ ${escapeHtml(value)}</textarea>`;
             'dialogue.roleplay_guidance': 'Shared roleplay guidance',
             'dialogue.reply_language': 'Reply language',
             'dialogue.reply_language_from_voice': 'Use voice connector language when Automatic',
-            'dialogue.reply_word_target': 'Reply word target',
             'dialogue.connector.rotate': 'Rotate chat models',
             'dialogue.inline_narration.mode': 'NPC stage directions',
             'dialogue.inline_narration.strip_npc_marks': 'Clean up NPC emotes',
@@ -4123,7 +4122,7 @@ ${escapeHtml(value)}</textarea>`;
             'context.max_tokens': 'Approximate history token budget',
         };
         // Reply word target keeps its stored value but is not edited in any UI.
-        const ordinarySettings = settings.filter((entry) => !isRoute(entry.key) && entry.key !== 'dialogue.reply_word_target');
+        const ordinarySettings = settings.filter((entry) => !isRoute(entry.key));
         const groups = [...new Set(ordinarySettings.map((entry) => entry.group))];
         // Paired switches present here with their override state are edited as one choice row at the first key's place.
         const pairs = settingPairs.map((pair) => ({ ...pair, parts: pair.keys.map((key) => ordinarySettings.find((entry) => entry.key === key)) }))
@@ -4143,7 +4142,7 @@ ${escapeHtml(value)}</textarea>`;
                         ${pair.editable ? `
                         <p class="muted" data-pair-note hidden></p>
                         <label>Setting <select name="mode"><option value="inherit">Inherit</option><option value="override">Override</option></select></label>
-                        <label>${escapeHtml(pair.label)} <select name="value"></select></label><button type="submit">Save setting</button>` : ''}
+                        <label>${escapeHtml(pair.label)} <select name="value"></select></label><button type="submit" class="btn-save">Save setting</button>` : ''}
                         <p role="status" data-status></p>
                     </fieldset></form>`;
         // The paired row stands where the first of its keys is listed; the other key has no row of its own.
@@ -4168,7 +4167,7 @@ ${escapeHtml(value)}</textarea>`;
         const routeRow = (key, label) => {
             const entry = settings.find((item) => item.key === key);
             return '<form class="settings-row route-row" data-setting="' + key + '"><div class="route-controls">'
-                + '<label>' + escapeHtml(label) + control(entry) + '</label><button type="submit">Save</button></div>'
+                + '<label>' + escapeHtml(label) + control(entry) + '</label><button type="submit" class="btn-save">Save</button></div>'
                 + '<ul data-route="' + key + '">' + routeSummary(key, response) + '</ul>'
                 + '<p role="status" data-status></p></form>';
         };
@@ -4200,7 +4199,7 @@ ${escapeHtml(value)}</textarea>`;
                         <p class="muted">${escapeHtml(entry.description)}</p>
                         <p>Effective value <span data-effective>${escapeHtml(effectiveText(entry))}</span></p>
                         ${entry.override ? `<label>Setting <select name="mode"><option value="inherit">${presentation.player ? 'Built-in default' : 'Inherit'}</option><option value="override"${entry.override.present ? ' selected' : ''}>${presentation.player ? 'Set globally' : 'Override'}</option></select></label>
-                        <label>Value ${control(entry)}</label><button type="submit">Save setting</button>` : ''}
+                        <label>Value ${control(entry)}</label><button type="submit" class="btn-save">Save setting</button>` : ''}
                         <p role="status" data-status>${entry.override?.valid === false ? 'The stored override is invalid and is skipped. Choose a new value or inherit.' : ''}</p>
                     </fieldset></form>`).join('')}
             </details>`).join('')}`;
@@ -4875,10 +4874,10 @@ ${escapeHtml(value)}</textarea>`;
         // A playthrough returns to the paged playthrough browser; the generic detail also opens it in Settings > Player.
         const browseLabel = entity.name === 'playthrough' ? 'Browse all playthroughs' : 'Back to list';
         const openPlayer = entity.name === 'playthrough' && !playerView && validPlaythroughId(item.playthrough_id)
-            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Settings › Player</a>` : '';
+            ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Player</a>` : '';
         const actions = mode === 'view'
             ? `<button type="button" class="secondary" id="cancel-form">${browseLabel}</button>${openPlayer}`
-            : `<button type="submit">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
+            : `<button type="submit" class="btn-save">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
         // The Player page order: playthrough bar, Character, Active quests, Diary, Books read, Voice, then the read-only record itself.
         const heading = playerView
             ? playerHeading(item.active === false ? '' : shellPlayerName())

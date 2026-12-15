@@ -318,7 +318,7 @@
     // The table of one page of events in the donor's column order; a row the live view sees for the first time is marked New.
     // The paged view adds a selection column for deleting; the live view never offers it.
     const table = (items, emptyText, fresh = () => false, selectable = false) => items.length
-        ? `<div class="table-container" tabindex="0" role="region" aria-label="Event Log"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Event','Events','People Present','Tamrielic Time','Time (UTC)','Location','Prompt status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
+        ? `<div class="table-container" tabindex="0" role="region" aria-label="Event Log"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Event','Events','People present','Tamrielic time','Time (UTC)','Location','Prompt status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
         : `<p class="activity-empty">${escape(emptyText)}</p>`;
 
     // Replaces only the list, so the controls and the open reference stay as they are. Keyboard focus returns to the
@@ -465,8 +465,8 @@
         const pageUrl = (offset, record) => url({playthrough:scope, q, event_type:eventType, offset:String(offset), ...(record ? {record} : {})});
         // The donor toolbar starts with Auto Refresh, or Stop Live and the LIVE marker while it runs; Pause sits by the pages.
         addTools(live
-            ? `<a class="button btn-secondary activity-button" href="${escape(pageUrl(0))}">Stop Live</a><span class="activity-live-indicator">🔴 LIVE</span>`
-            : `<a class="button btn-primary activity-button" href="${escape(url({playthrough:scope, q, event_type:eventType, live:'1'}))}" title="Toggle live monitoring">Auto Refresh</a>`, true);
+            ? `<a class="button btn-secondary activity-button" href="${escape(pageUrl(0))}">Stop live</a><span class="activity-live-indicator">Live</span>`
+            : `<a class="button btn-secondary activity-button" href="${escape(url({playthrough:scope, q, event_type:eventType, live:'1'}))}" title="Toggle live monitoring">Auto refresh</a>`, true);
         const footer = '<p class="muted">Event text and payload previews stop at 400 characters. An event the server refused, or a plugin dropped, was never stored and is not listed.</p>';
         if (live) {
             content.innerHTML = `<div class="activity-pager"><div class="event-actions"><button type="button" data-live-pause aria-pressed="false">Pause</button></div>${missing}</div>

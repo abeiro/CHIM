@@ -234,7 +234,7 @@
                         <details class="player-diary-more" data-role="consent-details">
                             <summary>What is sent</summary>
                             <dl class="player-diary-facts">
-                                <dt>Diary Connector</dt><dd data-role="connector"></dd>
+                                <dt>Diary connector</dt><dd data-role="connector"></dd>
                                 <dt>Host</dt><dd data-role="host"></dd>
                                 <dt>Sent</dt><dd><ul data-role="categories"></ul></dd>
                                 <dt>Never sent</dt><dd><ul data-role="not-sent"></ul></dd>
@@ -259,7 +259,7 @@
                         </div>
                         <div class="player-diary-preview" data-role="preview-box" hidden>
                             <dl class="player-diary-facts">
-                                <dt>Diary Connector</dt><dd data-role="preview-connector"></dd>
+                                <dt>Diary connector</dt><dd data-role="preview-connector"></dd>
                                 <dt>Host</dt><dd data-role="preview-host"></dd>
                                 <dt>Player name</dt><dd data-role="preview-name"></dd>
                                 <dt>Background</dt><dd><p class="player-diary-text" data-role="preview-background"></p></dd>

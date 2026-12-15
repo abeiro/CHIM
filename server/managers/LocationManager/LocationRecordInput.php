@@ -22,6 +22,8 @@ final class LocationRecordInput
     public const MAX_NAME_LENGTH = 255;
     public const MAX_KEYWORDS = 64;
     public const MAX_MARKERS = 32;
+    // The game's map icon types (MARKER_TYPE) run from 0 to 65; anything else is not an icon.
+    private const MAX_MAP_ICON = 65;
     // Skyrim positions are far below this; a larger value is a broken reading, not a place.
     private const MAX_COORDINATE = 10000000.0;
 
@@ -113,6 +115,10 @@ final class LocationRecordInput
         if ($interior !== null && !is_bool($interior) || !is_bool($disabled)) {
             throw new InvalidArgumentException("The interior and disabled flags of a marker of location {$locationRid} must be true or false.");
         }
+        $mapIcon = $marker['map_icon'] ?? null;
+        if ($mapIcon !== null && (!is_int($mapIcon) || $mapIcon < 0 || $mapIcon > self::MAX_MAP_ICON)) {
+            throw new InvalidArgumentException("The map icon of a marker of location {$locationRid} must be a whole number from 0 to " . self::MAX_MAP_ICON . '.');
+        }
 
         return [
             'type' => $type,
@@ -122,6 +128,7 @@ final class LocationRecordInput
             'worldspace' => self::worldspace($marker['worldspace'] ?? null, $locationRid),
             'position' => self::position($marker['position'] ?? null, $locationRid),
             'disabled' => $disabled,
+            'map_icon' => $mapIcon,
         ];
     }
 

@@ -67,7 +67,7 @@
         if (disposed || retireServer) return;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-server-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-server-heading');
-        dialog.innerHTML = '<header><h2 id="home-server-heading">Recorded Server</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Saved release and check information for this installation. Current service and game status are not checked here.</p><div data-record></div><nav class="home-pager" aria-label="Saved record"><p data-status role="status"></p><button type="button" data-refresh>Refresh saved record</button></nav>';
+        dialog.innerHTML = '<header><h2 id="home-server-heading">Recorded server</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Saved release and check information for this installation. Current service and game status are not checked here.</p><div data-record></div><nav class="home-pager" aria-label="Saved record"><p data-status role="status"></p><button type="button" data-refresh>Refresh saved record</button></nav>';
         document.body.append(dialog);
         let closed = false, controller = null;
         const refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -135,7 +135,7 @@
         manifestSequence++;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-mods-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-mods-heading');
-        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected Mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Latest server-wide plugin report; older plugins absent from it are excluded. Recorded state, not proof the game is running.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load Order</th><th scope="col">Plugin</th><th scope="col">FormID Prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header><h2 id="home-mods-heading">Detected mods</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Latest server-wide plugin report; older plugins absent from it are excluded. Recorded state, not proof the game is running.</p><p data-counts></p><nav class="home-pager" aria-label="Detected mod pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded game plugins"><table><thead><tr><th scope="col">Load order</th><th scope="col">Plugin</th><th scope="col">FormID prefix</th><th scope="col">Type</th></tr></thead><tbody></tbody></table></div>';
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null;
         const previous = dialog.querySelector('[data-prev]'), next = dialog.querySelector('[data-next]'), refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
@@ -197,7 +197,7 @@
     };
     const gameTime = clock => clock?.date ? clock.date + (clock.time ? ', ' + clock.time : '') : 'Not recorded';
 
-    // Saved playthroughs (donor Playthrough Saves picker), read-only: newest update first, opened in Settings › Player.
+    // Saved playthroughs (donor Playthrough Saves picker), read-only: newest update first, opened in Player.
     // The game sets the active playthrough; nothing here switches, creates, imports or deletes one.
     const savesButton = root.querySelector('[data-home-saves]');
     const SAVES_PAGE = 25;
@@ -223,8 +223,8 @@
         if (disposed || retireSaves) return;
         const dialog = document.createElement('dialog');
         dialog.className = 'home-saves-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-saves-heading'); dialog.setAttribute('aria-describedby','home-saves-help');
-        dialog.innerHTML = '<header><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-saves-close" data-close>Close</button></header>'
-            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Settings › Player. The game decides which save is playing; this list cannot switch it.</p>'
+        dialog.innerHTML = '<header><h2 id="home-saves-heading">Saves</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header>'
+            + '<p id="home-saves-help">Newest update first. Open a save to rename it or edit its player biography in Player. The game decides which save is playing; this list cannot switch it.</p>'
             + '<nav class="home-pager" aria-label="Save pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button><label class="save-scope-empty" data-empty-toggle hidden><input type="checkbox"> Show empty saves</label></nav>'
             + '<div class="home-saves-table" tabindex="0" role="region" aria-label="Saves"><table><caption class="visually-hidden">Saves, newest update first</caption><thead><tr><th scope="col">Save</th><th scope="col">Status</th><th scope="col">Created (UTC)</th><th scope="col">Updated (UTC)</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead><tbody></tbody></table></div>';
         document.body.append(dialog);
@@ -293,7 +293,7 @@
                         return `<tr${classes ? ` class="${classes}"` : ''} data-save-row="${escape(item.playthrough_id)}"><td data-label="Save"><strong>${escape(window.SaveLabel.name(item))}</strong>${detail ? `<br><small>${escape(detail)}</small>` : ''}</td>`
                             + `<td data-label="Status">${item.active ? '<strong>Playing now</strong>' : ''}</td>`
                             + `<td data-label="Created (UTC)">${escape(utc(item.created_at))}</td><td data-label="Updated (UTC)">${escape(utc(item.updated_at))}</td>`
-                            + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Settings › Player">Open in Player</a></td></tr>`;
+                            + `<td data-label="Action"><a href="${escape(open)}" data-save="${escape(item.playthrough_id)}" aria-label="Open save ${escape(window.SaveLabel.name(item))} in Player">Open in Player</a></td></tr>`;
                     }).join('');
                     offset = value.total ? requested : 0; total = value.total;
                     region.hidden = total === 0;
@@ -353,11 +353,11 @@
         const stats = root.querySelector('[data-home-summary-stats]');
         const metrics = [
             ['Lore Oghma articles', summary.oghma?.supplied_articles],
-            ['Custom Oghma Entries', summary.oghma?.custom_rows],
-            ['Shared Memory Records', summary.memory?.count],
-            ['Player Diary Entries', summary.diary?.eligible_count],
-            ['Recorded Deaths', summary.events?.death],
-            ['Recorded Player Dialogue', summary.events?.player_input],
+            ['Custom Oghma entries', summary.oghma?.custom_rows],
+            ['Shared memory records', summary.memory?.count],
+            ['Player diary entries', summary.diary?.eligible_count],
+            ['Recorded deaths', summary.events?.death],
+            ['Recorded player dialogue', summary.events?.player_input],
         ];
         for (const [label, count] of metrics) {
             if (!Number.isSafeInteger(count) || count < 0) continue;
@@ -444,9 +444,9 @@
                 // The playthrough ID is in the card head; these are the remaining facts.
                 const fact = (label,value) => `<div><dt>${label}</dt><dd>${escape(value)}</dd></div>`;
                 return '<dl class="home-facts">'
-                    + fact('Last Recorded Activity (UTC)',utc(lastAt))
-                    + fact('Saved Conversation Mode',settings.get('llm.conversation_mode') ?? 'Unavailable')
-                    + fact('Saved Conversation History',settings.get('context.history_mode') ?? 'Unavailable')
+                    + fact('Last recorded activity (UTC)',utc(lastAt))
+                    + fact('Saved conversation mode',settings.get('llm.conversation_mode') ?? 'Unavailable')
+                    + fact('Saved conversation history',settings.get('context.history_mode') ?? 'Unavailable')
                     + '</dl>';
             }),
             widget('[data-dialogue]',async () => {

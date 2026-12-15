@@ -186,10 +186,16 @@ body.herika-pilot .chim-library-toolbar button[type="submit"] { border-color: #5
     body.herika-pilot .chim-library-filter-label { padding-top: 0; }
     body.herika-pilot .chim-library-toolbar .action-container { flex-direction: column; align-items: stretch; }
     body.herika-pilot .chim-library-toolbar .search-container { flex-basis: auto; min-width: 0; max-width: none; margin: 0; }
+    /* Narrow: the search field takes its own line and Search / Reset share the line under it. */
+    body.herika-pilot .chim-library-toolbar .search-container { flex-wrap: wrap; }
+    body.herika-pilot .chim-library-toolbar .search-container input[type="text"] { flex-basis: 100%; }
+    body.herika-pilot .chim-library-toolbar .search-container button { flex: 1 1 0; }
 }
 /* Button colour meaning: green commits a change (save, create, upload) and red is for risky actions. The theme paints every
    submit button green, so submits that only search or filter take its neutral .btn-secondary colours. */
-body.herika-pilot :is(form.control-filters, form.event-log-toolbar, form.memory-filters, form.bgl-filters, form.profile-search) button[type="submit"]:not(.btn-save):not(.btn-danger) { border-color: #565656 !important; background: #3b3b3b !important; color: var(--chim-text) !important; }
+body.herika-pilot :is(form.control-filters, form.event-log-toolbar, form.memory-filters, form.bgl-filters, form.profile-search, form.factions-filters) button[type="submit"]:not(.btn-save):not(.btn-danger) { border-color: #565656 !important; background: #3b3b3b !important; color: var(--chim-text) !important; }
+/* Library pages: Upload and Add New commit a change, so they take the green save colours; the Oghma review steps only preview. */
+body.herika-pilot .chim-library-page .action-button:is(.upload-csv, .add-new):not([data-dyn-preview], [data-authored-import], [data-legacy-convert]) { border-color: #4c996b !important; background: #2f714b !important; color: #fff !important; }
 
 /* Library edit dialogs (Descriptions, Oghma, NPC Biographies): one look for the intro note, numbered/titled sections,
    side-by-side short fields, read-only stock text and the optional/advanced markers. */

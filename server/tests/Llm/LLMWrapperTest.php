@@ -92,6 +92,31 @@ final class LLMWrapperTest extends TestCase
         $this->assertEquals(1.0, $transport->lastBody()['temperature']);
     }
 
+    /** A comment needs its speech fields before any prefill, without changing a later schema-enabled retry. */
+    public function testCommentFormatFollowsTheConnector(): void {
+        $parser = new DialogueResponseParser(speechOnly: true);
+        $request = LLMRequest::forDialogue(self::MESSAGES, $parser)->withMeta(['purpose' => 'event_comment']);
+        $transport = new FakeTransport([]);
+        $plain = new TestLlmConnector([
+            'apiBadgeId' => self::$badgeId, 'jsonSchema' => 0, 'enforceJson' => 0, 'prefillJson' => 1,
+        ]);
+        $wrapper = LLMWrapper::fromConnector($plain, $transport);
+        $wrapper->open($request);
+        $messages = $transport->lastBody()['messages'];
+        $this->assertStringContainsString('Use ONLY this JSON object', $messages[1]['content']);
+        $example = explode("```json\n", $messages[1]['content'])[1];
+        $fields = json_decode(explode("\n```", $example)[0], true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame(array_keys($parser->getFieldDefinitions()), array_keys($fields));
+        $this->assertSame(['role' => 'assistant', 'content' => '{'], $messages[2]);
+
+        $wrapper->open($request->withMeta(['purpose' => 'dialogue.director.scene.line']));
+        $this->assertSame([...self::MESSAGES, $messages[2]], $transport->lastBody()['messages']);
+
+        $structured = new TestLlmConnector(['apiBadgeId' => self::$badgeId]);
+        LLMWrapper::fromConnector($structured, $transport)->open($request);
+        $this->assertSame(self::MESSAGES, $transport->lastBody()['messages']);
+    }
+
     /**
      * Lists unusable connector settings and the expected explanation.
      *

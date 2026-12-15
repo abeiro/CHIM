@@ -17,7 +17,10 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ActionsManager;
 
+use Chim\Managers\GameRpc\GameRpcClient;
+use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
+use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use InvalidArgumentException;
 
 final class DirectorSceneLine
@@ -30,6 +33,41 @@ final class DirectorSceneLine
     private const COMMANDS = [
         'command', 'rolecommand', 'approvedcommand', 'directorconfirm', 'console', 'papyrus', 'script',
     ];
+
+    /**
+     * Capture possible bystanders around the first cast member on the same game socket as the scene.
+     * The game query includes a whole interior cell, so apply the hearing ceiling indoors too.
+     *
+     * @return array<string, int> Runtime references bound to their registered characters.
+     */
+    public static function nearbyActors(GameRpcClient $game, string $witness, string $anchor): array {
+        $radius = 1024;
+        $sample = $game->call('bgl.nearby.get', ['actor' => ['rid' => $anchor], 'radius' => $radius, 'limit' => 40], 500);
+        if (($sample['actor']['rid'] ?? null) !== $anchor || !is_array($sample['nearby'] ?? null)
+            || !array_is_list($sample['nearby']) || count($sample['nearby']) > 40) {
+            return [];
+        }
+        // A reconnect during the read invalidates the entire sample.
+        $socket = $game->exchange('game.socket.current', [], 150, $witness);
+        if (($socket['result']['current'] ?? null) !== true) {
+            return [];
+        }
+        $nearby = [];
+        $resolver = RuntimeReferenceResolver::createDefault();
+        foreach ($sample['nearby'] as $row) {
+            $rid = RuntimeId::tryParse($row['rid'] ?? null);
+            $distance = $row['distance'] ?? null;
+            if ($rid === null || $rid->isPlayer() || !is_int($distance) || $distance < 0 || $distance > $radius) {
+                continue;
+            }
+            $actor = $resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid->value);
+            if ($actor->isResolved() && is_int($actor->stableId)) {
+                $nearby[$rid->value] = $actor->stableId;
+            }
+        }
+
+        return $nearby;
+    }
 
     /**
      * Checks the posted object. The plan id is the scene chain.
@@ -53,7 +91,7 @@ final class DirectorSceneLine
         }
         $allowed = [
             'type', 'playthrough_id', 'session_id', 'chain_id', 'plan_id', 'line_index',
-            'plan_message_id', 'speaker_rid', 'speaker_character_id',
+            'plan_message_id', 'speaker_rid', 'speaker_character_id', 'conversation_id', 'hearers',
         ];
         foreach (array_keys($wire) as $key) {
             if (!in_array($key, $allowed, true)) {
@@ -70,7 +108,7 @@ final class DirectorSceneLine
         $line = $wire['line_index'] ?? null;
         $message = $wire['plan_message_id'] ?? null;
         $character = $wire['speaker_character_id'] ?? null;
-        if (!is_int($line) || $line < 1 || $line > DirectorSceneScript::MAX_LINES
+        if (!is_int($line) || $line < 1 || $line > (isset($wire['conversation_id']) ? DirectorSceneScript::MAX_AMBIENT_LINES : DirectorSceneScript::MAX_LINES)
             || !is_int($message) || $message < 1
             || !is_int($character) || $character < 1 || $character > 2147483647) {
             throw new InvalidArgumentException('The Director scene line needs its index, plan message, and speaker.');
@@ -80,7 +118,23 @@ final class DirectorSceneLine
             throw new InvalidArgumentException('The Director scene line needs its speaker.');
         }
 
-        return [
+        $scope = isset($wire['conversation_id']) ? ['conversation_id' => self::uuid($wire['conversation_id'], 'conversation_id')] : [];
+
+        if (array_key_exists('hearers', $wire)) {
+            if (!$scope || !is_array($wire['hearers']) || !array_is_list($wire['hearers']) || count($wire['hearers']) > 48) {
+                throw new InvalidArgumentException('Expected a bounded list of nearby actors.');
+            }
+            $scope['hearers'] = [];
+            foreach ($wire['hearers'] as $value) {
+                $actor = RuntimeId::tryParse($value);
+                if ($actor === null || $actor->isPlayer() || $actor->value === '00000000') {
+                    throw new InvalidArgumentException('Invalid nearby actor.');
+                }
+                $scope['hearers'][] = ['rid' => $actor->value];
+            }
+        }
+
+        return $scope + [
             'playthrough_id' => $playthrough,
             'session_id' => $session,
             'chain_id' => $chain,

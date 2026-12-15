@@ -1,7 +1,8 @@
 <?php
 
 /**
- * Stores sparse action-metadata overrides, one row per owner and action, revision-checked.
+ * Stores sparse action-metadata overrides and offer policies in core_action_custom, one row per owner and action,
+ * revision-checked. Reads go through core_action_combined, beside the shipped defaults; writes never touch core_action.
  *
  * No row means revision 0 and every field at its default. The first write must expect 0.
  * A later write, a field reset and an action reset must expect the revision they read.
@@ -45,7 +46,7 @@ final class ActionMetadataDAO
     public static function readRows(): array
     {
         $rows = self::connection()->fetchAllAssociative(
-            'SELECT owner, action_id, revision, overrides::text AS overrides FROM core_action_metadata ORDER BY owner, action_id'
+            'SELECT owner, action_id, revision, overrides::text AS overrides FROM core_action_combined WHERE revision >= 1 ORDER BY owner, action_id'
         );
         $decoded = [];
         foreach ($rows as $row) {
@@ -76,7 +77,7 @@ final class ActionMetadataDAO
     public static function readOverride(string $owner, string $id): ?array
     {
         $row = self::connection()->fetchAssociative(
-            'SELECT overrides::text AS overrides FROM core_action_metadata WHERE owner = :owner AND action_id = :id',
+            'SELECT overrides::text AS overrides FROM core_action_combined WHERE owner = :owner AND action_id = :id AND revision >= 1',
             ['owner' => $owner, 'id' => $id]
         );
         if ($row === false) {
@@ -95,7 +96,7 @@ final class ActionMetadataDAO
     public static function readPolicies(): array
     {
         $rows = self::connection()->fetchAllAssociative(
-            'SELECT owner, action_id, revision, policy::text AS policy FROM core_action_metadata ORDER BY owner, action_id'
+            'SELECT owner, action_id, revision, policy::text AS policy FROM core_action_combined WHERE revision >= 1 ORDER BY owner, action_id'
         );
         $decoded = [];
         foreach ($rows as $row) {
@@ -126,7 +127,7 @@ final class ActionMetadataDAO
     public static function readPolicy(string $owner, string $id): ?array
     {
         $text = self::connection()->fetchOne(
-            'SELECT policy::text FROM core_action_metadata WHERE owner = :owner AND action_id = :id',
+            'SELECT policy::text FROM core_action_combined WHERE owner = :owner AND action_id = :id AND revision >= 1',
             ['owner' => $owner, 'id' => $id]
         );
         if (!is_string($text)) {
@@ -158,7 +159,7 @@ final class ActionMetadataDAO
                 ['scope' => self::SCOPE, 'target' => $owner . "\n" . $id]
             );
             $row = $connection->fetchAssociative(
-                'SELECT revision, policy::text AS policy FROM core_action_metadata WHERE owner = :owner AND action_id = :id FOR UPDATE',
+                'SELECT revision, policy::text AS policy FROM core_action_custom WHERE owner = :owner AND action_id = :id FOR UPDATE',
                 ['owner' => $owner, 'id' => $id]
             );
             $revision = 0;
@@ -179,7 +180,7 @@ final class ActionMetadataDAO
             }
             if ($row === false) {
                 $connection->executeStatement(
-                    "INSERT INTO core_action_metadata (owner, action_id, revision, overrides, policy) "
+                    "INSERT INTO core_action_custom (owner, action_id, revision, overrides, policy) "
                     . "VALUES (:owner, :id, 1, '{}'::jsonb, CAST(:policy AS jsonb))",
                     ['owner' => $owner, 'id' => $id, 'policy' => $encoded]
                 );
@@ -190,7 +191,7 @@ final class ActionMetadataDAO
                 return ['outcome' => self::REJECTED, 'changed' => false, 'revision' => $revision, 'policy' => $current];
             }
             $connection->executeStatement(
-                'UPDATE core_action_metadata SET policy = CAST(:policy AS jsonb), revision = revision + 1, updated_at = CURRENT_TIMESTAMP '
+                'UPDATE core_action_custom SET policy = CAST(:policy AS jsonb), revision = revision + 1, updated_at = CURRENT_TIMESTAMP '
                 . 'WHERE owner = :owner AND action_id = :id AND revision = :revision',
                 ['owner' => $owner, 'id' => $id, 'policy' => $encoded, 'revision' => $revision],
                 ['revision' => ParameterType::INTEGER]
@@ -297,7 +298,7 @@ final class ActionMetadataDAO
     private static function lockRow(Connection $connection, string $owner, string $id): ?array
     {
         $row = $connection->fetchAssociative(
-            'SELECT revision, overrides::text AS overrides FROM core_action_metadata '
+            'SELECT revision, overrides::text AS overrides FROM core_action_custom '
             . 'WHERE owner = :owner AND action_id = :id FOR UPDATE',
             ['owner' => $owner, 'id' => $id]
         );
@@ -365,7 +366,7 @@ final class ActionMetadataDAO
         $encoded = json_encode((object) $next, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($plan['kind'] === 'insert') {
             $inserted = $connection->fetchOne(
-                'INSERT INTO core_action_metadata (owner, action_id, revision, overrides) '
+                'INSERT INTO core_action_custom (owner, action_id, revision, overrides) '
                 . 'VALUES (:owner, :id, 1, CAST(:overrides AS jsonb)) '
                 . 'ON CONFLICT (owner, action_id) DO NOTHING RETURNING revision',
                 ['owner' => $change['owner'], 'id' => $change['id'], 'overrides' => $encoded]
@@ -377,7 +378,7 @@ final class ActionMetadataDAO
             return ['changed' => true, 'action' => ActionMetadata::project($definition, 1, $next)];
         }
         $updated = $connection->fetchOne(
-            'UPDATE core_action_metadata SET overrides = CAST(:overrides AS jsonb), revision = revision + 1, updated_at = CURRENT_TIMESTAMP '
+            'UPDATE core_action_custom SET overrides = CAST(:overrides AS jsonb), revision = revision + 1, updated_at = CURRENT_TIMESTAMP '
             . 'WHERE owner = :owner AND action_id = :id AND revision = :revision RETURNING revision',
             ['owner' => $change['owner'], 'id' => $change['id'], 'overrides' => $encoded, 'revision' => $revision],
             ['revision' => ParameterType::INTEGER]
@@ -471,14 +472,15 @@ final class ActionMetadataDAO
     }
 
     /**
-     * Returns a positive stored revision as an integer, or null when the driver value is not one.
+     * Returns a stored revision as an integer, or null when the driver value is not one. A built-in nobody
+     * edited yet reads as 0 through core_action_combined; the reads above leave such rows out.
      */
     private static function revisionOf(mixed $revision): ?int
     {
-        if (is_int($revision) && $revision >= 1) {
+        if (is_int($revision) && $revision >= 0) {
             return $revision;
         }
-        if (is_string($revision) && preg_match('/\A[1-9][0-9]*\z/', $revision) === 1) {
+        if (is_string($revision) && preg_match('/\A(?:0|[1-9][0-9]*)\z/', $revision) === 1) {
             $number = (int) $revision;
             if ((string) $number === $revision) {
                 return $number;

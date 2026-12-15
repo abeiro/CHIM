@@ -6,9 +6,6 @@
    shell (library-page.twig, .chim-library-page in herika/shell-pilot.css), on the Authored Transfers view too; this file
    styles what is inside them. The Factory Catalog view keeps the embed padding below and its own narrow column. */
 
-/* The donor Upload is a submit <input>, so chim-theme's submit rule made it green; the Upload JSON link gets the same colours. */
-.knowledge-page a.action-button.upload-csv { border-color: #4c996b !important; background: #2f714b !important; color: #fff !important; }
-
 /* chim: replaces the donor tab strip; a plain link under Database Management opens the authored-only list. */
 .knowledge-page .oghma-custom-link { margin: 14px 0 0; }
 .knowledge-page .content-section label,
@@ -148,6 +145,8 @@ dialog.oghma-modal .modal-container {
     border: 1px solid #3a3a3a;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
 }
+/* Phone width: the dialog fills the screen with a small margin, as on Locations. */
+@media (max-width: 600px) { dialog.oghma-modal .modal-container { width: auto; margin: 12px; padding: 14px; } }
 dialog.oghma-modal .modal-header { display: block; padding: 20px 24px; border-bottom: 1px solid rgba(242, 124, 17, 0.2); }
 dialog.oghma-modal .modal-title { color: rgb(242, 124, 17); font-family: 'MagicCards', serif; font-size: 1.4em; word-spacing: 6px; margin: 0; text-shadow: 1px 1px 2px rgba(0, 0, 0, 0.5); }
 dialog.oghma-modal .modal-title:focus { outline: none; }
@@ -209,8 +208,7 @@ dialog.oghma-modal .modal-footer-note { margin: 0 auto 0 0; align-self: center; 
 dialog.oghma-modal [hidden] { display: none !important; }
 
 /* Factory catalog sync: donor ui/oghma_reset.php inline <style> (.wrap, .panel, .danger, .error). */
-.oghma-catalog-page .wrap { max-width: 920px; margin: auto; padding: 24px; color: #eee; font-family: Arial, sans-serif; }
-.oghma-catalog-page .wrap h1 { font-family: Arial, sans-serif; font-size: 2em; color: #eee; word-spacing: normal; text-shadow: none; }
+.oghma-catalog-page .wrap { color: #eee; font-family: Arial, sans-serif; }
 .oghma-catalog-page .panel { background: #242424; border: 1px solid #444; border-radius: 10px; padding: 16px; margin: 12px 0; }
 .oghma-catalog-page .panel h2 { font-family: Arial, sans-serif; font-size: 1.25em; color: #eee; word-spacing: normal; }
 .oghma-catalog-page .danger { border-color: #9f5537; }
@@ -227,7 +225,6 @@ dialog.oghma-modal [hidden] { display: none !important; }
 .oghma-catalog-page [data-collisions] li { margin: 8px 0; }
 .oghma-catalog-page input[type="checkbox"] { width: auto; margin-right: 6px; }
 .oghma-catalog-page form[data-sync] { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
-.oghma-catalog-page .oghma-back { margin: 0; }
 
 /* Authored transfers: the shared library card grid, with the reviewed write below it. */
 .oghma-authored-page .oghma-notice, .oghma-authored-page .oghma-alert { margin: 0 0 14px; padding: 10px 14px; border: 1px solid #3a3a3a; border-radius: 8px; background: rgba(26, 26, 26, 0.6); }
@@ -383,8 +380,45 @@ dialog.oghma-modal .dyn-conflict a { color: rgb(242, 124, 17); }
 .oghma-gameplay-page .oghma-gp-step { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 4px; }
 .oghma-gameplay-page .oghma-gp-step-when { min-width: 30px; color: #8f8f8f; font-size: .75em; font-variant-numeric: tabular-nums; }
 .oghma-gameplay-page .oghma-gp-rumor { background: rgba(180, 130, 220, .14); color: #cfa9ee; font-weight: 400; }
+/* Dynamic Oghma's Learned / Rumors switch under the centred list title. */
+.oghma-gameplay-page .oghma-gp-list-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 0 0 14px; }
+.oghma-gameplay-page .oghma-gp-list-head .chim-library-database-title { margin: 0; }
+.oghma-gameplay-page .oghma-gp-list-switch { display: flex; gap: 4px; }
+.oghma-gameplay-page .oghma-gp-list-switch .alphabet-button { margin: 0 !important; padding: 5px 14px !important; }
+.oghma-gameplay-page .oghma-gp-list-switch .alphabet-button[aria-current="page"] { border-color: rgba(242, 124, 17, 0.8) !important; background: #3a2d23 !important; color: var(--chim-accent-bright) !important; }
+/* The Rumors list: a summary bar (counts by state, today's by source), then one line per happening. */
+.oghma-gameplay-page .oghma-gp-rsummary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 12px; }
+.oghma-gameplay-page .oghma-gp-tiles--rumors { grid-template-columns: repeat(5, minmax(84px, 1fr)); }
+.oghma-gameplay-page .oghma-gp-tile[aria-current="page"] { border-color: rgb(242, 124, 17); }
+.oghma-gameplay-page .oghma-gp-today { flex: 1 1 220px; margin: 0; font-size: .88em; }
+.oghma-gameplay-page .oghma-gp-rsearch { flex-wrap: wrap; flex-basis: 760px; }
+.oghma-gameplay-page .oghma-gp-rsearch select { flex: 0 1 150px; min-width: 0; margin: 0; }
+.oghma-gameplay-page .oghma-gp-rsearch input[type="text"] { flex: 1 1 160px; }
+.oghma-gameplay-page .table-container table.oghma-entries--rumors { min-width: 1180px; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(1), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(1) { width: 25%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(2), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(2) { width: 9%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(3), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(3),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(4), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(4),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(5), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(5),
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(8), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(8) { width: 7%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(6), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(6) { width: 12%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(7), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(7) { width: 13%; }
+.oghma-gameplay-page .oghma-entries--rumors th:nth-child(9), .oghma-gameplay-page .oghma-entries--rumors td:nth-child(9) { width: 8%; }
+.oghma-gameplay-page .oghma-entries--rumors th:last-child, .oghma-gameplay-page .oghma-entries--rumors td:last-child { width: 104px; min-width: 96px; text-align: center; }
+.oghma-gameplay-page .oghma-entries--rumors td:last-child .action-button { margin: 0; padding: 5px 12px; font-size: .85em; }
+.oghma-gameplay-page .oghma-entries--rumors tr.is-off > td:not(:last-child) { opacity: .5; }
+.oghma-gameplay-page .oghma-gp-articles { margin-top: 5px; white-space: normal; }
+.oghma-gameplay-page .oghma-gp-articles .oghma-class { margin: 1px 2px 1px 0; padding: 1px 6px; font-size: .75em; }
+.oghma-gameplay-page .oghma-gp-articles .oghma-class.is-off { opacity: .55; text-decoration: line-through; }
+.oghma-gameplay-page .oghma-gp-reach { display: flex; justify-content: space-between; gap: 6px; font-size: .88em; white-space: nowrap; }
+.oghma-gameplay-page .oghma-gp-reach.is-due { color: #8f8f8f; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-live { background: rgba(110, 190, 110, .15); color: #9fd49f; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-pending { background: rgba(230, 200, 90, .16); color: #e6cf7a; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-lore { background: rgba(220, 80, 80, .18); color: #f0a0a0; }
+.oghma-gameplay-page .oghma-gp-kind.is-state-suppressed, .oghma-gameplay-page .oghma-gp-kind.is-state-expired { background: rgba(160, 160, 160, .15); color: #bdbdbd; }
 @media (max-width: 760px) {
     .oghma-gameplay-page .oghma-gp-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+    .oghma-gameplay-page .oghma-gp-tiles--rumors { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .oghma-gameplay-page .oghma-gp-rumor-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .oghma-gameplay-page .oghma-gp-rumor-form .oghma-gp-field:first-child { grid-column: 1 / -1; }
 }

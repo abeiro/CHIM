@@ -1,94 +1,263 @@
 {#
-  Action Catalog: HerikaServer 47eaae92 ui/function_editor.php presentation, rendered in the pilot shell.
-  Donor page head, Action Summary and How It Works cards, the filter toolbar (search, chip filters, Reset
-  Filters), the compact table and the Advanced Options modal, used here for details.
-  The router supplies action_catalog = ActionCatalog::read(). Chim cannot tell which actions are offered to
-  an NPC right now, so the donor's Currently Active Actions dialog, behavior checkboxes and schema editor have
-  no counterpart here. A built-in entry with a `metadata` projection (core offer_sale,
-  core wait_here, core take_gold_from_player, core rent_room, core hire_carriage, core hire_ferry) gets an Edit metadata section in Details showing
-  only the fields it declares and its fixed scopes; action-catalog.js writes it through /edit/action-metadata.
-  A plugin declaration carries no projection, because this render never starts the plugin host. Its
-  Details hold an empty Edit metadata section keyed by the exact owner (manifest id) and action ID, which
-  action-catalog.js fills only when those Details open, from GET /edit/action-metadata.
-  The Offer Preview section is chim's own: action-catalog.js lists NPCs from GET /edit/npc only when Find is
-  pressed, and reads GET /edit/action-offer-preview/{character_id}[/{request_id}] only when Show preview is
-  pressed. Nothing is read when the page loads.
-  The Interact Recipes section is chim's own as well: action-catalog.js reads GET /edit/interact-compositions only
-  when Load recipes is pressed, and edits one stock recipe's enabled, label, failure narration and registered steps
-  through PUT /edit/interact-compositions/{id} or POST .../{id}/reset, with expected_revision and
-  X-Chim-Request: interact-compositions. Custom recipes are not offered. Free-text plans come from the
-  game's Interact menu (InteractPlanner) and are not edited here.
-  Built from layouts/page.twig.
+  Action Catalog: one compact list of every action CHIM can describe to the model, grouped by category.
+  The router supplies action_catalog = ActionCatalog::read(): built-ins, plugin declarations and plugin content
+  actions (content.actions). action-catalog.js groups the rows, filters them, paints each row's switch
+  and badges from the projections below, and edits one action at a time in the editor dialog.
+
+  Each action has one <template data-ac-detail> holding its read-only Advanced details. Its attributes carry what
+  the editor needs: data-ac-meta (the ActionMetadata projection, written through /edit/action-metadata),
+  data-ac-policy (the ActionEligibility projection, written through /edit/action-policy), or, for a plugin
+  declaration, data-ac-remote-owner and data-ac-remote-id, whose metadata is read from GET /edit/action-metadata only
+  when its editor opens, because this render never starts the plugin host.
+  Test an NPC opens the offer preview: NPCs are listed from GET /edit/npc only
+  when Find is pressed, and GET /edit/action-offer-preview/{character_id}[/{request_id}] is read only when Show
+  preview is pressed. Interact recipes read GET /edit/interact-compositions only when Load recipes is pressed and edit
+  one stock recipe through PUT /edit/interact-compositions/{id} or POST .../{id}/reset. Nothing is read when the page
+  loads. Built from layouts/page.twig.
 #}
 {% extends 'layouts/page.twig' %}
 {% set builtins = action_catalog.builtins %}
 {% set plugins = action_catalog.plugins %}
 {% set declarations = plugins.status == 'ok' ? plugins.declarations : [] %}
-{% set total = builtins|length + declarations|length %}
-{% set note %}The actions CHIM can describe to the model, and who owns each one. Read-only, except declared metadata, who is offered each action and its cooldown, and the stock Interact recipes.{% endset %}
-{% set page = {class: 'action-catalog-page', title: 'Action Catalog', note: note} %}
+{% set content = action_catalog.content|default([]) %}
+{% set total = builtins|length + declarations|length + content|length %}
+{% set category_labels = {movement: 'Movement', companion: 'Companion', combat: 'Combat', trade: 'Trade', items: 'Items', social: 'Social', services: 'Services', crime: 'Crime', books_music: 'Books & Music', narrator: 'Narrator', custom: 'Custom'} %}
+{% if plugins.status != 'ok' %}{% set plugin_empty = 'Plugin actions could not be read, so none are listed.' %}
+{% elseif plugins.installed == 0 %}{% set plugin_empty = 'No plugins are installed, so no plugin actions are listed.' %}
+{% elseif plugins.unreadable is not empty %}{% set plugin_empty = 'No readable plugin manifest declares actions.' %}
+{% else %}{% set plugin_empty = plugins.installed ~ ' installed ' ~ (plugins.installed == 1 ? 'plugin declares' : 'plugins declare') ~ ' no actions.' %}{% endif %}
+{% set page = {class: 'action-catalog-page', title: 'Action Catalog', note: 'Choose which actions NPCs can take, and how each one reads to the model'} %}
 {% block title %}Action Catalog · CHIM{% endblock %}
 {% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/action-catalog.css">{% endblock %}
-{% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}"{% endblock %}
+{% block page_attrs %} data-ui-base="{{ ui_base_path|e }}" data-api-base="{{ api_base_path|e('html_attr') }}/action-metadata" data-edit-base="{{ api_base_path|e('html_attr') }}" data-builtin-total="{{ builtins|length }}" data-plugin-total="{{ declarations|length }}" data-content-total="{{ content|length }}" data-plugin-status="{{ plugins.status|e('html_attr') }}" data-plugin-empty="{{ plugin_empty|e('html_attr') }}"{% endblock %}
 {% block page_body %}
 {% import 'components/ui.twig' as ui %}
 
-    <div class="content-grid">
-        {% embed 'components/card.twig' with {card: {id: 'ac-summary-title', title: 'Action Summary', header: true}} %}
-        {% block body %}
-            <div class="summary-grid">
-                <div class="summary-card">
-                    <div class="summary-card-label">Total Actions</div>
-                    <div class="summary-card-value"><span class="stat-pill">{{ total }}</span>{% if plugins.status != 'ok' %}<span class="summary-card-note">built-in only</span>{% endif %}</div>
-                </div>
-                <div class="summary-card">
-                    <div class="summary-card-label">Built-in</div>
-                    <div class="summary-card-value"><span class="stat-pill scope">{{ builtins|length }}</span></div>
-                </div>
-                <div class="summary-card">
-                    <div class="summary-card-label">Plugin declarations</div>
-                    <div class="summary-card-value">
-                        {% if plugins.status == 'ok' %}<span class="stat-pill enabled">{{ declarations|length }}</span>
-                        {% else %}<span class="stat-pill disabled">Unavailable</span>{% endif %}
-                    </div>
-                </div>
+    <section class="ac-toolbar" id="entries" aria-label="Find actions">
+        <div class="ac-toolbar-row">
+            <div class="ac-search">
+                <label class="sr-only" for="ac-search-input">Search actions</label>
+                <input type="search" id="ac-search-input" placeholder="Search by name, ID or owner" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
             </div>
-        {% endblock %}
-        {% endembed %}
-        {% embed 'components/card.twig' with {card: {id: 'ac-how-title', title: 'How It Works'}} %}
-        {% block body %}
-            <p class="ac-how">
-                Search or filter the list, then press <strong>Details</strong> to read an action's instruction, inputs,
-                eligibility and technical details. The list shows definitions only; <strong>Offer Preview</strong> above shows
-                what one NPC was offered on its latest recorded turn, and why each other action was not. Every built-in action's Details
-                can restrict it to named NPCs, faction tags or a server-checked role, and edit its cooldown. An action that declares editable metadata shows an <strong>Edit metadata</strong>
-                section there. Saved enablement and prompt text apply where the action is already offered; its scopes stay fixed.
-                A sale also has a price cap, and a cap of 0 disables sales. The label is display text only.
-                A plugin action's Details read its accepted provider's metadata when they open, and show
-                Edit metadata only if that provider declares it.
-            </p>
-        {% endblock %}
-        {% endembed %}
+            <div class="ac-chips" role="radiogroup" aria-label="Show">
+                {% for value, label in {all: 'All', on: 'On', off: 'Off', changed: 'Changed', builtin: 'Built-in', plugin: 'Plugin'} %}
+                <input type="radio" name="ac-status" id="ac-status-{{ value }}" value="{{ value }}"{{ value == 'all' ? ' checked' : '' }}>
+                <label for="ac-status-{{ value }}">{{ label }}</label>
+                {% endfor %}
+            </div>
+            <div class="ac-toolbar-buttons">
+                <button type="button" class="action-button secondary" data-ac-dialog-open="ac-test-dialog" aria-haspopup="dialog" title="See which actions one NPC was offered, and why">Test an NPC</button>
+            </div>
+        </div>
+        <div class="ac-chips ac-category-chips" role="radiogroup" aria-label="Category">
+            <input type="radio" name="ac-category" id="ac-category-all" value="all" checked>
+            <label for="ac-category-all">All <span class="ac-chip-count" data-ac-count="all"></span></label>
+            {% for value, label in category_labels %}
+            <input type="radio" name="ac-category" id="ac-category-{{ value }}" value="{{ value }}">
+            <label for="ac-category-{{ value }}" data-ac-chip="{{ value }}">{{ label }} <span class="ac-chip-count" data-ac-count="{{ value }}"></span></label>
+            {% endfor %}
+        </div>
+        <div class="ac-toolbar-status">
+            <span class="ac-summary" id="ac-summary" role="status">{{ total }} actions</span>
+            <span class="ac-list-status" data-ac-list-status role="status"></span>
+        </div>
+    </section>
+
+    {% if plugins.status != 'ok' %}
+    <div class="ac-notice ac-notice-error" role="alert" data-ac-ext-note>
+        <p><strong>Plugin actions could not be read.</strong> {{ plugins.message }} Only built-in actions are listed.</p>
+    </div>
+    {% endif %}
+    {% if plugins.status == 'ok' and plugins.unreadable is not empty %}
+    <div class="ac-notice" data-ac-unreadable>
+        <p><strong>Some plugin manifests could not be read</strong>, so their actions are unknown:
+        {% for broken in plugins.unreadable %}<code>{{ broken.plugin_id }}</code> ({{ broken.state_label }}){% if not loop.last %}, {% endif %}{% endfor %}</p>
+    </div>
+    {% endif %}
+
+    {# Rows are rendered flat; action-catalog.js groups them by category. Every server value is placed as text. #}
+    <div class="ac-list" data-ac-list aria-label="Actions">
+        {% for action in builtins %}
+        {% set key = 'b-' ~ action.id %}
+        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="builtin" data-owner="core" data-id="{{ action.id|e('html_attr') }}" data-category="{{ action.metadata.fields.category.effective|default('social')|e('html_attr') }}" data-search="{{ [action.id, action.label, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% if action.metadata is defined %} data-search-fixed="{{ [action.id, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% endif %}>
+            <span class="ac-row-switch" data-ac-switch-slot></span>
+            <button type="button" class="ac-row-main" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog">
+                <span class="action-name-text">{{ action.label }}</span>
+                <span class="ac-row-summary"{% if action.metadata is defined %} data-ac-row-text{% endif %}>{{ action.summary ?: action.instruction }}</span>
+            </button>
+            <span class="ac-badges">
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if action.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}{% if action.replaced_by %}<span class="ac-badge ac-badge-source" title="A plugin action hides this one while it is offered">Replaced by plugin</span>{% endif %}
+            </span>
+            <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ action.label|e('html_attr') }}">Edit</button>
+        </div>
+        {% endfor %}
+        {% for item in declarations %}
+        {% set key = 'e-' ~ item.plugin_id ~ '--' ~ item.id %}
+        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="plugin" data-category="plugin" data-search="{{ [item.id, item.label, item.plugin_id, item.plugin_name]|join(' ')|lower|e('html_attr') }}" data-search-fixed="{{ [item.id, item.plugin_id, item.plugin_name]|join(' ')|lower|e('html_attr') }}">
+            <span class="ac-row-switch" data-ac-switch-slot></span>
+            <button type="button" class="ac-row-main" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog">
+                <span class="action-name-text">{{ item.label }}</span>
+                <span class="ac-row-summary">{{ item.registration_text }}</span>
+            </button>
+            <span class="ac-badges">
+                <span class="ac-badge ac-badge-source">{{ item.plugin_name }}</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span>{% if item.registration != 'manifest_allows' %}<span class="ac-badge ac-badge-bad">{{ item.registration_label }}</span>{% endif %}{% if item.claims %}<span class="ac-badge ac-badge-bad" title="Another source uses this ID">Shared ID</span>{% endif %}
+            </span>
+            <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.label|e('html_attr') }}">Edit</button>
+        </div>
+        {% endfor %}
+        {% for item in content %}
+        {% set key = 'c-' ~ item.owner ~ '--' ~ item.id %}
+        <div class="ac-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="content" data-owner="{{ item.owner|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}" data-category="{{ item.metadata.fields.category.effective|default('custom')|e('html_attr') }}" data-search="{{ [item.id, item.effective_label, item.owner, item.script]|join(' ')|lower|e('html_attr') }}" data-search-fixed="{{ [item.id, item.owner, item.script]|join(' ')|lower|e('html_attr') }}">
+            <span class="ac-row-switch" data-ac-switch-slot></span>
+            <button type="button" class="ac-row-main" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog">
+                <span class="action-name-text">{{ item.effective_label }}</span>
+                <span class="ac-row-summary" data-ac-row-text>{{ item.effective_summary }}</span>
+            </button>
+            <span class="ac-badges">
+                <span class="ac-badge" data-ac-badge="ask" hidden>Ask</span><span class="ac-badge" data-ac-badge="rules" hidden>Rules</span><span class="ac-badge" data-ac-badge="cooldown" hidden>Cooldown</span><span class="ac-badge ac-badge-changed" data-ac-badge="changed" hidden>Changed</span><span class="ac-badge ac-badge-bad" data-ac-badge="blocked" hidden>Not offered</span><span class="ac-badge ac-badge-source">{{ item.owner }}</span>
+            </span>
+            <button type="button" class="action-button ac-small-button ac-row-edit" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Edit {{ item.effective_label|e('html_attr') }}">Edit</button>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="empty-filter-state" data-ac-empty{% if total > 0 %} hidden{% endif %}>
+        <p data-ac-empty-text>No actions found.</p>
+        <button type="button" class="action-button secondary" data-ac-reset>Clear filters</button>
     </div>
 
-    {# chim: what one NPC may be offered. Built and filled by action-catalog.js; every server value is placed as text. #}
-    {% embed 'components/card.twig' with {card: {class: 'ac-preview', attrs_html: ' data-ac-preview', id: 'ac-preview-title', title: 'Offer Preview', header: true}} %}
-    {% block body %}
-        <p class="ac-how">
-            Choose one NPC to see what it was offered on its latest recorded turn and why every other built-in action was not:
-            a saved restriction, saved metadata, a cooldown, or the game not offering it on that line. Add a request ID to
-            look at one particular turn instead. This reads stored data only: it does not start a turn, call a model or change anything.
-        </p>
-        <form class="ac-preview-form" data-ac-preview-form novalidate>
-            <fieldset class="ac-preview-picker">
-                <legend>NPC</legend>
+    {# chim: the stock Interact recipes, collapsed. Filled by action-catalog.js only when Load recipes is pressed. #}
+    <details class="ac-fold" data-ac-recipes>
+        <summary><span class="ac-fold-title">Interact recipes</span> <span class="ac-fold-note">Stock effects the game can run when an NPC interacts with a target.</span></summary>
+        <div class="ac-fold-body">
+            <p class="helper-text">Switch a recipe off, rename it, or change its steps and failure narration. Recipe IDs and targets stay fixed. Reset to stock removes your changes. Custom recipes are not available.</p>
+            <div class="ac-meta-buttons">
+                <button type="button" class="action-button secondary" data-ac-recipes-load aria-describedby="ac-recipes-status">Load recipes</button>
+            </div>
+            <p class="ac-meta-status" id="ac-recipes-status" data-ac-recipes-status role="status" tabindex="-1">Not loaded yet.</p>
+            <div data-ac-recipes-list></div>
+            <div class="ac-rc-editor" id="ac-rc-editor" data-ac-recipes-editor hidden></div>
+        </div>
+    </details>
+
+    {# Read-only Advanced details per action; the editor reads its projections from the attributes. #}
+    {% for action in builtins %}
+    <template data-ac-detail="b-{{ action.id|e('html_attr') }}" data-title="{{ action.label|e('html_attr') }}" data-subtitle="Built-in · {{ action.family_label|e('html_attr') }}"{% if action.metadata is defined %} data-ac-meta="{{ action.metadata|json_encode|e('html_attr') }}"{% endif %}{% if action.policy is defined %} data-ac-policy="{{ action.policy|json_encode|e('html_attr') }}"{% endif %}{% if action.policy_unreadable is defined %} data-ac-policy-unreadable{% endif %}>
+        <dl class="ac-facts">
+            <dt>Wire name</dt><dd><code>{{ action.id }}</code> <span class="helper-text">The model and the game use this name; the label is display text.</span></dd>
+            <dt>Owner</dt><dd><code>{{ action.owner }}</code> · Built-in, supplied with CHIM</dd>
+            {% if action.definition is defined %}
+            <dt>Request flag</dt><dd>{% if action.definition.request_flag %}<code>{{ action.definition.request_flag }}</code>{% else %}None{% endif %}</dd>
+            <dt>Scopes</dt><dd>{{ action.definition.scopes|join(', ') }}</dd>
+            <dt>Receipt</dt><dd>{{ action.definition.receipt }}</dd>
+            <dt>Confirmation</dt><dd>{{ action.definition.confirmation }}</dd>
+            {% if action.definition.cooldown %}<dt>Cooldown</dt><dd>{{ action.definition.cooldown }}</dd>{% endif %}
+            {% endif %}
+            <dt>Source file</dt><dd><code>{{ action.file }}</code></dd>
+            {% if action.first_call %}<dt>Two-step first call</dt><dd><code>{{ action.first_call }}</code></dd>{% endif %}
+            {% for pair in action.tech %}<dt>{{ pair[0] }}</dt><dd><code>{{ pair[1] }}</code></dd>{% endfor %}
+        </dl>
+        <div data-ac-advanced-meta></div>
+        <h4>Text sent to the model</h4>
+        <pre class="json-preview ac-instruction"{% if action.metadata is defined %} data-ac-effective-instruction{% endif %}>{{ action.instruction }}</pre>
+        {% if action.metadata is defined %}<p class="helper-text" data-ac-instruction-note>{{ action.metadata.fields.description.supplied is null ? 'The supplied text. Edit Description to change it.' : 'Your saved Description. The supplied text is its default.' }}</p>{% endif %}
+        {% if action.limitation %}<h4>Client compatibility</h4><p class="ac-section-text">{{ action.limitation }}</p>{% endif %}
+        <h4>Inputs the model supplies</h4>
+        {% if action.inputs is empty %}<p class="ac-section-text">{{ action.inputs_note }}</p>
+        {% else %}<ul class="ac-points">{% for input in action.inputs %}<li><code>{{ input.field }}</code> {{ input.text }}</li>{% endfor %}</ul><p class="helper-text">{{ action.inputs_note }}</p>{% endif %}
+        <h4>Two-step mode</h4>
+        <p class="ac-section-text">{{ action.two_step }}</p>
+        {% if action.two_step_arguments is not empty %}<ul class="ac-points">{% for argument in action.two_step_arguments %}<li><code>{{ argument.field }}</code> {{ argument.text }}</li>{% endfor %}</ul>{% endif %}
+        <h4>When the game offers it</h4>
+        <ul class="ac-points">{% for gate in action.gates %}<li>{{ gate }}</li>{% endfor %}</ul>
+        {% if action.claims %}<div class="ac-notice ac-notice-error" role="note"><p><strong>Shared ID</strong></p><ul>{% for note in action.claims %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if action.replaced_by %}<div class="ac-notice" role="note"><p><strong>Replaced by a plugin action</strong></p><ul>{% for by in action.replaced_by %}<li>{{ by.label }} (<code>{{ by.id }}</code>, plugin {{ by.owner }}) hides this action whenever it is offered to the same NPC. Turn off "Replace built-in actions" on that action to keep both.</li>{% endfor %}</ul></div>{% endif %}
+    </template>
+    {% endfor %}
+    {% for item in declarations %}
+    {% set key = 'e-' ~ item.plugin_id ~ '--' ~ item.id %}
+    <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.label|e('html_attr') }}" data-subtitle="Plugin · {{ item.plugin_name|e('html_attr') }}" data-ac-remote-owner="{{ item.plugin_id|e('html_attr') }}" data-ac-remote-id="{{ item.id|e('html_attr') }}">
+        <dl class="ac-facts">
+            <dt>Wire name</dt><dd><code>{{ item.id }}</code></dd>
+            <dt>Plugin</dt><dd>{{ item.plugin_name }} · <code>{{ item.plugin_id }}</code> · declared in <code>provides.actions</code></dd>
+            <dt>State</dt><dd>{{ item.state_label }}</dd>
+            <dt>Version</dt><dd>Installed {{ item.installed_version }}{% if item.folder_version != item.installed_version %}, folder holds {{ item.folder_version }}{% endif %}</dd>
+            <dt>Registration</dt><dd>{{ item.registration_label }}. {{ item.registration_text }}</dd>
+        </dl>
+        <div data-ac-advanced-meta></div>
+        <h4>Text sent to the model</h4>
+        <p class="ac-section-text" data-ac-instruction-default>The plugin writes it on each turn, so no text is shown here.</p>
+        <pre class="json-preview ac-instruction" data-ac-effective-instruction hidden></pre>
+        <p class="helper-text" data-ac-instruction-note hidden></p>
+        <h4>When the game offers it</h4>
+        <ul class="ac-points">{% for gate in item.gates %}<li>{{ gate }}</li>{% endfor %}</ul>
+        {% if item.claims %}<div class="ac-notice ac-notice-error" role="note"><p><strong>Shared ID</strong></p><ul>{% for note in item.claims %}<li>{{ note }}</li>{% endfor %}</ul></div>{% endif %}
+    </template>
+    {% endfor %}
+    {% for item in content %}
+    {% set key = 'c-' ~ item.owner ~ '--' ~ item.id %}
+    <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.effective_label|e('html_attr') }}" data-subtitle="Plugin · {{ item.owner|e('html_attr') }}" data-ac-meta="{{ item.metadata|json_encode|e('html_attr') }}" data-ac-policy="{{ item.policy|json_encode|e('html_attr') }}">
+        <dl class="ac-facts">
+            <dt>Wire name</dt><dd><code>{{ item.id }}</code> <span class="helper-text">The model and the game use this name; the label is display text.</span></dd>
+            <dt>Plugin</dt><dd><code>{{ item.owner }}</code> · declared in <code>content.actions</code>. Disable or uninstall the plugin to remove it.</dd>
+            <dt>Papyrus script</dt><dd><code>{{ item.script }}</code>.OnChimAction, answered with CHIM_API.CompleteRequest</dd>
+            <dt>Arguments</dt><dd>{% if item.params is empty %}None{% else %}{% for name, text in item.params %}<code>{{ name }}</code> {{ text }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</dd>
+            {% if item.replaces is defined and item.replaces is not empty %}<dt>Replaces</dt><dd>{% for builtin in item.replaces %}<code>{{ builtin }}</code>{% if not loop.last %}, {% endif %}{% endfor %} <span class="helper-text">Hidden while this action is offered, unless "Replace built-in actions" is off on the Behaviour tab.</span></dd>{% endif %}
+        </dl>
+        <div data-ac-advanced-meta></div>
+        <h4>Text sent to the model</h4>
+        <pre class="json-preview ac-instruction" data-ac-effective-instruction>{{ item.metadata.fields.description.effective }}</pre>
+        <p class="helper-text" data-ac-instruction-note>{{ item.metadata.fields.description.supplied is null ? 'The plugin\'s text. Edit Description to change it.' : 'Your saved Description. The plugin\'s text is its default.' }}</p>
+    </template>
+    {% endfor %}
+
+    {# The editor: one form with three tabs, one Save and one Reset to default. Built and filled by action-catalog.js. #}
+    {% set detail_content %}
+        <form class="ac-editor" data-ac-editor novalidate>
+            <div class="ac-close-guard" data-ac-guard role="group" aria-labelledby="ac-guard-text" hidden>
+                <p id="ac-guard-text">This action has unsaved changes.</p>
+                <div class="ac-meta-buttons">
+                    <button type="button" class="action-button secondary" data-ac-guard-stay>Keep editing</button>
+                    <button type="button" class="action-button secondary ac-danger-button" data-ac-guard-discard>Discard and close</button>
+                </div>
+            </div>
+            <div class="ac-tabs" role="tablist" aria-label="Edit action">
+                <button type="button" role="tab" id="ac-tab-text" aria-controls="ac-panel-text" aria-selected="true" data-ac-tab="text">Text</button>
+                <button type="button" role="tab" id="ac-tab-behaviour" aria-controls="ac-panel-behaviour" aria-selected="false" tabindex="-1" data-ac-tab="behaviour">Behaviour</button>
+                <button type="button" role="tab" id="ac-tab-offered" aria-controls="ac-panel-offered" aria-selected="false" tabindex="-1" data-ac-tab="offered">When offered</button>
+            </div>
+            <div class="action-modal-body" id="ac-detail-body">
+                <div class="ac-editor-top" data-ac-top></div>
+                <div class="ac-panel" role="tabpanel" id="ac-panel-text" aria-labelledby="ac-tab-text" data-ac-panel="text"></div>
+                <div class="ac-panel" role="tabpanel" id="ac-panel-behaviour" aria-labelledby="ac-tab-behaviour" data-ac-panel="behaviour" hidden></div>
+                <div class="ac-panel" role="tabpanel" id="ac-panel-offered" aria-labelledby="ac-tab-offered" data-ac-panel="offered" hidden></div>
+                <details class="ac-advanced">
+                    <summary>Advanced</summary>
+                    <div class="ac-advanced-body" data-ac-advanced></div>
+                </details>
+            </div>
+            <div class="ac-editor-bar">
+                <span class="ac-meta-status" data-ac-status role="status" tabindex="-1"></span>
+                <div class="ac-meta-buttons">
+                    <button type="button" class="action-button secondary ac-danger-button" data-ac-reset-all>Reset to default</button>
+                    <button type="submit" class="action-button save-button" data-ac-save>Save</button>
+                </div>
+            </div>
+        </form>
+    {% endset %}
+    {{ ui.modal('ac-detail-dialog', 'Action', {class: 'ac-editor-dialog', title_id: 'ac-detail-title',
+        subtitle: '', subtitle_id: 'ac-detail-subtitle', title_focus: true, close_attrs_html: 'data-ac-close',
+        close_label: 'Close editor', content_html: detail_content}) }}
+
+    {# Test an NPC: the offer preview. Filled by action-catalog.js; every server value is placed as text. #}
+    {% set test_content %}
+        <div class="action-modal-body ac-preview" data-ac-preview>
+            <form class="ac-preview-form" data-ac-preview-form novalidate>
                 <div class="ac-preview-row">
-                    <label for="ac-preview-q">Search NPCs</label>
+                    <label for="ac-preview-q">Find an NPC</label>
                     <div class="ac-preview-inline">
-                        <input type="search" id="ac-preview-q" autocomplete="off" spellcheck="false" aria-describedby="ac-preview-q-help">
+                        <input type="search" id="ac-preview-q" autocomplete="off" spellcheck="false" placeholder="Name, or empty for all">
                         <button type="button" class="action-button secondary" data-ac-preview-find>Find</button>
                     </div>
-                    <p class="helper-text" id="ac-preview-q-help">Search matches any of an NPC's stored text, so check the ID. Find with an empty search lists every NPC.</p>
                 </div>
                 <div class="ac-preview-row" data-ac-preview-results hidden>
                     <label for="ac-preview-list">Matching NPCs</label>
@@ -101,366 +270,26 @@
                 </div>
                 <div class="ac-preview-row">
                     <label for="ac-preview-id">Character ID</label>
-                    <input type="text" id="ac-preview-id" inputmode="numeric" autocomplete="off" spellcheck="false" aria-describedby="ac-preview-id-help">
-                    <p class="helper-text" id="ac-preview-id-help">Choose an NPC in the list or type its character ID.</p>
+                    <input type="text" id="ac-preview-id" inputmode="numeric" autocomplete="off" spellcheck="false">
                 </div>
-            </fieldset>
-            <div class="ac-preview-row ac-preview-request">
-                <label for="ac-preview-request">Request ID <span class="helper-text">(optional)</span></label>
-                <input type="text" id="ac-preview-request" autocomplete="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-4xxx-xxxx-xxxxxxxxxxxx" aria-describedby="ac-preview-request-help">
-                <p class="helper-text" id="ac-preview-request-help">The request ID of one recorded dialogue turn, as Request Logs show it. Leave it empty to use the NPC's latest recorded turn.</p>
-            </div>
-            <p class="ac-meta-error" id="ac-preview-error" role="alert" tabindex="-1" hidden></p>
-            <div class="ac-meta-buttons">
-                <button type="submit" class="action-button secondary advanced-options-button" data-ac-preview-show>Show preview</button>
-                <button type="button" class="action-button secondary" data-ac-preview-clear>Clear</button>
-            </div>
-        </form>
-        <div class="ac-preview-result" data-ac-preview-result aria-labelledby="ac-preview-result-title" hidden>
-            <h3 class="ac-preview-result-title" id="ac-preview-result-title" tabindex="-1"></h3>
-            <p class="ac-meta-status" data-ac-preview-status role="status"></p>
-            <div data-ac-preview-body></div>
-        </div>
-    {% endblock %}
-    {% endembed %}
-
-    {# chim: the stock Interact recipes. Built and filled by action-catalog.js from GET /edit/interact-compositions
-       only when Load recipes is pressed; every server value is placed as text. #}
-    {% embed 'components/card.twig' with {card: {class: 'ac-recipes', attrs_html: ' data-ac-recipes', id: 'ac-recipes-title', title: 'Interact Recipes', header: true}} %}
-    {% block body %}
-        <p class="ac-how">
-            The stock recipes CHIM ships for Interact: each is a short list of registered effects the game may run on its
-            target. A saved override can switch a recipe off, rename it, or change its failure narration and steps, and it
-            gets a new revision. The recipe ID, its target and its owner stay fixed, and Reset to stock removes every
-            override. A run the game already started keeps the plan it started with. Custom recipes are not available here.
-        </p>
-        <div class="ac-meta-buttons">
-            <button type="button" class="action-button secondary advanced-options-button" data-ac-recipes-load aria-describedby="ac-recipes-status">Load recipes</button>
-        </div>
-        <p class="ac-meta-status" id="ac-recipes-status" data-ac-recipes-status role="status" tabindex="-1">Not loaded. Nothing is read until you press Load recipes.</p>
-        <div data-ac-recipes-list></div>
-        <div class="ac-rc-editor" id="ac-rc-editor" data-ac-recipes-editor hidden></div>
-    {% endblock %}
-    {% endembed %}
-
-    <div class="full-width-section">
-        <div class="action-container">
-            <section class="filter-toolbar" id="entries" aria-label="Find actions">
-                <div class="filter-toolbar-top">
-                    <div class="live-search-wrap">
-                        <label class="sr-only" for="ac-search-input">Search by label, ID or owner</label>
-                        <input type="text" id="ac-search-input" placeholder="Search by label, ID or owner" autocomplete="off" spellcheck="false" aria-describedby="ac-summary">
-                        <div class="filter-summary" id="ac-summary" role="status">{{ total }} of {{ total }} shown{% if plugins.status != 'ok' %}; plugin declarations unavailable{% endif %}</div>
-                    </div>
-                    <div class="filter-actions">
-                        <button type="button" class="action-button secondary" data-ac-reset>Reset Filters</button>
-                    </div>
+                <div class="ac-preview-row">
+                    <label for="ac-preview-request">Request ID <span class="helper-text">(optional)</span></label>
+                    <input type="text" id="ac-preview-request" autocomplete="off" spellcheck="false" placeholder="Latest turn" aria-describedby="ac-preview-request-help">
+                    <p class="helper-text" id="ac-preview-request-help">One turn's ID from Request Logs.</p>
                 </div>
-                <div class="filter-toolbar-bottom">
-                    <div class="filter-groups">
-                        <div class="filter-group" role="radiogroup" aria-labelledby="ac-source-label">
-                            <div class="filter-group-label" id="ac-source-label">Source</div>
-                            <div class="filter-chip-row">
-                                <input type="radio" name="ac-source" id="ac-source-all" value="all" checked>
-                                <label for="ac-source-all">All</label>
-                                <input type="radio" name="ac-source" id="ac-source-builtin" value="builtin">
-                                <label for="ac-source-builtin">Built-in</label>
-                                <input type="radio" name="ac-source" id="ac-source-plugin" value="plugin">
-                                <label for="ac-source-plugin">Plugin</label>
-                            </div>
-                        </div>
-                    </div>
+                <p class="ac-meta-error" id="ac-preview-error" role="alert" tabindex="-1" hidden></p>
+                <div class="ac-meta-buttons">
+                    <button type="submit" class="action-button secondary" data-ac-preview-show>Show preview</button>
+                    <button type="button" class="action-button secondary" data-ac-preview-clear>Clear</button>
                 </div>
-            </section>
-
-            {% if plugins.status != 'ok' %}
-            <div class="ac-notice ac-notice-error" role="alert" data-ac-ext-note>
-                <p><strong>Plugin inventory unavailable.</strong> {{ plugins.message }}</p>
-                <p>This is not the same as an installation with no plugin actions. Only built-in actions are listed.</p>
-            </div>
-            {% elseif plugins.declarations is empty %}
-            <div class="ac-notice" data-ac-ext-note>
-                {% if plugins.installed == 0 %}
-                <p>No plugins are installed, so no plugin declarations are listed.</p>
-                {% elseif plugins.unreadable is not empty %}
-                <p>No readable manifest declares actions.</p>
-                {% else %}
-                <p>{{ plugins.installed }} installed {{ plugins.installed == 1 ? 'plugin declares' : 'plugins declare' }} no actions.</p>
-                {% endif %}
-                <p>A declared action appears by owner and ID. A declaration does not mean the action is registered or offered to any NPC.</p>
-            </div>
-            {% endif %}
-            {% if plugins.status == 'ok' and plugins.unreadable is not empty %}
-            <div class="ac-notice" data-ac-unreadable>
-                <p><strong>Manifests that could not be read.</strong> Their actions are unknown:</p>
-                <ul>
-                    {% for broken in plugins.unreadable %}
-                    <li><code>{{ broken.plugin_id }}</code> ({{ broken.state_label }})</li>
-                    {% endfor %}
-                </ul>
-            </div>
-            {% endif %}
-        </div>
-
-        <div class="table-container">
-            <table>
-                <caption class="sr-only">Actions CHIM can describe to the model</caption>
-                <colgroup>
-                    <col class="action-name-column">
-                    <col class="action-description-column">
-                    <col class="action-behavior-column">
-                    <col class="action-controls-column">
-                </colgroup>
-                <thead>
-                    <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col">Description</th>
-                        <th scope="col">Source</th>
-                        <th scope="col">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% if total == 0 %}
-                    <tr><td colspan="4">No actions found.</td></tr>
-                    {% endif %}
-                    {% for action in builtins %}
-                    {% set key = 'b-' ~ action.id %}
-                    <tr class="action-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="builtin" data-search="{{ [action.id, action.label, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% if action.metadata is defined %} data-search-fixed="{{ [action.id, action.family_label, action.owner]|join(' ')|lower|e('html_attr') }}"{% endif %}>
-                        <td data-label="Name">
-                            <div class="action-name-title">
-                                <span class="action-name-text">{{ action.label }}</span>
-                                <span class="action-row-status state-builtin">Built-in</span>
-                            </div>
-                            <code class="action-code-hint">{{ action.id }}</code>
-                        </td>
-                        <td data-label="Description">
-                            <p class="action-description-text"{% if action.metadata is defined %} data-ac-row-text{% endif %}>{{ action.summary ?: action.instruction }}</p>
-                        </td>
-                        <td data-label="Source">
-                            <div class="advanced-status-list">
-                                <span class="status-pill base">{{ action.family_label }}</span>
-                                {% if action.claims %}<span class="status-pill scope">Shared ID</span>{% endif %}
-                                {% if action.policy is defined %}<span class="status-pill scope" data-ac-policy-pill{{ action.policy.restricted is same as(true) ? '' : ' hidden' }}>Restricted</span><span class="status-pill custom" data-ac-cooldown-pill{{ action.policy.custom_cooldown is same as(true) ? '' : ' hidden' }}>Cooldown edited</span>{% endif %}
-                                {% if action.metadata is defined %}<span class="status-pill custom" data-ac-override-pill{{ action.metadata.has_overrides|default(false) is same as(true) ? '' : ' hidden' }}>Overridden</span>
-                                {% set sale_meta = action.metadata.fields.max_price is defined or action.metadata.sale_blocked_by_invalid_override is defined %}<span class="status-pill disabled" data-ac-blocked-pill{{ (action.metadata.sale_blocked_by_invalid_override|default(false) is same as(true) or action.metadata.blocked_by_invalid_override|default(false) is same as(true)) ? '' : ' hidden' }}>{{ sale_meta ? 'Sale unavailable' : 'Not offered' }}</span>{% endif %}
-                            </div>
-                            <code class="action-owner-hint">{{ action.owner }}</code>
-                        </td>
-                        <td data-label="Actions">
-                            <div class="action-row-buttons">
-                                <button type="button" class="action-button secondary advanced-options-button" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Details: {{ action.label|e('html_attr') }}">Details</button>
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                    {% for item in declarations %}
-                    {% set key = 'e-' ~ item.plugin_id ~ '--' ~ item.id %}
-                    <tr class="action-row" data-ac-row data-key="{{ key|e('html_attr') }}" data-source="plugin" data-search="{{ [item.id, item.label, item.plugin_id, item.plugin_name]|join(' ')|lower|e('html_attr') }}" data-search-fixed="{{ [item.id, item.plugin_id, item.plugin_name]|join(' ')|lower|e('html_attr') }}">
-                        <td data-label="Name">
-                            <div class="action-name-title">
-                                <span class="action-name-text">{{ item.label }}</span>
-                                <span class="action-row-status state-plugin">Plugin</span>
-                            </div>
-                            <code class="action-code-hint">{{ item.id }}</code>
-                        </td>
-                        <td data-label="Description">
-                            <p class="action-description-text">{{ item.registration_text }}</p>
-                        </td>
-                        <td data-label="Source">
-                            <div class="advanced-status-list">
-                                <span class="status-pill {{ item.registration == 'manifest_allows' ? 'custom' : 'disabled' }}">{{ item.registration_label }}</span>
-                                {% if item.claims %}<span class="status-pill scope">Shared ID</span>{% endif %}
-                                <span class="status-pill custom" data-ac-override-pill hidden>Overridden</span><span class="status-pill disabled" data-ac-blocked-pill hidden>Not offered</span>
-                            </div>
-                            <code class="action-owner-hint">{{ item.plugin_id }}</code>
-                        </td>
-                        <td data-label="Actions">
-                            <div class="action-row-buttons">
-                                <button type="button" class="action-button secondary advanced-options-button" data-ac-open="{{ key|e('html_attr') }}" aria-haspopup="dialog" aria-label="Details: {{ item.label|e('html_attr') }}">Details</button>
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            <div class="empty-filter-state" data-ac-empty hidden>
-                <p data-ac-empty-text>No actions match the current filters.</p>
-                <button type="button" class="action-button secondary" data-ac-reset>Reset Filters</button>
+            </form>
+            <div class="ac-preview-result" data-ac-preview-result aria-labelledby="ac-preview-result-title" hidden>
+                <h4 class="ac-preview-result-title" id="ac-preview-result-title" tabindex="-1"></h4>
+                <p class="ac-meta-status" data-ac-preview-status role="status"></p>
+                <div data-ac-preview-body></div>
             </div>
         </div>
-    </div>
-
-    {# One template per action, cloned into the modal body, as the donor's Advanced Options do. #}
-    {% for action in builtins %}
-    <template data-ac-detail="b-{{ action.id|e('html_attr') }}" data-title="{{ action.label|e('html_attr') }}" data-subtitle="Built-in · {{ action.family_label|e('html_attr') }} · {{ action.id|e('html_attr') }}">
-        <div class="advanced-options-content">
-            <section class="advanced-section">
-                <h4>Source and owner</h4>
-                <dl class="ac-facts">
-                    <dt>Protocol ID</dt><dd><code>{{ action.id }}</code> <span class="helper-text">{% if action.metadata is defined %}The label is display text only; the model and the game use the protocol ID.{% else %}The label is a plain reading of the ID.{% endif %}</span></dd>
-                    <dt>Source</dt><dd>Built-in, supplied with CHIM</dd>
-                    <dt>Owner</dt><dd><code>{{ action.owner }}</code></dd>
-                    {% if action.definition is defined %}
-                    <dt>Request flag</dt><dd>{% if action.definition.request_flag %}<code>{{ action.definition.request_flag }}</code>{% else %}None{% endif %}</dd>
-                    <dt>Scopes</dt><dd>{{ action.definition.scopes|join(', ') }}</dd>
-                    <dt>Receipt</dt><dd>{{ action.definition.receipt }}</dd>
-                    <dt>Confirmation</dt><dd>{{ action.definition.confirmation }}</dd>
-                    {% if action.definition.cooldown %}<dt>Cooldown</dt><dd>{{ action.definition.cooldown }}</dd>{% endif %}
-                    {% endif %}
-                    {% if action.summary %}<dt>Summary</dt><dd{% if action.metadata is defined %} data-ac-effective-summary{% endif %}>{{ action.summary }}</dd>{% endif %}
-                </dl>
-            </section>
-            {% if action.metadata is defined %}
-            {# The editor is built by action-catalog.js from this projection; every value is placed as text. #}
-            <section class="advanced-section ac-meta" data-ac-meta="{{ action.metadata|json_encode|e('html_attr') }}" aria-labelledby="ac-meta-title">
-                <h4 id="ac-meta-title">Edit metadata</h4>
-                <p class="helper-text">Saved overrides apply to this installation. The protocol ID and scopes stay the same.{% if action.metadata.fields.max_price is defined or action.metadata.sale_blocked_by_invalid_override is defined %} The price cap shown here is the one sales use; the limits listed elsewhere on this page are the bounds it may be set within.{% endif %}</p>
-                <div data-ac-meta-host><p class="ac-section-text">The editor could not start. The values above are read-only.</p></div>
-            </section>
-            {% endif %}
-            {% if action.policy is defined %}
-            {# Built by action-catalog.js from this projection; saved through /edit/action-policy. Every value is placed as text. #}
-            <section class="advanced-section ac-policy" data-ac-policy="{{ action.policy|json_encode|e('html_attr') }}"{% if action.policy_unreadable is defined %} data-ac-policy-unreadable{% endif %} aria-labelledby="ac-policy-title">
-                <h4 id="ac-policy-title">Who is offered this{% if action.policy.cooldown %}, and cooldown{% endif %}</h4>
-                <p class="helper-text">A second gate on top of the game: the game must still offer the action on the line. Restrictions here only remove it for the NPCs they name.</p>
-                <div data-ac-policy-host><p class="ac-section-text">The editor could not start. Nothing is restricted from this page.</p></div>
-            </section>
-            {% endif %}
-            <section class="advanced-section">
-                <h4>Instruction sent to the model</h4>
-                {% if action.metadata is defined %}
-                {# The effective description; action-catalog.js keeps this and the note current after a save. #}
-                <pre class="json-preview ac-instruction" data-ac-effective-instruction>{{ action.instruction }}</pre>
-                <div class="helper-text" data-ac-instruction-note>{{ action.metadata.fields.description.supplied is null ? 'Supplied text from the source. Edit metadata above can override it.' : 'Saved override from Edit metadata above. The supplied text is its default.' }}</div>
-                {% else %}
-                <pre class="json-preview ac-instruction">{{ action.instruction }}</pre>
-                <div class="helper-text">Supplied text from the source. Read-only.</div>
-                {% endif %}
-            </section>
-            {% if action.limitation %}
-            <section class="advanced-section">
-                <h4>Client compatibility</h4>
-                <p class="ac-section-text">{{ action.limitation }}</p>
-            </section>
-            {% endif %}
-            <div class="advanced-field-grid">
-                <section class="advanced-section">
-                    <h4>Model supplies</h4>
-                    {% if action.inputs is empty %}
-                    <p class="ac-section-text">{{ action.inputs_note }}</p>
-                    {% else %}
-                    <ul class="ac-points">
-                        {% for input in action.inputs %}<li><code>{{ input.field }}</code> {{ input.text }}</li>{% endfor %}
-                    </ul>
-                    <div class="helper-text">{{ action.inputs_note }}</div>
-                    {% endif %}
-                    <h5>Two-step mode</h5>
-                    <p class="ac-section-text">{{ action.two_step }}</p>
-                    {% if action.two_step_arguments is not empty %}
-                    <ul class="ac-points">
-                        {% for argument in action.two_step_arguments %}<li><code>{{ argument.field }}</code> {{ argument.text }}</li>{% endfor %}
-                    </ul>
-                    {% endif %}
-                </section>
-                <section class="advanced-section">
-                    <h4>Eligibility per turn</h4>
-                    <ul class="ac-points">
-                        {% for gate in action.gates %}<li>{{ gate }}</li>{% endfor %}
-                    </ul>
-                    <div class="helper-text">This is the definition only. Offer Preview shows whether an NPC was offered this action on a recorded turn, and why not.</div>
-                </section>
-            </div>
-            {% if action.claims %}
-            <section class="advanced-section danger-zone ac-claim" role="note">
-                <div>
-                    <h4>Shared ID</h4>
-                    <ul class="ac-points">{% for note in action.claims %}<li>{{ note }}</li>{% endfor %}</ul>
-                </div>
-            </section>
-            {% endif %}
-            <section class="advanced-section">
-                <details class="advanced-details">
-                    <summary>Technical Details</summary>
-                    <div class="advanced-details-body">
-                        <div class="advanced-status-list">
-                            <span class="status-pill base">Built-in</span>
-                            <span class="status-pill scope">{{ action.family_label }}</span>
-                            {% if action.claims %}<span class="status-pill disabled">Shared ID</span>{% endif %}
-                        </div>
-                        <dl class="ac-facts">
-                            <dt>Source file</dt><dd><code>{{ action.file }}</code></dd>
-                            {% if action.first_call %}<dt>Two-step first call shows</dt><dd><code>{{ action.first_call }}</code></dd>{% endif %}
-                            {% for pair in action.tech %}<dt>{{ pair[0] }}</dt><dd><code>{{ pair[1] }}</code></dd>{% endfor %}
-                        </dl>
-                    </div>
-                </details>
-            </section>
-        </div>
-    </template>
-    {% endfor %}
-    {% for item in declarations %}
-    {% set key = 'e-' ~ item.plugin_id ~ '--' ~ item.id %}
-    <template data-ac-detail="{{ key|e('html_attr') }}" data-title="{{ item.label|e('html_attr') }}" data-subtitle="Plugin · {{ item.plugin_name|e('html_attr') }} · {{ item.id|e('html_attr') }}">
-        <div class="advanced-options-content">
-            <section class="advanced-section">
-                <h4>Source and owner</h4>
-                <dl class="ac-facts">
-                    <dt>Protocol ID</dt><dd><code>{{ item.id }}</code> <span class="helper-text">The label is a plain reading of the ID, unless saved metadata gives a display label.</span></dd>
-                    <dt>Source</dt><dd>Plugin declaration in <code>provides.actions</code></dd>
-                    <dt>Plugin</dt><dd>{{ item.plugin_name }} · <code>{{ item.plugin_id }}</code></dd>
-                    <dt>State</dt><dd>{{ item.state_label }}</dd>
-                    <dt>Version</dt><dd>Installed {{ item.installed_version }}{% if item.folder_version != item.installed_version %}, folder holds {{ item.folder_version }}{% endif %}</dd>
-                </dl>
-            </section>
-            <section class="advanced-section">
-                <h4>Registration evidence</h4>
-                <div class="advanced-status-list"><span class="status-pill {{ item.registration == 'manifest_allows' ? 'custom' : 'disabled' }}">{{ item.registration_label }}</span></div>
-                <p class="ac-section-text">{{ item.registration_text }}</p>
-            </section>
-            {# Filled by action-catalog.js from GET /edit/action-metadata when these Details open; matched by exact owner and ID. #}
-            <section class="advanced-section ac-meta" data-ac-meta-remote data-owner="{{ item.plugin_id|e('html_attr') }}" data-id="{{ item.id|e('html_attr') }}" aria-labelledby="ac-meta-title">
-                <h4 id="ac-meta-title">Edit metadata</h4>
-                <p class="helper-text">Only an action whose accepted provider declares metadata can be edited here. Saved overrides apply to this installation while that provider offers the action. The protocol ID stays the same.</p>
-                <div data-ac-meta-host><p class="ac-section-text">The editor could not start. This action stays read-only here.</p></div>
-            </section>
-            <section class="advanced-section">
-                <h4>Instruction sent to the model</h4>
-                <p class="ac-section-text" data-ac-instruction-default>Written by the plugin's provider on each turn. The catalog does not call the provider, so no text is shown.</p>
-                <pre class="json-preview ac-instruction" data-ac-effective-instruction hidden></pre>
-                <div class="helper-text" data-ac-instruction-note hidden></div>
-            </section>
-            <section class="advanced-section">
-                <h4>Eligibility per turn</h4>
-                <ul class="ac-points">
-                    {% for gate in item.gates %}<li>{{ gate }}</li>{% endfor %}
-                </ul>
-                <div class="helper-text">This is the declaration only. Offer Preview lists a recorded turn's plugin offers, but not their current gates. Saved metadata applies only while its accepted provider offers the action.</div>
-            </section>
-            {% if item.claims %}
-            <section class="advanced-section danger-zone ac-claim" role="note">
-                <div>
-                    <h4>Shared ID</h4>
-                    <ul class="ac-points">{% for note in item.claims %}<li>{{ note }}</li>{% endfor %}</ul>
-                </div>
-            </section>
-            {% endif %}
-        </div>
-    </template>
-    {% endfor %}
-
-    {% set detail_content %}
-        <div class="ac-close-guard" data-ac-guard role="group" aria-labelledby="ac-guard-text" hidden>
-            <p id="ac-guard-text">This action has unsaved metadata changes.</p>
-            <div class="ac-meta-buttons">
-                <button type="button" class="action-button secondary" data-ac-guard-stay>Keep editing</button>
-                <button type="button" class="action-button secondary ac-danger-button" data-ac-guard-discard>Discard changes and close</button>
-            </div>
-        </div>
-        <div class="action-modal-body" id="ac-detail-body"></div>
     {% endset %}
-    {{ ui.modal('ac-detail-dialog', 'Action details', {class: 'advanced-options-panel', title_id: 'ac-detail-title',
-        subtitle: '', subtitle_id: 'ac-detail-subtitle', title_focus: true, close_attrs_html: 'data-ac-close',
-        close_label: 'Close action details', content_html: detail_content}) }}
-    <p class="ac-footnote">Only declared action metadata, built-in offer restrictions and cooldowns, and stock Interact recipe overrides can be saved here. Protocol IDs, scopes, recipe IDs and targets, settings and plugins are not changed.</p>
+    {{ ui.modal('ac-test-dialog', 'Test an NPC', {class: 'ac-wide-dialog', subtitle: 'Which actions one NPC was offered on a recorded turn, and why. Reads saved data only.', subtitle_id: 'ac-test-subtitle', close_attrs_html: 'data-ac-dialog-close', content_html: test_content}) }}
 {% endblock %}
 {% block scripts %}<script src="{{ ui_base_path|e }}/assets/action-catalog.js"></script>{% endblock %}

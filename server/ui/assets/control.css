@@ -4,16 +4,13 @@
 /* Donor .tab-content card; the page title is the shared header bar above it (page-shell.css). */
 .control-page .control-card { min-width:0; padding:20px; border:1px solid #3a3a3a; border-radius:8px; background:linear-gradient(135deg, rgba(42,42,42,.95), rgba(34,34,34,.98)); box-shadow:0 2px 8px rgba(0,0,0,.15), inset 0 1px rgba(255,255,255,.03); }
 
-/* Donor .btn-row and .btn-base buttons: blue primary paging, grey secondary options. Dialog actions keep the same look on .log-actions. */
+/* Donor .btn-row: the button row. Its .btn-base buttons take the shared small button (buttons.css); dialog links on .log-actions match it. */
 .control-page :is(.btn-row, .log-actions) { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 6px; }
-.control-page .btn-base, .control-page .log-actions > :is(a, button), .control-page #control-content > .error + a { display:inline-flex; align-items:center; justify-content:center; min-height:var(--chim-control-sm); padding:7px 12px; border:1px solid #595959; border-radius:6px; background:#3a3a3a; color:#f8f9fa; font-size:12px; font-weight:600; line-height:1.2; text-decoration:none; cursor:pointer; }
-.control-page .btn-primary { background:#2f5d87; border-color:#4677a4; color:#fff; }
-.control-page :is(.btn-base, .log-actions > a):hover { filter:brightness(1.15); color:#f8f9fa; }
-/* !important: the theme's body .btn-secondary background is !important, and it hid the selected row limit. */
-.control-page :is(.btn-base, .log-actions > a)[aria-current="true"] { border-color:rgba(242,124,17,.7) !important; background:#49301e !important; color:#ffc28b !important; }
-/* Donor .btn-linklike: the accent-tinted View control. */
-.control-page .btn-linklike { min-height:26px; padding:4px 8px; border:1px solid rgba(242,124,17,.35); border-radius:6px; background:rgba(242,124,17,.15); color:#f8f9fa; font-size:12px; font-weight:400; line-height:1.2; cursor:pointer; }
-.control-page .btn-linklike:hover { background:rgba(242,124,17,.22); filter:none; }
+.control-page .btn-base, .control-page .log-actions > :is(a, button), .control-page #control-content > .error + a { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; cursor:pointer; }
+/* Dialog links (not buttons) on .log-actions look like the shared small secondary button. */
+.control-page .log-actions > a, .control-page #control-content > .error + a { min-height:var(--chim-btn-height-sm); padding:4px 10px; border:1px solid var(--chim-btn-border); border-radius:var(--chim-btn-radius); background:var(--chim-btn-bg); color:var(--chim-btn-text); font-size:var(--chim-btn-font-size-sm); font-weight:var(--chim-btn-font-weight); line-height:1.15; }
+.control-page .log-actions > a:hover, .control-page #control-content > .error + a:hover { background:var(--chim-btn-bg-hover); color:var(--chim-btn-text); }
+.control-page .log-actions > a[aria-current="true"] { border-color:var(--chim-btn-selected-border); background:var(--chim-btn-selected-bg); color:var(--chim-btn-selected-text); }
 .control-page :is(.meta-line, .control-meta) { margin:10px 0 0; color:#aaa; font-size:.95em; }
 .control-page .empty-state { padding:12px 4px; color:#aaa; }
 
@@ -75,7 +72,7 @@
 
 /* Donor .modal-backdrop-lite and .modal-panel: centred 1100px panel, orange MagicCards title and Close in the head, scrolling body. */
 .control-page .control-payload-dialog { width:min(1100px, calc(100vw - 48px)); max-width:none; max-height:calc(100vh - 48px); padding:0; overflow:hidden; color:#f8f9fa; background:#212121; border:1px solid #464646; border-radius:12px; box-shadow:0 14px 48px rgba(0,0,0,.45); }
-.control-page .control-payload-dialog::backdrop { background:rgba(0,0,0,.55); }
+.control-page .control-payload-dialog::backdrop { background:rgba(0,0,0,.7); }
 .control-page .control-payload-dialog .modal-head { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:12px 16px; padding:16px 18px; border-bottom:1px solid rgba(242,124,17,.25); background:rgba(0,0,0,.18); }
 .control-page .control-payload-dialog .modal-title { margin:0; min-width:0; color:#f27c11; font:normal 18px/1.25 MagicCards,serif; word-spacing:6px; overflow-wrap:anywhere; }
 .control-page .control-payload-dialog .modal-body { max-height:calc(100vh - 160px); padding:18px; overflow:auto; }
@@ -101,7 +98,6 @@
 .control-page .severity-warn { border-color:rgba(214,151,38,.5); background:rgba(214,151,38,.18); color:#ffd58a; }
 .control-page .severity-info { border-color:rgba(70,119,164,.55); background:rgba(70,119,164,.2); color:#b5d6f5; }
 .control-page :is(.severity-debug, .severity-other) { border-color:rgba(140,140,140,.45); background:rgba(140,140,140,.15); color:#d0d0d0; }
-.control-page .btn-primary[data-page] { border-color:#565656 !important; background:#3b3b3b !important; color:var(--chim-text) !important; }
 
 /* Unported tabs: one-line limitation and links to related pages. */
 .control-page .control-unavailable p { margin:0 0 10px; max-width:70ch; }
@@ -203,12 +199,8 @@
 .control-page[data-control-tab="storage"] .pt-copy-inactive { border-color:rgba(140,140,140,.45); background:rgba(140,140,140,.15); color:#d0d0d0; }
 .control-page[data-control-tab="storage"] .pt-copy-restore { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
 .control-page[data-control-tab="storage"] .pt-copy-reason { color:#e5c48f; font-size:12px; }
-.control-page[data-control-tab="storage"] .btn-base { display:inline-flex !important; align-items:center; justify-content:center; min-width:0 !important; min-height:var(--chim-control-sm) !important; margin:0 !important; padding:7px 12px !important;
-    border:1px solid #595959 !important; border-radius:6px !important; background:#3a3a3a !important; color:#f8f9fa !important; box-shadow:none !important;
-    font-family:inherit !important; font-size:12px !important; font-weight:600 !important; line-height:1.2 !important; text-transform:none !important; letter-spacing:normal !important; cursor:pointer; }
-.control-page[data-control-tab="storage"] .btn-primary { border-color:#4677a4 !important; background:#2f5d87 !important; color:#fff !important; }
-.control-page[data-control-tab="storage"] .btn-base:hover { filter:brightness(1.15); }
-.control-page[data-control-tab="storage"] .btn-base:focus-visible { outline:2px solid #f27c11 !important; outline-offset:2px; }
+.control-page[data-control-tab="storage"] .btn-base { display:inline-flex !important; align-items:center; justify-content:center; min-width:0 !important; margin:0 !important; box-shadow:none !important;
+    font-family:inherit !important; text-transform:none !important; letter-spacing:normal !important; cursor:pointer; }
 .control-page[data-control-tab="storage"] .btn-base[aria-disabled="true"] { opacity:.55; cursor:not-allowed; filter:none; }
 .control-page[data-control-tab="storage"][data-pt-busy] .pt-copy-form input { opacity:.75; }
 .control-page[data-control-tab="storage"] .pt-copy-danger { border-color:#b54848 !important; background:#7d2a2a !important; color:#fff !important; }
@@ -283,8 +275,8 @@
 .control-page[data-control-tab="database"] .db-job .btn-base { margin-top:6px; }
 .control-page[data-control-tab="database"] .db-kept-list { margin:0; padding-left:18px; }
 .control-page[data-control-tab="database"] .db-kept-list li { margin-bottom:6px; }
-.control-page[data-control-tab="database"] .db-restore-dialog { max-width:min(560px, 92vw); padding:16px 18px; border:1px solid #4a4a4a; border-radius:8px; background:#232323; color:#e8e8e8; }
-.control-page[data-control-tab="database"] .db-restore-dialog::backdrop { background:rgba(0,0,0,.6); }
+.control-page[data-control-tab="database"] .db-restore-dialog { max-width:min(560px, 92vw); padding:16px 18px; border:1px solid #4a4a4a; border-radius:12px; background:#232323; color:#e8e8e8; }
+.control-page[data-control-tab="database"] .db-restore-dialog::backdrop { background:rgba(0,0,0,.7); }
 .control-page[data-control-tab="database"] .db-restore-dialog ul { padding-left:18px; }
 .control-page[data-control-tab="database"] .db-restore-dialog input[name="confirm"] { width:10rem; }
 .control-page[data-control-tab="database"] .db-maintenance { margin-top:22px; padding-top:14px; border-top:1px solid #3a3a3a; }

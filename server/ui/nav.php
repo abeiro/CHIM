@@ -9,7 +9,7 @@
  *
  * Hrefs are relative to the UI base path (/ui). Icons are shown in navigation only.
  *
- * settings.js keeps its own copy of the five Global category keys and labels (its `categories` object), because it
+ * settings.js keeps its own copy of the seven Global category keys and labels (its `categories` object), because it
  * switches those categories in place; keep the two in step.
  *
  */
@@ -38,7 +38,7 @@ $navigation = [
             ['key' => 'keys', 'icon' => '🔑', 'label' => 'API Keys', 'entity' => 'api-badge', 'href' => '/configuration?tab=keys'],
         ]],
         ['key' => 'world-behavior', 'label' => 'World & Behavior', 'items' => [
-            ['key' => 'npcbio', 'icon' => '🚪', 'label' => 'NPC Biographies', 'entity' => 'biography-template', 'href' => '/configuration?tab=npcbio'],
+            ['key' => 'npcbio', 'icon' => '📇', 'label' => 'NPC Biographies', 'entity' => 'biography-template', 'href' => '/configuration?tab=npcbio'],
             ['key' => 'oghma', 'icon' => '📜', 'label' => 'Oghma Infinium', 'entity' => 'oghma-custom', 'href' => '/configuration?tab=oghma'],
             ['key' => 'items', 'icon' => '📖', 'label' => 'Items', 'entity' => 'item-descriptions', 'href' => '/configuration?tab=items'],
             ['key' => 'animations', 'icon' => '🎭', 'label' => 'Animations', 'entity' => 'animations', 'href' => '/configuration?tab=animations'],
@@ -49,15 +49,17 @@ $navigation = [
         ]],
     ],
 
-    // The Settings sections: the five Global categories (settings_tab), then Profiles, Narrators and Player, which are
+    // The Settings sections: the seven Global categories (settings_tab), then Profiles, Narrators and Player, which are
     // their own pages (`page`). The CHIM menus show the categories in their Settings group and the pages under Characters.
     // The category keys stay as they were so saved links keep working.
     'settings' => [
-        ['key' => 'prompt-rechat', 'icon' => '💬', 'label' => 'Dialogue', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
         ['key' => 'global-connectors', 'icon' => '🔌', 'label' => 'Models', 'href' => '/configuration?tab=settings&settings_tab=global-connectors'],
-        ['key' => 'ai-memory', 'icon' => '🧠', 'label' => 'Memory', 'href' => '/configuration?tab=settings&settings_tab=ai-memory'],
-        ['key' => 'context-knowledge', 'icon' => '📚', 'label' => 'Context', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
-        ['key' => 'world', 'icon' => '🌍', 'label' => 'World rules', 'href' => '/configuration?tab=settings&settings_tab=world'],
+        ['key' => 'voice', 'icon' => '🎙️', 'label' => 'Voice', 'href' => '/configuration?tab=settings&settings_tab=voice'],
+        ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversation', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
+        ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Knowledge', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
+        ['key' => 'ai-memory', 'icon' => '💭', 'label' => 'Memory', 'href' => '/configuration?tab=settings&settings_tab=ai-memory'],
+        ['key' => 'world', 'icon' => '🌍', 'label' => 'World', 'href' => '/configuration?tab=settings&settings_tab=world'],
+        ['key' => 'lore', 'icon' => '📜', 'label' => 'Lore', 'href' => '/configuration?tab=settings&settings_tab=lore'],
         ['key' => 'profiles', 'icon' => '🗃️', 'label' => 'Profiles', 'href' => '/configuration?tab=profiles', 'page' => true, 'page_first' => true],
         ['key' => 'narration', 'icon' => '🗣️', 'label' => 'Narrators', 'href' => '/configuration?tab=narration', 'page' => true],
         ['key' => 'player', 'icon' => '🎮', 'label' => 'Player', 'href' => '/configuration?tab=player', 'page' => true],
@@ -87,7 +89,7 @@ $navigation = [
     // A tab with a `gap` is not available yet; the page says why. The selected playthrough travels with every tab link.
     'roleplay' => [
         ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
-            ['key' => 'eventlog', 'icon' => '📝', 'label' => 'Events', 'href' => '/?section=roleplay&tab=eventlog'],
+            ['key' => 'eventlog', 'icon' => '📝', 'label' => 'Event Log', 'href' => '/?section=roleplay&tab=eventlog'],
             ['key' => 'responselog', 'icon' => '💬', 'label' => 'AI Responses', 'href' => '/?section=roleplay&tab=responselog'],
         ]],
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
@@ -109,16 +111,16 @@ $navigation = [
     ],
 
     // Voice Samples comes first. Provider tabs follow the TTS connector order and use ?tab= links, which
-    // tts-studio-providers.js switches in place. `provider` tabs share the provider panel and start "Not Checked".
+    // tts-studio-providers.js switches in place. `provider` tabs share the provider panel and start "Not checked".
     'studio' => [
         ['key' => 'samples', 'label' => 'Voice Samples', 'href' => '/tts-studio', 'status' => 'Local', 'status_class' => 'configured', 'title' => 'Voice samples stored on this server'],
-        ['key' => 'pockettts', 'label' => 'PocketTTS', 'href' => '/tts-studio?tab=pockettts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'PocketTTS server voices', 'provider' => true],
-        ['key' => 'chatterbox', 'label' => 'Chatterbox', 'href' => '/tts-studio?tab=chatterbox', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Chatterbox server voices', 'provider' => true],
-        ['key' => 'xtts', 'label' => 'XTTS', 'href' => '/tts-studio?tab=xtts', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'XTTS server voices', 'provider' => true],
-        ['key' => 'higgs', 'label' => 'Higgs TTS 3', 'href' => '/tts-studio?tab=higgs', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Higgs TTS 3 reference voices', 'provider' => true],
-        ['key' => 'omnivoice', 'label' => 'OmniVoice', 'href' => '/tts-studio?tab=omnivoice', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'OmniVoice language library voices', 'provider' => true],
-        ['key' => 'cartesia', 'label' => 'Cartesia', 'href' => '/tts-studio?tab=cartesia', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Cartesia cloned voices', 'provider' => true],
-        ['key' => 'inworld', 'label' => 'Inworld', 'href' => '/tts-studio?tab=inworld', 'status' => 'Not Checked', 'status_class' => 'unconfigured', 'title' => 'Inworld cloned voices', 'provider' => true],
+        ['key' => 'pockettts', 'label' => 'PocketTTS', 'href' => '/tts-studio?tab=pockettts', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'PocketTTS server voices', 'provider' => true],
+        ['key' => 'chatterbox', 'label' => 'Chatterbox', 'href' => '/tts-studio?tab=chatterbox', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'Chatterbox server voices', 'provider' => true],
+        ['key' => 'xtts', 'label' => 'XTTS', 'href' => '/tts-studio?tab=xtts', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'XTTS server voices', 'provider' => true],
+        ['key' => 'higgs', 'label' => 'Higgs TTS 3', 'href' => '/tts-studio?tab=higgs', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'Higgs TTS 3 reference voices', 'provider' => true],
+        ['key' => 'omnivoice', 'label' => 'OmniVoice', 'href' => '/tts-studio?tab=omnivoice', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'OmniVoice language library voices', 'provider' => true],
+        ['key' => 'cartesia', 'label' => 'Cartesia', 'href' => '/tts-studio?tab=cartesia', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'Cartesia cloned voices', 'provider' => true],
+        ['key' => 'inworld', 'label' => 'Inworld', 'href' => '/tts-studio?tab=inworld', 'status' => 'Not checked', 'status_class' => 'unconfigured', 'title' => 'Inworld cloned voices', 'provider' => true],
         ['key' => 'fallbacks', 'label' => 'Fallback Voices', 'href' => '/tts-studio?tab=fallbacks', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global race and gender voice fallbacks used by every TTS connector'],
         ['key' => 'fillers', 'label' => 'Filler Voices', 'href' => '/tts-studio/fillers', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Manage short hesitations while waiting for NPC replies', 'own_page' => true],
         ['key' => 'pronunciations', 'label' => 'Pronunciations', 'href' => '/tts-studio/pronunciations', 'status' => 'Global', 'status_class' => 'configured', 'title' => 'Global pronunciation dictionary applied to spoken audio for every TTS connector', 'own_page' => true],
@@ -169,15 +171,14 @@ $navigation['chim'] = [
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
     ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
-        ['locations', 'oghma', 'items', 'animations', 'actions'])],
-    // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
+        ['oghma', 'items', 'animations', 'actions', 'locations'])],
+    // The seven Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section.
-    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => array_merge(
-        $pick(['settings'], array_keys($categories), $categories),
-        $pick(['hub'], ['prompts', 'serverplugins'])
-    )],
+    ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], array_keys($categories), $categories)],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],
         ['llm', 'ttscfg', 'sttcfg', 'ittcfg', 'musiccfg', 'keys'])],
+    // Prompts Manager and Server Plugins: their own small section, so the Settings bar fits two lines on a laptop.
+    ['key' => 'tools', 'menu' => 'settings', 'label' => 'Tools', 'items' => $pick(['hub'], ['prompts', 'serverplugins'])],
 ];
 
 $navigation['chim'] = array_values(array_filter($navigation['chim'], static fn (array $section): bool => $section['items'] !== []));

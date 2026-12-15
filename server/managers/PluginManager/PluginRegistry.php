@@ -23,6 +23,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Managers\ActionsManager\ContentActionFile;
 use Chim\Managers\PluginManager\Api\PluginApi;
 use RuntimeException;
 
@@ -157,6 +158,8 @@ final class PluginRegistry
                 'npc_bios' => self::npcBios($manifest),
                 // The World Oghma rules of "content.world_rules" and their panel labels, read once here as well.
                 'world_rules' => self::readWorldRules($manifest),
+                // The data-only actions of "content.actions", checked and read once here as well.
+                'content_actions' => self::readContentActions($manifest),
             ];
         }
 
@@ -231,6 +234,38 @@ final class PluginRegistry
         $problems = [];
 
         return PluginWorldRules::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['world_rules'], '"content.world_rules"', $manifest->id, $problems);
+    }
+
+    /**
+     * Reads the plugin's "content.actions" file, already checked when its manifest was read; none without one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function readContentActions(PluginManifest $manifest): array
+    {
+        if (!isset($manifest->content['actions'])) {
+            return [];
+        }
+        $problems = [];
+
+        return ContentActionFile::read($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['actions'], '"content.actions"', $manifest->id, $problems);
+    }
+
+    /**
+     * Returns the data-only actions of every enabled plugin, by plugin id, in load order.
+     *
+     * @return array<string, list<array<string, mixed>>>
+     */
+    public function contentActions(): array
+    {
+        $actions = [];
+        foreach ($this->plugins as $id => $plugin) {
+            if (($plugin['content_actions'] ?? []) !== []) {
+                $actions[(string) $id] = $plugin['content_actions'];
+            }
+        }
+
+        return $actions;
     }
 
     /**

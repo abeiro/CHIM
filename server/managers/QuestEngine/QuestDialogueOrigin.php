@@ -22,6 +22,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\QuestEngine;
 
+use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\QueuedMessage;
 use Chim\Managers\CharacterManager\FactionObservation;
@@ -178,7 +179,7 @@ final class QuestDialogueOrigin
         $speaker = $result['speaker_character_id'] ?? null;
         $text = $speech['text'] ?? null;
         $delivered = $message->getStatus() === MessageStatus::Delivered && $message->getId() === $messageId
-            && $message->getRequestScope() === 'player' && $message->getRequestId() === $request
+            && $message->getRequestScope() === DialogueRechat::scope($requestPayload) && $message->getRequestId() === $request
             && $asked !== null && $asked['playthrough_id'] === $playthrough && $asked['session_id'] === $session
             && $asked['chain_id'] === $chain
             && ($payload['type'] ?? null) === 'dialogue.result' && ($result['kind'] ?? null) === 'npc_reply'

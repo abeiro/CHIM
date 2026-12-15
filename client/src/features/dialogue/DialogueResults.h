@@ -73,11 +73,14 @@ namespace chim {
         // narrator line, so a pause or sparse input cannot stall it; otherwise returns after one atomic load.
         static void pollNarratorWait();
 
+        // The scripted scheduler cannot borrow a responder or member of the active player exchange.
+        static bool reservedForPlayer(const std::string& argRid);
+
         // Invalidates the exchange across new input, disconnect and load, and drops every stored
         // Rechat sleep offer, including ones kept after the exchange already ended. A direct companion
         // offer is left stored.
-        // Also stops a multi-actor Director scene admitted for that exchange.
-        static void resetRechat(bool argCloseServer = false);
+        // A player interruption preserves negotiated independent casts. Load and disconnect always reset all.
+        static void resetRechat(bool argCloseServer = false, bool argPlayerOnly = false);
 
         // Game thread, after each player cell event. Ends the exchange, on the server too, once the player has left
         // the place its root line was spoken in: an interior is its own place, and every exterior cell of one

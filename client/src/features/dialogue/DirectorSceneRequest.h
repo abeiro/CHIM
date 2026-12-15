@@ -10,6 +10,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -28,6 +29,7 @@ namespace chim {
 
         // Installs the playback callbacks. Call once after the playback worker has started.
         static void install();
+        static void startMultichat();
 
         // Game thread. True when this connection's director_scene capability is current and the
         // player has explicitly selected at least two eligible group members.
@@ -44,10 +46,27 @@ namespace chim {
             std::int64_t  characterId = 0;
         };
 
+        // The microphone hold can stop a shared-queue scene before its addressee is transcribed.
+        struct HeldCast {
+            std::string conversationId;
+            std::uint64_t connection = 0;
+            std::vector<MomentActor> members;
+        };
+        static HeldCast captureSharedCast(const LoadSession& argSession);
+
         // Game thread. Queues the automatic scene the server offered as argMomentId (DirectorMoment) for exactly
         // argRoster, in the offered order: moment_id instead of text, and no action offers. One actor is allowed.
         // Refused, with a log line only, while another scene request is still being planned.
-        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession);
+        static bool sendMoment(const std::string& argMomentId, const std::vector<MomentActor>& argRoster, const LoadSession& argSession,
+            bool argAmbient = false);
+        // Game thread. End idle scenes as soon as either member leaves earshot, even while planning.
+        static void checkAmbient(const std::function<bool(const MomentActor&, const MomentActor&)>& argAudible);
+        // Snapshot actors claimed by pending or playing plans. False means no additional scene can start.
+        static bool availableForPair(std::vector<RE::FormID>& argReserved);
+        // Only the exact chain that reserved this actor can present its voice.
+        static bool reservedForScene(const std::string& argRid, const std::string& argExceptChain = {});
+        // On a direct address, retire only the script that owns this exact actor. Return its original conversation ID.
+        static std::string joinCast(const MomentActor& argMember, const LoadSession& argSession, std::vector<MomentActor>& argCast);
 
         // API worker. The fetched dialogue.director.scene payload for argMessageId.
         static void onPlan(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);
@@ -58,8 +77,13 @@ namespace chim {
         // Any thread. Drops a scene request that has not been admitted and unblocks a line wait.
         static void cancel();
 
-        // Playback worker. Retires the failed scene and its server queue without affecting later input.
-        static void abort(const std::string& argChainId);
+        // True when a second Director instruction should preserve the existing cast.
+        static bool hasConcurrentScene();
+        static void yieldSharedQueue();
+        // Free the slot after the last completed turn.
+        static void finish(const std::string& argChainId);
+        // Retire only the failed scene on both peers.
+        static void abort(const std::string& argChainId, bool argNotifyServer = true);
 
         // One actor frozen on the roster for follow_actor or inspect. followConnection is set for follow_actor.
         struct FrozenTarget {

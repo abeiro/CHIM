@@ -3,18 +3,11 @@
 /**
  * Handles dialogue.combat_bark: one short line an NPC calls out while it fights, decided, voiced, cancelled and receipted on its own.
  *
- * The game sends the same fields as dialogue.companion_comment: playthrough
- * and session UUIDs, a fresh chain UUID, game times and the fighting NPC's
- * RID and character ID. Under the active playthrough lock (the same one
- * player dialogue and loads take) the server checks the load session, the
- * speaker's identity and exclusion, its conversation model, that nothing
- * else is being said, and the one combat bark time the playthrough keeps
- * (CombatBarkAdmission). Only when every check passes is that time moved and
- * the bark queued, in the same transaction, so two barks never both pass on
- * the same old time. A refused bark is answered 200 "skipped"; an admitted
- * one 202, after which one speech-only line is generated and, when a voice
- * is configured and works, voiced. Without a voice the line is still
- * delivered as text.
+ * A single request claims the playthrough cooldown under the active dialogue lock.
+ * Two fighters may share that check when they name each other's chain, arrive within
+ * two seconds and the first bark is still live. Each still needs its own registered
+ * speaker, current session, model and independent queue message. A refusal returns
+ * 200 skipped. An admission returns 202 before generating one short line.
  *
  * A bark lives in its own queue scope (combat_bark) for 15 seconds. A
  * cancel with combat_bark_only names the chain and session and cannot reach
@@ -121,11 +114,11 @@ final class CombatBarkDialogue
     /**
      * Returns the bark request in its stored form, or fails on anything the game could not have sent.
      *
-     * Only the companion comment's fields are kept; anything else in the body is dropped.
+     * The optional partner chain links two separate requests from one combat check.
      *
      * @param array<string, mixed> $wire
      * @return array{type: string, playthrough_id: string, session_id: string, chain_id: string, gamets: int, gametm: int,
-     *     speaker_rid: string, speaker_character_id: int}
+     *     speaker_rid: string, speaker_character_id: int, partner_chain?: string}
      * @throws InvalidArgumentException When a field is missing or invalid, or a retired load field is sent.
      */
     public static function validate(array $wire): array
@@ -144,7 +137,7 @@ final class CombatBarkDialogue
             throw new InvalidArgumentException('A registered NPC speaker is required.');
         }
 
-        return [
+        $input = [
             'type' => self::TYPE,
             'playthrough_id' => self::uuid($wire['playthrough_id'] ?? null, 'playthrough_id'),
             'session_id' => self::uuid($wire['session_id'] ?? null, 'session_id'),
@@ -154,6 +147,19 @@ final class CombatBarkDialogue
             'speaker_rid' => $rid->value,
             'speaker_character_id' => $npcId,
         ];
+        if (($wire['multichat'] ?? false) === true) {
+            $input['multichat'] = true;
+            $input['conversation_id'] = self::uuid($wire['conversation_id'] ?? null, 'conversation_id');
+            $input['generations'] = ($wire['generations'] ?? null) === 1 ? 1 : 2;
+        }
+        if (isset($input['multichat']) && array_key_exists('partner_chain', $wire)) {
+            $input['partner_chain'] = self::uuid($wire['partner_chain'], 'partner_chain');
+            if ($input['partner_chain'] === $input['chain_id']) {
+                throw new InvalidArgumentException('A bark cannot be its own partner.');
+            }
+        }
+
+        return $input;
     }
 
     /**
@@ -194,8 +200,11 @@ final class CombatBarkDialogue
                 ->resolve(ActorReferenceResolver::REFERENCE_TYPE, $input['speaker_rid'], $request->requestId);
             $resolved = $actor->stableId === $npcId;
             $period = $resolved ? $this->period($npcId) : null;
-            $reason = $this->refusal($input, $resolved, $actor->formId, $now, $expires);
-            if ($reason === null && !$this->admission($playthrough)->admit($period['seconds'], $now)) {
+            // A longer per-NPC cooldown cannot be shortened by pairing with another fighter.
+            $partner = $resolved && isset($input['partner_chain']) ? $record->partnerCharacter($input, $now) : null;
+            $paired = $partner !== null && $this->period($partner)['seconds'] >= $period['seconds'];
+            $reason = $this->refusal($input, $resolved, $actor->formId, $now, $expires, $paired);
+            if ($reason === null && !$paired && !$this->admission($playthrough)->admit($period['seconds'], $now)) {
                 $reason = 'cooling_down';
             }
             DialogueRequest::create(
@@ -244,7 +253,12 @@ final class CombatBarkDialogue
             }
             $name = $npc->getCanonicalName();
             $ttsId = false;
-            $text = $this->line($input, $request, $npc, $name, $llmId, $expires, $ttsId);
+            $release = DialogueRechat::acquireGeneration($input, static fn (): bool => !$current());
+            try {
+                $text = $this->line($input, $request, $npc, $name, $llmId, $expires, $ttsId);
+            } finally {
+                $release?->__invoke();
+            }
             if ($text === null || !$current()) {
                 return;
             }
@@ -261,12 +275,13 @@ final class CombatBarkDialogue
                 }
                 ContextManager::createDefault()->record(self::speechEvent($input, $request->requestId, $name, $speech['text']), [
                     ContextManager::MESSAGE_ID => $id,
-                ]);
+                ] + DialogueEventRecorder::conversationMetadata($input));
                 $message = $this->messages->complete($id, [
                     'type' => 'dialogue.result',
                     'session_id' => $input['session_id'],
                     'origin_request_id' => $request->requestId,
                     'chain_id' => $input['chain_id'],
+                    ...array_intersect_key($input, ['conversation_id' => true]),
                     'result' => [
                         'kind' => self::KIND,
                         'speaker_rid' => $input['speaker_rid'],
@@ -282,6 +297,8 @@ final class CombatBarkDialogue
                 $this->messages->announce($envelope['result']);
                 self::turnHooks($input, $name)->completed($request->requestId, $text);
             }
+        } catch (GenerationCancelled) {
+            return;
         } catch (Throwable $exception) {
             Logger::log(Logger::ERROR, 'CombatBark', "Combat bark {$request->requestId} failed (" . $exception::class . ').');
         } finally {
@@ -414,7 +431,7 @@ final class CombatBarkDialogue
      *
      * @param array<string, mixed> $input
      */
-    private function refusal(array $input, bool $resolved, mixed $formId, DateTimeImmutable $now, DateTimeImmutable $expires): ?string
+    private function refusal(array $input, bool $resolved, mixed $formId, DateTimeImmutable $now, DateTimeImmutable $expires, bool $paired): ?string
     {
         $npcId = $input['speaker_character_id'];
         if (!$resolved) {
@@ -431,6 +448,9 @@ final class CombatBarkDialogue
             return 'no_model';
         }
         $busy = [...self::BUSY_SCOPES, CompanionReading::QUEUE_SCOPE, 'narrator:' . $input['playthrough_id']];
+        if ($paired) {
+            $busy = array_diff($busy, [self::SCOPE]);
+        }
         if (QueuedMessage::hasLiveInScopes($busy, $now) || CompanionReading::hasPendingPassage($input['playthrough_id'], $input['session_id'])) {
             return 'busy';
         }

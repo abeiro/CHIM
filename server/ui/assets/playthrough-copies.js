@@ -398,7 +398,7 @@
 
     function render() {
         if (loadFailed && !data) {
-            const retry = actionButton('Try again', {className: 'btn-base btn-primary'});
+            const retry = actionButton('Try again', {className: 'btn-base btn-secondary'});
             retry.addEventListener('click', () => { content.replaceChildren(el('p', {role: 'status', text: 'Loading saves…'})); refresh(); });
             content.replaceChildren(el('p', {className: 'error', role: 'alert', text: loadFailed === FORBIDDEN ? READ_FAILED + ' ' + FORBIDDEN : READ_FAILED}), el('div', {className: 'btn-row'}, retry));
             return;
