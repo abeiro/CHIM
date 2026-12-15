@@ -87,7 +87,7 @@
 {% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-ratings.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>
 {% elseif roleplay_tab == 'memory' %}<script src="{{ ui_base_path|e }}/assets/roleplay-memories.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memory-edits.js"></script>
 {% elseif page_tab == 'adventure' %}<script src="{{ ui_base_path|e }}/assets/roleplay-adventure.js"></script>
-{% elseif roleplay_tab == 'backgroundlife' %}<script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl.js"></script>
+{% elseif roleplay_tab == 'backgroundlife' %}<script src="{{ ui_base_path|e }}/assets/place-icons.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl.js"></script>
 {% elseif roleplay_tab == 'questgen' %}<script src="{{ ui_base_path|e }}/assets/quest-authoring.js"></script>
 {% elseif roleplay_tab == 'soulgaze' %}<script src="{{ ui_base_path|e }}/assets/roleplay-soulgaze-gallery.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-soulgaze.js"></script>
 {% elseif roleplay_tab == 'diaries' and not roleplay_scope_present and requested_diary.local|default(false) and requested_diary.playthrough_id|default(null) and requested_diary.session_id|default(null) %}<script src="{{ ui_base_path|e }}/assets/roleplay-diaries.js"></script>{% endif %}

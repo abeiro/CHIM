@@ -25,7 +25,6 @@ ChimUi.page('locations', ctx => {
     // Location IDs stay decimal strings from the server to the URL and back; they are never turned into numbers.
     const isId = value => typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n;
     const el = {
-        tabs: [...root.querySelectorAll('[data-location-tab]')],
         sources: [...root.querySelectorAll('[data-location-source]')],
         filters: root.querySelector('[data-location-filters]'),
         clearFilters: root.querySelector('[data-location-clear-filters]'),
@@ -51,8 +50,8 @@ ChimUi.page('locations', ctx => {
     let record = null, detailSequence = 0, detailController = null, disposed = false;
 
     const focusRests = control => [control, document.body, null].includes(document.activeElement);
-    // Only writes carry the X-Chim-Request marker. data-api-base on this page already ends in /locations.
-    const api = (path, options = {}) => ctx.api.json(ctx.url.edit(path), {...options, purpose: options.body !== undefined ? MARKER : undefined});
+    // Only writes carry the X-Chim-Request marker. data-api-base is the shared /api/v1/edit base of the library pages.
+    const api = (path, options = {}) => ctx.api.json(ctx.url.edit('/locations' + path), {...options, purpose: options.body !== undefined ? MARKER : undefined});
     const describe = error => ({
         stale_revision: 'This location was changed elsewhere since you opened it.',
         inactive_playthrough: 'The playthrough this location was opened with is no longer the current one, or no playthrough is active.',
@@ -105,13 +104,9 @@ ChimUi.page('locations', ctx => {
     const paintScope = () => {
         const source = list.filters.source;
         el.heading.textContent = ['custom', 'shared', 'playthrough'].includes(source) ? 'Custom Locations' : (source === 'game' ? 'Game Locations' : 'All Locations');
-        let text = 'Game locations come from the game and keep their own data; open one to give it a shown name, description, type or hide it from prompts. These overrides survive every resync.';
-        if (source !== 'game') {
-            text += list.playthroughId === null
-                ? ' No playthrough is active: custom locations of a playthrough are not listed, and custom locations cannot be changed until one is.'
-                : ' Custom locations are shared by every playthrough or belong to the current one; open one to edit it.';
-        }
-        el.scope.textContent = text;
+        el.scope.textContent = source !== 'game' && list.playthroughId === null
+            ? 'No playthrough is active: custom locations of a playthrough are not listed, and custom locations cannot be changed until one is.'
+            : '';
     };
     const paintControls = () => {
         el.prev.disabled = list.loading || list.offset === 0;
@@ -121,11 +116,6 @@ ChimUi.page('locations', ctx => {
         el.add.disabled = list.playthroughId === null;
         el.add.title = list.playthroughId === null ? 'Load a save first: custom locations are created for the active playthrough.' : '';
         const source = list.filters.source;
-        for (const tab of el.tabs) {
-            const chosen = tab.dataset.locationTab === 'custom' ? ['custom', 'shared', 'playthrough'].includes(source) : !['custom', 'shared', 'playthrough'].includes(source);
-            tab.classList.toggle('active', chosen);
-            tab.setAttribute('aria-pressed', String(chosen));
-        }
         for (const button of el.sources) {
             const chosen = button.dataset.locationSource === source;
             button.classList.toggle('active', chosen);
@@ -155,12 +145,29 @@ ChimUi.page('locations', ctx => {
     };
     const badges = item => (item.overridden ? ' <span class="locations-badge locations-badge-override" title="Has overrides from this page">Edited</span>' : '')
         + (item.hidden ? ' <span class="locations-badge locations-badge-hidden" title="Left out of prompts">Hidden</span>' : '');
+    // The game's own map icon (drawn from the player's map.swf) when the location's map marker has one, else
+    // CHIM's glyph for that icon type, else the glyph its location types give.
+    const iconHtml = item => {
+        const icons = window.ChimPlaceIcons;
+        const kind = (Number.isInteger(item.map_icon) && icons.kindOfMarker(item.map_icon)) || icons.kindOf(item.tags.map(tag => tag.toLowerCase()));
+        const game = Number.isInteger(item.map_icon) ? icons.gameIconHtml(item.map_icon, 22, kind.label) : null;
+        return `<span class="locations-icon" title="${escape(kind.label)}">${game ?? icons.svgHtml(kind)}</span>`;
+    };
+    // Where a location sits, so same-named places read apart (as NPCs are told it): the interior of a same-named
+    // place, or the place it is in. A parent that is the hold says nothing the Hold column does not.
+    const whereText = item => {
+        const parent = item.parent;
+        if (!parent || (item.hold && item.hold.location_id === parent.location_id)) return '';
+        return parent.name.trim().toLowerCase() === item.name.trim().toLowerCase() ? 'Inside ' + parent.name : 'In ' + parent.name;
+    };
     const paintList = () => {
         const focused = document.activeElement?.closest?.('[data-location-id]')?.dataset.locationId;
         el.list.innerHTML = list.items.map(item => {
             const cleared = item.cleared === null ? '—' : (item.cleared ? 'Yes' : 'No');
-            const renamed = item.kind === 'game' && item.game_name !== item.name ? `<small class="locations-muted">Game name: ${escape(item.game_name)}</small>` : '';
-            return `<tr><td><button type="button" class="location-open" data-location-id="${escape(item.location_id)}">${escape(item.name)}</button>${badges(item)}${renamed}</td>`
+            const where = whereText(item);
+            const renamed = (where ? `<small class="locations-muted">${escape(where)}</small>` : '')
+                + (item.kind === 'game' && item.game_name !== item.name ? `<small class="locations-muted">Game name: ${escape(item.game_name)}</small>` : '');
+            return `<tr><td>${iconHtml(item)}<button type="button" class="location-open" data-location-id="${escape(item.location_id)}">${escape(item.name)}</button>${badges(item)}${renamed}</td>`
                 + `<td><span class="locations-badge locations-badge-${escape(item.kind)}">${escape(KIND_LABEL[item.kind] || item.kind)}</span></td>`
                 + `<td>${escape(item.hold ? item.hold.name : '—')}</td><td>${escape(tagsText(item.tags))}</td><td>${escape(cleared)}</td></tr>`;
         }).join('');
@@ -717,7 +724,6 @@ ChimUi.page('locations', ctx => {
         if (target === undefined || !rows[target]) return;
         event.preventDefault(); rows[target].focus();
     });
-    for (const tab of el.tabs) tab.addEventListener('click', () => applyFilters({source: tab.dataset.locationTab === 'custom' ? 'custom' : 'all'}, tab));
     for (const button of el.sources) button.addEventListener('click', () => applyFilters({source: button.dataset.locationSource}, button));
     el.filters.addEventListener('submit', event => {
         event.preventDefault();
@@ -750,6 +756,7 @@ ChimUi.page('locations', ctx => {
     list.offset = Number.isSafeInteger(startOffset) && startOffset >= 0 && startOffset % PAGE === 0 ? startOffset : 0;
     paintControls(); paintScope();
     loadList(list.offset);
+    window.ChimPlaceIcons.loadGame(root.dataset.apiRoot || '').then(found => { if (found && !disposed && list.items.length) paintList(); });
     if (isId(startId)) select(startId);
     return () => { disposed = true; list.sequence++; detailSequence++; list.controller?.abort(); detailController?.abort(); };
 }, {root: '.locations-page', legacyRedirect: {

@@ -63,6 +63,10 @@ class AbstractLocationMarker
     #[ORM\Column(type: 'boolean', options: ['default' => false])]
     protected bool $disabled = false;
 
+    /** The game's map icon (MARKER_TYPE) of a map marker, when the game sent one. */
+    #[ORM\Column(name: 'map_icon', type: 'smallint', nullable: true)]
+    protected ?int $mapIcon = null;
+
     /**
      * Returns the marker type, such as map_marker.
      */

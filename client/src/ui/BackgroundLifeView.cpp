@@ -7,6 +7,7 @@
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglPlaces.h"
 #include "features/bgl/BglTerrain.h"
+#include "features/locations/MapIconSync.h"
 #include "features/bgl/BglRoster.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
@@ -845,6 +846,9 @@ namespace chim {
         if (prisma && view && compatible && generation == latestGeneration.load()) {
             const auto message = "{\"opening\":\"" + std::to_string(opening) + "\",\"places\":" + BglPlaces::payload() + "}";
             api(prisma)->InteropCall(view, "chim4BglSetPlaces", message.c_str());
+            // The game's own map icons, converted by the server from this game's map.swf; "{}" until it has them.
+            const auto icons = "{\"opening\":\"" + std::to_string(opening) + "\",\"icons\":" + MapIconSync::get().payload() + "}";
+            api(prisma)->InteropCall(view, "chim4BglSetMapIcons", icons.c_str());
             // The game's own local maps saved on the player's visits (BglLocalMap), after the towns they belong to.
             const auto maps = "{\"opening\":\"" + std::to_string(opening) + "\",\"localMaps\":" + BglLocalMap::payload() + "}";
             api(prisma)->InteropCall(view, "chim4BglSetLocalMaps", maps.c_str());
