@@ -378,7 +378,7 @@
 .action-catalog-page .ac-row-main:hover:not(:disabled) { filter: none; }
 .action-catalog-page .ac-tabs [role="tab"] { transition: none; padding: 9px 14px !important; border-bottom: 2px solid transparent !important; color: var(--chim-text-muted, #aaa69e) !important; font-weight: 600; }
 .action-catalog-page .ac-tabs [role="tab"][aria-selected="true"] { border-bottom-color: var(--chim-accent, #f27c11) !important; color: var(--chim-text, #f5f1e8) !important; }
-.action-catalog-page .ac-small-button { min-height: 24px !important; padding: 2px 8px !important; font-size: 0.76rem !important; }
+.action-catalog-page .ac-small-button { min-height: var(--chim-btn-height-sm) !important; padding: 4px 10px !important; font-size: var(--chim-btn-font-size-sm) !important; }
 @media (max-width: 760px) {
     .action-catalog-page .ac-tabs [role="tab"] { padding: 9px 10px !important; }
 }

@@ -104,9 +104,9 @@
 /* The shell's button theme sets every button with !important (as for .bgl-state-filter), so the chosen view and filter do too. */
 body.herika-pilot .roleplay-page [data-soulgaze] button.sg-view[aria-pressed="true"],
 body.herika-pilot .roleplay-page [data-soulgaze] button.sg-filter[aria-pressed="true"] {
-    border-color: rgb(242, 124, 17) !important;
-    background-color: rgba(242, 124, 17, 0.18) !important;
-    color: rgb(242, 124, 17) !important;
+    border-color: var(--chim-btn-selected-border) !important;
+    background-color: var(--chim-btn-selected-bg) !important;
+    color: var(--chim-btn-selected-text) !important;
 }
 /* Upload is a label around a file input, so it gets the button look here. */
 body.herika-pilot .roleplay-page [data-soulgaze] .sg-upload { padding: 4px 12px; border: 1px solid rgba(255, 255, 255, 0.25); border-radius: 4px; background: #383838; font-weight: 600; }

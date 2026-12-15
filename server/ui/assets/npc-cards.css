@@ -237,25 +237,18 @@
     .npc-editor-tabs [role="tab"] { flex-direction:row; gap:6px; padding:.3rem .55rem; }
     .panel.npc-editor-form { padding:.6rem; }
     .npc-editor-form label { margin:.75rem 0; }
-    .npc-editor-heading .npc-editor-actions { width:100%; }
-    .npc-editor-heading .npc-editor-actions button { flex:1 1 0; padding:.4rem .6rem; }
-    /* Narrow: Save and Cancel share the first row; Generate biography takes its own row under them. */
-    .npc-editor-heading .npc-editor-actions { flex-wrap:wrap; }
-    .npc-editor-heading .npc-editor-actions [data-npc-biography-generate] { flex-basis:100%; order:1; }
+    /* Narrow: Close, Save and More share one row across the full width. */
+    .npc-editor-heading .npc-editor-actions { width:100%; flex-wrap:nowrap; gap:6px; }
+    .npc-editor-heading .npc-editor-actions > :is(button, .chim-more) { flex:1 1 0; }
+    .npc-editor-heading .npc-editor-actions > .chim-more > summary { width:100%; justify-content:center; margin:0; }
     .npc-outcome thead { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
     .npc-outcome tr, .npc-outcome th, .npc-outcome td { display:block; }
     .npc-outcome tr { margin-bottom:8px; }
     .npc-outcome td::before { content:attr(data-label); display:block; color:#f27c11; font-size:12px; }
 }
-/* Narrow screens: the header actions and the eight tabs each become one row that scrolls sideways, so the first field
-   shows on the first screen. Every button keeps its place and tab order; Save stays pinned at the row's left edge and
-   Close (Cancel) at its right edge, so both are always in view. */
+/* Narrow screens: the eight tabs become one row that scrolls sideways, so the first field shows on the first screen.
+   The header actions are only Close, Save and More, so they fit without scrolling (a scrolling row would clip the menu). */
 @media (max-width: 720px) {
-    .npc-editor-heading .npc-editor-actions { flex-wrap:nowrap; gap:6px; overflow-x:auto; padding-bottom:4px; scrollbar-width:thin; }
-    .npc-editor-heading .npc-editor-actions button { flex:0 0 auto; padding:.35rem .7rem; white-space:nowrap; }
-    .npc-editor-heading .npc-editor-actions [data-npc-biography-generate] { flex-basis:auto; order:0; }
-    .npc-editor-heading .npc-editor-actions button[type="submit"] { position:sticky; left:0; z-index:1; box-shadow:6px 0 8px #232323; }
-    .npc-editor-heading .npc-editor-actions #cancel-form { position:sticky; right:0; z-index:1; box-shadow:-6px 0 8px #232323; }
     .npc-editor-tabs { display:flex; gap:6px; overflow-x:auto; scrollbar-width:thin; }
     .npc-editor-tabs [role="tab"] { flex:0 0 auto; white-space:nowrap; }
 }

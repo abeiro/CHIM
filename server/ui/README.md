@@ -143,7 +143,8 @@ scroll sideways on a phone.
 - Page titles are in Title Case and match the navigation label; section
   headings, labels, pills and buttons below them are in sentence case. A page
   has one `h1`; sections use `h2` and `h3`.
-- Green is only for buttons that save, create or upload a change. Red is only
+- Buttons follow the one family in `assets/buttons.css` (see "Buttons" below).
+  Green is only for buttons that save, create or upload a change. Red is only
   for risky actions (delete, reset, wipe). Search, filter, refresh, export,
   preview, test and paging buttons use the neutral secondary style, and Cancel
   is always neutral.
@@ -151,6 +152,33 @@ scroll sideways on a phone.
   Titles, headings, buttons and badges have none.
 - The document title is `Page · CHIM`, for example `API Keys · CHIM`; tabs that
   are separate pages (Roleplay, Control Panel) each name their own tab.
+
+### Buttons
+
+Every page shares one button family, `assets/buttons.css`, with its colours and
+sizes as `--chim-btn-*` tokens in `assets/css/tokens.css`. Both shells load it
+after the page styles. Pick a button by what it does:
+
+| Role | Class | Use |
+| --- | --- | --- |
+| Primary (green) | `btn-save` | The one main commit of a header, card or dialog: Save, Create, Upload, Apply changes. |
+| Secondary (grey) | `btn-secondary`, or none | Everything else that acts: Export, Test, Search, Apply filter, Refresh, paging, Cancel. |
+| Danger (red) | `btn-danger` | Only actions that destroy or reset. The confirm button names the thing ("Delete save"). |
+| Ghost | `btn-linklike` | Repeated row actions such as View and Copy, so tables stay calm. |
+| Selected | `aria-pressed="true"`, `aria-current` or `.active` | The chosen letter, filter or view in a group: accent outline, never a fill that reads as Save. |
+
+- Sizes: default 36px; small 30px (`btn-sm`, Control Panel `btn-base`, filter
+  letters); large 44px (`btn-lg`). They match the input heights. Server Logs'
+  inline Trace and Copy tools are the one micro size, as ghost buttons.
+- One radius (6px), one weight (600) and one focus ring for every button. Page
+  CSS sets only layout (margin, width, flex), never a button's colour or type.
+- A submit button is grey unless its class names a role, so give a real save
+  `btn-save`.
+- Footers put Cancel and secondary actions first and the primary or danger
+  button last.
+- A header with more actions than fit uses the More menu (`.chim-more`, as in
+  the NPC editor): the common actions stay visible, the rest go in the menu,
+  and risky ones sit after a rule in red text.
 
 This slice makes no provider requests and changes no database schema or API.
 It must also work below an installation prefix, e.g.

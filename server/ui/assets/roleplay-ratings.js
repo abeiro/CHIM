@@ -64,7 +64,7 @@
                 <fieldset><legend>Tags (optional)</legend>${rules.tags.map(tag => `<label><input type="checkbox" name="tags" value="${escape(tag)}"> ${escape(tagLabel(tag))}</label>`).join('')}</fieldset>
                 <label>Note (optional)<textarea name="note" rows="3" maxlength="${Number(rules.max_note_length)}"></textarea></label>
                 <label>What it should have said (optional)<textarea name="expected_reply" rows="3" maxlength="${Number(rules.max_expected_reply_length)}"></textarea></label>
-                <div class="event-actions"><button type="submit">Save rating</button><button type="button" data-remove>Remove rating</button></div></form>`).querySelector('form');
+                <div class="event-actions"><button type="submit" class="btn-save">Save rating</button><button type="button" data-remove>Remove rating</button></div></form>`).querySelector('form');
             form.previousElementSibling.textContent = item.response_preview || 'No reply text was recorded.';
             const remove = form.querySelector('[data-remove]');
             const fill = () => {
@@ -220,7 +220,7 @@
             const form = panel(view, `<form class="rating-form">
                 <label>Question<textarea name="question" rows="4" maxlength="2000" required></textarea></label>
                 <label>Analysis connector<select name="connector" required><option value="">Choose a connector</option>${options}</select></label>
-                <div class="event-actions"><button type="submit">Ask about this response (1 provider call)</button></div>
+                <div class="event-actions"><button type="submit" class="btn-save">Ask about this response (1 provider call)</button></div>
                 </form>`).querySelector('form');
             form.elements.question.focus();
             form.addEventListener('submit', async event => {
