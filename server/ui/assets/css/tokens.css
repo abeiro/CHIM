@@ -3,8 +3,8 @@
   Both shells load this file before chim's own CSS (herika-shell.twig after the donor files, shell.twig first).
   The 26 --chim-* values are the HerikaServer values, identical to ui/assets/herika/chim-theme.css:13-40.
   That donor copy stays untouched; because the values match, load order between the two does not matter.
-  Every other token names a value already in use in chim CSS. Add no new colours here:
-  replace a literal with a token only when the value is identical.
+  Every other token names a value already in use in chim CSS, except the button palette below, which the owner chose
+  as one set. Add no other new colours here: replace a literal with a token only when the value is identical.
 */
 :root {
     /* Surfaces, text and accent (HerikaServer chim-theme.css). */
@@ -58,4 +58,33 @@
     --chim-font-title: 'MagicCards', serif;
     --chim-font-body: 'Futura CondensedLight', Arial, sans-serif;
     --chim-font-mono: Consolas, 'Courier New', monospace;
+
+    /* Buttons (ui/assets/buttons.css): one family, owner-chosen palette A. Green commits, grey does everything else,
+       red destroys, and the accent only marks a selected filter or the keyboard focus. The hover shades and the
+       selected text colour are the only values not used elsewhere. */
+    --chim-btn-height-sm: var(--chim-control-sm);
+    --chim-btn-height: var(--chim-control);
+    --chim-btn-height-lg: var(--chim-control-lg);
+    --chim-btn-radius: 6px;
+    --chim-btn-font-size: 13px;
+    --chim-btn-font-size-sm: 12px;
+    --chim-btn-font-weight: 600;
+    --chim-btn-bg: #3b3b3b;
+    --chim-btn-bg-hover: #464646;
+    --chim-btn-border: #565656;
+    --chim-btn-text: var(--chim-text);
+    --chim-btn-primary-bg: #2f714b;
+    --chim-btn-primary-bg-hover: #37825a;
+    --chim-btn-primary-border: #4c996b;
+    --chim-btn-primary-text: #ffffff;
+    --chim-btn-danger-bg: var(--chim-danger-dark);
+    --chim-btn-danger-bg-hover: #a04242;
+    --chim-btn-danger-border: #bd5858;
+    --chim-btn-danger-text: #ffffff;
+    --chim-btn-ghost-bg-hover: var(--chim-surface-2);
+    --chim-btn-ghost-text: #d7d2c8;
+    --chim-btn-selected-bg: #3a2d23;
+    --chim-btn-selected-border: var(--chim-accent);
+    --chim-btn-selected-text: #ffb067;
+    --chim-btn-focus: var(--chim-accent-bright);
 }

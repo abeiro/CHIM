@@ -116,7 +116,6 @@ body.herika-pilot .roleplay-page div.error { padding: 9px 12px; border-left: 4px
 body.herika-pilot .roleplay-page .success { color: #8fe0ad; }
 body.herika-pilot .roleplay-page .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #3a3a3a; color: #f5f1e8; font-size: 0.78em; font-weight: 700; }
 body.herika-pilot .roleplay-page :is(.toolbar, .form-actions, .event-actions) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
-body.herika-pilot .roleplay-page button.primary { border-color: #d67118 !important; background: var(--chim-accent-dark) !important; color: #fff7ec !important; }
 body.herika-pilot .roleplay-page :is(button, a.button).danger { border-color: #bd5858 !important; background: var(--chim-danger-dark) !important; color: #fff !important; }
 body.herika-pilot .roleplay-page label { color: #d0d0d0; }
 body.herika-pilot .roleplay-page fieldset { margin: 8px 0; padding: 8px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }

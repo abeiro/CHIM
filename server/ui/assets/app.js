@@ -4142,7 +4142,7 @@ ${escapeHtml(value)}</textarea>`;
                         ${pair.editable ? `
                         <p class="muted" data-pair-note hidden></p>
                         <label>Setting <select name="mode"><option value="inherit">Inherit</option><option value="override">Override</option></select></label>
-                        <label>${escapeHtml(pair.label)} <select name="value"></select></label><button type="submit">Save setting</button>` : ''}
+                        <label>${escapeHtml(pair.label)} <select name="value"></select></label><button type="submit" class="btn-save">Save setting</button>` : ''}
                         <p role="status" data-status></p>
                     </fieldset></form>`;
         // The paired row stands where the first of its keys is listed; the other key has no row of its own.
@@ -4167,7 +4167,7 @@ ${escapeHtml(value)}</textarea>`;
         const routeRow = (key, label) => {
             const entry = settings.find((item) => item.key === key);
             return '<form class="settings-row route-row" data-setting="' + key + '"><div class="route-controls">'
-                + '<label>' + escapeHtml(label) + control(entry) + '</label><button type="submit">Save</button></div>'
+                + '<label>' + escapeHtml(label) + control(entry) + '</label><button type="submit" class="btn-save">Save</button></div>'
                 + '<ul data-route="' + key + '">' + routeSummary(key, response) + '</ul>'
                 + '<p role="status" data-status></p></form>';
         };
@@ -4199,7 +4199,7 @@ ${escapeHtml(value)}</textarea>`;
                         <p class="muted">${escapeHtml(entry.description)}</p>
                         <p>Effective value <span data-effective>${escapeHtml(effectiveText(entry))}</span></p>
                         ${entry.override ? `<label>Setting <select name="mode"><option value="inherit">${presentation.player ? 'Built-in default' : 'Inherit'}</option><option value="override"${entry.override.present ? ' selected' : ''}>${presentation.player ? 'Set globally' : 'Override'}</option></select></label>
-                        <label>Value ${control(entry)}</label><button type="submit">Save setting</button>` : ''}
+                        <label>Value ${control(entry)}</label><button type="submit" class="btn-save">Save setting</button>` : ''}
                         <p role="status" data-status>${entry.override?.valid === false ? 'The stored override is invalid and is skipped. Choose a new value or inherit.' : ''}</p>
                     </fieldset></form>`).join('')}
             </details>`).join('')}`;
@@ -4877,7 +4877,7 @@ ${escapeHtml(value)}</textarea>`;
             ? `<a class="button secondary" href="${escapeHtml(playerPlaythroughHref(item.playthrough_id, { offset: state.offset, query: state.query }))}">Open in Player</a>` : '';
         const actions = mode === 'view'
             ? `<button type="button" class="secondary" id="cancel-form">${browseLabel}</button>${openPlayer}`
-            : `<button type="submit">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
+            : `<button type="submit" class="btn-save">Save</button><button type="button" class="secondary" id="cancel-form">Cancel</button>${mode === 'edit' && operationAllowed(entity, 'delete') ? `<button type="button" class="danger" id="delete-record">${deletion.label}</button>` : ''}`;
         // The Player page order: playthrough bar, Character, Active quests, Diary, Books read, Voice, then the read-only record itself.
         const heading = playerView
             ? playerHeading(item.active === false ? '' : shellPlayerName())

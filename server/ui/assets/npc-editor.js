@@ -6387,6 +6387,42 @@
         form.addEventListener('chim-npc-setting-change',() => refresh());
         activate(selected);
         refresh();
+        // The header keeps Close and Save; the rarer actions move into one More menu (Close, Save, More). The moved
+        // buttons keep their listeners, form owner and disabled state. Reset NPC and Delete sit after a rule. A feature
+        // that later focuses a moved button while the menu is shut (a closed dialog returning focus) focuses More instead.
+        if (footer && pageHeading) {
+            const moreItems = ['[data-npc-biography-generate]','[data-npc-view-diary]','[data-npc-profile-versions]','[data-npc-bio-export]',
+                '[data-npc-bio-import]','[data-npc-bio-reset]','#delete-record'].map(selector => footer.querySelector(selector)).filter(Boolean);
+            if (moreItems.length) {
+                const more = make('details',{class:'chim-more npc-editor-more'});
+                const moreSummary = make('summary',{text:'More'});
+                const moreList = make('div',{class:'chim-more-list',role:'group','aria-label':'More NPC actions'});
+                const risky = new Set([footer.querySelector('[data-npc-bio-reset]'),footer.querySelector('#delete-record')]);
+                for (const item of moreItems) {
+                    if (risky.has(item) && !moreList.querySelector('.chim-more-sep')) moreList.append(make('div',{class:'chim-more-sep','aria-hidden':'true'}));
+                    moreList.append(item);
+                    const focusItem = item.focus.bind(item);
+                    item.focus = options => (more.open ? focusItem(options) : moreSummary.focus(options));
+                    item.addEventListener('click',() => { more.open = false; });
+                }
+                more.append(moreSummary,moreList);
+                const close = footer.querySelector('#cancel-form');
+                const save = footer.querySelector('button[type="submit"]');
+                if (close) footer.prepend(close);
+                if (save && close) close.after(save);
+                footer.append(more);
+                more.addEventListener('toggle',() => { if (more.open) moreList.querySelector('button:not(:disabled)')?.focus(); });
+                more.addEventListener('keydown',event => {
+                    if (event.key !== 'Escape' || !more.open) return;
+                    event.preventDefault(); event.stopPropagation(); more.open = false; moreSummary.focus();
+                });
+                const outside = event => {
+                    if (!more.isConnected) { document.removeEventListener('pointerdown',outside); return; }
+                    if (more.open && !more.contains(event.target)) more.open = false;
+                };
+                document.addEventListener('pointerdown',outside);
+            }
+        }
         return {
             // Recent Middle Term Memory: unsaved (a draft or a save not known to be stored) and held (its save is out or unknown).
             memoryDirty: () => memoryDirty(), memoryHeld: () => memoryHeld(),

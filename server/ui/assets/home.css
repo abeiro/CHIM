@@ -29,11 +29,9 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 /* Shared dashboard pieces. */
 .home-page { --hd-card: #1f1f1f; --hd-line: #2f2f2f; --hd-ok: var(--chim-success); --hd-set: var(--chim-gold); --hd-warn: var(--chim-accent); --hd-error: var(--chim-danger); --hd-off: #5a5a5a; padding-top: 14px; }
 .home-page > * + * { margin-top: 14px; }
-.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 36px !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid #3c3c3c !important; border-radius: 6px !important; background: #272727 !important; color: var(--chim-text) !important; font: 700 13px/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
-.home-page .hd-btn:hover:not(:disabled) { border-color: var(--chim-gold) !important; background: #2e2e2e !important; color: var(--chim-text) !important; filter: none; }
-.home-page .hd-btn-primary { border-color: var(--chim-accent) !important; background: var(--chim-accent) !important; color: #1a1205 !important; }
-.home-page .hd-btn-primary:hover:not(:disabled) { border-color: var(--chim-accent-bright) !important; background: var(--chim-accent-bright) !important; color: #1a1205 !important; }
-.home-page .hd-btn-small { min-height: 28px !important; padding: 0 10px !important; font-size: 12px !important; }
+.home-page .hd-btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: var(--chim-btn-height) !important; margin: 0 !important; padding: 0 14px !important; border: 1px solid var(--chim-btn-border) !important; border-radius: var(--chim-btn-radius) !important; background: var(--chim-btn-bg) !important; color: var(--chim-btn-text) !important; font: var(--chim-btn-font-weight) var(--chim-btn-font-size)/1 Arial, sans-serif !important; text-decoration: none; white-space: nowrap; cursor: pointer; transition: border-color .12s, background .12s; }
+.home-page .hd-btn:hover:not(:disabled) { background: var(--chim-btn-bg-hover) !important; color: var(--chim-btn-text) !important; filter: none; }
+.home-page .hd-btn-small { min-height: var(--chim-btn-height-sm) !important; padding: 0 10px !important; font-size: var(--chim-btn-font-size-sm) !important; }
 .home-page .hd-btn:disabled { opacity: .55 !important; cursor: default !important; }
 .home-page a.hd-link { color: var(--chim-gold); font-size: .85rem; text-decoration: none; white-space: nowrap; }
 .home-page a.hd-link:hover { color: var(--chim-accent-bright); text-decoration: underline; }

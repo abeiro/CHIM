@@ -27,6 +27,8 @@
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/top-nav.css">
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings-shell.css">
     {% block styles %}{% endblock %}
+    {# After the page styles, so every page shares one button family (buttons.css). #}
+    <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/buttons.css">
     {# Last, so the shared page gutters and header bar win over page styles. #}
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/page-shell.css">
     <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/distro-assistant.css">
