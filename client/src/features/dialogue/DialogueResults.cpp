@@ -971,6 +971,22 @@ namespace chim {
             return true;
         }
 
+        // Only the exact joining that heard the previous reply can answer or start queued speech.
+        bool stillJoined(const RechatExchange& argExchange, const std::string& argRid) {
+            const auto member = argExchange.roster.find(argRid);
+            if (member == argExchange.roster.end()) {
+                return false;
+            }
+            if (!argExchange.channel) {
+                return DialogueRequests::isGroupMember(argRid, member->second);
+            }
+            const auto& members = ConversationRegistry::members(argExchange.channel);
+            return std::ranges::any_of(members, [&](const auto& current) {
+                return current.rid == argRid && current.joined == member->second &&
+                    current.registration == argExchange.audience.at(argRid).registration;
+            });
+        }
+
         // Called only while holding rechatMutex. Takes the server's next speaker for the turn after argParent, or
         // ends the exchange when it is not an NPC of the audience (or, in a group conversation, of the group).
         void takeRechatNext(const ExchangeSlot& exchange, const nlohmann::json& argNext, const std::shared_ptr<RechatLine>& argParent) {
@@ -1066,7 +1082,7 @@ namespace chim {
                 for (const auto& rid : exchange->turnHearers) {
                     const auto member = exchange->roster.find(rid);
                     if (!exchange->roster.empty() &&
-                        (member == exchange->roster.end() || (!exchange->channel && !DialogueRequests::isGroupMember(member->first, member->second)))) {
+                        (member == exchange->roster.end() || !stillJoined(*exchange, member->first))) {
                         continue;
                     }
                     if (canHear(speaker, currentRechatVoice(*exchange, rid)) && !DirectorSceneRequest::reservedForScene(rid)) {
@@ -1159,7 +1175,7 @@ namespace chim {
             // Between parts nothing is playing, so an old sample does not expire the line. Actors and hearers
             // are still checked. Once the part is playing again, a stale sample fails it as before.
             const bool sampleExpired = !starting && !line.betweenParts && argNow - line.sampled > RECHAT_WAIT;
-            if (!speaker || !player ||
+            if (!speaker || !player || (argExchange.channel && !stillJoined(argExchange, line.speaker)) ||
                 !ui || ui->GameIsPaused() || sampleExpired ||
                 (line.ordinal > 0 && !canHear(speaker, prior))) {
                 if (starting) {
@@ -1179,9 +1195,9 @@ namespace chim {
             // A group follow-up starts only while its speaker is still the member captured with the chain: one
             // removed or dropped since, even if chosen again, or a group ended by a cell, load or connection
             // change, stops its queued line here, before anything plays or is reported as spoken.
-            if (starting && line.ordinal > 0 && !argExchange.roster.empty()) {
+            if (starting && (line.ordinal > 0 || argExchange.channel) && !argExchange.roster.empty()) {
                 const auto member = argExchange.roster.find(line.speaker);
-                if (member == argExchange.roster.end() || (!argExchange.channel && !DialogueRequests::isGroupMember(member->first, member->second))) {
+                if (member == argExchange.roster.end() || !stillJoined(argExchange, line.speaker)) {
                     spdlog::info("rechat_sample result=failed reason=group_member_left rid={} ordinal={}", line.speaker, line.ordinal);
                     line.phase = RechatLine::Phase::Failed;
                     rechatReady.notify_all();
@@ -1964,6 +1980,7 @@ namespace chim {
             return false;
         }
         if (!argEligible || !LoadEpoch::matches(exchange->session) || exchange->place != playerPlace() ||
+            !stillJoined(*exchange, exchange->responder) ||
             (RechatClock::now() >= exchange->expires && !exchange->line)) {
             closeServerRechat(exchange);
             clearRechat(exchange);
@@ -2033,7 +2050,7 @@ namespace chim {
         // counts from the next line only, so a departure narrows who may answer and the exchange ends here.
         const auto member = exchange->roster.find(exchange->pendingResponder);
         if (!exchange->roster.empty() &&
-            (member == exchange->roster.end() || (!exchange->channel && !DialogueRequests::isGroupMember(member->first, member->second)))) {
+            (member == exchange->roster.end() || !stillJoined(*exchange, member->first))) {
             spdlog::info("rechat_ended reason=group_member_left rid={} ordinal={} {}", exchange->pendingResponder, parent->ordinal,
                 turnIds(parent->request, parent->chain, parent->session.sessionId));
             // The responder left the captured group. The chain's sleep offers are dropped with it.
@@ -2068,6 +2085,25 @@ namespace chim {
         exchange->narratorWaitSince.reset();
         exchange->turnRequest.clear();
         exchange->turnHearers.clear();
+        // Freeze the next audience after validating the chosen responder against the previous one.
+        // New joinings cannot answer until a receipt proves they heard this turn.
+        auto members = nlohmann::json::array();
+        if (!exchange->roster.empty()) {
+            const auto& current = ConversationRegistry::members(argChannel);
+            if (current.size() < 2) {
+                closeServerRechat(exchange);
+                clearRechat(exchange);
+                return;
+            }
+            std::map<std::string, RechatActor> audience;
+            exchange->roster.clear();
+            for (const auto& member : current) {
+                audience.emplace(member.rid, RechatActor{member.formId, member.handle, member.characterId, member.registration});
+                exchange->roster.emplace(member.rid, member.joined);
+                members.push_back({{"rid", member.rid}, {"character_id", member.characterId}});
+            }
+            exchange->audience = std::move(audience);
+        }
         const auto& actor = exchange->audience.at(exchange->responder);
         // Read once, so the responder's voice state carries exactly the request's game times.
         const auto gamets = SaveState::currentGamets();
@@ -2076,6 +2112,9 @@ namespace chim {
             {"session_id", exchange->session.sessionId}, {"chain_id", chain}, {"parent_request_id", parent->request},
             {"responder_rid", exchange->responder}, {"responder_character_id", actor.characterId},
             {"gamets", gamets}, {"gametm", gametm}};
+        if (!members.empty()) {
+            body["members"] = std::move(members);
+        }
         // An object NPC responder has no actor: nothing below is read from one for it, and it is offered no action.
         auto* responderActor = responder.actor.get();
         // The responder was pinned above; its state is read only when this poll runs on the main thread
@@ -2295,7 +2334,13 @@ namespace chim {
         const auto owner = content != payload->end() && content->is_object() ? text(*content, "kind") : std::string{};
         if (const auto id = text(*payload, "conversation_id"); !id.empty() && ConversationRegistry::enabled() &&
             owner != "combat_bark" && owner != "companion_comment") {
-            if (!ConversationRegistry::ownsConversation(sessionId, id)) {
+            bool owned = ConversationRegistry::ownsConversation(sessionId, id);
+            if (!owned && owner == "npc_reply" && content->contains("rechat")) {
+                std::lock_guard lock(rechatMutex);
+                const auto slot = findExchange(text(*payload, "chain_id"));
+                owned = slot && slot->channel && slot->session.sessionId == sessionId && slot->conversationId == id;
+            }
+            if (!owned) {
                 spdlog::info("dialogue_message_dropped message_id={} reason=retired_conversation", argMessageId);
                 return;
             }

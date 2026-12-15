@@ -3775,6 +3775,41 @@ function acceptRechat(array $wire): void
     }
 
     Database::boot();
+    // Validate a changed cast outside the dialogue lock. A newcomer can hear the next reply but cannot claim it.
+    $members = isset($wire['members']) ? DialogueRechat::audience($wire['members']) : null;
+    $current = DialogueRechat::root($input);
+    if ($current === null || !DialogueRechat::backgroundCurrent($current['request_payload'])) {
+        sendErrorResponse(409, 'rechat_unavailable');
+        return;
+    }
+    if ($members !== null) {
+        $rootPayload = $current['request_payload'];
+        $background = isset($rootPayload['background_socket']);
+        $policy = (new ConfigManager())->conversationSettings();
+        if (!isset($rootPayload['turn_policy'], $rootPayload['rechat_roster']) || !$policy['enabled'] || count($members) < 2
+            || count($members) > ($background ? $policy['group_size'] : $policy['members']) || ($members[$rid->value] ?? null) !== $characterId) {
+            sendErrorResponse(409, 'group_changed');
+            return;
+        }
+        $newcomers = array_diff_assoc($members, $rootPayload['rechat_roster']);
+        if ($newcomers) {
+            try {
+                $game = GameRpcClient::fromConfig(require __DIR__ . '/../../../config/config.inc.php');
+                $socket = $rootPayload['background_socket'] ?? (new ScheduleBroker($game))->clock(
+                    $input['playthrough_id'], $input['session_id'], 1000
+                )['witness'];
+                $nearby = DirectorSceneLine::nearbyActors($game, $socket, $rid->value);
+                $nearby[$rid->value] = $characterId;
+                if (array_diff_assoc($newcomers, $nearby)) {
+                    sendErrorResponse(409, 'group_changed');
+                    return;
+                }
+            } catch (GameRpcException) {
+                sendErrorResponse(409, 'group_unavailable');
+                return;
+            }
+        }
+    }
     // Overrides and dialogue.unprompted.decide may end the exchange here or claim the next line (API 1.6).
     $decision = UnpromptedSpeech::decide('rechat', $input['playthrough_id'], $input['gamets'], [], $characterId);
     if ($decision['outcome'] !== UnpromptedSpeech::SPEAK) {
@@ -3783,10 +3818,10 @@ function acceptRechat(array $wire): void
     }
     $messages = MessageHandler::createDefault();
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
-        $input, $wire, $rid, $characterId, $messages, $sleepOffer, $toastOffer
+        $input, $wire, $rid, $characterId, $messages, $sleepOffer, $toastOffer, $current, $members
     ): ?array {
         $root = DialogueRechat::root($input);
-        if ($root === null) {
+        if ($root === null || $root['request_id'] !== $current['request_id']) {
             return null;
         }
         // An older marked parent still requires its settled speaker. A fresh follow-up in that chain uses ordinary receipts.
@@ -3811,6 +3846,23 @@ function acceptRechat(array $wire): void
             $input['background_socket'] = $root['request_payload']['background_socket'];
             $sleepOffer = false;
             $toastOffer = false;
+        }
+        if ($members !== null) {
+            if (!isset($members[$speaker->rid])) {
+                return null;
+            }
+            $input['rechat_audience'] = $members;
+            $input['rechat_roster'] = $members;
+            $input['actors'] = ['present' => []];
+            foreach ($members as $memberRid => $id) {
+                $memberRid = (string) $memberRid;
+                if (DialogueRechat::resolve($memberRid, $id) === null) {
+                    return null;
+                }
+                if ($memberRid !== $speaker->rid && $memberRid !== $rid->value) {
+                    $input['actors']['present'][] = ['rid' => $memberRid, 'name' => Npc::findByCharacterId($id)?->getCanonicalName()];
+                }
+            }
         }
         $originMode = $root['request_payload'][CAPTURED_CONVERSATION_MODE] ?? null;
         $input += [

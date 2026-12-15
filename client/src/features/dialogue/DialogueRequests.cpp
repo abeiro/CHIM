@@ -444,7 +444,7 @@ namespace chim {
         }
 
         // Called for typed speech and after push-to-talk transcription, never for open-mic background speech.
-        bool joinAddressed(GroupMember argMember, const LoadSession& argSession, const DirectorSceneRequest::HeldCast* argHeld = nullptr) {
+        bool joinAddressed(GroupMember argMember, const LoadSession& argSession) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto actor = argMember.handle.get();
             if (!player || !canAnswer(actor.get()) || !groupMemberCurrent(argMember, argSession) ||
@@ -453,18 +453,23 @@ namespace chim {
             }
             static_cast<void>(currentGroup(argSession, *player));
             auto& current = playerConversation;
-            std::vector<DirectorSceneRequest::MomentActor> cast;
-            auto id = DirectorSceneRequest::joinCast(
-                {argMember.formId, argMember.handle.native_handle(), argMember.rid, argMember.characterId}, argSession, cast);
-            // A held cast proves identity only. Revalidate every member before admitting the new chain.
-            if (id.empty() && argHeld && !argHeld->conversationId.empty() &&
-                argHeld->connection == ServerSocket::get().connectionEpoch() && !DirectorSceneRequest::hasConcurrentScene() &&
-                std::ranges::any_of(argHeld->members, [&](const auto& saved) {
-                    return saved.formId == argMember.formId && saved.nativeHandle == argMember.handle.native_handle() &&
-                        saved.characterId == argMember.characterId && saved.rid == argMember.rid;
-                })) {
-                id = argHeld->conversationId;
-                cast = argHeld->members;
+            std::vector<GroupMember> cast;
+            std::string id;
+            for (auto& group : sampling.background) {
+                const auto match = std::ranges::find(group.group, argMember.rid, &GroupMember::rid);
+                if (group.sessionId != argSession.sessionId || group.localEpoch != argSession.localEpoch ||
+                    group.connection != ServerSocket::get().connectionEpoch() || match == group.group.end() ||
+                    match->registration != argMember.registration || match->handle != argMember.handle) {
+                    continue;
+                }
+                // A player turn starts a new chain. Only the addressed exchange loses its outstanding work.
+                const auto channel = static_cast<std::size_t>(&group - sampling.background.data()) + 1;
+                ConversationRegistry::maintainBackground(group, channel, false);
+                id = group.id;
+                cast = std::move(group.group);
+                group = {};
+                sampling.nextStart = Clock::now() + std::chrono::seconds(ServerHandshake::get().conversations().delay);
+                break;
             }
             if (!id.empty()) {
                 // A new player scope must also close an outstanding plain reply from the previous one.
@@ -505,7 +510,7 @@ namespace chim {
                     continue;
                 }
                 auto member = groupCandidate(RE::TESForm::LookupByID<RE::Actor>(saved.formId), argSession);
-                if (member && member->handle.native_handle() == saved.nativeHandle && member->characterId == saved.characterId &&
+                if (member && member->handle == saved.handle && member->registration == saved.registration && member->characterId == saved.characterId &&
                     member->rid == saved.rid) {
                     if (members.size() == memberLimit()) {
                         tellPlayer("The group is full. Some speakers could not join.");
@@ -587,6 +592,11 @@ namespace chim {
     }
 
     // Sample a bounded slice on the game thread. Only stable, mutually audible pairs can trigger generation.
+    // Accessed only on the game thread. Each slot owns a different group.
+    const std::vector<ConversationRegistry::Member>& ConversationRegistry::members(std::size_t argChannel) {
+        return argChannel ? sampling.background.at(argChannel - 1).group : playerConversation.group;
+    }
+
     void ConversationRegistry::poll() {
         if (!ActorCondition::onMainThread()) {
             return;
@@ -615,16 +625,18 @@ namespace chim {
             auto& group = background[channel - 1];
             const bool allowed = policy.enabled && channel < SpeakerManager::queueCount() && !quiet && !listener->IsDead();
             if (!group.id.empty()) {
-                const bool current = allowed && group.localEpoch == session->localEpoch &&
-                    std::ranges::all_of(group.group, [&](const Member& member) {
-                        auto actor = member.handle.get();
-                        if (!actor || actor->IsInCombat() || !samePlace(*actor)) {
-                            return false;
-                        }
-                        const auto live = groupCandidate(actor.get(), *session);
-                        return live && live->characterId == member.characterId && live->registration == member.registration &&
-                            !DirectorSceneRequest::reservedForScene(member.rid);
-                    });
+                std::erase_if(group.group, [&](const Member& member) {
+                    const auto actor = member.handle.get();
+                    if (!actor || actor->IsInCombat() || !groupMemberCurrent(member, *session) ||
+                        DirectorSceneRequest::reservedForScene(member.rid) || player.focusId == member.formId ||
+                        std::ranges::find(player.group, member.rid, &Member::rid) != player.group.end()) {
+                        spdlog::info("background_leave rid={} joined={} conversation_id={}", member.rid, member.joined, group.id);
+                        return true;
+                    }
+                    return false;
+                });
+                const bool current = allowed && group.localEpoch == session->localEpoch && group.group.size() >= 2 &&
+                    group.connection == ServerSocket::get().connectionEpoch();
                 if (maintainBackground(group, channel, current)) {
                     for (const auto& member : group.group) {
                         reserved.push_back(member.formId);
@@ -673,7 +685,10 @@ namespace chim {
             spdlog::info("multichat_ready channels={}", SpeakerManager::queueCount());
         }
         const bool available = freeChannel != 0;
-        if (!recruiting && !available) {
+        const bool expanding = std::ranges::any_of(background, [&](const Conversation& group) {
+            return !group.group.empty() && group.group.size() < static_cast<std::size_t>(policy.groupSize);
+        });
+        if (!recruiting && !available && !expanding) {
             stationary.clear();
             return;
         }
@@ -726,7 +741,7 @@ namespace chim {
                     }
                 }
             }
-            if (moving || !available || candidates.size() >= 12) {
+            if (moving || (!available && !expanding) || candidates.size() >= 12) {
                 continue;
             }
             auto member = groupCandidate(actor.get(), *session);
@@ -735,7 +750,29 @@ namespace chim {
             }
             const auto prior = stationary.find(id);
             idle[id] = prior == stationary.end() ? now : prior->second;
-            if (now - idle[id] >= std::chrono::seconds(3)) {
+            if (now - idle[id] < std::chrono::seconds(3)) {
+                continue;
+            }
+            // A newcomer must stay close to the group, not merely stand somewhere near the player.
+            bool joined = false;
+            for (auto& group : background) {
+                if (group.group.empty() || group.group.size() >= static_cast<std::size_t>(policy.groupSize)) {
+                    continue;
+                }
+                const bool closeToGroup = std::ranges::all_of(group.group, [&](const Member& other) {
+                    const auto peer = other.handle.get();
+                    return peer && !actor->IsHostileToActor(peer.get()) &&
+                        actor->GetPosition().GetDistance(peer->GetPosition()) <= std::min(groupRange(), 300.0f);
+                });
+                if (closeToGroup) {
+                    member->joined = ++groupJoins;
+                    spdlog::info("background_join rid={} joined={} conversation_id={}", member->rid, member->joined, group.id);
+                    group.group.push_back(std::move(*member));
+                    joined = true;
+                    break;
+                }
+            }
+            if (!joined && available) {
                 candidates.push_back(std::move(*member));
             }
         }
@@ -745,7 +782,7 @@ namespace chim {
             spdlog::info("multichat_idle candidates={} reserved={}", previousCount, reserved.size());
         }
         stationary.swap(idle);
-        if (now < nextStart) {
+        if (!available || now < nextStart) {
             return;
         }
         for (std::size_t i = 0; i < candidates.size(); ++i) {
@@ -763,6 +800,7 @@ namespace chim {
                 group.id = Uuid::random();
                 group.rootChain = Uuid::random();
                 group.localEpoch = session->localEpoch;
+                group.connection = ServerSocket::get().connectionEpoch();
                 group.sessionId = session->sessionId;
                 group.group = {a, b};
                 for (auto& member : group.group) {
@@ -1173,7 +1211,6 @@ namespace chim {
         }
         target.listenerId = listener->GetFormID();
         if (argPinListener) {
-            target.heldCast = DirectorSceneRequest::captureSharedCast(*session);
             target.listenerHandle = RE::ActorHandle(listener);
             if (!target.listenerHandle) {
                 argProblem = "Nobody is close enough to hear you.";
@@ -1206,7 +1243,7 @@ namespace chim {
             if (auto named = namedListener(argText, argTarget.session)) {
                 const auto actor = named->handle.get();
                 if (!actor || (argTarget.groupJoined && named->formId == argTarget.listenerId &&
-                    !isGroupMember(named->rid, argTarget.groupJoined)) || !joinAddressed(*named, argTarget.session, &argTarget.heldCast)) {
+                    !isGroupMember(named->rid, argTarget.groupJoined)) || !joinAddressed(*named, argTarget.session)) {
                     return false;
                 }
                 return sendTo(actor.get(), "chosen", argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart);
@@ -3196,7 +3233,9 @@ namespace chim {
             return false;
         }
         spdlog::info("dialogue_group_member_added rid={} conversation_id={} members={}", argRid, playerConversation.id, group.size() + 1);
-        if (DirectorSceneRequest::reservedForScene(argRid)) {
+        if (DirectorSceneRequest::reservedForScene(argRid) || std::ranges::any_of(sampling.background, [&](const auto& nearby) {
+            return std::ranges::find(nearby.group, argRid, &GroupMember::rid) != nearby.group.end();
+        })) {
             argProblem = "Address this NPC by name to join their conversation.";
             return false;
         }

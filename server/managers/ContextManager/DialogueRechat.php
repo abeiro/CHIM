@@ -114,7 +114,7 @@ final class DialogueRechat
         $request = DialogueRequest::findByRequestId($requestId);
         $payload = $request?->getRequestPayload();
         $rootId = is_array($payload) ? ($payload['rechat_root'] ?? null) : null;
-        if (is_string($rootId) && $rootId !== '' && $rootId !== $requestId) {
+        if (!isset($payload['rechat_roster']) && is_string($rootId) && $rootId !== '' && $rootId !== $requestId) {
             $payload = DialogueRequest::findByRequestId($rootId)?->getRequestPayload();
         }
         $audience = is_array($payload) ? ($payload['rechat_audience'] ?? null) : null;
@@ -375,7 +375,8 @@ final class DialogueRechat
         if ($reply['children'] !== [] && $address === RuntimeId::PLAYER) {
             return null;
         }
-        $hearers = self::answerers($reply['hearers'], $root);
+        $roster = $parent->getRequestPayload()['rechat_roster'] ?? null;
+        $hearers = is_array($roster) ? array_intersect_assoc($reply['hearers'], $roster) : self::answerers($reply['hearers'], $root);
         $mode = $root['request_payload']['rechat_mode'];
         $order = $mode === 'tight' ? [] : self::turnOrder($hearers,
             DialogueRequest::lastAnsweredBy(array_values($hearers), $input['playthrough_id']), self::distances($root));
@@ -598,7 +599,7 @@ final class DialogueRechat
         if ($speakerId === null || $speakerRid === null || self::resolve($speakerRid, $speakerId) === null) {
             return ['state' => self::REPLY_FAILED];
         }
-        $hearers = $root['request_payload']['rechat_audience'];
+        $hearers = $parent->getRequestPayload()['rechat_roster'] ?? $root['request_payload']['rechat_audience'];
         unset($hearers[$speakerRid]);
         $rows = [];
         foreach (DialogueRequest::rechatSegments($parentId, $input['playthrough_id'], self::MAX_SEGMENTS + 1) as $row) {

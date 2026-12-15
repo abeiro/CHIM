@@ -121,7 +121,7 @@ try {
             if ($segment !== null && $receipt['status'] === PlaybackStatus::Spoken && isset($input['rechat_hearers'])) {
                 $hearers = array_intersect_assoc(
                     DialogueRechat::audience($input['rechat_hearers']),
-                    $root['request_payload']['rechat_audience']
+                    DialogueRechat::persistedAudience($receipt['request_id']) ?? []
                 );
             }
             if ($completionReport) {

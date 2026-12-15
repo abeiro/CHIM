@@ -46,6 +46,8 @@ namespace chim {
             std::chrono::steady_clock::time_point reservedUntil{};
         };
 
+        // Game-thread live members. The exchange freezes a fresh copy only for the next reply.
+        static const std::vector<Member>& members(std::size_t argChannel);
         static bool enabled();
         static void poll();
         // Open a scoped NPC exchange and retire it when its game-thread membership is no longer valid.
