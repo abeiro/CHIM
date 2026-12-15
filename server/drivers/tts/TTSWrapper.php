@@ -182,11 +182,11 @@ final class TTSWrapper
      * Stores a voice sample sent by the game, converted to WAV, so providers that speak from samples can use it.
      *
      * The sample replaces any earlier one for the voice, unless $keepExisting is
-     * set: then a voice that already has a sample keeps it, and the result says
-     * "kept" (the DLL's automatic upload on NPC registration, which must never
-     * replace a sample exported or chosen in TTS Studio). It does not depend on
-     * a connector: every connector whose provider speaks from samples finds it
-     * by the voice name in later requests.
+     * set (the DLL's automatic upload on NPC registration): then it is stored
+     * with $autoScore and replaces only an automatic sample that scored lower,
+     * never one exported or chosen in TTS Studio; otherwise the result says
+     * "kept". It does not depend on a connector: every connector whose
+     * provider speaks from samples finds it by the voice name in later requests.
      *
      * @param string $format The game file's type: "fuz", "xwm" or "wav".
      * @param array<string, scalar|null> $details Where the sample came from, such as "source_path".
@@ -202,13 +202,14 @@ final class TTSWrapper
         ?VoiceSampleCache $voiceSamples = null,
         ?VoiceSampleConverter $converter = null,
         bool $keepExisting = false,
+        float $autoScore = 0.0,
     ): array {
         $voiceSamples ??= new VoiceSampleCache(VoiceSampleCache::getDefaultDirectory());
         $converter ??= new VoiceSampleConverter();
         $voiceId = VoiceSampleCache::normalizeVoiceId($voiceId);
         $kept = ['voice_id' => $voiceId, 'replaced' => false, 'kept' => true];
-        // Checked before converting, so a voice that already has a sample costs no ffmpeg run.
-        if ($keepExisting && $voiceSamples->find($voiceId) !== null) {
+        // Checked before converting, so a voice whose sample stays costs no ffmpeg run.
+        if ($keepExisting && !$voiceSamples->wouldReplace($voiceId, $autoScore)) {
             return $kept;
         }
 
@@ -217,8 +218,8 @@ final class TTSWrapper
             $replaced = $voiceSamples->find($voiceId) !== null;
             $sampleDetails = ['format' => strtolower(trim($format))] + $details;
             if ($keepExisting) {
-                // Compared and stored under the samples lock, so a sample stored meanwhile is kept.
-                $path = $voiceSamples->storeIfCurrent($voiceId, $wav, null, $sampleDetails);
+                // Compared again under the samples lock, so a sample stored meanwhile is not lost.
+                $path = $voiceSamples->storeIfBetter($voiceId, $wav, $autoScore, $sampleDetails);
             } else {
                 $path = $voiceSamples->store($voiceId, $wav, $sampleDetails);
             }

@@ -29,7 +29,8 @@ and `VoiceSampleConverter` (see [`drivers/tts/PLAN.md`](../../../drivers/tts/PLA
 | `audio` | yes | The game file, base64 encoded, up to 4 MiB before encoding. |
 | `source_path` | no | The game path of the file, up to 512 bytes. Kept for information. |
 | `reference_text` | no | What is said in the sample, up to 2000 bytes. Kept for providers that want a transcript. |
-| `keep_existing` | no | `true` keeps a sample the voice already has instead of replacing it. The DLL sets it when it uploads a sample on its own after an NPC registers. |
+| `keep_existing` | no | `true` for a sample the DLL sends on its own after an NPC registers: it replaces only an earlier automatic sample with a lower `auto_score`, never one from the export or TTS Studio. |
+| `auto_score` | no | With `keep_existing`: how good the DLL judged the line (length, full sentence, calm delivery), from -100 to 1000, default 0. Stored with the sample's details. |
 
 The audio is decoded with ffmpeg (which must be installed on the server) into
 24 kHz 16-bit mono WAV, cut to its first 15 seconds, so it also fits inline in a
@@ -41,7 +42,7 @@ did not change and its replacement happen as one step.
 Responses:
 
 - `200 {"type":"tts.voice_sample.stored","voice_id":"femalenord","bytes":480044,"duration_seconds":10.0,"replaced":false}`
-- `200 {"type":"tts.voice_sample.kept","voice_id":"femalenord","replaced":false,"kept":true}`: with `keep_existing`, the voice already had a sample and it was left as it was.
+- `200 {"type":"tts.voice_sample.kept","voice_id":"femalenord","replaced":false,"kept":true}`: with `keep_existing`, the voice keeps its sample (from the export or Studio, or an automatic one that scored at least as high).
 - `400 {"error":...}`: malformed request, unknown format, or a file that is not what its format says.
 - `503 {"error":...}`: the server could not convert or store it (ffmpeg missing or failing, disk error).
 

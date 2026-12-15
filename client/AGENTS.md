@@ -17,6 +17,20 @@ The parent MonoRepo/AGENTS.md applies. These instructions add the user's reposit
 - Inspect the target's C++ version and build configuration. Respect Skyrim thread affinity, resource lifetimes, bounded queues and cancellation.
 - Build affected targets when implementation changes. A successful build is not in-game verification; do not launch the game without authorization.
 
+## Server answer limits
+
+The plugin bounds every server answer it reads, for example `ConfigManagerView::MAX_SETTINGS`,
+`MAX_PROFILES`, `MAX_OPTIONS` and `MAX_SCHEDULES`. An answer over a limit is refused whole, so the
+window shows a load error even though the server answered 200.
+
+- When a change makes the server list more items in an answer the plugin reads (settings, profiles,
+  options, schedules or any other list), check the matching plugin limit in the same change. Keep at
+  least double the current count as headroom, and raise the limit in a paired plugin PR when it is short.
+- A refused or malformed read must write a log line naming the read, such as `config_read_failed`.
+  Never add a silent failure path.
+- Check: compare the live count with the limit, for example the length of `settings` in
+  `GET /chim/api/v1/edit/npc/<id>/settings` against `MAX_SETTINGS`.
+
 ## Scope and existing gaps
 
 The supplied coding standards are kept in both `client/coding_standards.txt` and `server/coding-standards.txt`. Keep both copies synchronized when the user changes the standards.
