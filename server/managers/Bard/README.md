@@ -22,7 +22,8 @@ Bard eligibility, autonomy, memory use, caching, cooldown and daily limits remai
 | Eleven Music | Use the existing [ElevenLabs](https://elevenlabs.io/docs/api-reference/music/compose) key with music access. |
 | MiniMax Music via fal | Use a [fal.ai key](https://fal.ai/models/fal-ai/minimax-music/v2.6/api) for fal.run. |
 
-ACE-Step defaults to `http://127.0.0.1:8001` from the CHIM server. Change the origin in the connector editor.
+ACE-Step defaults to `http://127.0.0.1:8026`, where the DwemerDistro launcher's **ACE-Step music** component
+serves it. Change the origin in the connector editor.
 Use HTTPS or loopback HTTP. CHIM sends no key, so the ACE-Step server must accept requests without one.
 
 ## Match a bard to an ElevenLabs voice
