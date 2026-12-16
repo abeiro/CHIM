@@ -1,8 +1,10 @@
-// Reads the edge links of every navmesh (NAVM records, NVNM subrecord) from the plugin files of the load order,
-// for the Background Life navmesh graph (BglNavGraph). The game keeps a navmesh's own links only while its cell is
-// loaded, and its navigation map (NAVI) lacks many of them, so without these the land splits into thousands of
-// islands. The files are read by skqe (github.com/cecell/skyrim-query-engine, GPL-3.0), linked into chim.dll; nothing
-// here parses plugin bytes. No game code: every input is plain data the game thread collected.
+// Reads the navmesh graph of the load order from the plugin files, for the Background Life navmesh graph (BglNavGraph):
+// the navigation map (NAVI records, one NVMI entry per navmesh), the edge links of every navmesh (NAVM records, NVNM
+// subrecord) and where each load door leads (REFR records, XTEL subrecord). The game builds its navigation map only
+// when it first needs it, so the map is empty at data load, and it keeps a navmesh's own links only while its cell is
+// loaded; without the NAVM links the land splits into thousands of islands. The files are read by skqe
+// (github.com/cecell/skyrim-query-engine, GPL-3.0), linked into chim.dll; nothing here parses plugin bytes. No game
+// code: every input is plain data the game thread collected.
 #pragma once
 
 #include <cstddef>
@@ -30,21 +32,40 @@ namespace chim {
             std::filesystem::path path;
         };
 
+        // One navmesh of the navigation map, as its winning NVMI entry gives it. FormIDs are runtime FormIDs.
+        struct NavmeshInfo {
+            // The worldspace outdoors, the cell indoors.
+            std::uint32_t              frame = 0;
+            bool                       interior = false;
+            float                      x = 0.0f;
+            float                      y = 0.0f;
+            float                      z = 0.0f;
+            // Navmeshes the navigation map links it to.
+            std::vector<std::uint32_t> links;
+            // Door references on the navmesh.
+            std::vector<std::uint32_t> doors;
+        };
+
         struct Result {
-            // Each navmesh's runtime FormID and the runtime FormIDs of the navmeshes its winning record links to.
+            // Every navmesh of the navigation map.
+            std::unordered_map<std::uint32_t, NavmeshInfo> navigation;
+            // Each navmesh's runtime FormID and the runtime FormIDs of the navmeshes its winning NAVM record links to.
             std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> links;
+            // Each load door reference and the door reference it leads to.
+            std::unordered_map<std::uint32_t, std::uint32_t> teleports;
             std::size_t pluginsRead = 0;
             std::size_t navmeshRecords = 0;
-            // Plugins that could not be opened and records that could not be decoded; they add no links.
+            // Plugins that could not be opened and records that could not be decoded; they add nothing.
             std::size_t pluginsFailed = 0;
             std::size_t recordsFailed = 0;
-            // Set when the reading was stopped; the links are then incomplete and must not be used.
+            // Set when the reading was stopped; the result is then incomplete and must not be used.
             bool        stopped = false;
         };
 
-        // Reads every NAVM record of the plugins in load order. A later plugin's record replaces an earlier one, and a
-        // deleted record removes the navmesh's links. argSlots holds each loaded plugin by lower-case name; a link to a
-        // plugin that is not loaded is dropped.
+        // Reads the NAVI, NAVM and REFR records of the plugins in load order. A later plugin's NVMI entry, NAVM record
+        // or door reference replaces an earlier one; a deleted NAVM record removes the navmesh's links and a deleted or
+        // changed door reference without XTEL its destination. argSlots holds each loaded plugin by lower-case name;
+        // anything in or linking to a plugin that is not loaded is dropped.
         static Result read(const std::vector<Plugin>& argPlugins, const std::unordered_map<std::string, LoadSlot>& argSlots, std::stop_token argStop);
 
         // A plugin name in lower case, as argSlots is keyed.
