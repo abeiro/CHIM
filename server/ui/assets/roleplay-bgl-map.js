@@ -47,7 +47,7 @@
     const drawIcon = (context, x, y, r, kind, highlight, mapIcon = null) => {
         const image = Number.isInteger(mapIcon) ? gameImage(mapIcon) : null;
         if (image) {
-            const height = r * 2.4, width = height * image.naturalWidth / image.naturalHeight;
+            const height = r * 2.4, width = image.naturalHeight > 0 ? height * image.naturalWidth / image.naturalHeight : height;
             context.save();
             if (highlight) { context.beginPath(); context.arc(x, y, r + 2, 0, Math.PI * 2); context.lineWidth = 2; context.strokeStyle = '#fff'; context.stroke(); }
             context.drawImage(image, x - width / 2, y - height / 2, width, height);
