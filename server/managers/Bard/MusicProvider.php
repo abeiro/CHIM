@@ -51,7 +51,10 @@ final class MusicProvider {
             'ace' => $localUrl . '/release_task',
             default => throw new RuntimeException('Unknown music provider.'),
         };
-        $this->key = ApiBadge::connectorKey(null, 'music', ['driver' => $provider, 'url' => $this->endpoint]) ?? '';
+        // A local ACE-Step server needs no key, so none is looked up or sent.
+        $this->key = $provider === 'ace'
+            ? ''
+            : ApiBadge::connectorKey(null, 'music', ['driver' => $provider, 'url' => $this->endpoint]) ?? '';
         if ($provider !== 'ace' && trim($this->key) === '') {
             throw new RuntimeException('Configure one matching music key in Global API Keys.');
         }
@@ -66,6 +69,9 @@ final class MusicProvider {
                     'driver' => 'eleven', 'url' => self::ELEVEN . 'music/stem-separation',
                 ])) {
                     return 'Check ElevenLabs key';
+                }
+                if ($row['driver'] === 'ace') {
+                    return 'No key needed';
                 }
                 return $check->key === '' ? 'Anonymous access' : 'Global key linked';
             });
