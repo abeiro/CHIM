@@ -150,9 +150,10 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
     background: #191919 !important; color: var(--chim-text) !important; text-align: left; text-decoration: none; }
 .home-page .hd-chronicle :is(.hd-number-value, .hd-chronicle-value) { grid-area: value; min-width: 1.4em; font-size: 26px; line-height: 1; }
 .home-page .hd-chronicle :is(.hd-number-label, .hd-chronicle-label) { grid-area: label; align-self: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.home-page .hd-chronicle .hd-number-note { grid-area: note; align-self: start; display: block; overflow: hidden; color: #8a8a8a; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-/* A tile with no detail line centres its label beside the figure. */
-.home-page .hd-chronicle .hd-number:not(:has(.hd-number-note:not(:empty))) .hd-number-label, .home-page .hd-chronicle-tile .hd-chronicle-label { grid-row: 1 / span 2; align-self: center; }
+/* Tiles show only the figure and its label; the detail line stays in the markup for scripts but is not drawn. */
+.home-page .hd-chronicle .hd-number-note { display: none; }
+/* Every tile centres its label beside the figure. */
+.home-page .hd-chronicle .hd-number-label, .home-page .hd-chronicle-tile .hd-chronicle-label { grid-row: 1 / span 2; align-self: center; }
 /* The AI request count still cycles 24 hours, 72 hours, 7 days and lifetime when pressed; a corner mark says so. */
 .home-page .hd-chronicle .home-stat-cycle { display: none; }
 .home-page .hd-chronicle [data-home-llm]::before { content: "⟳"; content: "⟳" / ""; position: absolute; top: 6px; right: 8px; color: var(--chim-gold); font-size: .85em; opacity: .6; }
