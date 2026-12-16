@@ -34,7 +34,7 @@
 {# The page header bar (page-shell.css): the tab title and a one-line purpose. #}
 {% set roleplay_notes = {
     eventlog: 'What happened in the selected playthrough: inspect every recorded event, or read it day by day',
-    responselog: 'AI generation attempts in the selected playthrough, with the prompt that was recorded',
+    responselog: 'Every AI reply in the selected playthrough: read its prompt and response, check its timing, or rate it',
     memory: 'What NPCs remember in the selected playthrough, with the evidence behind each memory',
     diaries: 'Diary entries NPCs write in the active playthrough',
     bardsongs: 'Songs bards performed in this playthrough, with lyrics and audio',
@@ -63,7 +63,6 @@
         <div id="roleplay-content"><p role="status">Loading events…</p></div>
 {% endif %}
 {% elseif roleplay_tab == 'responselog' %}
-        <p class="roleplay-lead">Use this to debug model behavior, prompt composition and timing. Generation and dialogue request states are separate; neither confirms speech.</p>
         <form id="activity-filters" class="event-log-toolbar" aria-label="Response filters" method="get" action="{{ ui_base_path|e }}/" hidden></form>
         <div id="roleplay-content"><p role="status">Loading responses…</p></div>
 {% elseif roleplay_tab == 'memory' %}
