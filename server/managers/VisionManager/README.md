@@ -128,6 +128,27 @@ Any other mode remains a background frame. The key-press lock is
 `cache/itt.lock`, taken before the claim so a busy lock does not consume the
 message.
 
+## Appearance from portraits
+
+`PortraitAppearance` fills an empty NPC `appearance` (the profile field in `core_npc`) from the automatic
+portrait the game just rendered of that NPC (`X-Chim-Vision-Mode: portrait`, `api/v1/vision/portrait.php`).
+It writes no other store: the background look in `core_vision_description` is a separate, per-playthrough
+description of how the NPC looks right now, and both can reach a prompt.
+
+- **Who.** `vision.portrait_appearance.mode`: `created` (default) only characters made in the Character Creator
+  and placed in the game; `all` every registered NPC except objects (their look comes from the object profile)
+  and locked profiles, plus created characters; `off` none.
+- **When.** Only right after the server stored a new portrait, and only while the appearance is empty, so a
+  portrait refresh never describes an NPC that already has one. The plugin gets its answer first; the provider
+  call runs afterwards with the NPC's vision connector (`NpcVision::connectorFor()`); no connector, no call.
+- **Limit.** At most `vision.portrait_appearance.calls_per_hour` (20) provider calls per real hour, counted
+  before the call (a failing call counts too) in `cache/vision-portrait-appearance.json`. An NPC over the limit
+  keeps its empty appearance until its portrait is refreshed or someone writes it.
+- **Never overwrites.** The text is written only while the appearance is still empty, checked under the NPC row
+  lock in the same transaction as the write, so an appearance an author saved during the call is kept.
+- Each attempt logs one `NpcPortraitApi` line with its outcome: `described`, `kept`, `disabled`,
+  `no_connector`, `hourly_cap` or `empty_answer`.
+
 ## Equipment changes
 
 A described NPC look goes out of date when the NPC changes what it wears. The
