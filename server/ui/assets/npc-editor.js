@@ -694,7 +694,6 @@
         // reads as it), so the assigned Profile and the levels after it decide. The saved value and its source come from
         // the existing settings GET (setSettings).
         const memoryKey = 'memory.middle_term.enabled', greetingKey = 'dialogue.auto_greeting.enabled';
-        const cleanupKey = 'dialogue.inline_narration.strip_npc_marks';
         const thoughtsKey = 'dialogue.private_thoughts.enabled';
         const autoDiaryKey = 'diary.auto.enabled';
         // One entry per toggle: {key,name,settings,reported,shown(),sync(),changed()}. settings is undefined while the settings
@@ -1269,20 +1268,8 @@
                 offNote:'Stays off even when its profile or Global is On.',
                 place: cell => {
                     const greeting = generalPanel.querySelector(':scope > [data-npc-auto-greeting]');
-                    const before = generalPanel.querySelector(':scope > [data-npc-emote-cleanup]') ?? generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
-                    if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
-                }});
-            // Clean up NPC emotes (dialogue.inline_narration.strip_npc_marks): this NPC's own choice over its profile,
-            // a kept NPC exception and Global (Settings > Narration > Inline narration), On by default. Off is kept as
-            // an explicit false, so the NPC keeps its emotes even when Global or its profile turns cleanup on.
-            toggle({key:cleanupKey,name:'Clean up NPC emotes',icon:'\u{1F9F9}',uid:'npc-emote-cleanup',cellClass:'npc-emote-cleanup-cell',optional:true,
-                attrs:{cell:'npcEmoteCleanup',status:'npcEmoteCleanupStatus',choice:'npcEmoteCleanupChoice'},
-                hint:'With narration off, drops marked directions and parenthetical asides from this NPC\'s spoken replies. With narration on, cleans known emotes and stray subtitle marks.',
-                inheritHint:'Inherits from its profile, NPC defaults, then Global; On by default.',follows:'its profile, then NPC defaults, then Global',
-                offNote:'Keeps its emotes even when its profile or Global cleans them up.',
-                place: cell => {
                     const before = generalPanel.querySelector(':scope > [data-npc-field="prompt_head"]');
-                    if (before) before.before(cell); else generalPanel.append(cell);
+                    if (greeting) greeting.after(cell); else if (before) before.before(cell); else generalPanel.append(cell);
                 }});
             guidanceEditor();
             // Context Selections (context.prompt_excluded_sections), the Global and Profile grouped section cards for this NPC.
