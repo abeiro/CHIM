@@ -731,6 +731,29 @@ namespace chim {
         return {};
     }
 
+    RE::TESObjectARMO* CharacterCreator::catalogArmor(const std::string& key) {
+        // Game thread. Never an arbitrary form lookup: a mod key must come from this scan, a vanilla one from CHIM's list.
+        RE::TESForm* form = nullptr;
+        if (key.find(':') != std::string::npos) {
+            if (const auto entry = customForms.find(key); entry != customForms.end()) {
+                form = RE::TESForm::LookupByID(entry->second);
+            } else if (const auto found = describedForms.find(key); found != describedForms.end()) {
+                form = RE::TESForm::LookupByID(found->second);
+            }
+        } else {
+            unsigned local = 0;
+            const auto parsed = std::from_chars(key.data(), key.data() + key.size(), local, 16);
+            auto* data = RE::TESDataHandler::GetSingleton();
+            auto* allowed = data ? PluginForms::lookup<RE::BGSListForm>(*data, ITEM_LIST, "CHIM.esp") : nullptr;
+            if (key.size() == 6 && local && parsed.ec == std::errc{} && parsed.ptr == key.data() + key.size() && allowed) {
+                form = PluginForms::lookup(*data, static_cast<RE::FormID>(local), "Skyrim.esm");
+                form = form && allowed->HasForm(form) ? form : nullptr;
+            }
+        }
+        auto* armor = form ? form->As<RE::TESObjectARMO>() : nullptr;
+        return armor && !armor->IsDeleted() && armor->GetPlayable() && armor->GetSlotMask().underlying() ? armor : nullptr;
+    }
+
     void CharacterCreator::write(SKSE::SerializationInterface& stream) {
         // Serialize explicit fields without compiler padding. Preserve a failed read across subsequent saves.
         if (placements.empty() && !invalidSave) {

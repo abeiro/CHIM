@@ -35,13 +35,15 @@
  *   {"action": "objectNpcCreate", "opening", "item", "name", "bio"}  Make this an NPC's button: the item at list
  *                                       position item (a whole number) becomes an NPC; the menu closes once it is queued
  *   window.chim4MasterMenuSetState(json) {"opening", "contextVisible", "infoHudVisible", "server", "version",
- *     "objectNpc": {"items", "reason", "open"}, "npc"}: the names of the items Make this an NPC offers (the aimed one
+ *     "objectNpc": {"items", "reason", "open"}, "npc", "phantasm"}: the names of the items Make this an NPC offers (the aimed one
  *     first, then nearby ones), or why there is none, and whether the menu opens on that section (the power).
  *     npc is null for the full menu, or the NPC whose wheel opens:
  *     {"name", "race", "location", "managed", "active", "follower", "dead", "portrait", "portraitUrl", "canRefresh"};
  *     managed means the server has a record of them to edit in this load, active that CHIM drives them. portrait is
  *     this session's live picture, portraitUrl the stored portrait (or race art) on the server, and canRefresh says
  *     whether New portrait can take a headshot.
+ *     phantasm is {"stills", "views"}: whether Create Character may ask the Phantasm renderer for worn outfit
+ *     pictures and for a live view of a placed character; missing or false keeps its static pictures.
  *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
  *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
  *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
@@ -465,6 +467,8 @@
             return;
         }
         var npc = readWheelNpc(data.npc);
+        var phantasm = data.phantasm && typeof data.phantasm === 'object' ? data.phantasm : {};
+        window.chim4CreatorPhantasm = {stills: phantasm.stills === true, views: phantasm.views === true};
         if (isNewerOpening(data.opening, opening)) {
             // The list belongs to one opening: a later state of the same opening keeps the player's choice.
             objectState = {items: data.objectNpc.items.map(function (name) { return name.slice(0, 128); }),

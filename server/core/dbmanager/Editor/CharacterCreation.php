@@ -273,11 +273,40 @@ final class CharacterCreation
         }
         $session = PlaythroughDAO::findActiveSession();
         $recipe = $row['recipe'] === null ? null : json_decode($row['recipe'], true, 16, JSON_THROW_ON_ERROR);
+        $confirmed = $row['bound_session'] !== null && $row['bound_session'] === ($session['session_id'] ?? null)
+            && $db->fetchOne("SELECT 1 FROM core_npc_actor WHERE plugin='' AND character_id=? AND refid=?", [$id, $row['bound_rid']]) !== false;
+        // rid names the placed actor of this session for the creator's live preview; the game checks it again.
         return ['id' => $id, 'name' => $row['canonical_name'], 'occupation' => $row['occupation'], 'recipe' => $recipe,
             'revision' => (int) $row['revision'], 'locked' => $row['creation_key'] !== null,
             'linked' => (bool) $row['linked'], 'session' => $session['session_id'] ?? null,
-            'confirmed' => $row['bound_session'] !== null && $row['bound_session'] === ($session['session_id'] ?? null)
-                && $db->fetchOne("SELECT 1 FROM core_npc_actor WHERE plugin='' AND character_id=? AND refid=?", [$id, $row['bound_rid']]) !== false];
+            'confirmed' => $confirmed, 'rid' => $confirmed ? $row['bound_rid'] : null];
+    }
+
+    /**
+     * True when $id is a placed created NPC whose appearance is still empty: only those get an appearance described
+     * from their first portrait. A cheap read before any provider call; fillEmptyAppearance() checks again.
+     */
+    public static function wantsAppearance(Connection $db, int $id): bool
+    {
+        return $db->fetchOne("SELECT 1 FROM core_npc n JOIN core_character_creation c ON c.character_id=n.character_id
+            WHERE n.character_id=? AND c.creation_key IS NOT NULL AND btrim(COALESCE(n.appearance,''))=''", [$id]) !== false;
+    }
+
+    /**
+     * Writes $text as the NPC's appearance only while it is still empty, checked under the NPC row lock in the same
+     * transaction as the write, so an appearance an author saved meanwhile is never replaced. Returns whether it wrote.
+     */
+    public static function fillEmptyAppearance(Connection $db, EntityEditor $editor, int $id, string $text): bool
+    {
+        return $db->transactional(static function () use ($db, $editor, $id, $text): bool {
+            $current = $db->fetchOne('SELECT appearance FROM core_npc WHERE character_id=? FOR UPDATE', [$id]);
+            if ($current === false || trim((string) $current) !== '') {
+                return false;
+            }
+            // The editor keeps the profile revision, as for an appearance written from the gallery.
+            $editor->update('npc', [(string) $id], ['appearance' => $text]);
+            return true;
+        });
     }
 
     /** Save the physical settings separately from ordinary biography edits. Lock out concurrent placement. */
