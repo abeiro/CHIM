@@ -2426,7 +2426,9 @@ namespace chim {
                     {"orders", eligible}, {"seat", seat}, {"sleep", sleep}, {"follow", follow}});
             }
             if (members.size() >= 2 && orders.bindGroup(*argListener, argSession, chainId, std::move(members), *actionReceiptsGeneration, groupTicket)) {
-                body["group_orders"] = {{"members", std::move(rows)}, {"overflow", overflow}};
+                // "selected": a group the player chose in the chat, where an unnamed order may be for everyone. Without one the
+                // roster is only the active followers nearby, and the server keeps an unnamed order for the listener.
+                body["group_orders"] = {{"members", std::move(rows)}, {"overflow", overflow}, {"selected", !selected.empty()}};
                 if (!overflow && ConversationRegistry::enabled() && SpeakerManager::extraVoiceAvailable()) {
                     body["group_orders"]["acknowledgements"] = true;
                 }

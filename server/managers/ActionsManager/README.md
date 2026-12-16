@@ -73,6 +73,11 @@ For an action-capable player turn with a roster, one decision request classifies
 checks the explicit action and target for each companion against the player's words. The server
 offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
 group plan asks for clarification. There is no second model check of the proposed orders.
+The roster says where it came from: `selected: true` for a group the player chose in the chat,
+`false` for the active followers nearby when no group is selected. With `false` the plan's state names
+the companion the player is speaking to (`addressed`), and an order that names no companion and uses no
+group word ("come here", "follow me") stays that companion's own: the scope is `normal`. A selected
+group, or a client that sends no `selected`, keeps the group reading.
 The plan request is saved in `core_llm_request_log` (purpose
 `decision` on JEV, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
