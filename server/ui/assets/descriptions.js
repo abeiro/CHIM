@@ -135,6 +135,14 @@
         }
         return '<td class="desc-text">' + (source && nonblank(preview) ? escape(preview) : '<span class="desc-none">No description</span>') + '</td>';
     }
+    // Supplied text CHIM wrote itself (ItemVision) is labelled Generated, with where it came from, so it never reads as
+    // the shipped catalog. An override keeps the usual badge.
+    const GENERATED = {picture: ['from a picture', 'Described by the vision model from a picture of the item'], game_text: ['from game text', 'The game\'s own description of the item']};
+    function sourceHtml(item) {
+        const generated = item.source === 'stock' ? GENERATED[item.supplied_origin] : null;
+        if (!generated) return sources.badgeHtml(item.source, item.replaces_stock ? 'replaces stock' : '');
+        return '<span class="library-source library-source--stock" title="' + escape(generated[1]) + '">Generated</span><small class="library-source-note">' + escape(generated[0]) + '</small>';
+    }
 
     async function loadList(focusAfter = null) {
         const sequence = ++listSequence, controller = new AbortController();
@@ -146,7 +154,7 @@
             const lists = window.ChimLibraryList;
             content.innerHTML = (result.total > 0 ? lists.countHtml({first, last, total: result.total, noun: result.total === 1 ? 'entry' : 'entries', size: PAGE, offset}) : '')
                 + '<div id="item-table-container" class="table-container" tabindex="0" role="region" aria-label="Items database"><table><thead><tr><th scope="col">Base ID</th><th scope="col">Plugin</th><th scope="col">Name</th><th scope="col">Description</th><th scope="col">Source</th><th scope="col">Actions</th></tr></thead><tbody>'
-                + result.items.map((item, index) => '<tr><td>' + escape(item.baseid) + '</td><td>' + escape(item.plugin) + '</td><td>' + (item.name ? escape(item.name) : '<span class="desc-none">(unnamed)</span>') + (item.tags ? '<br><small>' + escape(item.tags) + '</small>' : '') + '</td>' + listedText(item) + '<td>' + sources.badgeHtml(item.source, item.replaces_stock ? 'replaces stock' : '') + '</td><td><button type="button" class="action-button edit" data-edit="' + index + '" aria-label="Edit ' + escape(item.name || item.baseid) + ' (' + escape(item.plugin) + ' ' + escape(item.baseid) + ')">Edit</button></td></tr>').join('')
+                + result.items.map((item, index) => '<tr><td>' + escape(item.baseid) + '</td><td>' + escape(item.plugin) + '</td><td>' + (item.name ? escape(item.name) : '<span class="desc-none">(unnamed)</span>') + (item.tags ? '<br><small>' + escape(item.tags) + '</small>' : '') + '</td>' + listedText(item) + '<td>' + sourceHtml(item) + '</td><td><button type="button" class="action-button edit" data-edit="' + index + '" aria-label="Edit ' + escape(item.name || item.baseid) + ' (' + escape(item.plugin) + ' ' + escape(item.baseid) + ')">Edit</button></td></tr>').join('')
                 + '</tbody></table></div>'
                 + (!result.items.length ? '<p>' + (filtered ? 'No items found.' : 'No items are stored yet. Use Add new entry or Upload items to add your own.') + '</p>' + (filtered ? '<p><a href="' + escape(url({q: '', letter: '', source: '', offset: '0'}) + '#entries') + '">Clear search and show all</a></p>' : '') : '')
                 + lists.pagerHtml({offset, size: PAGE, total: result.total, label: 'Item pages', hrefFor: start => url({offset: String(start)}) + '#entries'});

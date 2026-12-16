@@ -1727,6 +1727,9 @@ merge omitted name, description and tags fields with the saved values.
 
 `GET /item-descriptions` also takes `source` (empty, `stock` for keys without an override, `custom` for overrides
 stored from an upload, `manual` for overrides typed in the editor), and each item has `source` and `replaces_stock`.
+Each item also has `supplied_origin`: `picture` or `game_text` when the supplied text was written by CHIM itself
+(VisionManager README, "Item descriptions"), else null. Supplied rows with no text (a picture that gave none) are
+never listed or read.
 Overrides record their origin in `core_item_description_custom.origin` (`manual` or `import`).
 `GET /item-descriptions` pages combined supplied/authored keys. Options: `q`
 (literal case-insensitive plugin/baseid/display-name/description/tag search, up to 128 characters),

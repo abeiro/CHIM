@@ -255,9 +255,11 @@ answers `200` with `outcome` `stored` (`source: picture`, `name`) or `skipped`
 `not_visible` or `replaced`), or `429` while another item picture is described.
 The picture is never stored or logged.
 
-Claim rows without text are invisible to prompts and to Create Character's
-described items, but the Descriptions page lists them as stock items with no
-text, which an author may fill in.
+Claim rows without text are invisible to prompts, to Create Character's
+described items and to the Descriptions page. The Descriptions page labels
+CHIM's rows with text as Generated (from a picture, or from game text), so
+they never read as the shipped catalog; an author's override replaces them as
+usual.
 
 ## Soulgaze gallery
 
