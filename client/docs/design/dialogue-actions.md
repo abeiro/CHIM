@@ -1077,6 +1077,12 @@ The transfer is one `RemoveItem` of that amount into the recipient, with no extr
 recipient's stack reads higher by that amount, with lists, flags and owner unchanged. A partial
 change, or a stack that cannot be read, is `unknown` and is not retried or compensated.
 
+An applied gift's notice ("Lydia gives 1 Iron Sword to Prisoner.") also goes to the chat's Recent
+Context as a system line. With Phantasm 0.3.0 or later the line then gets the item's picture on
+CHIM's star field (`ItemPictures`): the text is shown first and the picture joins it once drawn.
+Give gold (the gold coins), Take held item and the items the player gives in the gift menu (one
+line per item, at most four) do the same. Without Phantasm the line has no picture.
+
 Not verified in game. The distant walk needs the same compiled `GiveGoldApproach` helper as give
 gold. Until that helper can be queued, the walk is `helper_unavailable` and nothing is moved. A
 close NPC and the player do not need that helper.

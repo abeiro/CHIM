@@ -268,19 +268,24 @@ namespace chim {
             if (race) {
                 addText("race", Text::from(race->GetName()), PLAYER_RACE_BYTES);
             }
-            // The player's voice type, as NPC registration sends an NPC's: the base's own, else the race's default for
-            // the player's sex. Lowercase editor ID; the server uses it as the player's voice while Voice ID is blank.
-            if (const auto* base = character->GetActorBase()) {
-                const RE::BGSVoiceType* voice = base->voiceType;
-                if (!voice && race) {
-                    voice = race->defaultVoiceTypes[base->GetSex() == RE::SEX::kFemale ? RE::SEXES::kFemale : RE::SEXES::kMale];
-                }
-                if (voice) {
-                    auto voiceName = Text::from(voice->GetFormEditorID());
+            // The player's voice type: the race's default for the player's sex, as the game picks for an NPC without
+            // its own. The Player record's own voice type is not used: Skyrim.esm sets it to MaleEvenToned whatever the
+            // race and sex. When the race, the sex or its default voice cannot be read, DEFAULT_PLAYER_VOICE_TYPE is
+            // sent. Lowercase editor ID; the server uses it as the player's voice while Voice ID is blank.
+            std::string voiceName;
+            const auto* base = character->GetActorBase();
+            const auto  sex = base ? base->GetSex() : RE::SEX::kNone;
+            if (race && (sex == RE::SEX::kMale || sex == RE::SEX::kFemale)) {
+                if (const auto* voice = race->defaultVoiceTypes[sex]) {
+                    voiceName = Text::from(voice->GetFormEditorID());
                     std::transform(voiceName.begin(), voiceName.end(), voiceName.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
-                    addText("voice_type", std::move(voiceName), PLAYER_VOICE_TYPE_BYTES);
                 }
             }
+            if (!QuestJournal::isPlainText(voiceName, PLAYER_VOICE_TYPE_BYTES) || voiceName.empty()) {
+                spdlog::info("player_voice_type_fallback race={} sex={} voice_type={}", race != nullptr, static_cast<std::uint32_t>(sex), DEFAULT_PLAYER_VOICE_TYPE);
+                voiceName = DEFAULT_PLAYER_VOICE_TYPE;
+            }
+            addText("voice_type", std::move(voiceName), PLAYER_VOICE_TYPE_BYTES);
             if (const auto level = character->GetLevel(); level >= 1 && level <= PLAYER_LEVEL_MAX) {
                 player["level"] = level;
             }

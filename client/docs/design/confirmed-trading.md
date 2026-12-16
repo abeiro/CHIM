@@ -110,6 +110,12 @@ ignores the new flag can still deliver a sale in whichever format it already sup
    Red Apple from Hulda for 3 gold?" with the buttons Yes and Cancel, in that order. The stacks
    are read again just before it is shown and kept as the state the player saw. The player has
    60 seconds to answer.
+6. When the CHIM dialog asks and Phantasm (0.3.0 or later) is installed, the dialog shows the
+   item's picture beside the question: one still of the item's model on CHIM's star field
+   (`ItemPictures`), the gold coins for a gold request. The question is shown first and never waits
+   for it; the picture is added once drawn, about half a second the first time (the game refuses
+   to save meanwhile) and at once afterwards, because each item is drawn once per game start and
+   kept in memory. The game's box, VR and a game without Phantasm show no picture.
 
 ## The answer
 
