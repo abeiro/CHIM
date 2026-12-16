@@ -4,6 +4,7 @@
 #include "ui/MasterMenuView.h"
 #include "features/npcs/CharacterCreator.h"
 #include "features/npcs/CharacterAssets.h"
+#include "features/npcs/CreatorPreviews.h"
 
 #include "core/AgentRegistry.h"
 #include "core/BuildInfo.h"
@@ -456,6 +457,8 @@ namespace chim {
     void MasterMenuView::close() {
         draftWorker.request_stop();
         creatorTicket.clear();
+        // Creator pictures still being drawn are dropped with the page.
+        CreatorPreviews::get().reset();
         // Also used when focus was refused or the page reloaded, so it never assumes the menu is open.
         // The new opening number makes every click still on its way from the closed menu a stale one.
         if (prisma && view) {
@@ -549,7 +552,9 @@ namespace chim {
             {"server", !ServerSocket::get().clientId().empty()},
             // Make this an NPC: the items it offers, or why there is none, and whether the page opens on that section.
             {"objectNpc", {{"items", objectNpcItems}, {"reason", objectNpcReason}, {"open", objectNpcOpen}}},
-            {"npc", npc}, {"version", version}}
+            {"npc", npc}, {"version", version},
+            // What Create Character may ask Phantasm for: worn outfit stills and a full-body picture of a placed character.
+            {"phantasm", {{"stills", CreatorPreviews::stillsAvailable()}, {"figures", CreatorPreviews::figuresAvailable()}}}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
     }
@@ -620,6 +625,16 @@ namespace chim {
         } else if (action == "creatorBack") {
             draftWorker.request_stop();
             creatorTicket.clear();
+            CreatorPreviews::get().reset();
+        } else if (action == "creatorPreview") {
+            // Phantasm pictures for the creator; only answers for this opening and page reach the view.
+            CreatorPreviews::get().handle(command, [argGeneration, opening = openingSequence](const char* argFunction, const nlohmann::json& argData) {
+                if (!isOpen || opening != openingSequence || argGeneration != latestDomGeneration.load() || argGeneration != domGeneration) {
+                    return;
+                }
+                const auto json = argData.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+                api(prisma)->InteropCall(view, argFunction, json.c_str());
+            });
         } else if (action == "creator") {
             // One fixed API destination. Only an answer for this opening and load reaches the view.
             const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -735,6 +750,8 @@ namespace chim {
                         auto request = body;
                         request["assets"] = CharacterCreator::assets();
                         request["assets"]["skippedPacks"] = skipped;
+                        // Installed mod armour and outfits travel only with the full scan; the server keeps them per scan.
+                        request["detected"] = CharacterCreator::detected();
                         send(request);
                     });
                 });
