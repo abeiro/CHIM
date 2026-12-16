@@ -377,8 +377,8 @@ namespace chim {
             return;
         }
         // A walk whose order could not be queued or did not take effect goes on by the stand-up and PlanApproach route.
-        const bool near = target->IsPlayerRef() || (distance >= 0.0f && distance <= FollowActor::RANGE);
-        if (near && !argStep.orderFailed && walkByOrder(argStep, *actor, *target)) {
+        const bool nearTarget = target->IsPlayerRef() || (distance >= 0.0f && distance <= FollowActor::RANGE);
+        if (nearTarget && !argStep.orderFailed && walkByOrder(argStep, *actor, *target)) {
             return;
         }
         if (standUp(argStep, *actor)) {
