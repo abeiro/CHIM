@@ -1962,8 +1962,10 @@ namespace chim {
         if (playerChoices && inputMode == "standard") {
             PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
         }
+        // A Cheat Mode line is a direction nobody says in the story, so it is never shown as the player's subtitle.
         const bool showTyped = playerChoices && inputMode == "standard" &&
-            !body["dialogue"].contains(PlayerLineDelivery::AUTO_CHAT_FIELD);
+            !body["dialogue"].contains(PlayerLineDelivery::AUTO_CHAT_FIELD) &&
+            !body["dialogue"].contains(PlayerLineDelivery::COMPLIANCE_FIELD);
         if (playerChoices && argListener && ActorCondition::onMainThread()) {
             offerBardPerformance(body, *argListener);
         }

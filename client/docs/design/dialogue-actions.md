@@ -1296,13 +1296,20 @@ Confirm runs one `CHIM_Helpers` function, which reports once through `CHIM_Funct
 | Action | Helper | Applied when | Restored afterwards |
 |---|---|---|---|
 | attack | `CombatAttack` | the NPC is in combat 1 s after `StartCombat` (`combat_started`) | nothing |
-| brawl | `CombatBrawl` | the NPC is in combat 1 s after `StartCombat` (`brawl_started`) | weapons and spells, essential flag, Aggression, relationship rank, the player's crime gold with the NPC's crime faction |
+| brawl | `CombatBrawl` | vanilla `DGIntimidateQuest` (0x47AE6) is running within 10 s of `DialogueFavorGeneric.Brawl` (`brawl_started`) | nothing; the vanilla quest equips fists and cleans up at stage 200 |
 | surrender | `CombatSurrender` | the NPC is out of combat after `StopCombat` (`surrendered`) | Aggression |
 
-A brawl ends when either side is at 25% health, after 90 seconds, or when the NPC unloads or bleeds out;
-the NPC is essential for its length. A surrender holds the NPC out of combat for 60 seconds. Both restore
-inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
-`unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
+A brawl is Skyrim's own: `CombatBrawl` calls `FavorDialogueScript.Brawl` on `DialogueFavorGeneric` (0x5A6DC),
+which sends the FavorBrawlEvent story event that starts `DGIntimidateQuest`, as in Dwemer-Dynamics/CHIM PR 172.
+The quest keeps it unarmed and without bounty, turns it into a real fight when the player uses a weapon or magic
+(stage 150), and ends it when either side bleeds out (stage 15: the NPC, 180: the player). The helper then logs
+`brawl_player_won`, `brawl_npc_won`, `brawl_escalated`, `brawl_ended` or `brawl_timeout` (10 minutes) after the
+receipt. When the story manager refuses the event (its conditions rule out the NPC) or the quest is already
+running, the outcome is `unknown / not_observed`. A surrender holds the NPC out of combat for 60 seconds and
+restores Aggression inside the same Papyrus call. Other outcomes are `unknown / not_observed`.
+
+Before an attack or brawl helper runs, `CombatActions` ends the conversation hold on that NPC
+(`ConversationManners::releaseHoldOn`), whose `KeepOffsetFromActor` on the player would otherwise keep it standing.
 
 ## Vampire feed
 
