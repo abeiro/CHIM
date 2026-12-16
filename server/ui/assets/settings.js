@@ -3406,7 +3406,9 @@ window.ChimSettings = (() => {
                 for (const [key,form] of forms) {
                     const star = form.querySelector('[data-favorite]');
                     const on = keys.includes(key);
-                    star.textContent = on ? '★ Starred' : '☆ Star';
+                    // The icon alone toggles; its name and pressed state carry the meaning for assistive technology.
+                    star.textContent = on ? '★' : '☆';
+                    star.title = on ? 'Remove from Common' : 'Add to Common';
                     star.setAttribute('aria-pressed',String(on));
                 }
             };
