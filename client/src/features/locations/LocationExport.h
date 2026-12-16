@@ -102,8 +102,8 @@ namespace chim {
     private:
         LocationExport() = default;
 
-        // Builds one marker: the reference's rid and, when the reference is in memory, its cell,
-        // worldspace, position and disabled flag. Game thread.
+        // Builds one marker: the reference's rid and, when the reference is in memory, its cell (the save's
+        // cell when it is not loaded), whether that is an interior, its worldspace, position and disabled flag. Game thread.
         static nlohmann::json markerOf(const char* argType, RE::FormID argRefId);
 
         // The nearest parent with a name, skipping unnamed ones, or null when there is none.
