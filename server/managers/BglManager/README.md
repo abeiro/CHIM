@@ -1111,8 +1111,8 @@ memory.
 
 | Table | What it holds |
 | --- | --- |
-| `core_bgl_nav_graph` | One graph per signature: the load order (`plugins`), each frame resolved to plugin and FormID (`frames`, null when the load order did not resolve it), the nodes and edges as JSON text, and `last_seen_at`. The graph a game reported last is the one routes use. At most 3 are kept (`BglNavDAO::KEEP_GRAPHS`). |
-| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none; found again when a place's map position moved. |
+| `core_bgl_nav_graph` | One graph per signature: the load order (`plugins`), each frame as uploaded (`frames`: runtime id and interior flag, resolved to plugin and FormID when the graph is loaded, so a load order that arrives after the graph still counts), the nodes and edges as JSON text, and `last_seen_at`. The graph a game reported last is the one routes use. At most 3 are kept (`BglNavDAO::KEEP_GRAPHS`). |
+| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none, but not when the search gave up at its step limit; found again when a place's map position moved. |
 
 Neither table belongs to a playthrough: a graph describes the game files.
 Migration `Version20270128090000` adds both.
@@ -1132,8 +1132,10 @@ courier read it from the database.
   straight estimate when there is no route. A travel sent again keeps its
   first estimate unless the route now says it takes longer: once a travel
   started its estimate may grow, never shrink, so the 1.5x arrival and the
-  stuck release never come sooner. `args.route_from_location_id` records where
-  a travel's route starts.
+  stuck release never come sooner. Without a route a travel sent again keeps
+  its first estimate as before. `args.from_location_id` records where a
+  proposed travel starts, so a postponed one still finds its route;
+  `args.route_from_location_id` records where an executed travel's route starts.
 - **Prompts.** `placeDetail()` says "~N h away" from the route's length.
 - **Map.** The roster's `drive.route` is a travel's cached route line; the map
   draws the part still ahead of the NPC as a dashed line behind its pin. It
@@ -1143,7 +1145,7 @@ courier read it from the database.
   least `bgl.courier.delay_hours`.
 
 Without a graph, or for places the graph does not join, everything keeps the
-straight distance.
+straight distance. A failed route lookup is logged and counts as no route.
 
 ### `POST /api/v1/bgl/nav-graph`
 

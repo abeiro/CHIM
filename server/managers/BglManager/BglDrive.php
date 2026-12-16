@@ -496,6 +496,10 @@ final class BglDrive
             if ($action['name'] === self::RETURN_HOME) {
                 $row['args']['return_home'] = true;
             }
+            // Where a travel starts, so a travel carried out later (retry(), command()) still finds its route.
+            if ($row['action'] === self::TRAVEL && $currentLocationId !== null) {
+                $row['args']['from_location_id'] = $currentLocationId;
+            }
             if ($findName !== null) {
                 $row['args']['find'] = $findName;
             }
@@ -830,13 +834,14 @@ final class BglDrive
             ];
             if ($row['action'] === self::TRAVEL) {
                 $route = $this->route($fromLocationId, (int) $args['location_id']);
-                $eta = $route['hours'] ?? $this->eta($distance, $fromLocationId, (int) $args['location_id']);
-                // A travel sent again keeps its first estimate (none counts as DEFAULT_ETA_HOURS) unless the route says
-                // it takes longer: once a travel started its estimate may grow, never shrink.
-                $args['eta_hours'] = array_key_exists('eta_hours', $args)
-                    ? max((float) ($args['eta_hours'] ?? self::DEFAULT_ETA_HOURS), $eta) : $eta;
-                // Where the route starts, so the map can draw its line (BglManager::overview()).
-                if ($route !== null) {
+                if ($route === null) {
+                    $args += ['eta_hours' => $this->eta($distance, $fromLocationId, (int) $args['location_id'])];
+                } else {
+                    // A travel sent again keeps its first estimate (none counts as DEFAULT_ETA_HOURS) unless the route
+                    // says it takes longer: once a travel started its estimate may grow, never shrink.
+                    $args['eta_hours'] = array_key_exists('eta_hours', $args)
+                        ? max((float) ($args['eta_hours'] ?? self::DEFAULT_ETA_HOURS), $route['hours']) : $route['hours'];
+                    // Where the route starts, so the map can draw its line (BglManager::overview()).
                     $args['route_from_location_id'] = $fromLocationId;
                 }
             } else {
@@ -1359,7 +1364,17 @@ final class BglDrive
             return false;
         }
 
-        return $this->execute($state, $npc['actors'], null, $now)['status'] === BglHistory::EXECUTED;
+        return $this->execute($state, $npc['actors'], self::fromLocationOf($state), $now)['status'] === BglHistory::EXECUTED;
+    }
+
+    /**
+     * Returns where a proposed travel started (propose()), or null for a stay or an older row without it.
+     *
+     * @param array<string, mixed> $row
+     */
+    private static function fromLocationOf(array $row): ?int
+    {
+        return is_int($row['args']['from_location_id'] ?? null) ? $row['args']['from_location_id'] : null;
     }
 
     /**
@@ -1393,7 +1408,7 @@ final class BglDrive
             throw new \DomainException('not_driven');
         }
         if ($state['status'] === BglHistory::PROPOSED) {
-            $this->execute($state, $actors, null, $now);
+            $this->execute($state, $actors, self::fromLocationOf($state), $now);
         } elseif (!$this->resend($state, $actors, $now, false)) {
             return ['done' => 'released', 'state' => $this->state($playthroughId, $characterId)];
         }

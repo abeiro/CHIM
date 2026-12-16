@@ -6,16 +6,18 @@
  * The CHIM plugin builds the graph of the player's load order once (its
  * navmeshes as nodes, the links an NPC can walk as edges), asks whether the
  * server has its signature and uploads it when not (POST /bgl/nav-graph).
- * store() keeps it with its frames resolved to plugin and FormID; the graph a
- * game reported last is the one routes use.
+ * store() keeps it as sent; the graph a game reported last is the one routes
+ * use. Its frames are resolved to plugin and FormID when its route finder is
+ * built, as the load order may reach the server after the graph.
  *
  * between() returns the route between two catalog locations: its length, the
  * hours a walk takes at BglDrive::WALK_UNITS_PER_GAME_HOUR and its line on the
  * map. A route is found once per graph and pair of locations (BglRouteFinder,
  * a few milliseconds) and cached, also when there is none, so travel, prompts
- * and the courier read it from the cache after that. Without a graph, or when
- * the graph joins no nodes near both places, there is no route and callers
- * keep the straight distance.
+ * and the courier read it from the cache after that. A search that gives up is
+ * not cached. Without a graph, or when the graph joins no nodes near both
+ * places, there is no route and callers keep the straight distance. A failure
+ * is logged and counts as no route, so travel never stops on it.
  */
 declare(strict_types=1);
 
@@ -28,6 +30,7 @@ use Chim\Lib\Logger;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use InvalidArgumentException;
+use Throwable;
 
 final class BglRoutes
 {
@@ -67,9 +70,7 @@ final class BglRoutes
     /**
      * Checks and stores an uploaded graph and returns its node and edge counts.
      *
-     * Each frame's rid is resolved through the current load order to its
-     * plugin and local FormID; one that does not resolve is kept as null, so
-     * its nodes still join the graph but no route starts in them.
+     * Each frame is kept as {rid, interior}; finder() resolves it later.
      *
      * @param array<string, mixed> $input The decoded body: signature, plugins, frames [{rid, interior}], nodes, edges.
      * @return array{nodes: int, edges: int}
@@ -98,6 +99,13 @@ final class BglRoutes
         if (!is_array($edges) || !array_is_list($edges) || count($edges) % 2 !== 0 || count($edges) > 2 * self::MAX_EDGES) {
             throw new InvalidArgumentException('edges must be node pairs, at most ' . self::MAX_EDGES . '.');
         }
+        $kept = [];
+        foreach ($frames as $index => $frame) {
+            if (!is_array($frame) || !is_bool($frame['interior'] ?? null)) {
+                throw new InvalidArgumentException("frames[{$index}] must be {\"rid\", \"interior\"}.");
+            }
+            $kept[] = ['rid' => is_string($frame['rid'] ?? null) ? $frame['rid'] : null, 'interior' => $frame['interior']];
+        }
         $nodeCount = intdiv(count($nodes), 4);
         foreach ($nodes as $index => $value) {
             $limit = $index % 4 === 0 ? count($frames) - 1 : self::MAX_COORDINATE;
@@ -110,18 +118,17 @@ final class BglRoutes
                 throw new InvalidArgumentException("edges[{$index}] is not a node index.");
             }
         }
-        $resolved = $this->resolveFrames($frames);
         BglNavGraph::store([
             'signature' => $signature,
             'plugins' => $plugins,
-            'frames' => $resolved,
+            'frames' => $kept,
             'graph' => json_encode(['nodes' => $nodes, 'edges' => $edges], JSON_THROW_ON_ERROR),
             'node_count' => $nodeCount,
             'edge_count' => intdiv(count($edges), 2),
         ]);
         unset(self::$finders[$signature]);
-        Logger::log(Logger::INFO, 'BglRoutes', sprintf('Stored navmesh graph %s: %d nodes, %d edges, %d of %d frames resolved, %d plugins',
-            $signature, $nodeCount, intdiv(count($edges), 2), count(array_filter($resolved)), count($resolved), count($plugins)));
+        Logger::log(Logger::INFO, 'BglRoutes', sprintf('Stored navmesh graph %s: %d nodes, %d edges, %d frames, %d plugins',
+            $signature, $nodeCount, intdiv(count($edges), 2), count($kept), count($plugins)));
 
         return ['nodes' => $nodeCount, 'edges' => intdiv(count($edges), 2)];
     }
@@ -132,6 +139,7 @@ final class BglRoutes
      * The points are the two places' map positions as [map worldspace, x, y];
      * both must be on the same map. hours is the walk at
      * BglDrive::WALK_UNITS_PER_GAME_HOUR, never under BglDrive::MIN_ETA_HOURS.
+     * It never throws: a failure is logged and returns null.
      *
      * @param array{0: int, 1: float, 2: float} $fromPoint
      * @param array{0: int, 1: float, 2: float} $toPoint
@@ -142,6 +150,24 @@ final class BglRoutes
         if ($fromPoint[0] !== $toPoint[0] || $fromLocationId === $toLocationId) {
             return null;
         }
+        try {
+            return $this->found($fromLocationId, $toLocationId, $fromPoint, $toPoint);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'BglRoutes', "Route {$fromLocationId} -> {$toLocationId} failed: {$exception->getMessage()}");
+
+            return null;
+        }
+    }
+
+    /**
+     * Returns the route of between(): the cached one, else one searched for and cached.
+     *
+     * @param array{0: int, 1: float, 2: float} $fromPoint
+     * @param array{0: int, 1: float, 2: float} $toPoint
+     * @return array{length: float, hours: float, points: list<array{0: int, 1: int}>}|null
+     */
+    private function found(int $fromLocationId, int $toLocationId, array $fromPoint, array $toPoint): ?array
+    {
         $signature = $this->newestSignature();
         if ($signature === null) {
             return null;
@@ -157,6 +183,13 @@ final class BglRoutes
         }
         $started = microtime(true);
         $route = $finder->route($fromPoint[0], $fromPoint[1], $fromPoint[2], $toPoint[1], $toPoint[2]);
+        if ($route === false) {
+            // The search gave up: the route is unknown, so it is looked for again next time.
+            Logger::log(Logger::INFO, 'BglRoutes', sprintf('Route %d -> %d on %s: search gave up after %.1f ms', $fromLocationId, $toLocationId,
+                $signature, (microtime(true) - $started) * 1000));
+
+            return null;
+        }
         BglNavRoute::store($signature, $fromLocationId, $toLocationId, $ends, $route['length'] ?? null, $route['points'] ?? null);
         Logger::log(Logger::DEBUG, 'BglRoutes', sprintf('Route %d -> %d on %s: %s in %.1f ms', $fromLocationId, $toLocationId, $signature,
             $route === null ? 'none' : round($route['length'] / BglDrive::WALK_UNITS_PER_GAME_HOUR, 1) . ' h', (microtime(true) - $started) * 1000));
@@ -165,14 +198,20 @@ final class BglRoutes
     }
 
     /**
-     * Returns the cached line of the route between two locations on the newest graph, or null; it never searches.
+     * Returns the cached line of the route between two locations on the newest graph, or null; it never searches or throws.
      *
      * @return list<array{0: int, 1: int}>|null
      */
     public function cachedPoints(int $fromLocationId, int $toLocationId): ?array
     {
-        $signature = $this->newestSignature();
-        $cached = $signature === null ? null : BglNavRoute::find($signature, $fromLocationId, $toLocationId);
+        try {
+            $signature = $this->newestSignature();
+            $cached = $signature === null ? null : BglNavRoute::find($signature, $fromLocationId, $toLocationId);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::ERROR, 'BglRoutes', "Route line {$fromLocationId} -> {$toLocationId} cannot be read: {$exception->getMessage()}");
+
+            return null;
+        }
 
         return $cached === null || $cached['length'] === null ? null : $cached['points'];
     }
@@ -192,6 +231,10 @@ final class BglRoutes
 
     /**
      * Returns the route finder of a graph, built once per process, or null when the graph is gone or cannot be read.
+     *
+     * While none of the graph's frames is on a map the catalog knows (the load
+     * order or the worldspaces have not reached the server yet) there is no
+     * finder and none is kept, so the next call tries again.
      */
     private function finder(string $signature): ?BglRouteFinder
     {
@@ -203,10 +246,17 @@ final class BglRoutes
         $row = BglNavGraph::find($signature);
         try {
             if ($row !== null) {
+                $keys = $this->frameKeys($this->resolveFrames($row['frames']));
+                $onMaps = count(array_filter($keys, 'is_int'));
+                if ($onMaps === 0) {
+                    Logger::log(Logger::INFO, 'BglRoutes', "Navmesh graph {$signature} has no frame on a known map yet; no routes for now");
+
+                    return null;
+                }
                 $graph = json_decode($row['graph'], true, 4, JSON_THROW_ON_ERROR);
-                $finder = new BglRouteFinder($this->frameKeys($row['frames']), $graph['nodes'], $graph['edges']);
-                Logger::log(Logger::INFO, 'BglRoutes', sprintf('Loaded navmesh graph %s: %d nodes in %d connected parts, %.0f ms',
-                    $signature, $finder->size()['nodes'], $finder->size()['components'], (microtime(true) - $started) * 1000));
+                $finder = new BglRouteFinder($keys, $graph['nodes'], $graph['edges']);
+                Logger::log(Logger::INFO, 'BglRoutes', sprintf('Loaded navmesh graph %s: %d nodes in %d connected parts, %d of %d frames on a map, %.0f ms',
+                    $signature, $finder->size()['nodes'], $finder->size()['components'], $onMaps, count($keys), (microtime(true) - $started) * 1000));
             }
         } catch (\JsonException|InvalidArgumentException $exception) {
             Logger::log(Logger::ERROR, 'BglRoutes', "Navmesh graph {$signature} cannot be read: {$exception->getMessage()}");
@@ -226,11 +276,11 @@ final class BglRoutes
     {
         $maps = [];
         foreach (Location::allWorldspaces() as $worldspace) {
-            $maps[$worldspace['plugin'] . '|' . $worldspace['baseid']] = $worldspace['map_worldspace_id'] ?? $worldspace['worldspace_id'];
+            $maps[strtolower($worldspace['plugin']) . '|' . strtoupper($worldspace['baseid'])] = $worldspace['map_worldspace_id'] ?? $worldspace['worldspace_id'];
         }
         $keys = [];
         foreach ($frames as $index => $frame) {
-            $map = $frame === null || $frame['interior'] ? null : ($maps[$frame['plugin'] . '|' . $frame['baseid']] ?? null);
+            $map = $frame === null || $frame['interior'] ? null : ($maps[strtolower($frame['plugin']) . '|' . strtoupper($frame['baseid'])] ?? null);
             $keys[] = $map ?? 'frame-' . $index;
         }
 
@@ -238,11 +288,13 @@ final class BglRoutes
     }
 
     /**
-     * Resolves each uploaded frame {rid, interior} to {plugin, baseid, interior}, or null when it does not resolve.
+     * Resolves each stored frame {rid, interior} through the current load order to {plugin, baseid, interior}, or null.
      *
-     * One plugin is looked up per load-order prefix, as frames share a few plugins.
+     * A frame that does not resolve still joins the graph, but no route starts
+     * in it. One plugin is looked up per load-order prefix, as frames share a
+     * few plugins.
      *
-     * @param list<mixed> $frames
+     * @param list<array{rid?: ?string, interior?: bool}> $frames
      * @return list<array{plugin: string, baseid: string, interior: bool}|null>
      */
     private function resolveFrames(array $frames): array
@@ -250,10 +302,7 @@ final class BglRoutes
         $resolver = RuntimeReferenceResolver::createDefault();
         $plugins = [];
         $resolved = [];
-        foreach ($frames as $index => $frame) {
-            if (!is_array($frame) || !is_bool($frame['interior'] ?? null)) {
-                throw new InvalidArgumentException("frames[{$index}] must be {\"rid\", \"interior\"}.");
-            }
+        foreach ($frames as $frame) {
             $rid = RuntimeId::tryParse($frame['rid'] ?? null);
             if ($rid === null) {
                 $resolved[] = null;
@@ -264,7 +313,7 @@ final class BglRoutes
                 $plugins[$prefix] = $resolver->decode($frame['rid'])?->plugin;
             }
             $resolved[] = $plugins[$prefix] === null ? null
-                : ['plugin' => $plugins[$prefix], 'baseid' => $rid->localFormId(), 'interior' => $frame['interior']];
+                : ['plugin' => $plugins[$prefix], 'baseid' => $rid->localFormId(), 'interior' => (bool) ($frame['interior'] ?? false)];
         }
 
         return $resolved;

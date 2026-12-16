@@ -95,16 +95,17 @@ final class BglRouteFinder
     }
 
     /**
-     * Returns the walking route between two points of one map frame, or null when the graph has none.
+     * Returns the walking route between two points of one map frame, null when the graph has none, or false when
+     * the search gave up at MAX_EXPANSIONS (the route is unknown).
      *
      * The length includes the straight steps from each point to the node it
      * snapped to. points is the route's line on that map, from the first point
      * to the second, at most MAX_POINTS long; nodes in other frames (an
      * interior on the way) are left out of it.
      *
-     * @return array{length: float, points: list<array{0: int, 1: int}>}|null
+     * @return array{length: float, points: list<array{0: int, 1: int}>}|false|null
      */
-    public function route(int|string $frame, float $fromX, float $fromY, float $toX, float $toY): ?array
+    public function route(int|string $frame, float $fromX, float $fromY, float $toX, float $toY): array|false|null
     {
         $starts = $this->nearest($frame, $fromX, $fromY);
         $goals = $this->nearest($frame, $toX, $toY);
@@ -119,9 +120,10 @@ final class BglRouteFinder
         if ($best === null) {
             return null;
         }
+        // Both ends share a connected part, so only MAX_EXPANSIONS stops the search short of the goal.
         $path = $this->search($best[0], $best[1]);
         if ($path === null) {
-            return null;
+            return false;
         }
         $points = [[(int) round($fromX), (int) round($fromY)]];
         foreach ($path['nodes'] as $node) {

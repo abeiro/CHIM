@@ -3,9 +3,9 @@
 /**
  * Maps one navmesh graph the game uploaded for Background Life travel times, kept by its signature.
  *
- * plugins is the load order it was built from. frames lists the map frame of
- * each graph frame as the upload resolved it: {plugin, baseid, interior}, or
- * null when the load order did not resolve it. graph is the JSON text of the
+ * plugins is the load order it was built from. frames lists each graph frame
+ * as uploaded, {rid, interior}; BglRoutes resolves it through the load order
+ * when it builds the graph's route finder. graph is the JSON text of the
  * nodes (flat [frame, x, y, z]) and edges (flat node pairs). last_seen_at is
  * when a game last reported it: the newest one is the one routes use.
  */

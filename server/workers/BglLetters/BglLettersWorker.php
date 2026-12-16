@@ -268,7 +268,9 @@ final class BglLettersWorker implements WorkerInterface
      * Returns the collected letters that have arrived by now, each dated when it arrives.
      *
      * The setting's delay is the shortest travel; a letter whose route from
-     * the player to its NPC takes longer arrives that much later.
+     * the player to its NPC takes longer arrives that much later. Letters past
+     * the shortest delay are read a page at a time until BATCH have arrived,
+     * so letters on long routes never hold back newer ones that arrived.
      *
      * @return list<array{id: int, recipient_character_id: int, due_gamets: int}>
      */
@@ -277,18 +279,25 @@ final class BglLettersWorker implements WorkerInterface
         $floor = $this->delayGamets();
         $drive = new BglDrive($this->config);
         $due = [];
-        foreach (BglLetter::findDueDeliveries($playthroughId, $gamets, $floor, self::BATCH) as $letter) {
-            $collected = $letter['due_gamets'] - $floor;
-            $from = ContextEvent::findLocationIdAt($playthroughId, $collected, PHP_INT_MAX);
-            $to = BglPosition::findLatest($playthroughId, [$letter['recipient_character_id']])[$letter['recipient_character_id']]['location_id'] ?? null;
-            $hours = $drive->route($from, $to === null ? null : (int) $to)['hours'] ?? 0.0;
-            $letter['due_gamets'] = $collected + max($floor, (int) ceil($hours * WorldManager::GAMETS_PER_HOUR));
-            if ($letter['due_gamets'] <= $gamets) {
-                $due[] = $letter;
+        for ($offset = 0; ; $offset += self::BATCH) {
+            $page = BglLetter::findDueDeliveries($playthroughId, $gamets, $floor, self::BATCH, $offset);
+            foreach ($page as $letter) {
+                $collected = $letter['due_gamets'] - $floor;
+                $from = ContextEvent::findLocationIdAt($playthroughId, $collected, PHP_INT_MAX);
+                $to = BglPosition::findLatest($playthroughId, [$letter['recipient_character_id']])[$letter['recipient_character_id']]['location_id'] ?? null;
+                $hours = $drive->route($from, $to === null ? null : (int) $to)['hours'] ?? 0.0;
+                $letter['due_gamets'] = $collected + max($floor, (int) ceil($hours * WorldManager::GAMETS_PER_HOUR));
+                if ($letter['due_gamets'] <= $gamets) {
+                    $due[] = $letter;
+                }
+                if (count($due) === self::BATCH) {
+                    return $due;
+                }
+            }
+            if (count($page) < self::BATCH) {
+                return $due;
             }
         }
-
-        return $due;
     }
 
     /**
