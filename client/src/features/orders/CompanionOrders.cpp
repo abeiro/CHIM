@@ -1320,6 +1320,24 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queuePlanRelease(RE::Actor& argActor, const LoadSession& argSession) {
+        // The same checks as queuePlanFollow; apply() ends the NPC's own slot order and needs no free slot.
+        if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan verb=release npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::RELEASE;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        queue(std::move(command));
+        return true;
+    }
+
     bool CompanionOrders::requestHalt() {
         // Like the reset key, whatever the conversation was about to order is dropped first.
         if (!available.load()) {

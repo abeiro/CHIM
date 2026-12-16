@@ -115,6 +115,19 @@ namespace chim {
             return nullptr;
         }
 
+        // Sitting, about to sit, or getting up, as ComeCloser reads it.
+        bool seated(RE::Actor& argActor) {
+            switch (argActor.AsActorState()->GetSitSleepState()) {
+                case RE::SIT_SLEEP_STATE::kWantToSit:
+                case RE::SIT_SLEEP_STATE::kWaitingForSitAnim:
+                case RE::SIT_SLEEP_STATE::kIsSitting:
+                case RE::SIT_SLEEP_STATE::kWantToStand:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         // The wire name of a step's state.
         const char* nameOf(int argState) {
             static constexpr const char* NAMES[] = {"walking", "handing_over", "queued", "done", "failed"};
@@ -348,19 +361,50 @@ namespace chim {
             handOver(argStep, *actor, *target);
             return;
         }
-        // An NPC that is not loaded cannot walk here; the server's timeout covers it.
-        if (actor->Is3DLoaded() && target->Is3DLoaded()) {
+        // An NPC that is not loaded cannot walk here; the server's timeout covers it. A seated NPC stands up first.
+        if (actor->Is3DLoaded() && target->Is3DLoaded() && standUp(argStep, *actor)) {
             issueWalk(argStep, *actor, *target);
         }
     }
 
-    void NpcPlanRpc::issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
-        // A walk that holds its offset is left alone, and so is one whose helper still holds the slot within
-        // HELPER_LIMIT. One that lost the slot, or whose helper never issued, is asked for again.
+    bool NpcPlanRpc::standUp(Step& argStep, RE::Actor& argActor) {
+        // Both orders apply on the next player update, and each is asked for again every REISSUE_INTERVAL while it
+        // has not taken effect. A Follow order the plan did not give is left alone.
+        auto& orders = CompanionOrders::get();
         const auto now = std::chrono::steady_clock::now();
-        const auto waited = now - argStep.lastIssue;
-        if (waited < REISSUE_INTERVAL || ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token ||
-            (waited < HELPER_LIMIT && ActorApproach::owns(&argActor, argStep.token))) {
+        const bool ordered = orders.followPace(argActor).has_value();
+        const bool due = now - argStep.lastStand >= REISSUE_INTERVAL;
+        if (seated(argActor)) {
+            if (!ordered && due) {
+                argStep.lastStand = now;
+                const bool queued = orders.queuePlanFollow(argActor, argStep.session);
+                argStep.standOrder = argStep.standOrder || queued;
+                spdlog::info("npc_plan_stand_up token={} actor={:08X} queued={}", argStep.token, argStep.actorId, queued);
+            }
+            return false;
+        }
+        if (!argStep.standOrder) {
+            return true;
+        }
+        if (ordered) {
+            if (due) {
+                argStep.lastStand = now;
+                const bool queued = orders.queuePlanRelease(argActor, argStep.session);
+                spdlog::info("npc_plan_stood_up token={} actor={:08X} release_queued={}", argStep.token, argStep.actorId, queued);
+            }
+            return false;
+        }
+        argStep.standOrder = false;
+        spdlog::info("npc_plan_stand_order_released token={} actor={:08X}", argStep.token, argStep.actorId);
+        return true;
+    }
+
+    void NpcPlanRpc::issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
+        // A walk that holds its offset is left alone, and so is one whose helper has not returned yet: a second
+        // helper would fight the first for the slot. One that lost the slot after its helper returned is asked for again.
+        const auto now = std::chrono::steady_clock::now();
+        if (argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL ||
+            ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token) {
             return;
         }
         argStep.lastIssue = now;
@@ -371,10 +415,20 @@ namespace chim {
             spdlog::info("npc_plan_walk_held token={} actor={:08X}", argStep.token, argStep.actorId);
             return;
         }
-        if (!Papyrus::planApproach(&argActor, &argTarget, argStep.token)) {
+        const auto issue = ++helperIssues;
+        const auto returned = [token = argStep.token, issue] {
+            auto& self = get();
+            if (const auto found = self.steps.find(token); found != self.steps.end() && found->second.helperIssue == issue) {
+                found->second.helperRunning = false;
+                spdlog::info("npc_plan_walk_helper_returned token={}", token);
+            }
+        };
+        if (!Papyrus::planApproach(&argActor, &argTarget, argStep.token, returned)) {
             ActorApproach::releaseOrDrop(argStep.token);
             return;
         }
+        argStep.helperRunning = true;
+        argStep.helperIssue = issue;
         spdlog::info("npc_plan_walk_issued token={} actor={:08X} target={:08X} distance={:.0f}", argStep.token, argStep.actorId, argStep.targetId,
             ActorApproach::distance(&argActor, &argTarget));
     }
@@ -416,10 +470,14 @@ namespace chim {
 
     void NpcPlanRpc::releaseWalk(const Step& argStep) {
         // Queues the clear only when this token still owns an issued offset; an offset never issued is dropped here.
+        // A stand-up Follow order still on the NPC is released too, so it does not keep following the player.
         const auto release = ActorApproach::releaseOrDrop(argStep.token);
-        auto* actor = release ? resolve(argStep.actor, argStep.actorId) : nullptr;
-        if (actor) {
+        auto* actor = release || argStep.standOrder ? resolve(argStep.actor, argStep.actorId) : nullptr;
+        if (actor && release) {
             Papyrus::releaseOwnedApproach(actor, *release);
+        }
+        if (actor && argStep.standOrder && CompanionOrders::get().followPace(*actor)) {
+            CompanionOrders::get().queuePlanRelease(*actor, argStep.session);
         }
     }
 

@@ -2,7 +2,9 @@
 // The server's npc-plan worker sends npc_plan.step.apply with a step's operation token, then polls
 // npc_plan.step.status until it answers "done" or "failed", and ends it with npc_plan.step.release.
 // approach and give walk the NPC to a named actor near it (or the player) on the shared approach offset
-// (ActorApproach, purpose Plan); arrival is measured here on each status call. give then hands over an
+// (ActorApproach, purpose Plan); arrival is measured here on each status call. A seated NPC is first stood up by the
+// CHIM Follow order (CompanionOrders::queuePlanFollow), whose package plays the stand-up, and that order is released
+// once it stands, before the walk starts. give then hands over an
 // item the NPC carries, or a written note named with its title (BglLetterNotes keeps its text), and is
 // done once the recipient holds it. follow_player queues the CHIM Follow order (CompanionOrders::queuePlanFollow)
 // and is done once that order applies. A player follower is refused (player_teammate). Steps live only in
@@ -38,10 +40,9 @@ namespace chim {
         static constexpr float GIVE_DISTANCE = 350.0f;
         // The action id CHIM_Helpers.PlanApproach passes to beginApproachIssue.
         static constexpr auto WALK_ACTION = "npc_plan";
-        // A walk whose slot was lost is asked for again after this long; one whose helper still holds the
-        // slot without having issued (a seated NPC stands up first) is given HELPER_LIMIT.
+        // A walk whose slot was lost is asked for again after this long, once its helper returned. The stand-up
+        // Follow order and its release are asked for again at the same pace.
         static constexpr std::chrono::seconds REISSUE_INTERVAL{3};
-        static constexpr std::chrono::seconds HELPER_LIMIT{30};
         // The longest a note or item hand-over may take to show in the recipient's inventory.
         static constexpr std::chrono::seconds HANDOVER_LIMIT{10};
 
@@ -78,6 +79,12 @@ namespace chim {
             std::chrono::steady_clock::time_point handedAt;
             // The recipient's count of the item before the hand-over, to see it arrive.
             std::int32_t recipientBefore = 0;
+            // True from the stand-up Follow order being queued until it is seen released.
+            bool standOrder = false;
+            std::chrono::steady_clock::time_point lastStand;
+            // True while the last PlanApproach helper has not returned; helperIssue names that helper.
+            bool helperRunning = false;
+            std::uint64_t helperIssue = 0;
         };
 
         NpcPlanRpc() = default;
@@ -95,13 +102,19 @@ namespace chim {
         // Checks the NPC, the target and the walk once, and moves the step on: walking, handing over, done or failed.
         void advance(Step& argStep);
 
-        // Asks for the approach offset and queues the walk, at most once per REISSUE_INTERVAL.
+        // True once the NPC stands with no stand-up order left. A seated NPC gets the CHIM Follow order, which stands
+        // it up with its animation; once it stands the order is released. PathToReference never returns for a seated
+        // NPC and KeepOffsetFromActor slides it out of the seat, so the walk waits for this.
+        bool standUp(Step& argStep, RE::Actor& argActor);
+
+        // Asks for the approach offset and queues the walk, at most once per REISSUE_INTERVAL and never while the
+        // previous helper is still running.
         void issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);
 
         // Hands the item or note over; the step is done once the recipient holds it.
         void handOver(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);
 
-        // Lets the step's offset go when it still owns one.
+        // Lets the step's offset go when it still owns one, and the stand-up Follow order when it still holds.
         static void releaseWalk(const Step& argStep);
 
         // The answer every call shares: the load, the token, the state and the reason of a failure.
@@ -109,5 +122,7 @@ namespace chim {
 
         // Game thread only.
         std::unordered_map<std::string, Step> steps;
+        // Numbers each PlanApproach helper so a late return cannot clear a newer one.
+        std::uint64_t helperIssues = 0;
     };
 }

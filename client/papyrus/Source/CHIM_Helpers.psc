@@ -905,16 +905,18 @@ endFunction
 function PlanApproach(Actor npc, Actor target, String token) global
 	; Called by chim.dll for an NPC plan step (approach, or give before the hand-over): walks npc toward
 	; target on the shared approach offset. chim.dll measures the distance on each status call and clears
-	; the offset through ReleaseOwnedApproach when the step ends. A seated npc is stood up and walked with
-	; ComeCloserPath first, as ComeCloser does, so it does not slide out of its seat. As in ComeCloser, a
-	; sandbox or home package can hold npc in place under the offset, so a npc that has not closed 64 units
-	; after 3 s is walked with ComeCloserPath to a marker beside target, or to target itself when that
-	; marker cannot be reached.
+	; the offset through ReleaseOwnedApproach when the step ends. chim.dll stands a seated npc up with the
+	; CHIM Follow order before it calls this (PathToReference never returns for a seated npc and the offset
+	; slides it out of its seat), so a npc still seated here is left alone. As in ComeCloser, a sandbox or
+	; home package can hold npc in place under the offset, so a npc that has not closed 64 units after 3 s
+	; is walked with ComeCloserPath to a marker beside target, or to target itself when that marker cannot
+	; be reached.
 	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat())
 		return
 	endIf
 	if (npc.GetSitState() != 0)
-		CHIM_Helpers.ComeCloserPath(npc, target, token)
+		Debug.Trace("[CHIM] PlanApproach " + token + ": still seated, sit state " + npc.GetSitState())
+		return
 	endIf
 	if (!CHIM_Functions.beginApproachIssue(npc, target, token, "npc_plan"))
 		Debug.Trace("[CHIM] PlanApproach " + token + ": movement held")

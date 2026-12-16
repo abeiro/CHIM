@@ -94,6 +94,31 @@ namespace {
         });
     }
 
+    // Callback of a dispatched Papyrus call: queues argReturned as a game task once the call returned, unless a load
+    // came in between. The returned value is not used.
+    class CallReturned final : public RE::BSScript::IStackCallbackFunctor {
+    public:
+        explicit CallReturned(std::function<void()> argReturned) : returned(std::move(argReturned)), epoch(chim::LoadEpoch::ready()) {}
+
+        void operator()(RE::BSScript::Variable) override {
+            if (!returned) {
+                return;
+            }
+            chim::GameTask::add(SKSE::GetTaskInterface(), [work = std::move(returned), loaded = epoch] {
+                if (chim::LoadEpoch::isReady(loaded)) {
+                    work();
+                }
+            });
+        }
+
+        // No object is bound to this callback.
+        void SetObject(const RE::BSTSmartPointer<RE::BSScript::Object>&) override {}
+
+    private:
+        std::function<void()> returned;
+        std::uint64_t epoch;
+    };
+
     // Papyrus keeps one copy of each string whatever its case, so a literal such as "actors" or "true"
     // may reach a native as "Actors" or "TRUE", the case another script used first. JSON written in
     // Papyrus is therefore lowercased outside its string values (true, false, null, numbers and
@@ -1047,15 +1072,15 @@ namespace chim {
         });
     }
 
-    bool Papyrus::planApproach(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken) {
+    bool Papyrus::planApproach(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken, std::function<void()> argReturned) {
         // The helper issues the offset and returns; NpcPlanRpc measures arrival and clears it.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
         if (!vm || !argNpc || !argTarget || argToken.empty()) {
             return false;
         }
-        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> returned{new CallReturned(std::move(argReturned))};
         auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argToken));
-        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PlanApproach", args, noResult)) {
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PlanApproach", args, returned)) {
             spdlog::warn("papyrus_call_failed script={} function=PlanApproach", HELPERS_SCRIPT);
             return false;
         }

@@ -63,6 +63,9 @@ refusal ends the whole plan whatever `on_fail` says.
 - A fixed `say` is voiced inside the run, so a slow voice service holds the shared schedule lock meanwhile.
 - `follow_player`, `approach` and `give` use `npc_plan.step.apply/status/release` (notify-server allows them
   for the newest game only, and the answer must repeat the load and token).
+- An `approach` or `give` walk of a seated NPC starts with the CHIM Follow order, whose package stands the NPC
+  up with its animation; once it stands that order is released and the walk to the target starts. The walk
+  helper is asked for again only after the previous one returned.
 - `say` is pushed under the plugin id `chim-npc-plan`; no plugin is installed with that id.
 - Nothing is simulated for an NPC the game does not have loaded. A step that cannot finish runs into its timeout.
 
@@ -84,8 +87,9 @@ Plan: `active`, `completed`, `failed`, `cancelled`, `rewound`. Step: `pending`, 
 
 Server log lines use the channel `NpcPlan` (`npc_plan_created`, `npc_plan_step_started`,
 `npc_plan_dispatched`, `npc_plan_step_done`, `npc_plan_step_failed`, `npc_plan_rewound`, `npc_plan_ended`).
-The game logs `npc_plan_step_applied`, `npc_plan_walk_issued`, `npc_plan_step_handover`, `npc_plan_step_done`
-and `npc_plan_step_failed`.
+The game logs `npc_plan_step_applied`, `npc_plan_stand_up`, `npc_plan_stood_up`, `npc_plan_stand_order_released`,
+`npc_plan_walk_issued`, `npc_plan_walk_helper_returned`, `npc_plan_step_handover`, `npc_plan_step_done` and
+`npc_plan_step_failed`.
 
 ## Not built
 
