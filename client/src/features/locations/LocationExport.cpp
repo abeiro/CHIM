@@ -16,7 +16,9 @@
 #include "skyrim/WorldLod.h"
 
 #include <cmath>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <set>
 #include <utility>
 
@@ -48,6 +50,26 @@ namespace chim {
         RE::NiPointer<RE::TESObjectREFR> linkedDoorOf(const RE::TESObjectREFR& argReference) {
             const auto* teleport = argReference.extraList.GetByType<RE::ExtraTeleport>();
             return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : RE::NiPointer<RE::TESObjectREFR>();
+        }
+
+        // EXPORT_STATE_FILE in the SKSE log folder, or an empty path when SKSE has no log folder.
+        std::filesystem::path exportStateFile() {
+            const auto logDirectory = SKSE::log::log_directory();
+            return logDirectory ? *logDirectory / LocationExport::EXPORT_STATE_FILE : std::filesystem::path();
+        }
+
+        // The saved formats by ApiUrl; an object, empty when the file is missing or malformed.
+        nlohmann::json loadExportState() {
+            std::ifstream file(exportStateFile(), std::ios::binary);
+            if (!file) {
+                return nlohmann::json::object();
+            }
+            auto saved = nlohmann::json::parse(file, nullptr, false);
+            if (saved.is_discarded() || !saved.is_object()) {
+                spdlog::warn("location_export_state_ignored path={} reason=malformed", LocationExport::EXPORT_STATE_FILE);
+                return nlohmann::json::object();
+            }
+            return saved;
         }
     }
 
@@ -98,6 +120,7 @@ namespace chim {
 
         ++runId;
         stopRequested = false;
+        exportServer = Config::get().apiUrl;
         // A full export reads the doors again, so doors a mod added since the last export are included.
         buildDoorIndex();
         queue = std::move(locations);
@@ -152,6 +175,15 @@ namespace chim {
                 spdlog::info("location_sync_status needs_sync={} reason={} game_locations={}", needsSync->get<bool>(), reason.empty() ? "none" : reason,
                     answer.contains("game_locations") && answer["game_locations"].is_number_unsigned() ? answer["game_locations"].get<std::uint64_t>() : 0);
                 if (!needsSync->get<bool>()) {
+                    // A catalog the server calls current may still hold records of an older export format.
+                    const auto queued = onGameThread([argEpoch]() {
+                        if (exportedFormatOf(Config::get().apiUrl) < EXPORT_FORMAT) {
+                            LocationExport::get().onSyncNeeded(argEpoch, "export_format");
+                        }
+                    });
+                    if (!queued) {
+                        spdlog::warn("location_auto_sync_skipped reason=no_task_interface");
+                    }
                     return;
                 }
                 if (!onGameThread([argEpoch, reason = std::move(reason)]() { LocationExport::get().onSyncNeeded(argEpoch, reason); })) {
@@ -464,6 +496,10 @@ namespace chim {
         }
         progress.sent += argCount;
         if (argStatus == 200) {
+            // Only one batch is on its way at a time, so this is the final batch's answer: the export is complete.
+            if (finalSent) {
+                saveExportedFormat(exportServer);
+            }
             progress.stored += argStored;
             progress.refused += argRefused;
             if (argRefused > 0) {
@@ -500,6 +536,23 @@ namespace chim {
         }
         automatic = false;
         quietFinish = false;
+    }
+
+    int LocationExport::exportedFormatOf(const std::string& argServer) {
+        // A missing file or server means no complete export was recorded yet.
+        const auto saved = loadExportState();
+        const auto entry = saved.find(argServer);
+        return entry != saved.end() && entry->is_number_integer() ? entry->get<int>() : 0;
+    }
+
+    void LocationExport::saveExportedFormat(const std::string& argServer) {
+        // A small file rewritten whole; a failed write only means one more full export next load.
+        auto saved = loadExportState();
+        saved[argServer] = EXPORT_FORMAT;
+        std::ofstream file(exportStateFile(), std::ios::binary | std::ios::trunc);
+        if (!file || !(file << saved.dump())) {
+            spdlog::warn("location_export_state_not_written path={}", EXPORT_STATE_FILE);
+        }
     }
 
     void LocationExport::report() {
