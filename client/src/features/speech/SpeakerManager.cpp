@@ -1559,12 +1559,16 @@ namespace chim {
         const auto originEpoch = argLine.originEpoch;
         if (channel == 0 && !aborted && !argLine.fillerTicket && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
-            runOnGameThread([facial, prepareSpeaker, wav, originEpoch, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
+            runOnGameThread([facial, prepareSpeaker, wav, originEpoch, utteranceId = argLine.utteranceId, handle = argLine.commentSpeaker,
+                                current = argLine.commentCurrent]() {
                 if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(prepareSpeaker)))) {
                     return;
                 }
                 if (auto* actor = speakerActor(prepareSpeaker)) {
-                    FacialAnimation::prepare(*facial, actor->GetFormID(), wav->fileBytes());
+                    // The result is a BFA_ResultCode (BFA_API.h); 0 or 1 means accepted, not yet animating.
+                    const auto result = FacialAnimation::prepare(*facial, actor->GetFormID(), wav->fileBytes());
+                    spdlog::info("bfa_prepare utterance_id={} speaker={:08X} result={} bfa_utterance={}", utteranceId, actor->GetFormID(), result,
+                        facial->utterance);
                 }
             });
         }
@@ -1767,8 +1771,16 @@ namespace chim {
                         return;
                     }
                     if (facial->utterance != 0 && (!current || syncFacial)) {
-                        FacialAnimation::observe(*facial);
-                        FacialAnimation::sync(*facial, audioSeconds);
+                        // Logged once per change: BFA started, or a terminal event with its BFA_EventType and reason.
+                        if (FacialAnimation::observe(*facial)) {
+                            spdlog::info("bfa_event bfa_utterance={} event={} reason={}", facial->utterance, facial->event, facial->reason);
+                        }
+                        const auto bfaUtterance = facial->utterance;
+                        const auto syncResult = FacialAnimation::sync(*facial, audioSeconds);
+                        // A refused Start ends the line inside sync, so the voice plays on with our own lip sync.
+                        if (facial->utterance == 0) {
+                            spdlog::info("bfa_start_refused bfa_utterance={} result={}", bfaUtterance, syncResult);
+                        }
                     }
                     const bool bfaAnimating = facial->startedSeen && !facial->terminalSeen;
                     const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame);
