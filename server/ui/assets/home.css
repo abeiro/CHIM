@@ -132,16 +132,31 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 
 /* Two even columns: Skyrim stats beside the most used words. */
 .hd-grid-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-/* The Chronicle's grid holds the four detail counts (home.js buttons) and CHIM's counts (home-world.js links) alike. */
-.home-page .hd-numbers.hd-chronicle { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; padding: 0; }
-.home-page .hd-chronicle-tile { display: grid; align-content: start; gap: 2px; padding: 10px 12px; border: 1px solid var(--hd-line); border-radius: 8px; background: #191919; color: var(--chim-text) !important; text-decoration: none; }
-/* Every Chronicle tile is the same size: figure, label and at most one line of detail. */
-.home-page .hd-chronicle .hd-number, .home-page .hd-chronicle-tile { min-height: 78px; padding: 10px 12px !important; }
-.home-page .hd-chronicle :is(.hd-number-value, .hd-chronicle-value) { font-size: 24px; }
-.home-page .hd-chronicle .hd-number-note { -webkit-line-clamp: 1; line-clamp: 1; }
-.home-page .hd-chronicle :is(.hd-number-label, .hd-chronicle-label) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-.home-page .hd-chronicle .home-stat-cycle { display: block; max-width: 100%; margin-top: 3px; padding: 1px 7px !important; overflow: hidden; font-size: 10.5px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
-.home-page [data-home-chronicle] [data-stats-status]:empty { display: none; }
+/* Chronicle: wide, short tiles that fill each row edge to edge. The figure sits on the left; the label and one line of
+   detail sit beside it, so a tile carries no empty space. The four detail counts (buttons) and CHIM's counts (links)
+   share the layout. */
+.home-page .hd-numbers.hd-chronicle { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; }
+.home-page .hd-chronicle > * { flex: 1 1 170px; }
+/* The four detail counts take a wider first row; the playthrough's own counts fill the next. */
+.home-page .hd-chronicle > .hd-number { flex-basis: 240px; }
+/* Phones: two playthrough counts per row, each with its label under the figure. */
+@media (max-width: 600px) {
+    .home-page .hd-chronicle > .hd-chronicle-tile { flex-basis: 130px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "value" "label"; row-gap: 3px; padding-right: 12px !important; }
+    .home-page .hd-chronicle .hd-chronicle-tile .hd-chronicle-value { grid-area: auto; grid-row: 1; grid-column: 1; }
+    .home-page .hd-chronicle .hd-chronicle-tile .hd-chronicle-label { grid-area: auto; grid-row: 2; grid-column: 1; align-self: start; white-space: normal; }
+}
+.home-page .hd-chronicle .hd-number, .home-page .hd-chronicle-tile { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "value label" "value note";
+    align-items: center; column-gap: 10px; row-gap: 1px; min-height: 54px !important; padding: 8px 26px 8px 12px !important; border: 1px solid var(--hd-line) !important; border-radius: 8px !important;
+    background: #191919 !important; color: var(--chim-text) !important; text-align: left; text-decoration: none; }
+.home-page .hd-chronicle :is(.hd-number-value, .hd-chronicle-value) { grid-area: value; min-width: 1.4em; font-size: 26px; line-height: 1; }
+.home-page .hd-chronicle :is(.hd-number-label, .hd-chronicle-label) { grid-area: label; align-self: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-page .hd-chronicle .hd-number-note { grid-area: note; align-self: start; display: block; overflow: hidden; color: #8a8a8a; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+/* A tile with no detail line centres its label beside the figure. */
+.home-page .hd-chronicle .hd-number:not(:has(.hd-number-note:not(:empty))) .hd-number-label, .home-page .hd-chronicle-tile .hd-chronicle-label { grid-row: 1 / span 2; align-self: center; }
+/* The AI request count still cycles 24 hours, 72 hours, 7 days and lifetime when pressed; a corner mark says so. */
+.home-page .hd-chronicle .home-stat-cycle { display: none; }
+.home-page .hd-chronicle [data-home-llm]::before { content: "⟳"; content: "⟳" / ""; position: absolute; top: 6px; right: 8px; color: var(--chim-gold); font-size: .85em; opacity: .6; }
+.home-page .hd-chronicle :is(.home-stat-pick, .home-stat-open)::before { top: 6px; right: 8px; }
 .home-page .hd-chronicle-tile:hover { border-color: var(--chim-accent); background: #252019; }
 
 /* World cards: rumors, the war, a letter, Soulgaze, the last song and active quests. Each hides when empty; the rest share the row. */
