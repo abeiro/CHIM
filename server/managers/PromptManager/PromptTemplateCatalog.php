@@ -137,6 +137,12 @@ final class PromptTemplateCatalog
             'label' => 'Combat bark',
             'use' => 'During an eligible fight the bark route requests a short in-character line using bounded combat context and profile details.',
         ],
+        'companion_comment' => [
+            'feature' => 'dialogue',
+            'label' => 'Companion comment (after a fight)',
+            'use' => 'When a fight quiets down, a companion makes one brief remark to the player. It also sees the scene and the last lines '
+                . 'it witnessed. Request logs list this call as companion_comment. The length and spoken-only rules stay required.',
+        ],
         'npc_event_comment' => [
             'feature' => 'dialogue',
             'label' => 'NPC game event comment',

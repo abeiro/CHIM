@@ -2771,13 +2771,13 @@ function processCompanionComment(
         $instruction = null;
         $cancelWhen = null;
         $cancelled = false;
-        // An event comment also sees the last things its speaker witnessed (where they are, what was said and what just
-        // happened, and for an overheard conversation the lines it heard), so the line fits the moment. A bored line
-        // has no event of its own, so it reads the speaker's dialogue history.
+        // An event comment and a companion comment also see the last things their speaker witnessed (where they are, what
+        // was said and what just happened, and for an overheard conversation the lines it heard), so the line fits the
+        // moment. A bored line has no event of its own, so it reads the speaker's dialogue history.
         $recent = match (true) {
             $bored => boredLineHistory($input),
-            $eventFact !== null => eventCommentRecentLines($input['playthrough_id'], (int) $input['speaker_character_id']),
-            default => [],
+            $plugin !== null => [],
+            default => eventCommentRecentLines($input['playthrough_id'], (int) $input['speaker_character_id']),
         };
         if ($bored) {
             // The cancellation checks are spaced out during each model call; once cancelled the line stays cancelled.
@@ -2842,10 +2842,7 @@ function processCompanionComment(
                     . $eventFact . ' ' . PromptWording::owned('npc_event_comment') . ' '
                     . "Do not address or name anyone else, and do not claim facts beyond what is said here{$inScene} or what you recently witnessed. ";
             } else {
-                $situation = "Address your player companion. "
-                    . "Only one brief sentence, at most 20 words, spoken aloud. No actions. "
-                    . "The fighting has quieted for the moment. Nobody has said anything to you. "
-                    . "Do not claim a victory, a kill, a death, an injury, or facts about any opponent. ";
+                $situation = PromptWording::owned('companion_comment') . ' ' . PromptWording::OWNED_RULES['companion_comment'] . ' ';
             }
             if ($eventFact !== null) {
                 $cue = '[Game event: ' . $eventFact . ' Give your brief remark now.]';

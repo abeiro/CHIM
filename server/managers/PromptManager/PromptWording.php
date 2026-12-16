@@ -17,6 +17,8 @@ final class PromptWording
     public const EVENT_COMMENT = 'React to what just happened to the player in your own voice, as someone who saw it.';
     public const SCENE_CLASSIFIER = 'Choose the dominant genre of the recent dialogue between these Skyrim characters.';
     public const QUEST_PROGRESSION = 'Decide whether the dialogue line in the data completes the current step of one of the quests below.';
+    public const COMPANION_COMMENT = 'Address your player companion. The fighting has quieted for the moment. '
+        . 'Nobody has said anything to you. Do not claim a victory, a kill, a death, an injury, or facts about any opponent.';
     public const IDLE_NPC_DIRECTIVE = 'You are the game director of a Skyrim roleplay. The player has been idle and nobody is talking. '
         . 'Give exactly one instruction to the one actor below, so that they say one brief line aloud to the player. '
         . 'The instruction says what the line is about or what the actor wants from the player. '
@@ -31,6 +33,7 @@ final class PromptWording
         'crosshair_observation' => self::CROSSHAIR_COMMENT,
         'npc_quest_comment' => self::QUEST_COMMENT,
         'combat_bark' => self::COMBAT_BARK,
+        'companion_comment' => self::COMPANION_COMMENT,
         'npc_event_comment' => self::EVENT_COMMENT,
         'scene_classifier' => self::SCENE_CLASSIFIER,
         'quest_progression' => self::QUEST_PROGRESSION,
@@ -62,6 +65,8 @@ final class PromptWording
      * The editor shows them read-only; owned() never includes them.
      */
     public const OWNED_RULES = [
+        'companion_comment' => 'Only one brief sentence, at most 20 words, spoken aloud. No actions. '
+            . 'Do not claim facts beyond what you recently witnessed or the scene shows.',
         'idle_npc_directive' => 'Use only this actor and only the player as listener: never add, name or address anyone else, '
             . 'and start no action, fight, quest or event. Answer with the actor\'s exact name as "character", "player" as "listener" '
             . 'and the instruction.',
