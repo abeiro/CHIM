@@ -328,6 +328,21 @@ namespace chim {
             case Subtype::kGoodBye:
             case Subtype::kForceGreet:
                 return "hello";
+            case Subtype::kAttack:
+            case Subtype::kPowerAttack:
+            case Subtype::kBash:
+            case Subtype::kHit:
+            case Subtype::kFlee:
+            case Subtype::kBleedout:
+            case Subtype::kAvoidThreat:
+            case Subtype::kDeath:
+            case Subtype::kGroupStrategy:
+            case Subtype::kBlock:
+            case Subtype::kTaunt:
+            case Subtype::kAllyKilled:
+            case Subtype::kYield:
+            case Subtype::kAcceptYield:
+            case Subtype::kAlertToCombat:
             case Subtype::kNormalToCombat:
             case Subtype::kCombatToNormal:
             case Subtype::kCombatToLost:
@@ -338,6 +353,7 @@ namespace chim {
             case Subtype::kShootBow:
             case Subtype::kDetectFriendDie:
                 return "combat";
+            case Subtype::kNormalToAlert:
             case Subtype::kAlertToNormal:
             case Subtype::kLostToNormal:
             case Subtype::kNoticeCorpse:
