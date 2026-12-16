@@ -225,7 +225,9 @@
         toggleMode.hidden = !data;
         toggleMode.textContent = random.on ? 'Random' : 'Fixed';
         toggleMode.classList.toggle('random', random.on);
-        title.textContent = data && data.target ? data.target : 'no NPC';
+        // Before the profile is read the popup still names the NPC the chat answers for.
+        var answering = document.querySelector('#chat-target:not(.no-target)');
+        title.textContent = data && data.target ? data.target : (answering && answering.textContent.trim()) || 'no NPC';
         if (data && data.profile && data.profile.id) {
             slotLine.textContent = 'Using ' + (data.profile.label || 'Profile ' + data.profile.id) +
                 (data.profile.assigned ? '' : ' (the server default profile)');

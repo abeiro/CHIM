@@ -248,10 +248,12 @@ namespace chim {
                     continue;
                 }
                 // Outfits have no display name; without editor IDs the main piece names the set.
-                const auto editor = Text::from(outfit->GetFormEditorID());
+                auto name = Text::from(outfit->GetFormEditorID());
+                if (name.empty()) {
+                    name = Text::folded(mainName).ends_with("outfit") ? mainName : mainName + " outfit";
+                }
                 const auto plugin = key.substr(0, key.find(':'));
-                outfits[key] = Json::array({Text::limit(editor.empty() ? mainName + " outfit" : editor, 120), std::move(pieces),
-                    Text::limit(plugin, 120)});
+                outfits[key] = Json::array({Text::limit(name, 120), std::move(pieces), Text::limit(plugin, 120)});
             }
             spdlog::info("creator_detected items={} outfits={} skipped={}", items.size(), outfits.size(), skipped);
             // Mod text is not always UTF-8; the server takes it only as valid JSON text.

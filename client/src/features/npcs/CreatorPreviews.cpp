@@ -13,6 +13,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <optional>
 #include <stdexcept>
 #include <thread>
@@ -243,13 +244,20 @@ namespace chim {
             self.finishStill(request, {}, reason == "no-model" || reason == "missing");
             return;
         }
-        std::string rgba(reinterpret_cast<const char*>(argStill->rgba), static_cast<std::size_t>(width) * height * 4);
+        // The still keeps the item's own shape; centre it on a transparent card so the star field fills the whole card.
+        std::string rgba(static_cast<std::size_t>(STILL_WIDTH) * STILL_HEIGHT * 4, '\0');
+        const auto left = (STILL_WIDTH - width) / 2;
+        const auto top = (STILL_HEIGHT - height) / 2;
+        for (unsigned row = 0; row < height; ++row) {
+            std::memcpy(rgba.data() + ((top + row) * STILL_WIDTH + left) * 4, argStill->rgba + static_cast<std::size_t>(row) * width * 4,
+                static_cast<std::size_t>(width) * 4);
+        }
         try {
-            std::thread([request, width, height, rgba = std::move(rgba), tasks = SKSE::GetTaskInterface()]() mutable {
+            std::thread([request, rgba = std::move(rgba), tasks = SKSE::GetTaskInterface()]() mutable {
                 std::string url;
                 try {
                     // The same star field and blend as the NPC portraits; empty when nothing was drawn.
-                    const auto jpeg = encodeActorStill(std::move(rgba), width, height, nullptr);
+                    const auto jpeg = encodeActorStill(std::move(rgba), STILL_WIDTH, STILL_HEIGHT, nullptr);
                     url = jpeg.empty() ? std::string{} : "data:image/jpeg;base64," + Text::base64(jpeg);
                 } catch (...) {
                     spdlog::warn("creator_still_encode_failed");
