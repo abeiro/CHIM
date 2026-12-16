@@ -27,6 +27,8 @@ namespace chim {
             // that captured the earlier joining never lets it answer again.
             std::uint64_t   joined = 0;
             bool            automatic = false;
+            // An explicit crosshair address can reach this member at shout distance.
+            float           aimedRange = 0.0f;
         };
 
         // Only the game thread touches actor handles and membership.
