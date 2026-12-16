@@ -268,12 +268,13 @@ namespace chim {
             if (race) {
                 addText("race", Text::from(race->GetName()), PLAYER_RACE_BYTES);
             }
-            // The player's voice type, as NPC registration sends an NPC's: the base's own, else the race's default for
-            // the player's sex. Lowercase editor ID; the server uses it as the player's voice while Voice ID is blank.
+            // The player's voice type: the race's default for the player's sex, as the game picks for an NPC without
+            // its own. The Player record's own voice type (MaleEvenToned in Skyrim.esm) is only a fallback, since it
+            // ignores race and sex. Lowercase editor ID; the server uses it as the player's voice while Voice ID is blank.
             if (const auto* base = character->GetActorBase()) {
-                const RE::BGSVoiceType* voice = base->voiceType;
-                if (!voice && race) {
-                    voice = race->defaultVoiceTypes[base->GetSex() == RE::SEX::kFemale ? RE::SEXES::kFemale : RE::SEXES::kMale];
+                const RE::BGSVoiceType* voice = race ? race->defaultVoiceTypes[base->GetSex() == RE::SEX::kFemale ? RE::SEXES::kFemale : RE::SEXES::kMale] : nullptr;
+                if (!voice) {
+                    voice = base->voiceType;
                 }
                 if (voice) {
                     auto voiceName = Text::from(voice->GetFormEditorID());
