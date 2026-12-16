@@ -187,6 +187,16 @@ namespace chim {
         VanillaScanCounts vanillaCounts;
     }
 
+    void ContextEvents::prepareDialogueEpoch(std::uint64_t argEpoch) {
+        // The first topic can precede the first player update after a load.
+        static std::uint64_t lastEpoch = 0;
+        if (argEpoch != lastEpoch) {
+            subtitlesOnScreen.clear();
+            spokenTopics.clear();
+            lastEpoch = argEpoch;
+        }
+    }
+
     void ContextEvents::onTopicInfo(bool argEnded, RE::FormID argSpeaker, RE::FormID argTopicInfo) {
         // Keep synchronous access to the selected response on the game thread. Worker events
         // carry only IDs and the original load to the game thread.
@@ -197,6 +207,7 @@ namespace chim {
                 ++vanillaCounts.unready;
                 return;
             }
+            prepareDialogueEpoch(epoch);
             const auto* menu = RE::MenuTopicManager::GetSingleton();
             const auto menuSpeaker = menu && menu->menuOpen ? menu->speaker.get() : nullptr;
             if (menuSpeaker && (!argSpeaker || menuSpeaker->GetFormID() == argSpeaker)) {
@@ -350,13 +361,8 @@ namespace chim {
             nextReport = now + std::chrono::seconds(60);
         }
         ++vanillaCounts.scans;
-        static std::uint64_t lastEpoch = 0;
         const auto epoch = LoadEpoch::ready();
-        if (epoch != lastEpoch) {
-            subtitlesOnScreen.clear();
-            spokenTopics.clear();
-            lastEpoch = epoch;
-        }
+        prepareDialogueEpoch(epoch);
         const auto* player = RE::PlayerCharacter::GetSingleton();
         if (!epoch || !player) {
             ++vanillaCounts.unready;
@@ -389,7 +395,11 @@ namespace chim {
         // them as ambient speech. With no response node or fallback, keep the subtitle.
         const auto* menu = RE::MenuTopicManager::GetSingleton();
         const auto menuSpeaker = menu && menu->menuOpen ? menu->speaker.get() : nullptr;
-        const bool hasReply = menuSpeaker && ((menu->selectedResponseNode && menu->selectedResponseNode->item) || menu->lastSelectedDialogue);
+        const auto* node = menuSpeaker ? menu->selectedResponseNode : nullptr;
+        const auto* dialogue = menuSpeaker ? menu->lastSelectedDialogue : nullptr;
+        if (node && node->item) {
+            dialogue = node->item;
+        }
         const auto            listenDistance = Config::get().listenDistance;
         std::set<std::string> onScreen;
         for (const auto& line : lines) {
@@ -407,7 +417,14 @@ namespace chim {
             onScreen.insert(std::move(key));
             // Lines on screen are still tracked while the Vanilla Dialogue switch is off, so turning it on
             // later reports only lines that begin afterwards, never the ones already showing.
-            if (!isNew || (hasReply && menuSpeaker.get() == speaker)) {
+            if (!isNew) {
+                continue;
+            }
+            // A retained selection must not hide a different greeting from this same actor.
+            if (dialogue && menuSpeaker.get() == speaker &&
+                std::any_of(dialogue->responses.begin(), dialogue->responses.end(), [&line](const auto* response) {
+                    return response && Text::from(response->text.c_str()) == line.text;
+                })) {
                 continue;
             }
             // Measure world units directly. The subtitle's display distance has no documented scale.

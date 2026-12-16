@@ -154,6 +154,9 @@ namespace chim {
         // not know (unresolved_references), so it can link them to the event.
         static void onRecorded(const ApiResponse& argResponse);
 
+        // Clear prior-load state before either the topic callback or the periodic scan uses it.
+        static void prepareDialogueEpoch(std::uint64_t argEpoch);
+
         // Speaker rid + text of the subtitles seen in the previous scan. A line is sent when it first
         // appears; once it leaves the screen, the same line said again later is sent again. Only the
         // game thread uses it.
