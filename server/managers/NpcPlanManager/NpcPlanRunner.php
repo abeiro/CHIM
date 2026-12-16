@@ -582,7 +582,11 @@ final class NpcPlanRunner
     }
 
     /**
-     * The markers the game may walk the NPC to: inside a game location, or within a curated or player place's radius.
+     * The markers the game may walk the NPC to, best first: inside a game location, or within a curated or player
+     * place's radius. A game location's catalogue rows can name a marker of the place next door (a world marker
+     * shared with the inn beside it), so its markers are ranked: its own centre (one no other location has as its
+     * centre), then a centre it shares, then its markers in its own centre's cell, then other interior markers, then
+     * outside ones (doors, map markers), and last a marker that is another location's centre or lies in its cell.
      *
      * @param array{location_id: int, kind: string} $place
      * @return list<array{plugin: string, refid: string}>
@@ -591,9 +595,22 @@ final class NpcPlanRunner
     {
         if ($place['kind'] === 'game') {
             return $this->connection->fetchAllAssociative(
-                'SELECT DISTINCT m.plugin, m.baseid AS refid FROM core_location_marker m '
-                . "WHERE m.location_id = ? AND NOT m.disabled AND m.baseid <> '00000000' ORDER BY m.plugin, refid LIMIT 8",
-                [$place['location_id']]
+                "WITH centre AS (SELECT location_id, plugin, baseid, cell_plugin, cell_baseid FROM core_location_marker
+                        WHERE marker_type = 'location_center' AND NOT disabled AND baseid <> '00000000'),
+                    own AS (SELECT c.* FROM centre c WHERE c.location_id = :location AND NOT EXISTS (SELECT 1 FROM centre x
+                        WHERE x.location_id <> c.location_id AND x.plugin = c.plugin AND x.baseid = c.baseid))
+                SELECT m.plugin, m.baseid AS refid FROM core_location_marker m
+                    WHERE m.location_id = :location AND NOT m.disabled AND m.baseid <> '00000000'
+                    GROUP BY m.plugin, m.baseid
+                    ORDER BY min(CASE
+                        WHEN EXISTS (SELECT 1 FROM own o WHERE o.plugin = m.plugin AND o.baseid = m.baseid) THEN 0
+                        WHEN m.marker_type = 'location_center' THEN 1
+                        WHEN m.interior AND EXISTS (SELECT 1 FROM own o WHERE o.cell_plugin = m.cell_plugin AND o.cell_baseid = m.cell_baseid) THEN 2
+                        WHEN EXISTS (SELECT 1 FROM centre x WHERE x.location_id <> m.location_id AND ((x.plugin = m.plugin AND x.baseid = m.baseid)
+                            OR (m.interior AND x.cell_plugin = m.cell_plugin AND x.cell_baseid = m.cell_baseid))) THEN 5
+                        WHEN m.interior THEN 3
+                        ELSE 4 END), m.plugin, m.baseid LIMIT 8",
+                ['location' => $place['location_id']]
             );
         }
 
