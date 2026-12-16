@@ -430,9 +430,14 @@ window.ChimCharacterCreator = (() => {
         const live = document.createElement('section');
         live.className = 'cc-live';
         live.hidden = true;
-        live.innerHTML = '<div class="cc-live-frame"><img alt=""></div><small role="status"></small>';
+        live.innerHTML = '<div class="cc-live-frame"><img alt=""></div><div class="cc-actions"></div><small role="status"></small>';
         root.insertBefore(live,fields);
         const liveFrame = live.firstChild, liveImage = liveFrame.firstChild, liveNote = live.lastChild;
+        // The same turns and zoom steps for keyboard and controller players, who cannot drag or scroll.
+        live.children[1].append(button('Turn left',() => liveView && preview('orbit',{dx:-30,dy:0})),
+            button('Turn right',() => liveView && preview('orbit',{dx:30,dy:0})),
+            button('Zoom in',() => liveView && preview('zoom',{dz:-240,u:.5,v:.4})),
+            button('Zoom out',() => liveView && preview('zoom',{dz:240,u:.5,v:.4})));
         // The image is sized from the view's own size, never from the picture: Magelight keeps its first size.
         const LIVE_WIDTH = 300, LIVE_HEIGHT = 440;
         liveFrame.style.width = liveImage.style.width = LIVE_WIDTH+'px';
