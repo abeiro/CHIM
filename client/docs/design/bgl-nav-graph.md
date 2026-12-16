@@ -29,14 +29,15 @@ kDataLoaded (Game Lab run 20261216T221520901Z-f269da8e: `bgl_nav_graph_unavailab
     reference's `REFR.XTEL`, last copy in the load order; a deleted copy or one without XTEL leads nowhere).
   Links to a navmesh that is not in the navigation map are dropped.
 
-On Skyrim.esm the result joins Tamriel into one part of about 9,140 navmeshes.
+On Skyrim.esm the result has 15,462 nodes and joins Tamriel into one part of about 9,300 navmeshes (9,140 without the
+door links); with the four DLC files, 18,760 nodes.
 
 ## Threads
 
 1. **Game thread, kDataLoaded** (`BglNavGraph::start()`): lists the load order with each plugin's FormID slot
    (`PluginForms::formId`, light plugins and VR included). Plain data only leaves this step.
-2. **Worker thread**: reads the NAVI, NAVM and REFR records of every plugin (`NavmeshLinks`), or takes the result from
-   the cache; builds the graph; then waits for a compatible server.
+2. **Worker thread**: reads the NAVI, NAVM and REFR records of every plugin (`NavmeshLinks`, about 34 s for Skyrim.esm
+   and the four DLC files), or takes the result from the cache; builds the graph; then waits for a compatible server.
 3. **Each compatible handshake** (`ServerHandshake` calls `onServerReady()`): the worker sends
    `{"type": "bgl.nav.graph.check", "signature"}`; when the server answers `known: false` it sends the graph. Both go
    through `ApiClient::postNavGraph`, outside the ordered request queue, so dialogue never waits behind them.
