@@ -12,8 +12,10 @@
  *
  * The owner is always the first recipient. Up to 11 other NPCs may be named,
  * by character id only. The note is stored at the playthrough's current game
- * time. Removing the owner takes only that NPC off the note; the row goes
- * away when nobody named remains. A recorded game event is left as it is.
+ * time, and each recipient also gets it as a private memory, so it is still
+ * recalled after it leaves the NPC's recent history. Removing the owner takes
+ * only that NPC off the note and forgets their copy; the row goes away when
+ * nobody named remains. A recorded game event is left as it is.
  * The same-origin marker is npc-history-event.
  */
 declare(strict_types=1);
@@ -23,6 +25,7 @@ namespace Chim\Managers\ContextManager;
 use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\ContextEvent;
+use Chim\Core\Entities\System\Memory;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
@@ -38,6 +41,8 @@ final class NpcHistoryEvent
     public const MAX_TEXT = 4000;
     public const SOURCE = 'npc_editor';
     public const ROLE = 'recipient';
+    // core_memory.source_type of the recipients' copies; source_key is "{event id}:{character id}".
+    public const MEMORY_SOURCE = 'editor_event';
 
     /**
      * Reads an exact events tail: "{owner}/events" or "{owner}/events/{event_id}".
@@ -166,6 +171,20 @@ final class NpcHistoryEvent
                 null,
                 new DateTimeImmutable('now', new DateTimeZone('UTC'))
             );
+            $eventId = (int) $event->getId();
+            Memory::recordCopies(array_map(static fn (int $characterId): array => [
+                'playthrough_id' => $playthroughId,
+                'gamets' => $moment['gamets'],
+                'gametm' => $moment['gametm'],
+                'source_type' => self::MEMORY_SOURCE,
+                'source_key' => $eventId . ':' . $characterId,
+                'source_id' => $eventId,
+                'owner_character_id' => $characterId,
+                'character_ids' => [$characterId],
+                'location_id' => null,
+                'text' => $note,
+                'tags' => '',
+            ], $ordered));
             $recipients = [];
             foreach ($ordered as $characterId) {
                 $recipients[] = ['character_id' => $characterId, 'name' => $names[$characterId]];
@@ -173,7 +192,7 @@ final class NpcHistoryEvent
 
             return ['status' => 201, 'body' => [
                 'item' => [
-                    'id' => (int) $event->getId(),
+                    'id' => $eventId,
                     'event_type' => ContextEventType::EditorEvent->value,
                     'gamets' => $event->getGamets(),
                     'gametm' => $event->getGametm(),
@@ -190,8 +209,9 @@ final class NpcHistoryEvent
      * Takes the owner off one editor note, or deletes the note when they are the last NPC on it.
      *
      * The locks are the timeline, this playthrough, the owner, then the event
-     * row. A recorded game event, another playthrough's row, and a note this
-     * editor did not write are answered as missing and are not changed.
+     * row. The owner's memory copy of the note is deleted with them. A recorded
+     * game event, another playthrough's row, and a note this editor did not
+     * write are answered as missing and are not changed.
      * The row is not deleted while a diary, memory, proof or detail row still
      * points at it.
      *
@@ -229,6 +249,10 @@ final class NpcHistoryEvent
             if (!$ownerPresent) {
                 return ['status' => 404, 'body' => ['error' => 'not_found']];
             }
+            self::connection()->executeStatement(
+                'DELETE FROM core_memory WHERE playthrough_id = :playthrough AND source_type = :type AND source_key = :key',
+                ['playthrough' => $playthroughId, 'type' => self::MEMORY_SOURCE, 'key' => $eventId . ':' . $ownerId]
+            );
             $left = 0;
             foreach ($remaining as $entry) {
                 $characterId = is_array($entry) ? ($entry['character_id'] ?? null) : null;

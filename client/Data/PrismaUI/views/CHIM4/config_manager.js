@@ -22,6 +22,8 @@
  *    "factionStart" | "factionProgress", "setting", "value"}   the CHIM MCM tab: reads or changes one
  *     setting of CHIM's MCM page through the natives the MCM calls, or starts and follows Send All
  *     Factions. "write" counts every command of the tab in this opening.
+ *   {"action": "historyInject", "opening", "read", "write", "text"}   adds an event to the history of the
+ *     NPC the editor shows; that NPC also remembers it. "read" is the completed NPC read on screen.
  *   {"action": "relation", "opening", "request", "read", "what": "pair", "source", "target"}
  *     the two read-only reads of the Relationships tab. Each kind counts its own "request". "read"
  *     is the "request" of the completed NPC read the editor shows; the plugin ignores the command
@@ -45,6 +47,8 @@
  *     "source" and "target"; when ready it adds "stored", "exists" {"playthrough", "source",
  *     "target"}, "relationDetail", "customInfo", "affinity" and "type", each null when the server's
  *     value cannot be shown. The private notes of a relationship are never part of it.
+ *     what "historyInject" answers an added event: "request" is its "write" and status is "saved",
+ *     "refused", "not_sent", "unknown", "busy" or "invalid".
  *   window.chim4ConfigMcmResult(json) {"opening", "write", "op", "setting", "outcome", "code", "values"}
  *     the answer of every "mcm" command. outcome is "done", "not_sent" or "invalid"; code is what the
  *     native returned to the change, as the MCM gets it. values holds "keys", "flags", "numbers" and
@@ -67,7 +71,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 13;
+    window.chim4ConfigVersion = 14;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -145,6 +149,8 @@
     // The number of the last relationship save sent; it is not reset with an opening, because the
     // plugin forgets it only on a close or page reload, after which this page starts again too.
     var relationWrite = '';
+    // The number of the last history event sent, kept like relationWrite.
+    var injectWrite = '';
     // Relationship type as the server stores it: a known type, an alias or an author's own type.
     var RELATION_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,49}$/;
     // Profile actions: the number of the last one sent and of the one awaited, what box is open
@@ -1516,6 +1522,7 @@
         byId('relation-search').value = '';
         historyTab = newHistory();
         byId('history-type').value = '';
+        byId('history-inject-text').value = '';
         npcMove = {pending: '', note: '', kind: ''};
         schedulesTab = {status: 'idle', data: null};
     }
@@ -1708,7 +1715,43 @@
 
     // The History tab before anything was read.
     function newHistory() {
-        return {status: 'idle', data: null, offset: 0};
+        return {status: 'idle', data: null, offset: 0, injecting: '', note: '', noteKind: ''};
+    }
+
+    // Sends the typed event for the NPC on screen. The text stays in the box until it is stored.
+    function injectHistory() {
+        var text = byId('history-inject-text').value;
+        if (!editorNpc || !canSave || historyTab.injecting || !text.trim()) { return; }
+        var command = {action: 'historyInject', read: request, write: nextNumber(injectWrite), text: text};
+        injectWrite = command.write;
+        historyTab.injecting = command.write;
+        historyTab.note = 'Adding...';
+        historyTab.noteKind = '';
+        if (!sendCommand(command)) {
+            historyTab.injecting = '';
+            historyTab.note = 'Not added. ' + OUTCOME_TEXT.not_sent;
+            historyTab.noteKind = 'error';
+        }
+        render();
+    }
+
+    // How an injected event ended. A stored one clears the box and reads the newest page again.
+    function takeInject(answer) {
+        if (!historyTab.injecting || answer.request !== historyTab.injecting || typeof answer.status !== 'string') { return; }
+        historyTab.injecting = '';
+        if (answer.status === 'saved') {
+            byId('history-inject-text').value = '';
+            historyTab.note = 'Added. This NPC will remember it.';
+            historyTab.noteKind = 'ok';
+            historyTab.offset = 0;
+            readHistory();
+            return;
+        }
+        historyTab.note = 'Not added. ' + (answer.status === 'refused'
+            ? 'The server refused it: it needs game time recorded in this save, and this NPC stored on the server.'
+            : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
+        historyTab.noteKind = 'error';
+        render();
     }
 
     // Reads one page of the NPC's events at the current offset. What was shown leaves the screen.
@@ -1759,6 +1802,10 @@
         byId('history-previous').disabled = !data || current <= 1;
         byId('history-next').disabled = !data || current >= pages;
         byId('history-refresh').disabled = historyTab.status === 'loading';
+        var injectNote = byId('history-inject-note');
+        injectNote.textContent = historyTab.note;
+        injectNote.className = 'save-note' + (historyTab.noteKind ? ' ' + historyTab.noteKind : '');
+        byId('history-inject-send').disabled = !canSave || !!historyTab.injecting;
     }
 
     // True when data has the parts the History tab draws.
@@ -2061,6 +2108,10 @@
         try { answer = JSON.parse(json); } catch (error) { return; }
         if (answer && active && !retired && answer.opening === opening && answer.what === 'pairSave') {
             takeRelationSave(answer);
+            return;
+        }
+        if (answer && active && !retired && answer.opening === opening && answer.what === 'historyInject') {
+            takeInject(answer);
             return;
         }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
@@ -3144,6 +3195,7 @@
     // History: the type filter only redraws; Refresh, Newer and Older read a page.
     byId('history-type').addEventListener('change', function () { render(); });
     byId('history-refresh').addEventListener('click', readHistory);
+    byId('history-inject-send').addEventListener('click', injectHistory);
     byId('schedules-refresh').addEventListener('click', readSchedules);
     byId('npc-visit').addEventListener('click', function () { startMove('visit'); });
     byId('npc-teleport').addEventListener('click', function () { startMove('teleport'); });

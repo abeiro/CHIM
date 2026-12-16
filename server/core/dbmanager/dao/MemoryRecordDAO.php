@@ -752,6 +752,9 @@ final class MemoryRecordDAO
         if ($type === 'npc_diary' || $type === 'bgl_letter') {
             return self::copiedOrigin($connection, $scope, $memory, $type, $active);
         }
+        if ($type === 'editor_event') {
+            return ['kind' => $type, 'label' => 'Injected event'];
+        }
         $kind = preg_match('/\A[a-z0-9_]{1,32}\z/', $type) === 1 ? $type : 'unknown';
 
         return ['kind' => $kind, 'label' => 'Unknown source'];
