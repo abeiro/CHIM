@@ -56,3 +56,15 @@ Each is also recorded as a `player.action` context event (or `time.skip` and `lo
 - `dialogue.unprompted.*`.
 
 Event comments share the post-combat comment's single automatic place, playback checks, 15-second start limit and cancellation. They are sampled on the same player update hook, so they are unavailable where that hook is.
+
+## NPC greetings
+
+When the server reports `server.capabilities.npc_auto_greeting`, the game asks an NPC to greet the player when they meet again. Once a second, on the same player update, it looks at the NPCs within `[Context] ListenDistance` that the server manages in this load, that pass the idle speaker rules, are not fighting and can see the player. The nearest one not asked yet in this encounter is sent as `dialogue.npc_greeting` with only the fields the server reads (`playthrough_id`, `session_id`, a fresh `chain_id`, `gamets`, `gametm`, `speaker_rid`, `speaker_character_id`), because the server caps the body at 2,048 bytes.
+
+- Nobody is greeted in the first 5 seconds after a load.
+- An encounter lasts while the NPC stays near. An NPC that was away for 2 minutes is met again and asked again.
+- The server decides: it greets only an NPC with `dialogue.auto_greeting.enabled` on, two full game days after the last direct exchange with the player. Every answer is logged as `npc_greeting_accepted` or `npc_greeting_skipped` with the server's reason (`disabled`, `too_soon`, `already_played`, ...).
+- Only `busy`, a lost answer or a request that could not be queued is asked again, 10 seconds later, at most 4 times in the encounter.
+- An NPC near the player while the dialogue menu is open counts as greeted for that encounter.
+- The greeting waits while the player fights, uses push-to-talk, while a narrator reply or another comment is pending, or while speech is playing.
+- The line takes the companion comment's single place: result kind `npc_greeting` is bound, checked and played like a companion comment, and an unplayed greeting is cancelled with `npc_greeting_only`.

@@ -133,6 +133,9 @@ namespace chim {
             // and the server picks the speaker. event_comment_types lists the events it comments on.
             bool        eventCommentCandidates = false;
             std::vector<std::string> eventCommentTypes;
+            // server.capabilities.npc_auto_greeting: dialogue.request accepts dialogue.npc_greeting, one line from an
+            // opted-in NPC when the player comes back after two game days.
+            bool        npcAutoGreeting = false;
             // server.capabilities.plugin_turn_requests: dialogue.request accepts dialogue.plugin_turn_request, a turn the
             // game asks a named NPC to take for a server plugin (CHIM_API.RequestTurn).
             bool        pluginTurnRequests = false;
@@ -349,6 +352,10 @@ namespace chim {
 
         // True only while the current connection accepts candidates on dialogue.event_comment (it picks the speaker).
         bool eventCommentCandidates() const;
+
+        // True only while the current connection accepts dialogue.npc_greeting. An older server refuses the type,
+        // so no NPC greeting is asked for without it.
+        bool npcAutoGreeting() const;
 
         // True only while the current connection accepts dialogue.plugin_turn_request.
         bool pluginTurnRequests() const;
