@@ -34,7 +34,9 @@
 [data-requested-diary] .rd-spread { position: relative; display: flex; padding: 10px; border-radius: 8px; background: #3a2618; box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55); perspective: 2200px; }
 [data-requested-diary] .rd-spread.rd-measure { position: absolute; visibility: hidden; pointer-events: none; left: -9999px; top: 0; }
 [data-requested-diary] .rd-page { position: relative; flex: none; box-sizing: border-box; width: var(--rd-page-w); height: var(--rd-page-h); padding: calc(var(--rd-page-w) * 0.08) calc(var(--rd-page-w) * 0.085) calc(var(--rd-page-w) * 0.1); overflow: hidden;
-    background: #f1e6cc linear-gradient(to right, rgba(120, 90, 50, 0.16), rgba(120, 90, 50, 0) 9%, rgba(120, 90, 50, 0) 91%, rgba(120, 90, 50, 0.1)); color: #3b2c1c;
+    /* The parchment is CHIM 3's diary paper (HerikaServer ui/addons/diary/images/paper.jpg); the gradient shades the edges. */
+    background: linear-gradient(to right, rgba(120, 90, 50, 0.16), rgba(120, 90, 50, 0) 9%, rgba(120, 90, 50, 0) 91%, rgba(120, 90, 50, 0.1)),
+        #f1e6cc url(diary-paper.jpg) center / cover no-repeat; color: #3b2c1c;
     font: clamp(13px, calc(var(--rd-page-w) * 0.036), 16px)/1.55 Georgia, 'Times New Roman', serif; }
 [data-requested-diary] .rd-spread.is-wide .rd-left { border-radius: 4px 0 0 4px; box-shadow: inset -14px 0 18px -14px rgba(60, 35, 10, 0.55); cursor: w-resize; }
 [data-requested-diary] .rd-spread.is-wide .rd-right { border-radius: 0 4px 4px 0; box-shadow: inset 14px 0 18px -14px rgba(60, 35, 10, 0.55); cursor: e-resize; }
