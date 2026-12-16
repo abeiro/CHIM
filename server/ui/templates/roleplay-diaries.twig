@@ -32,7 +32,7 @@
     data-ui-base="{{ ui_base_path|e }}" data-api-root="{{ api_root_path|e }}"
     data-author-source="{{ rd.author_source|default(api_base_path ~ '/npc')|e }}"
     data-playthrough-id="{{ rd.playthrough_id|e }}" data-session-id="{{ rd.session_id|e }}"{% if rd.include_automatic|default(false) is same as(true) %} data-include-automatic="1"{% endif %}>
-<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-diaries.css">
+<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/journal-book.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-diaries.css">
 <p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
 <div role="alert" data-rd-alert></div>
 <div class="rd-book" data-rd-book>
