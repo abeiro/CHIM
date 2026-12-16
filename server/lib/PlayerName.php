@@ -3,13 +3,16 @@
 /**
  * Knows the name of the player's character and writes it in place of the generic words for the player.
  *
- * For now the name is the player_name setting of config/config.inc.php; in
- * the future it will come from the DLL. While it is empty, texts are left as
- * they are and the player is simply called "Player".
+ * The name is the player_name setting of config/config.inc.php when it is set,
+ * otherwise the character name the game reported for the save loaded now. While
+ * neither is known, texts are left as they are and the player is simply called "Player".
  */
 declare(strict_types=1);
 
 namespace Chim\Lib;
+
+use Closure;
+use Throwable;
 
 final class PlayerName
 {
@@ -19,10 +22,20 @@ final class PlayerName
     // "The player" is how the DLL names the player in its descriptions. A "lute player" is left alone.
     private const GENERIC_WORDS = '/\b(?:[Tt]he player|Player)\b/u';
 
+    // Long-running processes read the game's name again after this many seconds, so a switch of save reaches them.
+    private const GAME_NAME_SECONDS = 30;
+
     private static ?string $configuredName = null;
+    // Set by set(): the tests then never read the game's name.
+    private static bool $fixed = false;
+    // Reads the character name of the active save; given by the database layer when it boots.
+    private static ?Closure $gameNameReader = null;
+    private static ?string $gameName = null;
+    private static int $gameNameReadAt = 0;
 
     /**
-     * Returns the configured name, or an empty string when it is not set; the file is read once.
+     * Returns the configured name, else the game's character name of the active save, or an empty string when
+     * neither is known. The file is read once; a failed read of the game's name counts as unknown.
      */
     public static function configured(): string
     {
@@ -31,16 +44,38 @@ final class PlayerName
             $name = is_array($config) ? ($config['player_name'] ?? '') : '';
             self::$configuredName = is_string($name) ? trim($name) : '';
         }
+        if (self::$configuredName !== '' || self::$fixed || self::$gameNameReader === null) {
+            return self::$configuredName;
+        }
+        if (self::$gameName === null || time() - self::$gameNameReadAt >= self::GAME_NAME_SECONDS) {
+            try {
+                $name = (self::$gameNameReader)();
+            } catch (Throwable) {
+                $name = '';
+            }
+            self::$gameName = is_string($name) ? trim($name) : '';
+            self::$gameNameReadAt = time();
+        }
 
-        return self::$configuredName;
+        return self::$gameName;
     }
 
     /**
-     * Sets the name for this process instead of reading the configuration; the tests use it.
+     * Sets the name for this process instead of reading the configuration or the game; the tests use it.
      */
     public static function set(string $name): void
     {
         self::$configuredName = trim($name);
+        self::$fixed = true;
+    }
+
+    /**
+     * Gives the reader of the active save's character name, used while no name is configured.
+     */
+    public static function readGameNameWith(Closure $reader): void
+    {
+        self::$gameNameReader = $reader;
+        self::$gameName = null;
     }
 
     /**

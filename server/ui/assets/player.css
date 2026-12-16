@@ -524,10 +524,8 @@
     cursor: pointer;
 }
 
-/* Rename save and the read-only character facts from the game (app.js playerSaveDetails). */
+/* The read-only character facts from the game (app.js playerSaveDetails). */
 .player-page .player-save-details { display: grid; gap: 6px; margin-top: 8px; }
-.player-page .player-save-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.player-page .player-save-rename input { min-width: 14rem; }
 .player-page .player-save-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; }
 .player-page .player-save-facts div { display: flex; gap: 6px; }
 .player-page .player-save-facts dt { color: var(--chim-text-muted); }
