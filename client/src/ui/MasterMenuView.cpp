@@ -515,7 +515,7 @@ namespace chim {
         }
     }
 
-    void MasterMenuView::sendState() {
+    void MasterMenuView::sendState(bool argCornerSaveFailed) {
         // Plain values only; the page shows them as text and attributes, never as markup. The version is
         // the one the CHIM MCM shows: the SKSE plugin version and the commit it was built from.
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
@@ -543,6 +543,8 @@ namespace chim {
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
             {"infoHudVisible", StatusHudView::isEnabled()},
+            {"contextCorner", Papyrus::contextCorner()}, {"infoHudCorner", Papyrus::infoHudCorner()},
+            {"cornerSaveFailed", argCornerSaveFailed},
             // A socket client id means the plugin is connected to the CHIM server now.
             {"server", !ServerSocket::get().clientId().empty()},
             // Make this an NPC: the items it offers, or why there is none, and whether the page opens on that section.
@@ -754,6 +756,21 @@ namespace chim {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
             handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
+        } else if (action == "npcBackgroundLife" && npcWheelId != 0) {
+            handOff("background_life", [actorId = npcWheelId]() { BackgroundLifeView::openFromMenu(actorId); });
+        } else if (action == "contextCorner" || action == "infoHudCorner") {
+            const auto value = readText("value");
+            if (value.size() != 1 || value.front() < '0' || value.front() > '3') {
+                return;
+            }
+            const bool context = action == "contextCorner";
+            const auto code = Papyrus::setConfigNumber(nullptr, context ? "Chat.ContextCorner" : "Menu.InfoHudCorner",
+                static_cast<float>(value.front() - '0'));
+            // The HUD polls the saved positions. The passive viewer needs a push without changing visibility.
+            if (code == 1 && context) {
+                ChatView::setContextVisible(ChatView::isContextVisible());
+            }
+            sendState(code != 1);
         } else if (action == "infoHud") {
             // A passive display: the menu stays open and shows the new state.
             StatusHudView::toggleFromMenu();

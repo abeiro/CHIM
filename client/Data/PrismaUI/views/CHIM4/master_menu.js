@@ -22,9 +22,9 @@
  *   {"action": "context", "opening"}   the Context Window switch: shows or hides the passive Recent
  *                                       Context viewer; the menu stays open
  *   {"action": "close", "opening"}      Esc or the close button
- *   {"action": "npcTab", "tab", "opening"}  an NPC wheel slot: the menu closes and CHIM Settings opens on that
- *                                       tab of the wheel NPC's editor ("roleplay", "relationships", "history",
- *                                       "schedules", "info" or "actions")
+ *   {"action": "npcTab", "tab": "roleplay", "opening"}  open the wheel NPC's Profile
+ *   {"action": "npcBackgroundLife", "opening"}  open Background Life for the wheel NPC
+ *   {"action": "contextCorner" | "infoHudCorner", "value": "0".."3", "opening"}  save a HUD position
  *   {"action": "npcActivate", "opening"}  the NPC wheel's Activate: the wheel NPC is made AI-driven
  *   {"action": "npcPortrait", "opening"}  the NPC wheel's New portrait: the menu closes and a new headshot is taken
  * opening is the one given by the last chim4MasterMenuSetState; the plugin ignores a command of an
@@ -119,31 +119,28 @@
     // Opening given by the plugin when the menu last opened; '' before the first opening.
     var opening = '';
 
-    // NPC wheel. The slots sit clockwise from the top; Talk and Interact always work, the editor slots need an
+    // NPC wheel. The slots sit clockwise from the top; Talk and Interact always work, Profile and Background Life need an
     // NPC the server manages. Each slot names its help, with the NPC's name put in for {name}.
     var wheel = document.getElementById('npc-wheel');
     var wheelRing = document.getElementById('npc-wheel-ring');
     var wheelSector = document.getElementById('npc-wheel-sector');
     var wheelSectorEdge = document.getElementById('npc-wheel-sector-edge');
     var wheelSlots = Array.prototype.slice.call(wheel.querySelectorAll('.npc-slot'));
+    var slotAngle = 2 * Math.PI / wheelSlots.length;
     var wheelActivate = document.getElementById('npc-wheel-activate');
     var wheelRefresh = document.getElementById('npc-wheel-refresh');
     var WHEEL_HELP = {
         talk: 'Open the chat to talk with {name}.',
         interact: 'Give, show, use or describe an action on {name}.',
         roleplay: "Edit {name}'s personality, background and way of speaking.",
-        relationships: "See {name}'s bonds with you and with other people.",
-        history: 'Review what {name} remembers, or add an event to it.',
-        schedules: 'Plan where {name} goes and what they do through the day.',
-        info: "Set {name}'s voice and check what CHIM knows of them.",
-        actions: 'Visit {name}, bring them to you, or send them back.'
+        npcBackgroundLife: 'Open Background Life for {name}.'
     };
     var wheelNpc = null;
     var wheelIndex = 0;
 
     // Point on the ring at radius r (in the art's 400-unit box) for slot i, clockwise from the top.
     function ringPoint(r, i) {
-        var angle = i * Math.PI / 4 - Math.PI / 2;
+        var angle = i * slotAngle - Math.PI / 2;
         return [r * Math.cos(angle), r * Math.sin(angle)];
     }
 
@@ -194,7 +191,7 @@
         if (slotDisabled(slot)) { return; }
         var name = slot.getAttribute('data-slot');
         if (name === 'talk') { handOver('chat'); return; }
-        if (name === 'interact') { handOver('interact'); return; }
+        if (name === 'interact' || name === 'npcBackgroundLife') { handOver(name); return; }
         if (handedOver) { return; }
         handedOver = true;
         if (typeof window.chim4MasterMenuCommand === 'function' && opening !== '') {
@@ -259,8 +256,8 @@
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);
         if (event.target.closest && event.target.closest('button') || x * x + y * y < Math.pow(box.width * 0.27, 2)) { return; }
-        var slot = Math.round((Math.atan2(y, x) + Math.PI / 2) / (Math.PI / 4));
-        if (((slot % 8) + 8) % 8 !== wheelIndex) { selectSlot(slot); }
+        var slot = Math.round((Math.atan2(y, x) + Math.PI / 2) / slotAngle);
+        if ((slot + wheelSlots.length) % wheelSlots.length !== wheelIndex) { selectSlot(slot); }
     });
     // A click on the ring's open ground acts on the slot pointed at, so the mouse never has to land on a label.
     wheel.addEventListener('click', function (event) {
@@ -441,6 +438,18 @@
         }
     }
 
+    // The menu and the overlays use the same corner order as chim.ini.
+    var corners = document.querySelectorAll('#hud-layout select');
+    corners.forEach(function (select) {
+        ['Top left', 'Top right', 'Bottom left', 'Bottom right'].forEach(function (label, index) {
+            var option = document.createElement('option');
+            option.value = String(index);
+            option.textContent = label;
+            select.appendChild(option);
+        });
+        select.addEventListener('change', function () { sendCommand(select.id, select.value); });
+    });
+
     // Takes the state the plugin sends. A newer opening starts the menu afresh: the panel buttons work
     // again and the first button has the keyboard.
     window.chim4MasterMenuSetState = function (json) {
@@ -481,6 +490,9 @@
         } else if (data.opening !== opening) {
             return;
         }
+        document.getElementById('hud-layout').hidden = !Number.isInteger(data.contextCorner) || !Number.isInteger(data.infoHudCorner);
+        corners.forEach(function (select) { select.value = String(data[select.id]); });
+        document.getElementById('hud-layout-error').hidden = !data.cornerSaveFailed;
         showContextVisible(data.contextVisible);
         showDisplayVisible(displayButtons.infoHud, data.infoHudVisible);
         serverLine.textContent = data.server ? 'Server: connected' : 'Server: not connected';
@@ -577,7 +589,7 @@
         if (event.target.tagName === 'BUTTON' && !event.defaultPrevented &&
             ['Home', 'End', 'ArrowUp', 'ArrowDown'].indexOf(event.key) !== -1) {
             var panel = startup.hidden ? modal : startup;
-            var choices = Array.prototype.filter.call(panel.querySelectorAll('button, input, textarea'), function (item) {
+            var choices = Array.prototype.filter.call(panel.querySelectorAll('button, input, select, textarea'), function (item) {
                 return !item.disabled && item.tabIndex >= 0 && item.getClientRects().length;
             });
             var index = choices.indexOf(event.target);

@@ -43,6 +43,27 @@
 
 /* Keep the primary choices and display switches in keyboard order. */
 #master-modal { width: min(clamp(640px, var(--chim-menu-width, 850px), 1120px), 94vw); }
+#hud-layout:not([hidden]) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--chim-frame-dim, #ffffff32);
+}
+#hud-layout .group-title { margin: 0; padding: 0; border: 0; }
+#hud-layout label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+#hud-layout select {
+    width: auto;
+    padding: 6px 8px;
+    color: var(--chim-text, #e9e5dc);
+    background: var(--chim-surface-strong, #060709);
+    border: 1px solid var(--chim-frame, #acb0b6);
+    border-radius: 3px;
+    font: inherit;
+}
+#hud-layout select:focus { outline: 2px solid var(--chim-accent, #dfbe86); }
 .prisma-panels-layout {
     display: grid;
     grid-template-columns: repeat(clamp(2, var(--chim-menu-columns, 3), 4), minmax(0, 1fr));
@@ -187,6 +208,7 @@
     outline: none;
     transition: color 0.1s, transform 0.1s;
 }
+#npc-wheel .npc-slot[data-slot="npcBackgroundLife"] { width: 42%; }
 #npc-wheel .npc-slot svg {
     display: block;
     width: clamp(20px, 3.6vh, 42px);

@@ -34,7 +34,7 @@ namespace chim {
         // Created after the other views; there is no new shortcut or saved setting.
         static void init();
         // The CHIM menu releases its focus before this view takes it.
-        static void openFromMenu();
+        static void openFromMenu(RE::FormID argActorId = 0);
         // For a window that has already closed itself and given up focus.
         static void openAfterHandoff();
         // Save invalidation retires every response and removes all displayed rows.
@@ -43,7 +43,7 @@ namespace chim {
         static bool isVisible() { return isOpen; }
 
     private:
-        static void openReady();
+        static void openReady(RE::FormID argActorId);
         // DOM callbacks can arrive on another thread; generations invalidate the old page at once.
         static void onDomReady(std::uint64_t argGeneration);
         // Only commands of the current page and opening act; reads and writes also need the ready session.
@@ -52,11 +52,10 @@ namespace chim {
         static constexpr std::chrono::milliseconds SETTLE_INTERVAL{50};
         static constexpr std::chrono::milliseconds SETTLE_TIMEOUT{2000};
         // Starts the checks of one open under a new ticket, for the game that is loaded now.
-        static void requestOpen();
+        static void requestOpen(RE::FormID argActorId);
         // One check of a requested open (game thread); see BrowserView::settleOpen.
-        static void settleOpen(std::uint64_t argTicket, const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline);
-        // Admission checks and the opening itself, once the game runs again without another view focused.
-        static void open();
+        static void settleOpen(std::uint64_t argTicket, const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline,
+            RE::FormID argActorId);
         // Reads the roster for this opening. The answer returns to the game thread, where each NPC's
         // live position is read before the rows are sent to the page.
         static void refresh(std::uint64_t argRequest = 0);
@@ -96,7 +95,8 @@ namespace chim {
         static inline bool compatible = false;
         static inline bool isOpen = false;
         static inline LoadSession session;
-        // The NPC under the crosshair when the page opened, for Enrol; 0 when none.
+        // The wheel NPC or, for a normal opening, the actor under the crosshair.
+        static inline bool fromWheel = false;
         static inline RE::FormID targetActor = 0;
         static inline std::string targetName;
         // character_id => the actor found in this game by the last read, for Remove.

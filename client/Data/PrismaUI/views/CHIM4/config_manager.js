@@ -2436,7 +2436,7 @@
     // The options of CHIM's page in SkyUI's Mod Configuration Menu (papyrus/Source/CHIM_MCMConfig.psc),
     // with the same pages, labels, ranges and help. The plugin reads and writes each value through the
     // natives the MCM calls, so a change here is checked, saved and applied exactly as one made there:
-    // keys and HUD positions apply at once, the rest from the next time the game starts. Each change
+    // keys apply at once, the rest from the next time the game starts. Each change
     // is sent as soon as it is made; there is no Save button, as in the MCM.
 
     // The MCM's pages in its order. Each row: kind ("key", "flag", "number", "menu", "address"),
@@ -2476,8 +2476,6 @@
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
             {title: 'HUD', rows: [
                 {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
-                {kind: 'number', label: 'Context position', setting: 'Chat.ContextCorner', min: 0, max: 3, step: 1, optional: true, corner: true, help: 'Move the passive Recent Context viewer.'},
-                {kind: 'number', label: 'Info HUD position', setting: 'Menu.InfoHudCorner', min: 0, max: 3, step: 1, optional: true, corner: true, help: 'Move the Info HUD. When the corners match, the two panels stack.'},
                 {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
             ]}
         ]},
@@ -2669,7 +2667,6 @@
     // A number as the MCM's slider shows it: its zero text, or the value with its decimals and unit.
     function mcmNumberText(row, value) {
         if (row.mode) { return ['Auto', 'Manual', 'Off'][value]; }
-        if (row.corner) { return ['Top left', 'Top right', 'Bottom left', 'Bottom right'][value]; }
         if (row.zero && value === 0) { return row.zero; }
         return value.toFixed(row.decimals) + row.unit;
     }
@@ -2679,7 +2676,6 @@
         if (row.mode) {
             return row.help + ' Auto enables AI. Manual registers with AI off. Off skips registration. The key works in every mode. Restart to apply.';
         }
-        if (row.corner) { return row.help + ' Applies immediately and saves to chim.ini.'; }
         if (row.kind === 'key') {
             return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
         }
@@ -2897,7 +2893,6 @@
         }
         if (result.op === 'setFlag') { return code === 1 ? {text: MCM_NEXT_START, kind: 'ok'} : {text: MCM_NOT_SAVED, kind: 'error'}; }
         if (result.op === 'setNumber') {
-            if (row && row.corner && code === 1) { return {text: 'Applies now. Saved to chim.ini.', kind: 'ok'}; }
             if (code < 0) { return {text: 'chim.dll refused this value for ' + (row ? row.label : result.setting) + '. Check chim.log.', kind: 'error'}; }
             return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
@@ -2917,7 +2912,7 @@
             var type = types[row.kind];
             if (!type) { return true; }
             var entry = values[type[0]][row.setting];
-            // Older plugins omit Perception or the HUD corners. Keep the other settings available on those builds.
+            // Older plugins omit Perception. Keep the other settings available on those builds.
             if (row.optional && entry === undefined) { return true; }
             return !!entry && typeof entry.value === type[1] && typeof entry.default === type[1];
         }) && typeof values.status.version === 'string';
