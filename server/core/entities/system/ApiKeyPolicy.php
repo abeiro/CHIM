@@ -73,7 +73,6 @@ final class ApiKeyPolicy
                 'suno' => ['sunoapi'],
                 'minimax' => ['fal'],
                 'eleven' => ['elevenlabs'],
-                'ace' => ['ace_step'],
                 default => [],
             };
         }
