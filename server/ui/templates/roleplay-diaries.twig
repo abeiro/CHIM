@@ -1,8 +1,9 @@
 {# CHIM Diaries: each NPC's diary as a book, newest first under its game date. Entries come from three places: those the
    player asks one NPC to write from that NPC's own played replies (api/v1/diary, managers/Diary/RequestedDiaries.php),
    automatic after-wait/after-sleep entries when enabled, and, read-only, those the NPC wrote in Background Life.
-   The diarist and the source filter are toolbar selects, as on Background Life History; "Find another NPC…" opens a
-   search popup, and asking for an entry (preview, consent, send, cancel) is a second popup.
+   The diarist and the source filter are toolbar selects, as on Background Life History. The diary shows as a book
+   with page turns (default) or as a list, and Export PDF prints the open diary through the browser's print dialog.
+   The page only reads entries; it no longer asks an NPC to write one.
    Included by roleplay.twig for tab=diaries in place of the gap panel.
 
    Inputs (front controller):
@@ -42,23 +43,17 @@
 <div class="bgl-history-toolbar rd-toolbar">
 <select aria-label="Whose diary" data-rd-pick disabled><option value="">Loading diarists…</option></select>
 <select aria-label="Show entries" data-rd-filter hidden></select>
+<div class="rd-views" role="group" aria-label="View">
+<button type="button" class="btn-secondary" data-rd-view="book" aria-pressed="true">Book</button>
+<button type="button" class="btn-secondary" data-rd-view="list" aria-pressed="false">List</button>
+</div>
 <span class="rd-spacer"></span>
 <button type="button" class="secondary-button" data-rd-refresh disabled>Refresh</button>
-<button type="button" class="save-button" data-rd-ask hidden>Ask for an entry</button>
+<button type="button" class="secondary-button" data-rd-export disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button>
 </div>
 <div data-rd-entries aria-live="polite"><p class="activity-empty" role="status">Loading diaries…</p></div>
 <p class="rd-foot muted">Background Life entries are read-only here; <a href="{{ bgl_diaries|e }}" data-rd-bgl-link>see them in Background Life</a>.{% if rd.include_automatic|default(false) is same as(true) %} “After a wait” and “After sleep” entries are written on their own.{% endif %}</p>
 </div>
-<dialog class="rd-dialog" data-rd-picker aria-labelledby="rd-picker-title">
-<header><h2 id="rd-picker-title">Find an NPC</h2><button type="button" class="rd-x" data-rd-close aria-label="Close">×</button></header>
-<form role="search" data-rd-search><label class="visually-hidden" for="rd-author-q">Search NPC names</label><input id="rd-author-q" type="search" maxlength="128" placeholder="Search NPC names" autocomplete="off" data-rd-query></form>
-<div data-rd-picker-list></div>
-</dialog>
-<dialog class="rd-dialog rd-dialog-wide" data-rd-asker data-rd-request-panel aria-labelledby="rd-ask-title">
-<header><h2 id="rd-ask-title" data-rd-ask-title>Ask for an entry</h2><button type="button" class="rd-x" data-rd-close aria-label="Close">×</button></header>
-<p class="rd-note">Nothing is sent until you have seen the exact character profile and lines and agreed. Previewing contacts no provider.</p>
-<div data-rd-request></div>
-</dialog>
 <noscript><p class="error">Diaries need JavaScript.</p></noscript>
 </section>
 {% endif %}
