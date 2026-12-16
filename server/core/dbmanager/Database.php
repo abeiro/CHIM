@@ -16,6 +16,7 @@ use Chim\Core\DbManager\Dao\ApiBadgeDAO;
 use Chim\Core\DbManager\Dao\AssistantDAO;
 use Chim\Core\DbManager\Dao\BglDAO;
 use Chim\Core\DbManager\Dao\BglLetterDAO;
+use Chim\Core\DbManager\Dao\BglNavDAO;
 use Chim\Core\DbManager\Dao\BookDAO;
 use Chim\Core\DbManager\Dao\ComeCloserIssuedDAO;
 use Chim\Core\DbManager\Dao\UseSoulGazeClaimDAO;
@@ -121,6 +122,7 @@ final class Database
         AssistantDAO::class,
         BglDAO::class,
         BglLetterDAO::class,
+        BglNavDAO::class,
         BookDAO::class,
         ComeCloserIssuedDAO::class,
         UseSoulGazeClaimDAO::class,

@@ -13,8 +13,9 @@
    Each map says its cell bounds, tile levels and whether it has holds (GET /bgl/maps); a map without holds is drawn
    untinted, under a faint cell grid when it has no terrain, and its breadcrumb starts at the map.
    window.ChimBglMap.create(host, {map, maps, onMap, places, terrain, tileUrl, apiRoot, onSelect}) returns {setNpcs, select, focusNpc, openPlace, setFilter,
-   destroy}. places are bgl/map rows; npcs are {id, name, state, x, y, locationId, doing} with x and y null when
-   the NPC is not on this map. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place', ...} or null. */
+   destroy}. places are bgl/map rows; npcs are {id, name, state, x, y, locationId, doing, route} with x and y null when
+   the NPC is not on this map, and route the [[x, y], ...] line of a travel's navmesh route (or null): the part still
+   ahead of the NPC is drawn as a dashed line behind its pin. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place', ...} or null. */
 (() => {
     'use strict';
     // Tamriel's frame when the catalog has nothing placed yet (the in-game map's MAP constant).
@@ -353,6 +354,22 @@
             return townBuildings.has(id);
         };
         const visibleNpcs = () => npcs.filter(n => filter === 'all' || n.state === filter);
+        // Draws the rest of each travelling NPC's route: from the NPC through the route's points after the one nearest
+        // to it, so the part already walked is left out.
+        const drawRoutes = items => {
+            ctx.save();
+            ctx.strokeStyle = STATE_COLOURS.travel; ctx.globalAlpha = 0.85; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+            for (const n of items) {
+                if (n.state !== 'travel' || !Array.isArray(n.route) || n.route.length < 2) continue;
+                let nearest = 0;
+                n.route.forEach(([x, y], i) => { if (Math.hypot(x - n.x, y - n.y) < Math.hypot(n.route[nearest][0] - n.x, n.route[nearest][1] - n.y)) nearest = i; });
+                ctx.beginPath();
+                ctx.moveTo(...toScreen(n.x, n.y));
+                for (const [x, y] of n.route.slice(nearest + 1)) ctx.lineTo(...toScreen(x, y));
+                ctx.stroke();
+            }
+            ctx.restore();
+        };
         // Draws NPC pins; with names (first pass: the names claim their space, the pins become clickable) or without
         // (second pass, after the places: the pins are painted again on top of any place icon).
         const drawPins = (items, withNames = true) => {
@@ -653,6 +670,7 @@
             }
             const z = zoomLevel(), town = townId !== null ? byId.get(townId) : null;
             if (town) drawTown(town);
+            drawRoutes(visibleNpcs().filter(n => Number.isFinite(n.x) && Number.isFinite(n.y)));
             // NPC pins and their names come before the places, so a place name gives way to an NPC's.
             const pinHits = hits.length;
             const pinItems = visibleNpcs().filter(n => Number.isFinite(n.x) && Number.isFinite(n.y)).map(n => { const s = spotOf(n); const [x, y] = toScreen(s.x, s.y); return {npc: n, x, y}; });

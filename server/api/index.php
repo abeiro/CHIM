@@ -21,6 +21,7 @@ use Chim\Managers\PromptManager\PromptTemplateEndpoint;
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use Chim\Managers\TtsStudio\TtsStudio;
 use Chim\Managers\BglManager\BglMapTiles;
+use Chim\Managers\BglManager\BglRoutes;
 use Chim\Managers\DecisionManager\SpeechTarget;
 use Chim\Managers\PluginManager\Api\Core\PlayerReader;
 use Chim\Managers\PluginManager\PluginHost;
@@ -186,6 +187,11 @@ if (in_array($route, ['speech/transcribe', 'vision/describe', 'narrator/transcri
 // before any plugin reads it; the route checks the size again.
 if ($route === 'bgl/map-tiles' && $method === 'POST') {
     RequestBody::limit(BglMapTiles::UPLOAD_MAX_BYTES);
+}
+
+// The navmesh graph upload is about 1 MB; its body is bounded the same way before any plugin reads it.
+if ($route === 'bgl/nav-graph' && $method === 'POST') {
+    RequestBody::limit(BglRoutes::MAX_BODY_BYTES);
 }
 
 // The voice preview refuses a request the same way before any plugin sees

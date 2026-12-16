@@ -103,13 +103,13 @@ class BglLetter extends AbstractBglLetter
     }
 
     /**
-     * Returns the collected letters that have arrived by now and were not received yet, oldest first.
+     * Returns the collected letters that have arrived by now and were not received yet, oldest first, skipping $offset.
      *
      * @return list<array{id: int, recipient_character_id: int, due_gamets: int}>
      */
-    public static function findDueDeliveries(string $playthroughId, int $gamets, int $delayGamets, int $limit): array
+    public static function findDueDeliveries(string $playthroughId, int $gamets, int $delayGamets, int $limit, int $offset = 0): array
     {
-        return BglLetterDAO::findDueDeliveries($playthroughId, $gamets, $delayGamets, $limit);
+        return BglLetterDAO::findDueDeliveries($playthroughId, $gamets, $delayGamets, $limit, $offset);
     }
 
     /**

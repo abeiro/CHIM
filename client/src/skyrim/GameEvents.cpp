@@ -19,6 +19,7 @@
 #include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglMapTiles.h"
+#include "features/bgl/BglNavGraph.h"
 #include "features/bgl/BglRoster.h"
 #include "features/plugins/PluginActions.h"
 #include "features/plugins/ChimCppApi.h"
@@ -908,6 +909,8 @@ namespace chim {
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
                 // INFO records on a background thread, so no listing ever scans a file on the game thread.
                 QuestDialogue::get().buildIndex();
+                // Background Life travel times: the navmesh graph is copied now and completed on a background thread.
+                BglNavGraph::get().start();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update too, so select a source even when push-to-talk, orders and trading are all off.
                 {

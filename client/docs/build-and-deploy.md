@@ -12,7 +12,7 @@ Use the vcpkg bundled with Visual Studio. An older standalone vcpkg that is not 
 
 ## Configure (once per build folder)
 
-Run these commands from `client/`. Use a build folder outside the repository. The first configure downloads CommonLibSSE-NG, cpp-httplib, nlohmann/json and libfvad, and has vcpkg build spdlog, fmt, rapidcsv, DirectXTex and DirectXTK, so it takes a few minutes. CommonLibSSE-NG is compiled from source on the first build, which takes several more. `vcpkg-configuration.json` adds the overlay triplet in `cmake/triplets`, which builds DirectXTex without OpenMP so `chim.dll` does not need `vcomp140.dll`.
+Run these commands from `client/`. Use a build folder outside the repository. The first configure downloads CommonLibSSE-NG, cpp-httplib, nlohmann/json, libfvad and skqe (a GPL-3.0 plugin file reader, see `THIRD_PARTY_NOTICES.md`), and has vcpkg build spdlog, fmt, rapidcsv, DirectXTex and DirectXTK, so it takes a few minutes. CommonLibSSE-NG is compiled from source on the first build, which takes several more. `vcpkg-configuration.json` adds the overlay triplet in `cmake/triplets`, which builds DirectXTex without OpenMP so `chim.dll` does not need `vcomp140.dll`.
 
 ```bat
 set VCPKG_ROOT=C:\Program Files\Microsoft Visual Studio\2022\Community\VC\vcpkg

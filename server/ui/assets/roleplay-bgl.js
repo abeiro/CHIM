@@ -275,6 +275,7 @@
         id: npc.character_id, name: npc.name, state: stateOf(npc), doing: doing(npc),
         x: onThisMap(npc) ? npc.map.x : null, y: onThisMap(npc) ? npc.map.y : null,
         locationId: onThisMap(npc) && Number.isInteger(npc.location_id) ? npc.location_id : null,
+        route: onThisMap(npc) && npc.drive && Array.isArray(npc.drive.route) ? npc.drive.route : null,
     }));
     const renderSummary = () => {
         if (!summary) return;

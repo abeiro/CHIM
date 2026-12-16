@@ -550,6 +550,7 @@ final class BglManager
         $skyrimMap = Location::findMapWorldspaceId(self::SKYRIM_MAP_PLUGIN, self::SKYRIM_MAP_BASEID);
         $maps = new BglMapRegistry();
         $ages = $this->trackAges();
+        $routes = new BglRoutes();
         $overview = [];
         foreach ($roster as $npc) {
             $id = $npc['character_id'];
@@ -594,11 +595,30 @@ final class BglManager
                 'drive' => isset($drives[$id]) && $drives[$id]['action'] !== BglDrive::RELEASE
                     ? ['action' => $drives[$id]['action'], 'place' => $drives[$id]['args']['place'] ?? null, 'status' => $drives[$id]['status'],
                         'home' => !empty($drives[$id]['args']['return_home']),
-                        'intent' => $drives[$id]['action'] === BglDrive::STAY ? BglNeeds::activityOf($drives[$id]) : null] : null,
+                        'intent' => $drives[$id]['action'] === BglDrive::STAY ? BglNeeds::activityOf($drives[$id]) : null,
+                        // The line of a travel's navmesh route on the map, [[x, y], ...] from start to destination, or null.
+                        'route' => self::routeOf($drives[$id], $routes)] : null,
             ];
         }
 
         return $overview;
+    }
+
+    /**
+     * Returns the cached route line of an executed travel that started on a navmesh route, or null.
+     *
+     * @param array<string, mixed> $drive A row of BglHistory::findLatest().
+     * @return list<array{0: int, 1: int}>|null
+     */
+    private static function routeOf(array $drive, BglRoutes $routes): ?array
+    {
+        $from = $drive['args']['route_from_location_id'] ?? null;
+        $to = $drive['args']['location_id'] ?? null;
+        if ($drive['action'] !== BglDrive::TRAVEL || $drive['status'] !== BglHistory::EXECUTED || !is_int($from) || !is_int($to)) {
+            return null;
+        }
+
+        return $routes->cachedPoints($from, $to);
     }
 
     /**
