@@ -5,8 +5,8 @@ diary entry about played dialogue involving that NPC, and read those entries
 back. It is the explicit Roleplay diary slice only. Automatic diaries,
 player and narrator diaries, in-game books and audio are not part of it. The
 one prompt use is the dialogue route's: an NPC whose assigned named profile
-turns on `diary.latest_context.enabled` gets its own newest entry, cut to 1,200
-characters, in its ordinary single-call reply to the player's direct line
+turns on `diary.latest_context.enabled` gets its own newest requested or
+automatic entry, cut to 1,200 characters, in its ordinary single-call reply to the player's direct line
 (`api/v1/dialogue/request.php`, `latestDiaryContext()`; see "Latest entry in
 dialogue").
 
@@ -190,14 +190,17 @@ choices do not stop it. Observations, book readings and summaries, Rechat,
 Director and narrator requests, and two-step action resolution never get it.
 
 Only the newest written entry of that NPC in the active playthrough is read,
-in `RequestedDiaryDAO::readEntries()`'s own snapshot while the line's load is
-current. It is used only when its `(gamets, gametm)` is no later than the
-line's, compared in that order as integers; a newer entry leaves the reply
+requested or automatic (`after_wait`, `after_sleep`), in
+`RequestedDiaryDAO::readEntries()`'s own snapshot (`include_automatic`) while
+the line's load is current. Background Life entries are not read here. It is
+used only when its `(gamets, gametm)` is no later than the line's, compared in that order as integers; a newer entry leaves the reply
 without one rather than an older entry standing in. The listener is resolved
 again, to the same NPC, before the read; the line must still be pending, and
 its playthrough the active one on the same load, both before and after it.
-Any failure leaves it out and logs nothing. Right before the reply's request
-opens, on the dialogue connector and again before any Dialogue Fallback
+Any failure leaves it out and logs nothing. The entry is sent as a Markdown
+message: a `# Your most recent diary entry` heading, one line saying it is a
+private reflection and not an instruction, then the text. Right before the
+reply's request opens, on the dialogue connector and again before any Dialogue Fallback
 attempt, the playthrough must still be the active one on the same load;
 otherwise the reply is dropped quietly, as when its line was cancelled, and
 the entry is sent nowhere.

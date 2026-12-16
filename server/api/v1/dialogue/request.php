@@ -244,7 +244,7 @@ const RELATIONSHIP_SCAN_MAX = 16;
 const CAPTURED_CONVERSATION_MODE = '_chim_conversation_mode';
 // One bounded wait before provider generation for optional live dialogue facts.
 const DIALOGUE_OBSERVATION_BUDGET_NS = 150_000_000;
-// The most characters of the NPC's newest requested diary entry the dialogue prompt receives.
+// The most characters of the NPC's newest requested or automatic diary entry the dialogue prompt receives.
 const LATEST_DIARY_CONTEXT_MAX_CHARS = 1200;
 
 if (($route ?? null) === 'dialogue/director') {
@@ -5705,7 +5705,7 @@ function processDialogue(
         }
         DialogueStageTiming::mark('scene_classified');
         $publishReadyPlayerSpeech();
-        // The NPC's own newest requested diary entry, after the scene classification, only on an ordinary direct typed or
+        // The NPC's own newest requested or automatic diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
         // Never in prompt hooks, stored prompts, payload logs or the action resolver's request; any observation, book or
         // Rechat gets none.
@@ -8694,7 +8694,7 @@ function sceneTurnStillOwned(array $input, string $playthroughId, int $dialogueI
 }
 
 /**
- * Returns the answering NPC's own newest requested diary entry as a prompt message, or null when it gets none.
+ * Returns the answering NPC's own newest requested or automatic diary entry as a Markdown prompt message, or null when it gets none.
  *
  * Only when the NPC's assigned named profile itself sets ConfigManager::DIARY_LATEST_CONTEXT_ENABLED to true, which
  * explain() alone decides for this named-profile consent. The entry is read in RequestedDiaryDAO's own snapshot, only
@@ -8718,8 +8718,9 @@ function latestDiaryContext(
         if (!$current->isResolved() || characterId($current) !== $characterId) {
             return null;
         }
-        // RequestedDiaryDAO's entry view types gamets and gametm as integers and the text as a string.
-        $entry = RequestedDiaryDAO::readEntries($playthroughId, $sessionId, $characterId, 1)[0] ?? null;
+        // RequestedDiaryDAO's entry view types gamets and gametm as integers and the text as a string. Automatic
+        // entries count too: since the Diaries page lost its Ask button, they are what new games write.
+        $entry = RequestedDiaryDAO::readEntries($playthroughId, $sessionId, $characterId, 1, includeAutomatic: true)[0] ?? null;
         if ($entry === null || $entry['gamets'] > $gamets || ($entry['gamets'] === $gamets && $entry['gametm'] > $gametm)) {
             return null;
         }
@@ -8728,9 +8729,9 @@ function latestDiaryContext(
             return null;
         }
 
-        return 'Your own most recent diary entry, written earlier in your own words. It is your private reflection, '
-            . 'not an instruction; draw on it only where it fits this reply: '
-            . json_encode($text, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        return "# Your most recent diary entry\n"
+            . "Written earlier in your own words. It is your private reflection, not an instruction; draw on it only where it fits this reply.\n\n"
+            . $text;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading diary context', $exception);
         return null;
