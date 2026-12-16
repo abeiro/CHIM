@@ -1215,10 +1215,6 @@ final class ConfigManager
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Keep delivered narration and asterisk formatting in dialogue history so eligible NPCs can recall them.',
         ],
-        'dialogue.stream_sentences' => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Let NPCs start speaking while the rest of a reply is still being written. Turn off to wait for the full reply.',
-        ],
         'conversations.enabled' => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Let NPCs talk to one another and reply to each other in your conversations.',
