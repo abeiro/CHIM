@@ -12,7 +12,7 @@
 #}
 {% extends 'herika-shell.twig' %}
 {% block title %}Home · CHIM{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/home.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/active-quests.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/knowledge.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/home.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/active-quests.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/knowledge.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/journal-book.css">{% endblock %}
 {% block content %}
 <div class="home-page" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
     <h1 class="visually-hidden">CHIM Home</h1>
@@ -66,7 +66,7 @@
         <div class="hd-card-body">
             <div class="hd-numbers hd-chronicle" data-chronicle>
                 <button type="button" class="hd-number home-stat-pick" data-home-scoped data-home-event-types aria-haspopup="dialog" disabled><span class="hd-number-value" data-total-events>–</span><span class="hd-number-label">Events</span></button>
-                <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests completed (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
+                <button type="button" class="hd-number" data-home-llm disabled aria-describedby="home-llm-hint"><span class="hd-number-value" data-llm-value>–</span><span class="hd-number-label" data-llm-label>AI requests (24h)</span><span class="hd-number-note" data-llm-note>Loading…</span><span class="home-stat-cycle" data-llm-next hidden></span></button>
                 <button type="button" class="hd-number home-stat-open" data-home-locations aria-haspopup="dialog" disabled><span class="hd-number-value" data-location-count>–</span><span class="hd-number-label">Locations</span><span class="hd-number-note" data-home-location-status>Waiting for playthrough…</span></button>
                 <button type="button" class="hd-number home-stat-open" data-home-mods aria-haspopup="dialog"><span class="hd-number-value" data-mod-count>–</span><span class="hd-number-label">Mods</span><span class="hd-number-note" data-home-mod-status>Loading…</span></button>
             </div>
@@ -88,6 +88,11 @@
         <section class="hd-card" data-home-scoped data-home-tale aria-labelledby="home-tale-heading" hidden>
             <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog&amp;view=adventure">Adventure log</a></div>
             <div class="hd-card-body roleplay-page" data-body></div>
+        </section>
+        {# The newest NPC diary entry on a parchment page; ‹ › step through the other diarists' newest entries (home-world.js). #}
+        <section class="hd-card" data-home-scoped data-home-npc-diary aria-labelledby="home-npc-diary-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-npc-diary-heading">NPC diaries</h2><a class="hd-link" data-npc-diary-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Read the diary</a></div>
+            <div class="hd-card-body" data-body></div>
         </section>
         <section class="hd-card" data-home-diary data-home-scoped aria-labelledby="home-diary-heading" hidden>
             <div class="hd-card-head"><h2 id="home-diary-heading">Latest player diary entry</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player">Open player diary</a></div>
@@ -131,7 +136,7 @@
     <div class="hd-grid hd-grid-even">
         {# Donor home.php Skyrim Stats. Saved counters only; Refresh rereads the server and never asks the game. #}
         <section class="hd-card" data-home-scoped data-home-skyrim aria-labelledby="home-skyrim-heading">
-            <div class="hd-card-head"><h2 id="home-skyrim-heading">Skyrim stats</h2><button type="button" class="hd-btn hd-btn-small" data-skyrim-refresh disabled>Refresh</button></div>
+            <div class="hd-card-head"><h2 id="home-skyrim-heading">Skyrim stats</h2><span class="hd-card-tools"><button type="button" class="home-textbutton" data-skyrim-all hidden>Show all</button><button type="button" class="hd-btn hd-btn-small" data-skyrim-refresh disabled>Refresh</button></span></div>
             <div class="hd-card-body">
                 <p class="home-skyrim-captured" data-skyrim-captured>Captured (UTC): not recorded</p>
                 <p data-skyrim-status role="status">Waiting for playthrough scope…</p>

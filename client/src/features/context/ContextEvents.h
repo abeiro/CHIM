@@ -46,7 +46,7 @@ namespace chim {
         // nothing is written as null and no name or location_id is invented. Safe from any thread.
         static nlohmann::json locationJson(const WorldSnapshot& argSnapshot);
 
-        // A dialogue line began or ended (TESTopicInfoEvent, game thread). In the dialogue menu it
+        // A dialogue line began or ended (TESTopicInfoEvent, any thread). In the dialogue menu it
         // reports the player's chosen line and, when the line ends, the NPC's reply; otherwise it
         // checks the subtitles for ambient dialogue.
         // argSpeaker and argTopicInfo are the event's speaker and topic info; at a line's begin they record what kind
@@ -153,6 +153,9 @@ namespace chim {
         // API worker: logs the answer and, from the game thread, registers the actors the server did
         // not know (unresolved_references), so it can link them to the event.
         static void onRecorded(const ApiResponse& argResponse);
+
+        // Clear prior-load state before either the topic callback or the periodic scan uses it.
+        static void prepareDialogueEpoch(std::uint64_t argEpoch);
 
         // Speaker rid + text of the subtitles seen in the previous scan. A line is sent when it first
         // appears; once it leaves the screen, the same line said again later is sent again. Only the

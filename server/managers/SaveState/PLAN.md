@@ -590,9 +590,10 @@ nothing waits for the player's answer.
   Management › Other timelines lists every branch and answers it too.
 - **Keep / Delete.** Keep marks the branch `kept`; Delete purges its rows and
   marks it `discarded`. An unanswered branch stays `pending`, which behaves as
-  Keep. Each playthrough keeps its newest `timeline.kept_branches` kept or
-  pending branches (default 10); deleted branches do not count, and only
-  their newest 20 records are kept.
+  Keep. Each playthrough keeps its newest `timeline.kept_branches` pending
+  branches (default 10). A branch the player chose to keep is never purged
+  (2026-12-16); deleted branches do not count, and only their newest 20
+  records are kept.
 - **Plugins.** `SaveEvent::$timelineBranchId` names the branch; plugin
   tables are not archived.
 - **Not yet:** restoring a kept branch into the live timeline, and letting

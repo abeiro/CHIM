@@ -44,6 +44,9 @@
 
 namespace chim {
     namespace {
+        // Game-thread only. Cancelled chains may never receive an echo.
+        std::deque<std::pair<std::string, std::string>> typedLines;
+
         // Ids the line already carries. SpeechLine does not keep a session id.
         std::string playbackIds(const SpeechLine& argLine) {
             const auto messageId = argLine.messageId > 0 ? std::to_string(argLine.messageId) : std::string("-");
@@ -1905,7 +1908,7 @@ namespace chim {
             return;
         }
         if (!argFiller) {
-            Subtitles::clear(actor);
+            Subtitles::clear(actor, true);
         }
         if (argSpeakerId == SpeechLine::NARRATOR_ID) {
             Subtitles::clearNarration();
@@ -2063,6 +2066,16 @@ namespace chim {
         return wav;
     }
 
+    void SpeakerManager::showTypedLine(RE::Actor* argPlayer, const std::string& argText, const std::string& argChainId) {
+        // Reuse the timed player subtitle without starting speech or issuing a receipt.
+        if (Subtitles::show(argPlayer, argText, true)) {
+            if (typedLines.size() >= MAX_QUEUED_LINES) {
+                typedLines.pop_front();
+            }
+            typedLines.emplace_back(argChainId, argText);
+        }
+    }
+
     bool SpeakerManager::beginOnGameThread(const SpeechLine& argLine, std::atomic<bool>* argSubtitleDispatched) {
         // Subtitle and expression; the actor must be loaded and alive to speak, and the line must
         // still belong to the game being played when this task runs.
@@ -2111,7 +2124,20 @@ namespace chim {
         // Narration is shown on CHIM's named narration speaker, never under the player's name.
         const auto& onScreen = argLine.subtitle.empty() ? argLine.text : argLine.subtitle;
         bool        dispatched = false;
-        if (!argLine.hideSubtitle && argLine.speakerId == SpeechLine::NARRATOR_ID) {
+        // Preserve the echo's receipt and events. A server rewrite still gets its own presentation.
+        bool typed = false;
+        if (argLine.speakerId == SpeechLine::PLAYER_ID && !argLine.gameLine) {
+            const auto preview = std::ranges::find_if(typedLines, [&](const auto& entry) {
+                return entry.first == argLine.chainId && entry.second == onScreen;
+            });
+            if (preview != typedLines.end()) {
+                typed = true;
+                typedLines.erase(preview);
+            }
+        }
+        if (typed && argLine.silentPlayerEcho) {
+            dispatched = true;
+        } else if (!argLine.hideSubtitle && argLine.speakerId == SpeechLine::NARRATOR_ID) {
             const auto name = argLine.subtitleSpeaker.empty() ? inlineNarrationAuthor(argLine) : argLine.subtitleSpeaker;
             dispatched = Subtitles::showNarration(name, onScreen);
         } else if (!argLine.hideSubtitle) {
@@ -2120,7 +2146,7 @@ namespace chim {
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;
         }
-        if (!argLine.onPresentation && !argLine.gameLine) {
+        if (!typed && !argLine.onPresentation && !argLine.gameLine) {
             // Narration stays on the centered voice. Its subtitle above goes through the player actor, but the game's
             // subtitles show no speaker name, so only the Recent Context line names a speaker.
             std::string author;

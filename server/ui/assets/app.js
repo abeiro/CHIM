@@ -523,26 +523,60 @@
     // "New game", with race, level, day and last played as detail.
     const playthroughLabels = (choices) => choices.map((entry) => window.SaveLabel.full(entry));
 
-    // The save's own name (the only thing the player renames) and the character facts the game reported, read-only.
-    // An empty name resets the save to the character name. The save ID sits under Details.
+    // The character facts the game reported, read-only. The player's name cannot be changed here. The save ID sits under Details.
     const playerSaveDetails = (save) => {
         const facts = [['Character', save.character_name], ['Race', save.character_race],
             ['Level', Number.isInteger(save.character_level) && save.character_level > 0 ? String(save.character_level) : '']];
         return `<div class="player-save-details">
-            <form class="player-save-rename" data-save-rename novalidate>
-                <label for="player-save-name">Rename save</label>
-                <input id="player-save-name" type="text" maxlength="80" autocomplete="off" spellcheck="false"
-                    value="${escapeHtml(save.save_name ?? '')}" placeholder="${escapeHtml(save.character_name || 'New game')}" aria-describedby="player-save-name-help">
-                <button type="submit" class="save-button">Save name</button>
-                <span class="muted" id="player-save-name-help">Leave empty to use the character name.</span>
-                <span role="status" data-save-rename-status></span>
-            </form>
             <dl class="player-save-facts" aria-label="From the game (read-only)">
                 ${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value || 'Not reported yet')}</dd></div>`).join('')}
             </dl>
             <p class="muted player-save-source">Character name, race and level come from the game and cannot be edited here.</p>
             <details class="save-scope-details"><summary>Details</summary><span class="mono">Save ID: ${escapeHtml(save.playthrough_id)}</span></details>
         </div>`;
+    };
+
+    // All saves (Player > All saves): one card per save with what the game reported, and Open to see it on the Player page.
+    // Times are shown in the viewer's own zone; raw IDs and internal columns stay out of the list.
+    const savesListHtml = (items, total) => {
+        const browse = { offset: state.offset, query: state.query };
+        const cards = items.map((item) => {
+            const id = String(item.playthrough_id);
+            const played = item.last_played_at ? new Date(item.last_played_at) : null;
+            const playedText = played && !Number.isNaN(played.getTime())
+                ? `<span title="${escapeHtml(played.toLocaleString())}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
+            const place = typeof item.last_location === 'string' && item.last_location.trim()
+                ? `<span>${escapeHtml(item.last_location.trim())}</span>` : '';
+            const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
+            return `<li class="saves-card${item.active === true ? ' is-active' : ''}">
+                <div class="saves-card-main">
+                    <p class="saves-card-title"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
+                    ${item.label_detail ? `<p class="saves-card-detail">${escapeHtml(item.label_detail)}</p>` : ''}
+                    ${facts ? `<p class="muted saves-card-facts">${facts}</p>` : ''}
+                </div>
+                <a class="button save-button saves-open" data-save-open="${escapeHtml(id)}" href="${escapeHtml(playerPlaythroughHref(id, browse))}"
+                    aria-label="Open ${escapeHtml(window.SaveLabel.name(item))}">Open</a>
+            </li>`;
+        }).join('');
+        return `<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">All saves</h1>
+                <p class="chim-page-head-note">Every save CHIM knows. Open one to see its character, diary and books.</p></div>
+            <section class="panel saves-panel" aria-label="Saves">
+                <div class="saves-toolbar">
+                    <a class="player-link-button" href="${escapeHtml(uiBase)}/configuration?tab=player">Back to Player</a>
+                    <form id="search-form" class="saves-search" role="search">
+                        <label><span class="visually-hidden">Search saves</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search by name or place" aria-label="Search saves"></label>
+                        <button type="submit" class="secondary">Search</button>
+                        ${state.query ? '<button class="secondary" type="button" id="clear-search">Clear</button>' : ''}
+                    </form>
+                </div>
+                ${items.length ? `<ul class="saves-list">${cards}</ul>`
+                    : `<p class="muted">${state.query ? 'No save matches that search.' : 'No saves yet. Load a game in Skyrim to start one.'}</p>`}
+                <div class="pagination">
+                    <button class="secondary" id="previous-page" ${state.offset === 0 ? 'disabled' : ''}>Previous</button>
+                    <span>${items.length ? `${state.offset + 1}–${state.offset + items.length} of ${total}` : `0 of ${total || 0}`}</span>
+                    <button class="secondary" id="next-page" ${(state.offset + items.length >= (total || 0)) ? 'disabled' : ''}>Next</button>
+                </div>
+            </section>`;
     };
 
     // The playthrough bar: one select that opens the chosen playthrough, its state, and the link to every playthrough.
@@ -606,42 +640,6 @@
             switchSave.setAttribute('aria-expanded', String(reveal));
             if (reveal) select.focus();
         });
-        bindSaveRename(root, initial);
-    };
-
-    // Rename save: POST /edit/save-name {playthrough_id, save_name}; an empty name clears it. Reloads to show the label.
-    const bindSaveRename = (root, playthroughId) => {
-        const rename = root.querySelector('[data-save-rename]');
-        if (!rename || !validPlaythroughId(playthroughId)) return;
-        const input = rename.querySelector('input');
-        const status = rename.querySelector('[data-save-rename-status]');
-        const button = rename.querySelector('button');
-        rename.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const name = input.value.trim();
-            if ([...name].length > 80) { status.textContent = 'Use at most 80 characters.'; return; }
-            if (/\p{Cc}/u.test(name)) { status.textContent = 'Remove control characters, such as tabs, from the name.'; return; }
-            button.disabled = true; status.textContent = 'Saving…';
-            try {
-                const response = await fetch(`${apiBase}/save-name`, {
-                    method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'save-name' },
-                    body: JSON.stringify({ playthrough_id: playthroughId, save_name: name }),
-                });
-                const data = await response.json().catch(() => null);
-                if (!response.ok) {
-                    const reason = response.status === 403 ? 'Saves can be renamed only from a browser on the server machine.'
-                        : response.status === 404 ? 'That save no longer exists.'
-                        : typeof data?.error === 'string' && response.status === 400 ? data.error : `The name could not be saved (HTTP ${response.status}).`;
-                    throw new Error(reason);
-                }
-                status.textContent = name ? 'Saved.' : 'Name cleared: the save uses the character name.';
-                window.location.reload();
-            } catch (error) {
-                status.textContent = error instanceof TypeError ? 'The server could not be reached.' : error.message;
-                button.disabled = false;
-            }
-        });
     };
 
     // keep: refresh the NPC list in place (no loading placeholder), so its scroll position and layout stay.
@@ -649,7 +647,8 @@
         const token = ++pageToken;
         if (!keep) npcListShown = null;
         const entity = state.entity;
-        page.classList.toggle('player-page',entity.name === 'playthrough' && isPlayerView());
+        // The Player page and its All saves list share the Player styles.
+        page.classList.toggle('player-page',entity.name === 'playthrough');
         if (entity.name === 'playthrough' && isPlayerView()) {
             page.innerHTML = playerHeading() + '<p>Loading playthrough…</p>';
             try {
@@ -769,7 +768,8 @@
             const openLabel = operationAllowed(entity, 'update') ? 'Edit' : 'View';
             // As on the original Playthrough Saves list, the live playthrough is marked Active in the browser.
             const activePlaythrough = (item) => entity.name === 'playthrough' && item.active === true;
-            page.innerHTML = entity.name === 'npc' ? `
+            if (entity.name === 'playthrough') page.innerHTML = savesListHtml(items, result.total);
+            else page.innerHTML = entity.name === 'npc' ? `
                 <div class="page-header chim-page-head npc-page-head"><h1 class="chim-page-head-title" tabindex="-1">CHIM NPCs</h1><p class="chim-page-head-note">Every NPC CHIM knows: biography, profile, voice and memory settings</p></div>
                 <div class="npc-toolbar">
                     <div class="npc-library-filters">
@@ -948,7 +948,7 @@
                 });
             });
             if (entity.name === 'playthrough' && playthroughOpener) {
-                const opener = [...page.querySelectorAll('.edit-record')].find((button) => JSON.parse(button.dataset.key) === playthroughOpener);
+                const opener = [...page.querySelectorAll('[data-save-open]')].find((link) => link.dataset.saveOpen === playthroughOpener);
                 playthroughOpener = '';
                 (opener || page.querySelector('h1'))?.focus();
             }
@@ -1279,8 +1279,7 @@
         const describe = (saved) => `Revision ${saved.revision}, last changed ${saved.updated_at ? new Date(saved.updated_at).toLocaleString() : 'never'}.`;
         // The card's meta line: when the saved text last changed; the revision stays in its tooltip and the messages.
         const describeShort = (saved) => {
-            const changed = playthroughTime(saved.updated_at);
-            return changed ? `Last saved ${changed}` : 'Not saved yet';
+            return saved.updated_at ? `Last saved ${new Date(saved.updated_at).toLocaleString()}` : 'Not saved yet';
         };
         // A counter appears from 80% of its limit, so the card stays quiet while there is room.
         const paintCount = (node, length, limit) => {
@@ -4420,6 +4419,7 @@ ${escapeHtml(value)}</textarea>`;
         'player.menu_voice_wait': ['NPC answer timing', 'When the NPC starts answering a voiced choice.'],
         'player.menu_voice_skip_goodbye': ['Skip goodbye choices', 'Back and other navigation is never voiced.'],
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
+        'player.auto_chat': ['Auto Chat', 'Turns an Auto Chat instruction into a spoken player line. Off sends the instruction as typed.'],
         'player.elevenlabs.model_id': ['Model', ''],
         'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
         'player.elevenlabs.stability': ['Stability', '0 to 1. Blank uses the default.'],
@@ -4752,6 +4752,7 @@ ${escapeHtml(value)}</textarea>`;
             return;
         }
         let item = {};
+        let catalogTags = npcResume?.catalogTags ?? [];
         let profileSettings = null;
         let connectorSetup = null;
         const isProfileRule = entity.name === 'npc-profile-rule';
@@ -4776,6 +4777,7 @@ ${escapeHtml(value)}</textarea>`;
                     request(path), entity.name === 'profile' ? request(`${path}/settings`) : null,
                 ]);
                 item = record.item;
+                catalogTags = record.catalog_tags ?? catalogTags;
                 profileSettings = settings;
             } catch (error) {
                 if (token !== pageToken) return;
@@ -4942,7 +4944,7 @@ ${escapeHtml(value)}</textarea>`;
         if (withRelationships) renderRelationshipPanel(entity, item, page.querySelector('#relationship-container'));
         // In the dialog, a successful Generate biography or profile restore reads this NPC again in place instead of reloading the page.
         // The schema's voice filter catalogue gives Voice Filter the donor's preset select.
-        const npcEditor = entity.name === 'npc' ? window.ChimNpcEditor?.mount(page, { item, mode, reload: inNpcDialog ? (notice) => reloadNpc(notice) : null, voiceFilters: entity.voice_filter?.options ?? null,
+        const npcEditor = entity.name === 'npc' ? window.ChimNpcEditor?.mount(page, { item, mode, catalogTags, reload: inNpcDialog ? (notice) => reloadNpc(notice) : null, voiceFilters: entity.voice_filter?.options ?? null,
             // Read and moved only after this render finished (from a click), so the declarations below exist by then.
             metadataHost: { base: () => npcMetadataBase(), rebase: (next) => npcMetadataRebase(next) } }) : null;
         // The dialog is named by this editor's heading, also when the editor redraws itself (resumeNpc, reloadNpc).
@@ -5118,7 +5120,7 @@ ${escapeHtml(value)}</textarea>`;
         const resumeNpc = (fresh, drafts, notice) => {
             const keep = npcRecordDirty;
             npcRecordDirty = () => false;
-            renderForm(entity, recordKey, { item: fresh, drafts, notice });
+            renderForm(entity, recordKey, { item: fresh, drafts, notice, catalogTags });
             if (token === pageToken) npcRecordDirty = keep;
         };
         // Reads this NPC again into the same host; only offered while nothing is unsaved. A closed or replaced editor ignores it.

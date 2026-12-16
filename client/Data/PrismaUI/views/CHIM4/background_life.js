@@ -146,7 +146,7 @@
             line.textContent = 'To enrol an NPC, look at them, then open this page.';
             return;
         }
-        line.appendChild(document.createTextNode('Under the crosshair: '));
+        line.appendChild(document.createTextNode(target.fromWheel ? 'Selected NPC: ' : 'Under the crosshair: '));
         line.appendChild(element('strong', '', target.name || 'Unnamed NPC'));
         if (target.enrolled) {
             line.appendChild(document.createTextNode(' (on the roster)'));
@@ -483,6 +483,7 @@
             selectTab(currentTab);
             return;
         }
+        var firstRoster = target === null;
         npcs = payload.npcs;
         target = payload.target;
         document.getElementById('bgl-truncated').hidden = payload.truncated !== true;
@@ -492,6 +493,10 @@
         renderHistory();
         if (map) { map.setNpcs(npcs); }
         selectTab(currentTab);
+        if (firstRoster && target && target.fromWheel && currentTab === 'roster') {
+            if (npcById(target.id)) { openInRoster(target.id); }
+            else if (!enrol.hidden && !enrol.disabled) { enrol.focus(); }
+        }
     };
 
     // The map's places as BglPlaces builds them; the limits are its own.

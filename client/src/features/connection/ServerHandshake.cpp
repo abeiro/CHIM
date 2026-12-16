@@ -487,8 +487,8 @@ namespace chim {
         ApiClient::LinkHandler link;
         if (argRequest != HealthRequest::Connect) {
             const bool receipt = argRequest == HealthRequest::Receipt;
-            link = [argGeneration, receipt](bool argReachable) {
-                ConnectionNotice::get().onApiResult(argReachable, argGeneration, receipt);
+            link = [argGeneration, receipt](const ApiResponse& argResponse, const std::string& argPath) {
+                ConnectionNotice::get().onApiResult(argResponse, argPath, argGeneration, receipt);
             };
         }
         const bool queued = ApiClient::get().get(

@@ -56,6 +56,54 @@ final class TTSWrapper
         return array_keys(self::DRIVERS);
     }
 
+    // Called only by the separate automatic sample worker. One local synthesis at a time, never queued.
+    public static function warmGameVoice(TtsConnector $connector, string $voiceId): bool {
+        if (!in_array($connector->getDriver(), ['pockettts', 'omnivoice'], true) || $connector->getApiBadgeId() !== null) {
+            return false;
+        }
+        $voiceId = VoiceSampleCache::normalizeVoiceId($voiceId);
+        $tts = self::fromConnector($connector);
+        if (!($tts->driver instanceof PocketTtsDriver || $tts->driver instanceof OmniVoiceDriver)
+            || !$tts->speaksGameVoice($voiceId)) {
+            return false;
+        }
+
+        // A bounded set of recent successes survives independent HTTP workers. Rate limit failures too.
+        $lock = fopen(VoiceSampleCache::getDefaultDirectory() . '/.warm.lock', 'c+');
+        if ($lock === false) {
+            return false;
+        }
+        try {
+            if (!flock($lock, LOCK_EX | LOCK_NB)) {
+                return false;
+            }
+            $recent = json_decode(stream_get_contents($lock, 65536), true);
+            $now = time();
+            $key = hash('sha256', $connector->getId() . '/' . $tts->resolveVoiceId($voiceId));
+            if (($recent['attempt'] ?? 0) > $now - 3 || ($recent[$key] ?? 0) > $now - 1800) {
+                return false;
+            }
+            $recent = is_array($recent) ? array_filter($recent, static fn ($at) => is_int($at) && $at > $now - 1800) : [];
+            $recent = array_slice($recent, -128, null, true);
+            $recent['attempt'] = $now;
+            $request = new TTSRequest('Hi.', 'warm.wav', $voiceId, connectTimeout: 0.3, readTimeout: 4.0,
+                totalTimeout: 4.0, maxResponseBytes: 2097152, omitPayloadLogs: true);
+            try {
+                $ok = $tts->driver->warmVoice($tts->addVoiceSample($request));
+                if ($ok) {
+                    $recent[$key] = $now;
+                }
+                return $ok;
+            } finally {
+                rewind($lock);
+                ftruncate($lock, 0);
+                fwrite($lock, json_encode($recent, JSON_THROW_ON_ERROR));
+            }
+        } finally {
+            fclose($lock);
+        }
+    }
+
     /** Returns the URL a connector of this driver calls: its own, or the driver's default when it has none. */
     public static function effectiveUrl(string $driver, ?string $url): string
     {

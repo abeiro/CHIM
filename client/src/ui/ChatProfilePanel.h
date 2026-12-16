@@ -1,8 +1,6 @@
-// The chat window's Profile menu and Add BGL button, as in the original CHIM chatbox: for the NPC who
-// answers when the chat opens, it shows and changes the assigned profile, the profile's Random LLM switch,
-// the NPC's Middle Term Memory switch and the configured connectors, and adds the NPC to Background Life
-// or removes them. ChatView owns the page and the opening; this class owns only these server reads and
-// writes, which use the edit routes (profile) and the same route as the Background Life page (rules).
+// The Scene drawer edits the chosen row's profile, Random LLM, Middle Term Memory and connectors.
+// Background Life stays bound to the opening NPC. The narrator form lists all profile labels.
+// ChatView owns the page and opening. This class handles profile edits and Background Life rules.
 
 #pragma once
 
@@ -24,6 +22,7 @@ namespace chim {
     public:
         static constexpr auto SET_PROFILE_FUNCTION = "chim4ChatSetProfile";
         static constexpr auto SET_BGL_FUNCTION = "chim4ChatSetBgl";
+        static constexpr auto SET_NARRATOR_PROFILES_FUNCTION = "chim4ChatSetNarratorProfiles";
         static constexpr auto EDIT_PATH = "/api/v1/edit/";
         // The two switches the menu offers, as ConfigManager names them.
         static constexpr auto RANDOM_KEY = "dialogue.connector.rotate";
@@ -38,7 +37,7 @@ namespace chim {
         using PageCall = std::function<void(const char*, const std::string&)>;
 
         // The chat opened (opening argOpening of page argPage, game argSession): remembers argActor, the NPC
-        // who would answer, or none when the narrator is addressed or nobody would, and reads its profile.
+        // who would answer, or none when the narrator is addressed or nobody would, for Background Life. Row profiles load on demand.
         static void open(const PageCall& argCall, const std::string& argPage, std::uint64_t argOpening, const std::optional<LoadSession>& argSession,
             RE::FormID argActor, const std::string& argName, bool argNarrator);
 
@@ -55,6 +54,9 @@ namespace chim {
         // Reads, one after another, the LLM Model, the slotted profiles, the NPC record, the NPC's settings and
         // the profile's settings, then shows the menu. Any failure shows it as unavailable.
         static void read();
+        // Reads every profile's label for the narrator form's Profile choice, whoever answers. A failed read is
+        // logged and leaves that choice with Default and the profile IDs it already has.
+        static void readNarratorProfiles();
         // A GET whose 200 JSON object answer is handed to argOnBody on the game thread while this opening is current.
         static void fetch(const std::string& argPath, std::function<void(const nlohmann::json&)> argOnBody);
         // Writes one profile or NPC setting override at the revision last read, then reads everything again.
@@ -64,7 +66,7 @@ namespace chim {
         // Adds the NPC to Background Life (true) or removes them (false), as the Background Life page does.
         static void writeBgl(bool argEnabled);
         // Tells the page the menu's state ("none", "loading", "ready" or "error") and, when not empty, what went wrong.
-        static void showProfile(const std::string& argState, const std::string& argProblem = {});
+        static void showProfile(const std::string& argState, const std::string& argProblem = {}, const std::string& argRid = {});
         // Tells the page the Add BGL button's state and, when not empty, the outcome of the last press.
         static void showBgl(const std::string& argMessage = {});
         // True while the opening that asked (argOpening, argPage) is still the one shown, in the same game.
@@ -74,7 +76,12 @@ namespace chim {
         static inline std::string   page;
         static inline std::uint64_t opening = 0;
         static inline std::optional<LoadSession> session;
-        // The NPC this opening is about; characterId is 0 when the server has no record for it in this game.
+        // Background Life stays bound to the opening, independently of the row being edited.
+        static inline RE::FormID bglActor = 0;
+        static inline std::string bglName;
+        static inline bool bglRegistered = false;
+        static inline std::uint64_t profileRead = 0;
+        // The NPC this profile is about; characterId is 0 when the server has no record for it in this game.
         static inline RE::FormID    actor = 0;
         static inline std::string   actorName;
         static inline std::int64_t  characterId = 0;

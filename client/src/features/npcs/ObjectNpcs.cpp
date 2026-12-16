@@ -161,6 +161,49 @@ namespace chim {
         }
     }
 
+    void ObjectNpcs::refreshNames() {
+        // Re-resolve the saved plugin/local IDs and base after cell loads. Never rename an entire base record.
+        if (!ActorCondition::onMainThread() || !LoadEpoch::ready()) {
+            return;
+        }
+        std::lock_guard lock(mutex);
+        for (auto entry = entries.begin(); entry != entries.end();) {
+            resolve(*entry);
+            const auto agent = AgentRegistry::get().find(entry->rid);
+            const bool removed = agent && agent->state == Agent::State::REJECTED && agent->reason == "object_removed";
+            if (!agent || (!removed && agent->state != Agent::State::MANAGED)) {
+                ++entry;
+                continue;
+            }
+            const auto object = presence(*entry);
+            auto* reference = object ? RE::TESForm::LookupByID<RE::TESObjectREFR>(object->reference) : nullptr;
+            if (!reference) {
+                ++entry;
+                continue;
+            }
+            const auto current = Text::from(reference->GetDisplayFullName());
+            if (removed && current != entry->name) {
+                entry = entries.erase(entry);
+                continue;
+            }
+            if (entry->previousName.empty()) {
+                entry->previousName = current == entry->name ? Text::from(reference->GetBaseObject()->GetName()) : current;
+            }
+            const auto& wanted = removed ? entry->previousName : entry->name;
+            // SetDisplayName uses the reference's extra text data. Retry a failed restoration on the next check.
+            if (current != wanted && !reference->SetDisplayName(RE::BSFixedString(wanted), true)) {
+                ++entry;
+                continue;
+            }
+            if (removed) {
+                entry = entries.erase(entry);
+            } else {
+                entry->characterId = agent->characterId;
+                ++entry;
+            }
+        }
+    }
+
     bool ObjectNpcs::registerEntry(Entry& argEntry, RE::FormID argReference, RE::FormID argBase) {
         // The stored name is always sent, never the item's display name, so a runtime reference keeps its NPC.
         Agent agent;
@@ -170,12 +213,17 @@ namespace chim {
             agent.plugin = ReferenceResolver::owningPlugin(argReference);
         }
         agent.name = argEntry.name;
+        agent.characterId = argEntry.characterId;
+        if (const auto* base = RE::TESForm::LookupByID<RE::TESBoundObject>(argBase)) {
+            agent.className = Text::limit(Text::from(base->GetName()), 96);
+        }
         agent.kind = NpcRegistration::OBJECT_KIND;
         agent.bio = argEntry.bio;
         agent.activation = NpcRegistration::MANUAL_ACTIVATION;
         agent.gamets = SaveState::currentGamets();
         argEntry.rid = agent.rid;
-        if (const auto known = AgentRegistry::get().find(agent.rid); known && known->kind == NpcRegistration::OBJECT_KIND) {
+        if (const auto known = AgentRegistry::get().find(agent.rid); known && known->kind == NpcRegistration::OBJECT_KIND &&
+            known->state != Agent::State::REJECTED) {
             return true;
         }
         return NpcRegistration::registerObject(agent);
@@ -224,7 +272,8 @@ namespace chim {
         return ObjectNpcPresence{found->reference, found->base, argEntry.rid, argEntry.name, held, held ? 0.0f : distanceToPlayer(*reference)};
     }
 
-    std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection) {
+    std::optional<ObjectNpcPresence> ObjectNpcs::addressed(const NarratorObjectSelection* argSelection, bool argAllowHeld) {
+        std::optional<ObjectNpcPresence> held;
         // The talking-object rules decide: the crosshair, the one held entry, or the paused chat's own object.
         if (!ActorCondition::onMainThread()) {
             return std::nullopt;
@@ -236,10 +285,16 @@ namespace chim {
                 continue;
             }
             if (auto found = presence(entry)) {
-                return found;
+                if (!found->held) {
+                    return found;
+                }
+                // Keep looking for an aimed item even when a held item registered first.
+                if (argAllowHeld && !held) {
+                    held = std::move(found);
+                }
             }
         }
-        return std::nullopt;
+        return held;
     }
 
     std::vector<ObjectNpcPresence> ObjectNpcs::around(float argRadius) {
@@ -330,7 +385,8 @@ namespace chim {
                     agent && agent->state == Agent::State::MANAGED && agent->characterId > 0) {
                     entry.characterId = agent->characterId;
                 }
-                saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId}});
+                saved.push_back({{"binding", entry.binding}, {"name", entry.name}, {"bio", entry.bio}, {"character_id", entry.characterId},
+                    {"previous_name", entry.previousName}});
             }
         }
         if (saved.empty()) {
@@ -371,6 +427,9 @@ namespace chim {
                 continue;
             }
             entries.push_back(Entry{row["binding"], row["name"].get<std::string>(), row["bio"].get<std::string>(), row["character_id"].get<std::int64_t>()});
+            if (row.contains("previous_name") && row["previous_name"].is_string()) {
+                entries.back().previousName = row["previous_name"].get<std::string>();
+            }
         }
         spdlog::info("object_npcs_loaded count={}", entries.size());
     }

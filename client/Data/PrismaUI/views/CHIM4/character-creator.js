@@ -191,6 +191,41 @@ window.ChimCharacterCreator = (() => {
         if (reply.status === 200 && reply.body) pending.resolve(reply.body);
         else pending.reject(new Error(reply.body?.error || 'CHIM is unavailable. Check your server connection.'));
     };
+    // Phantasm pictures: worn outfit stills kept for this opening, and one full-body picture of a placed character.
+    const phantasm = () => window.chim4CreatorPhantasm || {};
+    const stills = new Map(), stillWaiters = new Map();
+    let figureShown = null;
+    const preview = (op,data = {}) => {
+        if (!opening || typeof window.chim4MasterMenuCommand !== 'function') return;
+        try { window.chim4MasterMenuCommand(JSON.stringify({action:'creatorPreview',opening,op,...data})); } catch {}
+    };
+    // Resolves with a picture of the outfit's main piece as worn, or '' to keep the static artwork.
+    function wornStill(outfit,pieces,sex) {
+        const key = outfit+'|'+sex;
+        if (stills.has(key)) return Promise.resolve(stills.get(key));
+        return new Promise(resolve => {
+            if (!stillWaiters.has(key)) {
+                stillWaiters.set(key,[]);
+                preview('still',{outfit,pieces,sex});
+            }
+            stillWaiters.get(key).push(resolve);
+        });
+    }
+    window.chim4CreatorStill = json => {
+        let reply;
+        try { reply = JSON.parse(json); } catch { return; }
+        const key = reply.outfit+'|'+reply.sex;
+        const url = typeof reply.url === 'string' && reply.url.startsWith('data:image/jpeg;base64,') ? reply.url : '';
+        // A missing picture is asked again on the next draw; the plugin remembers the armours that never draw.
+        if (url) stills.set(key,url);
+        for (const resolve of stillWaiters.get(key) || []) resolve(url);
+        stillWaiters.delete(key);
+    };
+    window.chim4CreatorFigure = json => {
+        let reply;
+        try { reply = JSON.parse(json); } catch { return; }
+        figureShown?.(reply);
+    };
     const mayLeave = () => {
         if (!dirtyForm?.() || discard) return true;
         discard = true;
@@ -200,6 +235,9 @@ window.ChimCharacterCreator = (() => {
     const close = () => {
         closePreview();
         closeOptions();
+        figureShown = null;
+        stills.clear();
+        stillWaiters.clear();
         opening = '';
         for (const pending of requests.values()) {
             clearTimeout(pending.timer);
@@ -213,6 +251,7 @@ window.ChimCharacterCreator = (() => {
         message.textContent = '';
         selected = list.value = String(id || '');
         discard = false;
+        figureShown = null;
         dirtyForm = mount(host,Number(selected),documentData,advanced);
         host.closest('.modal-content').scrollTop = 0;
     }
@@ -257,6 +296,7 @@ window.ChimCharacterCreator = (() => {
     const options = (select, pairs) => replaceContents(select,...pairs.map(([id,label]) => new Option(label,id)));
     const slotNames = ['Head','Hair','Body','Hands','Forearms','Amulet','Ring','Feet','Calves','Shield','Tail','Long hair','Circlet','Ears'];
     const slots = mask => slotNames.filter((_,i) => mask & (1 << i)).join(', ');
+    const slotCount = mask => slotNames.filter((_,i) => mask & (1 << i)).length;
     const state = id => request('state',{id});
 
     function mount(panel,id,imported,advanced) {
@@ -382,6 +422,39 @@ window.ChimCharacterCreator = (() => {
         warning.setAttribute('role','alert');
         warning.hidden = true;
         root.insertBefore(warning,actions);
+        // A placed character of this game gets one full-body picture from Phantasm on CHIM's star field. It is taken
+        // again on Spawn and on Refresh, so it shows the current look.
+        const figure = document.createElement('section');
+        figure.className = 'cc-figure';
+        figure.hidden = true;
+        figure.innerHTML = '<div class="cc-figure-frame"><img alt=""></div><small role="status"></small>';
+        root.insertBefore(figure,fields);
+        const figureImage = figure.querySelector('img'), figureNote = figure.lastChild;
+        // Right after Spawn the actor may not be drawable yet; these answers are asked again a few times.
+        const retryReasons = ['not-loaded','not-drawn','busy','timed-out','missing','cancelled'];
+        function showFigure(attempt = 0) {
+            if (!phantasm().figures || !saved?.confirmed || typeof saved.rid !== 'string' || !root.isConnected) return;
+            const rid = saved.rid, name = saved.name;
+            figure.hidden = false;
+            figureImage.alt = 'Full-body picture of '+name;
+            if (!figureImage.getAttribute('src')) figureImage.style.visibility = 'hidden';
+            figureNote.textContent = 'Drawing '+name+'...';
+            figureShown = reply => {
+                if (!root.isConnected || reply.rid !== rid) return;
+                figureShown = null;
+                const url = typeof reply.url === 'string' && reply.url.startsWith('data:image/jpeg;base64,') ? reply.url : '';
+                if (url) {
+                    figureImage.src = url;
+                    figureImage.style.visibility = 'visible';
+                    figureNote.textContent = '';
+                } else if (attempt < 3 && retryReasons.includes(reply.reason)) {
+                    setTimeout(() => showFigure(attempt + 1),1500);
+                } else {
+                    figureNote.textContent = 'No picture of '+name+' ('+String(reply.reason || 'unknown').slice(0,40)+'). Use Refresh to try again.';
+                }
+            };
+            preview('figure',{rid});
+        }
         const report = error => { status.textContent = error.message || 'Could not load the creator.'; };
         const update = () => {
             const missing = missingItems();
@@ -456,8 +529,56 @@ window.ChimCharacterCreator = (() => {
             }
             return image;
         }
-        // Compose only visible presets. The offline renderer clips each head against the outfit.
+        // A picture of pieces as worn by the face's sex, drawn by Phantasm. Without one it shows fallback() instead.
+        function wornPreview(label,outfit,pieces,card,fallback) {
+            const sex = catalog.faces[recipe.face][1] === 'Female' ? 'female' : 'male';
+            const preview = document.createElement('span');
+            preview.className = 'cc-outfit';
+            const frame = document.createElement('span');
+            frame.className = 'cc-model';
+            frame.setAttribute('role','img');
+            frame.setAttribute('aria-label',label+', worn by a '+(sex === 'female' ? 'woman' : 'man'));
+            const image = document.createElement('img');
+            image.alt = '';
+            image.className = 'cc-worn';
+            frame.append(image);
+            const zoom = button('',() => {
+                zoomTrigger = zoom;
+                document.getElementById('creator-zoom-title').textContent = label;
+                viewer.querySelector('.cc-zoom-panel').append(frame.cloneNode(true));
+                viewer.hidden = false;
+                dismiss.focus();
+            });
+            zoom.className = 'cc-enlarge';
+            zoom.title = 'Enlarge outfit preview';
+            zoom.setAttribute('aria-label','Enlarge '+frame.getAttribute('aria-label'));
+            zoom.setAttribute('aria-haspopup','dialog');
+            zoom.hidden = true;
+            if (card) card.prepend(frame);
+            preview.append(card || frame,zoom);
+            wornStill(outfit,pieces,sex).then(url => {
+                if (!preview.isConnected) return;
+                if (!url) {
+                    frame.remove();
+                    preview.replaceWith(fallback());
+                    return;
+                }
+                image.onload = () => {
+                    frame.classList.add('cc-ready');
+                    zoom.hidden = false;
+                };
+                image.src = url;
+            });
+            return preview;
+        }
+        // With Phantasm every preset shows its main piece as worn, mod outfits included.
         function outfitPreview(key,card) {
+            if (!phantasm().stills || !catalog.faces[recipe.face]) return staticOutfitPreview(key,card);
+            const [label,items] = catalog.outfits[key];
+            return wornPreview(label,key,items,card,() => staticOutfitPreview(key,card));
+        }
+        // Compose only visible presets. The offline renderer clips each head against the outfit.
+        function staticOutfitPreview(key,card) {
             const custom = key.includes(':');
             const [label,items,,file] = catalog.outfits[key];
             const face = catalog.faces[recipe.face];
@@ -605,18 +726,22 @@ window.ChimCharacterCreator = (() => {
         function showOutfit() {
             const key = get('outfit').value;
             const current = get('current');
-            if (current.dataset.selection !== recipe.face+key) {
-                current.dataset.selection = recipe.face+key;
+            // Without a preset, Phantasm can still show the worn body piece, else the one covering the most slots.
+            const worn = key || !phantasm().stills || !catalog.faces[recipe.face] ? [] :
+                recipe.items.filter(row => row.equip && details[row.id]?.[2]);
+            const main = worn.sort((a,b) => (details[b.id][2] & 4) - (details[a.id][2] & 4) ||
+                slotCount(details[b.id][2]) - slotCount(details[a.id][2]))[0];
+            if (current.dataset.selection !== recipe.face+key+(main?.id || '')) {
+                current.dataset.selection = recipe.face+key+(main?.id || '');
                 const label = key ? catalog.outfits[key][0] : 'Custom pieces';
                 const title = document.createElement('strong');
                 title.textContent = label;
                 replaceContents(current,title);
+                const note = document.createElement('small');
+                note.textContent = 'Only complete presets have previews.';
                 if (key) current.prepend(outfitPreview(key));
-                else {
-                    const note = document.createElement('small');
-                    note.textContent = 'Only complete presets have previews.';
-                    current.append(note);
-                }
+                else if (main) current.prepend(wornPreview(label,'piece:'+main.id,[main.id],null,() => note));
+                else current.append(note);
             }
             for (const card of get('wardrobe').querySelectorAll('[data-preset]')) card.setAttribute('aria-pressed',String(card.dataset.preset === key));
         }
@@ -1008,6 +1133,7 @@ window.ChimCharacterCreator = (() => {
                 changed = !!imported.export_version;
                 status.textContent = changed ? 'Imported into this draft. Review before saving.' : '';
             }
+            showFigure();
             if (!saved.locked && !root.classList.contains('cc-basic')) await search();
         }
         async function saveDraft() {
@@ -1058,6 +1184,7 @@ window.ChimCharacterCreator = (() => {
             }
             status.textContent = (saved.confirmed ? 'Actor linked.' : 'Placement reported. Link pending. Retry to check.')+
                 (result.complete ? '' : ' Some placement steps could not be verified.');
+            showFigure();
         }
         const save = button('Save character',() => run(saveDraft));
         const spawn = button('Spawn character',() => run(spawnSaved));

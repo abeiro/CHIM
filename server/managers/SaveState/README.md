@@ -35,7 +35,10 @@ too and is not rewound.
 
 When a new game starts, create a random UUID and store it in the SKSE
 co-save, so every save of that character carries it and loading restores
-it. A save made before this feature gets a new UUID the first time it loads.
+it. A save without a stored ID (made before this feature, or by a test
+setup without the plugin) gets a UUID made from its save file name, so
+loading the same file again, even after the game restarts, keeps one
+playthrough (2026-12-16).
 
 Lowercase or uppercase both work; the server stores it lowercase.
 
@@ -56,6 +59,12 @@ Response `200`:
 ```json
 { "type": "save.recorded", "playthrough_switched": false, "npcs_copied": 3 }
 ```
+
+The `save/created` a new game sends at its start, before any save exists,
+carries `"new_game": true` (2026-12-16). The server then makes the
+playthrough active but records no save point and copies no NPC, because
+there is no save on disk to load and the game clock may still hold the
+previous game's time. An older server ignores the field.
 
 ### 3. Load
 
@@ -82,7 +91,11 @@ Response `200`:
 ```
 
 Both endpoints finish their work before answering: once the `200` arrives,
-the server data matches the save. Wait for it before sending `npc.add` or
+the server data matches the save. When the `save/loaded` of the game being
+played, or a new game's `save/created`, cannot reach the server at all, the
+DLL sends it again when the link comes back, before anything else it sends
+then (2026-12-16). A request the server answered, even with an error, is not
+repeated. Wait for it before sending `npc.add` or
 dialogue for the loaded game. Errors: `400 {"error": ...}` for a malformed
 request (nothing changed), `503` for a server failure.
 

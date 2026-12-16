@@ -6,6 +6,12 @@
     if (!root) return;
     const refresh = root.querySelector('[data-skyrim-refresh]'), status = root.querySelector('[data-skyrim-status]'), captured = root.querySelector('[data-skyrim-captured]');
     const grid = root.querySelector('[data-skyrim-grid]'), note = root.querySelector('[data-skyrim-note]');
+    const showAll = root.querySelector('[data-skyrim-all]');
+    showAll.addEventListener('click', () => {
+        grid.classList.toggle('is-all');
+        const quiet = grid.querySelectorAll('.home-skyrim-item[data-quiet]').length;
+        showAll.textContent = grid.classList.contains('is-all') ? 'Show fewer' : `Show all (${quiet} more)`;
+    });
     const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
     // Donor home.php Skyrim Stats groups and order, all 90 donor keys. A row is [counter key] or [counter key, donor
     // display label]: the donor's quest rows show shortened labels (and its Main Questline label has a stray space)
@@ -104,7 +110,8 @@
             const saved = record.values.get(key);
             detail.textContent = typeof saved === 'number' ? saved.toLocaleString('en-US',{maximumFractionDigits:2}) : saved;
             if (typeof saved === 'string') detail.dataset.kind = 'text';
-        } else { detail.textContent = 'Not recorded'; detail.dataset.state = 'missing'; }
+            if (saved === 0) item.dataset.quiet = '';
+        } else { detail.textContent = 'Not recorded'; detail.dataset.state = 'missing'; item.dataset.quiet = ''; }
         item.append(term,detail);
         return item;
     };
@@ -128,6 +135,13 @@
             }
             grid.append(section);
         }
+        // Zeros and unrecorded counters wait behind "Show all"; a group or category with nothing else waits with them.
+        for (const box of grid.querySelectorAll('.home-skyrim-group, .home-skyrim-category')) {
+            if (!box.querySelector('.home-skyrim-item:not([data-quiet])')) box.dataset.empty = '';
+        }
+        const quiet = grid.querySelectorAll('.home-skyrim-item[data-quiet]').length;
+        showAll.hidden = quiet === 0;
+        showAll.textContent = grid.classList.contains('is-all') ? 'Show fewer' : `Show all (${quiet} more)`;
         grid.hidden = grid.children.length === 0;
         const missing = KEYS.length - record.values.size;
         const parts = [];

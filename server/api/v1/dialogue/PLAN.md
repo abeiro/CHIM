@@ -2186,7 +2186,13 @@ memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON 
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
 
-A relationship turn can start the first voice before `llm_done` while publication still waits for validation.
+Eligible relationship turns can publish before `llm_done`.
+Each line carries the message IDs through that line. Only the validated last line sets `stream_final` to true.
+Spoken reports may arrive in any order. Relationship evidence requires every prefix, the final ID list and
+matching parties, input, grant and baseline. Batch replies still repeat the full list without a stream marker.
+Speech uses the streamed emotion and intensity, including plugin overrides. A gesture arriving after the
+first line is omitted. Speech tags and marked directions use the same cleanup as batch playback.
+Turning streaming off holds dialogue for validation. It cannot retract audio that already played.
 A cancelled turn can have a start without a published line.
 
 ## 15. Implementation Order
@@ -2400,7 +2406,7 @@ proof still records completed audio output separately. The turn limit is
 listener or clause boundary that would split the opening earlier uses a
 validated batch and keeps the original segments and listeners. Later lines
 retain the 120-character batching and 200-character natural clause cuts.
-Relationship context, grounded journal answers, book actions, trade offers,
+Grounded journal answers, book actions, trade offers,
 single-call companion orders and applicable listener or reply plugin
 hooks use full-reply processing. Child routing uses the model's listener
 among the audience, without the player's nicknames.

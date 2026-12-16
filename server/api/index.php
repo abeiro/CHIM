@@ -242,26 +242,6 @@ if ($route === 'tts/connector-test') {
     return;
 }
 
-// The local narration bridge is answered before the plugin host is built:
-// no request or response filter sees a session, a pairing or an approval. The
-// script refuses anything but a strictly loopback POST before it reads the body.
-// Its cookie is scoped to the exact path, so an alias of the route (a trailing
-// slash, doubled or dot separators, an odd prefix) is refused here instead of
-// reaching either the bridge or the plugin host.
-$narratorWebSegments = array_filter(explode('/', $route), static fn (string $segment): bool => $segment !== '' && $segment !== '.');
-if (implode('/', $narratorWebSegments) === 'narrator/web') {
-    $narratorWebPrefix = substr($requestPath, 0, (int) $apiPathPosition);
-    $canonicalPrefix = $narratorWebPrefix === ''
-        || preg_match('~^(?:/(?!\.\.?(?:/|$))[^/]+)+$~', $narratorWebPrefix) === 1;
-    if (!$canonicalPrefix || $requestPath !== $narratorWebPrefix . '/api/v1/narrator/web') {
-        header('Cache-Control: no-store');
-        sendJsonResponse(404, ['error' => 'Not found']);
-        return;
-    }
-    require __DIR__ . '/v1/narrator/web.php';
-    return;
-}
-
 // Requested NPC diaries are answered before the plugin host is built too:
 // no plugin sees the source lines, an entry or the answer, and the leaf
 // runs its own origin and body checks (RequestedDiaries).

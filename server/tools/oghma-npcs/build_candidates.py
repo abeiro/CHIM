@@ -202,7 +202,8 @@ for name, records in sorted(by_name.items()):
         reason = 'reviewed_title'
     elif not name or any(JUNK_EDID.search(r['edid']) for r in records) and not quests:
         reason = 'test_or_template_record'
-    elif GENERIC_WORDS.search(name) and not (unique and quests):
+    # War-Bear is a surname, not a creature type.
+    elif GENERIC_WORDS.search(name) and name != 'Ulfberth War-Bear' and not (unique and quests):
         reason = 'generic_name'
     elif unique and (humanoid or quests):
         reason = None

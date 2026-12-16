@@ -3,6 +3,7 @@
 // uses the same rules write as the Background Life page. Nothing here talks to PrismaUI directly.
 
 #include "ui/ChatProfilePanel.h"
+#include "features/dialogue/DialogueRequests.h"
 
 #include "core/AgentRegistry.h"
 #include "core/Text.h"
@@ -11,6 +12,7 @@
 #include "net/ApiClient.h"
 #include "ui/ViewSupport.h"
 
+#include <algorithm>
 #include <array>
 #include <utility>
 
@@ -108,14 +110,14 @@ namespace chim {
         randomRevision.clear();
         middleTermRevision.clear();
         writing = false;
+        bglActor = actor;
+        bglName = actorName;
+        bglRegistered = characterId > 0;
         bglWriting = false;
         bglEnrolled = actor != 0 && BglRoster::contains(actor);
         showBgl();
-        if (characterId <= 0) {
-            showProfile("none");
-            return;
-        }
-        read();
+        // Narrator choices are needed immediately. NPC profiles load when a row menu opens.
+        readNarratorProfiles();
     }
 
     void ChatProfilePanel::close() {
@@ -133,10 +135,11 @@ namespace chim {
         // The answer keeps the opening, page and game it was asked for; nothing but a 200 object is handed on.
         const auto originOpening = opening;
         const auto originPage = page;
+        const auto request = profileRead;
         const bool queued = ApiClient::get().get(argPath,
-            [originOpening, originPage, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
-                ViewSupport::onGameThread([response = argResponse, originOpening, originPage, onBody]() {
-                    if (!isCurrent(originOpening, originPage)) {
+            [originOpening, originPage, request, onBody = std::move(argOnBody)](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, originOpening, originPage, request, onBody]() {
+                    if (request != profileRead || !isCurrent(originOpening, originPage)) {
                         return;
                     }
                     if (response.status != 200 || !response.body.is_object()) {
@@ -153,9 +156,44 @@ namespace chim {
         }
     }
 
+    void ChatProfilePanel::readNarratorProfiles() {
+        if (!session) {
+            return;
+        }
+        const auto originOpening = opening;
+        const auto originPage = page;
+        const bool queued = ApiClient::get().get(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=slot",
+            [originOpening, originPage](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, originOpening, originPage]() {
+                    if (!isCurrent(originOpening, originPage)) {
+                        return;
+                    }
+                    const auto& items = member(response.body, "items");
+                    if (response.status != 200 || !items.is_array() || items.size() > MAX_PROFILES) {
+                        spdlog::warn("chat_narrator_profiles_read_failed status={}", response.status);
+                        return;
+                    }
+                    Json profiles = Json::array();
+                    for (const auto& item : items) {
+                        if (const auto id = recordId(member(item, "id")); id != 0) {
+                            profiles.push_back({{"id", id}, {"label", Text::limit(textOf(item, "label"), MAX_LABEL_LENGTH)}});
+                        }
+                    }
+                    Json message = {{"page", page}, {"opening", std::to_string(opening)}, {"token", std::to_string(session->localEpoch)},
+                        {"profiles", std::move(profiles)}};
+                    call(SET_NARRATOR_PROFILES_FUNCTION, message.dump(-1, ' ', false, Json::error_handler_t::replace));
+                });
+            },
+            session->localEpoch);
+        if (!queued) {
+            spdlog::warn("chat_narrator_profiles_read_failed reason=not_sent");
+        }
+    }
+
     void ChatProfilePanel::read() {
         // Five reads, one after another, each only while this opening is current. The menu shows nothing it
         // has not read in this chain, so a half-read state is never offered for a change.
+        ++profileRead;
         showProfile("loading");
         fetch(std::string(EDIT_PATH) + "config/" + MODE_KEY, [](const Json& argMode) {
             const bool rotateMode = textOf(member(argMode, "item"), "value") == "rotate";
@@ -264,21 +302,41 @@ namespace chim {
         }
         if (argAction == "bgl") {
             const auto& enabled = member(argCommand, "enabled");
-            if (!enabled.is_boolean() || actor == 0 || characterId <= 0 || bglWriting || bglUnsupported) {
+            if (!enabled.is_boolean() || !bglRegistered || bglWriting || bglUnsupported) {
                 showBgl();
                 return true;
             }
             writeBgl(enabled.get<bool>());
             return true;
         }
+        const auto rid = textOf(argCommand, "rid");
+        if (argAction == "profileRefresh") {
+            // Verify the requested row before transferring edit ownership. Never redirect a pending write.
+            const auto form = ReferenceResolver::parseRid(rid);
+            auto* npc = form ? RE::TESForm::LookupByID<RE::Actor>(*form) : nullptr;
+            const auto rows = npc ? DialogueRequests::targetChoices(npc->GetHandle().native_handle()) : Json::array();
+            if (!npc || writing || narrator || std::ranges::none_of(rows, [&rid](const Json& argRow) {
+                    return textOf(argRow, "rid") == rid && argRow.contains("handle");
+                })) {
+                spdlog::info("chat_profile_refused reason=row_unavailable");
+                showProfile("error", writing ? "Wait for the current change to finish." : "This NPC is unavailable.", rid);
+                return true;
+            }
+            actor = *form;
+            actorName = Text::limit(Text::from(npc->GetDisplayFullName()), MAX_LABEL_LENGTH);
+            characterId = registeredId(actor, *session);
+            shown = nullptr;
+        } else if (!actor || rid != ReferenceResolver::toRid(actor)) {
+            spdlog::info("chat_profile_refused reason=other_actor");
+            return true;
+        }
         if (characterId <= 0) {
+            ++profileRead;
             showProfile("none");
             return true;
         }
         if (argAction == "profileRefresh") {
-            if (!writing) {
-                read();
-            }
+            read();
             return true;
         }
         if (writing || shown.is_null()) {
@@ -384,9 +442,9 @@ namespace chim {
         const auto origin = *session;
         const auto originOpening = opening;
         const auto originPage = page;
-        const auto name = actorName;
+        const auto name = bglName;
         const auto body = Json{{"type", "bgl.npc.rules"}, {"playthrough_id", origin.playthroughId}, {"session_id", origin.sessionId},
-            {"rid", ReferenceResolver::toRid(actor)}, {"rules", {{"enabled", argEnabled}}}};
+            {"rid", ReferenceResolver::toRid(bglActor)}, {"rules", {{"enabled", argEnabled}}}};
         bglWriting = true;
         showBgl();
         const bool queued = ApiClient::get().post(BGL_RULES_PATH, body,
@@ -425,7 +483,7 @@ namespace chim {
         }
     }
 
-    void ChatProfilePanel::showProfile(const std::string& argState, const std::string& argProblem) {
+    void ChatProfilePanel::showProfile(const std::string& argState, const std::string& argProblem, const std::string& argRid) {
         // "none" carries why there is no menu: nobody answers, the narrator does, or the server has no record.
         if (!call) {
             return;
@@ -441,6 +499,7 @@ namespace chim {
             }
         }
         Json message = {{"page", page}, {"opening", std::to_string(opening)}, {"token", session ? std::to_string(session->localEpoch) : std::string()},
+            {"rid", argRid.empty() && actor ? ReferenceResolver::toRid(actor) : argRid},
             {"state", argState}, {"reason", reason}, {"problem", argProblem}, {"writing", writing},
             {"data", argState == "ready" ? shown : Json()}};
         call(SET_PROFILE_FUNCTION, message.dump(-1, ' ', false, Json::error_handler_t::replace));
@@ -452,17 +511,17 @@ namespace chim {
             return;
         }
         std::string state = "ready";
-        if (actor == 0) {
+        if (bglActor == 0) {
             state = "none";
         } else if (bglUnsupported) {
             state = "unsupported";
-        } else if (characterId <= 0) {
+        } else if (!bglRegistered) {
             state = "unregistered";
         } else if (bglWriting) {
             state = "busy";
         }
         Json message = {{"page", page}, {"opening", std::to_string(opening)}, {"token", session ? std::to_string(session->localEpoch) : std::string()},
-            {"state", state}, {"name", actorName}, {"enrolled", bglEnrolled}, {"message", argMessage}};
+            {"state", state}, {"name", bglName}, {"enrolled", bglEnrolled}, {"message", argMessage}};
         call(SET_BGL_FUNCTION, message.dump(-1, ' ', false, Json::error_handler_t::replace));
     }
 }

@@ -126,11 +126,12 @@
 {# One .tab-button link of a 'hub' row; section_tabs describes the options. #}
 {% macro hub_link(item, current, o) %}
 {%- set on = item.key == current -%}
-<a class="tab-button{{ on ? ' active' : '' }}"
+<a class="tab-button{{ on ? ' active' : '' }}{{ item.gap is defined ? ' is-soon' : '' }}"
     {%- for attr in o.link_attrs -%}
         {%- if attr == 'current' -%}{% if on %} aria-current="page"{% endif %}
         {%- elseif attr == 'tab' %} data-tab="{{ item.key|e }}"
         {%- elseif attr == 'entity' %} data-entity="{{ item.entity|e }}"
+        {%- elseif attr == 'href' and item.gap is defined %} aria-disabled="true"
         {%- elseif attr == 'href' %} href="{{ o.base|e }}{{ (item.href ~ (o.suffix_scoped and not item.scoped|default(false) ? '' : o.suffix))|e }}"
         {%- endif -%}
     {%- endfor -%}

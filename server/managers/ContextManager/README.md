@@ -69,7 +69,7 @@ The initial allowlist is intentionally small:
 | `bgl.thought` | A private inner thought Background Life gave an NPC while the player was away; recorded only by the `bgl-life` worker | not applicable |
 | `bgl.conversation` | A conversation Background Life simulated between an NPC and someone near it, or a merchant it traded with; recorded only by the `bgl-life` worker | not applicable |
 | `quest.objective_displayed` | The game showed the player a quest objective as new, completed or failed; with the journal's wording, the followers with the player learn it (see [WIRE-CONTRACT](./WIRE-CONTRACT.md#quest-events-questobjective_displayed-and-questjournal)) | `context.include.quest_progress` |
-| `quest.journal` | The player's tracked quests, held by the followers with the player; a prompt section, never history | `context.include.quest_progress` |
+| `quest.journal` | The player's journal quests, tracked ones marked active, held by the followers with the player; a prompt section, never history | `context.include.quest_progress` |
 
 A generic `quest` type is not supported. Unknown event types must be
 rejected rather than silently persisted.
@@ -491,10 +491,12 @@ or a memory become one line (`QuestProgressText`).
 ### `quest.journal`
 
 `complete` (false when the game's reading was cut) and `quests`, each
-`{name, objectives}`, with at most 10 objectives in all. The newest reading
-up to the dialogue's game time is the `quest_journal` prompt section of the
-followers listed with it; an empty one with no `party` ends it. It is never a
-history line or a memory.
+`{name, objectives, active}`, with at most 10 objectives in all. `active` is
+the journal's tracked flag; it is optional and a quest without it (an older
+plugin) is stored as active. The newest reading up to the dialogue's game
+time is the `quest_journal` prompt section of the followers listed with it,
+active quests first and marked `(active)`; an empty one with no `party` ends
+it. It is never a history line or a memory.
 
 ### `location`
 

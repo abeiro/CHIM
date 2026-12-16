@@ -32,7 +32,12 @@ is built only from this export; nothing is imported from the old table.
 
    Markers come from the location's special references (`BGSLocationRefType` 0x1BDF1 location center, 0x130FC
    inside entrance, 0x130F9 boss treasure, 0x130FB outside entrance, 0x10F63C map marker) plus the world and horse
-   markers. A reference that is not in memory is sent by `rid` only. Worldspaces say whether they use their
+   markers, and up to 4 `outside_door` markers: the persistent load doors in a worldspace whose other side is an
+   interior cell of this location (every load door is persistent, so the worldspaces' persistent cells hold them all).
+   A reference that is not in memory is sent by `rid` only. `cell_rid` and `interior` come from the reference's
+   parent cell, or from the cell the save keeps for it when that cell is not loaded (its interior, or its worldspace's
+   persistent cell); the server places a location by an outdoor marker only when `interior` is `false`, so an
+   unloaded house door still counts. Worldspaces say whether they use their
    parent's map (the walled cities in Tamriel), so the server can compare positions across them.
 4. The server works out parents, the hold, tags and the map position, and answers with stored and refused counts.
    The window shows them; Stop ends the export after the batch on its way. A notification gives the summary.

@@ -835,61 +835,18 @@ class NpcDAO
         return (string) $stored;
     }
 
-    /**
-     * Sets the NPC's voice name and voice type FormID where they are still empty.
-     *
-     * voiceid is filled by one UPDATE, like the actor description. The voice
-     * type FormID lives in the metadata JSON, which is read and written back
-     * inside a transaction with a row lock (FOR UPDATE on PostgreSQL), so a
-     * concurrent request cannot lose another metadata key.
-     */
-    public static function fillMissingVoice(int $characterId, ?string $voiceId, ?string $voiceTypeRid): void
-    {
-        self::getInstance()->entityManager->getConnection()->transactional(
-            static fn () => self::fillVoiceInTransaction($characterId, $voiceId, $voiceTypeRid)
-        );
-    }
-
-    /**
-     * Does fillMissingVoice() in the caller's transaction, which it never begins, commits or rolls back.
-     */
-    private static function fillVoiceInTransaction(int $characterId, ?string $voiceId, ?string $voiceTypeRid): void
-    {
-        $connection = self::getInstance()->entityManager->getConnection();
+    /** Save only the stable voice name. A runtime FormID can change with load order. */
+    public static function fillMissingVoice(int $characterId, ?string $voiceId): void {
         if ($voiceId !== null) {
-            $connection->executeStatement(
+            self::getInstance()->entityManager->getConnection()->executeStatement(
                 "UPDATE core_npc SET voiceid = COALESCE(NULLIF(voiceid, ''), :voiceId) WHERE character_id = :characterId",
                 ['voiceId' => $voiceId, 'characterId' => $characterId]
             );
         }
-        if ($voiceTypeRid === null) {
-            return;
-        }
-
-        $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
-        $stored = $connection->fetchOne(
-            'SELECT metadata FROM core_npc WHERE character_id = :characterId' . $lock,
-            ['characterId' => $characterId]
-        );
-        if ($stored === false) {
-            return;
-        }
-        $metadata = is_string($stored) ? json_decode($stored, true) : null;
-        $metadata = is_array($metadata) ? $metadata : [];
-        if (is_string($metadata['voice_type_rid'] ?? null) && $metadata['voice_type_rid'] !== '') {
-            return;
-        }
-        $metadata['voice_type_rid'] = $voiceTypeRid;
-        $connection->update(
-            'core_npc',
-            ['metadata' => $metadata],
-            ['character_id' => $characterId],
-            ['metadata' => Types::JSON]
-        );
     }
 
     /**
-     * Sets metadata.active and metadata.activation_reason unless the NPC is already active, and returns the result.
+     * Sets metadata.active and metadata.activation_reason under a row lock, and returns the result.
      *
      * Like the voice type, the metadata JSON is read and written back under a
      * row lock, so other keys are kept and two requests cannot both activate
@@ -897,10 +854,10 @@ class NpcDAO
      *
      * @return array{active: bool, reason: string|null}
      */
-    public static function activate(int $characterId, string $reason): array
+    public static function activate(int $characterId, string $reason, bool $active = true): array
     {
         return self::getInstance()->entityManager->getConnection()->transactional(
-            static fn (): array => self::activateInTransaction($characterId, $reason)
+            static fn (): array => self::activateInTransaction($characterId, $reason, $active)
         );
     }
 
@@ -909,7 +866,7 @@ class NpcDAO
      *
      * @return array{active: bool, reason: string|null}
      */
-    private static function activateInTransaction(int $characterId, string $reason): array
+    private static function activateInTransaction(int $characterId, string $reason, bool $active = true): array
     {
         $connection = self::getInstance()->entityManager->getConnection();
         $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
@@ -921,10 +878,14 @@ class NpcDAO
             return ['active' => false, 'reason' => null];
         }
         $metadata = self::decodeMetadata($stored);
-        if (($metadata['active'] ?? null) === true) {
-            return self::activationOf($metadata);
+        // Discovery follows the current client policy until the player explicitly toggles AI.
+        $current = self::activationOf($metadata);
+        $explicit = in_array($current['reason'], ['manual', 'manual_off'], true);
+        if (($explicit && in_array($reason, ['policy', 'inactive'], true)) ||
+            ($active && $current['active']) || (!$active && $current['reason'] === $reason)) {
+            return $current;
         }
-        $metadata['active'] = true;
+        $metadata['active'] = $active;
         $metadata['activation_reason'] = $reason;
         $connection->update(
             'core_npc',
@@ -957,6 +918,10 @@ class NpcDAO
                 return;
             }
             $metadata = self::decodeMetadata($stored);
+            // Queue only the first registration. The worker fills gaps after this transaction commits.
+            if (($metadata['kind'] ?? null) !== self::OBJECT_KIND) {
+                $metadata['object_profile'] = 'pending';
+            }
             $metadata['kind'] = self::OBJECT_KIND;
             $settings = is_array($metadata['settings'] ?? null) ? $metadata['settings'] : [];
             $settings += [self::BACKGROUND_LIFE_SETTING => false];
@@ -1023,7 +988,7 @@ class NpcDAO
         $active = ($metadata['active'] ?? null) === true;
         $reason = $metadata['activation_reason'] ?? null;
 
-        return ['active' => $active, 'reason' => $active && is_string($reason) ? $reason : null];
+        return ['active' => $active, 'reason' => is_string($reason) ? $reason : null];
     }
 
     private static function getInstance(): self

@@ -199,9 +199,9 @@ namespace chim {
             // A request that brings its own handler does not also call the process handler.
             try {
                 if (request.linkHandler) {
-                    request.linkHandler(response.connected);
+                    request.linkHandler(response, request.path);
                 } else if (onLink) {
-                    onLink(response.connected);
+                    onLink(response, request.path);
                 }
             } catch (const std::exception& argError) {
                 spdlog::error("api_link_handler_failed error={}", argError.what());

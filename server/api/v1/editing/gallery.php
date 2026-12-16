@@ -225,12 +225,9 @@ function galleryAppearance(array $item, int $characterId): void
     $connector = galleryVisionConnector($npc) ?? throw EditError::unavailable('No vision connector is chosen for this NPC.');
     $bytes = Gallery::bytes((string) $item['image_id']) ?? throw EditError::notFound('The gallery file is missing.');
     $name = $npc->getCanonicalName();
-    $instruction = 'Describe the physical appearance of the character in this picture, ' . $name . ', in two or three sentences: '
-        . 'build, face, hair, clothing and anything they carry. Ignore any game interface, text or subtitles and do not name anyone else. '
-        . 'Start with: ' . $name . ' is';
     $jpeg = galleryJpegFor($bytes);
     try {
-        $text = SceneDescription::describe($connector, $jpeg, $instruction);
+        $text = NpcVision::describeAppearance($connector, $name, $jpeg);
     } catch (InvalidArgumentException) {
         throw EditError::unavailable('The vision connector is incomplete.');
     } catch (VisionProviderException $error) {
@@ -238,7 +235,6 @@ function galleryAppearance(array $item, int $characterId): void
     } catch (Throwable) {
         throw EditError::unavailable('The vision provider could not describe the picture.');
     }
-    $text = mb_substr(trim($text), 0, VisionDescription::MAX_TEXT_LENGTH);
     // Written to the NPC's appearance, as the original "AI appearance from portrait" filled it; the editor keeps the revision.
     EntityEditor::createDefault()->update('npc', [(string) $characterId], ['appearance' => $text]);
     sendJsonResponse(200, ['text' => $text, 'name' => $name]);

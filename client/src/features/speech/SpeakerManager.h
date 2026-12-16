@@ -208,6 +208,9 @@ namespace chim {
         // How often a line waiting for a busy mouth checks it again.
         static constexpr auto        MOUTH_BUSY_POLL = std::chrono::milliseconds(250);
 
+        // Game thread only. Remember successful previews until the corresponding server echo arrives.
+        static void showTypedLine(RE::Actor* argPlayer, const std::string& argText, const std::string& argChainId);
+
         // Returns the shared speaker. It lives for the whole process and is never destroyed.
         static SpeakerManager& get(std::size_t argChannel = 0);
         // The foreground queue is always available. Extra queues are reserved for independent NPC casts.

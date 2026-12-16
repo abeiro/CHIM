@@ -58,8 +58,23 @@ namespace chim {
         // [Connection] SocketUrl: WebSocket the server pushes messages through. When not set, it is
         // ApiUrl + "/ws" (a trailing /api/v1 removed first), as the server publishes it.
         std::string socketUrl;
-        // [Npcs] ActorKeywords: an actor is registered when it has any of these keywords (on its
-        // NPC record or race). ActorTypeNPC covers the humanoid races.
+        // Numeric menu indices in increasing order of restriction: Auto, Manual, Off.
+        float npcHumanoids = 0.0f;
+        float npcFollowers = 0.0f;
+        float npcUndead = 2.0f;
+        float npcDaedra = 2.0f;
+        float npcDragons = 2.0f;
+        float npcAutomatons = 2.0f;
+        float npcCreatures = 2.0f;
+        float npcWildlife = 2.0f;
+        float npcPets = 1.0f;
+        float npcChildren = 0.0f;
+        float npcGuards = 0.0f;
+        float npcMerchants = 0.0f;
+        bool npcNamedOnly = false;
+        std::vector<std::string> npcAlways;
+        std::vector<std::string> npcNever;
+        // Legacy keyword additions. ActorTypeNPC follows the Humanoids mode.
         std::vector<std::string> npcKeywords = {"ActorTypeNPC"};
         // [Npcs] Races: race editor IDs registered as well, for example DraugrRace.
         std::vector<std::string> npcRaces;
@@ -130,6 +145,9 @@ namespace chim {
         // profile) is shown when a game is loaded. Off by default; the CHIM menu switch still turns it on or off
         // until the game is closed.
         bool menuShowInfoHud = false;
+        // Corner indices in reading order, starting at zero in the top left.
+        float contextCorner = 2.0f;
+        float infoHudCorner = 1.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog

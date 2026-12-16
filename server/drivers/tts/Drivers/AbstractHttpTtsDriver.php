@@ -69,6 +69,27 @@ abstract class AbstractHttpTtsDriver implements TTSDriverInterface
      */
     abstract protected function buildSpeechRequest(TTSRequest $request): TTSHttpRequest;
 
+    // Only the two local voice services can prime their model. Discard audio without opening a cache job.
+    final public function warmVoice(TTSRequest $request): bool {
+        if (!($this instanceof PocketTtsDriver || $this instanceof OmniVoiceDriver) || $this->settings->getApiKey() !== '') {
+            return false;
+        }
+        $http = $this->buildSpeechRequest($request);
+        if (!preg_match('~^http://(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}/(?:v1/audio/speech|tts_to_audio)$~iD', $http->url)) {
+            return false;
+        }
+        $connection = $this->transport->open($http);
+        try {
+            while (!$connection->isFinished()) {
+                $connection->read(self::READ_WAIT_SECONDS);
+            }
+
+            return $connection->getError() === null && $connection->getStatusCode() === 200;
+        } finally {
+            $connection->close();
+        }
+    }
+
     /**
      * Turns bytes received from a successful reply into audio written to the job's file.
      *

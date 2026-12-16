@@ -1,10 +1,4 @@
-/*
- * CHIM 4 Info HUD: the old Status bar card and MiniHUD in one compact card. A header with the server
- * and voice icon tiles, the crosshair target with its registration, then every fact as a labelled value.
- * The view never takes focus, so nothing here depends on hover, clicks or scrolling. Every state is
- * also written as text, so colour is never the only signal. It is read from across a room, so no text
- * is smaller than 11px and nothing is set in capitals.
- */
+/* Passive Info HUD. Group the target and its registration above the labelled details. */
 
 * {
     margin: 0;
@@ -33,8 +27,9 @@ body {
 
 #chim-status-hud {
     position: fixed;
-    top: 10px;
-    right: 10px;
+    --stack-offset: 0px;
+    top: calc(10vh + var(--stack-offset));
+    right: 20px;
     padding: 7px 10px 8px;
     background: rgba(0, 0, 0, 0.6);
     /* No backdrop-filter: renderer blur can stall ASW in VR. */
@@ -42,7 +37,7 @@ body {
     border: 1px solid rgba(255, 255, 255, 0.08);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
     width: min(clamp(190px, var(--chim-hud-width, 208px), 280px), calc(100vw - 20px));
     animation: fadeIn 0.3s ease;
     box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4);
@@ -53,110 +48,39 @@ body {
     to { opacity: 1; transform: translateY(0); }
 }
 
-/* ===== Header: title on the left, the server and voice tiles on the right ===== */
-.hud-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
+/* Match the context viewer's bounded height when sharing its corner. */
+#chim-status-hud.stacked {
+    --stack-offset: calc(min(300px, 32vh) + 14px);
 }
 
-.hud-title {
-    font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    color: #c8c8c8;
+#chim-status-hud[data-corner^="b"] {
+    top: auto;
+    bottom: calc(19vh + var(--stack-offset));
 }
 
-.status-icons {
-    display: flex;
-    gap: 6px;
+#chim-status-hud[data-corner$="l"] {
+    right: auto;
+    left: 20px;
 }
 
-.status-icon {
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.05);
-    color: #c8c8c8;
-    transition: all 0.2s ease;
-    opacity: 0.45;
-}
-
-.status-icon .icon {
-    width: 15px;
-    height: 15px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.status-icon .icon circle {
-    fill: currentColor;
-    stroke: none;
-}
-
-.status-icon.active {
-    opacity: 1;
-    background: rgba(74, 222, 128, 0.15);
-    box-shadow: 0 0 12px rgba(74, 222, 128, 0.3);
-}
-
-.status-icon.active {
-    color: #86efac;
-}
-
-/* Only a playing voice pulses; a steady link stays still. */
-#voice-status.active {
-    animation: glow 1.5s ease-in-out infinite;
-}
-
-/* The lost server link is the one state the player must notice. */
-.status-icon.offline {
-    opacity: 1;
-    background: rgba(239, 68, 68, 0.18);
-    box-shadow: 0 0 10px rgba(239, 68, 68, 0.3);
-    color: #fca5a5;
-}
-
-@keyframes glow {
-    0%, 100% { box-shadow: 0 0 8px rgba(74, 222, 128, 0.3); }
-    50% { box-shadow: 0 0 16px rgba(74, 222, 128, 0.5); }
-}
-
-/* ===== Facts: two labelled columns; the profile takes a whole row ===== */
 .facts {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 4px 8px;
+    gap: 3px;
     padding-top: 5px;
     border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .fact {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    min-width: 0;
-}
-
-.fact-wide {
-    grid-column: 1 / -1;
-}
-
-.fact dt {
-    font-size: 11px;
-    font-weight: 500;
-    color: #8f8d86;
+    display: grid;
+    grid-template-columns: 5em minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
 }
 
 .fact dd {
-    min-width: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
 }
 
 .badge {
@@ -175,21 +99,6 @@ body {
 .badge.on {
     background: rgba(34, 197, 94, 0.25);
     color: #86efac;
-}
-
-.badge.offline {
-    background: rgba(239, 68, 68, 0.25);
-    color: #fca5a5;
-}
-
-/* Open mic hears the player now: the same green, brighter. */
-.badge.mic-badge.hearing {
-    background: rgba(34, 197, 94, 0.45);
-    color: #dcfce7;
-}
-
-.badge[hidden] {
-    display: none;
 }
 
 /* A value the plugin does not know yet: a quiet dash. */
@@ -235,33 +144,25 @@ body {
     overflow-wrap: anywhere;
 }
 
-@media (prefers-reduced-motion: reduce) {
-    #chim-status-hud,
-    #voice-status.active {
-        animation: none;
-    }
-
-    .status-icon,
-    .badge,
-    .target-name {
-        transition: none;
-    }
+#chim-status-hud .target-row {
+    padding-left: 8px;
+    border-left: 3px solid #f27c11;
 }
 
-/* CHIM 4: the targeted NPC's profile, read by the plugin. The LLM mode badge keeps the theme's
-   neutral badge look. */
+#chim-status-hud .target-name {
+    font-size: 1.12em;
+}
+
+#chim-status-hud .mode-badge,
 .target-profile {
-    display: block;
-    font-size: 12px;
-    font-weight: 500;
-    color: #c8c8c8;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    letter-spacing: normal;
+    color: var(--chim-text-strong, #eee);
 }
 
-#chim-status-hud .hud-header { position: absolute; top: 7px; right: 9px; }
-#chim-status-hud .target-row { padding-right: 30px; min-height: 26px; }
-#chim-status-hud .target-name { font-size: 1.12em; }
-#chim-status-hud .facts { gap: 5px; }
-#chim-status-hud .fact-wide { flex-direction: row; gap: 8px; align-items: baseline; }
+@media (prefers-reduced-motion: reduce) {
+    #chim-status-hud { animation: none; }
+    .badge, .target-name { transition: none; }
+}

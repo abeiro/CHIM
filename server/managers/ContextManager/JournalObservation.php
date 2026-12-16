@@ -5,14 +5,12 @@ declare(strict_types=1);
 
 namespace Chim\Managers\ContextManager;
 
-use Chim\Managers\PromptManager\PromptManager;
 use Chim\Managers\WorldManager\NearbyItemObservation;
 
 final class JournalObservation {
     public const CAPABILITY = 'listener_journal_rpc';
     public const FIELD = 'listener_journal';
     public const METHOD = 'dialogue.journal.get';
-    public const SECTION = 'active_quests';
 
     // Any original direct line the game offered the read on, keeping its exact text so plugins cannot rewrite or move it.
     public static function origin(array $input): ?array {
@@ -68,21 +66,6 @@ final class JournalObservation {
         $header = $complete ? 'Current player journal objectives:' : 'Current player journal objectives (partial list):';
         return $header . "\n- " . implode("\n- ", $rows)
             . "\nUse these entries as facts about the player's current objectives. Do not invent other journal details.";
-    }
-
-    // The same bounded objectives as an independent section: displayed objectives only, never quest titles.
-    public static function renderActiveQuests(array $reply, array $binding, bool $markdown): ?string {
-        $objectives = self::objectives($reply, $binding);
-        if ($objectives === null) {
-            return null;
-        }
-        [$rows, $complete] = $objectives;
-        $body = $rows === [] ? "The player's journal displays no current objectives right now."
-            : ($complete ? "The player's journal currently displays these objectives:"
-                : "The player's journal currently displays these objectives (partial list):")
-                . "\n- " . implode("\n- ", $rows)
-                . "\nUse them only where they fit the conversation, and do not invent other quest details.";
-        return PromptManager::formatSection(self::SECTION, '<' . self::SECTION . ">\n{$body}\n</" . self::SECTION . '>', $markdown);
     }
 
     /** @return array{0: list<string>, 1: bool}|null */

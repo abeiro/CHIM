@@ -632,7 +632,7 @@ namespace chim {
         ApiClient::LinkHandler link;
         if (!argReportStatus) {
             // This GET must not be read as a connection-status probe. The handshake's own list request still reports.
-            link = [](bool) {};
+            link = [](const ApiResponse&, const std::string&) {};
         }
         const bool queued = ApiClient::get().get(
             LIST_PATH,

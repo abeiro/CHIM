@@ -59,6 +59,9 @@ namespace chim {
         // not resolve yet is kept, never deleted, and registers once it loads or is held.
         static void registerAll();
 
+        // Game thread, during registration checks after loads and cell changes.
+        static void refreshNames();
+
         // The Make this an NPC lesser power of CHIM.esp (plugin/build_object_npc_records.py), or null when this load
         // order's CHIM.esp lacks its records.
         static RE::SpellItem* powerSpell();
@@ -68,7 +71,7 @@ namespace chim {
 
         // The object NPC the player addresses now: under the crosshair, held, or the object the paused chat opened on
         // (argSelection). Nothing when none is.
-        static std::optional<ObjectNpcPresence> addressed(const NarratorObjectSelection* argSelection);
+        static std::optional<ObjectNpcPresence> addressed(const NarratorObjectSelection* argSelection, bool argAllowHeld);
 
         // Object NPCs loaded within argRadius of the player, or held, for actors.present and event witnesses.
         static std::vector<ObjectNpcPresence> around(float argRadius);
@@ -106,6 +109,7 @@ namespace chim {
             std::string    bio;
             std::int64_t   characterId = 0;
             std::string    rid;
+            std::string    previousName;
         };
 
         // The reply being watched, by plain IDs and the load it belongs to.

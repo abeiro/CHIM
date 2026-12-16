@@ -1,6 +1,6 @@
 <?php
 
-/** Applies one explicit biography inside the transaction creating its NPC and actor link. */
+/** Applies an explicit biography or the reviewed stock fallback inside the transaction creating its NPC and actor link. */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
@@ -71,6 +71,10 @@ final class NpcBiographyApplicationDAO
             }
         }
         if ($selected === null) {
+            // Runtime references never identify a reviewed stock placement.
+            if ($actorKey !== null && $baseKey !== null && $connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+                NpcBiographyImportDAO::applyStock($connection, $characterId, $plugin, $refId);
+            }
             return;
         }
         $document = is_string($selected['document']) ? json_decode($selected['document'], true, 64, JSON_THROW_ON_ERROR) : $selected['document'];

@@ -123,6 +123,7 @@ namespace chim {
                 case ConfirmationView::Kind::NARRATOR: return "narrator";
                 case ConfirmationView::Kind::NEW_PLAYTHROUGH: return "newPlaythrough";
                 case ConfirmationView::Kind::PLUGIN_ISSUES: return "pluginIssues";
+                case ConfirmationView::Kind::CONNECTION: return "connection";
                 case ConfirmationView::Kind::VERSION: return "version";
                 case ConfirmationView::Kind::INCOMPATIBLE: return "incompatible";
                 case ConfirmationView::Kind::PLUGIN: return "plugin";
@@ -259,9 +260,16 @@ namespace chim {
         return show(Kind::NEW_PLAYTHROUGH, 0, LoadEpoch::ready(), argMessage, true);
     }
 
+    bool ConfirmationView::compatibilityBlocked() {
+        // A prior dialog can release focus a frame before its pause lifts.
+        auto* ui = RE::UI::GetSingleton();
+        return showingCompatibility() || isVisible() || !ui || ui->GameIsPaused() || ViewSupport::isGameMenuBlocking() ||
+            isInterruptingMenuOpen() || (prisma && api(prisma)->HasAnyActiveFocus());
+    }
+
     bool ConfirmationView::openCompatibility(const std::string& argMessage, Kind argKind, void (*argOnClosed)()) {
         // Only dismissible warnings may omit a gameplay answer handler.
-        if (argKind != Kind::VERSION && argKind != Kind::INCOMPATIBLE && argKind != Kind::PLUGIN_ISSUES) {
+        if (argKind != Kind::VERSION && argKind != Kind::INCOMPATIBLE && argKind != Kind::PLUGIN_ISSUES && argKind != Kind::CONNECTION) {
             return false;
         }
         if (!show(argKind, 0, LoadEpoch::ready(), argMessage, argOnClosed != nullptr)) {
@@ -419,8 +427,10 @@ namespace chim {
                 .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, state.c_str());
         api(prisma)->Show(view);
-        // Not paused: the caller's answer is carried out by the player update, which must keep running.
-        if (!api(prisma)->Focus(view, false, false)) {
+        // Compatibility warnings pause until dismissed. Gameplay answers need player updates.
+        const bool pause = argKind == Kind::VERSION || argKind == Kind::INCOMPATIBLE ||
+            argKind == Kind::PLUGIN_ISSUES || argKind == Kind::CONNECTION;
+        if (!api(prisma)->Focus(view, pause, false)) {
             retire();
             spdlog::warn("confirmation_not_opened token={} kind={} reason=focus_refused", argToken, kind);
             return false;
@@ -588,6 +598,7 @@ namespace chim {
             case Kind::ACTION: known = choice == "confirm" || choice == "cancel"; break;
             case Kind::NARRATOR: known = choice == "allow" || choice == "cancel"; break;
             case Kind::NEW_PLAYTHROUGH:
+            case Kind::CONNECTION:
             case Kind::PLUGIN_ISSUES:
             case Kind::VERSION:
             case Kind::INCOMPATIBLE: known = choice == "dismiss"; break;

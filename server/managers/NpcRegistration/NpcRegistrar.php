@@ -6,8 +6,7 @@
  * The actor reference (rid) decides the NPC: an already registered reference
  * keeps its character_id, and a new one gets a new NPC. Stored values are
  * never overwritten; only empty actor fields are filled in. There are two
- * exceptions. npc.activation "manual" (the player's activation key) turns an
- * inactive NPC active, and nothing turns an active NPC inactive. And a
+ * exceptions. Activation follows client discovery and explicit key choices. A
  * registered plugin NPC that arrives under another name takes that name, with
  * or without npc.previous_name, because mods such as RealNames Extended can
  * give the same reference a new name on every load. The activation is kept in core_npc.metadata, so loading an
@@ -29,7 +28,7 @@
  * through the same identity: core_npc keyed by its core_npc_actor link (the
  * object's plugin and refid, or its full FF rid). Such an NPC is marked
  * metadata.kind "object", keeps the player's biography, never joins
- * Background Life or the biography writers, and gets one random voice the
+ * Background Life, gets one fill of missing profile fields and one random voice the
  * first time, never a race or gender voice.
  */
 declare(strict_types=1);
@@ -168,11 +167,18 @@ final class NpcRegistrar
         if ($request->rid->isPlayer()) {
             return NpcRegistrationResult::rejected($request, NpcRegistrationResult::PLAYER_REFERENCE);
         }
+        if ($request->rid->isRuntime() && $request->objectCharacterId === null) {
+            return $this->registerRuntimeActor($request);
+        }
+        $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);
+        // Saved objects must still own their reference. Never resurrect a deleted character on load.
+        if ($request->objectCharacterId !== null && ($actor->reason === UnresolvedReason::UnknownReference ||
+            ($actor->isResolved() && ((int) $actor->stableId !== $request->objectCharacterId || !Npc::isObject($request->objectCharacterId))))) {
+            return NpcRegistrationResult::rejected($request, 'object_removed', $actor);
+        }
         if ($request->rid->isRuntime()) {
             return $this->registerRuntimeActor($request);
         }
-
-        $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);
         if (!in_array($actor->reason, [null, UnresolvedReason::UnknownReference], true)) {
             return NpcRegistrationResult::rejected($request, $actor->reason->value, $actor);
         }
@@ -220,7 +226,7 @@ final class NpcRegistrar
         }
         NpcFactions::store($registration['character_id'], $factions);
         // A new NPC has no voice yet, so the same fill rule stores it on creation too.
-        Npc::fillMissingVoice($registration['character_id'], $request->voiceId, $request->voiceTypeRid?->value);
+        Npc::fillMissingVoice($registration['character_id'], $request->voiceId);
         if ($request->isObject) {
             $this->markObject($registration['character_id'], $registration['created'], $request);
         }
@@ -312,7 +318,7 @@ final class NpcRegistrar
                 $template?->baseId
             );
         }
-        Npc::fillMissingVoice($registration['character_id'], $request->voiceId, $request->voiceTypeRid?->value);
+        Npc::fillMissingVoice($registration['character_id'], $request->voiceId);
         if ($request->isObject) {
             $this->markObject($registration['character_id'], $registration['created'], $request);
         }
@@ -339,15 +345,14 @@ final class NpcRegistrar
     /**
      * Activates the NPC when the player asked for it or the policy allows it, and returns its activation.
      *
-     * An NPC that is already active stays active with the reason it was
-     * activated with, whatever this request says. When the policy does not
-     * activate an inactive NPC, nothing is stored and the policy's reason is
-     * returned, so a later "manual" request or a changed policy still can.
-     *
+     * Key choices survive later discovery. Resolve both under the metadata row lock.
      * @return array{active: bool, reason: string|null}
      */
     private function activate(int $characterId, ReferenceResolution $actor, NpcRegistrationRequest $request): array
     {
+        if ($request->activation === NpcActivation::ManualOff) {
+            return Npc::activate($characterId, NpcActivation::ManualOff->value, false);
+        }
         if ($request->activation === NpcActivation::Manual) {
             return Npc::activate($characterId, NpcManagementPolicy::ACTIVATED_MANUALLY);
         }
@@ -355,6 +360,9 @@ final class NpcRegistrar
         $inactiveReason = $this->policy->inactiveReasonFor($actor, $request);
         if ($inactiveReason === null) {
             return Npc::activate($characterId, NpcManagementPolicy::ACTIVATED_BY_POLICY);
+        }
+        if ($request->activation === NpcActivation::Inactive) {
+            return Npc::activate($characterId, $inactiveReason, false);
         }
         $stored = Npc::findActivation($characterId);
 

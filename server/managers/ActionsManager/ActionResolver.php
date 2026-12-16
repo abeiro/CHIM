@@ -74,7 +74,7 @@ final class ActionResolver
         ChoiceResult::REASON_INVALID_ANSWER,
     ];
 
-    /** Whole-call limit of agreedOrder(): the reply's last line waits for it, so it is short. */
+    /** Whole-call limit of agreedOrder(): including any overlapping speech work. */
     private const AGREED_ORDER_TIMEOUT_MS = 2500;
 
     /**
@@ -172,16 +172,15 @@ final class ActionResolver
     }
 
     /**
-     * Asks only the global Decisions connector through the JEV lane, for Director Mode orders.
+     * Asks only the global Decisions connector through the JEV lane for orders.
      *
      * The two-step chat fallback (llm.action_fallback_connector_id) and llm.action_fallback_always do not
-     * apply here: a Director order is never sent to a chat model. With no usable JEV connector, nothing resolves.
+     * apply here: these orders never go to a chat model. With no usable JEV connector, nothing resolves.
      */
-    public static function forJevDecisions(): self
-    {
+    public static function forJevDecisions(?Closure $afterSend = null): self {
         $connectorId = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));
 
-        return new self($connectorId === null ? null : TypedChoice::forJevConnector($connectorId));
+        return new self($connectorId === null ? null : TypedChoice::forJevConnector($connectorId, afterSend: $afterSend));
     }
 
     /**

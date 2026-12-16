@@ -635,6 +635,7 @@ final class PromptManagerTest extends TestCase
 
     /**
      * Standing orders come before the first-meeting note, one escaped line each; none, or only blank ones, leave the section out.
+     * The quest journal lists the tracked quests first, marked (active); a quest stored without active counts as tracked.
      */
     public function testWritesStandingOrders(): void
     {
@@ -657,6 +658,14 @@ final class PromptManagerTest extends TestCase
         foreach ([[], ['standingOrders' => []], ['standingOrders' => [' ']], ['standingOrders' => 'Sell']] as $extra) {
             $this->assertStringNotContainsString('standing_orders', $system($extra));
         }
+        $journal = $system(['questJournal' => ['complete' => true, 'quests' => [
+            ['name' => 'The Golden Claw', 'objectives' => ['Find the claw'], 'active' => false],
+            ['name' => 'Bleak Falls Barrow', 'objectives' => ['Retrieve the Dragonstone']],
+        ]]]);
+        $this->assertStringContainsString(
+            "\n- Bleak Falls Barrow (active): Retrieve the Dragonstone\n- The Golden Claw: Find the claw\n</quest_journal>",
+            $journal
+        );
     }
 
     /**

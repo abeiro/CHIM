@@ -3,12 +3,77 @@
 #include "features/connection/ConnectionNotice.h"
 #include "skyrim/GameTask.h"
 
+#include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "features/connection/ServerHandshake.h"
 #include "net/ServerSocket.h"
+#include "features/plugins/PluginSync.h"
 #include "ui/ChatView.h"
 
+#include <string_view>
+
 namespace chim {
+    namespace {
+        // Never echo credentials, query strings, fragments or arbitrary path tokens into a screenshot.
+        std::string displayAddress(std::string_view argUrl) {
+            if (argUrl.empty()) {
+                return "(empty)";
+            }
+            const auto scheme = argUrl.find("://");
+            if (scheme == std::string_view::npos || (argUrl.substr(0, scheme) != "http" && argUrl.substr(0, scheme) != "ws" &&
+                argUrl.substr(0, scheme) != "https" && argUrl.substr(0, scheme) != "wss")) {
+                return "(invalid address hidden)";
+            }
+            auto rest = argUrl.substr(scheme + 3);
+            const auto delimiter = rest.find_first_of("/?#");
+            if (delimiter != std::string_view::npos && rest.find('@', delimiter) != std::string_view::npos) {
+                return "(ambiguous address hidden)";
+            }
+            const auto suffix = rest.find_first_of("?#");
+            rest = rest.substr(0, suffix);
+            const auto slash = rest.find('/');
+            auto host = rest.substr(0, slash);
+            const auto user = host.rfind('@');
+            if (user != std::string_view::npos) {
+                host.remove_prefix(user + 1);
+            }
+            constexpr auto HOST_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_:[]";
+            if (host.empty() || host.size() > 128 || host.find_first_not_of(HOST_CHARS) != std::string_view::npos) {
+                return "(invalid or long address hidden)";
+            }
+            // Reject malformed user information that could otherwise look like a host and port.
+            const auto bracket = host.find(']');
+            if (host.starts_with('[')) {
+                if (bracket == std::string_view::npos || host.substr(1, bracket - 1).find_first_not_of("0123456789abcdefABCDEF:.") != std::string_view::npos ||
+                    (bracket + 1 < host.size() && host[bracket + 1] != ':')) {
+                    return "(invalid address hidden)";
+                }
+            } else if (host.find_first_of("[]") != std::string_view::npos) {
+                return "(invalid address hidden)";
+            }
+            const auto port = host.find(':', host.starts_with('[') ? bracket + 1 : 0);
+            if (port != std::string_view::npos && (port == 0 || port + 1 == host.size() ||
+                host.find_first_not_of("0123456789", port + 1) != std::string_view::npos)) {
+                return "(invalid address hidden)";
+            }
+            std::string address(argUrl.substr(0, scheme + 3));
+            address += host;
+            if (slash != std::string_view::npos) {
+                const auto path = rest.substr(slash);
+                if (path == "/" || path == "/chim" || path == "/chim/" || path == "/ws" || path == "/chim/ws" ||
+                    path == "/api/v1" || path == "/chim/api/v1") {
+                    address += path;
+                } else {
+                    address += "/[redacted]";
+                }
+            }
+            if (user != std::string_view::npos || suffix != std::string_view::npos) {
+                address += " [redacted]";
+            }
+            return address;
+        }
+    }
+
     ConnectionNotice& ConnectionNotice::get() {
         // Heap allocated and never deleted, like the network clients that report to it.
         static auto* instance = new ConnectionNotice();
@@ -29,30 +94,48 @@ namespace chim {
         ServerHandshake::get().onSocketConnected();
     }
 
-    void ConnectionNotice::onSocketDisconnected(bool argWasOpen) {
+    void ConnectionNotice::onSocketDisconnected(bool argWasOpen, const std::string& argDetail) {
         // Repeated failed retries keep the state unchanged, so they show nothing new. The handshake
         // forgets the build of the connection that ended.
         ServerHandshake::get().onSocketDisconnected();
         std::lock_guard lock(stateMutex);
+        if (!socketDown || !socketEverOpen) {
+            socketDetail = argDetail;
+        }
         socketDown = true;
         socketEverOpen = socketEverOpen || argWasOpen;
         updateLocked();
     }
 
-    void ConnectionNotice::onApiResult(bool argReachable, std::optional<std::uint64_t> argProbeGeneration, bool argReceiptProbe) {
+    void ConnectionNotice::onApiResult(const ApiResponse& argResponse, const std::string& argPath, std::optional<std::uint64_t> argProbeGeneration, bool argReceiptProbe) {
         // Called after every request; only a change of the answer can change what is shown. The
         // handshake hears every result first, outside stateMutex: a failure forgets the server
         // version even while the socket stays open, and the next reached request asks again.
         // A receipt probe from an older generation returns before either side changes. A reachable
         // probe's success does not: the server answered, so the notice can clear.
-        if (!ServerHandshake::get().onApiResult(argReachable, argProbeGeneration, argReceiptProbe)) {
+        const bool reachable = argResponse.connected;
+        if (!ServerHandshake::get().onApiResult(reachable, argProbeGeneration, argReceiptProbe)) {
             return;
         }
         std::lock_guard lock(stateMutex);
-        if (apiDown == !argReachable) {
+        if (argPath == HEALTH_PATH) {
+            healthAnsweredAt = {};
+        }
+        if (!reachable) {
+            apiDetail = argResponse.status ? "HTTP " + std::to_string(argResponse.status) : argResponse.error;
+            healthAnsweredAt = {};
+            apiAnsweredAt = {};
+        } else if (argResponse.status >= 200 && argResponse.status < 300) {
+            apiAnsweredAt = std::chrono::steady_clock::now();
+            if (argPath == HEALTH_PATH && argResponse.body.is_object() && argResponse.body.contains("status") &&
+                argResponse.body["status"] == "ok") {
+                healthAnsweredAt = apiAnsweredAt;
+            }
+        }
+        if (apiDown == !reachable) {
             return;
         }
-        apiDown = !argReachable;
+        apiDown = !reachable;
         updateLocked();
     }
 
@@ -149,9 +232,59 @@ namespace chim {
         return API_UNREACHABLE;
     }
 
+    std::string ConnectionNotice::warningMessage() const {
+        // Read the latest evidence together. A successful request is not necessarily a health check.
+        const auto& config = Config::get();
+        const auto addresses = "\nApiUrl: " + displayAddress(config.apiUrl) + "\nSocketUrl: " + displayAddress(config.socketUrl);
+        std::lock_guard lock(stateMutex);
+        if (!downReported) {
+            return {};
+        }
+        const auto now = std::chrono::steady_clock::now();
+        const bool recentHealth = healthAnsweredAt != std::chrono::steady_clock::time_point{} && now - healthAnsweredAt < std::chrono::seconds(30);
+        const bool recentApi = apiAnsweredAt != std::chrono::steady_clock::time_point{} && now - apiAnsweredAt < std::chrono::seconds(30);
+        const bool socketOpen = socketEverOpen && !socketDown && !socketDisabled;
+        std::string message = reasonLocked() + addresses;
+        if (socketDown && !socketDetail.empty()) {
+            message += "\nSocket: " + socketDetail;
+        }
+        if (apiDown && !apiDetail.empty()) {
+            message += "\nAPI: " + apiDetail;
+        }
+        if (socketDown && recentApi) {
+            message += recentHealth ? "\nHealth check passed in the last 30 seconds, but the socket failed." : "\nThe API answered in the last 30 seconds, but the socket failed.";
+        } else if (apiDown && socketOpen) {
+            message += "\nThe socket is open, but the API failed.";
+        }
+        message += "\n\nLikely causes";
+        if (apiDisabled || socketDisabled) {
+            if (apiDisabled) {
+                message += "\n• Check ApiUrl in chim.ini. Use http:// and a valid host.";
+            }
+            if (socketDisabled) {
+                message += "\n• Check SocketUrl in chim.ini. Use ws:// or http://.";
+            }
+            message += "\n• A blank SocketUrl uses ApiUrl plus /ws.\n• Restart the game after correcting chim.ini.";
+        } else if (socketDown && socketEverOpen) {
+            message += recentApi ? "\n• Check the socket port and proxy settings." :
+                "\n• DwemerDistro may have stopped or restarted during a WSL restart or Compact Distro.";
+            message += "\n• The network connection may have dropped.\n• CHIM will reconnect automatically.";
+        } else if ((socketDown && recentApi) || (apiDown && socketOpen)) {
+            message += "\n• Check the failing address and port in chim.ini."
+                "\n• Check that the proxy forwards both HTTP and WebSocket traffic."
+                "\n• Check firewall and antivirus rules for that port.";
+        } else {
+            message += "\n• In DwemerDistro, select Start Server and wait for Server is Running."
+                "\n• Check ApiUrl in chim.ini. The shipped default is http://127.0.0.1:8081/chim."
+                "\n• Check firewall or antivirus rules. For a remote server use its network address instead of 127.0.0.1."
+                "\n• If the CHIM server crashed, restart it in DwemerDistro.";
+        }
+        message += "\n\nStill stuck? In DwemerDistro use LOGS > Generate Distro Debugging Logs.";
+        return message;
+    }
+
     void ConnectionNotice::showLocked(const std::string& argText) {
-        // The HUD notification and the chat page are engine and UI work, so they run as a game task.
-        // The chat line matters because the HUD is hidden while the chat has focus.
+        // The dialog and chat history both belong to the current game thread.
         if (!hudReady) {
             return;
         }
@@ -168,9 +301,13 @@ namespace chim {
         lastShownAt = now;
         spdlog::info("server_link_notice text=\"{}\"", argText);
         // A notice still queued when its game ends is not written into the next game's Recent Context.
-        GameTask::add(tasks, [argText, epoch = LoadEpoch::current()]() {
-            RE::SendHUDMessage::ShowHUDMessage(argText.c_str(), nullptr, false);
+        GameTask::add(tasks, [this, argText, epoch = LoadEpoch::current()]() {
             if (epoch == LoadEpoch::current()) {
+                if (argText == LINK_RESTORED) {
+                    PluginSync::get().setConnectionWarning({});
+                } else {
+                    PluginSync::get().setConnectionWarning([this]() { return warningMessage(); });
+                }
                 ChatView::addLine({}, argText, "system");
             }
         });
