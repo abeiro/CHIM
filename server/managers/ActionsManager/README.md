@@ -575,7 +575,8 @@ answer sends nothing. The reply's last line waits for it.
    a sale, `take_gold_from_player` (the game asks the player before gold moves) and
    `give_gold_to` (the NPC's own gold), never for a custom bounty. Other numbers in the line are
    allowed when a word follows them, as in "2 apples for 10 gold"; "100 or 200 gold" stays
-   ambiguous and gives no amount. When two
+   ambiguous and gives no amount. A spelled-out number counts the same as digits: "five gold" is
+   5 and "a hundred and fifty septims" is 150, so "five or ten gold" is ambiguous too. When two
    or more checked modes of one donor group are in that list, those options name the selector
    and the mode; the key still returns the leaf. The model
    picks an opaque key or `none`. It does not write a target, item or amount. Options whose lines
