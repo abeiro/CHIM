@@ -71,7 +71,7 @@
         book: {entries: [], more: false, filter: 'all'},
         diarists: [], diaristsLoaded: false, diaristsRead: 0,
         // The book view: its pages, the first page on show, whether two pages show side by side, and the width they fit.
-        pages: [], at: 0, wide: false, width: 0, turning: false,
+        pages: [], at: 0, wide: false, width: 0, height: 0, turning: false, bookRender: 0,
     };
 
     if (!UUID.test(playthroughId || '') || !UUID.test(sessionId || '')) {
@@ -195,7 +195,7 @@
         el('div', {class: 'rd-page-body'},
             el('p', {class: 'rd-title-kicker'}, 'The diary of'),
             el('h2', {class: 'rd-title-name'}, displayName()),
-            el('p', {class: 'rd-title-ornament', 'aria-hidden': 'true'}, '❦'),
+            flourish(),
             el('p', {class: 'rd-title-span'}, dateSpan(entries)),
             el('p', {class: 'rd-title-count'}, entryCount(entries.length))));
 
@@ -219,21 +219,27 @@
         entriesBody.replaceChildren(...nodes);
     };
 
-    // ---- Book view: pages laid out to fit, two side by side on wide screens ----
+    // ---- Book view: handwritten parchment pages, two side by side on wide screens ----
+    // Pages are laid out only once the diary fonts have loaded, or a later swap would overflow them.
+    const fontsReady = Promise.all([document.fonts.load('1em DiaryHand'), document.fonts.load('1em DiaryTitle')]).catch(() => null);
     const blankPage = () => el('div', {class: 'rd-page rd-page-blank'}, el('div', {class: 'rd-page-body'}));
     const pageAt = index => (state.pages[index] ? state.pages[index].node.cloneNode(true) : blankPage());
+    // A short ink flourish between entries.
+    const flourish = () => el('div', {class: 'rd-page-rule', 'aria-hidden': 'true'});
 
-    // Lays the entries (oldest first) out on pages of the stage's size; a paragraph that does not fit splits between words.
+    // Lays the entries (oldest first) out on pages of the stage's size; a paragraph that does not fit splits between
+    // words. Each page records the entries on it (ids) and the entries that begin on it (starts).
     const paginate = (entries, stage) => {
-        const pages = [{node: titlePage(entries), ids: []}];
+        const pages = [{node: titlePage(entries), ids: [], starts: []}];
         let page = null;
         const body = () => page.node.firstChild;
         const fits = () => body().scrollHeight <= body().clientHeight + 1;
         const fresh = () => {
-            page = {node: el('div', {class: 'rd-page'}, el('div', {class: 'rd-page-body'}), el('div', {class: 'rd-page-no'}, String(pages.length))), ids: []};
+            page = {node: el('div', {class: 'rd-page'}, el('div', {class: 'rd-page-body'}), el('div', {class: 'rd-page-no'}, String(pages.length))), ids: [], starts: []};
             pages.push(page);
             stage.replaceChildren(page.node);
         };
+        const mark = id => { if (!page.ids.includes(id)) page.ids.push(id); };
         // Places nodes that must stay together, on a new page when they do not fit on this one.
         const place = (nodes, id) => {
             if (!page) fresh();
@@ -243,9 +249,10 @@
                 fresh();
                 body().append(...nodes);
             }
-            if (!page.ids.includes(id)) page.ids.push(id);
+            mark(id);
+            page.starts.push(id);
         };
-        // The date and meta of the entry being placed, moved along when not even its first words fit under them.
+        // The date and time of the entry being placed, moved along when not even its first words fit under them.
         let head = null;
         const placeText = (text, id) => {
             if (!page) fresh();
@@ -253,7 +260,7 @@
             while (words.length) {
                 const p = el('p', {text: words.join(' ')});
                 body().append(p);
-                if (!page.ids.includes(id)) page.ids.push(id);
+                mark(id);
                 if (fits()) { head = null; return; }
                 // The most words that fit here, found by halving.
                 let low = 0, high = words.length;
@@ -265,9 +272,11 @@
                 if (low === 0 && head && head.every(node => node.parentNode === body()) && body().childElementCount > head.length + 1) {
                     p.remove();
                     head.forEach(node => node.remove());
+                    page.starts = page.starts.filter(start => start !== id);
                     fresh();
                     body().append(...head);
-                    if (!page.ids.includes(id)) page.ids.push(id);
+                    mark(id);
+                    page.starts.push(id);
                     head = null;
                     continue;
                 }
@@ -289,26 +298,29 @@
                 date = entry.game_date;
                 nodes.push(el('h3', {class: 'rd-page-date'}, date));
             }
-            nodes.push(entryMeta(entry));
+            if (typeof entry.game_time === 'string') nodes.push(el('p', {class: 'rd-page-time'}, entry.game_time));
             place(nodes, entry.id);
             head = nodes;
             for (const part of paragraphs(entry.text)) placeText(part, entry.id);
-            if (page) body().append(el('p', {class: 'rd-page-rule', 'aria-hidden': 'true'}, '~'));
+            if (page) body().append(flourish());
             if (page && !fits()) body().lastChild.remove();
         }
         return pages;
     };
 
-    const spreadLabel = () => {
-        const last = state.pages.length - 1;
-        const shown = state.wide ? [state.at, Math.min(state.at + 1, last)] : [state.at];
-        const names = shown.map(index => (index === 0 ? 'Title' : String(index)));
-        return `${state.wide && shown[0] !== shown[1] ? `${names[0]}–${names[1]}` : names[0]} of ${last}`;
-    };
     const step = () => (state.wide ? 2 : 1);
     const lastStart = () => (state.wide ? Math.floor((state.pages.length - 1) / 2) * 2 : state.pages.length - 1);
+    // Where the reader is: the title page, or the numbered pages on show, out of the numbered pages.
+    const spreadLabel = () => {
+        const total = state.pages.length - 1;
+        const first = state.at;
+        const last = state.wide ? Math.min(state.at + 1, total) : state.at;
+        if (first === 0 && last === 0) return 'Title page';
+        if (first === 0) return `Title page and page 1 of ${total}`;
+        return first === last ? `Page ${first} of ${total}` : `Pages ${first}–${last} of ${total}`;
+    };
 
-    // Shows the pages from state.at, without animation.
+    // Shows the pages from state.at, without animation, with the page-edge turn zones on top.
     const showSpread = () => {
         const view = entriesBody.querySelector('.rd-bookview');
         if (!view) return;
@@ -316,10 +328,14 @@
         const slots = state.wide ? [pageAt(state.at), pageAt(state.at + 1)] : [pageAt(state.at)];
         slots[0].classList.add('rd-left');
         if (slots[1]) slots[1].classList.add('rd-right');
-        spread.replaceChildren(...slots);
+        const edges = [];
+        if (state.at > 0) edges.push(el('div', {class: 'rd-edge is-prev', title: 'Previous page', 'aria-hidden': 'true', onclick: () => turn(-1)}));
+        if (state.at < lastStart()) edges.push(el('div', {class: 'rd-edge is-next', title: 'Next page', 'aria-hidden': 'true', onclick: () => turn(1)}));
+        spread.replaceChildren(...slots, ...edges);
         view.querySelector('[data-rd-counter]').textContent = spreadLabel();
         view.querySelector('[data-rd-prev]').disabled = state.at <= 0;
         view.querySelector('[data-rd-next]').disabled = state.at >= lastStart();
+        view.querySelector('.rd-book-nav').hidden = lastStart() === 0;
     };
 
     // Turns the page forward (1) or back (-1): a leaf with the old page on its front and the new one on its back folds over.
@@ -331,10 +347,11 @@
         if (!spread || reducedMotion.matches) {
             state.at = target;
             showSpread();
-            announce(`Pages ${spreadLabel()}.`);
+            announce(`${spreadLabel()}.`);
             return;
         }
         state.turning = true;
+        spread.querySelectorAll('.rd-edge').forEach(edge => edge.remove());
         const forward = direction > 0;
         let front, back;
         if (state.wide) {
@@ -348,7 +365,7 @@
         } else {
             const next = pageAt(target);
             next.classList.add('rd-left');
-            spread.firstChild.replaceWith(next);
+            spread.querySelector('.rd-left').replaceWith(next);
             front = pageAt(state.at);
             back = blankPage();
         }
@@ -364,47 +381,61 @@
             state.turning = false;
             state.at = target;
             showSpread();
-            announce(`Pages ${spreadLabel()}.`);
+            announce(`${spreadLabel()}.`);
         };
         leaf.addEventListener('transitionend', finish, {once: true});
         setTimeout(finish, 900);
     };
 
-    // Lays out the book for the current width, keeping the entry that was open in view (or opening the newest spread).
-    const renderBookView = (shown, {keepPlace = false} = {}) => {
-        const anchor = keepPlace ? state.pages[state.at]?.ids[0] ?? null : null;
+    // Lays out the book for the current width and window height. It opens where the newest entry begins, or, when laid
+    // out again, where the reader was.
+    const renderBookView = async (shown, {keepPlace = false} = {}) => {
+        const anchor = keepPlace && state.pages[state.at] ? state.pages[state.at].starts[0] ?? state.pages[state.at].ids[0] ?? null : shown[0].id;
+        const render = ++state.bookRender;
+        await fontsReady;
+        if (render !== state.bookRender) return;
         const width = entriesBody.clientWidth;
         state.wide = width >= SPREAD_MIN_WIDTH;
         state.width = width;
-        const pageWidth = state.wide ? Math.min(440, Math.floor((width - 24) / 2)) : Math.min(460, width - 28);
-        // A page is a little taller than wide, short enough for the whole spread and its buttons to fit the window.
-        const pageHeight = Math.max(420, Math.min(Math.round(pageWidth * 1.4), window.innerHeight - 250));
+        state.height = window.innerHeight;
         const spread = el('div', {class: `rd-spread${state.wide ? ' is-wide' : ''}`});
-        const view = el('div', {class: 'rd-bookview', tabindex: '0', role: 'region', 'aria-label': `Diary of ${displayName()}. Use the arrow keys to turn the pages.`,
-            style: `--rd-page-w: ${pageWidth}px; --rd-page-h: ${pageHeight}px`},
-        spread,
-        el('div', {class: 'rd-book-nav'},
-            el('button', {type: 'button', class: 'secondary-button', 'data-rd-prev': '', 'aria-label': 'Previous pages', onclick: () => turn(-1)}, '‹ Back'),
-            el('span', {class: 'rd-counter', 'data-rd-counter': ''}),
-            el('button', {type: 'button', class: 'secondary-button', 'data-rd-next': '', 'aria-label': 'Next pages', onclick: () => turn(1)}, 'Next ›')));
+        const view = el('div', {class: 'rd-bookview', tabindex: '0', role: 'region', 'aria-label': `Diary of ${displayName()}. Use the arrow keys to turn the pages.`},
+            spread,
+            el('div', {class: 'rd-book-nav'},
+                el('button', {type: 'button', class: 'secondary-button', 'data-rd-prev': '', 'aria-label': 'Previous page', onclick: () => turn(-1)}, '‹'),
+                el('span', {class: 'rd-counter', 'data-rd-counter': ''}),
+                el('button', {type: 'button', class: 'secondary-button', 'data-rd-next': '', 'aria-label': 'Next page', onclick: () => turn(1)}, '›')));
         entriesBody.replaceChildren(view);
+        // The spread and its page buttons fit the window below the toolbar when there is room; a page stays taller than wide.
+        const top = view.getBoundingClientRect().top + window.scrollY;
+        const room = Math.max(380, window.innerHeight - top - 76);
+        let pageWidth = state.wide ? Math.min(440, Math.floor((width - 24) / 2)) : Math.min(460, width - 28);
+        let pageHeight = Math.min(Math.round(pageWidth * 1.4), room);
+        if (state.wide && pageHeight < pageWidth * 1.25) pageWidth = Math.round(pageHeight / 1.25);
+        if (!state.wide) pageHeight = Math.round(pageWidth * 1.4);
+        view.style.setProperty('--rd-page-w', `${pageWidth}px`);
+        view.style.setProperty('--rd-page-h', `${pageHeight}px`);
         // Pages are measured in a hidden copy of one page slot, then shown as copies.
         const stage = el('div', {class: 'rd-spread rd-measure', 'aria-hidden': 'true'});
         view.append(stage);
-        const chronological = [...shown].reverse();
-        state.pages = paginate(chronological, stage);
+        state.pages = paginate([...shown].reverse(), stage);
         stage.remove();
-        // An entry can run over several pages; the last of them is where the reader was.
-        const found = anchor === null ? -1 : state.pages.findLastIndex(page => page.ids.includes(anchor));
-        const index = found >= 0 ? found : state.pages.length - 1;
+        let index = anchor === null ? -1 : state.pages.findIndex(page => page.starts.includes(anchor));
+        if (index < 0 && anchor !== null) index = state.pages.findIndex(page => page.ids.includes(anchor));
+        if (index < 0) index = state.pages.length - 1;
         state.at = state.wide ? Math.floor(index / 2) * 2 : index;
         state.turning = false;
         showSpread();
-        spread.addEventListener('click', event => {
-            if (!state.wide || state.turning) return;
-            if (event.target.closest('.rd-right')) turn(1);
-            else if (event.target.closest('.rd-left')) turn(-1);
+        // A horizontal swipe turns the page on touch screens.
+        let swipe = null;
+        spread.addEventListener('pointerdown', event => { if (event.pointerType !== 'mouse') swipe = {x: event.clientX, y: event.clientY}; });
+        spread.addEventListener('pointerup', event => {
+            if (!swipe) return;
+            const dx = event.clientX - swipe.x, dy = event.clientY - swipe.y;
+            swipe = null;
+            if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) turn(dx < 0 ? 1 : -1);
         });
+        spread.addEventListener('pointercancel', () => { swipe = null; });
         view.addEventListener('keydown', event => {
             if (event.key === 'ArrowRight' || event.key === 'PageDown') { event.preventDefault(); turn(1); }
             else if (event.key === 'ArrowLeft' || event.key === 'PageUp') { event.preventDefault(); turn(-1); }
@@ -416,11 +447,11 @@
     const renderEntries = ({keepPlace = false} = {}) => {
         const {entries, more, filter} = state.book;
         const present = new Set(entries.map(entry => SOURCES[entry.provenance].filter));
-        const choices = FILTERS.filter(([key]) => key === 'all' || present.has(key));
-        // The source filter appears only when the loaded entries come from more than one place.
-        filterSelect.hidden = choices.length < 3;
-        filterSelect.replaceChildren(...choices.map(([key, label]) => el('option', {value: key}, label)));
+        // The source filter keeps its place in the toolbar; it lists only the sources this diary has.
+        filterSelect.hidden = entries.length === 0;
+        filterSelect.replaceChildren(...FILTERS.filter(([key]) => key === 'all' || present.has(key)).map(([key, label]) => el('option', {value: key}, label)));
         filterSelect.value = filter;
+        filterSelect.disabled = present.size < 2;
         const shown = shownEntries();
         const known = state.diarists.find(item => item.character_id === state.character);
         if (entries.length === 0) sub.textContent = '';
@@ -434,6 +465,7 @@
         } else if (state.view === 'book') {
             renderBookView(shown, {keepPlace});
         } else {
+            state.bookRender++;
             renderList(shown);
         }
     };
@@ -486,25 +518,21 @@
         }
     };
 
-    // ---- Export: the open diary as printable pages, saved as a PDF from the browser's print dialog ----
+    // ---- Export: the open diary as A5 parchment pages, saved as a PDF from the browser's print dialog ----
     const exportPdf = async () => {
         if (state.character === null || state.stale) return;
         exportButton.disabled = true;
         if (state.book.more && !(await loadEntries({older: true, all: true}))) return;
         const entries = [...shownEntries()].reverse();
         if (!entries.length) { setControls(); return; }
-        const content = [];
-        let date = null;
-        for (const entry of entries) {
-            if (entry.game_date !== date) {
-                date = entry.game_date;
-                content.push(el('h3', {class: 'rd-print-date'}, date));
-            }
-            content.push(el('section', {class: 'rd-print-entry'}, entryMeta(entry), paragraphs(entry.text).map(part => el('p', {text: part}))));
-        }
-        const cover = titlePage(entries).firstChild;
-        cover.className = 'rd-print-title';
-        const root = el('div', {class: 'rd-print'}, cover, el('div', {class: 'rd-print-body'}, content));
+        await fontsReady;
+        // The print copy uses the book's own pages at A5 size, laid out off screen and printed one page per sheet.
+        const stage = el('div', {class: 'rd-spread rd-measure', 'aria-hidden': 'true'});
+        const root = el('div', {class: 'rd-print', style: '--rd-page-w: 148mm; --rd-page-h: 210mm'}, stage);
+        document.body.append(root);
+        const pages = paginate(entries, stage);
+        stage.remove();
+        root.append(...pages.map(page => page.node));
         const previousTitle = document.title;
         const cleanUp = () => {
             root.remove();
@@ -513,7 +541,6 @@
             window.removeEventListener('afterprint', cleanUp);
             setControls();
         };
-        document.body.append(root);
         document.documentElement.classList.add('rd-printing');
         // The browser offers the document title as the PDF's file name.
         document.title = `Diary of ${displayName()}`;
@@ -573,14 +600,17 @@
     }
     refreshButton.addEventListener('click', () => { loadEntries(); loadDiarists(); });
     exportButton.addEventListener('click', exportPdf);
-    // The book is laid out again when its width changes enough to change the page size.
+    // The book is laid out again when its width or the window height changes enough to change the page size.
     let resizeTimer = 0;
-    new ResizeObserver(() => {
+    const relayout = () => {
         clearTimeout(resizeTimer);
         resizeTimer = setTimeout(() => {
-            if (state.view === 'book' && state.pages.length && Math.abs(entriesBody.clientWidth - state.width) > 8) renderEntries({keepPlace: true});
+            if (state.view !== 'book' || !state.pages.length) return;
+            if (Math.abs(entriesBody.clientWidth - state.width) > 8 || Math.abs(window.innerHeight - state.height) > 24) renderEntries({keepPlace: true});
         }, 150);
-    }).observe(entriesBody);
+    };
+    new ResizeObserver(relayout).observe(entriesBody);
+    window.addEventListener('resize', relayout);
 
     const initial = new URLSearchParams(window.location.search).get('character');
     if (initial !== null && validCharacter(initial)) chooseAuthor(Number(initial), '', {updateUrl: false});
