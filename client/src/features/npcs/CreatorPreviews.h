@@ -37,6 +37,7 @@ namespace chim {
         static constexpr unsigned STILL_WIDTH = 240;
         static constexpr unsigned STILL_HEIGHT = 384;
 
+        // The one instance, created on first use.
         static CreatorPreviews& get();
 
         // Connects the live-view events. Call once after data is loaded.
