@@ -227,8 +227,8 @@ namespace chim {
         nlohmann::json facts;
         std::int64_t character = 0;
         if (!masked) {
-            const auto corner = Papyrus::getConfigNumber(nullptr, "Menu.InfoHudCorner");
-            const bool stacked = ChatView::isContextVisible() && corner == Papyrus::getConfigNumber(nullptr, "Chat.ContextCorner");
+            const auto corner = Papyrus::infoHudCorner();
+            const bool stacked = ChatView::isContextVisible() && corner == Papyrus::contextCorner();
             facts = {{"speaking", AudioManager::get().playingId() != 0}, {"target", nullptr}, {"corner", corner}, {"stacked", stacked}};
             if (const auto ref = crosshairActor()) {
                 facts["target"] = {{"name", Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES)},

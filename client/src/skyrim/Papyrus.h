@@ -25,6 +25,11 @@ namespace chim {
         // the plugin still works, but scripts calling CHIM_Functions then fail.
         static bool install();
 
+        // Read the saved context corner, falling back to the startup value before the first edit.
+        static float contextCorner() { return getConfigNumber(nullptr, "Chat.ContextCorner"); }
+        // The HUD reads its corner on the next refresh after a settings change.
+        static float infoHudCorner() { return getConfigNumber(nullptr, "Menu.InfoHudCorner"); }
+
         // Papyrus script with CHIM's global helper functions, papyrus/Source/CHIM_Helpers.psc.
         static constexpr auto HELPERS_SCRIPT = "CHIM_Helpers";
 

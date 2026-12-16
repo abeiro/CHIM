@@ -736,7 +736,7 @@ namespace chim {
         // The page stays shown either way: the narrator cue and the focused chat live in it too.
         contextVisible = argVisible;
         callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible},
-            {"corner", Papyrus::getConfigNumber(nullptr, "Chat.ContextCorner")}}.dump());
+            {"corner", Papyrus::contextCorner()}}.dump());
     }
 
     void ChatView::toggleContextFromKey() {
