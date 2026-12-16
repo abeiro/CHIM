@@ -70,10 +70,7 @@ final class PlaythroughDAO
     public const APPEARANCE_MAX_LENGTH = 1400;
 
     // The playthrough columns a background read or write returns; the speech style, audience and appearance are added only when asked for.
-    // background_updated_at has no zone and NOW() writes it in the session's zone (the server's own, such as
-    // Europe/Madrid); it is read back in UTC.
-    private const BACKGROUND_SELECT = 'playthrough_id, player_background, background_revision, '
-        . "(background_updated_at AT TIME ZONE current_setting('TimeZone')) AT TIME ZONE 'UTC' AS background_updated_at";
+    private const BACKGROUND_SELECT = 'playthrough_id, player_background, background_revision, background_updated_at';
     // The optional values a background write may carry, by view key, with the column each one is stored in.
     private const BACKGROUND_OPTIONAL_COLUMNS = [
         'speech_style' => 'player_speech_style',
@@ -1210,7 +1207,7 @@ final class PlaythroughDAO
             'playthrough_id' => (string) $row['playthrough_id'],
             'background' => (string) $row['player_background'],
             'revision' => (int) $row['background_revision'],
-            // Read in UTC (BACKGROUND_SELECT) and sent with its zone, so browsers show their own local time.
+            // Stored without a zone in UTC (Database runs sessions in UTC); sent with its zone, so browsers show local time.
             'updated_at' => $row['background_updated_at'] === null ? null
                 : str_replace(' ', 'T', (string) $row['background_updated_at']) . 'Z',
         ];
