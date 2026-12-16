@@ -324,6 +324,8 @@
     var nobodyListening = false;
     // The target name last shown, for the message box's placeholder.
     var targetLabel = '';
+    var targetTimer;
+    var targetSignature = '';
     // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
     var directArmed = false;
     // The chat modes the server lists, [{key, name, icon, color}], in its order; Rotate is the fixed tile after them.
@@ -627,15 +629,16 @@
     var groupCell = '';
 
     // Shows the game's target in the Current Target tile and the read-only Targets row.
-    function showTargetName(name, livePortrait) {
+    function showTargetName(name, livePortrait, automatic) {
+        var label = automatic && name ? 'Auto' : name;
         if (!chat.hidden && draftTarget === 'npc') {
-            window.chimAnnounce('target', opening + ':' + name, name ? 'Talking to ' + name : 'No target');
+            window.chimAnnounce('target', opening + ':' + label, label ? (automatic ? 'Auto' : 'Talking to ' + label) : 'No target');
         }
-        target.textContent = name || 'No target';
+        target.textContent = label || 'No target';
         target.classList.toggle('no-target', !name);
         // The title bar's presence dot is dimmed while nobody would answer.
         target.parentElement.classList.toggle('is-empty', !name);
-        target.title = name;
+        target.title = label;
         var previous = document.getElementById('chat-live-portrait');
         if (previous) { previous.remove(); }
         targetRail.textContent = name || 'No target';
@@ -650,7 +653,7 @@
             window.chimPortrait(portrait, livePortrait, '');
         }
         nobodyListening = !name && draftTarget === 'npc';
-        targetLabel = name;
+        targetLabel = automatic ? '' : name;
         updateTalkControls();
         updatePlaceholder();
     }
@@ -668,6 +671,8 @@
             input.placeholder = SPEECH_PLACEHOLDERS[speechMode] + (targetLabel || 'the NPCs') + '…';
         } else if (cheatMode && draftTarget === 'npc') {
             input.placeholder = 'Cheat Mode: say what ' + (targetLabel || 'the NPC') + ' feels, says or does. Enter sends.';
+        } else if (draftTarget === 'npc' && !targetLabel) {
+            input.placeholder = 'Say something… Enter sends, Shift+Enter adds a line.';
         } else if (draftTarget === 'assistant') {
             input.placeholder = 'Ask ' + (assistantState.name || 'the assistant') + ' about CHIM or DwemerDistro. Enter sends.';
         } else {
@@ -1871,6 +1876,7 @@
         closeTileMenu(soulgazeSelector, false);
         soulgazeButton.disabled = true;
         chat.hidden = true;
+        clearInterval(targetTimer);
         setContextPlacement(false);
         showNarrator(null);
         clearWebCode();
@@ -2717,6 +2723,12 @@
         }
         hideCue();
         chat.hidden = false;
+        clearInterval(targetTimer);
+        targetTimer = setInterval(function () {
+            if (draftTarget === 'npc' && !targetList.closest('[hidden]') && !targetLabel) {
+                sendCommand({action: 'refreshTargets', token: draftToken, opening: opening});
+            }
+        }, 750);
         setContextPlacement(true);
         var token = data.token;
         var currentTarget = 'npc';
@@ -2749,7 +2761,8 @@
         disarmDeleteEvents();
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
-        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '', currentTarget === 'npc' ? data.livePortrait : '');
+        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '', currentTarget === 'npc' ? data.livePortrait : '', currentTarget === 'npc');
+        targetSignature = '';
         // Smart Wait lasts until it is used or the window closes; the plugin says whether this opening offers it.
         smartWait = false;
         smartWaitOffer = data.smartWait && typeof data.smartWait === 'object'
@@ -2830,13 +2843,22 @@
     // Lists the NPCs the player can choose to talk to: Auto first, then each NPC in reach with their distance in metres.
     var targetList = document.getElementById('chat-target-list');
     var UNITS_PER_METRE = 70;
-    function showTargets(targets) {
-        targetList.textContent = '';
+    function showTargets(targets, data) {
         var anyChosen = targets.some(function (target) { return target.chosen; });
-        document.getElementById('chat-target-rail-row').hidden = anyChosen;
+        if (draftTarget === 'npc' && typeof data.target === 'string' && (!data.targetsOnly || targetRail.textContent !== (data.target || 'No target') || anyChosen)) {
+            showTargetName(data.target, data.livePortrait, !anyChosen);
+        }
+        // Keep the rail as a fallback only when the listener has no chip.
+        document.getElementById('chat-target-rail-row').hidden = anyChosen || targets.some(function (item) { return item.rid === data.answerRid; });
         var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
             return {rid: target.rid, name: target.name, object: target.object, note: (target.object ? 'Object · ' : '') + Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
         }));
+        // Sub-metre movement should leave the buttons and keyboard focus alone.
+        var signature = JSON.stringify([entries, data.answerRid]);
+        if (signature === targetSignature) { return; }
+        targetSignature = signature;
+        var focused = targetList.contains(document.activeElement) ? document.activeElement.dataset.rid : null;
+        targetList.textContent = '';
         entries.forEach(function (entry) {
             var item = document.createElement('li');
             var button = document.createElement('button');
@@ -2850,6 +2872,12 @@
             button.setAttribute('aria-pressed', entry.chosen ? 'true' : 'false');
             button.title = entry.rid === '' ? 'Talk to the NPC you look at, or the nearest' : 'Talk to ' + entry.name;
             name.className = 'chatbox-target-name';
+            button.dataset.rid = entry.rid;
+            if (!anyChosen && entry.rid && entry.rid === data.answerRid) {
+                button.classList.add('will-answer');
+                button.title += ' · Will answer';
+                button.setAttribute('aria-label', entry.name + ', ' + entry.note + ', Will answer');
+            }
             name.textContent = entry.name;
             note.className = 'chatbox-target-distance';
             note.textContent = entry.note;
@@ -2860,33 +2888,34 @@
             });
             item.appendChild(button);
             targetList.appendChild(item);
+            if (entry.rid === focused) { button.focus(); }
         });
     }
 
     window.chim4ChatSetGroup = function (json) {
         var data = parse(json);
-        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken
-            || typeof data.limit !== 'number' || data.limit < 1 || data.limit > 8 || Math.floor(data.limit) !== data.limit
-            || !Array.isArray(data.choices) || data.choices.length > 8
-            || typeof data.connection !== 'string' || !CONTEXT_PATTERN.test(data.connection)
-            || typeof data.cell !== 'string' || !CONTEXT_PATTERN.test(data.cell)) {
+        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken) {
             return;
         }
-        var valid = data.choices.every(function (choice) {
+        if (!data.targetsOnly && (typeof data.limit !== 'number' || data.limit < 1 || data.limit > 8 || Math.floor(data.limit) !== data.limit
+            || !Array.isArray(data.choices) || data.choices.length > 8
+            || typeof data.connection !== 'string' || !CONTEXT_PATTERN.test(data.connection)
+            || typeof data.cell !== 'string' || !CONTEXT_PATTERN.test(data.cell))) {
+            return;
+        }
+        var valid = data.targetsOnly || data.choices.every(function (choice) {
             return choice && typeof choice.rid === 'string' && RID_PATTERN.test(choice.rid) && typeof choice.name === 'string'
                 && typeof choice.selected === 'boolean';
         });
         if (!valid) {
             return;
         }
-        if (draftTarget === 'npc' && typeof data.target === 'string') {
-            showTargetName(data.target, data.livePortrait);
-        }
         var targets = Array.isArray(data.targets) && data.targets.length <= 42 ? data.targets.filter(function (target) {
             return target && typeof target.rid === 'string' && RID_PATTERN.test(target.rid) && typeof target.name === 'string'
                 && typeof target.distance === 'number' && typeof target.chosen === 'boolean';
         }) : [];
-        showTargets(targets);
+        showTargets(targets, data);
+        if (data.targetsOnly) { return; }
         groupConnection = data.connection;
         groupCell = data.cell;
         settleGroupStatus();

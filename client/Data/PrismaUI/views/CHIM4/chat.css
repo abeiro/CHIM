@@ -3156,6 +3156,11 @@ body {
     cursor: pointer;
 }
 
+#focus-chatbox-shell .chatbox-target-item.will-answer {
+    outline: 2px dotted var(--chim-accent);
+    outline-offset: -2px;
+}
+
 .chatbox-target-list .chatbox-target-name {
     overflow: hidden;
     text-overflow: ellipsis;

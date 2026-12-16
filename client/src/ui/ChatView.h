@@ -105,7 +105,7 @@ namespace chim {
         // (not that the server answered); false when nothing was sent and the player was told why.
         using SubmitHandler = std::function<bool(const std::string&, std::uint64_t, bool)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
-        using TargetHandler = std::function<std::string(std::uint32_t&)>;
+        using TargetHandler = std::function<std::string(std::uint32_t&, std::string&)>;
         // Called when the player presses Cancel reply.
         using CancelHandler = std::function<void()>;
         // Called each time the window opened, such as to check the server connection.
@@ -316,7 +316,7 @@ namespace chim {
 
         // Sends the group conversation list of the ready game argEpoch, and who would answer now, to this
         // opening of the page (game thread). Nothing is sent once argEpoch is no longer the ready game.
-        static void publishGroup(std::uint64_t argEpoch);
+        static void publishGroup(std::uint64_t argEpoch, bool argTargetsOnly = false);
 
         // Sends the local web editor's pairing state, and a staged edit waiting for approval, of the ready game
         // argEpoch to this opening (game thread). The code, checkpoint, token and history are never sent.

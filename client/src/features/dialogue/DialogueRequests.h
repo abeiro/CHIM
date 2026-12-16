@@ -318,7 +318,7 @@ namespace chim {
             std::string& argProblem, std::string* argNoteId = nullptr);
 
         // Name of the NPC who would answer now, or empty when nobody would.
-        static std::string describeTarget(std::uint32_t& argActorHandle);
+        static std::string describeTarget(std::uint32_t& argActorHandle, std::string& argRid);
 
         // Game thread, as CHIM Chat opens. The NPC under the crosshair who can answer becomes the one this opening's
         // typed lines go to, joining a group conversation they are not in. Looking at nobody keeps the ordinary choice.
@@ -349,7 +349,7 @@ namespace chim {
 
         // The NPCs the player can choose to talk to, nearest first and within hearingRange(): an array of {"rid",
         // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES actors plus the bounded object list. Game thread only.
-        static nlohmann::json targetChoices();
+        static nlohmann::json targetChoices(std::uint32_t argListenerHandle);
 
         // Makes the NPC argRid the one who answers, while they can still hear the player; "" goes back to the NPC
         // looked at, then the nearest. Lasts for this load. Returns false with argProblem when refused. Game thread only.
