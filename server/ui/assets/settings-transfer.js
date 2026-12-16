@@ -1,4 +1,7 @@
-/** Transfers CHIM profiles (Export, Import, Clone) without credentials or automatic connector-ID reuse. Profiles only: Global Settings has no import or export. */
+/**
+ * Transfers CHIM settings as files, never with credentials or connector IDs. Profiles: Export, Import, Clone (bind).
+ * Global Settings and the Player page: Export and Import of saved values, staged as unsaved edits (bindValues).
+ */
 window.ChimSettingsTransfer = (() => {
     'use strict';
     // Chat models are Global now: the four chat slots are neither mapped nor written. Older files may still carry them;
@@ -39,6 +42,45 @@ window.ChimSettingsTransfer = (() => {
         'MEMORY_RECALL_THRESHOLD','MEMORY_POST_RECALL_THRESHOLD','MEMORY_FTS_THRESHOLD']);
     const retiredDropped = new WeakMap();
 
+    // Checks one setting value against its catalog schema. The server checks it again when it is saved.
+    const validValue = (schema, value) => {
+        const validType = schema.type === 'array' ? Array.isArray(value)
+            : schema.type === 'object' ? Boolean(value) && typeof value === 'object' && !Array.isArray(value)
+            : schema.type === 'integer' ? Number.isSafeInteger(value)
+            : schema.type === 'number' ? typeof value === 'number' && Number.isFinite(value)
+            : schema.type === 'boolean' ? typeof value === 'boolean' : typeof value === 'string';
+        return validType && !(schema.enum && !schema.enum.includes(value))
+            && !(schema.minimum !== undefined && value < schema.minimum)
+            && !(schema.maximum !== undefined && value > schema.maximum)
+            && !(schema.maxLength !== undefined && Array.from(value).length > schema.maxLength)
+            && !(schema.maxItems !== undefined && value.length > schema.maxItems);
+    };
+
+    const saveFile = (fileName, payload) => {
+        const blob = new Blob([JSON.stringify(payload, null, 2) + '\n'], {type: 'application/json'});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    };
+
+    // Opens the file picker and hands the chosen file's text to read; size and read errors go to status.
+    const pickFile = (status, read) => {
+        const file = document.createElement('input');
+        file.type = 'file';
+        file.accept = '.json,application/json';
+        file.addEventListener('change', async () => {
+            try {
+                if (!file.files[0]) return;
+                if (file.files[0].size > 262144) throw new Error('Use a settings file of 256 KiB or less.');
+                await read(await file.files[0].text());
+            } catch (error) { status.textContent = error.message || 'The file could not be imported.'; }
+        }, {once: true});
+        file.click();
+    };
+
     // Refuse incompatible files before touching any draft or sending a create request.
     function decode(text, page, definitions) {
         let parsed;
@@ -65,16 +107,7 @@ window.ChimSettingsTransfer = (() => {
         for (const [key, entry] of Object.entries(settings)) {
             const definition = known.get(key);
             if (!definition || !definition.scopes.includes('profile')) throw new Error('Unsupported setting: ' + key);
-            const value = entry;
-            const schema = definition.json_schema;
-            const validType = schema.type === 'array' ? Array.isArray(value)
-                : schema.type === 'integer' ? Number.isSafeInteger(value)
-                : schema.type === 'number' ? typeof value === 'number' && Number.isFinite(value)
-                : schema.type === 'boolean' ? typeof value === 'boolean' : typeof value === 'string';
-            if (!validType || (schema.enum && !schema.enum.includes(value))
-                || (schema.minimum !== undefined && value < schema.minimum)
-                || (schema.maximum !== undefined && value > schema.maximum)
-                || (schema.maxLength !== undefined && Array.from(value).length > schema.maxLength)) throw new Error('Invalid value for ' + key);
+            if (!validValue(definition.json_schema, entry)) throw new Error('Invalid value for ' + key);
         }
         if (typeof data.label !== 'string' || data.label.length > 200 || typeof data.prompt !== 'string'
             || !data.connectors || typeof data.connectors !== 'object' || Array.isArray(data.connectors)
@@ -101,14 +134,7 @@ window.ChimSettingsTransfer = (() => {
             toolbar.after(status);
         }
         const download = (data) => {
-            if (!isCurrent()) return;
-            const blob = new Blob([JSON.stringify(data, null, 2) + '\n'], {type: 'application/json'});
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'CHIM_Profile.json';
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            if (isCurrent()) saveFile('CHIM_Profile.json', data);
         };
         // Profile transfer buttons are neutral; New (green) and Delete (red) keep their colours.
         const addButton = (label, action) => {
@@ -343,20 +369,87 @@ window.ChimSettingsTransfer = (() => {
             dialog.showModal();
         };
         addButton('Import', async () => {
-            const file = document.createElement('input');
-            file.type = 'file';
-            file.accept = '.json,application/json';
-            file.addEventListener('change', async () => {
-                try {
-                    if (!file.files[0]) return;
-                    if (file.files[0].size > 262144) throw new Error('Use a settings file of 256 KiB or less.');
-                    await open(decode(await file.files[0].text(),page,definitions));
-                } catch (error) { status.textContent = error.message || 'The file could not be imported.'; }
-            }, {once: true});
-            file.click();
+            pickFile(status, async (text) => { await open(decode(text,page,definitions)); });
         });
         // Profile actions keep Export, Import, Clone.
         if (record) { const cloneButton = addButton('Clone', async () => { await open(await savedProfile(), true, cloneButton); }); }
     }
-    return {bind,decode};
+
+    // The Player file's character text, as the Player page's Character card saves it for one playthrough.
+    const characterFields = ['background','speech_style','appearance'];
+
+    // Reads a Global Settings or Player file: the values to stage, the character (Player only) and what was skipped.
+    // keys holds the settings this page transfers; a connector choice, a retired key or a setting not on this page is skipped.
+    function decodeValues(text, scope, definitions, keys, characterLimits) {
+        let parsed;
+        try { parsed = JSON.parse(text); }
+        catch { throw new Error('Choose a valid JSON settings file.'); }
+        const data = parsed?.data;
+        if (!parsed || parsed.format !== 'CHIM4-settings' || parsed.version !== 1 || parsed.scope !== scope
+            || !data || typeof data !== 'object' || Array.isArray(data)) {
+            throw new Error(scope === 'player' ? 'Choose a Player export from CHIM 4.' : 'Choose a Global Settings export from CHIM 4.');
+        }
+        const settings = data.settings ?? {};
+        const defaults = data.defaults ?? [];
+        if (!settings || typeof settings !== 'object' || Array.isArray(settings)
+            || !Array.isArray(defaults) || defaults.some((key) => typeof key !== 'string')) throw new Error('Invalid settings in this file.');
+        const known = new Map(definitions.map((entry) => [entry.key, entry]));
+        const values = new Map();
+        const skipped = [];
+        for (const [key, value] of [...Object.entries(settings), ...defaults.map((key) => [key, undefined])]) {
+            if (retiredKeys.has(key)) skipped.push(key + ' (retired)');
+            else if (!keys.has(key) || !known.has(key)) skipped.push(key + ' (not transferred here)');
+            else if (value !== undefined && !validValue(known.get(key).json_schema, value)) skipped.push(key + ' (invalid value)');
+            else values.set(key, value === undefined ? {present:false} : {present:true, value});
+        }
+        let character = null;
+        if (scope === 'player' && data.character !== undefined && data.character !== null) {
+            character = data.character;
+            if (typeof character !== 'object' || Array.isArray(character)
+                || characterFields.some((field) => character[field] !== undefined && (typeof character[field] !== 'string'
+                    || Array.from(character[field]).length > (characterLimits?.[field] ?? 0)))
+                || (character.bio_known_by_all !== undefined && typeof character.bio_known_by_all !== 'boolean')) {
+                throw new Error('Invalid character in this file.');
+            }
+        }
+        return {values, character, skipped};
+    }
+
+    // Export and Import for Global Settings (scope globals) or the Player page (scope player). The page supplies its
+    // transferable keys, read() for its saved values and stage() to fill its own unsaved edits. Nothing is written here:
+    // the page's own Save stays the only write path. mayImport() refuses while the page holds unsaved edits.
+    function bindValues({scope, toolbar, before = null, status, definitions, keys, read, stage, mayImport, characterLimits = null}) {
+        const addButton = (label, action) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'btn-secondary';
+            button.textContent = label;
+            button.addEventListener('click', async () => {
+                button.disabled = true;
+                status.textContent = '';
+                try { await action(); }
+                catch (error) { status.textContent = error.message || 'The transfer could not be completed.'; }
+                finally { if (button.isConnected) button.disabled = false; }
+            });
+            if (before && before.parentNode === toolbar) toolbar.insertBefore(button, before);
+            else toolbar.append(button);
+        };
+        addButton('Export', async () => {
+            saveFile(scope === 'player' ? 'CHIM_Player.json' : 'CHIM_Global_Settings.json',
+                {format: 'CHIM4-settings', version: 1, scope, data: await read()});
+            status.textContent = 'Saved values exported. Unsaved edits, connectors and API keys were not included.';
+        });
+        addButton('Import', async () => {
+            if (!mayImport()) return;
+            pickFile(status, async (text) => {
+                if (!mayImport()) return;
+                const file = decodeValues(text, scope, definitions, keys, characterLimits);
+                const staged = stage(file);
+                const shown = file.skipped.slice(0, 3).join(', ') + (file.skipped.length > 3 ? `, and ${file.skipped.length - 3} more` : '');
+                status.textContent = (staged ? `${staged} imported ${staged === 1 ? 'change is' : 'changes are'} staged as unsaved edits. Review, then save.`
+                    : 'Nothing to change: this file matches the saved values.') + (file.skipped.length ? ` Skipped: ${shown}.` : '');
+            });
+        });
+    }
+    return {bind,decode,bindValues};
 })();
