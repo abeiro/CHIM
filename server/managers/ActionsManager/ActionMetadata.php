@@ -51,7 +51,7 @@ final class ActionMetadata
     public const SELF_MANAGED = [
         ConfirmedTrading::ACTION, CompanionOrders::ACTION, CompanionOrders::SLEEP_ACTION, TakeGoldFromPlayerAction::ACTION,
         RentRoomAction::ACTION, HireCarriageAction::ACTION, HireFerryAction::ACTION, CastKnownSpellAction::ACTION,
-        CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER,
+        CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER, VampireFeedAction::ACTION,
         NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT,
     ];
 
@@ -197,6 +197,7 @@ final class ActionMetadata
             HireFerryAction::ACTION => self::rideFields(HireFerryAction::class),
             CastKnownSpellAction::ACTION => self::castFields(),
             CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER => self::combatFields($id),
+            VampireFeedAction::ACTION => self::vampireFeedFields(),
             NarratorActions::SPAWN_ITEM, NarratorActions::GIVE_GOLD, NarratorActions::TELEPORT => self::narratorFields($id),
             default => self::builtinFields($id),
         };
@@ -922,6 +923,22 @@ final class ActionMetadata
     }
 
     /**
+     * Returns vampire_feed's declared fields: enabled, label, summary and description.
+     *
+     * Enabled defaults to true: the game offers it only to a vampire with a helpless victim in reach, and the
+     * feeding does not kill. There is no price, cap or roster.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private static function vampireFeedFields(): array
+    {
+        return self::textFields(
+            VampireFeedAction::ACTION,
+            self::suppliedText(VampireFeedAction::actions(), VampireFeedAction::ACTION, VampireFeedAction::ACTION)
+        );
+    }
+
+    /**
      * Returns take_gold_from_player's declared fields.
      *
      * Enabled defaults to false because the donor seed's is_activated is false. max_amount defaults
@@ -1112,7 +1129,7 @@ final class ActionMetadata
         return match (true) {
             in_array($id, ['travel_to', 'move_to', 'set_pace', 'follow_actor', 'return_back_home', 'come_closer'], true) => 'movement',
             in_array($id, ['follow_player', 'wait_here', 'end_order', 'take_seat', 'go_to_sleep', 'make_follower'], true) => 'companion',
-            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'cast_known_spell'], true) => 'combat',
+            in_array($id, ['attack', 'brawl', 'surrender', 'sheathe_weapon', 'cast_known_spell', 'vampire_feed'], true) => 'combat',
             in_array($id, ['offer_sale', 'take_gold_from_player', 'open_inventory', 'accept_gift', 'give_gold_to', 'give_item_to'], true) => 'trade',
             in_array($id, ['equip_gear', 'consume', 'pick_up_item', 'take_held_item', 'check_inventory'], true) => 'items',
             in_array($id, ['rent_room', 'hire_carriage', 'hire_ferry', 'training'], true) => 'services',

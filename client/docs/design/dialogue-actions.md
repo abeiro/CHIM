@@ -1304,6 +1304,52 @@ the NPC is essential for its length. A surrender holds the NPC out of combat for
 inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
 `unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
 
+## Vampire feed
+
+`VampireFeed` (`src/features/dialogue/VampireFeed.*`). Offered only while this connection's health
+answer has `server.capabilities.vampire_feed` as JSON true, on a direct typed or spoken line that also
+carries `dialogue_actions: 1` and `action_receipts: 1` from the same generation, to a managed NPC that:
+
+- is a vampire (the `Vampire` keyword on the actor or its race, or `VampireFaction`), not a Vampire Lord;
+- is not dead, a child, mounted, in combat, bleeding out, in a kill move or sitting/sleeping;
+- has not fed in the last 2 game hours (in memory, cleared on load).
+
+The game then sends `vampire_feed: 1` with `vampire_feed_targets`: at most 16 rows of exactly
+`{rid, name, state, distance}` from `FollowActor::sceneRows()` (1024 units). A victim is an adult
+`ActorTypeNPC` that is not the player, not dead, not a vampire, and is either bleeding out
+(`state: "bleeding_out"`) or asleep (`state: "sleeping"`). No victim means no flag.
+
+A `dialogue.action` names `vampire_feed` with `result.vampire_feed` exactly `{target_rid}`. Only a
+receipt-marked message is used; it must match the captured chain, connection, load, owner, character id
+and one captured row. A second feed while one is pending is refused with `busy`. There is no player
+confirmation.
+
+The game thread rechecks both actors and picks the paired idle:
+
+| Victim | Idle |
+|---|---|
+| bleeding out | `IdleVampireStandingFeedFront_Loose` (Dawnguard.esm `0x00E6A8`) |
+| asleep in a bed | `VampireFeedingBedLeft_Loose` / `BedRight_Loose` (Skyrim.esm `0x2361F` / `0x23621`) |
+| asleep in a bedroll (`FurnitureBedRoll`) | `VampireFeedingBedRollLeft_Loose` / `BedRollRight_Loose` (`0x23622` / `0x23623`) |
+
+The side comes from where the feeder stands relative to the bed's heading. `CHIM_Helpers.VampireFeed`
+sheathes, walks to the victim, plays the idle with `PlayIdleWithTarget`, waits for `bIsSynced` (3 s to
+start, 20 s at most), restores the feeder's Health and reports once through
+`CHIM_Functions.notifyVampireFeed`:
+
+| Helper reason | Receipt |
+|---|---|
+| `fed` | `applied / fed` |
+| `actors_unavailable`, `interrupted` | `refused / actors_unavailable` |
+| `out_of_reach` (more than 256 units after walking) | `failed / out_of_reach` |
+| `engine_refused` (the engine would not start the idle) | `failed / engine_refused` |
+| anything else, never synced | `unknown / not_observed` |
+
+The victim survives and is otherwise unchanged; the engine adds no bounty because the feeder is not the
+player. On `fed`, `ActionEvents::onVampireFeed` sends an `npc.action` context event (`vampire_feed`,
+"X kneels over Y and drinks their blood.") so witnesses can react in later turns. A load or disconnect
+discards the report. Not tested in game.
+
 ## Console commands
 
 No NPC action runs a console command, Cheat Mode included: Cheat Mode stays inside the roleplay and acts only

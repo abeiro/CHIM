@@ -207,6 +207,7 @@ final class ActionCatalog
                 'give_item_to' => self::giveItemToAction($definition),
                 'follow_actor' => self::followActorAction($definition),
                 CombatAction::ATTACK, CombatAction::BRAWL, CombatAction::SURRENDER => self::combatAction($definition),
+                VampireFeedAction::ACTION => self::vampireFeedAction($definition),
                 'cast_known_spell' => self::castKnownSpellAction($definition),
                 'add_bounty' => self::addBountyAction($definition),
                 'pay_bounty' => self::payBountyAction($definition),
@@ -1067,6 +1068,41 @@ final class ActionCatalog
                 ['Confirmation', 'Prisma confirm in the game; cancel reports cancelled / player_declined'],
                 ['Enabled default', 'false'],
                 ['Receipt', 'Declared in ActionDefinitions; CombatAction::coversReceipt checks result.' . $name . ' = {target_rid}'],
+            ],
+        ];
+    }
+
+    /**
+     * Describes Vampire feed: a vampire NPC drinks from one frozen helpless victim with the paired vanilla animation.
+     *
+     * @param array<string, mixed> $definition
+     * @return array<string, mixed>
+     */
+    private static function vampireFeedAction(array $definition): array
+    {
+        return self::entry($definition, VampireFeedAction::ACTION, 'Vampire feed', 'VampireFeedAction::actions()', 'managers/ActionsManager/VampireFeedAction.php') + [
+            'inputs' => [
+                ['field' => 'target', 'text' => 'Two-step: one exact offered name. It becomes action_target after the check.'],
+            ],
+            'inputs_note' => 'The target must be one frozen ' . VampireFeedAction::TARGETS . ' row within ' . VampireFeedAction::CANDIDATE_RANGE . ' units of the NPC, bleeding out or sleeping. The player, the NPC itself, a repeated runtime id, an ambiguous name, an item and a nonzero amount drop the action.',
+            'two_step' => 'Resolver lines only. The reply names an intent and the closed choice picks one victim from the frozen list.',
+            'gates' => [
+                'On by default. Turn it off with this action\'s enabled switch in action metadata.',
+                'Offered only on a direct typed or spoken player line that the game sent with "' . DialogueActions::CAPABILITY . '": 1, "' . ActionReceipt::CAPABILITY . '": 1 and "' . VampireFeedAction::CAPABILITY . '": 1, to the registered NPC that answers it, and only while at least one eligible victim remains.',
+                'The game offers it only while the NPC has the Vampire keyword, is awake, out of combat, not mounted and not a Vampire Lord, and has not fed in the last two game hours. Victims are humanoid adults that are not the player and are bleeding out or asleep.',
+                'The offer is bound to the original request, its playthrough, its chain, its speaker and that listener. ' . VampireFeedAction::CAPABILITY . ' and ' . VampireFeedAction::TARGETS . ' are stripped before plugins run and are not stored. A plugin cannot add the offer or a victim.',
+                'Not offered on Cheat Mode, Rechat follow-up, observation, book, Director or ambient turns, or when MiniMe marks the line as needing no action. A cancelled or stale line publishes nothing.',
+                'The game walks the NPC to the victim and plays the paired vanilla feeding idle: the bed or bedroll feed for a sleeper, the Dawnguard standing feed for someone bleeding out. The feeder is healed and the victim survives. Nearby NPCs get the act as an npc.action event. No bounty is added, since the game only gives bounties to the player.',
+            ],
+            'limitation' => 'An older game sends no ' . VampireFeedAction::CAPABILITY . ' flag, so this action is never listed. Not verified with a live model or in game.',
+            'tech' => [
+                ['Game flag', VampireFeedAction::CAPABILITY . ': 1, with ' . DialogueActions::CAPABILITY . ': 1 and ' . ActionReceipt::CAPABILITY . ': 1'],
+                ['Health capability', 'server.capabilities.' . VampireFeedAction::CAPABILITY . ' = true'],
+                ['Targets', VampireFeedAction::TARGETS . ' = [{rid, name, state, distance}], state bleeding_out or sleeping'],
+                ['Result field', DialogueActions::MESSAGE_TYPE . '.result.' . VampireFeedAction::ACTION . ' = {target_rid}'],
+                ['Enabled default', 'true'],
+                ['Receipt', 'Declared in ActionDefinitions; VampireFeedAction::coversReceipt checks result.' . VampireFeedAction::ACTION . ' = {target_rid}'],
+                ['Receipt reasons', 'applied: fed; refused: ' . implode(', ', VampireFeedAction::RECEIPT_REASONS['refused']) . '; failed: ' . implode(', ', VampireFeedAction::RECEIPT_REASONS['failed'])],
             ],
         ];
     }

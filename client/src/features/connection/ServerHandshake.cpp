@@ -275,6 +275,8 @@ namespace chim {
             result.followActor = followActor != capabilities->end() && followActor->is_boolean() && followActor->get<bool>();
             const auto combatActions = capabilities->find("combat_actions");
             result.combatActions = combatActions != capabilities->end() && combatActions->is_boolean() && combatActions->get<bool>();
+            const auto vampireFeed = capabilities->find("vampire_feed");
+            result.vampireFeed = vampireFeed != capabilities->end() && vampireFeed->is_boolean() && vampireFeed->get<bool>();
             result.castSpell = CastSpellRequest::capabilityOn(*capabilities);
             const auto takeGoldFromPlayer = capabilities->find("take_gold_from_player");
             result.takeGoldFromPlayer = takeGoldFromPlayer != capabilities->end() && takeGoldFromPlayer->is_boolean() &&
@@ -1319,6 +1321,15 @@ namespace chim {
         return generation;
     }
 
+    std::optional<std::uint64_t> ServerHandshake::vampireFeedGeneration() const {
+        // The same connection rule as actionReceiptsGeneration(), for vampire_feed alone.
+        std::lock_guard lock(stateMutex);
+        if (!socketOpen || apiDown || current.state != State::Compatible || !current.vampireFeed) {
+            return std::nullopt;
+        }
+        return generation;
+    }
+
     std::optional<std::uint64_t> ServerHandshake::castSpellGeneration() const {
         // The same connection rule as actionReceiptsGeneration(), for cast_spell alone.
         std::lock_guard lock(stateMutex);
@@ -1509,6 +1520,7 @@ namespace chim {
             && logged.npcTasks == argResult.npcTasks
             && logged.followActor == argResult.followActor
             && logged.combatActions == argResult.combatActions
+            && logged.vampireFeed == argResult.vampireFeed
             && logged.castSpell == argResult.castSpell
             && logged.takeGoldFromPlayer == argResult.takeGoldFromPlayer
             && logged.rentRoom == argResult.rentRoom
@@ -1560,8 +1572,8 @@ namespace chim {
                     argResult.useSoulGaze, argResult.timeSkipNearby, argResult.interactCompositions, argResult.interactPlan, argResult.narratorSyncAuthored,
                     argResult.narratorCancel, argResult.narratorRetire, argResult.narratorTriggers, argResult.narratorBooks,
                     argResult.narratorPromptTexts, argResult.narratorActions, argResult.distroAssistant, !argResult.assistantName.empty());
-                spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={}", argResult.travelTo, argResult.moveTo,
-                    argResult.setPace);
+                spdlog::info("server_handshake_movement travel_to={} move_to={} set_pace={} vampire_feed={}", argResult.travelTo, argResult.moveTo,
+                    argResult.setPace, argResult.vampireFeed);
                 break;
             case State::Mismatch:
                 spdlog::warn("server_handshake state=mismatch version={} protocol={} min_client_protocol={} client_protocol={} "

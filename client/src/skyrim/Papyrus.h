@@ -68,6 +68,10 @@ namespace chim {
         // observed, and brawl and surrender restore what they changed. Returns false when it could not be queued.
         static bool combatAction(const char* argFunction, RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken);
 
+        // Game thread only. Queues CHIM_Helpers.VampireFeed(npc, victim, idle, token): walks npc to the victim, plays the paired
+        // feeding idle and heals npc. The helper calls notifyVampireFeed once. Returns false when it could not be queued.
+        static bool vampireFeed(RE::Actor* argNpc, RE::Actor* argVictim, RE::TESIdleForm* argIdle, const std::string& argToken);
+
         // Game thread only. Queues CHIM_Helpers.GiveGoldApproach(npc, recipient, token). The helper walks
         // npc toward the recipient when they are farther than 512, and reports the measured result.
         // Give gold and give item both use this helper. Returns false when it could not be queued.
@@ -196,6 +200,9 @@ namespace chim {
 
         // CHIM_Functions.notifyCombatAction: a combat helper reports what it observed.
         static void notifyCombatAction(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
+
+        // CHIM_Functions.notifyVampireFeed: the feeding helper reports what it observed.
+        static void notifyVampireFeed(RE::StaticFunctionTag*, RE::Actor* argNpc, std::string argToken, std::string argReason);
 
         // Lets a suspended Come Closer helper stop when the line or connection changed.
         static bool comeCloserCurrent(RE::StaticFunctionTag*, RE::Actor* actor, std::string token);

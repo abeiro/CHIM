@@ -1033,3 +1033,63 @@ function CombatSurrender(Actor npc, Actor player, String token) global
 		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
 	endIf
 endFunction
+
+; ---- Vampire feed dialogue action. chim.dll checked the vampire and its helpless victim and picked the paired idle.
+
+function VampireFeed(Actor npc, Actor victim, Idle feedIdle, String token) global
+	; Walks npc (never runs) to victim, plays the paired vanilla feeding idle with victim, then heals npc. The victim
+	; lives and stays as it was. Reports once through notifyVampireFeed: fed, actors_unavailable, interrupted,
+	; out_of_reach, engine_refused or not_observed.
+	if (!npc || !victim || !feedIdle || !token || npc.IsDead() || victim.IsDead())
+		CHIM_Functions.notifyVampireFeed(npc, token, "actors_unavailable")
+		return
+	endIf
+	Debug.Trace("[CHIM] VampireFeed " + token + ": start, distance " + npc.GetDistance(victim))
+	if (npc.IsWeaponDrawn())
+		npc.SheatheWeapon()
+		Utility.Wait(1.5)
+	endIf
+	; PathToReference 0.5 walks. It ends beside the victim, or fails when there is no way there.
+	if (npc.GetDistance(victim) > 100.0)
+		npc.PathToReference(victim, 0.5)
+	endIf
+	if (npc.IsDead() || victim.IsDead() || npc.IsInCombat())
+		CHIM_Functions.notifyVampireFeed(npc, token, "interrupted")
+		return
+	endIf
+	if (npc.GetDistance(victim) > 256.0)
+		Debug.Trace("[CHIM] VampireFeed " + token + ": out of reach, distance " + npc.GetDistance(victim))
+		CHIM_Functions.notifyVampireFeed(npc, token, "out_of_reach")
+		return
+	endIf
+	if (!npc.PlayIdleWithTarget(feedIdle, victim))
+		Debug.Trace("[CHIM] VampireFeed " + token + ": idle refused")
+		CHIM_Functions.notifyVampireFeed(npc, token, "engine_refused")
+		return
+	endIf
+	; A paired idle sets bIsSynced on the feeder while it plays. Wait for it to start (3 s) and end (20 s in all).
+	bool synced = false
+	bool done = false
+	float waited = 0.0
+	while (!done && waited < 20.0 && !npc.IsDead())
+		if (npc.GetAnimationVariableBool("bIsSynced"))
+			synced = true
+		elseIf (synced || waited >= 3.0)
+			done = true
+		endIf
+		if (!done)
+			Utility.Wait(0.5)
+			waited += 0.5
+		endIf
+	endWhile
+	if (!synced)
+		Debug.Trace("[CHIM] VampireFeed " + token + ": paired idle not observed")
+		CHIM_Functions.notifyVampireFeed(npc, token, "not_observed")
+		return
+	endIf
+	; Fresh blood: the feeder is healed. Nothing else about either actor is changed.
+	npc.RestoreActorValue("Health", npc.GetBaseActorValue("Health"))
+	npc.EvaluatePackage()
+	Debug.Trace("[CHIM] VampireFeed " + token + ": fed after " + waited + " s")
+	CHIM_Functions.notifyVampireFeed(npc, token, "fed")
+endFunction

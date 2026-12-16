@@ -181,6 +181,17 @@ namespace chim {
         }
     }
 
+    void ActionEvents::onVampireFeed(RE::Actor* argFeeder, RE::Actor* argVictim, const std::string& argVictimName) {
+        // Always sent for a feed CHIM started: the feeder is the managed NPC the player was talking to.
+        if (!argFeeder) {
+            return;
+        }
+        const auto victimName = argVictim ? nameOf(argVictim) : argVictimName;
+        nlohmann::json details = {{"target_name", victimName}};
+        sendAction(argFeeder, "vampire_feed", std::format("{} kneels over {} and drinks their blood.", nameOf(argFeeder), victimName),
+            std::move(details), argVictim);
+    }
+
     void ActionEvents::onTrackedStat(const RE::BSFixedString& argStat) {
         // The engine's statistic names, the same in every game language; the old plugin reacted to the same three.
         auto* player = RE::PlayerCharacter::GetSingleton();
