@@ -6,6 +6,7 @@ declare(strict_types=1);
 namespace Chim\Core\DbManager\Dao;
 
 use Chim\Core\DbManager\Editor\EditError;
+use Chim\Core\Entities\System\ItemDescription;
 use Chim\Core\Entities\System\ItemDescriptionAdmin;
 use Chim\Core\Entities\System\ItemDescriptionCustom;
 use DateTimeImmutable;
@@ -19,8 +20,9 @@ use LogicException;
 final class ItemDescriptionAdminDAO
 {
     private static ?EntityManagerInterface $entityManager = null;
-    private const COMBINED = '(SELECT plugin, baseid FROM core_item_description UNION SELECT plugin, baseid FROM core_item_description_custom) k '
-        . 'LEFT JOIN core_item_description f ON f.plugin = k.plugin AND f.baseid = k.baseid '
+    // A supplied row with no text is a picture CHIM tried and did not describe (ItemVision); the page never shows it.
+    private const COMBINED = "(SELECT plugin, baseid FROM core_item_description WHERE description <> '' UNION SELECT plugin, baseid FROM core_item_description_custom) k "
+        . "LEFT JOIN core_item_description f ON f.plugin = k.plugin AND f.baseid = k.baseid AND f.description <> '' "
         . 'LEFT JOIN core_item_description_custom c ON c.plugin = k.plugin AND c.baseid = k.baseid';
 
     // Characters matched by the prompt's PCRE whitespace test. Strip them before taking the list preview.
@@ -65,7 +67,7 @@ final class ItemDescriptionAdminDAO
                 : ' ORDER BY lower(COALESCE(' . $name . ", '')), k.plugin, k.baseid";
             $items = $connection->fetchAllAssociative('SELECT k.plugin, k.baseid, c.tags, substr(' . $name . ', 1, 255) AS name, '
                 . 'CASE WHEN c.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_custom, '
-                . 'CASE WHEN f.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_supplied, c.origin AS custom_origin, '
+                . 'CASE WHEN f.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_supplied, c.origin AS custom_origin, f.catalog_version AS supplied_version, '
                 . 'substr(f.description, 1, 200) AS supplied_preview, substr(c.description, 1, 200) AS custom_preview, '
                 . 'substr(ltrim(f.description, :supplied_whitespace), 1, 200) AS supplied_text_preview, '
                 . 'substr(ltrim(c.description, :custom_whitespace), 1, 200) AS custom_text_preview '
@@ -79,7 +81,13 @@ final class ItemDescriptionAdminDAO
                     $item['source'] = $item['custom_origin'] === 'import' ? 'custom' : 'manual';
                 }
                 $item['replaces_stock'] = $item['has_custom'] && $item['has_supplied'];
-                unset($item['custom_origin']);
+                // Supplied text CHIM wrote itself, so the page can tell it from the shipped catalog: game_text, picture or null.
+                $item['supplied_origin'] = match ($item['supplied_version']) {
+                    ItemDescription::GAME_TEXT_VERSION => 'game_text',
+                    ItemDescription::PICTURE_VERSION => 'picture',
+                    default => null,
+                };
+                unset($item['custom_origin'], $item['supplied_version']);
                 $custom = $item['custom_text_preview'];
                 $supplied = $item['supplied_text_preview'];
                 if ($custom !== null && $custom !== '') {

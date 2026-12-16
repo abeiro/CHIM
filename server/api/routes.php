@@ -274,6 +274,11 @@ if ($route === 'vision/equipment' && $method === 'POST') {
     return;
 }
 
+if ($route === 'vision/item' && $method === 'POST') {
+    require __DIR__ . '/v1/vision/item.php';
+    return;
+}
+
 if (($route === 'speech/transcribe' && $method === 'POST')
     || ($route === 'speech/stream' && in_array($method, ['GET', 'PUT'], true))) {
     // The script lives in v1/speech, not a directory named like the route (see the edit route below).
@@ -401,6 +406,7 @@ if (in_array(
         'vision/describe',
         'vision/policy',
         'vision/equipment',
+        'vision/item',
         'vision/status',
         'load-order',
         'tts/voice-sample',

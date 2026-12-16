@@ -290,6 +290,7 @@ add_commonlibsse_plugin(
 		src/features/vision/PerceptionView.cpp src/features/vision/PerceptionView.h
 		src/features/vision/ManualCapture.cpp src/features/vision/ManualCapture.h
 		src/features/vision/AutoPortraits.cpp src/features/vision/AutoPortraits.h
+		src/features/vision/ItemDescriptions.cpp src/features/vision/ItemDescriptions.h
 		src/features/vision/ItemPictures.cpp src/features/vision/ItemPictures.h
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h

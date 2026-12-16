@@ -7,8 +7,6 @@
 #include "skyrim/Phantasm.h"
 #include "ui/ChatView.h"
 
-#include <cstddef>
-#include <cstring>
 #include <system_error>
 #include <thread>
 
@@ -18,13 +16,6 @@ namespace chim {
 
         // The same raised, slightly turned angle as the talking-object portraits.
         constexpr auto STILL_HINTS = "pitch=35;turn=15";
-
-        // Game thread. True when this Phantasm can draw an item still: RequestItemStill and CancelStill were added
-        // after the first table, so its size says whether they are there.
-        bool stillsAvailable(const ph::Interface1* argApi) {
-            return argApi && argApi->size >= offsetof(ph::Interface1, RequestItemStill) + sizeof(argApi->RequestItemStill) &&
-                argApi->RequestItemStill && argApi->CancelStill;
-        }
     }
 
     ItemPictures& ItemPictures::get() {
@@ -35,7 +26,7 @@ namespace chim {
     void ItemPictures::request(RE::FormID argItem, PictureReady argReady) {
         // 1. Answer from memory; an item that can never be drawn answers nothing.
         // 2. Otherwise join the still already drawing or queued for that item, or queue a new one.
-        if (!argItem || !argReady || !stillsAvailable(Phantasm::api())) {
+        if (!argItem || !argReady || !Phantasm::itemStills()) {
             return;
         }
         if (const auto known = pictures.find(argItem); known != pictures.end()) {
@@ -80,13 +71,13 @@ namespace chim {
 
     void ItemPictures::startNext() {
         // One still at a time: saving is refused while an item draws, so that window stays as short as possible.
-        const auto* api = Phantasm::api();
+        const auto* api = Phantasm::itemStills();
         const auto client = Phantasm::client();
         while (!drawingRequest && !waiting.empty()) {
             drawing = std::move(waiting.front());
             waiting.pop_front();
             std::uint32_t request = 0;
-            if (stillsAvailable(api) && client &&
+            if (api && client &&
                 api->RequestItemStill(client, drawing.item, SIDE, SIDE, STILL_HINTS, &ItemPictures::onStill, nullptr, &request) == ph::Result::Ok &&
                 request) {
                 drawingRequest = request;
@@ -114,13 +105,7 @@ namespace chim {
             self.finish(request, {}, reason == "no-model" || reason == "missing");
             return;
         }
-        std::string rgba(static_cast<std::size_t>(SIDE) * SIDE * 4, '\0');
-        const auto left = (SIDE - width) / 2;
-        const auto top = (SIDE - height) / 2;
-        for (unsigned row = 0; row < height; ++row) {
-            std::memcpy(rgba.data() + (static_cast<std::size_t>(top + row) * SIDE + left) * 4,
-                argStill->rgba + static_cast<std::size_t>(row) * width * 4, static_cast<std::size_t>(width) * 4);
-        }
+        auto rgba = Phantasm::centred(*argStill, SIDE, SIDE);
         try {
             std::thread([rgba = std::move(rgba), request, tasks = SKSE::GetTaskInterface()]() mutable {
                 // A still with nothing visible is remembered as no picture; a failed encoding may work next time.

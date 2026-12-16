@@ -8,6 +8,12 @@
  * FormID local to that plugin. Nothing is matched by name, by a wildcard or
  * by a partial key. An authored description with text wins over the supplied
  * one of the same key; a blank one, or none, shows the supplied text.
+ *
+ * For a key no catalog covers, CHIM supplies the text itself: the game's own
+ * item text, or what the vision model saw in a picture of the item
+ * (ItemVision). Those rows sit in the supplied layer under their own
+ * catalog_version, so an author's text still wins and a catalog import that
+ * covers the key replaces them.
  */
 declare(strict_types=1);
 
@@ -25,6 +31,12 @@ class ItemDescription extends AbstractItemDescription
     private const BASEID_PATTERN = '/^00[0-9A-F]{6}$/D';
     private const LIGHT_BASEID_PATTERN = '/^00000[0-9A-F]{3}$/D';
     private const MAX_PLUGIN_LENGTH = 255;
+
+    // catalog_version of the supplied rows CHIM writes itself: the game's own item text, and text from a picture.
+    public const GAME_TEXT_VERSION = 'chim-game-text';
+    public const PICTURE_VERSION = 'chim-picture';
+    // A written description is at most this long, the same limit as an authored one.
+    public const MAX_DESCRIPTION_LENGTH = 4000;
 
     /**
      * Checks a key and returns it the way both tables store it.
@@ -101,6 +113,24 @@ class ItemDescription extends AbstractItemDescription
         return $descriptions;
     }
 
+    /**
+     * Builds a supplied row CHIM writes itself for one canonical key, with the checksum a catalog row would have.
+     *
+     * The checksum covers the same fields in the same order as a package row,
+     * so a later import of the same text counts it as unchanged.
+     *
+     * @param array{plugin: string, baseid: string} $key
+     * @return array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, row_sha256: string}
+     */
+    public static function generatedRow(array $key, string $reportedPlugin, string $name, string $description): array
+    {
+        $ordered = ['plugin' => $reportedPlugin, 'baseid' => $key['baseid'], 'name' => $name, 'description' => $description];
+
+        return ['plugin' => $key['plugin'], 'baseid' => $key['baseid'], 'reported_plugin' => $reportedPlugin, 'name' => $name,
+            'description' => $description,
+            'row_sha256' => hash('sha256', json_encode($ordered, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))];
+    }
+
     // Keep the same authored-over-supplied precedence for crosshair and nearby items.
     private static function preferredText(array $found): ?string {
         if ($found['custom'] !== null && preg_match('/\S/u', $found['custom']) === 1) {
@@ -121,9 +151,12 @@ class ItemDescription extends AbstractItemDescription
     public static function status(): array
     {
         $summary = ItemDescriptionDAO::summary();
+        // Rows CHIM wrote itself do not mean that a catalog was imported.
+        $catalogRows = $summary['rows'] - ($summary['catalog_versions'][self::GAME_TEXT_VERSION] ?? 0)
+            - ($summary['catalog_versions'][self::PICTURE_VERSION] ?? 0);
 
         return [
-            'status' => $summary['rows'] === 0 ? 'not_imported' : 'imported',
+            'status' => $catalogRows === 0 ? 'not_imported' : 'imported',
             'stored_rows' => $summary['rows'],
             'catalog_versions' => $summary['catalog_versions'],
             'custom_rows' => ItemDescriptionCustomDAO::count(),

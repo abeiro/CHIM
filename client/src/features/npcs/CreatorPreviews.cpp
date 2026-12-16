@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <bit>
 #include <cstddef>
-#include <cstring>
 #include <functional>
 #include <stdexcept>
 #include <thread>
@@ -21,19 +20,6 @@ namespace chim {
         namespace ph = PHANTASM_API;
         // The first Phantasm that draws an armour as worn (0.3.0).
         constexpr std::uint32_t WORN_VERSION = 300;
-
-        // Game thread. Copies a still into the middle of a transparent argWidth x argHeight card, so that the star
-        // field fills the whole card; the still keeps the shape of what was drawn.
-        std::string centred(const ph::Still& argStill, unsigned argWidth, unsigned argHeight) {
-            std::string rgba(static_cast<std::size_t>(argWidth) * argHeight * 4, '\0');
-            const auto left = (argWidth - argStill.width) / 2;
-            const auto top = (argHeight - argStill.height) / 2;
-            for (unsigned row = 0; row < argStill.height; ++row) {
-                std::memcpy(rgba.data() + (static_cast<std::size_t>(top + row) * argWidth + left) * 4,
-                    argStill.rgba + static_cast<std::size_t>(row) * argStill.width * 4, static_cast<std::size_t>(argStill.width) * 4);
-            }
-            return rgba;
-        }
 
         // Encodes argRgba on a worker with the portraits' star field and blend, then hands the data URL (empty when
         // nothing was drawn or encoding failed) to argDone as a game task. False when no worker could start.
@@ -74,11 +60,9 @@ namespace chim {
     }
 
     bool CreatorPreviews::stillsAvailable() {
-        // RequestItemStill and CancelStill were added after the first table: the size says whether they are there.
-        const auto* api = Phantasm::api();
-        return api && api->pluginVersion >= WORN_VERSION &&
-            api->size >= offsetof(ph::Interface1, RequestItemStill) + sizeof(api->RequestItemStill) &&
-            api->RequestItemStill && api->CancelStill;
+        // Item stills, and the worn hint the outfit cards need.
+        const auto* api = Phantasm::itemStills();
+        return api && api->pluginVersion >= WORN_VERSION;
     }
 
     bool CreatorPreviews::figuresAvailable() {
@@ -228,7 +212,7 @@ namespace chim {
             return;
         }
         // The same star field and blend as the NPC portraits, on a full card.
-        if (!encodeLater(centred(*argStill, STILL_WIDTH, STILL_HEIGHT), STILL_WIDTH, STILL_HEIGHT,
+        if (!encodeLater(Phantasm::centred(*argStill, STILL_WIDTH, STILL_HEIGHT), STILL_WIDTH, STILL_HEIGHT,
                 [request](std::string argUrl) { get().finishStill(request, std::move(argUrl), true); })) {
             self.finishStill(request, {}, false);
         }
@@ -309,7 +293,7 @@ namespace chim {
             self.finishFigure(request, {}, argStill->reason && *argStill->reason ? argStill->reason : "failed");
             return;
         }
-        if (!encodeLater(centred(*argStill, FIGURE_WIDTH, FIGURE_HEIGHT), FIGURE_WIDTH, FIGURE_HEIGHT,
+        if (!encodeLater(Phantasm::centred(*argStill, FIGURE_WIDTH, FIGURE_HEIGHT), FIGURE_WIDTH, FIGURE_HEIGHT,
                 [request](std::string argUrl) { get().finishFigure(request, argUrl, argUrl.empty() ? "empty" : ""); })) {
             self.finishFigure(request, {}, "failed");
         }

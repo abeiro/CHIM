@@ -3,6 +3,11 @@
 /**
  * Reads and writes supplied item descriptions (core_item_description), and reads one together with its authored override.
  *
+ * Besides the catalog import, the rows of a key no catalog covers can come
+ * from the game's own text or from a picture of the item (see
+ * ItemDescription::GAME_TEXT_VERSION and PICTURE_VERSION). They never
+ * replace a row that has text.
+ *
  * Plain SQL through DBAL is used, so an import never flushes other pending
  * entity changes. The prompt reads the supplied and the authored row of one
  * key in a single statement, by primary key, so it never mixes two states.
@@ -165,7 +170,7 @@ final class ItemDescriptionDAO
             WITH described AS (
                 SELECT plugin, baseid, 0 AS priority FROM core_item_description_custom
                 UNION ALL
-                SELECT plugin, baseid, 1 FROM core_item_description
+                SELECT plugin, baseid, 1 FROM core_item_description WHERE description <> ''
             ), checked AS (
                 SELECT d.plugin, d.baseid, min(d.priority) AS priority,
                     CASE
@@ -287,6 +292,92 @@ final class ItemDescriptionDAO
             . 'WHERE NOT EXISTS (SELECT 1 FROM core_game_files other WHERE other.formid_prefix = w.prefix '
             . 'AND other.is_light = w.is_light AND other.canonical_name <> w.plugin)',
             array_merge(...$keys)
+        );
+    }
+
+    /**
+     * Stores the game's own text for a key that has no row yet, or replaces a blank picture claim of it.
+     *
+     * Written rows carry catalog_version $gameVersion. Any row with text,
+     * from the catalog, the game or a picture, is never touched, so the first
+     * text kept for a key stays until a catalog import or an author replaces it.
+     */
+    public static function saveGameText(array $row, string $pictureVersion, string $gameVersion, DateTimeImmutable $now): bool
+    {
+        return self::getInstance()->connection()->executeStatement(
+            'INSERT INTO core_item_description (plugin, baseid, reported_plugin, name, description, row_sha256, catalog_version, created_at, updated_at) '
+            . 'VALUES (:plugin, :baseid, :reported_plugin, :name, :description, :row_sha256, :game, :now, :now) '
+            . 'ON CONFLICT (plugin, baseid) DO UPDATE SET reported_plugin = EXCLUDED.reported_plugin, name = EXCLUDED.name, '
+            . 'description = EXCLUDED.description, row_sha256 = EXCLUDED.row_sha256, catalog_version = EXCLUDED.catalog_version, '
+            . 'created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
+            . "WHERE core_item_description.description = '' AND core_item_description.catalog_version = :picture",
+            $row + ['game' => $gameVersion, 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT)]
+        ) > 0;
+    }
+
+    /**
+     * Claims a key for one picture description: a blank row is written, or a blank claim older than $retryBefore is renewed.
+     *
+     * The claim is the attempt: created_at and updated_at are both set to its
+     * time, so countWrittenSince() counts it once whether or not a picture ever
+     * arrives. False when the key has any other row or a newer claim.
+     */
+    public static function claimForPicture(array $row, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $retryBefore): bool
+    {
+        return self::getInstance()->connection()->executeStatement(
+            'INSERT INTO core_item_description (plugin, baseid, reported_plugin, name, description, row_sha256, catalog_version, created_at, updated_at) '
+            . "VALUES (:plugin, :baseid, :reported_plugin, :name, '', :row_sha256, :picture, :now, :now) "
+            . 'ON CONFLICT (plugin, baseid) DO UPDATE SET reported_plugin = EXCLUDED.reported_plugin, name = EXCLUDED.name, '
+            . 'row_sha256 = EXCLUDED.row_sha256, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
+            . "WHERE core_item_description.description = '' AND core_item_description.catalog_version = :picture "
+            . 'AND core_item_description.updated_at < :retry_before',
+            $row + ['picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT), 'retry_before' => $retryBefore->format(self::TIME_FORMAT)]
+        ) > 0;
+    }
+
+    /**
+     * Spends a fresh claim once, right before its picture goes to the provider, and returns the item's name and plugin.
+     *
+     * An unspent claim has updated_at equal to created_at; spending moves
+     * updated_at on, so a second picture for the same claim gets null and no
+     * second provider call. A claim made before $claimedAfter has expired.
+     *
+     * @return array{name: string, reported_plugin: string}|null
+     */
+    public static function spendPictureClaim(string $plugin, string $baseid, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $claimedAfter): ?array
+    {
+        $claim = self::getInstance()->connection()->fetchAssociative(
+            'UPDATE core_item_description SET updated_at = :now '
+            . "WHERE plugin = :plugin AND baseid = :baseid AND description = '' AND catalog_version = :picture "
+            . 'AND updated_at = created_at AND created_at > :claimed_after RETURNING name, reported_plugin',
+            ['plugin' => $plugin, 'baseid' => $baseid, 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT),
+                'claimed_after' => $claimedAfter->format(self::TIME_FORMAT)]
+        );
+
+        return is_array($claim) ? ['name' => (string) $claim['name'], 'reported_plugin' => (string) $claim['reported_plugin']] : null;
+    }
+
+    /**
+     * Writes the text a picture gave into its still blank claim; false when the claim was replaced meanwhile.
+     */
+    public static function savePictureText(string $plugin, string $baseid, string $description, string $rowSha256, string $pictureVersion, DateTimeImmutable $now): bool
+    {
+        return self::getInstance()->connection()->executeStatement(
+            'UPDATE core_item_description SET description = :description, row_sha256 = :row_sha256, updated_at = :now '
+            . "WHERE plugin = :plugin AND baseid = :baseid AND description = '' AND catalog_version = :picture",
+            ['plugin' => $plugin, 'baseid' => $baseid, 'description' => $description, 'row_sha256' => $rowSha256,
+                'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT)]
+        ) > 0;
+    }
+
+    /**
+     * Counts the rows of one generated catalog version written or claimed since $since, for the hourly limits.
+     */
+    public static function countWrittenSince(string $catalogVersion, DateTimeImmutable $since): int
+    {
+        return (int) self::getInstance()->connection()->fetchOne(
+            'SELECT COUNT(*) FROM core_item_description WHERE catalog_version = :version AND created_at >= :since',
+            ['version' => $catalogVersion, 'since' => $since->format(self::TIME_FORMAT)]
         );
     }
 

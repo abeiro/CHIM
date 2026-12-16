@@ -678,6 +678,9 @@ final class ConfigManager
     // Soulgaze gallery: keep the frames the player asked for (key, chat menu, Use Soul Gaze), and how much space it may take.
     public const VISION_GALLERY_KEEP_IMAGES = 'vision.gallery.keep_images';
     public const VISION_GALLERY_MAX_MEGABYTES = 'vision.gallery.max_megabytes';
+    // Item descriptions from Phantasm pictures of items the player looks at, for items no catalog or game text describes.
+    public const VISION_ITEMS_ENABLED = 'vision.items.enabled';
+    public const VISION_ITEMS_CALLS_PER_HOUR = 'vision.items.calls_per_hour';
     // Portrait appearance: an empty NPC appearance described from the NPC's new automatic portrait (PortraitAppearance).
     public const VISION_PORTRAIT_APPEARANCE_MODE = 'vision.portrait_appearance.mode';
     public const VISION_PORTRAIT_APPEARANCE_CALLS_PER_HOUR = 'vision.portrait_appearance.calls_per_hour';
@@ -2530,6 +2533,16 @@ final class ConfigManager
             'unit' => 'MB',
             'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
+        ],
+        // Off, the game sends no item picture; the game's own item text is still kept.
+        self::VISION_ITEMS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Describes an item you look at from a Phantasm picture of it when neither the item catalog nor the game has text for it. Each item is described once, with one image call to the vision connector.',
+        ],
+        self::VISION_ITEMS_CALLS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [1, 120], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most items described from pictures per real hour.',
         ],
         // all by default: every NPC with an empty appearance gets one, held to calls_per_hour.
         self::VISION_PORTRAIT_APPEARANCE_MODE => [
