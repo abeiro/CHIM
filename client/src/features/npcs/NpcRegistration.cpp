@@ -7,6 +7,7 @@
 #include <charconv>
 #include "skyrim/GameTask.h"
 #include "features/npcs/ObjectNpcs.h"
+#include "features/dialogue/DialogueRequests.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -379,6 +380,10 @@ namespace chim {
             const auto portrait = npc->find("portrait_image_id");
             AutoPortraits::get().onManaged(rid, sessionId, portrait != npc->end() && portrait->is_string() ? portrait->get<std::string>() : std::string{});
             reportActivation(*npc, rid, *session, requestId);
+            // An NPC the player meets may greet them; the server decides whether it does.
+            if (result.active) {
+                DialogueRequests::noteNpcActivated(rid, session->localEpoch);
+            }
         } else if (status == "rejected") {
             result.reason = text(argData, "reason");
             if (!registry.setResult(rid, sessionId, requestId, result)) {

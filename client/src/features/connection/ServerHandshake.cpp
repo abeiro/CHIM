@@ -193,6 +193,9 @@ namespace chim {
             const auto pluginTurnRequests = capabilities->find("plugin_turn_requests");
             result.pluginTurnRequests = pluginTurnRequests != capabilities->end() && pluginTurnRequests->is_boolean() &&
                 pluginTurnRequests->get<bool>();
+            // NPC greetings go only to a server that says it takes dialogue.npc_greeting.
+            const auto greeting = capabilities->find("npc_auto_greeting");
+            result.npcAutoGreeting = greeting != capabilities->end() && greeting->is_boolean() && greeting->get<bool>();
             const auto candidates = capabilities->find("event_comment_candidates");
             result.eventCommentCandidates = result.eventComments && candidates != capabilities->end() && candidates->is_boolean() &&
                 candidates->get<bool>();
@@ -870,6 +873,12 @@ namespace chim {
     bool ServerHandshake::pluginTurnRequests() const {
         std::lock_guard lock(stateMutex);
         return socketOpen && !apiDown && current.state == State::Compatible && current.pluginTurnRequests;
+    }
+
+    bool ServerHandshake::npcAutoGreeting() const {
+        // Same connection rule as event comments.
+        std::lock_guard lock(stateMutex);
+        return socketOpen && !apiDown && current.state == State::Compatible && current.npcAutoGreeting;
     }
 
     bool ServerHandshake::eventCommentCandidates() const {
