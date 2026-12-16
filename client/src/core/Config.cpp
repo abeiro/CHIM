@@ -531,6 +531,8 @@ namespace chim {
                 config.legacyConversation[key == "rechatoffwhilesneaking" ? "sneaking" : "combat"] = flag(value) ? "1" : "0";
             } else if (section == "dialogue" && key == "playermood") {
                 config.playerMood = lower(value);
+            } else if (section == "dialogue" && key == "scenesafety") {
+                config.sceneSafety = flag(value);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, "Audio.Volume", config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {
@@ -812,7 +814,7 @@ namespace chim {
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
             config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
-        spdlog::info("config_dialogue player_mood={}", config.playerMood);
+        spdlog::info("config_dialogue player_mood={} scene_safety={}", config.playerMood, config.sceneSafety);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
         spdlog::info("config_inventory grab_key={}", config.inventoryGrabKey);

@@ -2527,6 +2527,9 @@
             ]}
         ]},
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
+            {title: 'Scenes', rows: [
+                {kind: 'flag', label: 'Scene Safety', setting: 'Dialogue.SceneSafety', help: 'Leaves an NPC alone while it is in a game scene or in vanilla dialogue with you: CHIM lines and actions wait for it, and its own voice is never cut. Applies the next time the game starts.'}
+            ]},
             {title: 'HUD', rows: [
                 {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
                 {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}

@@ -19,5 +19,13 @@ namespace chim {
         // Awake and not taking part in a game scene: may start talking on its own (idle, event, quest
         // and companion comments).
         static bool mayVolunteer(RE::Actor& argActor);
+
+        // True while the game owns argActor's voice and attention: it plays a part in a game scene, or the
+        // player has vanilla dialogue open with it. Always false with [Dialogue] SceneSafety off. CHIM lines
+        // and actions wait for such an actor and never silence its own voice.
+        static bool busyInGame(RE::Actor& argActor);
+
+        // Names why argActor is busy in the game ("scene" or "dialogue_menu"), or nullptr when it is not.
+        static const char* busyReason(RE::Actor& argActor);
     };
 }

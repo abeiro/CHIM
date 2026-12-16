@@ -12,6 +12,7 @@
 #include <mutex>
 #include <thread>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace chim {
     // Game thread only, except originalVoice, which may be read from any thread.
@@ -25,8 +26,10 @@ namespace chim {
 
         // Silences argActor's vanilla voice and stops a vanilla line it is saying. Repeated calls for
         // the same actor change nothing, except that a pending releaseLater is called off: the actor
-        // takes part in another line. The player and actors without a base are left alone.
-        static void mute(RE::Actor* argActor);
+        // takes part in another line. The player and actors without a base are left alone. With Scene
+        // Safety an actor in a game scene or vanilla dialogue is left alone too, unless argOverrideScene
+        // (a bard song the player asked for, which replaces the bard's own performance scene).
+        static void mute(RE::Actor* argActor, bool argOverrideScene = false);
 
         // Gives argActorId's base its voice type back once no muted actor shares that base.
         static void unmute(RE::FormID argActorId);
@@ -102,6 +105,8 @@ namespace chim {
         static inline std::mutex                                 mutex;
         static inline std::unordered_map<RE::FormID, MutedBase>  bases;
         static inline std::unordered_map<RE::FormID, RE::FormID> actors;  // actor FormID -> base FormID
+        // Muted actors whose scene lines are still stopped (mute with argOverrideScene). Bounded by actors.
+        static inline std::unordered_set<RE::FormID> sceneOverrides;
         // Muted actors waiting for releaseLater, with the time their voice comes back. Bounded by actors.
         static inline std::unordered_map<RE::FormID, Clock::time_point> pending;
         // Actors muted by hold(), with the earliest time a releaseLater may give the voice back.

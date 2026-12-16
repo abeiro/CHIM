@@ -744,7 +744,7 @@ namespace chim {
             auto actor = identity.handle.get();
             if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
                 actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess ||
-                restingForRechat(actor.get())) {
+                restingForRechat(actor.get()) || SpeakerEligibility::busyInGame(*actor)) {
                 return {};
             }
             return actor;

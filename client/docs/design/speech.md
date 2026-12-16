@@ -125,6 +125,15 @@ attenuation) and `_bfa_dialogue`.
    `kPreLoadGame` and `kNewGame`, and the co-save record `VMUT` lists bases muted at save time so a
    save made mid-line restores them on load. NPC registration and the voice export read the original
    voice, never the silent one. Not muted: the player and the narrator.
+   Scene Safety (`[Dialogue] SceneSafety`, default 1, 2026-12-16): an NPC in a game scene, or the NPC the
+   player has vanilla dialogue open with, is never muted, and a vanilla line such an NPC begins while
+   muted is kept and its voice given back. An AI line whose NPC speaker or NPC listener is busy that way
+   waits before it starts: 10 seconds for a line the NPC started on its own, 60 for a reply to the
+   player, then it is skipped (`speech_held`, `speech_dropped_busy`). The start checks again on the
+   game thread. A separate `dialogue.action` message waits up to 60 seconds for its NPC the same way
+   and is then refused (`dialogue_action_held`, `dialogue_action_dropped_busy`). Rechat and background
+   conversations leave out a busy NPC. Push-to-talk, a load and the usual cancels end every wait. A bard
+   song the player asked for is exempt: it still mutes and replaces the bard's own performance scene.
 3. Every NPC line calls `CHIM_Helpers.FakeDialogueWith(npc, listener, 0, 0)` as it starts (mod event
    `CHIM_SpeechStarted`) and `CHIM_Helpers.EndDialogue(npc)` as it is cleaned up (`CHIM_SpeechStopped`).
    Neither moves the head. No talking animation yet.
