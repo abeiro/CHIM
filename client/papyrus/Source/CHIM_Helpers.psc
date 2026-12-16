@@ -902,6 +902,44 @@ function QuestAssetDelete(ObjectReference ref) global
 	endIf
 endFunction
 
+function PlanApproach(Actor npc, Actor target, String token) global
+	; Called by chim.dll for an NPC plan step (approach, or give before the hand-over): walks npc toward
+	; target on the shared approach offset and returns at once. chim.dll measures the distance on each
+	; status call and clears the offset through ReleaseOwnedApproach when the step ends. A seated npc is
+	; stood up and walked with ComeCloserPath first, as ComeCloser does, so it does not slide out of its seat.
+	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat())
+		return
+	endIf
+	if (npc.GetSitState() != 0)
+		CHIM_Helpers.ComeCloserPath(npc, target, token)
+	endIf
+	if (!CHIM_Functions.beginApproachIssue(npc, target, token, ""))
+		Debug.Trace("[CHIM] PlanApproach " + token + ": movement held")
+		return
+	endIf
+	; Offset 0 on the target, catch-up radius 100000 (always walk), follow radius 150 (stop short).
+	npc.KeepOffsetFromActor(target, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
+	CHIM_Functions.noteApproachIssued(npc, token)
+	Debug.Trace("[CHIM] PlanApproach " + token + ": walking, distance " + npc.GetDistance(target))
+endFunction
+
+function PlanNoteGive(Actor recipient, Book noteBase, String title) global
+	; Called by chim.dll when an NPC plan step hands a written note to recipient. Places one copy of
+	; noteBase named with the note's title and moves it into recipient's inventory, so the name stays on
+	; that copy; chim.dll shows the stored text when the note is read. The player sees the usual message.
+	if (!recipient || !noteBase || !title)
+		return
+	endIf
+	ObjectReference note = recipient.PlaceAtMe(noteBase, 1, true, true)
+	if (!note)
+		Debug.Trace("[CHIM] PlanNoteGive: not placed")
+		return
+	endIf
+	note.SetDisplayName(title, true)
+	EnableNamedCopy(note)
+	recipient.AddItem(note, 1, recipient != Game.GetPlayer())
+endFunction
+
 ; ---- Combat dialogue actions (attack, brawl, surrender). chim.dll calls these only after the player
 ; confirmed the action in the CHIM confirmation dialog. Each one reports once through notifyCombatAction.
 

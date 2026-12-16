@@ -185,6 +185,7 @@ add_commonlibsse_plugin(
 		src/features/bgl/BglDrive.cpp src/features/bgl/BglDrive.h
 		src/features/bgl/BglAssignmentScope.cpp src/features/bgl/BglAssignmentScope.h
 		src/features/schedule/ScheduleTask.cpp src/features/schedule/ScheduleTask.h
+		src/features/schedule/NpcPlanRpc.cpp src/features/schedule/NpcPlanRpc.h
 		src/features/rpc/ScheduleClockRpc.cpp src/features/rpc/ScheduleClockRpc.h
 		src/features/bgl/BglEconomyRpc.cpp src/features/bgl/BglEconomyRpc.h
 		src/features/bgl/BglNearbyRpc.cpp src/features/bgl/BglNearbyRpc.h

@@ -77,6 +77,10 @@ namespace chim {
         // use the same notes). False when it could not be written.
         static bool storeText(const std::string& argTitle, const std::string& argBody);
 
+        // Game thread: true when argReference's inventory holds the letter note named argTitle (NPC plans check a
+        // handed-over note with it too).
+        static bool holds(RE::TESObjectREFR* argReference, const std::string& argTitle);
+
         // Game thread: the title of the book the menu shows. The name of the reference read in the world,
         // or of the inventory entry selected when it was read from the inventory; the book's own name otherwise.
         static std::string openBookTitle(RE::TESObjectBOOK& argBook);
@@ -154,9 +158,6 @@ namespace chim {
 
         // The answer both methods share: the scope, the letter, and where its note is now.
         static nlohmann::json answer(const nlohmann::json& argParams, std::int64_t argLetterId, const std::string& argTitle);
-
-        // True when argReference's inventory holds the letter note named argTitle.
-        static bool holds(RE::TESObjectREFR* argReference, const std::string& argTitle);
 
         // The folder of stored letters, and the files of one title's text and of one letter's title.
         static std::filesystem::path folder();

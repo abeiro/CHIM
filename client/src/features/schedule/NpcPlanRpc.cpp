@@ -1,0 +1,428 @@
+// NPC plan steps on the game side. See NpcPlanRpc.h. The walk uses the shared approach offset and the
+// CHIM_Helpers.PlanApproach script; the note uses BglLetterNotes' stored text and CHIM_Helpers.PlanNoteGive.
+
+#include "features/schedule/NpcPlanRpc.h"
+
+#include "core/Text.h"
+#include "features/bgl/BglLetterNotes.h"
+#include "features/orders/CompanionOrders.h"
+#include "features/plugins/PluginRpc.h"
+#include "features/rpc/ScheduleClockRpc.h"
+#include "skyrim/ActorApproach.h"
+#include "skyrim/Papyrus.h"
+#include "skyrim/PlayerFollowers.h"
+
+#include <spdlog/spdlog.h>
+
+#include <cmath>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace chim {
+    namespace {
+        constexpr auto TOKEN_FIELD = "operation_token";
+        constexpr std::size_t TOKEN_MAX = 128;
+        constexpr std::size_t NAME_MAX = 320;
+        constexpr std::size_t NOTE_TITLE_MAX = 480;
+        constexpr std::size_t NOTE_BODY_MAX = 8000;
+        constexpr std::int32_t COUNT_MAX = 100;
+
+        // The operation token of a call: 1 to TOKEN_MAX letters, digits, '.', '_', ':' or '-', as the schedule slot takes.
+        std::optional<std::string> tokenOf(const nlohmann::json& argParams) {
+            const auto value = argParams.find(TOKEN_FIELD);
+            if (value == argParams.end() || !value->is_string()) {
+                return std::nullopt;
+            }
+            const auto& token = value->get_ref<const std::string&>();
+            if (token.empty() || token.size() > TOKEN_MAX) {
+                return std::nullopt;
+            }
+            for (const auto character : token) {
+                const bool allowed = (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
+                                     (character >= '0' && character <= '9') || character == '.' || character == '_' || character == ':' ||
+                                     character == '-';
+                if (!allowed) {
+                    return std::nullopt;
+                }
+            }
+            return token;
+        }
+
+        // A non-empty string field of at most argMax bytes, or an empty string.
+        std::string textOf(const nlohmann::json& argObject, const char* argField, std::size_t argMax) {
+            const auto value = argObject.is_object() ? argObject.value(argField, nlohmann::json()) : nlohmann::json();
+            if (!value.is_string() || value.get_ref<const std::string&>().size() > argMax) {
+                return {};
+            }
+            return value.get<std::string>();
+        }
+
+        // The live actor a step's handle still names, or nullptr.
+        RE::Actor* resolve(const RE::ObjectRefHandle& argHandle, RE::FormID argFormId) {
+            const auto reference = argHandle.get();
+            auto* actor = reference ? reference->As<RE::Actor>() : nullptr;
+            return actor && actor->GetFormID() == argFormId ? actor : nullptr;
+        }
+
+        // The player for "player", else the nearest living loaded actor near argActor whose name is argName.
+        RE::Actor* findTarget(RE::Actor& argActor, const std::string& argName) {
+            const auto wanted = Text::folded(argName);
+            if (wanted == "player") {
+                return RE::PlayerCharacter::GetSingleton();
+            }
+            auto* processLists = RE::ProcessLists::GetSingleton();
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!processLists || wanted.empty()) {
+                return nullptr;
+            }
+            if (player && Text::folded(Text::from(player->GetDisplayFullName())) == wanted) {
+                return player;
+            }
+            const auto origin = argActor.GetPosition();
+            RE::Actor* best = nullptr;
+            float bestDistance = NpcPlanRpc::TARGET_RANGE;
+            for (auto& handle : processLists->highActorHandles) {
+                auto actor = handle.get();
+                if (!actor || actor.get() == &argActor || actor->IsDeleted() || actor->IsDisabled() || actor->IsDead() || !actor->Is3DLoaded() ||
+                    Text::folded(Text::from(actor->GetDisplayFullName())) != wanted) {
+                    continue;
+                }
+                const auto distance = origin.GetDistance(actor->GetPosition());
+                if (std::isfinite(distance) && distance <= bestDistance) {
+                    best = actor.get();
+                    bestDistance = distance;
+                }
+            }
+            return best;
+        }
+
+        // How many of argObject argReference holds.
+        std::int32_t countOf(RE::TESObjectREFR& argReference, RE::TESBoundObject* argObject) {
+            auto inventory = argReference.GetInventory([argObject](RE::TESBoundObject& argItem) { return &argItem == argObject; });
+            const auto found = inventory.find(argObject);
+            return found == inventory.end() ? 0 : found->second.first;
+        }
+
+        // The stack argActor carries whose name is argName, with at least argCount of it, or nullptr.
+        RE::TESBoundObject* carriedItem(RE::Actor& argActor, const std::string& argName, std::int32_t argCount) {
+            const auto wanted = Text::folded(argName);
+            for (auto& [object, entry] : argActor.GetInventory()) {
+                if (object && entry.first >= argCount && Text::folded(Text::from(object->GetName())) == wanted) {
+                    return object;
+                }
+            }
+            return nullptr;
+        }
+
+        // The wire name of a step's state.
+        const char* nameOf(int argState) {
+            static constexpr const char* NAMES[] = {"walking", "handing_over", "queued", "done", "failed"};
+            return NAMES[argState];
+        }
+    }
+
+    NpcPlanRpc& NpcPlanRpc::get() {
+        // One table of steps for the process; game thread only.
+        static NpcPlanRpc instance;
+        return instance;
+    }
+
+    void NpcPlanRpc::installRpc() {
+        // Each call reads or changes actors, so all three run on the game thread as bound tasks.
+        auto& dispatcher = RpcDispatcher::get();
+        dispatcher.add(APPLY_METHOD, RpcDispatcher::Thread::BoundTask, apply);
+        dispatcher.add(STATUS_METHOD, RpcDispatcher::Thread::BoundTask, status);
+        dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::BoundTask, release);
+    }
+
+    void NpcPlanRpc::onGameStarted() {
+        // The new world has none of these walks; ActorApproach forgets its slots on load too.
+        if (!steps.empty()) {
+            spdlog::info("npc_plan_steps_dropped count={} reason=load", steps.size());
+        }
+        steps.clear();
+    }
+
+    RpcOutcome NpcPlanRpc::apply(const nlohmann::json& argParams) {
+        // The load, token and kind are checked first; then the NPC, the target and what it hands over. The same
+        // token in the same load answers its step as it stands.
+        const auto kindText = argParams.value("kind", nlohmann::json());
+        const auto kindName = kindText.is_string() ? kindText.get<std::string>() : std::string();
+        const bool isNote = argParams.contains("note");
+        RpcOutcome refusal;
+        std::optional<LoadSession> session;
+        Step step;
+        if (kindName == "follow_player") {
+            step.kind = Kind::FOLLOW_PLAYER;
+            session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind"}, refusal);
+        } else if (kindName == "approach") {
+            step.kind = Kind::APPROACH;
+            session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name"}, refusal);
+        } else if (kindName == "give") {
+            step.kind = Kind::GIVE;
+            session = isNote ? ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name", "note"}, refusal) :
+                               ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD, "actor", "kind", "target_name", "item"}, refusal);
+        } else {
+            return RpcOutcome::failure("bad_params", "kind must be follow_player, approach or give.");
+        }
+        if (!session) {
+            return refusal;
+        }
+        const auto token = tokenOf(argParams);
+        if (!token) {
+            return RpcOutcome::failure("bad_params", "operation_token must be 1 to 128 letters, digits, '.', '_', ':' or '-'.");
+        }
+        auto& self = get();
+        if (const auto found = self.steps.find(*token); found != self.steps.end()) {
+            if (found->second.session == *session) {
+                return RpcOutcome::success(answer(argParams, found->second));
+            }
+            self.steps.erase(found);
+        }
+        if (self.steps.size() >= MAX_STEPS) {
+            return RpcOutcome::failure("busy", "Too many NPC plan steps are running.");
+        }
+        auto* actor = PluginRpc::actorOf(argParams.at("actor"));
+        if (!actor || actor->IsPlayerRef()) {
+            return RpcOutcome::failure("actor_not_found", "actor must name a loaded NPC.");
+        }
+        if (actor->IsDead() || actor->IsDisabled()) {
+            return RpcOutcome::failure("actor_unavailable", "The NPC is dead or disabled.");
+        }
+        if (PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
+            return RpcOutcome::failure("player_teammate", "The NPC is following the player.");
+        }
+        if (actor->IsInCombat()) {
+            return RpcOutcome::failure("actor_busy", "The NPC is in combat.");
+        }
+        step.token = *token;
+        step.session = *session;
+        step.actor = actor->GetHandle();
+        step.actorId = actor->GetFormID();
+        if (step.kind != Kind::FOLLOW_PLAYER) {
+            const auto name = textOf(argParams, "target_name", NAME_MAX);
+            auto* target = name.empty() ? nullptr : findTarget(*actor, name);
+            if (!target || target == actor) {
+                return RpcOutcome::failure("target_not_found", "No living actor of that name is near the NPC.");
+            }
+            step.target = target->GetHandle();
+            step.targetId = target->GetFormID();
+        }
+        if (step.kind == Kind::GIVE && isNote) {
+            const auto& note = argParams.at("note");
+            step.noteTitle = textOf(note, "title", NOTE_TITLE_MAX);
+            step.noteBody = textOf(note, "body", NOTE_BODY_MAX);
+            if (Text::folded(step.noteTitle).empty() || step.noteBody.empty() || step.noteTitle.find_first_of("\r\n") != std::string::npos) {
+                return RpcOutcome::failure("bad_params", "note needs a one-line title and a body.");
+            }
+            // The note shows the text stored under its title, so the text is stored before the note exists.
+            if (!BglLetterNotes::storeText(step.noteTitle, step.noteBody)) {
+                return RpcOutcome::failure("storage_failed", "The note text could not be stored.");
+            }
+        } else if (step.kind == Kind::GIVE) {
+            const auto& item = argParams.at("item");
+            step.itemName = textOf(item, "name", NAME_MAX);
+            const auto count = item.is_object() ? item.value("count", nlohmann::json()) : nlohmann::json();
+            if (step.itemName.empty() || !count.is_number_integer() || count.get<std::int64_t>() < 1 || count.get<std::int64_t>() > COUNT_MAX) {
+                return RpcOutcome::failure("bad_params", "item needs a name and a count from 1 to 100.");
+            }
+            step.count = static_cast<std::int32_t>(count.get<std::int64_t>());
+            auto* object = carriedItem(*actor, step.itemName, step.count);
+            if (!object) {
+                return RpcOutcome::failure("item_not_found", "The NPC does not carry that many of that item.");
+            }
+            step.itemId = object->GetFormID();
+        }
+        if (step.kind == Kind::FOLLOW_PLAYER) {
+            if (!CompanionOrders::get().queuePlanFollow(*actor, *session)) {
+                return RpcOutcome::failure("not_eligible", "The NPC cannot take a Follow order now (too far, busy or not managed).");
+            }
+            step.state = State::QUEUED;
+        }
+        spdlog::info("npc_plan_step_applied token={} kind={} actor={:08X} target={:08X}", step.token, kindName, step.actorId, step.targetId);
+        auto& stored = self.steps.emplace(step.token, std::move(step)).first->second;
+        self.advance(stored);
+        return RpcOutcome::success(answer(argParams, stored));
+    }
+
+    RpcOutcome NpcPlanRpc::status(const nlohmann::json& argParams) {
+        // A step of another load, or one released, is not held.
+        RpcOutcome refusal;
+        const auto session = ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD}, refusal);
+        if (!session) {
+            return refusal;
+        }
+        const auto token = tokenOf(argParams);
+        if (!token) {
+            return RpcOutcome::failure("bad_params", "operation_token must be 1 to 128 letters, digits, '.', '_', ':' or '-'.");
+        }
+        auto& self = get();
+        const auto found = self.steps.find(*token);
+        if (found == self.steps.end() || !(found->second.session == *session)) {
+            return RpcOutcome::failure("not_held", "This operation token holds no NPC plan step.");
+        }
+        if (found->second.state != State::DONE && found->second.state != State::FAILED) {
+            self.advance(found->second);
+        }
+        return RpcOutcome::success(answer(argParams, found->second));
+    }
+
+    RpcOutcome NpcPlanRpc::release(const nlohmann::json& argParams) {
+        // A token that holds nothing is not an error.
+        RpcOutcome refusal;
+        if (!ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD}, refusal)) {
+            return refusal;
+        }
+        const auto token = tokenOf(argParams);
+        if (!token) {
+            return RpcOutcome::failure("bad_params", "operation_token must be 1 to 128 letters, digits, '.', '_', ':' or '-'.");
+        }
+        auto& self = get();
+        nlohmann::json result = {{"playthrough_id", argParams.at("playthrough_id")}, {"session_id", argParams.at("session_id")},
+            {TOKEN_FIELD, *token}, {"released", false}};
+        if (const auto found = self.steps.find(*token); found != self.steps.end()) {
+            releaseWalk(found->second);
+            self.steps.erase(found);
+            result["released"] = true;
+            spdlog::info("npc_plan_step_released token={}", *token);
+        }
+        return RpcOutcome::success(std::move(result));
+    }
+
+    void NpcPlanRpc::advance(Step& argStep) {
+        // A dead or fighting NPC ends the step; the server's on_fail decides what follows.
+        const auto fail = [&argStep](const char* argReason) {
+            releaseWalk(argStep);
+            argStep.state = State::FAILED;
+            argStep.reason = argReason;
+            spdlog::info("npc_plan_step_failed token={} reason={}", argStep.token, argReason);
+        };
+        auto* actor = resolve(argStep.actor, argStep.actorId);
+        if (!actor || actor->IsDead() || actor->IsDisabled()) {
+            fail("actor_unavailable");
+            return;
+        }
+        if (actor->IsInCombat()) {
+            fail("actor_busy");
+            return;
+        }
+        if (argStep.kind == Kind::FOLLOW_PLAYER) {
+            // Done once the queued Follow order applied; a dropped order runs into the server's timeout.
+            if (CompanionOrders::get().followPace(*actor)) {
+                argStep.state = State::DONE;
+                spdlog::info("npc_plan_step_done token={} kind=follow_player actor={:08X}", argStep.token, argStep.actorId);
+            }
+            return;
+        }
+        auto* target = resolve(argStep.target, argStep.targetId);
+        if (!target || target->IsDead() || target->IsDisabled()) {
+            fail("target_unavailable");
+            return;
+        }
+        if (argStep.state == State::HANDING_OVER) {
+            auto* item = argStep.itemId ? RE::TESForm::LookupByID<RE::TESBoundObject>(argStep.itemId) : nullptr;
+            const bool held = argStep.noteTitle.empty() ? (item && countOf(*target, item) >= argStep.recipientBefore + argStep.count) :
+                                                          BglLetterNotes::holds(target, argStep.noteTitle);
+            if (held) {
+                argStep.state = State::DONE;
+                spdlog::info("npc_plan_step_done token={} kind=give recipient={:08X}", argStep.token, argStep.targetId);
+            } else if (std::chrono::steady_clock::now() - argStep.handedAt > HANDOVER_LIMIT) {
+                fail("handover_failed");
+            }
+            return;
+        }
+        const float distance = ActorApproach::distance(actor, target);
+        const float reach = argStep.kind == Kind::APPROACH ? APPROACH_DISTANCE : GIVE_DISTANCE;
+        if (actor->Is3DLoaded() && target->Is3DLoaded() && distance >= 0.0f && distance <= reach) {
+            releaseWalk(argStep);
+            if (argStep.kind == Kind::APPROACH) {
+                argStep.state = State::DONE;
+                spdlog::info("npc_plan_step_done token={} kind=approach distance={:.0f}", argStep.token, distance);
+                return;
+            }
+            handOver(argStep, *actor, *target);
+            return;
+        }
+        // An NPC that is not loaded cannot walk here; the server's timeout covers it.
+        if (actor->Is3DLoaded() && target->Is3DLoaded()) {
+            issueWalk(argStep, *actor, *target);
+        }
+    }
+
+    void NpcPlanRpc::issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
+        // A walk that holds its offset is left alone. One that lost it, or never got it, is asked for again.
+        const auto now = std::chrono::steady_clock::now();
+        if (now - argStep.lastIssue < REISSUE_INTERVAL || ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token) {
+            return;
+        }
+        argStep.lastIssue = now;
+        ActorApproach::releaseOrDrop(argStep.token);
+        const auto granted = ActorApproach::grant(ActorApproach::Request{argStep.token, ActorApproach::Purpose::Plan, argStep.session,
+            argStep.token, argStep.actorId, argStep.targetId, argActor.GetHandle().native_handle(), argTarget.GetHandle().native_handle()});
+        if (granted == ActorApproach::Grant::Rejected) {
+            spdlog::info("npc_plan_walk_held token={} actor={:08X}", argStep.token, argStep.actorId);
+            return;
+        }
+        if (!Papyrus::planApproach(&argActor, &argTarget, argStep.token)) {
+            ActorApproach::releaseOrDrop(argStep.token);
+            return;
+        }
+        spdlog::info("npc_plan_walk_issued token={} actor={:08X} target={:08X} distance={:.0f}", argStep.token, argStep.actorId, argStep.targetId,
+            ActorApproach::distance(&argActor, &argTarget));
+    }
+
+    void NpcPlanRpc::handOver(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
+        // A note is placed by the helper and checked on the next status; an item moves here and is checked at once.
+        const auto giver = Text::from(argActor.GetDisplayFullName());
+        if (!argStep.noteTitle.empty()) {
+            auto* data = RE::TESDataHandler::GetSingleton();
+            auto* note = data ? data->LookupForm<RE::TESObjectBOOK>(BglLetterNotes::NOTE_BOOK, "Skyrim.esm") : nullptr;
+            if (!note || !Papyrus::planNoteGive(&argTarget, note, argStep.noteTitle)) {
+                argStep.state = State::FAILED;
+                argStep.reason = "note_unavailable";
+                return;
+            }
+            if (argTarget.IsPlayerRef()) {
+                RE::SendHUDMessage::ShowHUDMessage((giver + " handed you a note.").c_str(), nullptr, false);
+            }
+        } else {
+            auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(argStep.itemId);
+            if (!item || countOf(argActor, item) < argStep.count) {
+                argStep.state = State::FAILED;
+                argStep.reason = "item_not_found";
+                return;
+            }
+            argStep.recipientBefore = countOf(argTarget, item);
+            static_cast<void>(argActor.RemoveItem(item, argStep.count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, &argTarget));
+            if (argTarget.IsPlayerRef()) {
+                const auto line = giver + " gave you " + Text::from(item->GetName()) + (argStep.count > 1 ? " (" + std::to_string(argStep.count) + ")" : "") + ".";
+                RE::SendHUDMessage::ShowHUDMessage(line.c_str(), nullptr, false);
+            }
+        }
+        argStep.state = State::HANDING_OVER;
+        argStep.handedAt = std::chrono::steady_clock::now();
+        spdlog::info("npc_plan_step_handover token={} giver={:08X} recipient={:08X} note={}", argStep.token, argStep.actorId, argStep.targetId,
+            !argStep.noteTitle.empty());
+        advance(argStep);
+    }
+
+    void NpcPlanRpc::releaseWalk(const Step& argStep) {
+        // Queues the clear only when this token still owns an issued offset; an offset never issued is dropped here.
+        const auto release = ActorApproach::releaseOrDrop(argStep.token);
+        auto* actor = release ? resolve(argStep.actor, argStep.actorId) : nullptr;
+        if (actor) {
+            Papyrus::releaseOwnedApproach(actor, *release);
+        }
+    }
+
+    nlohmann::json NpcPlanRpc::answer(const nlohmann::json& argParams, const Step& argStep) {
+        // The server reads state; reason only for a failure.
+        nlohmann::json result = {{"playthrough_id", argParams.at("playthrough_id")}, {"session_id", argParams.at("session_id")},
+            {TOKEN_FIELD, argStep.token}, {"state", nameOf(static_cast<int>(argStep.state))}};
+        if (argStep.state == State::FAILED) {
+            result["reason"] = argStep.reason;
+        }
+        return result;
+    }
+}

@@ -33,6 +33,11 @@
 
 namespace chim {
     namespace {
+        // How far from the player the order's NPC may be when it applies: the talking distance, or a plan's own.
+        float reachOf(const CompanionOrderCommand& argCommand) {
+            return argCommand.maxDistance > 0.0f ? argCommand.maxDistance : DialogueRequests::MAX_LISTENER_DISTANCE;
+        }
+
         // The verb of a dialogue.result order, or nothing for any other value or type. "sit" and "sleep"
         // count only when that package set is qualified, so neither is taken from a plugin without it.
         std::optional<CompanionOrderCommand::Verb> verbOf(const nlohmann::json& argOrder, bool argSitSupported, bool argSleepSupported) {
@@ -349,14 +354,15 @@ namespace chim {
         return true;
     }
 
-    bool CompanionOrders::sceneEligible(RE::Actor& argListener, const LoadSession& argSession) {
+    bool CompanionOrders::sceneEligible(RE::Actor& argListener, const LoadSession& argSession, float argMaxDistance) {
         // The same world checks as offer(). The fence, the open offer and a queued order are left alone.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!available.load() || !ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession) || loading.load() || replaced.load() ||
             retained.load()) {
             return false;
         }
-        if (player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+        const float maxDistance = argMaxDistance > 0.0f ? argMaxDistance : DialogueRequests::MAX_LISTENER_DISTANCE;
+        if (player->GetPosition().GetDistance(argListener.GetPosition()) > maxDistance) {
             return false;
         }
         const RE::ObjectRefHandle handle(static_cast<RE::TESObjectREFR*>(&argListener));
@@ -1295,6 +1301,25 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession) {
+        // queuePlayerOrder's Follow at the plan's distance; apply() checks everything again before any alias changes.
+        if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::FOLLOW;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.playerOrder = true;
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        queue(std::move(command));
+        return true;
+    }
+
     bool CompanionOrders::requestHalt() {
         // Like the reset key, whatever the conversation was about to order is dropped first.
         if (!available.load()) {
@@ -1377,7 +1402,7 @@ namespace chim {
             refusal = "plugin_released";
         } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
-        } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+        } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > reachOf(argCommand)) {
             refusal = "actor_unavailable";
         } else if (route != FollowRoute::CHIM && (actor->IsDead() || actor->IsInCombat() || actor->IsCommandedActor())) {
             refusal = "actor_not_eligible";
@@ -2013,7 +2038,7 @@ namespace chim {
             auto* actor = resolve(staged.command.actor, staged.command.formId);
             const bool disconnected = staged.generation <= disconnectRelease.load();
             if (argSlot.blocked || disconnected || !LoadEpoch::matches(staged.command.session) || !actor ||
-                argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE || heldElsewhere(*actor, &argSlot) ||
+                argPlayer.GetPosition().GetDistance(actor->GetPosition()) > reachOf(staged.command) || heldElsewhere(*actor, &argSlot) ||
                 !quest.isEligible(*actor, false)) {
                 spdlog::info("companion_order_refused verb={} reason=transition_ended chain_id={}", nameOf(staged.command.verb), staged.command.chainId);
                 if (!LoadEpoch::matches(staged.command.session) || disconnected) {
@@ -2022,7 +2047,7 @@ namespace chim {
                     }
                 } else if (argSlot.blocked) {
                     finishReceipt(staged.command, ActionReceipts::Outcome::FAILED, "release_refused");
-                } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+                } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > reachOf(staged.command)) {
                     finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "actor_unavailable");
                 } else if (heldElsewhere(*actor, &argSlot)) {
                     finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "in_other_order_slot");

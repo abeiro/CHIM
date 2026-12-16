@@ -1046,6 +1046,36 @@ namespace chim {
         });
     }
 
+    bool Papyrus::planApproach(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken) {
+        // The helper issues the offset and returns; NpcPlanRpc measures arrival and clears it.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argNpc || !argTarget || argToken.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argNpc), std::move(argTarget), RE::BSFixedString(argToken));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PlanApproach", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=PlanApproach", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
+    bool Papyrus::planNoteGive(RE::Actor* argRecipient, RE::TESObjectBOOK* argNote, const std::string& argTitle) {
+        // The helper places and hands over the named copy; NpcPlanRpc then looks for it in the recipient's inventory.
+        auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+        if (!vm || !argRecipient || !argNote || argTitle.empty()) {
+            return false;
+        }
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> noResult;
+        auto* args = RE::MakeFunctionArguments(std::move(argRecipient), std::move(argNote), RE::BSFixedString(argTitle));
+        if (!vm->DispatchStaticCall(HELPERS_SCRIPT, "PlanNoteGive", args, noResult)) {
+            spdlog::warn("papyrus_call_failed script={} function=PlanNoteGive", HELPERS_SCRIPT);
+            return false;
+        }
+        return true;
+    }
+
     void Papyrus::releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken) {
         // The helper clears only when beginApproachClear still accepts this token.
         auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();

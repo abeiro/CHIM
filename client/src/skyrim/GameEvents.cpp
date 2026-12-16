@@ -75,6 +75,7 @@
 #include "features/npcs/CharacterCreator.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/schedule/NpcPlanRpc.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
@@ -1167,6 +1168,7 @@ namespace chim {
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 ScheduleTask::get().onGameStarted(true);
+                NpcPlanRpc::get().onGameStarted();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -1191,6 +1193,7 @@ namespace chim {
                 CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
                 BglDrive::get().onGameStarted();
                 ScheduleTask::get().onGameStarted(argMessage->data != nullptr);
+                NpcPlanRpc::get().onGameStarted();
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;

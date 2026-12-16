@@ -22,6 +22,7 @@
 #include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglNearbyRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
+#include "features/schedule/NpcPlanRpc.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/rpc/BglPositionRpc.h"
 #include "features/rpc/GameStateRpc.h"
@@ -98,6 +99,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     // The schedule clock and task calls stay unanswered by the game until a generated CHIM.esp qualifies.
     chim::ScheduleClockRpc::install();
     chim::ScheduleTask::installRpc();
+    // NPC plan steps the schedule slot cannot carry (follow_player, approach, give).
+    chim::NpcPlanRpc::installRpc();
     // Pushes from plugin server halves (plugin.notify, plugin.turn, plugin.action, plugin.say and the other plugin.* methods).
     chim::PluginRpc::install();
     chim::RpcDispatcher::get().add("dialogue.factions.get", chim::RpcDispatcher::Thread::BoundSocket,

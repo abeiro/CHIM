@@ -109,6 +109,14 @@ namespace chim {
         // (it goes once it is not seen). Returns false when the helper could not be queued.
         static bool questAssetDelete(RE::TESObjectREFR* argReference);
 
+        // Game thread only. Queues CHIM_Helpers.PlanApproach(npc, target, token): an NPC plan step walks argNpc toward
+        // argTarget on the approach offset argToken was granted. Returns false when the helper could not be queued.
+        static bool planApproach(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken);
+
+        // Game thread only. Queues CHIM_Helpers.PlanNoteGive(recipient, note, title): argRecipient receives one copy of
+        // argNote named argTitle. Returns false when the helper could not be queued.
+        static bool planNoteGive(RE::Actor* argRecipient, RE::TESObjectBOOK* argNote, const std::string& argTitle);
+
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
         static void releaseOwnedApproach(RE::Actor* argNpc, const std::string& argToken);

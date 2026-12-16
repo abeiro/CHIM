@@ -1,4 +1,4 @@
-// One KeepOffsetFromActor slot per actor, shared by Inspect, Come Closer, Give Gold, Give Item, Take Held Item
+// One KeepOffsetFromActor slot per actor, shared by Inspect, Come Closer, Give Gold, Give Item, Take Held Item, NPC plan steps
 // and the conversation hold that keeps a listener standing while the player talks to it.
 // The game exposes one offset per actor and no owner when clearing it. This record lets Inspect and
 // Come Closer agree on who can issue or clear that offset. A load invalidates the old record without
@@ -18,7 +18,8 @@ namespace chim {
     public:
         // Who may hold the actor's slot. A second purpose is refused while the first still holds it, except
         // that any action takes the slot from Converse, the conversation hold, which then inherits its offset.
-        enum class Purpose : std::uint8_t { Inspect, ComeCloser, GiveGold, GiveItem, TakeItem, Converse };
+        // Plan is an NPC plan step (approach or give) walking the NPC toward its target.
+        enum class Purpose : std::uint8_t { Inspect, ComeCloser, GiveGold, GiveItem, TakeItem, Converse, Plan };
 
         // grant() result. Inherited means this purpose already had an offset live and the new token
         // now owns that offset, so the new caller must issue again or clear it.
