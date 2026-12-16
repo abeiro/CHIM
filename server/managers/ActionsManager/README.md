@@ -73,10 +73,7 @@ For an action-capable player turn with a roster, one decision request classifies
 checks the explicit action and target for each companion against the player's words. The server
 offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
 group plan asks for clarification. There is no second model check of the proposed orders.
-The plan's state names the companion the player is speaking to (`addressed`, the line's listener). An
-order that names no companion and uses no group word ("come here", "follow me") is that companion's
-own order: the scope is `normal` and the ordinary reply decides it. `all` needs a group word such as
-everyone, all of you or you all. The plan request is saved in `core_llm_request_log` (purpose
+The plan request is saved in `core_llm_request_log` (purpose
 `decision` on JEV, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
 The decision model sees their profiles, player relationships and recalled memories together, keyed
