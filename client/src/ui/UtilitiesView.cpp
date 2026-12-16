@@ -26,10 +26,16 @@ namespace chim {
     }
 
     void UtilitiesView::init(ActionHandler argOnExportVoices, ActionHandler argOnStopVoices, ActionHandler argOnOpen) {
-        // The window opens only from the CHIM menu; [Utilities] ToggleKey is no longer listened to.
+        // The key is listened to even without PrismaUI, so pressing it can say why nothing opens, and even
+        // without a key, since chim.ini can set [Utilities] ToggleKey while the game runs.
         onExportVoices = std::move(argOnExportVoices);
         onStopVoices = std::move(argOnStopVoices);
         onOpen = std::move(argOnOpen);
+        ViewSupport::listenForKeys([](std::uint32_t argKey) {
+            if (const auto toggleKey = Config::key(Hotkey::UtilitiesToggle); toggleKey != 0 && argKey == toggleKey) {
+                toggle();
+            }
+        });
 
         prisma = UiHost::request();
         if (!prisma) {
