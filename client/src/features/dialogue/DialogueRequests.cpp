@@ -295,7 +295,7 @@ namespace chim {
         }
 
         // The NPC under the crosshair when CHIM Chat last opened, and the load it opened in; game thread only.
-        // Typed lines of that opening go to them. Cleared by a Scene drawer choice or an opening on nobody.
+        // Keep the opening pick while the paused chat hides the crosshair. A Scene choice clears it.
         RE::ActorHandle chatOpenTarget;
         RE::FormID      chatOpenTargetId = 0;
         std::uint64_t   chatOpenTargetEpoch = 0;
@@ -597,6 +597,17 @@ namespace chim {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || chatOpenTargetId == 0 || chatOpenTargetEpoch != argSession.localEpoch || !LoadEpoch::matches(argSession)) {
                 return nullptr;
+            }
+            // Both the preview and typed send follow a new aim in Auto. Only a paused menu can
+            // hide the pick and still keep the opening actor as the intended listener.
+            if (!chosenActor(DialogueRequests::hearingRange())) {
+                if (auto* aimed = aimedListener(Config::get().vr)) {
+                    return aimed;
+                }
+                auto* ui = RE::UI::GetSingleton();
+                if (!ui || !ui->GameIsPaused() || Crosshair::target(RE::CrosshairPickData::GetSingleton())) {
+                    return nullptr;
+                }
             }
             const auto actor = chatOpenTarget.get();
             if (!actor || actor->GetFormID() != chatOpenTargetId || !canAnswer(actor.get()) ||
