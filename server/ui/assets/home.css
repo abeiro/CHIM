@@ -225,6 +225,8 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 
 /* Footer: version record, help and channels, quiet. */
 .hd-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 20px; padding: 6px 2px 0; color: #8a8f96; font: 13px/1.5 Arial, sans-serif; }
+.home-page .hd-egg { color: rgba(255, 255, 255, .05); font-size: .9em; text-decoration: none; transition: color .5s; }
+.home-page .hd-egg:hover, .home-page .hd-egg:focus-visible { color: rgba(200, 200, 200, .35); }
 
 /* Saved Playthroughs: donor .pth-picker (1060px, #242424 panel, text Close, sticky #303030 header, ruled rows,
    active row raised). The theme's table rules are !important, so the picker restates its own. */
