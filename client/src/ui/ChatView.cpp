@@ -403,7 +403,8 @@ namespace chim {
             spdlog::warn("chat_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             std::uint64_t generation;
             {

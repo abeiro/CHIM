@@ -95,6 +95,7 @@ namespace chim {
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
             {"Chat.ContextCorner", "Chat", "ContextCorner", 0.0f, 3.0f, 1.0f},
             {"Menu.InfoHudCorner", "Menu", "InfoHudCorner", 0.0f, 3.0f, 1.0f},
+            {"Menu.UiScale", "Menu", "UiScale", 100.0f, 200.0f, 10.0f},
             {"Seat.SearchRadius", "Seat", "SearchRadius", 100.0f, 8192.0f, 1.0f},
             {"Seat.DurationGameHours", "Seat", "DurationGameHours", 0.1f, 72.0f, 0.1f},
         };
@@ -635,6 +636,8 @@ namespace chim {
                 readCorner(key, value, config.contextCorner);
             } else if (section == "menu" && key == "infohudcorner") {
                 readCorner(key, value, config.infoHudCorner);
+            } else if (section == "menu" && key == "uiscale") {
+                number(key, value, "Menu.UiScale", config.menuUiScale);
             } else if (section == "chat" && key == "contextkey") {
                 readKey(key, value, config.chatContextKey);
             } else if (section == "menu" && key == "showinfohud") {

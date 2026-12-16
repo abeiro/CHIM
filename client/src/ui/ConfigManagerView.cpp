@@ -72,12 +72,12 @@ namespace chim {
         constexpr std::array<std::string_view, 10> MCM_FLAGS = {"Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "LipSync.DCMFEmotions", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled",
             "Dialogue.SceneSafety"};
-        constexpr std::array<std::string_view, 21> MCM_NUMBERS = {
+        constexpr std::array<std::string_view, 22> MCM_NUMBERS = {
             "Npcs.Humanoids", "Npcs.Followers", "Npcs.Undead", "Npcs.Daedra", "Npcs.Dragons", "Npcs.Automatons",
             "Npcs.Creatures", "Npcs.Wildlife", "Npcs.Pets", "Npcs.Children", "Npcs.Guards", "Npcs.Merchants",
             "Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
             "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
-            "Seat.SearchRadius", "Seat.DurationGameHours"};
+            "Seat.SearchRadius", "Seat.DurationGameHours", "Menu.UiScale"};
         constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};
         // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
         constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
@@ -515,7 +515,8 @@ namespace chim {
             spdlog::warn("config_manager_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto next = latestGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([next]() { onDomReady(next); });

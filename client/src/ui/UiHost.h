@@ -47,6 +47,12 @@ namespace chim {
         static bool openingPending();
         static void pollOpening();
 
+        // Applies the player's Menu Scale to every CHIM window now. Flatscreen only; VR panels keep their size.
+        static void applyUiScale();
+        // Zooms a page to the Menu Scale once its document is ready. The bridged host scales whole views
+        // instead, so this does nothing there. Any thread.
+        static void scalePage(std::uint64_t argView);
+
         // Hands the work to Magelight inside its page callbacks or defers the post on VR.
         // Flat PrismaUI callbacks continue to use the normal game task queue directly.
         static void postFromPageCallback(std::function<void()> argWork);
