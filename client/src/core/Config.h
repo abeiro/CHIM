@@ -130,6 +130,9 @@ namespace chim {
         // profile) is shown when a game is loaded. Off by default; the CHIM menu switch still turns it on or off
         // until the game is closed.
         bool menuShowInfoHud = false;
+        // Corner indices in reading order, starting at zero in the top left.
+        float contextCorner = 2.0f;
+        float infoHudCorner = 1.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog

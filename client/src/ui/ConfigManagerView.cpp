@@ -23,6 +23,7 @@
 #include "skyrim/Crosshair.h"
 #include "skyrim/Papyrus.h"
 #include "ui/BrowserView.h"
+#include "ui/ChatView.h"
 #include "ui/MasterMenuView.h"
 #include "ui/ViewSupport.h"
 
@@ -71,9 +72,9 @@ namespace chim {
             "Interact.Key", "Npcs.EditKey"};
         constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled"};
-        constexpr std::array<std::string_view, 9> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+        constexpr std::array<std::string_view, 11> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
             "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
-            "Seat.SearchRadius", "Seat.DurationGameHours"};
+            "Seat.SearchRadius", "Seat.DurationGameHours", "Chat.ContextCorner", "Menu.InfoHudCorner"};
         constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};
         // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
         constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
@@ -1726,6 +1727,10 @@ namespace chim {
             code = Papyrus::setConfigFlag(nullptr, setting, value.get<bool>()) ? 1 : 0;
         } else if (op == "setNumber" && isMcmSetting(MCM_NUMBERS, setting) && value.is_number()) {
             code = Papyrus::setConfigNumber(nullptr, setting, value.get<float>());
+            // The Info HUD polls its facts. The passive context viewer only updates on a push.
+            if (code == 1 && setting == "Chat.ContextCorner") {
+                ChatView::setContextVisible(ChatView::isContextVisible());
+            }
         } else if (op == "setText" && isMcmSetting(MCM_TEXTS, setting) && value.is_string() &&
                    value.get_ref<const std::string&>().size() <= MAX_MCM_TEXT_LENGTH) {
             code = Papyrus::setConfigText(nullptr, setting, value.get<std::string>());

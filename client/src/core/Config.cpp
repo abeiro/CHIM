@@ -81,6 +81,8 @@ namespace chim {
             {"Npcs.AddDistance", "Npcs", "AddDistance", 0.0f, 100000.0f, 1.0f},
             {"Context.ListenDistance", "Context", "ListenDistance", 1.0f, 100000.0f, 1.0f},
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
+            {"Chat.ContextCorner", "Chat", "ContextCorner", 0.0f, 3.0f, 1.0f},
+            {"Menu.InfoHudCorner", "Menu", "InfoHudCorner", 0.0f, 3.0f, 1.0f},
             {"Seat.SearchRadius", "Seat", "SearchRadius", 100.0f, 8192.0f, 1.0f},
             {"Seat.DurationGameHours", "Seat", "DurationGameHours", 0.1f, 72.0f, 0.1f},
         };
@@ -409,6 +411,16 @@ namespace chim {
             }
             argTarget = code;
         };
+        // Only whole corner indices have a corresponding position in the views.
+        const auto readCorner = [](const std::string& argKey, const std::string& argValue, float& argTarget) {
+            float corner = argTarget;
+            number(argKey, argValue, 0.0f, 3.0f, corner);
+            if (corner != std::floor(corner)) {
+                spdlog::warn("config_ignored key={} value={} reason=invalid_corner", argKey, argValue);
+                return;
+            }
+            argTarget = corner;
+        };
         while (std::getline(file, line)) {
             line = trim(line);
             if (line.empty() || line.front() == ';' || line.front() == '#') {
@@ -562,6 +574,10 @@ namespace chim {
                 readKey(key, value, config.chatToggleKey);
             } else if (section == "chat" && key == "showrecentcontext") {
                 config.chatShowRecentContext = flag(value);
+            } else if (section == "chat" && key == "contextcorner") {
+                readCorner(key, value, config.contextCorner);
+            } else if (section == "menu" && key == "infohudcorner") {
+                readCorner(key, value, config.infoHudCorner);
             } else if (section == "chat" && key == "contextkey") {
                 readKey(key, value, config.chatContextKey);
             } else if (section == "menu" && key == "showinfohud") {

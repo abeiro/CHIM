@@ -154,7 +154,6 @@ namespace chim {
         // Loading the same such save file again in this game session keeps the UUID it got the first
         // time, so one old save does not turn into several playthroughs. Without a file name there is
         // nothing to match, and a new UUID is made as before.
-        startedHistory = false;
         if (currentPlaythroughId.empty()) {
             const auto known = loadingSaveFile.empty() ? unrecordedSaves.end() : unrecordedSaves.find(loadingSaveFile);
             if (known != unrecordedSaves.end()) {
@@ -163,7 +162,6 @@ namespace chim {
                     Text::limit(loadingSaveFile, SAVE_FILE_BYTES));
             } else {
                 currentPlaythroughId = Uuid::random();
-                startedHistory = !sawPlaythroughRecord;
                 spdlog::info("playthrough_created playthrough_id={} reason=save_without_state", currentPlaythroughId);
                 if (!loadingSaveFile.empty() && unrecordedSaves.size() < UNRECORDED_SAVE_LIMIT) {
                     unrecordedSaves.emplace(loadingSaveFile, currentPlaythroughId);
@@ -397,9 +395,6 @@ namespace chim {
                 CompanionOrders::get().read(*argInterface, version, length);
                 continue;
             }
-            if (type == RECORD_TYPE) {
-                sawPlaythroughRecord = true;
-            }
             if (type != RECORD_TYPE || version != RECORD_VERSION) {
                 spdlog::warn("save_state_record_skipped type={:08X} version={}", type, version);
                 continue;
@@ -432,7 +427,6 @@ namespace chim {
         ObjectNpcs::reset();
         VanillaDialogue::reset();
         CompanionOrders::get().resetSaved();
-        sawPlaythroughRecord = false;
         currentPlaythroughId.clear();
         loadedGamets = -1;
     }
@@ -486,23 +480,8 @@ namespace chim {
                     NarratorDialogue::onSaveServerReady(postedSession);
                     // The server now plays this save, so its quest watch can be read at the save's time.
                     QuestMilestones::get().onSaveServerReady(postedSession, argGamets);
-                    // Offer first history on the game thread,
-                    // and only while the load it belongs to is still the one being played.
-                    if (path == LOADED_PATH) {
-                        if (const auto* tasks = SKSE::GetTaskInterface()) {
-                            const bool restored = argResponse.body.is_object() && argResponse.body.contains("type") &&
-                                argResponse.body["type"] == "save.restored";
-                            GameTask::add(tasks, [postedSession, restored]() {
-                                if (LoadEpoch::matches(postedSession)) {
-                                    // Keep the first-history prompt separate from ordinary load logging.
-                                    if (startedHistory && restored) {
-                                        RollbackPrompt::offerNewHistory(postedSession.localEpoch);
-                                        return;
-                                    }
-                                    spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
-                                }
-                            });
-                        }
+                    if (path == LOADED_PATH && LoadEpoch::matches(postedSession)) {
+                        spdlog::info("save_state_continuing_notice session_id={}", Log::shown(postedSession.sessionId));
                     }
                 }
                 if (relationshipLoad && argResponse.body.is_object() && argResponse.body.contains("relationship_checkpoint")) {
