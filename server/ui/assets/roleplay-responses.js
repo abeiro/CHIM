@@ -10,99 +10,54 @@
     }
     const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
     const limit = ['50','100','200'].includes(params.get('limit')) ? Number(params.get('limit')) : 50;
-    const kinds = {prompt:'Prompt', response:'Response', http:'HTTP details'};
-    // Only the three listed views exist; inherited names such as "__proto__" or "constructor" fall back to Response.
-    const viewOf = view => typeof view === 'string' && Object.hasOwn(kinds, view) ? view : 'response';
     const validId = id => typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id);
     const recorded = value => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
     const pretty = value => JSON.stringify(value, null, 2) ?? String(value);
-
-    // Present message text as readable blocks while keeping the complete recorded request available below.
-    const renderPrompt = (body, request, requestBody) => {
-        const messages = Array.isArray(request?.messages) ? request.messages
-            : Array.isArray(requestBody?.messages) ? requestBody.messages : [];
-        if (!messages.length) {
-            body.textContent = pretty({request, request_body:requestBody});
-            return;
-        }
-
-        const prompt = document.createElement('div');
-        prompt.className = 'response-prompt-view';
-        body.replaceWith(prompt);
-        const heading = document.createElement('h3');
-        heading.textContent = 'Prompt messages';
-        prompt.append(heading);
-        for (const [index, message] of messages.entries()) {
-            const block = document.createElement('section');
-            const role = typeof message?.role === 'string' && message.role ? message.role : 'Message';
-            block.className = 'response-prompt-message';
-            block.dataset.role = role.toLowerCase();
-            const label = document.createElement('h4');
-            label.textContent = `${role} · ${index + 1}`;
-            const content = document.createElement('pre');
-            const messageContent = message?.content;
-            content.textContent = typeof messageContent === 'string' ? messageContent : pretty(messageContent);
-            block.append(label, content);
-            const extra = Object.fromEntries(Object.entries(message ?? {}).filter(([key]) => !['role', 'content'].includes(key)));
-            if (Object.keys(extra).length) {
-                const details = document.createElement('details');
-                const summary = document.createElement('summary');
-                const data = document.createElement('pre');
-                summary.textContent = 'Additional message data';
-                data.textContent = pretty(extra);
-                details.append(summary, data);
-                block.append(details);
-            }
-            prompt.append(block);
-        }
-
-        const metadata = Object.fromEntries(Object.entries(request ?? {}).filter(([key]) => key !== 'messages'));
-        const addJsonDetails = (label, value) => {
-            if (!recorded(value)) return;
-            const details = document.createElement('details');
-            const summary = document.createElement('summary');
-            const data = document.createElement('pre');
-            summary.textContent = label;
-            data.textContent = pretty(value);
-            details.append(summary, data);
-            prompt.append(details);
-        };
-        addJsonDetails('Request settings', metadata);
-        addJsonDetails('Exact HTTP request body', requestBody);
+    // Splits a recorded UTC timestamp into its date and clock time; null when it is not in the recorded format.
+    const stamp = value => /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(String(value ?? ''));
+    const shortTime = value => { const match = stamp(value); return match ? match[2] + ' · ' + match[1] : value; };
+    // Builds an element from a tag, a class name and children (nodes or text); empty children are skipped.
+    const node = (tag, className = '', ...children) => {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        element.append(...children.filter(child => child !== null && child !== undefined && child !== ''));
+        return element;
     };
-
-    // Put the generated text first; keep provider payloads and failure metadata expandable for troubleshooting.
-    const renderResponse = (body, item) => {
-        const response = typeof item.response_data?.message === 'string' && item.response_data.message
-            ? item.response_data.message : item.response_content;
-        let anchor = body;
-        if (typeof response === 'string' && response) {
-            const heading = document.createElement('h3');
-            heading.textContent = 'LLM response';
-            const answer = document.createElement('pre');
-            answer.className = 'response-answer';
-            answer.textContent = response;
-            body.replaceWith(heading, answer);
-            anchor = answer;
-        } else {
-            body.textContent = 'No response text was recorded for this attempt.';
-        }
-
-        const details = document.createElement('details');
-        const summary = document.createElement('summary');
-        const payload = document.createElement('pre');
-        summary.textContent = 'Raw response details';
-        payload.textContent = pretty({response_content:item.response_content, response_data:item.response_data, response_envelope:item.response_envelope, finish_reason:item.finish_reason, error_class:item.error_class, error_message:item.error_message});
-        details.append(summary, payload);
-        anchor.after(details);
-    };
+    const jsonDetails = (label, value) => recorded(value) ? node('details', '', node('summary', '', label), node('pre', '', pretty(value))) : null;
 
     // Rating is optional page furniture: without its script the list still reads as before.
     const ratings = window.ChimReplyRatings ?? null;
     // A replay row carries this status instead of its original's dialogue request status.
     const dialogueStatus = status => status === 'not_sent' ? 'Not sent to the game (replay)' : status;
 
-    // Offer the exact displayed prompt for copying; without clipboard access the same text is selected for manual copying.
+    // The prompt messages as readable blocks, with the request settings and exact HTTP body expandable below.
+    const promptSection = item => {
+        const section = node('section', 'response-detail-section', node('h3', '', 'Prompt'));
+        if (!recorded(item.request) && !recorded(item.request_body)) {
+            section.append(node('p', 'muted', 'No prompt was recorded for this attempt.'));
+            return section;
+        }
+        const messages = Array.isArray(item.request?.messages) ? item.request.messages
+            : Array.isArray(item.request_body?.messages) ? item.request_body.messages : [];
+        if (!messages.length) {
+            section.append(node('pre', '', pretty({request:item.request, request_body:item.request_body})));
+            return section;
+        }
+        for (const [index, message] of messages.entries()) {
+            const role = typeof message?.role === 'string' && message.role ? message.role : 'Message';
+            const content = typeof message?.content === 'string' ? message.content : pretty(message?.content);
+            const extra = Object.fromEntries(Object.entries(message ?? {}).filter(([key]) => !['role', 'content'].includes(key)));
+            const block = node('section', 'response-prompt-message', node('h4', '', `${role} · ${index + 1}`), node('div', 'response-message-text', content),
+                Object.keys(extra).length ? jsonDetails('Additional message data', extra) : null);
+            block.dataset.role = role.toLowerCase();
+            section.append(block);
+        }
+        const settings = Object.fromEntries(Object.entries(item.request ?? {}).filter(([key]) => key !== 'messages'));
+        section.append(...[jsonDetails('Request settings', settings), jsonDetails('Exact HTTP request body', item.request_body)].filter(Boolean));
+        return section;
+    };
+
+    // Offer the exact recorded prompt for copying; without clipboard access the same text is selected for manual copying.
     const addCopy = (view, text) => {
         const copy = document.createElement('button');
         copy.type = 'button';
@@ -135,42 +90,46 @@
         });
     };
 
-    // Recheck timeline membership on every detail read; a closed dialog cannot receive a late result.
-    const openResponse = async (scope, id, requested, opener = null, global = false) => {
-        const view = viewOf(requested);
-        const kind = kinds[view];
+    // One popup per attempt: key facts, then the response, then the prompt. Timeline membership is rechecked on every
+    // read, and a closed popup cannot receive a late result.
+    const openResponse = async (scope, id, opener = null, global = false) => {
         const valid = validId(id);
-        const detailView = openDetail({title:valid ? kind + ' · Log #' + id : kind, loading:'Loading recorded detail…', record:valid ? {record:id, view} : null, scope, opener});
+        const view = openDetail({title:valid ? 'Log #' + id : 'AI response', loading:'Loading recorded detail…', record:valid ? {record:id} : null, scope, opener});
         try {
             if (!valid) throw new Error('Invalid response link.');
             const detail = global
                 ? await api('/llm-request-log/roleplay/' + encodeURIComponent(id))
                 : await api('/playthrough/' + encodeURIComponent(scope) + '/responses/' + encodeURIComponent(id));
-            if (!detailView.live()) return;
+            if (!view.live()) return;
             const item = detail.item;
             if (global ? String(item?.id) !== id : detail.playthrough_id !== scope || item?.id !== id) {
                 throw new Error('The returned response does not match this timeline and log.');
             }
-            if (kind === kinds.prompt && !recorded(item.request) && !recorded(item.request_body)) {
-                detailView.status.textContent = 'No prompt was recorded for this attempt. A prompt the recorder left out cannot be recovered here.';
-                return;
-            }
-            let text;
-            if (kind === kinds.prompt) {
-                text = JSON.stringify({request:item.request, request_body:item.request_body}, null, 2);
-            } else if (kind === kinds.response) {
-                text = JSON.stringify({response_content:item.response_content, response_data:item.response_data, response_envelope:item.response_envelope, finish_reason:item.finish_reason, error_class:item.error_class, error_message:item.error_message}, null, 2);
-            } else {
-                text = JSON.stringify({generation_status:item.status, dialogue_status:global ? 'Not checked for global requests' : dialogueStatus(detail.dialogue?.dialogue_status), driver:item.driver, model:item.model, connector_settings:item.connector_settings, http_status:item.http_status, duration_ms:item.duration_ms, created_at:item.created_at, finished_at:item.finished_at, request_id:detail.dialogue?.request_id ?? item.correlation_id, replay_of_id:item.replay_of_id, usage:item.usage, cost:item.cost}, null, 2);
-            }
-            if (kind === kinds.prompt) renderPrompt(detailView.body, item.request, item.request_body);
-            else if (kind === kinds.response) renderResponse(detailView.body, item);
-            else detailView.body.textContent = text;
-            detailView.status.textContent = global
+            const facts = [
+                ['Generation', item.status],
+                ...(global ? [] : [['Dialogue request', dialogueStatus(detail.dialogue?.dialogue_status) ?? 'none']]),
+                ['Model', item.model],
+                ['LLM time', recorded(item.duration_ms) ? item.duration_ms + ' ms' : 'Not recorded'],
+                ['HTTP status', item.http_status],
+                ['Started (UTC)', shortTime(item.created_at)],
+                ['Finished (UTC)', shortTime(item.finished_at)],
+                ...(validId(item.replay_of_id) ? [['Replay of', '#' + item.replay_of_id]] : []),
+            ].filter(([, value]) => recorded(value));
+            const answer = typeof item.response_data?.message === 'string' && item.response_data.message
+                ? item.response_data.message : item.response_content;
+            const response = node('section', 'response-detail-section', node('h3', '', 'Response'),
+                typeof answer === 'string' && answer ? node('div', 'response-answer', answer) : node('p', 'muted', 'No response text was recorded for this attempt.'),
+                item.error_message ? node('p', 'error', String(item.error_message)) : null,
+                jsonDetails('Raw response data', {response_content:item.response_content, response_data:item.response_data, response_envelope:item.response_envelope, finish_reason:item.finish_reason, error_class:item.error_class, error_message:item.error_message}));
+            const more = jsonDetails('More details', {driver:item.driver, connector_settings:item.connector_settings, request_id:detail.dialogue?.request_id ?? item.correlation_id, usage:item.usage, cost:item.cost});
+            view.body.replaceWith(node('div', 'response-detail',
+                node('dl', 'response-facts', ...facts.map(([label, value]) => node('div', '', node('dt', '', label), node('dd', '', String(value))))),
+                response, promptSection(item), more));
+            view.status.textContent = global
                 ? 'Recorded private LLM request data. This global view does not confirm delivery or speech. No request was sent.'
                 : 'Recorded private playthrough text. Generation and dialogue request states do not confirm delivery or speech. No request was sent.';
-            if (kind === kinds.prompt) addCopy(detailView, text);
-        } catch (error) { detailView.fail(error); }
+            if (recorded(item.request) || recorded(item.request_body)) addCopy(view, JSON.stringify({request:item.request, request_body:item.request_body}, null, 2));
+        } catch (error) { view.fail(error); }
     };
 
     const render = async () => {
@@ -201,7 +160,7 @@
             ...(requestType !== 'timeline' ? {request_type:requestType} : {}),
             limit:String(limit), offset:String(offset), ...detail
         });
-        const incoming = validId(params.get('record')) ? {record:params.get('record'), view:viewOf(params.get('view'))} : {};
+        const incoming = validId(params.get('record')) ? {record:params.get('record')} : {};
         const {result:list, offset} = await readPage(limit, async offset => {
             const query = new URLSearchParams({limit:String(limit), offset:String(offset)});
             if (purpose !== null) query.set('purpose', purpose);
@@ -224,11 +183,10 @@
         ]);
         const activeRatings = global ? null : ratings;
         if (activeRatings) addTools('<button type="button" class="btn-sm" data-rating-tool="summary">Rating summary</button><button type="button" class="btn-sm" data-rating-tool="insight">Summarise my ratings…</button>');
-        const viewButton = (index, view, label) => `<button type="button" class="btn-linklike" data-response-index="${index}" data-view="${view}">${label}</button>`;
-        const ratingButton = (index, action, label) => `<button type="button" class="btn-linklike" data-rating-action="${action}" data-rating-index="${index}">${label}</button>`;
+        const ratingButton = (index, action, label) => `<button type="button" class="btn-sm" data-rating-action="${action}" data-rating-index="${index}">${label}</button>`;
         // Rows show the UTC clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
         const when = item => {
-            const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(String(item.created_at ?? ''));
+            const match = stamp(item.created_at);
             const time = match ? match[2] : String(item.created_at ?? '');
             return `<span class="response-time" title="${escape(item.created_at)}">${escape(time)}</span>`
                 + `<small>${match ? escape(match[1]) + ' · ' : ''}#${escape(item.log_id)}</small>`
@@ -244,23 +202,29 @@
                 + `<small>${item.duration_ms === null ? 'Time not recorded' : escape(item.duration_ms) + ' ms'}</small>`
                 + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(dialogue ?? 'none')}</small>` : '');
         };
-        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status', ...(activeRatings ? ['Rating'] : [])];
-        const row = (item, index) => `<tr>
+        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status', ...(activeRatings ? ['Rating'] : ratings ? [''] : [])];
+        // The whole row opens the attempt's popup; the rating buttons inside it keep their own actions.
+        const row = (item, index) => `<tr class="response-row" tabindex="0" data-response-index="${index}" title="Open the response, prompt and details">
             <td class="response-when">${when(item)}</td>
-            <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span>
-                <div class="response-actions">${viewButton(index, 'response', 'Response')}${viewButton(index, 'prompt', 'Prompt')}${viewButton(index, 'http', 'Details')}${global && ratings ? ratingButton(index, 'explain', 'Explain') : ''}</div></td>
+            <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span></td>
             <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(item.purpose ?? 'no purpose')}</small></td>
             <td class="response-state">${status(item)}</td>
-            ${activeRatings ? `<td class="reply-rating-cell"><button type="button" class="btn-linklike response-stars" data-rating-action="rate" data-rating-index="${index}" title="Rate this reply" aria-label="Rate log #${escape(item.log_id)}"><span data-rating-mark="${index}">${activeRatings.stars(item.rating)}</span></button>
-                <div class="response-actions">${ratingButton(index, 'compare', 'Compare')}${ratingButton(index, 'explain', 'Explain')}</div></td>` : ''}
+            ${activeRatings ? `<td class="reply-rating-cell"><button type="button" class="btn-sm response-stars" data-rating-action="rate" data-rating-index="${index}" title="Rate this reply" aria-label="Rate log #${escape(item.log_id)}"><span data-rating-mark="${index}">${activeRatings.stars(item.rating)}</span></button>
+                <div class="response-actions">${ratingButton(index, 'compare', 'Compare')}${ratingButton(index, 'explain', 'Explain')}</div></td>`
+                : ratings ? `<td class="reply-rating-cell">${ratingButton(index, 'explain', 'Explain')}</td>` : ''}
         </tr>`;
         const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;
         content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}<p class="activity-summary">${summary}</p></div>
             ${list.items.length ? `<div class="table-container" tabindex="0" role="region" aria-label="${global ? 'Global LLM requests' : 'AI Responses'}"><table class="activity-table response-table"><thead><tr>${headings.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table></div>`
                 : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No generation attempts are recorded in this playthrough.'}</p>`}
             ${missing}`;
-        const buttons = [...content.querySelectorAll('[data-response-index]')];
-        for (const button of buttons) button.addEventListener('click', () => { openResponse(scope, list.items[Number(button.dataset.responseIndex)].log_id, button.dataset.view, button, global); });
+        const rows = [...content.querySelectorAll('tr[data-response-index]')];
+        for (const tableRow of rows) {
+            const open = () => openResponse(scope, list.items[Number(tableRow.dataset.responseIndex)].log_id, tableRow, global);
+            // A click on a button, or one that ends a text selection, is not a request to open the popup.
+            tableRow.addEventListener('click', event => { if (!event.target.closest('button, a') && !String(getSelection())) open(); });
+            tableRow.addEventListener('keydown', event => { if (event.target === tableRow && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } });
+        }
         // A saved score updates its row in place; the comparison can rate rows that are not on this page.
         const showRating = (id, rating) => {
             const index = list.items.findIndex(item => item.log_id === id);
@@ -282,8 +246,7 @@
         }
         if (params.has('record')) {
             const id = params.get('record');
-            const view = viewOf(params.get('view'));
-            await openResponse(scope, id, view, buttons.find(button => button.dataset.view === view && list.items[Number(button.dataset.responseIndex)].log_id === id) ?? null, global);
+            await openResponse(scope, id, rows.find(tableRow => list.items[Number(tableRow.dataset.responseIndex)].log_id === id) ?? null, global);
         }
     };
     render().catch(showError);
