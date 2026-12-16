@@ -18,7 +18,6 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .home-muted { margin: 0; color: var(--chim-text-muted); }
 .home-page code { color: #f2bd7f; font: 13.5px/1.4 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 
-.home-version { margin: 2px 0 0; color: #8a8f96; font: 13px/1.5 Arial, sans-serif; overflow-wrap: anywhere; }
 .home-page .home-textbutton { display: inline; min-height: 0 !important; margin: 0 0 0 6px !important; padding: 0 2px !important; border: 0 !important; border-bottom: 1px dotted #8a8f96 !important; border-radius: 0 !important; background: none !important; color: #9aa0a6 !important; font: inherit; font-size: inherit !important; font-weight: 400; }
 .home-page .home-textbutton:hover:not(:disabled) { color: var(--chim-gold) !important; border-bottom-color: var(--chim-gold) !important; filter: none; }
 .home-social { display: flex; align-items: center; gap: 12px; }
