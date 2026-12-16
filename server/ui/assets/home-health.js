@@ -53,7 +53,7 @@
         let state = 'pending', text = 'Checking…';
         if (items.some(item => item.state === 'error')) { state = 'error'; text = problems === 1 ? '1 problem' : problems + ' problems'; }
         else if (problems) { state = 'warn'; text = problems === 1 ? '1 thing needs attention' : problems + ' things need attention'; }
-        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'All systems go'; }
+        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'Systems Nominal'; }
         overall.dataset.state = state;
         overall.querySelector('[data-overall-text]').textContent = text;
     };
