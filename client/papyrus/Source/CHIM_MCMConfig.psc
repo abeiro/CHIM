@@ -583,6 +583,9 @@ function ShowDialogue()
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context at Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.")
 	AddFlag("Info HUD at Startup", "Menu.ShowInfoHud", "Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu's Info HUD switch still turns it on or off until you quit.")
+	if !CHIM_Functions.isDependencyLoaded("VR")
+		AddNumber("Menu Scale", "Menu.UiScale", 100.0, 200.0, 10.0, "{0}%", "", "Makes every CHIM window bigger, on top of the automatic size for your screen resolution.")
+	endif
 endFunction
 
 ; Distances that decide which NPCs CHIM sees and hears, and the Sit companion order.
@@ -878,6 +881,9 @@ endFunction
 
 ; Help ending for a setting saved for the next start.
 string function NextStartHelp(string a_setting)
+	if a_setting == "Menu.UiScale"
+		return " Applies at once and is saved to chim.ini's " + a_setting + ". Default restores the built-in value."
+	endif
 	return " Saved to chim.ini's " + a_setting + " and used from the next time the game starts. Default restores the built-in value."
 endFunction
 

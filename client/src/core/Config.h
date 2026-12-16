@@ -148,6 +148,9 @@ namespace chim {
         // Corner indices in reading order, starting at zero in the top left.
         float contextCorner = 2.0f;
         float infoHudCorner = 1.0f;
+        // [Menu] UiScale: percent (100-200) applied on top of the automatic size for the screen resolution, so
+        // every CHIM window can be made bigger. Flatscreen only; VR panels use [VR] PanelScale.
+        float menuUiScale = 100.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog

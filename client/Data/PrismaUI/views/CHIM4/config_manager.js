@@ -2584,7 +2584,8 @@
             ]},
             {title: 'HUD', rows: [
                 {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
-                {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
+                {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'},
+                {kind: 'number', label: 'Menu Scale', setting: 'Menu.UiScale', min: 100, max: 200, step: 10, decimals: 0, unit: '%', zero: '', live: true, help: 'Makes every CHIM window bigger, on top of the automatic size for your screen resolution. VR panels use PanelScale in chim.ini instead.'}
             ]}
         ]},
         {id: 'activation', label: 'NPC Activation', columns: [
@@ -2786,6 +2787,9 @@
         }
         if (row.kind === 'key') {
             return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
+        }
+        if (row.live) {
+            return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in value.';
         }
         if (row.kind === 'address') {
             return row.help + ' Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini\'s ' + row.setting
@@ -3003,7 +3007,8 @@
         if (result.op === 'setFlag') { return code === 1 ? {text: MCM_NEXT_START, kind: 'ok'} : {text: MCM_NOT_SAVED, kind: 'error'}; }
         if (result.op === 'setNumber') {
             if (code < 0) { return {text: 'chim.dll refused this value for ' + (row ? row.label : result.setting) + '. Check chim.log.', kind: 'error'}; }
-            return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: MCM_NEXT_START, kind: 'ok'};
+            if (code === 0) { return {text: MCM_NOT_SAVED, kind: 'error'}; }
+            return row && row.live ? {text: 'Applies now. Saved to chim.ini.', kind: 'ok'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
         if (code === -2) { return {text: 'https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).', kind: 'error'}; }
         if (code < 0) { return {text: 'This is not an address chim.dll can use. Type it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.', kind: 'error'}; }

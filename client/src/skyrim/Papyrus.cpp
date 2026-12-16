@@ -43,6 +43,7 @@
 #include "features/factions/FactionExport.h"
 #include "features/voices/VoiceExport.h"
 #include "features/plugins/NpcOverrides.h"
+#include "ui/UiHost.h"
 #include "net/ApiClient.h"
 #include "net/ServerSocket.h"
 #include "skyrim/ActorApproach.h"
@@ -396,6 +397,7 @@ namespace {
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
         {"Chat.ContextCorner", [](const chim::Config& argConfig) { return argConfig.contextCorner; }},
         {"Menu.InfoHudCorner", [](const chim::Config& argConfig) { return argConfig.infoHudCorner; }},
+        {"Menu.UiScale", [](const chim::Config& argConfig) { return argConfig.menuUiScale; }},
         {"Seat.SearchRadius", [](const chim::Config& argConfig) { return argConfig.seat.searchRadius; }},
         {"Seat.DurationGameHours", [](const chim::Config& argConfig) { return argConfig.seat.durationGameHours; }},
     };
@@ -1445,7 +1447,11 @@ namespace chim {
             return 0;
         }
         savedNumbers.store(setting->name, *value);
-        const bool live = argSetting == "Chat.ContextCorner" || argSetting == "Menu.InfoHudCorner";
+        const bool uiScale = setting->name == "Menu.UiScale";
+        if (uiScale) {
+            chim::UiHost::applyUiScale();
+        }
+        const bool live = uiScale || argSetting == "Chat.ContextCorner" || argSetting == "Menu.InfoHudCorner";
         spdlog::info("papyrus_config_number_saved setting={} value={} applies={}", setting->name, *value, live ? "now" : "next_start");
         return 1;
     }

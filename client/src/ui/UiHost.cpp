@@ -5,6 +5,7 @@
 #include "ui/ViewSupport.h"
 #include "core/LoadEpoch.h"
 #include "core/Config.h"
+#include "skyrim/Papyrus.h"
 #include "features/vision/WindowCapture.h"
 #include <array>
 #include "skyrim/GameTask.h"
@@ -21,6 +22,7 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -46,6 +48,39 @@ namespace chim {
                 return 1.25F;
             }
             return 1.0F;
+        }
+
+        // The player's Menu Scale as a factor (1 to 2). An unreadable setting keeps the normal size.
+        float menuScale() {
+            const float percent = Papyrus::uiScale();
+            if (!(percent >= 100.0F)) {
+                return 1.0F;
+            }
+            return (std::min)(percent, 200.0F) / 100.0F;
+        }
+
+        // The bridged host's device scale for a view: the resolution's size times the Menu Scale, within the
+        // 1 to 3 it accepts.
+        float viewScale(std::int32_t argWidth, std::int32_t argHeight) {
+            return std::clamp(displayScale(argWidth, argHeight) * menuScale(), 1.0F, 3.0F);
+        }
+
+        // Pages of the other host that have reported a document, so a Menu Scale change can zoom them again.
+        std::mutex                 prismaPagesMutex;
+        std::vector<std::uint64_t> prismaPages;
+
+        // Sets argView's page zoom on the other host (game thread). A new document has no zoom, so the normal
+        // size needs no script there; a live change back to 100% clears the zoom it set.
+        void zoomPrismaPage(std::uint64_t argView, bool argLiveChange) {
+            auto* prisma = static_cast<PRISMA_UI_API::IVPrismaUI1*>(UiHost::request());
+            const float scale = menuScale();
+            if (!prisma || !prisma->IsValid(argView) || (scale == 1.0F && !argLiveChange)) {
+                return;
+            }
+            const auto zoom = scale == 1.0F ? std::string() : std::format("{:.2f}", scale);
+            const auto script = std::format("document.documentElement.style.zoom = '{}';", zoom);
+            prisma->Invoke(argView, script.c_str());
+            spdlog::info("ui_scale_applied host=prismaui view={} scale={:.2f}", argView, scale);
         }
 
         constexpr auto MOD_ID = "CHIM4";
@@ -250,7 +285,7 @@ namespace chim {
                     std::int32_t height = 0;
                     api->GetDisplaySize(&width, &height);
                     needsSize = width <= 0 || height <= 0;
-                    desc.uiScale = displayScale(width, height);
+                    desc.uiScale = viewScale(width, height);
                     if (hud && width > 0 && height > 0) {
                         // The card is at most 280 CSS pixels wide. Keep the full height for long status lines.
                         desc.fullscreen = false;
@@ -458,7 +493,7 @@ namespace chim {
                     std::int32_t width = 0;
                     std::int32_t height = 0;
                     api->GetDisplaySize(&width, &height);
-                    const float scale = displayScale(width, height);
+                    const float scale = viewScale(width, height);
                     if (width > 0 && height > 0 && api->SetViewScale(argView, scale) == ML::Result::Ok) {
                         if (hud) {
                             const int strip = (std::min)(width, static_cast<int>(320 * scale));
@@ -470,6 +505,58 @@ namespace chim {
                         }
                     }
                 }
+            }
+
+            // Rescales every view to the current display size and Menu Scale (game thread). With argRebuild, a
+            // hidden page that refuses the new scale is reloaded at it instead. A shown page is never reloaded,
+            // so an open window and its text field keep their state; it retries when it is next shown.
+            void rescaleViews(bool argRebuild) {
+                if (rendererDead) {
+                    return;
+                }
+                struct Change {
+                    PrismaView view;
+                    bool       hidden;
+                    bool       hud;
+                };
+                std::vector<Change> changes;
+                {
+                    std::lock_guard lock(mutex);
+                    for (auto& [id, state] : views) {
+                        state.needsSize = true;
+                        changes.push_back({id, state.hidden, state.hud});
+                    }
+                }
+                std::int32_t width = 0;
+                std::int32_t height = 0;
+                api->GetDisplaySize(&width, &height);
+                for (const auto& change : changes) {
+                    resizeView(change.view);
+                    // The HUD strip also needs its bounds, which only resizeView sets; it retries on show.
+                    if (!argRebuild || !change.hidden || change.hud || width <= 0 || height <= 0) {
+                        continue;
+                    }
+                    bool refused = false;
+                    {
+                        std::lock_guard lock(mutex);
+                        if (const auto it = views.find(change.view); it != views.end()) {
+                            refused = it->second.needsSize;
+                        }
+                    }
+                    if (!refused) {
+                        continue;
+                    }
+                    if (api->QueryCapability("rebuildscale") != 1 ||
+                        api->RebuildViewAtScale(change.view, viewScale(width, height)) != ML::Result::Ok) {
+                        spdlog::warn("ui_scale_failed view={} reason={}", change.view, lastError());
+                        continue;
+                    }
+                    std::lock_guard lock(mutex);
+                    if (const auto it = views.find(change.view); it != views.end()) {
+                        it->second.needsSize = false;
+                    }
+                }
+                spdlog::info("ui_scale_applied host=magelight scale={:.2f} views={}", viewScale(width, height), changes.size());
             }
 
             void Hide(PrismaView argView) noexcept override {
@@ -898,17 +985,7 @@ namespace chim {
                     return;
                 }
                 if (type == ML::Event::DisplayResized && !REL::Module::IsVR()) {
-                    std::vector<PrismaView> changed;
-                    {
-                        std::lock_guard lock(self->mutex);
-                        for (auto& [id, state] : self->views) {
-                            state.needsSize = true;
-                            changed.push_back(id);
-                        }
-                    }
-                    for (const auto id : changed) {
-                        self->resizeView(id);
-                    }
+                    self->rescaleViews(false);
                     return;
                 }
                 const bool dead = type == ML::Event::RenderDead;
@@ -1132,6 +1209,42 @@ namespace chim {
         if (auto* bridge = MagelightBridge::current.load(); bridge && argView != 0) {
             bridge->setFocusLostHandler(argView, argHandler);
         }
+    }
+
+    void UiHost::applyUiScale() {
+        // VR panels are sized by [VR] PanelScale.
+        if (REL::Module::IsVR()) {
+            return;
+        }
+        postFromPageCallback([]() {
+            if (auto* bridge = MagelightBridge::current.load()) {
+                bridge->rescaleViews(true);
+                return;
+            }
+            std::vector<std::uint64_t> pages;
+            {
+                std::lock_guard lock(prismaPagesMutex);
+                pages = prismaPages;
+            }
+            for (const auto page : pages) {
+                zoomPrismaPage(page, true);
+            }
+        });
+    }
+
+    void UiHost::scalePage(std::uint64_t argView) {
+        if (argView == 0 || REL::Module::IsVR() || MagelightBridge::current.load()) {
+            return;
+        }
+        postFromPageCallback([argView]() {
+            {
+                std::lock_guard lock(prismaPagesMutex);
+                if (std::ranges::find(prismaPages, argView) == prismaPages.end()) {
+                    prismaPages.push_back(argView);
+                }
+            }
+            zoomPrismaPage(argView, false);
+        });
     }
 
     void UiHost::postFromPageCallback(std::function<void()> argWork) {

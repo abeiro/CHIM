@@ -76,7 +76,10 @@ namespace chim {
             spdlog::warn("status_hud_disabled reason=prisma_missing");
             return;
         }
-        createPanel(status, STATUS_PATH, [](PrismaView) { onPageLoaded(status); });
+        createPanel(status, STATUS_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
+            onPageLoaded(status);
+        });
         // Shown by poll() once a game is loaded and the page answered its version.
         enabled = Config::get().menuShowInfoHud;
         spdlog::info("info_hud_startup enabled={}", enabled.load());
