@@ -81,8 +81,6 @@ namespace chim {
         std::optional<NarratorObjectSelection> handedObject;
         std::chrono::steady_clock::time_point handedAt;
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
-        // The NPC under the crosshair when the menu opened, for Configure NPC; 0 for nobody.
-        RE::FormID configureNpcId = 0;
         // NPC editor tabs the wheel may open; anything else from the page is refused.
         constexpr std::array<std::string_view, 6> NPC_WHEEL_TABS = {"roleplay", "relationships", "history", "schedules", "info", "actions"};
         // Game-thread only. Never send the one-use approval back to the HTML page.
@@ -335,12 +333,6 @@ namespace chim {
         objectNpcChoices.clear();
         objectNpcItems.clear();
         objectNpcReason.clear();
-        configureNpcId = npcWheelId;
-        if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton()); aimed && configureNpcId == 0) {
-            if (const auto* actor = aimed->As<RE::Actor>(); actor && !actor->IsPlayerRef()) {
-                configureNpcId = actor->GetFormID();
-            }
-        }
         NarratorObjectSelection selection;
         bool found = !NarratorObject::capture(objectNpcReason, &selection, true).is_null();
         // Nothing under the crosshair now: the item the chat noted, while it is fresh and still in the world.
@@ -772,9 +764,6 @@ namespace chim {
                     InteractView::openFromCurrentCrosshair();
                 }
             });
-        } else if (action == "configureNpc") {
-            // The NPC editor, on the NPC noted when the menu opened, else the one last spoken to.
-            handOff("npc_editor", [actorId = configureNpcId]() { ConfigManagerView::openNpcEditorFromKey(actorId); });
         } else if (action == "npcTab") {
             // The NPC wheel: CHIM Settings opens on one tab of the wheel's NPC editor. The tab is checked here.
             const auto tab = readText("tab");

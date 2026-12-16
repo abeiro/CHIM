@@ -8,8 +8,6 @@
  *                                       Utilities window opens
  *   {"action": "browserHome", "opening"}  the Server Home button: the menu closes and the server
  *                                       home page opens in the player's web browser
- *   {"action": "configureNpc", "opening"}  the Configure NPC button: the menu closes and CHIM Settings opens
- *                                       on the NPC editor of the NPC looked at when the menu opened
  *   {"action": "customLocation", "opening"}  the Custom Location button: the menu closes and the
  *                                       Utilities window opens on its Custom location card alone
  *   {"action": "diaries", "opening"}    the Diaries button: the menu closes and CHIM's read-only
@@ -282,7 +280,7 @@
         handedOver = true;
         sendCommand('npcPortrait');
     });
-    // The full menu, in the same opening; Configure NPC there still means this NPC.
+    // Keep the same opening when switching to the full menu.
     document.getElementById('npc-wheel-menu').addEventListener('click', function () {
         showWheel(null);
         chatButton.focus();
@@ -517,8 +515,6 @@
     utilitiesButton.addEventListener('click', function () {
         handOver('utilities');
     });
-    // Configure NPC opens CHIM Settings on the NPC editor of the NPC looked at when the menu opened.
-    document.getElementById('configure-npc-button').addEventListener('click', function () { handOver('configureNpc'); });
     // Custom Location opens the Utilities window on its Custom location card alone.
     document.getElementById('custom-location-button').addEventListener('click', function () { handOver('customLocation'); });
 

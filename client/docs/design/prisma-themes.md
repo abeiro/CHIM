@@ -208,7 +208,7 @@ Use a square PNG beside your stylesheet. A missing image can leave a blank glyph
 #master-modal #settings-button { --chim-menu-icon: url('my-settings.png'); }
 ```
 
-Existing button IDs are `chim-chat-button`, `interact-button`, `configure-npc-button`, `object-npc-button`,
+Existing button IDs are `chim-chat-button`, `interact-button`, `creator-button`, `object-npc-button`,
 `diaries-button`, `background-life-button`, `custom-location-button`, `utilities-button`, `browser-home-button`,
 `context-window-button`, `info-hud-button` and `settings-button`.
 
