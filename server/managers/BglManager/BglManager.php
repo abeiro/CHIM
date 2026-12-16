@@ -456,6 +456,9 @@ final class BglManager
      * @param ?int $mapWorldspaceId The map worldspace (BglMapRegistry worldspace_id); null lists nothing.
      * @param bool $withHolds List the holds without a position too (maps with hold regions).
      * map_icon is the game's map icon of the place's map marker (an enabled one first, then by Location::mapIconRank), or null.
+     * discovered says whether the player has been to the place, or to a place it lies in (core_location_visited). It is
+     * left out when bgl.map_reveal_all is on, or while the game has reported no visit for the playthrough, so the map
+     * then shows every place.
      *
      * @return list<array{id: int, name: string, tags: list<string>, parent: ?int, hold: ?int, x: ?float, y: ?float, own: bool, map_icon: ?int}>
      */
@@ -503,6 +506,26 @@ final class BglManager
                 'map_icon' => $icons[$id] ?? null,
             ];
         }
+        $visited = $this->config->get(ConfigManager::BGL_MAP_REVEAL_ALL) === true ? [] : array_fill_keys(Location::visitedIds($playthroughId), true);
+        if ($visited === []) {
+            return $places;
+        }
+        // A place counts as visited when the player has been to it or to any place it lies in (a house in Whiterun).
+        $parents = array_column($rows, 'parent_location_id', 'location_id');
+        $seen = static function (?int $id) use ($parents, $visited): bool {
+            for ($depth = 0; $depth < 16 && $id !== null; $depth++) {
+                if (isset($visited[$id])) {
+                    return true;
+                }
+                $id = $parents[$id] ?? null;
+            }
+
+            return false;
+        };
+        foreach ($places as &$place) {
+            $place['discovered'] = $place['hold'] === $place['id'] || $seen($place['id']);
+        }
+        unset($place);
 
         return $places;
     }

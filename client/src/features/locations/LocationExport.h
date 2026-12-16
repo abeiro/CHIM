@@ -30,6 +30,8 @@ namespace chim {
         // Answers whether the catalog needs a full export: empty, never fully exported, or the plugin
         // manifest changed since the last complete one (a batch with final true).
         static constexpr auto SYNC_STATUS_PATH = "/api/v1/locations/sync-status";
+        // The locations the player has been to in the playthrough (locations.visited).
+        static constexpr auto VISITED_PATH = "/api/v1/locations/visited";
         // Raised when the records change in a way the server should see for every location. A server whose
         // last complete export used an older format gets one automatic full export, even when sync-status
         // says the catalog is current. 2: outside doors carry their cell and interior flag.
@@ -130,6 +132,14 @@ namespace chim {
         // marker under its lowercase map name (markerNameIndex). Game thread; once per export, or on the first
         // record built before any export.
         static void buildDoorIndex();
+        // The world map markers named like a city, town or settlement near it (markerNameIndex); none for other locations.
+        static std::vector<RE::FormID> namedMarkersOf(RE::BGSLocation* argLocation);
+        // Whether one of the location's map markers can be fast travelled to, which the game allows only after a visit.
+        static bool visitedOnMap(RE::BGSLocation* argLocation);
+        // Game thread, after each load: sends every named location the player has been to by the map (complete list).
+        void sendVisited(std::uint64_t argEpoch);
+        // Game thread: adds the location the player just entered to the playthrough's visited list, once per load.
+        void markVisited(RE::BGSLocation* argLocation);
 
         // Game thread: lists the locations and sends the first batch. argAutomatic marks a start from sync-status.
         void begin(bool argAutomatic);
@@ -187,5 +197,7 @@ namespace chim {
         // World map markers by lowercase map name (buildDoorIndex): a city's own marker is listed by no location
         // in some load orders (Whiterun's capitol marker), so recordOf finds it by name.
         static inline std::unordered_map<std::string, std::vector<RE::FormID>> markerNameIndex;
+        // Locations sent as visited since the last complete list (sendVisited), so an entry is sent once per load.
+        std::unordered_set<RE::FormID> visitedThisLoad;
     };
 }

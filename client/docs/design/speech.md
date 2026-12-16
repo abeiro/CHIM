@@ -23,6 +23,9 @@ volume boost, utterance ID) and one long function, `DownloadAndPlay` (~1,000 lin
 7. Shows the line as a forced subtitle (marked `pad04 = 0xABCD`), mutes the vanilla voice
    (`NullVoiceType`), applies the expression, and calls Papyrus `AIAgentAIMind.FakeDialogue(With)` for
    head tracking and animation.
+   With `[LipSync] DCMFEmotions=1`, DCMF loaded and not in VR, an NPC line that has an emotion sends it to
+   DCMF as the `CHIM_LineEmotion` mod event instead of applying the expression; every NPC line's end sends
+   `neutral`.
 
 Around that core it also does rechat chains, director scenes, PrismaUI chat pushes, narrator renaming,
 watchdog threads, phase logging and MusicManager special cases.

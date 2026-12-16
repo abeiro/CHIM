@@ -112,9 +112,23 @@ namespace chim {
             return argHeight;
         }
 
+        // True when the silhouette runs off the left or right edge for over half the frame's height: a long
+        // creature head (a horse's) that the face framing cut through.
+        bool cutAtSides(const std::string& argPixels, unsigned argWidth, unsigned argHeight) {
+            unsigned rows = 0;
+            for (unsigned y = 0; y < argHeight; ++y) {
+                const auto row = y * argWidth * 4;
+                if (static_cast<unsigned char>(argPixels[row + 3]) >= 128 ||
+                    static_cast<unsigned char>(argPixels[row + (argWidth - 1) * 4 + 3]) >= 128) {
+                    ++rows;
+                }
+            }
+            return rows > argHeight / 2;
+        }
+
         // Both attempts share one deadline. Late callbacks cannot satisfy another request.
         std::optional<std::string> actorStill(const ph::Interface1& argApi, RE::FormID argActor, RE::ActorHandle argHandle,
-            std::stop_token argStop, PortraitPixels* argPreview, RE::FormID argItemBase = 0) {
+            std::stop_token argStop, PortraitPixels* argPreview, RE::FormID argItemBase = 0, bool argCreature = false) {
             const auto client = Phantasm::client();
             if (!client) {
                 return std::nullopt;
@@ -124,16 +138,19 @@ namespace chim {
             const auto angle = "aim=face;pitch=0;turn=" + std::to_string(PORTRAIT_TURN_DEGREES);
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
             for (int attempt = 0; attempt < 2 && !argStop.stop_requested(); ++attempt) {
+                // The head-and-shoulders framing is sized for a person, so a creature starts at the widest zoom and,
+                // if its head still runs off the frame, is retaken as the whole figure.
+                const bool wholeFigure = argCreature && attempt != 0;
                 std::unique_lock lock(shot.mutex);
                 shot.handle = argHandle;
                 shot.actor = argActor;
                 shot.itemBase = argItemBase;
                 shot.rgba.clear();
-                const auto hints = attempt == 0 ? angle : angle + ";zoom=0.5";
+                const auto hints = attempt == 0 && !argCreature ? angle : angle + ";zoom=0.5";
                 // Render the whole ground model at an elevated angle. Upload under the reference, never the base.
                 const auto result = argItemBase ?
                     argApi.RequestItemStill(client, argItemBase, 768, 768, "pitch=35;turn=15", receiveStill, nullptr, &shot.request) :
-                    argApi.RequestStillHinted(client, argActor, 768, 1024, ph::Framing::Portrait,
+                    argApi.RequestStillHinted(client, argActor, 768, 1024, wholeFigure ? ph::Framing::Cutout : ph::Framing::Portrait,
                     hints.c_str(), receiveStill, nullptr, &shot.request);
                 if (result != ph::Result::Ok) {
                     return std::nullopt;
@@ -152,7 +169,7 @@ namespace chim {
                 const auto height = shot.height;
                 lock.unlock();
 
-                if (argItemBase) {
+                if (argItemBase || wholeFigure) {
                     // Centre the fitted model inside the server's 3:4 crop before blending the stars.
                     constexpr unsigned SIDE = 768;
                     constexpr unsigned HEIGHT = 1024;
@@ -162,6 +179,13 @@ namespace chim {
                         rgba.copy(frame.data() + offset, width * 4, row * width * 4);
                     }
                     return encodeActorStill(std::move(frame), SIDE, HEIGHT, argPreview);
+                }
+                if (argCreature) {
+                    if (cutAtSides(rgba, width, height)) {
+                        spdlog::info("portrait_reframe actor={:08X} creature=true", argActor);
+                        continue;
+                    }
+                    return encodeActorStill(std::move(rgba), width, height, argPreview);
                 }
                 // Some poses put only the crown in the portrait. Re-render wider, then frame the actual silhouette.
                 const auto top = crownRow(rgba, width, height);
@@ -338,7 +362,8 @@ namespace chim {
         try {
             const auto handle = argNpc ? argNpc->listenerHandle : RE::ActorHandle{};
             const bool preview = isPortrait && UiHost::supportsPortraits();
-            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview, renderer, subjectId, mirror] {
+            const bool creature = isPortrait && argNpc && argNpc->listenerHandle.get() && !argNpc->listenerHandle.get()->HasKeywordString("ActorTypeNPC");
+            std::thread([this, argSubject, name, headers, hwnd, token, tasks, origin = *session, handle, preview, renderer, subjectId, mirror, creature] {
                 PortraitPixels pixels;
                 std::string imageId;
                 int status = 0;
@@ -346,7 +371,7 @@ namespace chim {
                 std::string reason;
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
-                    const auto image = renderer ? actorStill(*renderer, subjectId, handle, token, preview ? &pixels : nullptr) :
+                    const auto image = renderer ? actorStill(*renderer, subjectId, handle, token, preview ? &pixels : nullptr, 0, creature) :
                         mirror ? Soulgaze::captureMirror(tasks, hwnd, origin, token, subjectId, nullptr) :
                         InterfaceHide::capture(tasks, hwnd, origin.localEpoch, token,
                             argSubject == Subject::Portrait ? InterfaceHide::PORTRAIT_FOV : 0.0f, preview ? &pixels : nullptr);
@@ -420,14 +445,15 @@ namespace chim {
             argRefresh, actor && actor->AsActorState()->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSitting, actor && actor->IsMoving(), actor && actor->IsTalking());
         try {
             const bool preview = UiHost::supportsPortraits();
-            std::thread([this, renderer, formId, itemBase, handle, headers, token, tasks, origin = *session, preview, argDone = std::move(argDone)] {
+            const bool creature = actor && !actor->HasKeywordString("ActorTypeNPC");
+            std::thread([this, renderer, formId, itemBase, handle, headers, token, tasks, origin = *session, preview, creature, argDone = std::move(argDone)] {
                 PortraitPixels pixels;
                 std::string imageId;
                 std::string outcome;
                 int status = 0;
                 try {
                     // The render lives only in this block: it is sent once and released, never written to disk.
-                    const auto image = actorStill(*renderer, formId, handle, token, preview ? &pixels : nullptr, itemBase);
+                    const auto image = actorStill(*renderer, formId, handle, token, preview ? &pixels : nullptr, itemBase, creature);
                     if (image && !image->empty() && !token.stop_requested() && LoadEpoch::matches(origin)) {
                         const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
                         status = answer.status;
