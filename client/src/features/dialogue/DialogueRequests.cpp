@@ -335,9 +335,10 @@ namespace chim {
         }
 
         // argActor as a group member for argSession, or nothing unless it is a loaded, living NPC within
-        // groupRange() that the server registered and made active in this session. Game thread only.
-        std::optional<GroupMember> groupCandidate(RE::Actor* argActor, const LoadSession& argSession) {
-            if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled() || !(distanceToPlayer(argActor) <= groupRange()) ||
+        // groupRange() (or hearing range for an aimed address) that the server registered and made active in this session. Game thread only.
+        std::optional<GroupMember> groupCandidate(RE::Actor* argActor, const LoadSession& argSession, bool argAimed = false) {
+            const auto reach = argAimed ? DialogueRequests::hearingRange() : groupRange();
+            if (!canListen(argActor) || argActor->IsDeleted() || argActor->IsDisabled() || !(distanceToPlayer(argActor) <= reach) ||
                 (ConversationRegistry::enabled() && !ConversationRegistry::samePlace(*argActor))) {
                 return std::nullopt;
             }
@@ -348,8 +349,10 @@ namespace chim {
                 agent->sessionId != argSession.sessionId || agent->requestId.empty()) {
                 return std::nullopt;
             }
-            return GroupMember{argActor->GetFormID(), handle, rid, agent->characterId, agent->requestId,
+            GroupMember member{argActor->GetFormID(), handle, rid, agent->characterId, agent->requestId,
                 Text::limit(Text::from(argActor->GetDisplayFullName()), 128)};
+            member.aimedRange = argAimed ? reach : 0.0f;
+            return member;
         }
 
         // Every NPC nearby that could join the group now, nearest first: only those the player's Speech mode reaches,
@@ -379,9 +382,11 @@ namespace chim {
         // True while argMember is still the same registered, active actor, alive, loaded and within
         // groupRange() of the player. Game thread only.
         bool groupMemberCurrent(const GroupMember& argMember, const LoadSession& argSession) {
+            // Keep the admission range after sending the line consumes the one-shot shout mode.
+            const auto reach = std::max(groupRange(), argMember.aimedRange);
             const auto actor = argMember.handle.get();
             if (!actor || actor->GetFormID() != argMember.formId || RE::TESForm::LookupByID<RE::Actor>(argMember.formId) != actor.get() ||
-                actor->IsDeleted() || actor->IsDisabled() || !canListen(actor.get()) || !(distanceToPlayer(actor.get()) <= groupRange()) ||
+                actor->IsDeleted() || actor->IsDisabled() || !canListen(actor.get()) || !(distanceToPlayer(actor.get()) <= reach) ||
                 (ConversationRegistry::enabled() && !ConversationRegistry::samePlace(*actor))) {
                 return false;
             }
@@ -451,7 +456,7 @@ namespace chim {
             return match;
         }
 
-        // Called for typed speech and after push-to-talk transcription, never for open-mic background speech.
+        // An aimed newcomer joins the existing player group even if they were talking to someone else.
         bool joinAddressed(GroupMember argMember, const LoadSession& argSession) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             const auto actor = argMember.handle.get();
@@ -463,6 +468,7 @@ namespace chim {
             auto& current = playerConversation;
             std::vector<GroupMember> cast;
             std::string id;
+            ConversationRegistry::Conversation* background = nullptr;
             for (auto& group : sampling.background) {
                 const auto match = std::ranges::find(group.group, argMember.rid, &GroupMember::rid);
                 if (group.sessionId != argSession.sessionId || group.localEpoch != argSession.localEpoch ||
@@ -470,13 +476,10 @@ namespace chim {
                     match->registration != argMember.registration || match->handle != argMember.handle) {
                     continue;
                 }
-                // A player turn starts a new chain. Only the addressed exchange loses its outstanding work.
-                const auto channel = static_cast<std::size_t>(&group - sampling.background.data()) + 1;
-                ConversationRegistry::maintainBackground(group, channel, false);
-                id = group.id;
-                cast = std::move(group.group);
-                group = {};
-                sampling.nextStart = Clock::now() + std::chrono::seconds(ServerHandshake::get().conversations().delay);
+                background = &group;
+                if (argMember.aimedRange == 0.0f) {
+                    id = group.id;
+                }
                 break;
             }
             if (!id.empty()) {
@@ -513,6 +516,17 @@ namespace chim {
             };
             static_cast<void>(conversationFor(argSession, *player));
             add(argMember);
+            if (background) {
+                // End only the addressed exchange after the join succeeds. An aimed newcomer
+                // leaves the other speakers behind and keeps the player's conversation ID.
+                const auto channel = static_cast<std::size_t>(background - sampling.background.data()) + 1;
+                ConversationRegistry::maintainBackground(*background, channel, false);
+                if (argMember.aimedRange == 0.0f) {
+                    cast = std::move(background->group);
+                }
+                *background = {};
+                sampling.nextStart = Clock::now() + std::chrono::seconds(ServerHandshake::get().conversations().delay);
+            }
             for (const auto& saved : cast) {
                 if (saved.formId == argMember.formId) {
                     continue;
@@ -531,9 +545,55 @@ namespace chim {
             return true;
         }
 
-        // The NPC the chat opened on while they can answer within hearing, or null. A group conversation they are
-        // not in takes them only as a deliberate address would (argJoin joins them), never one the player removed.
-        RE::Actor* chatOpenActor(const LoadSession& argSession, bool argJoin) {
+        // VR tries the configured device first, skipping scenery and actors outside hearing.
+        RE::Actor* aimedListener(bool argVr, const std::vector<GroupMember>* group = nullptr) {
+            const auto* pick = RE::CrosshairPickData::GetSingleton();
+            if (!argVr || !pick) {
+                const auto target = Crosshair::target(pick);
+                auto* actor = target ? target->As<RE::Actor>() : nullptr;
+                return canAnswer(actor) && distanceToPlayer(actor) <= DialogueRequests::hearingRange() ? actor : nullptr;
+            }
+            const auto& config = Config::get();
+            const auto mode = static_cast<int>(config.vrTargetMode);
+            const bool left = mode == 3 || (mode != 2 && config.vrLeftHanded);
+            // Same three device handles as Crosshair, with the headset first when requested.
+            using Device = RE::VRControls::VR_DEVICE;
+            const auto& targets = pick->target;
+            std::array handles{left ? targets[Device::kLeftController] : targets[Device::kRightController], targets[Device::kHeadset],
+                left ? targets[Device::kRightController] : targets[Device::kLeftController]};
+            if (mode == 1) {
+                std::swap(handles[0], handles[1]);
+            }
+            for (const auto& handle : handles) {
+                auto ref = handle.get();
+                auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
+                if (canAnswer(actor) && distanceToPlayer(actor) <= DialogueRequests::hearingRange() &&
+                    (!group || std::ranges::any_of(*group, [actor](const auto& member) { return member.handle.get().get() == actor; }))) {
+                    return actor;
+                }
+            }
+            return {};
+        }
+
+        // A failed join (including a full group) must never redirect the line to another member.
+        bool addressCrosshair(RE::Actor* argActor, const LoadSession& argSession, RE::PlayerCharacter& argPlayer) {
+            const auto& group = currentGroup(argSession, argPlayer);
+            const bool newcomer = !group.empty() && std::ranges::none_of(group, [&](const GroupMember& member) {
+                return member.handle.get().get() == argActor;
+            });
+            if (newcomer) {
+                const auto candidate = groupCandidate(argActor, argSession, true);
+                if (!candidate || !joinAddressed(*candidate, argSession)) {
+                    spdlog::info("dialogue_target_refused listener={:08X} reason=crosshair joined_group=false", argActor->GetFormID());
+                    return false;
+                }
+            }
+            spdlog::info("dialogue_target listener={:08X} reason=crosshair joined_group={}", argActor->GetFormID(), newcomer);
+            return true;
+        }
+
+        // Opening the chat only previews the target. Commit the address when the player sends a line.
+        RE::Actor* chatOpenActor(const LoadSession& argSession) {
             auto* player = RE::PlayerCharacter::GetSingleton();
             if (!player || chatOpenTargetId == 0 || chatOpenTargetEpoch != argSession.localEpoch || !LoadEpoch::matches(argSession)) {
                 return nullptr;
@@ -541,14 +601,6 @@ namespace chim {
             const auto actor = chatOpenTarget.get();
             if (!actor || actor->GetFormID() != chatOpenTargetId || !canAnswer(actor.get()) ||
                 !(distanceToPlayer(actor.get()) <= DialogueRequests::hearingRange())) {
-                return nullptr;
-            }
-            const auto& group = currentGroup(argSession, *player);
-            if (group.empty() || std::ranges::any_of(group, [&actor](const GroupMember& argMember) { return argMember.handle.get().get() == actor.get(); })) {
-                return actor.get();
-            }
-            auto candidate = playerConversation.excluded.contains(chatOpenTargetId) ? std::nullopt : groupCandidate(actor.get(), argSession);
-            if (!candidate || (argJoin && !joinAddressed(*candidate, argSession))) {
                 return nullptr;
             }
             return actor.get();
@@ -882,11 +934,17 @@ namespace chim {
             const auto actor = named->handle.get();
             return actor && joinAddressed(*named, *argSession) && sendTo(actor.get(), "chosen", argText, "standard", *argSession);
         }
-        if (auto* opened = chatOpenActor(*argSession, true)) {
-            return sendTo(opened, "crosshair", argText, "standard", *argSession);
+        const char* reason = "crosshair";
+        auto* listener = chatOpenActor(*argSession);
+        if (!listener) {
+            listener = chooseListener(reason, true, true, true);
         }
-        const char* reason = "nearest";
-        auto*       listener = chooseListener(reason, true);
+        if (listener && std::string_view(reason) == "crosshair") {
+            auto* player = RE::PlayerCharacter::GetSingleton();
+            if (!player || !addressCrosshair(listener, *argSession, *player)) {
+                return false;
+            }
+        }
         if (!listener) {
             // Only when no actor can answer does the nearest object NPC within hearing take the line.
             if (const auto object = nearestObject(*argSession)) {
@@ -1229,7 +1287,7 @@ namespace chim {
         return true;
     }
 
-    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup, bool argObjects) {
+    std::optional<DialogueTarget> DialogueRequests::prepareTarget(std::string& argProblem, bool argPinListener, bool argGroup, bool argObjects, bool argPushToTalk) {
         // Same choice and wording as a typed line, kept with the session it was made in.
         const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
         if (!session) {
@@ -1249,7 +1307,7 @@ namespace chim {
             target.session = *session;
             return target;
         }
-        auto*          listener = chooseListener(target.reason, argGroup, argObjects);
+        auto*          listener = chooseListener(target.reason, argGroup, argObjects, argPushToTalk || !argPinListener);
         // Only when no actor can answer does the nearest object NPC within hearing take the spoken line.
         if (!listener && argObjects) {
             if (const auto object = nearestObject(*session)) {
@@ -1275,9 +1333,16 @@ namespace chim {
         }
         target.listenerName = Text::from(listener->GetDisplayFullName());
         target.session = *session;
-        // chooseListener only picks a member while a group is chosen, so its joining is captured here.
+        // A cancelled take or a spoken name must not spend a group slot. Remember the original
+        // memberships so an aimed outsider cannot enter a replacement group after transcription.
         if (auto* player = RE::PlayerCharacter::GetSingleton(); argGroup && player) {
             target.groupJoined = groupJoinOf(listener, *session, *player);
+            if (argPushToTalk && !target.groupJoined && std::string_view(target.reason) == "crosshair") {
+                for (const auto& member : playerConversation.group) {
+                    target.aimedGroup.push_back(member.joined);
+                }
+                target.otherListeners = target.aimedGroup.size();
+            }
             if (target.groupJoined && Config::get().vr) {
                 target.otherListeners = playerConversation.group.size() - 1;
             }
@@ -1322,10 +1387,11 @@ namespace chim {
             spdlog::info("dialogue_request_dropped reason=object_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
+        const bool aimed = !argOpenMic && std::string_view(argTarget.reason) == "crosshair";
         const auto listener = argTarget.listenerHandle.get();
         if (!listener || listener->GetFormID() != argTarget.listenerId ||
             RE::TESForm::LookupByID<RE::Actor>(argTarget.listenerId) != listener.get() || listener->IsDeleted() || listener->IsDisabled() ||
-            !canAnswer(listener.get()) || distanceToPlayer(listener.get()) > MAX_LISTENER_DISTANCE) {
+            !canAnswer(listener.get()) || distanceToPlayer(listener.get()) > (aimed ? hearingRange() : MAX_LISTENER_DISTANCE)) {
             spdlog::info("dialogue_request_dropped reason=listener_unavailable listener={:08X}", argTarget.listenerId);
             return false;
         }
@@ -1336,17 +1402,33 @@ namespace chim {
             return false;
         }
         const auto rid = ReferenceResolver::toRid(argTarget.listenerId);
-        if (argTarget.groupJoined != 0 ? !isGroupMember(rid, argTarget.groupJoined)
+        if (!argTarget.aimedGroup.empty()) {
+            const auto& group = currentGroup(argTarget.session, *player);
+            if (!aimed || std::ranges::none_of(group, [&](const GroupMember& member) {
+                    return std::ranges::find(argTarget.aimedGroup, member.joined) != argTarget.aimedGroup.end();
+                })) {
+                spdlog::info("dialogue_request_dropped reason=group_changed listener={:08X}", argTarget.listenerId);
+                return false;
+            }
+            if (!addressCrosshair(listener.get(), argTarget.session, *player)) {
+                // Avoid the generic "can no longer hear you" warning for a group refusal.
+                RE::SendHUDMessage::ShowHUDMessage("CHIM: This NPC could not join the group conversation.", nullptr, false);
+                return true;
+            }
+        } else if (argTarget.groupJoined != 0 ? !isGroupMember(rid, argTarget.groupJoined)
                                        : !currentGroup(argTarget.session, *player).empty() &&
                                              groupJoinOf(listener.get(), argTarget.session, *player) == 0) {
             spdlog::info("dialogue_request_dropped reason=group_member_unavailable listener={:08X} joined={}", argTarget.listenerId,
                 argTarget.groupJoined);
             return false;
         }
+        if (aimed && argTarget.aimedGroup.empty()) {
+            spdlog::info("dialogue_target listener={:08X} reason=crosshair joined_group=false", argTarget.listenerId);
+        }
         // A full queue is already told in the chat by sendTo; false here would wrongly say the NPC can
         // no longer hear the player, so the voice path keeps returning true.
         if (sendTo(listener.get(), argTarget.reason, argText, "voice", argTarget.session, argTakeId, argTarget.heldAtStart, argOpenMic) &&
-            Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined) {
+            Config::get().vr && Config::get().vrTargetMode == 4 && !argTarget.groupJoined && argTarget.aimedGroup.empty()) {
             // Only an accepted line establishes focus. The conversation owns load, connection and cell expiry.
             if (auto* conversation = liveConversation(argTarget.session, *player)) {
                 conversation->voiceFocus = listener->GetHandle();
@@ -3544,9 +3626,9 @@ namespace chim {
         }
         const auto  session = LoadEpoch::sessionOf(LoadEpoch::ready());
         const char* reason = nullptr;
-        auto*       listener = session ? chatOpenActor(*session, false) : nullptr;
+        auto*       listener = session ? chatOpenActor(*session) : nullptr;
         if (!listener) {
-            listener = chooseListener(reason, true);
+            listener = chooseListener(reason, true, true, true);
         }
         if (listener) {
             argActorHandle = listener->GetHandle().native_handle();
@@ -3560,9 +3642,8 @@ namespace chim {
         chatOpenTarget = {};
         chatOpenTargetId = 0;
         chatOpenTargetEpoch = 0;
-        const auto target = Crosshair::target(RE::CrosshairPickData::GetSingleton());
-        auto*      actor = target ? target->As<RE::Actor>() : nullptr;
-        if (!canAnswer(actor) || !(distanceToPlayer(actor) <= hearingRange())) {
+        auto* actor = aimedListener(Config::get().vr);
+        if (!actor) {
             return;
         }
         chatOpenTarget = actor->GetHandle();
@@ -3577,7 +3658,7 @@ namespace chim {
                 VoiceExport::get().sendForNpc(voiceId, chatOpenTargetId);
             }
         }
-        spdlog::info("chat_opened_on listener={:08X}", chatOpenTargetId);
+        spdlog::info("chat_opened_on listener={:08X} reason=crosshair joined_group=false", chatOpenTargetId);
     }
 
     void DialogueRequests::releaseVoiceFocus(RE::FormID argActor) {
@@ -3587,47 +3668,24 @@ namespace chim {
         }
     }
 
-    RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup, bool argVoice) {
-        // The NPC the player is looking at answers; without one, the nearest NPC does. A group conversation
-        // applies the same rule to its members only, so a line never goes to an NPC the player left out.
+    RE::Actor* DialogueRequests::chooseListener(const char*& argReason, bool argGroup, bool argVoice, bool argAddress) {
+        // Only explicit player speech can recruit an aimed NPC. Other actions stay within the chosen group.
         auto*      player = RE::PlayerCharacter::GetSingleton();
         const auto session = argGroup ? LoadEpoch::sessionOf(LoadEpoch::ready()) : std::nullopt;
-        // Only voice input searches past scenery. Other interactions retain the ordinary crosshair.
         const auto& config = Config::get();
         const bool vrVoice = argVoice && config.vr;
-        const auto aimed = [&](const std::vector<GroupMember>* group) -> RE::TESObjectREFRPtr {
-            const auto* pick = RE::CrosshairPickData::GetSingleton();
-            if (!vrVoice || !pick) {
-                return Crosshair::target(pick);
-            }
-            const auto mode = static_cast<int>(config.vrTargetMode);
-            const bool left = mode == 3 || (mode != 2 && config.vrLeftHanded);
-            // Same three device handles as Crosshair, with the headset first when requested.
-            using Device = RE::VRControls::VR_DEVICE;
-            const auto& targets = pick->target;
-            std::array handles{left ? targets[Device::kLeftController] : targets[Device::kRightController], targets[Device::kHeadset],
-                left ? targets[Device::kRightController] : targets[Device::kLeftController]};
-            if (mode == 1) {
-                std::swap(handles[0], handles[1]);
-            }
-            for (const auto& handle : handles) {
-                auto ref = handle.get();
-                auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
-                if (canAnswer(actor) && distanceToPlayer(actor) <= hearingRange() &&
-                    (!group || std::ranges::any_of(*group, [actor](const auto& member) { return member.handle.get().get() == actor; }))) {
-                    return ref;
-                }
-            }
-            return {};
-        };
         if (player && session) {
             const auto& group = currentGroup(*session, *player);
             if (!group.empty()) {
-                const auto looked = aimed(&group);
+                auto* looked = aimedListener(vrVoice, argAddress ? nullptr : &group);
+                if (argAddress && looked) {
+                    argReason = "crosshair";
+                    return looked;
+                }
                 RE::Actor*  nearest = nullptr;
                 for (const auto& member : group) {
                     const auto actor = member.handle.get();
-                    if (looked && looked.get() == actor.get() && canAnswer(actor.get())) {
+                    if (looked && looked == actor.get()) {
                         argReason = "crosshair";
                         return actor.get();
                     }
@@ -3645,12 +3703,9 @@ namespace chim {
             argReason = "chosen";
             return chosen;
         }
-        if (const auto target = aimed(nullptr)) {
-            auto* actor = target->As<RE::Actor>();
-            if (canAnswer(actor) && distanceToPlayer(actor) <= hearingRange()) {
-                argReason = "crosshair";
-                return actor;
-            }
+        if (auto* actor = aimedListener(vrVoice)) {
+            argReason = "crosshair";
+            return actor;
         }
         if (vrVoice && config.vrTargetMode == 4 && player && session) {
             if (auto* conversation = liveConversation(*session, *player)) {
