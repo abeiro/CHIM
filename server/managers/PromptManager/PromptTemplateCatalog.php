@@ -146,7 +146,8 @@ final class PromptTemplateCatalog
         'npc_event_comment' => [
             'feature' => 'dialogue',
             'label' => 'NPC game event comment',
-            'use' => 'A nearby NPC comments once on a player level-up, learned shout or Word of Power, or bleedout. The game event and the profile are supplied.',
+            'use' => 'A nearby NPC comments once on a game event such as a player level-up, a learned Word of Power or a notable kill. '
+                . 'It gets the whole dialogue prompt (profile, relationships, memories, scene and history) with the event in place of a player\'s line.',
         ],
         'npc_quest_comment' => [
             'feature' => 'quests',

@@ -2764,19 +2764,19 @@ function processCompanionComment(
         $name = $npc->getCanonicalName();
         // The Director of a bored line reads the profile as the dialogue prompt shows it.
         $profile = match (true) {
-            $plugin !== null => [],
+            $plugin !== null, $eventFact !== null => [],
             $bored => $npc->getPromptProfileTexts(),
             default => $npc->getProfileTexts(),
         };
         $instruction = null;
         $cancelWhen = null;
         $cancelled = false;
-        // An event comment and a companion comment also see the last things their speaker witnessed (where they are, what
-        // was said and what just happened, and for an overheard conversation the lines it heard), so the line fits the
-        // moment. A bored line has no event of its own, so it reads the speaker's dialogue history.
+        // A companion comment also sees the last things its speaker witnessed (where it is, what was said and what just
+        // happened), so the line fits the moment. A bored line has no event of its own, so it reads the speaker's dialogue
+        // history; an event comment reads it in its whole dialogue prompt.
         $recent = match (true) {
             $bored => boredLineHistory($input),
-            $plugin !== null => [],
+            $plugin !== null, $eventFact !== null => [],
             default => eventCommentRecentLines($input['playthrough_id'], (int) $input['speaker_character_id']),
         };
         if ($bored) {
@@ -2830,25 +2830,30 @@ function processCompanionComment(
             if (!$current()) {
                 return;
             }
+        } elseif ($eventFact !== null) {
+            // A game event comment gets the whole dialogue prompt, as a bored line does: the profile as dialogue shows it
+            // (recent developments included), the relationship with the player, middle-term memory and the ordinary
+            // history, with the event in place of a player's line.
+            $rules = $overheard
+                ? 'Only one brief sentence, at most 20 words, spoken aloud. No actions. '
+                    . 'Add one brief remark of your own about what they said, to the player beside you or to them. '
+                    . 'Do not repeat their words, do not answer for them, and do not claim facts beyond what you heard.'
+                : 'On your own initiative, address ' . PlayerName::forDisplay() . ', who is near you. '
+                    . 'Only one brief sentence, at most 20 words, spoken aloud. No actions, gestures or stage directions. '
+                    . PromptWording::owned('npc_event_comment') . ' '
+                    . 'Do not address or name anyone else, and do not claim facts beyond what is said here, the scene or what you recently witnessed.';
+            ['messages' => $prompt, 'forced' => $pluginForced] = unpromptedLinePrompt(
+                $input, (int) $input['speaker_character_id'], $name, TurnKind::EVENT_COMMENT,
+                ['instruction' => $rules, 'situation' => $eventFact],
+                PromptManager::replyInstructions($language, 20), $request->requestId, withoutIdleActions: true
+            );
+            if (!$current()) {
+                return;
+            }
         } else {
             $scene = unpromptedScene($input, (int) $input['speaker_character_id'], $request->requestId);
-            $inScene = $scene === '' ? '' : ', the scene below';
-            if ($overheard) {
-                $situation = "Only one brief sentence, at most 20 words, spoken aloud. No actions. " . $eventFact . ' '
-                    . "Add one brief remark of your own about what they said, to the player beside you or to them. "
-                    . "Do not repeat their words, do not answer for them, and do not claim facts beyond what you heard. ";
-            } elseif ($eventFact !== null) {
-                $situation = "Address the player, who is near you. Only one brief sentence, at most 20 words, spoken aloud. No actions. "
-                    . $eventFact . ' ' . PromptWording::owned('npc_event_comment') . ' '
-                    . "Do not address or name anyone else, and do not claim facts beyond what is said here{$inScene} or what you recently witnessed. ";
-            } else {
-                $situation = PromptWording::owned('companion_comment') . ' ' . PromptWording::OWNED_RULES['companion_comment'] . ' ';
-            }
-            if ($eventFact !== null) {
-                $cue = '[Game event: ' . $eventFact . ' Give your brief remark now.]';
-            } else {
-                $cue = '[Game event: The fighting has quieted. Give your brief remark now.]';
-            }
+            $situation = PromptWording::owned('companion_comment') . ' ' . PromptWording::OWNED_RULES['companion_comment'] . ' ';
+            $cue = '[Game event: The fighting has quieted. Give your brief remark now.]';
             $prompt = [
                 ['role' => 'system', 'content' => "Speak as {$name}. " . $situation . PromptManager::replyInstructions($language, 20)],
                 ['role' => 'system', 'content' => 'Character profile: ' . json_encode(
@@ -2876,8 +2881,8 @@ function processCompanionComment(
             },
             $input['playthrough_id'], $input['gamets'], (int) $input['speaker_character_id'], $name, $input['chain_id']
         );
-        // A plugin comment and a bored line already filtered their core sections above; the other comments have none of their own.
-        $ownSections = $plugin !== null || $bored;
+        // A plugin comment, a bored line and an event comment already filtered their core sections above; a companion comment has none.
+        $ownSections = $plugin !== null || $bored || $eventFact !== null;
         $prompt = $ownSections ? $turnHooks->messages($request->requestId, $prompt) : $turnHooks->prompt($request->requestId, $prompt);
         if (!$current()) {
             return;
