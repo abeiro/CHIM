@@ -73,6 +73,11 @@ For an action-capable player turn with a roster, one decision request classifies
 checks the explicit action and target for each companion against the player's words. The server
 offers only eligible choices and checks coverage, confidence and follow targets. An uncertain
 group plan asks for clarification. There is no second model check of the proposed orders.
+The plan's state names the companion the player is speaking to (`addressed`, the line's listener). An
+order that names no companion and uses no group word ("come here", "follow me") is that companion's
+own order: the scope is `normal` and the ordinary reply decides it. `all` needs a group word such as
+everyone, all of you or you all. The plan request is saved in `core_llm_request_log` (purpose
+`decision` on JEV, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
 The decision model sees their profiles, player relationships and recalled memories together, keyed
 by question. It judges each order separately. Only accepted orders proceed. Ties, low confidence
@@ -556,8 +561,8 @@ follow-up turn) is not the player's words and resolves no action this way
 
 When a two-step reply names no action but orders were offered, `ActionResolver::agreedOrder()` asks one
 short question: which order (sit, follow, wait or sleep) the player's line asks for and the reply agrees
-to in words, such as "I'll sit". It uses the same connectors as the two-step resolver, so
-`llm.action_fallback_always` sends it to the chat connector, which gets its own prompt and must quote the
+to in words, such as "I'll sit". It asks the JEV lane (`ActionResolver::forAgreedOrder()`), and
+`llm.action_fallback_always` sends it to the chat connector instead, which gets its own prompt and must quote the
 player's request. A clear answer is sent like a named action. No answer within 2.5 seconds or an unsure
 answer sends nothing. The reply's last line waits for it.
 

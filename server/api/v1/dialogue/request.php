@@ -5136,7 +5136,8 @@ function processDialogue(
             $groupCancelled = static fn (): bool => $publishReadyPlayerSpeech() || $lineCancelled();
             $groupLoadActive = static fn (): bool => diaryLoadStillActive($input, $playthroughId);
             [$groupProposals, $groupRoster] = GroupOrders::plan(
-                $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive
+                $groupOffer, $input, $playthroughId, $request->requestId, $groupCancelled, $groupLoadActive,
+                listenerRid: listenerRid($input)
             );
             if ($groupProposals) {
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
@@ -7064,7 +7065,7 @@ function processDialogue(
 
                     return QueuedMessage::findById($actionMessageId)?->getStatus() !== MessageStatus::Pending;
                 };
-                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forJevDecisions($afterSend)->agreedOrder(
+                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forAgreedOrder($afterSend)->agreedOrder(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',

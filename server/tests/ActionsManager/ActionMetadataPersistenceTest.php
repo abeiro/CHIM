@@ -105,6 +105,21 @@ final class ActionMetadataPersistenceTest extends TestCase
             'n2' => ['wait_here' => 100, 'skip' => 0],
         ];
         self::assertCount(2, $plan($offer, $members, $all));
+        // The companion the player is speaking to goes in the state, so an unnamed "come here" stays that companion's order.
+        $states = [];
+        $capture = static function (string $purpose, string $json) use (&$states): array {
+            $states[] = json_decode($json, true, 8, JSON_THROW_ON_ERROR);
+            return ['scope' => ['normal' => 100, 'all' => 0]];
+        };
+        $input = ['actors' => ['present' => $members], 'gamets' => 1000, 'dialogue' => ['text' => 'Come here!']];
+        foreach (['FF000002', null] as $listener) {
+            self::assertNull(GroupOrders::plan(
+                $offer, $input, '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
+                static fn (): bool => false, static fn (): bool => true, $capture, $listener
+            )[0]);
+        }
+        self::assertSame('Aela', $states[0]['addressed'] ?? null);
+        self::assertArrayNotHasKey('addressed', $states[1]);
         $outage = static fn (): array => throw new \RuntimeException('Unavailable');
         self::assertNull($plan($offer, $members, $outage, 'How are you today?'));
         self::assertNull($plan($offer, $members, static fn (): array => []));
