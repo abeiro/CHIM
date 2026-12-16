@@ -118,9 +118,12 @@ body.herika-pilot .home-page .hd-bgl .hd-bgl-solo .bgl-map { height: 400px; }
 @media (max-width: 900px) { body.herika-pilot .home-page .hd-bgl .bgl-map { height: 56vh; min-height: 320px; } body.herika-pilot .home-page .hd-bgl .bgl-panel { height: auto; } }
 
 /* The tale so far: the Adventure subtab's journal page (roleplay.css), capped so a long day scrolls inside it. */
-body.herika-pilot .home-page .hd-journal { max-height: 340px; overflow-y: auto; padding: 12px 18px 16px; }
-body.herika-pilot .home-page .hd-journal .journal-head { margin-bottom: 8px; }
-body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
+body.herika-pilot .home-page .hd-journal { height: 268px; max-height: none; overflow-y: auto; padding: 10px 16px 12px; font-size: .9em; }
+body.herika-pilot .home-page .hd-journal .journal-head { margin-bottom: 6px; }
+body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.1rem; }
+body.herika-pilot .home-page .hd-journal .journal-body > p { margin-bottom: .45em; font-size: .95rem; line-height: 1.5; }
+body.herika-pilot .home-page .hd-journal .journal-body > p.journal-small { font-size: .85rem; }
+body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none; }
 
 /* Chronicle: this playthrough in numbers. Gold title-face figures over small caps labels, each opening its page or
    detail; the four detail counts (.hd-number) take the same figures and labels. */
@@ -130,18 +133,32 @@ body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
 /* Two even columns: Skyrim stats beside the most used words. */
 .hd-grid-even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 /* The Chronicle's grid holds the four detail counts (home.js buttons) and CHIM's counts (home-world.js links) alike. */
-.home-page .hd-numbers.hd-chronicle { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-.home-page .hd-chronicle-tile { display: grid; align-content: start; gap: 2px; padding: 12px 14px; border: 1px solid var(--hd-line); border-radius: 8px; background: #1b1b1b; color: var(--chim-text) !important; text-decoration: none; }
+.home-page .hd-numbers.hd-chronicle { grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 8px; padding: 0; }
+.home-page .hd-chronicle-tile { display: grid; align-content: start; gap: 2px; padding: 10px 12px; border: 1px solid var(--hd-line); border-radius: 8px; background: #191919; color: var(--chim-text) !important; text-decoration: none; }
+/* Every Chronicle tile is the same size: figure, label and at most one line of detail. */
+.home-page .hd-chronicle .hd-number, .home-page .hd-chronicle-tile { min-height: 78px; padding: 10px 12px !important; }
+.home-page .hd-chronicle :is(.hd-number-value, .hd-chronicle-value) { font-size: 24px; }
+.home-page .hd-chronicle .hd-number-note { -webkit-line-clamp: 1; line-clamp: 1; }
+.home-page .hd-chronicle :is(.hd-number-label, .hd-chronicle-label) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.home-page .hd-chronicle .home-stat-cycle { display: block; max-width: 100%; margin-top: 3px; padding: 1px 7px !important; overflow: hidden; font-size: 10.5px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.home-page [data-home-chronicle] [data-stats-status]:empty { display: none; }
 .home-page .hd-chronicle-tile:hover { border-color: var(--chim-accent); background: #252019; }
 
 /* World cards: rumors, the war, a letter, Soulgaze, the last song and active quests. Each hides when empty; the rest share the row. */
-.hd-world { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: start; }
+.hd-world { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; align-items: stretch; }
+/* A card fills its row's height; its body takes the space under the head. */
+.home-page :is(.hd-world, .hd-grid) > .hd-card { display: flex; flex-direction: column; }
+.home-page :is(.hd-world, .hd-grid) > .hd-card > .hd-card-body { flex: 1 1 auto; min-height: 0; }
 .hd-world:not(:has(> :not([hidden]))) { display: none; }
 .hd-rumors { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .hd-rumors li { display: grid; gap: 2px; padding-left: 12px; border-left: 2px solid var(--chim-accent); }
 .hd-rumor-text { color: #e8dfcf; font: 15px/1.45 Georgia, 'Times New Roman', serif; }
 .hd-rumor-meta { color: var(--chim-text-muted); font-size: .78rem; }
-.home-page .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-top: 6px; }
+.home-page .oghma-dynamic-rules-page .oghma-ws-holds { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px; margin-top: 6px; }
+/* The war: each hold on two short lines (name, jarl); its side shows in the colour bar and the count above. */
+.home-page .oghma-dynamic-rules-page .oghma-ws-hold { padding: 5px 8px; }
+.home-page .oghma-dynamic-rules-page .oghma-ws-hold-side { display: none; }
+.home-page .oghma-dynamic-rules-page .oghma-ws-hold-jarl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hd-war-count { margin: 0; font-size: .85rem; font-weight: 700; }
 .hd-letter { padding: 12px 14px; border-left: 3px solid var(--chim-gold); border-radius: 0 8px 8px 0; background: #1e1c19; color: #e8dfcf; font: 15px/1.5 Georgia, 'Times New Roman', serif; }
 .hd-letter p { margin: 0; }
@@ -150,9 +167,9 @@ body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
 .hd-letter-sign { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; margin-top: 8px !important; color: #cbbfa8; font-style: italic; }
 .hd-letter-sign span { color: var(--chim-text-muted); font: .78rem Arial, sans-serif; }
 .hd-soulgaze { margin: 0; }
-.hd-soulgaze img { display: block; width: 100%; max-height: 300px; object-fit: cover; border: 1px solid #3b362e; border-radius: 8px; background: #111; }
+.hd-soulgaze img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid #3b362e; border-radius: 8px; background: #111; }
 .hd-soulgaze figcaption { display: grid; gap: 2px; margin-top: 8px; color: #e8dfcf; font-size: .9rem; }
-.hd-soulgaze figcaption span { color: #cbbfa8; font: italic 14px/1.4 Georgia, 'Times New Roman', serif; }
+.hd-soulgaze figcaption span { display: -webkit-box; overflow: hidden; color: #cbbfa8; font: italic 14px/1.4 Georgia, 'Times New Roman', serif; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
 .hd-song p { margin: 0; }
 .hd-song-title { color: var(--chim-text); font: 400 20px/1.2 MagicCards, serif; word-spacing: .12em; }
 .hd-song-meta { margin-top: 2px !important; color: var(--chim-gold); font-size: .85rem; }
@@ -160,7 +177,7 @@ body.herika-pilot .home-page .hd-journal .journal-title { font-size: 1.25rem; }
 .hd-song audio { display: block; width: 100%; margin-top: 10px; color-scheme: dark; }
 
 /* Recent dialogue beside the key numbers. */
-.hd-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.hd-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 14px; align-items: stretch; }
 /* The right column of the grid: Active Quests above At a Glance. */
 .hd-stack { display: grid; gap: 14px; min-width: 0; align-content: start; }
 .hd-chat { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
@@ -274,10 +291,12 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 .home-skyrim-captured { margin: 0 0 10px; color: var(--chim-text-muted); font-size: .85rem; }
 [data-home-skyrim] [data-skyrim-status] { margin: 0 0 10px; }
 [data-home-skyrim] [data-skyrim-status]:empty { display: none; }
-.home-skyrim-grid { column-width: 230px; column-gap: 15px; }
+.home-skyrim-grid { column-width: 210px; column-gap: 12px; }
+/* Counters at zero or not recorded, and groups or categories with nothing else, wait behind "Show all". */
+.home-skyrim-grid:not(.is-all) :is(.home-skyrim-item[data-quiet], .home-skyrim-group[data-empty], .home-skyrim-category[data-empty]) { display: none; }
 .home-skyrim-grid[hidden] { display: none; }
 .home-skyrim-grid[aria-busy=true] { opacity: .6; }
-.home-skyrim-category { display: block; min-width: 0; margin: 0 0 15px; padding: 10px 12px; border: 1px solid var(--chim-border); border-radius: 10px; background: var(--chim-surface-1); break-inside: avoid; }
+.home-skyrim-category { display: block; min-width: 0; margin: 0 0 12px; padding: 8px 10px; border: 1px solid var(--chim-border); border-radius: 10px; background: var(--chim-surface-1); break-inside: avoid; }
 .home-skyrim-category h3 { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid #3a3a3a; color: var(--chim-text); font: 400 15px/1.3 Arial, sans-serif; }
 .home-skyrim-group { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: rgba(255, 255, 255, .03); }
 .home-skyrim-group:first-of-type { margin-top: 0; }
@@ -369,11 +388,12 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
 .home-social-patreon { background-image: url("data:image/png;base64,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"); }
 
 /* The newest NPC diary entry (home-world.js): a small parchment page in Skyrim's journal hand (fonts: journal-book.css). */
-.home-page .hd-npc-diary { display: grid; gap: 8px; }
+.home-page .hd-npc-diary { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; height: 100%; }
 .home-page .hd-npc-diary-page { padding: 16px 20px 14px; border-radius: 3px; box-shadow: inset 0 0 0 2px #1c1009, 0 8px 22px rgba(0, 0, 0, 0.45);
     background: radial-gradient(ellipse at center, rgba(255, 245, 220, 0) 55%, rgba(110, 70, 30, 0.22) 100%), #efe2c4 url(diary-paper.jpg) center / cover no-repeat; }
 body.herika-pilot .home-page .hd-npc-diary-page p { margin: 0; color: #2b1d10 !important; font-family: DiaryHand, 'Segoe Print', cursive !important; font-size: 1.05rem !important; line-height: 1.35 !important; letter-spacing: 0 !important; }
 body.herika-pilot .home-page .hd-npc-diary-page p.hd-npc-diary-name { color: #3a210d !important; font: 1.35rem/1.2 DiaryTitle, Georgia, serif !important; word-spacing: 0.3em !important; }
 body.herika-pilot .home-page .hd-npc-diary-page p.hd-npc-diary-date { margin: 2px 0 8px; padding-bottom: 4px; border-bottom: 1px solid rgba(58, 33, 13, 0.35); color: #6d5434 !important; font-size: 0.9rem !important; }
-.home-page .hd-npc-diary-text { display: grid; gap: 6px; max-height: 13.5em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent); mask-image: linear-gradient(to bottom, #000 80%, transparent); }
+.home-page .hd-npc-diary-page { display: flex; flex-direction: column; min-height: 0; }
+.home-page .hd-npc-diary-text { flex: 1 1 auto; display: grid; align-content: start; gap: 6px; min-height: 0; max-height: 15em; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 80%, transparent); mask-image: linear-gradient(to bottom, #000 80%, transparent); }
 .home-page .hd-npc-diary-nav { display: flex; align-items: center; justify-content: center; gap: 12px; color: #aaa; font-size: 0.85rem; }
