@@ -219,29 +219,7 @@
         disc.type = 'button';
         disc.className = 'bgl-map-discovered';
         disc.hidden = !knowsDiscovery;
-        // The map key: the place kinds this catalog has, each with its icon. Opened from the legend.
-        const keyButton = document.createElement('button');
-        keyButton.type = 'button';
-        keyButton.className = 'bgl-map-key-toggle';
-        keyButton.textContent = 'Map key';
-        keyButton.setAttribute('aria-expanded', 'false');
-        legend.append(keyButton);
-        const key = document.createElement('div');
-        key.className = 'bgl-map-key';
-        key.hidden = true;
-        key.setAttribute('role', 'region');
-        key.setAttribute('aria-label', 'Map key');
-        const present = KINDS.filter(kind => places.some(p => !isHold(p) && p.kind === kind));
-        for (const kind of present) {
-            const icon = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
-            icon.width = 22 * dpr; icon.height = 22 * dpr; icon.style.width = icon.style.height = '22px';
-            const g = icon.getContext('2d'); g.scale(dpr, dpr); drawIcon(g, 11, 11, 9, kind, false);
-            const row = document.createElement('span');
-            row.append(icon, document.createTextNode(kind.label));
-            key.append(row);
-        }
-        keyButton.addEventListener('click', () => { key.hidden = !key.hidden; keyButton.setAttribute('aria-expanded', String(!key.hidden)); });
-        host.append(canvas, crumbs, zoom, legend, key, hint, tip, disc);
+        host.append(canvas, crumbs, zoom, legend, hint, tip, disc);
         const ctx = canvas.getContext('2d');
 
         // ---- View
