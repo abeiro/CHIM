@@ -904,9 +904,11 @@ endFunction
 
 function PlanApproach(Actor npc, Actor target, String token) global
 	; Called by chim.dll for an NPC plan step (approach, or give before the hand-over): walks npc toward
-	; target on the shared approach offset and returns at once. chim.dll measures the distance on each
-	; status call and clears the offset through ReleaseOwnedApproach when the step ends. A seated npc is
-	; stood up and walked with ComeCloserPath first, as ComeCloser does, so it does not slide out of its seat.
+	; target on the shared approach offset. chim.dll measures the distance on each status call and clears
+	; the offset through ReleaseOwnedApproach when the step ends. A seated npc is stood up and walked with
+	; ComeCloserPath first, as ComeCloser does, so it does not slide out of its seat. As in ComeCloser, a
+	; sandbox or home package can hold npc in place under the offset, so a npc that has not closed 64 units
+	; after 3 s is walked with ComeCloserPath to a marker beside target.
 	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat())
 		return
 	endIf
@@ -920,7 +922,20 @@ function PlanApproach(Actor npc, Actor target, String token) global
 	; Offset 0 on the target, catch-up radius 100000 (always walk), follow radius 150 (stop short).
 	npc.KeepOffsetFromActor(target, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
 	CHIM_Functions.noteApproachIssued(npc, token)
-	Debug.Trace("[CHIM] PlanApproach " + token + ": walking, distance " + npc.GetDistance(target))
+	float startDistance = npc.GetDistance(target)
+	Debug.Trace("[CHIM] PlanApproach " + token + ": walking, distance " + startDistance)
+	float waited = 0.0
+	while (waited < 3.0 && CHIM_Functions.approachOwned(npc, token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	; 300 matches NpcPlanRpc::APPROACH_DISTANCE in chim.dll.
+	if (!CHIM_Functions.approachOwned(npc, token) || npc.IsDead() || npc.IsInCombat() || npc.GetDistance(target) <= 300.0 || npc.GetDistance(target) <= startDistance - 64.0)
+		return
+	endIf
+	Debug.Trace("[CHIM] PlanApproach " + token + ": offset alone did not move npc (distance " + npc.GetDistance(target) + "), walking it with PathToReference")
+	CHIM_Helpers.ComeCloserPath(npc, target, token)
+	Debug.Trace("[CHIM] PlanApproach " + token + ": after path, distance " + npc.GetDistance(target))
 endFunction
 
 function PlanNoteGive(Actor recipient, Book noteBase, String title) global

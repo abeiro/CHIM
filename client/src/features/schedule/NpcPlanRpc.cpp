@@ -355,15 +355,28 @@ namespace chim {
     }
 
     void NpcPlanRpc::issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
-        // A walk that holds its offset is left alone, and so is one whose helper still holds the slot within
+        // A walk that holds its offset is left alone while the NPC keeps closing in; one that has not closed
+        // STALL_PROGRESS for STALL_LIMIT (its package won over the offset, or the target moved) is asked for again,
+        // and the helper then walks it by path. One whose helper still holds the slot is left alone within
         // HELPER_LIMIT. One that lost the slot, or whose helper never issued, is asked for again.
         const auto now = std::chrono::steady_clock::now();
         const auto waited = now - argStep.lastIssue;
-        if (waited < REISSUE_INTERVAL || ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token ||
-            (waited < HELPER_LIMIT && ActorApproach::owns(&argActor, argStep.token))) {
+        const float distance = ActorApproach::distance(&argActor, &argTarget);
+        if (ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token) {
+            if (distance >= 0.0f && distance <= argStep.issueDistance - STALL_PROGRESS) {
+                argStep.issueDistance = distance;
+                argStep.lastIssue = now;
+                return;
+            }
+            if (waited < STALL_LIMIT) {
+                return;
+            }
+            spdlog::info("npc_plan_walk_stalled token={} actor={:08X} distance={:.0f}", argStep.token, argStep.actorId, distance);
+        } else if (waited < REISSUE_INTERVAL || (waited < HELPER_LIMIT && ActorApproach::owns(&argActor, argStep.token))) {
             return;
         }
         argStep.lastIssue = now;
+        argStep.issueDistance = distance;
         ActorApproach::releaseOrDrop(argStep.token);
         const auto granted = ActorApproach::grant(ActorApproach::Request{argStep.token, ActorApproach::Purpose::Plan, argStep.session,
             argStep.token, argStep.actorId, argStep.targetId, argActor.GetHandle().native_handle(), argTarget.GetHandle().native_handle()});
@@ -376,7 +389,7 @@ namespace chim {
             return;
         }
         spdlog::info("npc_plan_walk_issued token={} actor={:08X} target={:08X} distance={:.0f}", argStep.token, argStep.actorId, argStep.targetId,
-            ActorApproach::distance(&argActor, &argTarget));
+            distance);
     }
 
     void NpcPlanRpc::handOver(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
