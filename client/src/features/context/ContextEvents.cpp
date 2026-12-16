@@ -5,6 +5,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/plugins/NpcOverrides.h"
 #include "features/quests/QuestMilestones.h"
+#include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
@@ -170,23 +171,49 @@ namespace chim {
         return result;
     }
 
+    namespace {
+        // Game-thread counts distinguish missing events and empty scans from filtered subtitles.
+        struct VanillaScanCounts {
+            unsigned topics = 0;
+            unsigned menuMissing = 0;
+            unsigned scans = 0;
+            unsigned unready = 0;
+            unsigned entries = 0;
+            unsigned distance = 0;
+            unsigned kind = 0;
+            unsigned mark = 0;
+            unsigned disabled = 0;
+        };
+        VanillaScanCounts vanillaCounts;
+    }
+
+    void ContextEvents::prepareDialogueEpoch(std::uint64_t argEpoch) {
+        // The first topic can precede the first player update after a load.
+        static std::uint64_t lastEpoch = 0;
+        if (argEpoch != lastEpoch) {
+            subtitlesOnScreen.clear();
+            spokenTopics.clear();
+            lastEpoch = argEpoch;
+        }
+    }
+
     void ContextEvents::onTopicInfo(bool argEnded, RE::FormID argSpeaker, RE::FormID argTopicInfo) {
-        // MenuTopicManager only has a topic and a speaker while the dialogue menu is talking; any
-        // other line (greetings, scenes, combat barks) is read from the subtitles. A line that just
-        // began may get its subtitle a frame later, so the subtitles are checked again then.
-        const auto* menu = RE::MenuTopicManager::GetSingleton();
-        const auto  menuSpeaker = menu ? menu->speaker.get() : nullptr;
-        if (menu && menu->currentTopicInfo && menuSpeaker) {
-            captureMenuDialogue(menu, menuSpeaker->As<RE::Actor>(), argEnded);
-            return;
-        }
-        // The event may come from an actor-update job thread, so the subtitles are read on the main
-        // thread; a line that began is read once more a task later, when its subtitle is up.
-        const auto* tasks = SKSE::GetTaskInterface();
-        if (!tasks) {
-            return;
-        }
-        GameTask::add(tasks, [argEnded, argSpeaker, argTopicInfo]() {
+        // Keep synchronous access to the selected response on the game thread. Worker events
+        // carry only IDs and the original load to the game thread.
+        const auto epoch = LoadEpoch::ready();
+        auto capture = [argEnded, argSpeaker, argTopicInfo, epoch]() {
+            ++vanillaCounts.topics;
+            if (!LoadEpoch::isReady(epoch)) {
+                ++vanillaCounts.unready;
+                return;
+            }
+            prepareDialogueEpoch(epoch);
+            const auto* menu = RE::MenuTopicManager::GetSingleton();
+            const auto menuSpeaker = menu && menu->menuOpen ? menu->speaker.get() : nullptr;
+            if (menuSpeaker && (!argSpeaker || menuSpeaker->GetFormID() == argSpeaker)) {
+                captureMenuDialogue(menu, menuSpeaker->As<RE::Actor>(), argEnded);
+                return;
+            }
             // The topic is read on the game thread, before the subtitles it belongs to.
             const auto* info = !argEnded && argSpeaker && argTopicInfo ? RE::TESForm::LookupByID<RE::TESTopicInfo>(argTopicInfo) : nullptr;
             const auto* topic = info ? info->parentTopic : nullptr;
@@ -199,12 +226,18 @@ namespace chim {
                 spokenTopics[argSpeaker] = {static_cast<std::uint16_t>(topic->data.subtype.underlying()),
                     topic->ownerQuest ? topic->ownerQuest->GetFormID() : 0, scene ? scene->GetFormID() : 0};
             }
-            scanSubtitles();
-            const auto* laterTasks = SKSE::GetTaskInterface();
-            if (!argEnded && laterTasks) {
-                GameTask::add(laterTasks, []() { scanSubtitles(); });
-            }
-        });
+            // Defer the scan until the engine has had a chance to publish the subtitle.
+            GameTask::add(SKSE::GetTaskInterface(), [epoch]() {
+                if (LoadEpoch::isReady(epoch)) {
+                    scanSubtitles();
+                }
+            });
+        };
+        if (ActorCondition::onMainThread()) {
+            capture();
+        } else {
+            GameTask::add(SKSE::GetTaskInterface(), std::move(capture));
+        }
     }
 
     void ContextEvents::onDialogueMenuOpened() {
@@ -226,6 +259,7 @@ namespace chim {
         // Falls back to the last selected dialogue when no node is selected, as the old plugin did.
         auto* dialogue = node && node->item ? node->item : argMenu->lastSelectedDialogue;
         if (!argNpc || !player || !dialogue || !SaveState::isTimelineReady()) {
+            ++vanillaCounts.menuMissing;
             return;
         }
         if (report) {
@@ -252,6 +286,7 @@ namespace chim {
         if (!playerLine.empty() && playerLine != lastMenuPlayerLine) {
             lastMenuPlayerLine = playerLine;
             if (report) {
+                spdlog::info("vanilla_line_captured kind=menu speaker={:08X} dist={:.0f}", player->GetFormID(), 0.0f);
                 ChatView::addLine(Text::from(player->GetDisplayFullName()), Text::limit(playerLine, MAX_TEXT_LENGTH), "vanilla-player");
                 auto payload = details;
                 payload["text"] = Text::limit(playerLine, MAX_TEXT_LENGTH);
@@ -274,6 +309,7 @@ namespace chim {
         if (!reply.empty() && reply != lastMenuReply) {
             lastMenuReply = reply;
             if (report) {
+                spdlog::info("vanilla_line_captured kind=menu speaker={:08X} dist={:.0f}", argNpc->GetFormID(), player->GetPosition().GetDistance(argNpc->GetPosition()));
                 ChatView::addLine(Text::from(argNpc->GetDisplayFullName()), Text::limit(reply, MAX_TEXT_LENGTH), "vanilla-npc");
                 auto payload = details;
                 payload["text"] = Text::limit(reply, MAX_TEXT_LENGTH);
@@ -313,13 +349,26 @@ namespace chim {
     }
 
     void ContextEvents::scanSubtitles() {
-        // The subtitle list is copied under the game's own lock, then read without it. The speaker
-        // handle is resolved afterwards, which keeps the actor alive while it is read.
-        if (!SaveState::isTimelineReady()) {
-            subtitlesOnScreen.clear();
-            spokenTopics.clear();
+        // Report even empty windows so a session with no topic callbacks is diagnosable.
+        const auto now = std::chrono::steady_clock::now();
+        static auto nextReport = now + std::chrono::seconds(60);
+        if (now >= nextReport) {
+            spdlog::info("vanilla_scan topics={} menu_missing={} scans={} unready={} entries={} dropped_distance={} "
+                         "dropped_kind={} dropped_mark={} dropped_disabled={}",
+                vanillaCounts.topics, vanillaCounts.menuMissing, vanillaCounts.scans, vanillaCounts.unready,
+                vanillaCounts.entries, vanillaCounts.distance, vanillaCounts.kind, vanillaCounts.mark, vanillaCounts.disabled);
+            vanillaCounts = {};
+            nextReport = now + std::chrono::seconds(60);
+        }
+        ++vanillaCounts.scans;
+        const auto epoch = LoadEpoch::ready();
+        prepareDialogueEpoch(epoch);
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!epoch || !player) {
+            ++vanillaCounts.unready;
             return;
         }
+        // Copy under the subtitle lock and resolve speaker handles only after releasing it.
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager) {
             return;
@@ -327,23 +376,40 @@ namespace chim {
         struct Line {
             RE::ObjectRefHandle speaker;
             std::string         text;
-            float               distance;
             std::uint32_t       mark;
         };
         std::vector<Line> lines;
         {
             RE::BSSpinLockGuard lock(manager->lock);
             for (const auto& subtitle : manager->subtitles) {
-                lines.push_back({subtitle.speaker, Text::from(subtitle.subtitle.c_str()), subtitle.targetDistance, subtitle.pad04});
+                lines.push_back({subtitle.speaker, Text::from(subtitle.subtitle.c_str()), subtitle.pad04});
             }
         }
 
+        vanillaCounts.entries += static_cast<unsigned>(lines.size());
+        if (lines.empty()) {
+            subtitlesOnScreen.clear();
+            return;
+        }
+        // A menu reply is sent in full at topic end. Track its visible parts without echoing
+        // them as ambient speech. With no response node or fallback, keep the subtitle.
+        const auto* menu = RE::MenuTopicManager::GetSingleton();
+        const auto menuSpeaker = menu && menu->menuOpen ? menu->speaker.get() : nullptr;
+        const auto* node = menuSpeaker ? menu->selectedResponseNode : nullptr;
+        auto* dialogue = menuSpeaker ? menu->lastSelectedDialogue : nullptr;
+        if (node && node->item) {
+            dialogue = node->item;
+        }
         const auto            listenDistance = Config::get().listenDistance;
         std::set<std::string> onScreen;
         for (const auto& line : lines) {
             const auto reference = line.speaker.get();
             auto*      speaker = reference ? reference->As<RE::Actor>() : nullptr;
-            if (!speaker || line.text.empty() || speaker->IsPlayerRef() || line.mark == Subtitles::AI_SUBTITLE_MARK) {
+            if (line.mark == Subtitles::AI_SUBTITLE_MARK) {
+                ++vanillaCounts.mark;
+                continue;
+            }
+            if (!speaker || line.text.empty() || speaker->IsPlayerRef()) {
                 continue;
             }
             auto key = ReferenceResolver::toRid(speaker->GetFormID()) + "|" + line.text;
@@ -351,16 +417,35 @@ namespace chim {
             onScreen.insert(std::move(key));
             // Lines on screen are still tracked while the Vanilla Dialogue switch is off, so turning it on
             // later reports only lines that begin afterwards, never the ones already showing.
-            if (!isNew || line.distance >= listenDistance || !NpcRegistration::isAllowedKind(speaker)) {
+            if (!isNew) {
+                continue;
+            }
+            // A retained selection must not hide a different greeting from this same actor.
+            if (dialogue && menuSpeaker.get() == speaker &&
+                std::any_of(dialogue->responses.begin(), dialogue->responses.end(), [&line](const auto* response) {
+                    return response && Text::from(response->text.c_str()) == line.text;
+                })) {
+                continue;
+            }
+            // Measure world units directly. The subtitle's display distance has no documented scale.
+            const auto distance = player->GetPosition().GetDistance(speaker->GetPosition());
+            if (!(distance < listenDistance)) {
+                ++vanillaCounts.distance;
+                continue;
+            }
+            if (!NpcRegistration::isAllowedKind(speaker)) {
+                ++vanillaCounts.kind;
                 continue;
             }
             if (!VanillaDialogue::isEnabled()) {
+                ++vanillaCounts.disabled;
                 continue;
             }
+            spdlog::info("vanilla_line_captured kind=ambient speaker={:08X} dist={:.0f}", speaker->GetFormID(), distance);
             ChatView::addLine(Text::from(speaker->GetDisplayFullName()), Text::limit(line.text, MAX_TEXT_LENGTH), "vanilla-npc");
             // Registering first (idempotent) lets the npc.add reach the server before the event.
             NpcRegistration::registerActor(speaker);
-            nlohmann::json payload = {{"text", Text::limit(line.text, MAX_TEXT_LENGTH)}, {"distance", line.distance}};
+            nlohmann::json payload = {{"text", Text::limit(line.text, MAX_TEXT_LENGTH)}, {"distance", distance}};
             if (speaker->IsGhost()) {
                 payload["ghost"] = true;
             }
