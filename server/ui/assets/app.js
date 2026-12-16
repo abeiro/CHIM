@@ -536,6 +536,49 @@
         </div>`;
     };
 
+    // All saves (Player > All saves): one card per save with what the game reported, and Open to see it on the Player page.
+    // Times are shown in the viewer's own zone; raw IDs and internal columns stay out of the list.
+    const savesListHtml = (items, total) => {
+        const browse = { offset: state.offset, query: state.query };
+        const cards = items.map((item) => {
+            const id = String(item.playthrough_id);
+            const played = item.last_played_at ? new Date(item.last_played_at) : null;
+            const playedText = played && !Number.isNaN(played.getTime())
+                ? `<span title="${escapeHtml(played.toLocaleString())}">Last played ${escapeHtml(window.SaveLabel.relative(item.last_played_at))}</span>` : '';
+            const place = typeof item.last_location === 'string' && item.last_location.trim()
+                ? `<span>${escapeHtml(item.last_location.trim())}</span>` : '';
+            const facts = [place, playedText].filter(Boolean).join('<span aria-hidden="true"> · </span>');
+            return `<li class="saves-card${item.active === true ? ' is-active' : ''}">
+                <div class="saves-card-main">
+                    <p class="saves-card-title"><strong>${escapeHtml(window.SaveLabel.name(item))}</strong>${item.active === true ? ' <span class="player-tag is-active">Playing now</span>' : ''}</p>
+                    ${item.label_detail ? `<p class="saves-card-detail">${escapeHtml(item.label_detail)}</p>` : ''}
+                    ${facts ? `<p class="muted saves-card-facts">${facts}</p>` : ''}
+                </div>
+                <a class="button save-button saves-open" data-save-open="${escapeHtml(id)}" href="${escapeHtml(playerPlaythroughHref(id, browse))}"
+                    aria-label="Open ${escapeHtml(window.SaveLabel.name(item))}">Open</a>
+            </li>`;
+        }).join('');
+        return `<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">All saves</h1>
+                <p class="chim-page-head-note">Every save CHIM knows. Open one to see its character, diary and books.</p></div>
+            <section class="panel saves-panel" aria-label="Saves">
+                <div class="saves-toolbar">
+                    <a class="player-link-button" href="${escapeHtml(uiBase)}/configuration?tab=player">Back to Player</a>
+                    <form id="search-form" class="saves-search" role="search">
+                        <label><span class="visually-hidden">Search saves</span><input name="q" value="${escapeHtml(state.query)}" placeholder="Search by name or place" aria-label="Search saves"></label>
+                        <button type="submit" class="secondary">Search</button>
+                        ${state.query ? '<button class="secondary" type="button" id="clear-search">Clear</button>' : ''}
+                    </form>
+                </div>
+                ${items.length ? `<ul class="saves-list">${cards}</ul>`
+                    : `<p class="muted">${state.query ? 'No save matches that search.' : 'No saves yet. Load a game in Skyrim to start one.'}</p>`}
+                <div class="pagination">
+                    <button class="secondary" id="previous-page" ${state.offset === 0 ? 'disabled' : ''}>Previous</button>
+                    <span>${items.length ? `${state.offset + 1}–${state.offset + items.length} of ${total}` : `0 of ${total || 0}`}</span>
+                    <button class="secondary" id="next-page" ${(state.offset + items.length >= (total || 0)) ? 'disabled' : ''}>Next</button>
+                </div>
+            </section>`;
+    };
+
     // The playthrough bar: one select that opens the chosen playthrough, its state, and the link to every playthrough.
     // Saved playthroughs stay selectable even when the game has no active playthrough.
     const playerScopeBar = (selected = null, { message = '', alert = false, link = browsePlaythroughsLink() } = {}) => {
@@ -604,7 +647,8 @@
         const token = ++pageToken;
         if (!keep) npcListShown = null;
         const entity = state.entity;
-        page.classList.toggle('player-page',entity.name === 'playthrough' && isPlayerView());
+        // The Player page and its All saves list share the Player styles.
+        page.classList.toggle('player-page',entity.name === 'playthrough');
         if (entity.name === 'playthrough' && isPlayerView()) {
             page.innerHTML = playerHeading() + '<p>Loading playthrough…</p>';
             try {
@@ -724,7 +768,8 @@
             const openLabel = operationAllowed(entity, 'update') ? 'Edit' : 'View';
             // As on the original Playthrough Saves list, the live playthrough is marked Active in the browser.
             const activePlaythrough = (item) => entity.name === 'playthrough' && item.active === true;
-            page.innerHTML = entity.name === 'npc' ? `
+            if (entity.name === 'playthrough') page.innerHTML = savesListHtml(items, result.total);
+            else page.innerHTML = entity.name === 'npc' ? `
                 <div class="page-header chim-page-head npc-page-head"><h1 class="chim-page-head-title" tabindex="-1">CHIM NPCs</h1><p class="chim-page-head-note">Every NPC CHIM knows: biography, profile, voice and memory settings</p></div>
                 <div class="npc-toolbar">
                     <div class="npc-library-filters">
@@ -903,7 +948,7 @@
                 });
             });
             if (entity.name === 'playthrough' && playthroughOpener) {
-                const opener = [...page.querySelectorAll('.edit-record')].find((button) => JSON.parse(button.dataset.key) === playthroughOpener);
+                const opener = [...page.querySelectorAll('[data-save-open]')].find((link) => link.dataset.saveOpen === playthroughOpener);
                 playthroughOpener = '';
                 (opener || page.querySelector('h1'))?.focus();
             }

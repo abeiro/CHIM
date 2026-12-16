@@ -1076,11 +1076,11 @@ final class SaveStateManagerTest extends TestCase
 
         // The same text at the current revision writes nothing, so its change time stays.
         $this->connection->executeStatement(
-            "UPDATE core_playthrough SET background_updated_at = '2001-02-03 04:05:06' WHERE playthrough_id = :id",
+            "UPDATE core_playthrough SET background_updated_at = TIMESTAMPTZ '2001-02-03 04:05:06+00' AT TIME ZONE current_setting('TimeZone') WHERE playthrough_id = :id",
             ['id' => self::PLAYTHROUGH]
         );
         $same = Playthrough::updateBackground(self::PLAYTHROUGH, 'A hunter.', 1);
-        $this->assertSame(['accepted', false, 1, '2001-02-03 04:05:06'], [$same['outcome'], $same['changed'], $same['background']['revision'], $same['background']['updated_at']]);
+        $this->assertSame(['accepted', false, 1, '2001-02-03T04:05:06Z'], [$same['outcome'], $same['changed'], $same['background']['revision'], $same['background']['updated_at']]);
         $this->assertSame($same['background'], Playthrough::readBackground(self::PLAYTHROUGH));
         // A trailing space is a different text.
         $this->assertTrue(Playthrough::updateBackground(self::PLAYTHROUGH, 'A hunter. ', 1)['changed']);
