@@ -607,7 +607,7 @@ is a map with a side panel. `ui/assets/roleplay-bgl-map.js` draws the map;
   own (`KINDS` in `roleplay-bgl-map.js`): 27 kinds picked from its catalog
   tags, most specific first (an inn before a house), coloured by family
   (settled, sacred, military, work, hostile, dungeon, Dwarven, dragon, water,
-  wild). **Map key** in the legend lists the kinds the catalog has. The view
+  wild); a place whose map marker has the game's own icon shows that instead. The view
   follows the camera like a web map: Skyrim, a hold, a town. Clicking a hold or
   town opens it; clicking a building selects it, and the panel shows who is
   there. Interiors are not drawn: an NPC indoors stands at its building's door.
