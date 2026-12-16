@@ -1,6 +1,6 @@
 /* Settings > Player: three short cards (Character, Diary, Voice) under a playthrough bar, in the HerikaServer pilot shell.
    Player renders inside .herika-embed-main, where the donor iframe held player_management.php's <main>. player.css is only
-   loaded on tab=player, so the gutter also frames the linked playthrough browser shown there under a #entity/ hash.
+   loaded on tab=player, so the gutter also frames the All saves list shown there under a #entity/ hash.
    Field colours, radius and the accent focus ring come from the shell's chim-theme.css; button colours follow its
    save-button / delete-button classes. Theme rules use !important, so the few overrides here do too. */
 .player-page {
@@ -531,3 +531,19 @@
 .player-page .player-save-facts dt { color: var(--chim-text-muted); }
 .player-page .player-save-facts dd { margin: 0; }
 .player-page .player-save-source { margin: 0; font-size: 12px; }
+
+/* All saves (app.js savesListHtml): one compact card per save, Open on the right. */
+.player-page .saves-panel { padding: 10px 14px; }
+.player-page .saves-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; }
+.player-page .saves-search { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; }
+.player-page .saves-search input { width: min(20rem, 100%); }
+.player-page .saves-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.player-page .saves-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid #3a3a3a; border-radius: 6px; }
+.player-page .saves-card.is-active { border-color: #4c996b; }
+.player-page .saves-card-main { flex: 1 1 14rem; min-width: 0; }
+.player-page .saves-card p { margin: 0; overflow-wrap: anywhere; }
+.player-page .saves-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.player-page .saves-card-detail { font-size: .9rem; }
+.player-page .saves-card-facts { font-size: .82rem; }
+.player-page .saves-open { flex: none; width: auto !important; text-decoration: none; }
+.player-page .saves-panel .pagination { margin-top: 10px; }
