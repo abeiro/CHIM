@@ -394,6 +394,10 @@ namespace chim {
         // hold or a new load ends the wait first. The narrator never waits.
         bool waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped);
 
+        // Speaker thread. Waits until the player's silent echo subtitle has been on screen for its reading time, so the
+        // reply does not replace it early. False when argStopped, a microphone hold or a new load ends the wait first.
+        bool waitForPlayerEcho(const SpeechLine& argLine, const std::function<bool()>& argStopped);
+
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);
 

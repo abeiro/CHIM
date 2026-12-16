@@ -1364,6 +1364,11 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        // A silent player line has no audio to wait for. The reply waits until its reading time is over.
+        if (!waitForPlayerEcho(argLine, stoppedByInput)) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         // A reply cannot claim the shared start while waiting for the end of its parent's line.
         if (argLine.waitForOverlap) {
             argLine.waitForOverlap(SpeechStart::overlap());
@@ -1882,6 +1887,28 @@ namespace chim {
         return true;
     }
 
+    bool SpeakerManager::waitForPlayerEcho(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
+        // Nearby conversations and the player's own lines never answer the echo. The end time is bounded by
+        // estimateSeconds(), so this wait is too; it is polled so a stop or a new game ends it at once.
+        if (argLine.speakerId == SpeechLine::PLAYER_ID || argLine.backgroundConversation) {
+            return true;
+        }
+        const auto end = Subtitles::playerEchoEnd();
+        if (std::chrono::steady_clock::now() >= end) {
+            return true;
+        }
+        spdlog::info("speech_line_waiting reason=player_echo wait_ms={} utterance_id={} {}",
+            std::chrono::duration_cast<std::chrono::milliseconds>(end - std::chrono::steady_clock::now()).count(), argLine.utteranceId,
+            playbackIds(argLine));
+        while (std::chrono::steady_clock::now() < Subtitles::playerEchoEnd()) {
+            if (argStopped() || !isCurrent(argLine.originEpoch)) {
+                return false;
+            }
+            std::this_thread::sleep_for(AudioManager::AUDIO_TICK);
+        }
+        return true;
+    }
+
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
         // Lines without a load (0) are not checked.
         return argOriginEpoch == 0 || LoadEpoch::isReady(argOriginEpoch);
@@ -2067,8 +2094,8 @@ namespace chim {
     }
 
     void SpeakerManager::showTypedLine(RE::Actor* argPlayer, const std::string& argText, const std::string& argChainId) {
-        // Reuse the timed player subtitle without starting speech or issuing a receipt.
-        if (Subtitles::show(argPlayer, argText, true)) {
+        // Reuse the timed player subtitle without starting speech or issuing a receipt. It stays up for its reading time.
+        if (Subtitles::show(argPlayer, argText, estimateSeconds(argText))) {
             if (typedLines.size() >= MAX_QUEUED_LINES) {
                 typedLines.pop_front();
             }
@@ -2141,7 +2168,7 @@ namespace chim {
             const auto name = argLine.subtitleSpeaker.empty() ? inlineNarrationAuthor(argLine) : argLine.subtitleSpeaker;
             dispatched = Subtitles::showNarration(name, onScreen);
         } else if (!argLine.hideSubtitle) {
-            dispatched = Subtitles::show(actor, onScreen, argLine.silentPlayerEcho);
+            dispatched = Subtitles::show(actor, onScreen, argLine.silentPlayerEcho ? estimateSeconds(onScreen) : 0.0);
         }
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;

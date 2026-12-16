@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <string>
 
@@ -20,8 +21,12 @@ namespace chim {
         static void requestPreview();
         static void pollTimedSubtitles();
 
-        // Replace only the marked line for this speaker. Player echoes expire after two seconds. Game thread only.
-        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText, bool argPlayerEcho = false);
+        // Replace only the marked line for this speaker. A player echo (argEchoSeconds above zero) has no audio, so it
+        // stays on screen for that reading time and then expires. Game thread only.
+        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText, double argEchoSeconds = 0.0);
+
+        // When the player's silent echo finishes being "said", or the epoch value when none is showing. Any thread.
+        static std::chrono::steady_clock::time_point playerEchoEnd();
 
         // Removes the plugin's own subtitles said by argSpeaker, leaving the game's subtitles alone.
         // Game thread only.

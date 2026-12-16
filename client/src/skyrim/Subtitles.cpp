@@ -4,6 +4,7 @@
 
 #include "skyrim/PluginForms.h"
 
+#include <atomic>
 #include <vector>
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -12,6 +13,14 @@ namespace chim {
     namespace {
         std::uint64_t timedEpoch = 0;
         std::chrono::steady_clock::time_point timedEnd{};
+        // End of the player's echo, published for the speech workers. Zero when no echo is timed.
+        std::atomic<std::chrono::steady_clock::rep> echoEnd{0};
+
+        // Game thread only. Keeps the published echo end in step with the timer.
+        void setTimedEnd(std::chrono::steady_clock::time_point argEnd, bool argEcho) {
+            timedEnd = argEnd;
+            echoEnd.store(argEcho ? argEnd.time_since_epoch().count() : 0);
+        }
 
         // Project into the headset camera basis at speech onset, independent of body yaw.
         std::string caption(RE::TESObjectREFR* speaker, const std::string& text) {
@@ -62,18 +71,19 @@ namespace chim {
         }
     }
 
-    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText, bool argPlayerEcho) {
+    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText, double argEchoSeconds) {
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager || !argSpeaker || argText.empty()) {
             return false;
         }
-        // A player echo shares the preview timer. A new player line replaces either one.
+        // A player echo shares the preview timer for as long as the line takes to read. A new player line replaces either one.
         if (argSpeaker->IsPlayerRef()) {
-            if (argPlayerEcho) {
+            if (argEchoSeconds > 0.0) {
                 timedEpoch = LoadEpoch::ready();
-                timedEnd = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+                const auto reading = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(argEchoSeconds));
+                setTimedEnd(std::chrono::steady_clock::now() + reading, true);
             } else if (timedEnd != std::chrono::steady_clock::time_point{}) {
-                timedEnd = {};
+                setTimedEnd({}, false);
                 timedEpoch = 0;
             }
         }
@@ -110,7 +120,11 @@ namespace chim {
 
     void Subtitles::requestPreview() {
         timedEpoch = LoadEpoch::ready();
-        timedEnd = {};
+        setTimedEnd({}, false);
+    }
+
+    std::chrono::steady_clock::time_point Subtitles::playerEchoEnd() {
+        return std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(echoEnd.load()));
     }
 
     void Subtitles::pollTimedSubtitles() {
@@ -121,15 +135,15 @@ namespace chim {
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (LoadEpoch::ready() != timedEpoch || !player) {
             timedEpoch = 0;
-            timedEnd = {};
+            setTimedEnd({}, false);
         } else if (ui && !ui->GameIsPaused()) {
             const auto now = std::chrono::steady_clock::now();
             if (timedEnd == std::chrono::steady_clock::time_point{}) {
                 show(player, Config::get().vrDirectional ? "< CHIM\nSubtitle preview" : "CHIM subtitle preview");
-                timedEnd = now + std::chrono::seconds(4);
+                setTimedEnd(now + std::chrono::seconds(4), false);
             } else if (now >= timedEnd) {
                 clear(player);
-                timedEnd = {};
+                setTimedEnd({}, false);
                 timedEpoch = 0;
             }
         }
