@@ -79,6 +79,9 @@ The methods notify-server lets through are listed in `RPC_METHODS` in
 | `bgl.letter.collect` | `playthrough_id`, `session_id`, `request_id`, `courier_name`, `player_name`, `fee` (total gold), `letters` (1 to 20 of `{letter_id, recipient, fee}`) | the same scope and `request_id`, plus `state` (`pending`, `collected` or `failed`) and `letter_ids` (the letters the courier took when `collected`) |
 | `ai_quest.assets.sync` | `playthrough_id`, `session_id`, `quest_id`, `revision`, `step_count`, `assets` (each with `id`, `kind`, `step`, `plugin`, `form_id` and its kind's fields; see `managers/QuestEngine/QuestAssetSync.php`) | the same scope, `outcome`, `current_step` and placement counts; the game places the quest's current step and tracks it in its co-save |
 | `ai_quest.assets.retain` | `playthrough_id`, `session_id`, `quest_ids` (every activated quest) | the same scope, `ended_quests` and `deleted` |
+| `npc_plan.step.apply` | `playthrough_id`, `session_id`, `operation_token`, `actor` (`plugin`, `refid`), `kind` (`follow_player`, `approach` or `give`), for approach and give `target_name`, for give `item` (`name`, `count`) or `note` (`title`, `body`) | the same three ids and `state` (`walking`, `handing_over`, `queued`, `done` or `failed`), plus `reason` when failed; see `managers/NpcPlanManager/README.md` |
+| `npc_plan.step.status` | `playthrough_id`, `session_id`, `operation_token` | the same as apply, after the game moved the step on; `not_held` for a token it does not hold |
+| `npc_plan.step.release` | `playthrough_id`, `session_id`, `operation_token` | the same three ids and `released` |
 | `bgl.letter.status` | `playthrough_id`, `session_id`, `letter_id` (a JSON integer) | that letter only: the same scope and `letter_id`, plus `receipt` (`queued` or `observed`), `observed_delivery`, `player_holding` and `courier_holding`. This read does not place a note |
 
 ## Plugin pushes (API 1.6)

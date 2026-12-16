@@ -137,6 +137,13 @@ One unit covers one bounded batch. The supervisor polls active schedules on its 
 It checks for a new load every ten idle seconds and wakes on editor changes.
 Use the matching client, generated plugin and per-character journal migration.
 
+## `npc-plan`
+
+Advances [NPC plans](../managers/NpcPlanManager/README.md), the assistant's multi-step NPC errands, for the
+active playthrough: one game clock reading per run, then up to 10 plans. It reports `more_pending` while any plan
+is active or still holds a game task, so the supervisor polls it on the pending interval; it checks every ten idle
+seconds and wakes when a plan is created or cancelled.
+
 ## `bgl-track`
 
 Reads from the game the positions of Background Life NPCs whose newest one is

@@ -91,9 +91,16 @@ namespace chim {
         std::int64_t sceneCharacterId = 0;
         std::uint64_t sceneConnection = 0;
         std::uint64_t sceneOfferGeneration = 0;
-        // Set only for Wait or Follow pressed in a CHIM window (queuePlayerOrder): no server reply and
-        // no receipt stand behind it, so a refusal at apply time is told to the player instead.
+        // Set only for Wait or Follow pressed in a CHIM window (queuePlayerOrder) and an NPC plan's one-shot
+        // follow_player step (queuePlanFollow without argWalk): no server reply and no receipt stand behind it,
+        // so a refusal at apply time is told to the player instead.
         bool playerOrder = false;
+        // Above zero for an NPC plan's Follow (queuePlanFollow): the farthest the NPC may be from the player
+        // when the order applies, in place of the talking distance.
+        float maxDistance = 0.0f;
+        // Set only for an NPC plan's walk order (queuePlanFollow with argWalk, queuePlanFollowActor): the plan
+        // ends it (endPlanOrder), a refusal is not told to the player, and a save does not keep it.
+        bool planOwned = false;
     };
 
     // takeActionOrder(): the order when it matched, or the refusal word when a companion_order was present
@@ -167,7 +174,8 @@ namespace chim {
             std::optional<std::uint64_t> argSleepGeneration = std::nullopt, std::uint64_t* argGroupTicket = nullptr);
 
         // Game thread. The same eligibility as offer(), without closing an offer or dropping a queued order.
-        bool sceneEligible(RE::Actor& argListener, const LoadSession& argSession);
+        // argMaxDistance replaces the talking distance to the player when it is above zero.
+        bool sceneEligible(RE::Actor& argListener, const LoadSession& argSession, float argMaxDistance = 0.0f);
 
         // Keep a bounded roster on the direct offer and redeem it only on the first accepted reply.
         bool bindGroup(RE::Actor& argSpeaker, const LoadSession& argSession, const std::string& argChain,
@@ -279,6 +287,31 @@ namespace chim {
         // Returns false, with nothing queued, when the actor does not qualify; the reason is logged.
         bool queuePlayerOrder(RE::Actor& argActor, CompanionOrderCommand::Verb argVerb, const LoadSession& argSession);
 
+        // Game thread, from an NPC plan: queues Follow for an NPC up to PLAN_FOLLOW_DISTANCE from the player instead of
+        // talking distance. Without argWalk (the follow_player step) it is the player's own order, like queuePlayerOrder:
+        // a refusal is told to the player once and a save keeps it. With argWalk (an approach or give walk, a stand-up)
+        // it is plan-owned: nothing is told to the player when it is refused, the plan asks again and ends it with
+        // endPlanOrder(), and a save does not keep it.
+        bool queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession, bool argWalk);
+
+        // Game thread, from an NPC plan approach or give: queues a plan-owned Follow Actor for argActor toward argTarget
+        // (not the player), so its package stands argActor up and walks it over. Nothing is told to the player when the
+        // order is refused; the plan asks again. False when argActor does not qualify or follow_actor is not offered.
+        bool queuePlanFollowActor(RE::Actor& argActor, RE::Actor& argTarget, const LoadSession& argSession);
+
+        // Game thread, from an NPC plan walk that ends: drops a plan-owned order of argActor not yet applied and ends
+        // its applied or pending plan-owned order at once, whatever the player's distance; what cannot finish now is
+        // left to the slot's cleanup. An order the player or a reply gave is left alone. Nothing while a load runs:
+        // the load scrubs plan-owned orders, since a save does not keep them.
+        void endPlanOrder(const RE::ObjectRefHandle& argActor, RE::FormID argFormId);
+
+        // Game thread: true when argActor holds, or is changing to, a CHIM order an NPC plan did not give. With
+        // argFollowAllowed an applied Follow order toward the player does not count (a plan walk to the player uses it).
+        bool holdsOtherOrder(RE::Actor& argActor, bool argFollowAllowed) const;
+
+        // How far from the player, in game units, an NPC plan may start a Follow order: about a loaded town street.
+        static constexpr float PLAN_FOLLOW_DISTANCE = 4096.0f;
+
         // Game thread, from Halt AI Actions: drops offers and orders not yet applied, as Cancel does, and
         // asks the next player update to end every order CHIM holds, with one notice for all of them.
         // False when orders are not available in this game.
@@ -302,7 +335,8 @@ namespace chim {
 
         // Game thread, SKSE save callback: writes one entry per slot holding a settled order (no
         // cleanup, change or block pending), so loading this save keeps those NPCs sitting, sleeping,
-        // waiting or following. Nothing is written when no slot holds one.
+        // waiting or following. A plan-owned order is left out, so the load scrubs it. Nothing is written
+        // when no slot holds one.
         void write(SKSE::SerializationInterface& argInterface);
 
         // Game thread, SKSE load callback: reads the saved orders. They are taken back by the first
@@ -366,6 +400,8 @@ namespace chim {
             bool sleepFallback = false;
             RE::ObjectRefHandle bed;
             RE::FormID bedFormId = 0;
+            // Given by an NPC plan walk (CompanionOrderCommand::planOwned); write() leaves it out of the save.
+            bool planOwned = false;
         };
 
         // One order as the co-save holds it. FormIDs are load-order IDs; the point is alias 1's reference.

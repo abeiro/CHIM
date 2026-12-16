@@ -25,6 +25,7 @@ use Chim\Workers\MemoryEmbedding\MemoryEmbeddingWorker;
 use Chim\Workers\MemorySources\MemorySourcesWorker;
 use Chim\Workers\MiddleTerm\MiddleTermMemoryWorker;
 use Chim\Workers\Supervisor\PersistentWorkers;
+use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\NpcSchedule\NpcScheduleWorker;
 use Chim\Workers\Supervisor\WorkerScheduler;
 use Chim\Workers\Supervisor\WorkerSupervisor;
@@ -74,8 +75,8 @@ $scheduler = new WorkerScheduler(
     (int) ($options['idle-seconds'] ?? 30),
     (int) ($options['max-idle-seconds'] ?? 300)
 );
-// Recheck for a new game load after ten idle seconds. Active schedules use the normal pending interval.
-$scheduler->setIntervals([NpcScheduleWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
+// Recheck for a new game load after ten idle seconds. Active schedules and plans use the normal pending interval.
+$scheduler->setIntervals([NpcScheduleWorker::NAME => 10, NpcPlanWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
 // Without --workers, the list follows the plugin registry: a new generation (an install, upgrade or switch-off)
 // rebuilds it, the memory chain first. Each run is a new process, so a changed plugin's code needs no restart.
 $reloadWorkers = null;
@@ -92,7 +93,7 @@ if (!isset($options['workers'])) {
         PluginHost::setShared(null);
         $persistentNames = PluginHost::shared()->persistentWorkerNames();
         $known = array_values(array_diff(WorkerRegistry::names(), $persistentNames));
-        $scheduler->setIntervals([NpcScheduleWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
+        $scheduler->setIntervals([NpcScheduleWorker::NAME => 10, NpcPlanWorker::NAME => 10] + PluginHost::shared()->workerIntervals());
         // A new registry may hold new code or settings, or lack a switched-off plugin: restart them all.
         $persistent->replace($persistentNames, microtime(true));
 

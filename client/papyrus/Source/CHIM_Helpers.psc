@@ -902,6 +902,70 @@ function QuestAssetDelete(ObjectReference ref) global
 	endIf
 endFunction
 
+function PlanApproach(Actor npc, Actor target, String token) global
+	; Called by chim.dll for an NPC plan step (approach, or give before the hand-over): walks npc toward
+	; target on the shared approach offset. chim.dll measures the distance on each status call and clears
+	; the offset through ReleaseOwnedApproach when the step ends. chim.dll stands a seated npc up with the
+	; CHIM Follow order before it calls this (PathToReference never returns for a seated npc and the offset
+	; slides it out of its seat), so a npc still seated here is left alone. As in ComeCloser, a sandbox or
+	; home package can hold npc in place under the offset, so a npc that has not closed 64 units after 3 s
+	; is walked with ComeCloserPath to a marker beside target, or to target itself when that marker cannot
+	; be reached. Such a path cannot be stopped once started: a release clears only the offset, and the
+	; path runs until npc arrives or it fails.
+	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat())
+		return
+	endIf
+	if (npc.GetSitState() != 0)
+		Debug.Trace("[CHIM] PlanApproach " + token + ": still seated, sit state " + npc.GetSitState())
+		return
+	endIf
+	if (!CHIM_Functions.beginApproachIssue(npc, target, token, "npc_plan"))
+		Debug.Trace("[CHIM] PlanApproach " + token + ": movement held")
+		return
+	endIf
+	; Offset 0 on the target, catch-up radius 100000 (always walk), follow radius 150 (stop short).
+	npc.KeepOffsetFromActor(target, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 100000.0, 150.0)
+	CHIM_Functions.noteApproachIssued(npc, token)
+	float startDistance = npc.GetDistance(target)
+	Debug.Trace("[CHIM] PlanApproach " + token + ": walking, distance " + startDistance)
+	float waited = 0.0
+	while (waited < 3.0 && CHIM_Functions.approachOwned(npc, token))
+		Utility.Wait(0.5)
+		waited += 0.5
+	endWhile
+	; 300 matches NpcPlanRpc::APPROACH_DISTANCE in chim.dll.
+	if (!CHIM_Functions.approachOwned(npc, token) || npc.IsDead() || npc.IsInCombat() || npc.GetDistance(target) <= 300.0 || npc.GetDistance(target) <= startDistance - 64.0)
+		return
+	endIf
+	Debug.Trace("[CHIM] PlanApproach " + token + ": offset alone did not move npc (distance " + npc.GetDistance(target) + "), walking it with PathToReference")
+	CHIM_Helpers.ComeCloserPath(npc, target, token)
+	Debug.Trace("[CHIM] PlanApproach " + token + ": after path, distance " + npc.GetDistance(target))
+	; The marker beside target can sit where npc cannot stand (a fire pit, a counter), and then the path
+	; fails at once; npc is then walked to target itself.
+	if (CHIM_Functions.approachOwned(npc, token) && !npc.IsDead() && !npc.IsInCombat() && npc.GetDistance(target) > 300.0)
+		Debug.Trace("[CHIM] PlanApproach " + token + ": marker not reached, walking to the target itself")
+		npc.PathToReference(target, 0.5)
+		Debug.Trace("[CHIM] PlanApproach " + token + ": after target path, distance " + npc.GetDistance(target))
+	endIf
+endFunction
+
+function PlanNoteGive(Actor recipient, Book noteBase, String title) global
+	; Called by chim.dll when an NPC plan step hands a written note to recipient. Places one copy of
+	; noteBase named with the note's title and moves it into recipient's inventory, so the name stays on
+	; that copy; chim.dll shows the stored text when the note is read. The player sees the usual message.
+	if (!recipient || !noteBase || !title)
+		return
+	endIf
+	ObjectReference note = recipient.PlaceAtMe(noteBase, 1, true, true)
+	if (!note)
+		Debug.Trace("[CHIM] PlanNoteGive: not placed")
+		return
+	endIf
+	note.SetDisplayName(title, true)
+	EnableNamedCopy(note)
+	recipient.AddItem(note, 1, recipient != Game.GetPlayer())
+endFunction
+
 ; ---- Combat dialogue actions (attack, brawl, surrender). chim.dll calls these only after the player
 ; confirmed the action in the CHIM confirmation dialog. Each one reports once through notifyCombatAction.
 

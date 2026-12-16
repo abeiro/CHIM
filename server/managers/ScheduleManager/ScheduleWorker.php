@@ -71,6 +71,12 @@ final class ScheduleWorker
             ) !== false) {
                 return 'destination_task_pending';
             }
+            if ($this->connection->fetchOne(
+                "SELECT 1 FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND status = 'active'",
+                [$scope['playthrough_id'], $characterId]
+            ) !== false) {
+                return 'npc_plan_active';
+            }
             return $this->start($scope, $characterId, $scheduleId, $revision);
         } catch (GameCallFailedException $error) {
             if (in_array($error->errorCode, ['schedule_unavailable', 'release_failed'], true)) {

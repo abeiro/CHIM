@@ -255,8 +255,6 @@ namespace chim {
         followActorGeneratedSpeed = foundFollowActor ? foundFollowActor->packData.maxSpeed.get() : RE::PACKAGE_DATA::PreferredSpeed::kWalk;
         sleepPackage = exactSleep.package;
         sleepFallbackPackage = sleepPackage ? fallbackSleep.package : nullptr;
-        actorAlias = foundActorAlias;
-        markerAlias = foundMarkerAlias;
 
         // Only now the native helpers, on the runtime they were checked on, each matching its bytes.
         const auto helpers = QuestAliasHelpers::find("companion_orders", true);
@@ -269,6 +267,16 @@ namespace chim {
             records.pluginName, recordSetName, argSlot, sitPackage != nullptr, followActorPackage != nullptr, sleepPackage != nullptr,
             sleepFallbackPackage != nullptr, teammatePriority, REL::Module::get().version().string("."));
         return true;
+    }
+
+    RE::BGSRefAlias* OrderQuest::actorAlias() const {
+        // The same checks qualify() made on the alias, on the quest's current alias objects.
+        return quest ? ownAlias(*quest, ACTOR_ALIAS, ACTOR_ALIAS_FLAGS) : nullptr;
+    }
+
+    RE::BGSRefAlias* OrderQuest::markerAlias() const {
+        // The same checks qualify() made on the alias, on the quest's current alias objects.
+        return quest ? ownAlias(*quest, MARKER_ALIAS, MARKER_ALIAS_FLAGS) : nullptr;
     }
 
     void OrderQuest::disableMode() {
@@ -645,7 +653,11 @@ namespace chim {
             if (!marker || !marker->GetParentCell() || !marker->GetParentCell()->IsAttached()) {
                 return Release::PENDING;
             }
-            clear(quest, markerAlias);
+            auto* alias = markerAlias();
+            if (!alias) {
+                return Release::FAILED;
+            }
+            clear(quest, alias);
             if (binding(MARKER_ALIAS)) {
                 spdlog::warn("companion_orders_point_refused reason=clear_unconfirmed");
                 return Release::FAILED;
@@ -683,7 +695,11 @@ namespace chim {
                 return Release::FAILED;
             }
             if (bound) {
-                clear(quest, markerAlias);
+                auto* alias = markerAlias();
+                if (!alias) {
+                    return Release::FAILED;
+                }
+                clear(quest, alias);
                 if (binding(MARKER_ALIAS)) {
                     return Release::FAILED;
                 }
@@ -711,7 +727,11 @@ namespace chim {
                     logEntries(*actor);
                     return Release::FAILED;
                 }
-                clear(quest, actorAlias);
+                auto* alias = actorAlias();
+                if (!alias) {
+                    return Release::FAILED;
+                }
+                clear(quest, alias);
                 const auto after = entries(*actor);
                 if (binding(ACTOR_ALIAS) || after.own || after.foreign != before.foreign) {
                     spdlog::warn("companion_orders_release_refused reason=actor_clear_unconfirmed slot={}", slotNumber);
@@ -758,6 +778,7 @@ namespace chim {
         if (!extra) {
             return found;
         }
+        const auto* ownActorAlias = actorAlias();
         const auto same = [](const RE::TESPackage* argPackage, const RE::TESPackage* argExpected) {
             return argPackage && argPackage->GetFormID() == argExpected->GetFormID() && argPackage->ownerQuest == argExpected->ownerQuest;
         };
@@ -767,7 +788,7 @@ namespace chim {
             if (entry && entry->quest != quest && (BglDrive::get().ownsQuest(entry->quest) || ScheduleTask::get().ownsQuest(entry->quest))) {
                 continue;
             }
-            if (!entry || entry->quest != quest || entry->alias != actorAlias) {
+            if (!entry || entry->quest != quest || !ownActorAlias || entry->alias != ownActorAlias) {
                 ++found.foreign;
                 continue;
             }
@@ -829,6 +850,7 @@ namespace chim {
             spdlog::info("companion_orders_entry npc={:08X} none", argActor.GetFormID());
             return;
         }
+        const auto* ownActorAlias = actorAlias();
         const RE::BSReadLockGuard lock(extra->lock);
         for (const auto* entry : extra->aliases) {
             if (!entry) {
@@ -843,7 +865,7 @@ namespace chim {
                 }
             }
             spdlog::info("companion_orders_entry npc={:08X} quest={:08X} alias={} own={} packages=[{}]", argActor.GetFormID(),
-                entry->quest ? entry->quest->GetFormID() : 0u, entry->alias ? entry->alias->aliasID : 0u, entry->quest == quest && entry->alias == actorAlias,
+                entry->quest ? entry->quest->GetFormID() : 0u, entry->alias ? entry->alias->aliasID : 0u, entry->quest == quest && ownActorAlias && entry->alias == ownActorAlias,
                 packages);
         }
     }
@@ -855,10 +877,11 @@ namespace chim {
         if (!extra) {
             return false;
         }
+        const auto* ownMarkerAlias = markerAlias();
         const RE::BSReadLockGuard lock(extra->lock);
         bool own = false;
         for (const auto* entry : extra->aliases) {
-            if (!entry || entry->quest != quest || entry->alias != markerAlias) {
+            if (!entry || entry->quest != quest || !ownMarkerAlias || entry->alias != ownMarkerAlias) {
                 continue;
             }
             if (own || (entry->instancedPackages && !entry->instancedPackages->empty())) {
@@ -877,7 +900,8 @@ namespace chim {
         }
         const RE::BSReadLockGuard lock(extra->lock);
         const auto* entry = extra->aliases.size() == 1 ? extra->aliases[0] : nullptr;
-        return entry && entry->quest == quest && entry->alias == markerAlias && (!entry->instancedPackages || entry->instancedPackages->empty());
+        const auto* ownMarkerAlias = markerAlias();
+        return entry && ownMarkerAlias && entry->quest == quest && entry->alias == ownMarkerAlias && (!entry->instancedPackages || entry->instancedPackages->empty());
     }
 
     bool OrderQuest::runsOwnPackage(RE::Actor& argActor) const {

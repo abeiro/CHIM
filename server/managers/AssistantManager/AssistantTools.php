@@ -5,7 +5,7 @@
  * and the changes it makes directly.
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
- * change tools (set_setting, sql_write, service_operation, game_action, console) run at once, with no approval, and
+ * change tools (set_setting, sql_write, service_operation, game_action, console, npc_plan_create, npc_plan_cancel) run at once, with no approval, and
  * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
  * included; only the distro and server logs are still redacted. Files, shell and DDL stay out of reach.
  */
@@ -24,6 +24,8 @@ use Chim\Lib\ServerBuild;
 use Chim\Lib\ServerLogTools;
 use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\NpcPlanManager\NpcPlans;
+use Chim\Managers\NpcPlanManager\NpcPlanValidator;
 use Doctrine\DBAL\Exception as DbalException;
 use InvalidArgumentException;
 use RuntimeException;
@@ -32,7 +34,7 @@ use Throwable;
 final class AssistantTools
 {
     /** Tools that change something; only a turn that ran one may say it made a change. */
-    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console'];
+    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console', 'npc_plan_create', 'npc_plan_cancel'];
     /** The most console commands one answer may run. */
     public const MAX_CONSOLE_COMMANDS = 20;
     /** The most characters one console command may have. */
@@ -81,6 +83,25 @@ final class AssistantTools
             'set_setting' => ['description' => 'CHANGE: sets any CHIM 4 setting, at once.', 'args' => ['key' => 'setting key from chim_settings', 'value' => 'new value of the setting\'s type; null removes the stored value']],
             'sql_write' => ['description' => 'CHANGE: runs one INSERT, UPDATE or DELETE on the CHIM 4 database, at once, and returns the affected row count. Never CREATE, ALTER, DROP or TRUNCATE.', 'args' => ['sql' => 'one INSERT, UPDATE or DELETE statement']],
             'service_operation' => ['description' => 'CHANGE: restarts, starts or stops a distro service or component through DwemerDistro, at once (use operation_targets first).', 'args' => ['target' => 'target id from operation_targets', 'verb' => 'restart, start or stop']],
+            'npc_plan_create' => [
+                'description' => 'CHANGE: gives one NPC an errand of 1-' . NpcPlanValidator::MAX_STEPS . ' steps that it carries out in the game, one after another,'
+                    . ' while the player keeps playing. The NPC must be loaded for most steps; spawned NPCs and player followers cannot run plans.'
+                    . ' Compose lively, believable errands: walk somewhere, say something there, linger, deliver a note, come back to the player.'
+                    . ' Step types: travel {place}; stay {place, minutes} (walks there, then lingers); wait {minutes} (the NPC goes about its day);'
+                    . ' say {text, mode} (mode "line" speaks text exactly; mode "improvise" lets the NPC voice its own line about text);'
+                    . ' approach {actor_name} (walks up to an actor near the NPC, or "player"); give {actor_name, note {title, body}} hands over a written note,'
+                    . ' or give {actor_name, item, count} an item the NPC carries (it walks up to the recipient first); follow_player (the NPC then follows the player).'
+                    . ' A place is a name from the location catalogue, such as "The Bannered Mare" or "Dragonsreach"; an unclear name is refused with the matches.'
+                    . ' Minutes are game minutes, 1-' . NpcPlanValidator::MAX_MINUTES . '. Optional on every step: on_fail skip, abort or retry; retries 0-' . NpcPlanValidator::MAX_RETRIES
+                    . '; timeout_minutes for steps that move (defaults: travel and stay 360, approach and give 60). Tell the player the plan in a sentence or two.',
+                'args' => [
+                    'npc' => 'name of the NPC (or its character id)',
+                    'steps' => 'list of step objects, for example [{"type":"travel","place":"The Bannered Mare"},{"type":"say","text":"Drinks are on me tonight!"},{"type":"stay","place":"The Bannered Mare","minutes":60}]',
+                    'replace' => 'optional true to cancel the NPC\'s current plan and start this one',
+                ],
+            ],
+            'npc_plan_status' => ['description' => 'How an NPC plan is going: its status and each step\'s state and reason.', 'args' => ['plan_id' => 'plan id from npc_plan_create', 'npc' => 'or the NPC\'s name, for its newest plan']],
+            'npc_plan_cancel' => ['description' => 'CHANGE: stops an NPC plan at once; the NPC goes back to its own routine.', 'args' => ['plan_id' => 'plan id from npc_plan_create', 'npc' => 'or the NPC\'s name, for its active plan']],
         ];
         if ($context['surface'] === 'game' && ($context['game_actions'] ?? false) === true) {
             $tools['game_action'] = [
@@ -177,6 +198,14 @@ final class AssistantTools
         $types = [
             'lines' => ['type' => 'integer'], 'count' => ['type' => 'integer'], 'amount' => ['type' => 'integer'],
             'commands' => ['type' => 'array', 'items' => ['type' => 'string']], 'args' => ['type' => 'object'],
+            'steps' => ['type' => 'array', 'minItems' => 1, 'maxItems' => NpcPlanValidator::MAX_STEPS, 'items' => ['type' => 'object', 'required' => ['type'], 'properties' => [
+                'type' => ['type' => 'string', 'enum' => NpcPlanValidator::TYPES], 'place' => ['type' => 'string'], 'minutes' => ['type' => 'integer'],
+                'text' => ['type' => 'string'], 'mode' => ['type' => 'string', 'enum' => ['line', 'improvise']], 'actor_name' => ['type' => 'string'],
+                'item' => ['type' => 'string'], 'count' => ['type' => 'integer'],
+                'note' => ['type' => 'object', 'properties' => ['title' => ['type' => 'string'], 'body' => ['type' => 'string']]],
+                'on_fail' => ['type' => 'string', 'enum' => ['skip', 'abort', 'retry']], 'retries' => ['type' => 'integer'], 'timeout_minutes' => ['type' => 'integer'],
+            ]]],
+            'replace' => ['type' => 'boolean'],
             // A setting's value has the setting's own type, or null.
             'value' => [],
         ];
@@ -226,6 +255,9 @@ final class AssistantTools
             'service_operation' => self::serviceOperation($args, $context['surface']),
             'game_action' => self::gameAction($args, $context),
             'console' => self::console($args['commands'] ?? null, $context),
+            'npc_plan_create' => self::npcPlanCreate($args, $context['surface']),
+            'npc_plan_status' => self::npcPlanStatus($args),
+            'npc_plan_cancel' => self::npcPlanCancel($args, $context['surface']),
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
     }
@@ -646,6 +678,53 @@ final class AssistantTools
             'name' => $row['name'], 'location_plugin' => $row['location_plugin'], 'location_id' => $row['location_id'],
             'marker_plugin' => $row['marker_plugin'], 'marker_id' => $row['marker_id'],
         ], "move the player to {$row['name']}"];
+    }
+
+    /**
+     * Starts an NPC plan and audits it; the npc-plan worker carries it out in the game.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcPlanCreate(array $args, string $surface): array
+    {
+        $replace = $args['replace'] ?? false;
+        if (!is_bool($replace)) {
+            throw new InvalidArgumentException('replace must be true or false.');
+        }
+        $plan = NpcPlans::create()->start($args['npc'] ?? null, $args['steps'] ?? null, $replace, "assistant:{$surface}");
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_plan', 'target' => "{$plan['npc']}: " . count($plan['steps']) . ' steps', 'outcome' => 'created']);
+
+        return ['summary' => "NPC plan for {$plan['npc']}", 'text' => self::forModel($plan + [
+            'note' => 'The plan starts within seconds while the game runs. Use npc_plan_status to follow it.',
+        ])];
+    }
+
+    /**
+     * Reports an NPC plan, step by step.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcPlanStatus(array $args): array
+    {
+        $report = NpcPlans::create()->report($args['plan_id'] ?? null, $args['npc'] ?? null);
+
+        return ['summary' => "NPC plan of {$report['npc']}: {$report['status']}", 'text' => self::forModel($report)];
+    }
+
+    /**
+     * Cancels an NPC plan and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcPlanCancel(array $args, string $surface): array
+    {
+        $result = NpcPlans::create()->cancel($args['plan_id'] ?? null, $args['npc'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_plan', 'target' => $result['plan_id'], 'outcome' => 'cancelled']);
+
+        return ['summary' => 'Cancelled NPC plan', 'text' => self::forModel($result)];
     }
 
     /**

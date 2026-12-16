@@ -102,6 +102,7 @@ final class PlaythroughDeleteDAO
         'core_npc_greeting',
         'core_npc_perception',
         'core_npc_private_thought',
+        'core_npc_plan',
         'core_npc_runtime',
         'core_npc_runtime_history',
         'core_npc_schedule',

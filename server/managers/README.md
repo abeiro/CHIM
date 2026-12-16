@@ -47,6 +47,7 @@ Current managers include:
 | [`SaveState`](./SaveState/) | Keeps NPC state and dialogue work consistent with save/load timelines. |
 | [`VisionManager`](./VisionManager/README.md) | Background vision: decides, within the server's limits, whether a game frame is described, and stores NPC and place looks for the prompt. |
 | [`ReplyReview`](./ReplyReview/README.md) | Ratings of stored NPC replies, their summary per connector and model, and side-by-side replays of a recorded request on other connectors (never delivered to the game). |
+| [`NpcPlanManager`](./NpcPlanManager/README.md) | NPC plans: the assistant's multi-step NPC errands (travel, stay, wait, say, follow, approach, give), run by the `npc-plan` worker. |
 | [`ServerStatus`](./ServerStatus/) | Checks PHP extensions, pending migrations, server plugins and the notification server for the root page, which redirects to the UI when all is ready. |
 
 Each manager should document its contract and implementation in a local
