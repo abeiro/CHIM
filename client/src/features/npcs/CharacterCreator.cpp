@@ -95,9 +95,19 @@ namespace chim {
             }
             const auto handle = policy->GetHandleForObject(object->GetFormType(), object);
             if (handle != policy->EmptyHandle()) {
+                // Papyrus binds a form's own type (Armor, Weapon...) once any script is handed the form, such as an
+                // equip event. Only a script of another type is attached to the record.
+                RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> nativeType;
+                vm->GetScriptObjectTypeNoLoad(static_cast<RE::VMTypeID>(object->GetFormType()), nativeType);
+                const auto native = nativeType ? Text::folded(nativeType->GetName()) : std::string{};
                 RE::BSSpinLockGuard lock(vm->attachedScriptsLock);
-                if (vm->attachedScripts.find(handle) != vm->attachedScripts.end()) {
-                    return "Attached script";
+                if (const auto found = vm->attachedScripts.find(handle); found != vm->attachedScripts.end()) {
+                    for (const auto& attached : found->second) {
+                        const auto* type = attached ? attached->GetTypeInfo() : nullptr;
+                        if (!type || native.empty() || Text::folded(type->GetName()) != native) {
+                            return "Attached script";
+                        }
+                    }
                 }
             }
             const auto label = Text::folded(Text::from(object->GetName()));
