@@ -1243,7 +1243,8 @@ namespace chim {
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         const auto readySession = LoadEpoch::sessionOf(currentEpoch);
         std::uint32_t targetHandle = 0;
-        const auto label = describeTarget ? describeTarget(targetHandle) : std::string();
+        std::string targetRid;
+        const auto label = describeTarget ? describeTarget(targetHandle, targetRid) : std::string();
         nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
@@ -1654,6 +1655,11 @@ namespace chim {
                 setStatus(problem);
             }
             publishGroup(argOriginEpoch);
+        } else if (action == "refreshTargets") {
+            // Only the visible Scene list needs live distances and a listener preview.
+            if (token == argOriginEpoch && LoadEpoch::isReady(argOriginEpoch)) {
+                publishGroup(argOriginEpoch, true);
+            }
         } else if (action == "chooseTarget") {
             // The Scene drawer's NPC list: "" goes back to the NPC looked at, then the nearest. Only for this game.
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
@@ -2106,22 +2112,27 @@ namespace chim {
                                            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
-    void ChatView::publishGroup(std::uint64_t argEpoch) {
+    void ChatView::publishGroup(std::uint64_t argEpoch, bool argTargetsOnly) {
         // The page keeps the list only for this page, opening and game token, so a list of an earlier opening
         // or game can never be clicked. Choosing members can change who answers, so the target goes along.
         const auto session = LoadEpoch::sessionOf(argEpoch);
         if (!session) {
             return;
         }
-        auto data = DialogueRequests::groupChoices(*session);
+        auto data = argTargetsOnly ? nlohmann::json::object() : DialogueRequests::groupChoices(*session);
         data["page"] = domPageId;
         data["opening"] = std::to_string(openingSequence);
         data["token"] = std::to_string(argEpoch);
         std::uint32_t targetHandle = 0;
-        data["target"] = describeTarget ? describeTarget(targetHandle) : std::string();
-        data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
+        std::string targetRid;
+        data["target"] = describeTarget ? describeTarget(targetHandle, targetRid) : std::string();
+        data["answerRid"] = targetRid;
+        data["targetsOnly"] = argTargetsOnly;
+        if (!argTargetsOnly) {
+            data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
+        }
         // The NPCs the Scene drawer offers to talk to.
-        data["targets"] = DialogueRequests::targetChoices();
+        data["targets"] = DialogueRequests::targetChoices(targetHandle);
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 

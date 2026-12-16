@@ -3649,16 +3649,19 @@ namespace chim {
         }
     }
 
-    std::string DialogueRequests::describeTarget(std::uint32_t& argActorHandle) {
-        // Resolve label and portrait together. Objects and absent listeners have no actor texture.
+    std::string DialogueRequests::describeTarget(std::uint32_t& argActorHandle, std::string& argRid) {
+        // Resolve the name, portrait and Scene chip from the same typed-line listener. Objects and absent listeners have no actor texture.
         argActorHandle = 0;
+        argRid.clear();
         // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
         // No target with Send and Direct disabled. An object NPC aimed at or held answers first, as a typed line does.
         const auto selected = selectedObject();
         if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection(), !selected && !chosenActor(hearingRange()))) {
+            argRid = object->rid;
             return object->name;
         }
         if (selected) {
+            argRid = selected->rid;
             return selected->name;
         }
         const auto  session = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -3669,10 +3672,15 @@ namespace chim {
         }
         if (listener) {
             argActorHandle = listener->GetHandle().native_handle();
+            argRid = ReferenceResolver::toRid(listener->GetFormID());
             return Text::from(listener->GetDisplayFullName());
         }
         const auto object = session ? nearestObject(*session) : std::nullopt;
-        return object ? object->name : std::string();
+        if (object) {
+            argRid = object->rid;
+            return object->name;
+        }
+        return {};
     }
 
     void DialogueRequests::noteChatOpening() {
@@ -3760,7 +3768,7 @@ namespace chim {
         return nearestListener();
     }
 
-    nlohmann::json DialogueRequests::targetChoices() {
+    nlohmann::json DialogueRequests::targetChoices(std::uint32_t argListenerHandle) {
         auto        choices = nlohmann::json::array();
         auto*       processLists = RE::ProcessLists::GetSingleton();
         const float reach = hearingRange();
@@ -3782,8 +3790,12 @@ namespace chim {
         }
         std::sort(found.begin(), found.end(), [](const auto& argLeft, const auto& argRight) { return argLeft.first < argRight.first; });
         for (const auto& [distance, actor] : found) {
+            // In a crowd, keep a place for the listener even when ten others are closer.
             if (choices.size() >= MAX_TARGET_CHOICES) {
-                break;
+                if (!argListenerHandle || actor->GetHandle().native_handle() != argListenerHandle) {
+                    continue;
+                }
+                choices.erase(choices.end() - 1);
             }
             choices.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
                 {"distance", static_cast<std::int64_t>(distance)}, {"chosen", actor == chosen}});
