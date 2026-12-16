@@ -586,6 +586,10 @@ namespace chim {
                     return;
                 }
                 domPageId = page;
+                // If the save became ready first, its history had no page to receive it yet.
+                if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                    showRecentLines(*session);
+                }
                 // A reloaded page shows the viewer again by itself; the player's choice is repeated.
                 setContextVisible(contextVisible);
                 // The compatible page starts unfocused, showing only its passive Recent Context viewer. Only JavaScript toggles its panels.
@@ -689,21 +693,30 @@ namespace chim {
         // The log keeps lines even while the window is hidden, so they are there when it opens. Each
         // line carries the local epoch it is shown in, so the page can drop one of a game already ended.
         callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
-                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory}}
+                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory},
+                                        {"vanillaDialogue", VanillaDialogue::isEnabled()}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::showRecentLines(const LoadSession& argSession) {
         // The same public history read the deletion check makes; its items come newest first. Only the answer for
         // the game still being played is shown, at most RECENT_LINES of it.
+        if (!pageCompatible || !isCurrentPage(domGeneration)) {
+            return;
+        }
         static constexpr std::size_t RECENT_LINES = 30;
-        const auto body = nlohmann::json{{"type", "history.read"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
-        ApiClient::get().post("/api/v1/context/history", body, [argSession](const ApiResponse& argResponse) {
+        const auto body = nlohmann::json{{"type", "history.read"}, {"include_vanilla", true},
+            {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
+        ApiClient::get().post("/api/v1/context/history", body, [argSession, generation = domGeneration](const ApiResponse& argResponse) {
             const auto response = argResponse;
-            ViewSupport::onGameThread([response, argSession]() {
+            ViewSupport::onGameThread([response, argSession, generation]() {
+                if (!isCurrentPage(generation) || !LoadEpoch::matches(argSession)) {
+                    return;
+                }
                 const auto& data = response.body;
-                if (!LoadEpoch::matches(argSession) || response.status != 200 || !data.is_object() || !data.contains("items") ||
+                if (response.status != 200 || !data.is_object() || !data.contains("items") ||
                     !data["items"].is_array()) {
+                    spdlog::warn("chat_history_read_failed status={}", response.status);
                     return;
                 }
                 const auto& items = data["items"];
@@ -714,9 +727,12 @@ namespace chim {
                         !item["text"].is_string()) {
                         continue;
                     }
-                    const bool player = item.value("kind", std::string()) == "player";
+                    const auto kind = item.find("kind");
+                    if (kind == item.end() || (*kind != "player" && *kind != "npc" && *kind != "vanilla-player" && *kind != "vanilla-npc")) {
+                        continue;
+                    }
                     addLine(Text::limit(item["speaker"].get<std::string>(), 128), Text::limit(item["text"].get<std::string>(), MAX_LINE_LENGTH),
-                        player ? "player" : "npc", true);
+                        kind->get_ref<const std::string&>().c_str(), true);
                 }
             });
         }, argSession.localEpoch);
