@@ -193,10 +193,15 @@
             <button type="button" data-forget-all>Forget all…</button>
             <button type="button" data-history>History</button>
             <button type="button" data-sync>Sync now…</button>`;
-        timeline.prepend(bar);
+        const manage = document.createElement('details');
+        manage.className = 'memory-manage';
+        manage.innerHTML = '<summary>Manage memories</summary>';
+        manage.append(bar);
+        timeline.querySelector('.memory-summary').after(manage);
         const selected = () => [...timeline.querySelectorAll('[data-select]:checked')].map(box => box.dataset.select);
         const sync = () => {
             const n = selected().length;
+            if (n) manage.open = true;
             for (const [key, label] of [['forget', 'Forget'], ['restore', 'Restore']]) {
                 const button = bar.querySelector(`[data-${key}-selected]`);
                 button.disabled = n === 0;
