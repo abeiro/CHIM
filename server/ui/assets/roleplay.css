@@ -194,7 +194,6 @@ body.herika-pilot .roleplay-page .response-table .response-reply { min-width: 24
 body.herika-pilot .roleplay-page .response-table .response-preview { display: block; font-size: 1.05em; line-height: 1.5; }
 body.herika-pilot .roleplay-page .response-table .response-row { cursor: pointer; }
 body.herika-pilot .roleplay-page .response-table .response-row:focus-visible { outline: 2px solid rgb(242, 124, 17); outline-offset: -2px; }
-body.herika-pilot .roleplay-page .response-actions { display: flex; gap: 6px; margin-top: 6px; }
 body.herika-pilot .roleplay-page .response-table .response-model { width: 1%; min-width: 150px; max-width: 220px; overflow-wrap: anywhere; }
 body.herika-pilot .roleplay-page .response-table .response-model .activity-tag { display: table; margin-top: 4px; }
 body.herika-pilot .roleplay-page .response-table .response-state { width: 1%; white-space: nowrap; }
@@ -202,7 +201,6 @@ body.herika-pilot .roleplay-page .response-status { display: inline-block; paddi
 body.herika-pilot .roleplay-page .response-status-ok { border-color: #2f714b; background: #1b2e22; color: #8fd6a6; }
 body.herika-pilot .roleplay-page .response-status-bad { border-color: #9b3f3f; background: #3a1f1f; color: #f2a3a3; }
 body.herika-pilot .roleplay-page .response-status-other { border-color: #8a6a45; background: #2e261c; color: #e5c48f; }
-body.herika-pilot .roleplay-page .response-table .reply-rating-cell { width: 1%; }
 body.herika-pilot .roleplay-page[data-roleplay-tab=responselog] .activity-pager .activity-summary { margin: 0 0 0 auto; }
 body.herika-pilot .roleplay-page[data-roleplay-tab=responselog] #roleplay-content > .activity-unavailable { margin-top: 10px; }
 body.herika-pilot .roleplay-page .rating-panel { margin: 0 0 10px; font-size: 0.88rem; }
