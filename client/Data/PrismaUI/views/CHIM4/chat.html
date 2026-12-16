@@ -86,10 +86,9 @@
                             <p id="chat-narrator-note" class="chatbox-target-empty">Load a game to talk to a narrator.</p>
                             <div class="chatbox-profile-inline">
                                 <div id="narrator-toggle-label" class="chatbox-control-label">Manage narrators</div>
-                                <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode narrator-toggle-web" title="Create, edit, select or retire narrators, pair the web editor and read the transcript">
+                                <button id="narrator-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="narrator-panel" aria-labelledby="narrator-toggle-label narrator-toggle-name narrator-toggle-mode" title="Create, edit, select or retire narrators and read the transcript">
                                     <span id="narrator-toggle-name" class="chatbox-profile-name">None selected</span>
                                     <span id="narrator-toggle-mode" class="profile-mode-dot">NPCs</span>
-                                    <span id="narrator-toggle-web" class="profile-mode-dot web-pending" hidden></span>
                                 </button>
                             </div>
                             <!-- CHIM 4 addition: the private narrator editor, in the original profile menu's place. -->
@@ -111,39 +110,6 @@
                                     </div>
                                 </div>
 
-                                <!-- CHIM 4 addition: pairing with the local web editor and the player's approval of an edit it staged.
-                                     Nothing here applies on its own; Approve and Decline answer only the edit shown in this opening. -->
-                                <section id="narrator-web" class="profile-menu-section narrator-web" aria-labelledby="narrator-web-title" data-busy="false">
-                                    <div class="narrator-web-header">
-                                        <div id="narrator-web-title" class="profile-menu-label">Local web editor</div>
-                                        <button type="button" id="narrator-web-refresh" class="focus-btn focus-btn-compact" title="Check the pairing and any staged edit again">Refresh</button>
-                                    </div>
-                                    <p id="narrator-web-status" class="narrator-web-status" role="status" aria-live="polite" tabindex="-1">Load a game to pair the web editor.</p>
-                                    <form id="narrator-web-pair" class="narrator-web-pair" autocomplete="off" hidden>
-                                        <label class="profile-menu-label">Pairing code
-                                            <input id="narrator-web-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="64" aria-describedby="narrator-web-code-note">
-                                        </label>
-                                        <p id="narrator-web-code-note" class="narrator-web-note">Paste or type the code the web editor on this computer shows, then press Pair. The code is sent once and cleared.</p>
-                                        <div class="narrator-actions">
-                                            <button type="submit" id="narrator-web-pair-button" class="focus-btn focus-btn-compact">Pair</button>
-                                            <button type="button" id="narrator-web-clear" class="focus-btn focus-btn-compact">Clear code</button>
-                                        </div>
-                                    </form>
-                                    <div id="narrator-web-paired" class="narrator-actions" hidden>
-                                        <button type="button" id="narrator-web-unpair" class="focus-btn focus-btn-compact">Unpair</button>
-                                    </div>
-                                    <div id="narrator-web-review" class="narrator-web-review" role="group" aria-labelledby="narrator-web-review-title" aria-describedby="narrator-web-review-expiry" hidden>
-                                        <div id="narrator-web-review-title" class="profile-menu-label">Staged web edit</div>
-                                        <p id="narrator-web-review-current" class="narrator-web-note"></p>
-                                        <p id="narrator-web-review-expiry" class="narrator-web-note"></p>
-                                        <dl id="narrator-web-review-values" class="narrator-web-values"></dl>
-                                        <div class="narrator-actions">
-                                            <button type="button" id="narrator-web-approve" class="focus-btn focus-btn-compact focus-btn-primary">Approve edit</button>
-                                            <button type="button" id="narrator-web-decline" class="focus-btn focus-btn-compact focus-btn-danger">Decline edit</button>
-                                        </div>
-                                    </div>
-                                </section>
-
                                 <form id="narrator-form" class="profile-menu-section narrator-form">
                                     <div class="narrator-definition-controls">
                                         <label class="profile-menu-label">Definition <select id="narrator-definition" class="profile-menu-select"></select></label>
@@ -154,8 +120,9 @@
                                     <label class="profile-menu-label">Background <textarea id="narrator-background" maxlength="8000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Style <textarea id="narrator-style" maxlength="4000" rows="2"></textarea></label>
                                     <label class="profile-menu-label">Voice <input id="narrator-voice" maxlength="256"></label>
-                                    <label class="profile-menu-label">Profile ID <input id="narrator-profile" type="number" min="1" max="2147483647" placeholder="Default"></label>
+                                    <label class="profile-menu-label">Profile <select id="narrator-profile" class="profile-menu-select"><option value="">Default</option></select></label>
                                     <label id="narrator-bind" class="narrator-bind"><input id="narrator-object" type="checkbox"> Bind to object under crosshair</label>
+                                    <p class="narrator-web-note">More settings, such as welcome, random, bored and quest comments, books and prompts, are on the Narrators page of your CHIM server.</p>
                                     <div class="narrator-actions">
                                         <button type="submit" class="focus-btn focus-btn-compact">Save definition</button>
                                         <button type="button" id="narrator-select" class="focus-btn focus-btn-compact">Select narrator</button>

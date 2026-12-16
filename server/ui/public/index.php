@@ -140,8 +140,8 @@ $legacyRedirect = static function (ServerRequestInterface $request) use ($uiBase
             return $uiBasePath . '/?section=control&tab=storage';
         }
         if ($tab === 'narrators') {
-            // The retired Narrators hub tab: its directory, entity and pairing pages are Settings > Narration now, with
-            // the same playthrough, entity and view arguments.
+            // The retired Narrators hub tab: its directory and entity pages are Settings > Narration now, with
+            // the same playthrough and entity arguments.
             return $uiBasePath . '/configuration?' . http_build_query(['tab' => 'narration'] + array_diff_key($query, ['tab' => true]), '', '&', PHP_QUERY_RFC3986);
         }
         // The combined Player & Narration shell: section=narration opens Narration, any other section Player.
@@ -197,9 +197,8 @@ $configurationPages = [
     'profiles' => ['template' => 'settings.twig'],
     // Settings › Player: the page can contain the current load session.
     'player' => ['template' => 'app.twig', 'no_store' => true, 'loader' => 'playerDiary'],
-    // Settings › Narration: the directory and entity pages are routed by narrators-roster.js from the query; only
-    // view=pairing is decided here, because it renders the advanced live game pairing page instead.
-    'narration' => ['template' => 'narration.twig', 'loader' => 'narrationBridge'],
+    // Settings › Narration: the directory and entity pages are routed by narrators-roster.js from the query.
+    'narration' => ['template' => 'narration.twig'],
     'keys' => ['template' => 'keys.twig', 'no_store' => true],
     'serverplugins' => ['template' => 'plugins.twig'],
     'llm' => ['template' => 'connectors.twig', 'connector' => ['entity' => 'llm-connector', 'title' => 'LLM Connectors', 'description' => 'Configure Language Model connectors for AI dialogue generation']],
@@ -398,15 +397,6 @@ $dataLoaders = [
     'promptCatalog' => static fn (): array => ['vars' => [
         'prompt_catalog' => (new \Chim\Managers\PromptManager\PromptTemplateCatalog())->catalog(),
     ]],
-    // Narrators: 'pairing' only for ?view=pairing; anything else is the directory/entity page. The bridge is offered
-    // on the pairing page to any browser that reaches the server.
-    'narrationBridge' => static function (ServerRequestInterface $request) use ($apiRootPath): array {
-        if (($request->getQueryParams()['view'] ?? null) !== 'pairing') {
-            return [];
-        }
-        $narration = ['bridge_url' => $apiRootPath . '/narrator/web'];
-        return ['vars' => ['narrators_view' => 'pairing', 'narration' => $narration]];
-    },
 ];
 
 $render = static function (

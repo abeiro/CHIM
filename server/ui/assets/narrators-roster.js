@@ -136,11 +136,10 @@
     };
     const chip = (kind, text, title) => el('span', {class: 'narration-tag ' + kind, title}, el('span', {class: 'narration-dot', 'aria-hidden': 'true'}), text);
     const announce = (message) => { live.textContent = ''; window.setTimeout(() => { live.textContent = message; }, 30); };
-    const href = ({playthrough = null, entity = null, view = null} = {}) => {
+    const href = ({playthrough = null, entity = null} = {}) => {
         const query = new URLSearchParams({tab: 'narration'});
         if (playthrough) query.set('playthrough', playthrough);
         if (entity) query.set('entity', entity);
-        if (view) query.set('view', view);
         return UI + '/configuration?' + query;
     };
     const navLink = (url, text, attrs = {}) => el('a', {href: url, 'data-nav': '', ...attrs}, text);
@@ -344,15 +343,6 @@
         el('ol', {}, el('li', {}, navLink(href({playthrough: state.data?.playthroughId}), 'Narrators')),
             state.data ? el('li', {class: 'narrators-crumb-playthrough'}, navLink(href({playthrough: state.data.playthroughId}), playthroughName())) : null,
             el('li', {'aria-current': 'page', text: current})));
-    const pairingLink = (text) => el('a', {href: href({view: 'pairing'}), class: 'narrators-pairing-link'}, text, el('span', {'aria-hidden': 'true', text: ' →'}));
-    // The optional live game pairing, kept apart from ordinary editing. It is a full page load, never an in-page route.
-    const advancedSection = () => el('section', {class: 'narrators-section narrators-advanced', 'aria-labelledby': 'narrators-advanced-title'},
-        el('h2', {class: 'narrators-section-title', id: 'narrators-advanced-title', text: 'Advanced'}),
-        el('div', {class: 'connector-card narrators-advanced-card'},
-            el('h3', {class: 'narrators-advanced-title', text: 'Live game pairing (optional)'}),
-            el('p', {text: 'Pair with a running game to review in-game settings (welcome, book reading, random, bored and quest comments, prompt texts) and approve each edit in CHIM Chat. Nothing above needs it.'}),
-            el('p', {class: 'hint', text: 'Works only in a browser on the computer that runs the server, opened at localhost. A web server sign-in is not enough.'}),
-            pairingLink('Open live game pairing')));
 
     // ---- Route
     const route = async ({focus = false} = {}) => {
@@ -658,7 +648,6 @@
                 el('p', {class: 'hint', text: 'Bound to an object in Skyrim through CHIM Chat. Shown here read-only.'}),
                 el('div', {class: 'npc-grid narrators-grid'}, data.objects.map(objectCard))));
         }
-        sections.push(el('details', {class: 'narrator-shared'}, el('summary', {text: 'Advanced · Live game pairing'}), advancedSection()));
         show('directory', 'Narrators', sections, {
             focus,
             dirty: () => Object.keys(draft).length > 0,
@@ -1147,7 +1136,6 @@
         // Outside the form, so the voice preview is never submitted, saved or counted as an unsaved change.
         // A new narrator has no saved voice yet, so it says where the preview appears instead of showing a dead panel.
         const voiceLater = voice ? null : el('p', {class: 'hint narrators-voice-later', text: 'Voice preview appears here once this narrator is created: it plays the saved voice through its profile.'});
-        const foot = el('p', {class: 'narrators-foot'}, 'Optional: ', pairingLink('Live game pairing'), ' reviews these settings in a running game and approves each edit in CHIM Chat.');
         title.id = 'narrators-editor-h1';
 
         // Skyrim checkpoint: ticked when the editor opens, so a save reaches the last checkpoint Skyrim reported by default.
@@ -1440,7 +1428,7 @@
             el('div', {class: 'narrators-editor-title'}, title, chips),
             el('div', {class: 'narrators-editor-actions'}, retire, discard, save));
         show('editor', item ? (base0.name || 'Unnamed narrator') : 'New narrator', [
-            crumbs(item ? (base0.name || 'Unnamed narrator') : 'New narrator'), head, notice, errors, form, voice?.section, voiceLater, el('details', {class: 'narrator-shared'}, el('summary', {text: 'Save and sync options'}), target.card, foot),
+            crumbs(item ? (base0.name || 'Unnamed narrator') : 'New narrator'), head, notice, errors, form, voice?.section, voiceLater, el('details', {class: 'narrator-shared'}, el('summary', {text: 'Save and sync options'}), target.card),
         ].filter(Boolean), {
             focus,
             dirty,

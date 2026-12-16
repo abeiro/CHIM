@@ -1,8 +1,9 @@
 // The chat window's Profile menu and Add BGL button, as in the original CHIM chatbox: for the NPC who
 // answers when the chat opens, it shows and changes the assigned profile, the profile's Random LLM switch,
 // the NPC's Middle Term Memory switch and the configured connectors, and adds the NPC to Background Life
-// or removes them. ChatView owns the page and the opening; this class owns only these server reads and
-// writes, which use the edit routes (profile) and the same route as the Background Life page (rules).
+// or removes them. It also reads every profile's label for the private narrator form's Profile choice.
+// ChatView owns the page and the opening; this class owns only these server reads and writes, which use the
+// edit routes (profile) and the same route as the Background Life page (rules).
 
 #pragma once
 
@@ -24,6 +25,7 @@ namespace chim {
     public:
         static constexpr auto SET_PROFILE_FUNCTION = "chim4ChatSetProfile";
         static constexpr auto SET_BGL_FUNCTION = "chim4ChatSetBgl";
+        static constexpr auto SET_NARRATOR_PROFILES_FUNCTION = "chim4ChatSetNarratorProfiles";
         static constexpr auto EDIT_PATH = "/api/v1/edit/";
         // The two switches the menu offers, as ConfigManager names them.
         static constexpr auto RANDOM_KEY = "dialogue.connector.rotate";
@@ -55,6 +57,9 @@ namespace chim {
         // Reads, one after another, the LLM Model, the slotted profiles, the NPC record, the NPC's settings and
         // the profile's settings, then shows the menu. Any failure shows it as unavailable.
         static void read();
+        // Reads every profile's label for the narrator form's Profile choice, whoever answers. A failed read is
+        // logged and leaves that choice with Default and the profile IDs it already has.
+        static void readNarratorProfiles();
         // A GET whose 200 JSON object answer is handed to argOnBody on the game thread while this opening is current.
         static void fetch(const std::string& argPath, std::function<void(const nlohmann::json&)> argOnBody);
         // Writes one profile or NPC setting override at the revision last read, then reads everything again.
