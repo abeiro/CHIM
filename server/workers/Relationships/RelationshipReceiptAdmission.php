@@ -56,19 +56,24 @@ final class RelationshipReceiptAdmission
             return null;
         }
 
+        $witness = $origin->exchangeWitness() + ['request_id' => $request, 'chain_id' => $chain];
+        if (isset($payload['relationship_origin']['stream_final'])) {
+            $witness['stream_final'] = $payload['relationship_origin']['stream_final'];
+        }
         $proofs = RelationshipSession::recordProof(
             $playthrough, $origin->pair, $grant, $origin->exchange, $receipt->messageId, $eventId, $origin->speakerSide,
-            hash('sha256', $text), $origin->exchangeWitness() + ['request_id' => $request, 'chain_id' => $chain], ($settlement['applied'] ?? null) === true
+            hash('sha256', $text), $witness, ($settlement['applied'] ?? null) === true
         );
 
-        if (count($proofs) !== count($origin->messages)) {
+        $complete = self::completeWitness($proofs);
+        if ($complete === null) {
             return null;
         }
         $matched = [];
         $hasTarget = $origin->inputEvent !== null;
         foreach ($proofs as $proof) {
             $id = (int) $proof['message_id'];
-            if (!in_array($id, $origin->messages, true)) {
+            if (!in_array($id, $complete['message_ids'], true)) {
                 return null;
             }
             $row = ContextEvent::find((int) $proof['event_id']);
@@ -83,31 +88,58 @@ final class RelationshipReceiptAdmission
             $hasTarget = $hasTarget || $proof['speaker_side'] === 'target';
         }
 
-        return $hasTarget && count($matched) === count($origin->messages)
+        return $hasTarget && count($matched) === count($complete['message_ids'])
             ? ['version' => 1, 'evidence_id' => $origin->exchange]
             : null;
+    }
+
+    /**
+     * Proofs are read in queue order regardless of playback report order. A batch repeats the full list.
+     * A stream must grow by exactly one ID per line and end with a seal. Every other field must match.
+     */
+    private static function completeWitness(array $proofs): ?array {
+        if ($proofs === [] || count($proofs) > 8) {
+            return null;
+        }
+        $ids = array_map('intval', array_column($proofs, 'message_id'));
+        $witness = null;
+        foreach ($proofs as $index => $proof) {
+            $metadata = json_decode($proof['origin'], true);
+            if (!is_array($metadata)) {
+                return null;
+            }
+            if (array_key_exists('stream_final', $metadata)) {
+                if ($metadata['stream_final'] !== ($index === count($ids) - 1)
+                    || ($metadata['message_ids'] ?? null) !== array_slice($ids, 0, $index + 1)) {
+                    return null;
+                }
+                $metadata['message_ids'] = $ids;
+                $metadata['stream_final'] = true;
+            }
+            if (($metadata['message_ids'] ?? null) !== $ids || ($witness !== null && $witness !== $metadata)) {
+                return null;
+            }
+            $witness = $metadata;
+        }
+
+        return $witness;
     }
 
     /** Reconstructs one exact acknowledged exchange from surviving hashed context. */
     public static function capture(string $playthrough, string $exchange, array $proofs): ?array
     {
-        if ($proofs === [] || count($proofs) > 8) {
+        $metadata = self::completeWitness($proofs);
+        if ($metadata === null
+            || !is_int($metadata['affinity_baseline_revision'] ?? null) || $metadata['affinity_baseline_revision'] < 0
+            || !is_int($metadata['type_baseline_revision'] ?? null) || $metadata['type_baseline_revision'] < 0
+        ) {
             return null;
         }
         $lines = [];
-        $witness = null;
         $pair = null;
         $original = null;
         $targetSpoke = false;
         foreach ($proofs as $proof) {
-            $metadata = json_decode($proof['origin'], true);
-            if (!is_array($metadata) || ($witness !== null && $witness !== $metadata)
-                || !is_int($metadata['affinity_baseline_revision'] ?? null) || $metadata['affinity_baseline_revision'] < 0
-                || !is_int($metadata['type_baseline_revision'] ?? null) || $metadata['type_baseline_revision'] < 0
-            ) {
-                return null;
-            }
-            $witness = $metadata;
             $message = (int) $proof['message_id'];
             $side = $proof['speaker_side'];
             $origin = RelationshipPublishedOrigin::read(
@@ -132,13 +164,13 @@ final class RelationshipReceiptAdmission
             $lines[$message] = ['speaker' => $side, 'text' => $text];
             $targetSpoke = $targetSpoke || $side === 'target' || $input !== null;
         }
-        if (!$targetSpoke || count($lines) !== count($witness['message_ids'])
+        if (!$targetSpoke || count($lines) !== count($metadata['message_ids'])
             || count($lines) + (int) ($original !== null) > 8
         ) {
             return null;
         }
         $ordered = $original === null ? [] : [['speaker' => 'target', 'text' => $original]];
-        foreach ($witness['message_ids'] as $id) {
+        foreach ($metadata['message_ids'] as $id) {
             if (!isset($lines[$id])) {
                 return null;
             }
@@ -147,8 +179,8 @@ final class RelationshipReceiptAdmission
 
         return [
             'pair' => $pair, 'lines' => $ordered, 'proofs' => $proofs,
-            'affinity_baseline_revision' => $witness['affinity_baseline_revision'],
-            'type_baseline_revision' => $witness['type_baseline_revision'],
+            'affinity_baseline_revision' => $metadata['affinity_baseline_revision'],
+            'type_baseline_revision' => $metadata['type_baseline_revision'],
         ];
     }
 
