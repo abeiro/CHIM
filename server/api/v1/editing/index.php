@@ -909,11 +909,15 @@ try {
             if ($editMethod === 'PATCH') {
                 $editor->updateSettingPair($editEntity, [$editKey[0]], readEditBody());
             }
-            sendJsonResponse(200, $editor->readSettings($editEntity, [$editKey[0]]));
+            sendJsonResponse(200, $editEntity === 'npc' && ($_GET['wheel'] ?? null) === '1'
+                ? $editor->npcWheelSettings([$editKey[0]])
+                : $editor->readSettings($editEntity, [$editKey[0]]));
         } elseif (count($editKey) === 3) {
             requireEditMethod($editMethod, ['PATCH']);
             $editor->updateSetting($editEntity, [$editKey[0]], $editKey[2], readEditBody());
-            sendJsonResponse(200, $editor->readSettings($editEntity, [$editKey[0]]));
+            sendJsonResponse(200, $editEntity === 'npc' && ($_GET['wheel'] ?? null) === '1'
+                ? $editor->npcWheelSettings([$editKey[0]])
+                : $editor->readSettings($editEntity, [$editKey[0]]));
         } else {
             throw EditError::notFound('Unknown settings path.');
         }
@@ -1124,6 +1128,10 @@ try {
         }
         $values = readEditBody();
         $item = $editor->update($editEntity, $editKey, $values);
+        if ($editEntity === 'npc' && ($_GET['wheel'] ?? null) === '1') {
+            sendJsonResponse(200, $editor->npcWheelSettings($editKey));
+            return;
+        }
         $result = ['item' => $item];
         if ($editEntity === 'npc' && array_key_exists('expected_profile_hash', $values)) {
             $result['profile_hash'] = \Chim\Core\Entities\System\NpcProfileRevision::hash($item);

@@ -201,9 +201,92 @@
         }
     }
 
+    var switches = document.getElementById('npc-switches');
+    var buttons = Array.prototype.slice.call(switches.querySelectorAll('button'));
+    var notice = switches.querySelector('small');
+    var saved = null;
+    var pending = null;
+    var timer;
+
+    // Keep the confirmed snapshot intact until the server returns the next one.
+    function paintSwitches(message) {
+        notice.textContent = message;
+        buttons.forEach(function (button) {
+            var key = button.dataset.key;
+            var field = saved && saved[key];
+            var saving = pending === key;
+            var on = field && (saving ? !field.on : field.on);
+            button.disabled = !field || !!field.reason;
+            button.setAttribute('aria-disabled', button.disabled || (pending && !saving) ? 'true' : 'false');
+            button.setAttribute('aria-checked', on ? 'true' : 'false');
+            button.querySelector('span').textContent = !field ? '—' : (on ? 'On' : 'Off') +
+                (saving ? '…' : field.reason ? ' · ' + field.reason : '');
+        });
+    }
+
+    // A timeout has an unknown outcome. Don't repeat the write with a stale revision.
+    function failSwitches() {
+        clearTimeout(timer);
+        pending = null;
+        paintSwitches(saved ? 'Save unconfirmed. Reopen to check.' : 'Settings unavailable. Reopen to retry.');
+        buttons.forEach(function (button) {
+            button.disabled = true;
+            button.setAttribute('aria-disabled', 'true');
+        });
+    }
+
+    function requestSwitches(key) {
+        if (pending !== null || handedOver || !wheelNpc) { return; }
+        pending = key;
+        var request = {action: 'wheelSettings', opening: opening, id: wheelNpc.settingsId, key: key};
+        if (key) {
+            request.on = !saved[key].on;
+            request.expected = saved[key].expected;
+        }
+        paintSwitches(key ? '' : 'Loading settings…');
+        timer = setTimeout(failSwitches, 15000);
+        try { window.chim4MasterMenuCommand(JSON.stringify(request)); }
+        catch (error) { failSwitches(); }
+    }
+
+    window.chim4WheelSettings = function (json) {
+        var reply;
+        try { reply = JSON.parse(json); } catch (error) { return; }
+        if (!reply || !wheelNpc || reply.opening !== opening || pending === null || reply.key !== pending) { return; }
+        clearTimeout(timer);
+        var data = reply.settings && reply.settings.wheel;
+        if (reply.settings && data === null) {
+            switches.hidden = true;
+            wheel.classList.remove('has-switches');
+            pending = null;
+            return;
+        }
+        if (!data || !buttons.every(function (button) {
+            var key = button.dataset.key;
+            var field = data[key];
+            return field && typeof field.on === 'boolean' && typeof field.reason === 'string' &&
+                (key === 'dynamic_profile' ? [null, 0, 1].indexOf(field.expected) !== -1 : /^[a-f0-9]{64}$/.test(field.expected));
+        }) || (pending && data[pending].on === saved[pending].on)) {
+            failSwitches();
+            return;
+        }
+        saved = data;
+        pending = null;
+        paintSwitches('');
+    };
+
+    buttons.forEach(function (button) {
+        button.addEventListener('click', function () { requestSwitches(button.dataset.key); });
+    });
+
     // Shows the wheel for the plugin's NPC, or the full menu when there is none.
     function showWheel(npc) {
+        clearTimeout(timer);
+        pending = saved = null;
         wheelNpc = npc;
+        switches.hidden = !npc || !npc.settingsId;
+        wheel.classList.toggle('has-switches', !switches.hidden);
+        if (!switches.hidden) { requestSwitches(''); }
         wheel.hidden = !npc;
         modal.hidden = !!npc;
         if (!npc) { return; }
@@ -242,6 +325,7 @@
         var text = function (value, length) { return typeof value === 'string' ? value.slice(0, length) : ''; };
         return {name: text(npc.name, 128), race: text(npc.race, 64), location: text(npc.location, 96),
             managed: npc.managed === true, active: npc.active === true, follower: npc.follower === true,
+            settingsId: npc.managed && !npc.dead && typeof npc.settingsId === 'string' && /^[1-9][0-9]{0,18}$/.test(npc.settingsId) ? npc.settingsId : '',
             dead: npc.dead === true, portrait: text(npc.portrait, 256),
             portraitUrl: /^http:\/\/[^\s"'<>]+$/.test(npc.portraitUrl) ? text(npc.portraitUrl, 512) : '', canRefresh: npc.canRefresh === true};
     }
@@ -257,13 +341,13 @@
         var box = wheelRing.getBoundingClientRect();
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);
-        if (event.target.closest && event.target.closest('button') || x * x + y * y < Math.pow(box.width * 0.27, 2)) { return; }
+        if (event.target.closest && event.target.closest('button, #npc-switches') || x * x + y * y < Math.pow(box.width * 0.27, 2)) { return; }
         var slot = Math.round((Math.atan2(y, x) + Math.PI / 2) / slotAngle);
         if ((slot + wheelSlots.length) % wheelSlots.length !== wheelIndex) { selectSlot(slot); }
     });
     // A click on the ring's open ground acts on the slot pointed at, so the mouse never has to land on a label.
     wheel.addEventListener('click', function (event) {
-        if (event.target.closest && event.target.closest('button')) { return; }
+        if (event.target.closest && event.target.closest('button, #npc-switches')) { return; }
         var box = wheelRing.getBoundingClientRect();
         var x = event.clientX - (box.left + box.width / 2);
         var y = event.clientY - (box.top + box.height / 2);

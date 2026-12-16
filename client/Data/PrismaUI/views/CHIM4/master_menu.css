@@ -370,6 +370,64 @@
     color: var(--chim-accent, #dfbe86);
 }
 #npc-wheel-help { max-width: 60em; margin: 0.4vh 0 0; font-size: clamp(13px, 1.8vh, 21px); color: var(--chim-text, #e9e5dc); }
+/* Leave the caption and the switches separate, even at the smallest menu scale. */
+#npc-wheel.has-switches .npc-wheel-ring { top: 40%; }
+#npc-wheel.has-switches .npc-wheel-caption { top: calc(40% + min(32vh, 43vw) + 1vh); }
+#npc-wheel.has-switches .npc-wheel-rule { display: none; }
+#npc-switches:not([hidden]) {
+    position: absolute;
+    bottom: 9.6vh;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    width: min(94vw, 94vh, 1120px);
+    gap: 0.55vh;
+    text-align: center;
+}
+#npc-switches button {
+    flex: 1;
+    padding: 0.6vh 0;
+    font: inherit;
+    font-size: clamp(12px, 1.8vh, 22px);
+    color: var(--chim-text, #e9e5dc);
+    background: var(--chim-surface, rgba(7, 8, 10, .86));
+    border: 1px solid var(--chim-frame-dim, #626262);
+    border-radius: 3px;
+    cursor: pointer;
+}
+#npc-switches span, #npc-switches small {
+    display: block;
+    color: var(--chim-text-muted, #bdb9af);
+    font-size: clamp(11px, 1.55vh, 19px);
+}
+#npc-switches [aria-checked="true"] span { color: var(--chim-enabled, #a6caa4); }
+#npc-switches span::before {
+    content: "";
+    display: inline-block;
+    width: 1.65em;
+    height: .85em;
+    margin-right: .45em;
+    vertical-align: -.06em;
+    border: 1px solid currentColor;
+    border-radius: 1em;
+    background: radial-gradient(circle at 26% 50%, currentColor .28em, transparent .32em);
+}
+#npc-switches [aria-checked="true"] span::before {
+    background: radial-gradient(circle at 74% 50%, currentColor .28em, transparent .32em);
+}
+#npc-switches button:disabled { opacity: .75; cursor: default; }
+#npc-switches button:enabled:hover, #npc-wheel #npc-switches button:focus,
+#npc-wheel #npc-switches button[data-ml-focused] {
+    border-color: var(--chim-accent, #dfbe86);
+    color: var(--chim-accent, #dfbe86);
+}
+#npc-switches small {
+    position: absolute;
+    top: 100%;
+    width: 100%;
+    color: var(--chim-accent, #dfbe86);
+    text-shadow: 0 1px 3px #000;
+}
 .npc-wheel-rule {
     position: absolute;
     left: 50%;
