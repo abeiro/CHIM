@@ -2508,8 +2508,8 @@ final class ConfigManager
         ],
         self::VISION_BACKGROUND_LOCATION_REFRESH_HOURS => [
             'unit' => 'hours',
-            'type' => 'int', 'range' => [1, 720], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Real hours before the look of a place is described again.',
+            'type' => 'int', 'range' => [1, 720], 'default' => 720, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Real hours before the look of a place is described again. Places rarely change, so the default is 30 days.',
         ],
         self::VISION_GALLERY_KEEP_IMAGES => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,

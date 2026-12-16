@@ -1,8 +1,8 @@
 # VisionManager
 
 Background vision: the game sends a frame of its window now and then while the
-player stands idle, and the server describes what an NPC or the place looks
-like and keeps the text. A later reply reads the stored text from the database
+player stands idle, and a few seconds after the player arrives at a place, and
+the server describes what an NPC or the place looks like and keeps the text. A later reply reads the stored text from the database
 and calls no provider.
 
 ## Store
@@ -37,8 +37,11 @@ when all pass:
    profile for an NPC, the default rule for a place);
 3. the subject is not locked, has no authored text, and its last frame is older
    than its refresh time (`vision.background.npc_refresh_hours`,
-   `vision.background.location_refresh_hours`, never under one hour);
-4. `vision.background.interval_seconds` since the newest frame of any subject;
+   `vision.background.location_refresh_hours`, never under one hour). A place
+   whose frames never gave a look waits only the hour;
+4. `vision.background.interval_seconds` since the newest frame of any subject,
+   except for a place that has no look yet, so the game can describe a place
+   as the player arrives;
 5. fewer than `vision.background.calls_per_hour` frames in the last real hour;
 6. fewer than `vision.background.subjects_per_session` subjects this session.
 
@@ -193,7 +196,8 @@ caps like any other call.
 
 ## Privacy
 
-The frame is the whole game window, HUD and subtitles included. It is held in
+The frame is the whole game window; the game hides its interface while taking
+it, as for a Soulgaze key press. It is held in
 memory only, never logged or written to disk, and dropped once described; only
 the short text is stored.
 

@@ -300,8 +300,16 @@ the camera's view with a clear line of sight (at most 8). One frame at a time; a
 cancels a frame in flight and Soulgaze always goes first. The plugin follows the server's
 interval and caps, and the server enforces them again.
 
-The frame is the whole window, HUD and subtitles included. It stays in memory, is sent once and
-is never written to disk. Not available in VR.
+Arrivals: when the player enters a location not yet done this session, the place gets one frame
+4 seconds after the arrival and the last cell change, before any NPC. The player may be moving;
+every other check above still applies. The frame skips the interval (the server skips it too for
+a place with no look yet) but keeps the hourly and session caps and any wait the last answer
+asked for. A place the server already has a fresh look of answers `fresh` and is not sent to a
+provider.
+
+The frame is the whole window. Skyrim's interface is hidden for a moment while it is taken, as
+for a Soulgaze key press. It stays in memory, is sent once and is never written to disk. Not
+available in VR.
 
 Not verified in game or against a live server.
 

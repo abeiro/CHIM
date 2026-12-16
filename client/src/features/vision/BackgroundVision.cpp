@@ -8,9 +8,9 @@
 #include "features/context/ContextEvents.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
+#include "features/vision/InterfaceHide.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/UseSoulGaze.h"
-#include "features/vision/WindowCapture.h"
 #include "net/ApiClient.h"
 #include "skyrim/ActorsInView.h"
 
@@ -116,6 +116,12 @@ namespace chim {
         cellChangedAtMs.store(steadyMs());
     }
 
+    void BackgroundVision::onPlayerLocationChanged(RE::FormID argLocation) {
+        // The time is stored first, so a check that sees the new place also sees its arrival time.
+        arrivedAtMs.store(steadyMs());
+        arrivalLocation.store(argLocation);
+    }
+
     void BackgroundVision::onPartnerEquipmentChanged(RE::FormID argPartner, std::uint64_t argReadyEpoch, std::int64_t argObservedTm) {
         // Off with the ini switch, like every other part of background vision. The report carries the
         // session of the exchange's own load, which the server checks against the load it recorded;
@@ -165,7 +171,20 @@ namespace chim {
         // Read before the scene is judged quiet: a menu that opens from here on, on any thread, stops
         // this check's capture before it starts or before its frame is sent.
         const auto menusSeen = menuOpenings.load();
-        if (!policy.enabled || busy.load() || Soulgaze::get().isBusy() || UseSoulGaze::get().isBusy() || now < nextAllowedAt || !sceneIsQuiet(now)) {
+        // An arrival counts only while the player is still at that place and it is not done this session.
+        const auto  arrival = arrivalLocation.load();
+        const auto* player = RE::PlayerCharacter::GetSingleton();
+        const auto* location = player ? player->GetCurrentLocation() : nullptr;
+        const bool  arriving = arrival != 0 && location && location->GetFormID() == arrival && !settledLocations.contains(arrival);
+        if (arrival != 0 && !arriving) {
+            auto expected = arrival;
+            arrivalLocation.compare_exchange_strong(expected, 0);
+        }
+        // An arrival skips the interval between frames, as the server does for a place without a look, but
+        // still waits as long as the last answer asked.
+        const auto allowedAt = arriving ? retryAt : nextAllowedAt;
+        if (!policy.enabled || busy.load() || Soulgaze::get().isBusy() || UseSoulGaze::get().isBusy() || now < allowedAt ||
+            !sceneIsQuiet(now, arriving)) {
             return;
         }
 
@@ -176,7 +195,7 @@ namespace chim {
         if (countedAt.size() >= policy.callsPerHour || countedThisSession >= policy.subjectsPerSession) {
             return;
         }
-        auto subject = chooseSubject();
+        auto subject = chooseSubject(arriving);
         if (subject.formId != 0) {
             startCapture(session, std::move(subject), menusSeen);
         }
@@ -191,6 +210,7 @@ namespace chim {
         policyPending = false;
         policyAskedAt = {};
         nextAllowedAt = {};
+        retryAt = {};
         stillSince = Clock::now();
         countedThisSession = 0;
         settledNpcs.clear();
@@ -264,7 +284,7 @@ namespace chim {
         lastCameraRotation = cameraRotation;
     }
 
-    bool BackgroundVision::sceneIsQuiet(Clock::time_point argNow) const {
+    bool BackgroundVision::sceneIsQuiet(Clock::time_point argNow, bool argArrival) const {
         // Soulgaze's check covers CHIM's own windows, item and dialogue menus, the console, loading and pause.
         // A focused PrismaUI view of any plugin counts too, as the CHIM windows' own gates count it: such
         // a window may not pause the game, and it would be in the frame.
@@ -287,11 +307,16 @@ namespace chim {
             return false;
         }
         const auto sinceCellChange = std::chrono::milliseconds(steadyMs() - cellChangedAtMs.load());
+        if (argArrival) {
+            const auto sinceArrival = std::chrono::milliseconds(steadyMs() - arrivedAtMs.load());
+            return sinceCellChange >= ARRIVAL_SETTLE_TIME && sinceArrival >= ARRIVAL_SETTLE_TIME;
+        }
         return sinceCellChange >= CELL_SETTLE_TIME && argNow - stillSince >= IDLE_TIME;
     }
 
-    BackgroundVision::Subject BackgroundVision::chooseSubject() const {
-        // An NPC close by is preferred over the place, so a companion's look is learnt first.
+    BackgroundVision::Subject BackgroundVision::chooseSubject(bool argPlaceFirst) const {
+        // An NPC close by is preferred over the place, so a companion's look is learnt first, except
+        // right after an arrival, when the new place comes first.
         Subject subject;
         // Only NPCs the server manages are listed: it resolves these ids to its own names.
         RE::FormID nearestNew = 0;
@@ -306,17 +331,16 @@ namespace chim {
                 nearestNew = actor.formId;
             }
         }
-        if (nearestNew != 0) {
+        // The place itself, once per session.
+        const auto*      player = RE::PlayerCharacter::GetSingleton();
+        const auto*      location = player ? player->GetCurrentLocation() : nullptr;
+        const RE::FormID place = location && !settledLocations.contains(location->GetFormID()) ? location->GetFormID() : 0;
+        if (nearestNew != 0 && (!argPlaceFirst || place == 0)) {
             subject.isNpc = true;
             subject.formId = nearestNew;
             return subject;
         }
-        // No new NPC close by: the place itself, once per session.
-        const auto* player = RE::PlayerCharacter::GetSingleton();
-        const auto* location = player ? player->GetCurrentLocation() : nullptr;
-        if (location && !settledLocations.contains(location->GetFormID())) {
-            subject.formId = location->GetFormID();
-        }
+        subject.formId = place;
         return subject;
     }
 
@@ -367,8 +391,9 @@ namespace chim {
                 outcome.result = "not_captured";
                 try {
                     // The frame lives only in this block: it is sent once and released, never written to disk.
-                    // The menu count is compared once more after the capture, before anything is sent.
-                    const auto image = captureSkyrimWindow(hwnd, session.localEpoch, token);
+                    // The menu count is compared once more after the capture, before anything is sent. The
+                    // interface is hidden for the capture, as for a Soulgaze key press.
+                    const auto image = InterfaceHide::capture(tasks, hwnd, session.localEpoch, token);
                     if (image && !token.stop_requested() && menuOpenings.load() == argMenusSeen && LoadEpoch::matches(session)) {
                         outcome = readAnswer(ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers));
                     }
@@ -423,6 +448,7 @@ namespace chim {
         }
         const auto now = Clock::now();
         nextAllowedAt = now + std::max(policy.interval, argOutcome.wait);
+        retryAt = now + argOutcome.wait;
         if (argOutcome.counted) {
             countedAt.push_back(now);
             ++countedThisSession;

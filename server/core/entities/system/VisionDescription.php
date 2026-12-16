@@ -125,8 +125,10 @@ class VisionDescription extends AbstractVisionDescription
             return self::SKIP_FRESH;
         }
         $fromAbandonedFuture = $kind === self::KIND_NPC && $row['gamets'] !== null && $row['gamets'] > $gamets;
+        // A place whose frames never gave a look (unseen, provider failed) is tried again after the hour, not the long refresh.
+        $placeWithoutLook = $kind === self::KIND_LOCATION && !self::hasText($row['description']);
 
-        return $waited < $refreshSeconds && !$fromAbandonedFuture ? self::SKIP_FRESH : null;
+        return $waited < $refreshSeconds && !$fromAbandonedFuture && !$placeWithoutLook ? self::SKIP_FRESH : null;
     }
 
     /**
