@@ -297,35 +297,6 @@ final class CharacterCreation
             'confirmed' => $confirmed, 'rid' => $confirmed ? $row['bound_rid'] : null];
     }
 
-    /**
-     * True when $id is a placed created NPC whose appearance is still empty: only those get an appearance described
-     * from their first portrait. A cheap read before any provider call; fillEmptyAppearance() checks again.
-     */
-    public static function wantsAppearance(Connection $db, int $id): bool
-    {
-        return $db->fetchOne("SELECT 1 FROM core_npc n JOIN core_character_creation c ON c.character_id=n.character_id
-            WHERE n.character_id=? AND c.creation_key IS NOT NULL AND btrim(COALESCE(n.appearance,''))=''", [$id]) !== false;
-    }
-
-    /**
-     * Writes $text as the appearance of placed created NPC $id only while it is still empty, checked under the NPC row
-     * lock in the same transaction as the write, so an appearance an author saved meanwhile is never replaced.
-     * Returns whether it wrote.
-     */
-    public static function fillEmptyAppearance(Connection $db, EntityEditor $editor, int $id, string $text): bool
-    {
-        return $db->transactional(static function () use ($db, $editor, $id, $text): bool {
-            $current = $db->fetchOne('SELECT n.appearance FROM core_npc n JOIN core_character_creation c ON c.character_id=n.character_id
-                WHERE n.character_id=? AND c.creation_key IS NOT NULL FOR UPDATE OF n', [$id]);
-            if ($current === false || trim((string) $current) !== '') {
-                return false;
-            }
-            // The editor keeps the profile revision, as for an appearance written from the gallery.
-            $editor->update('npc', [(string) $id], ['appearance' => $text]);
-            return true;
-        });
-    }
-
     /** Save the physical settings separately from ordinary biography edits. Lock out concurrent placement. */
     public static function save(Connection $db, int $id, array $body, ?array $catalog = null): array
     {

@@ -678,6 +678,9 @@ final class ConfigManager
     // Soulgaze gallery: keep the frames the player asked for (key, chat menu, Use Soul Gaze), and how much space it may take.
     public const VISION_GALLERY_KEEP_IMAGES = 'vision.gallery.keep_images';
     public const VISION_GALLERY_MAX_MEGABYTES = 'vision.gallery.max_megabytes';
+    // Portrait appearance: an empty NPC appearance described from the NPC's new automatic portrait (PortraitAppearance).
+    public const VISION_PORTRAIT_APPEARANCE_MODE = 'vision.portrait_appearance.mode';
+    public const VISION_PORTRAIT_APPEARANCE_CALLS_PER_HOUR = 'vision.portrait_appearance.calls_per_hour';
     // NPC perception: the game's point-of-view scan of what an NPC can see, read into that NPC's prompt.
     public const PERCEPTION_ENABLED = 'perception.enabled';
     public const PERCEPTION_MAX_AGE_MINUTES = 'perception.max_age_minutes';
@@ -2527,6 +2530,17 @@ final class ConfigManager
             'unit' => 'MB',
             'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
+        ],
+        // created keeps every other NPC from a paid call until the player chooses all.
+        self::VISION_PORTRAIT_APPEARANCE_MODE => [
+            'type' => 'choice', 'choices' => ['off', 'created', 'all'], 'choice_labels' => ['Off', 'Created characters', 'Every NPC'],
+            'default' => 'created', 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Fills an empty NPC appearance from the NPC portrait the game takes, with one vision call per NPC. created: only characters made in the Character Creator. all: every NPC except objects and locked profiles. A written appearance is never replaced.',
+        ],
+        self::VISION_PORTRAIT_APPEARANCE_CALLS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [1, 120], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most appearances described from portraits per real hour. An NPC over the limit keeps an empty appearance until its portrait is refreshed.',
         ],
         self::PERCEPTION_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
