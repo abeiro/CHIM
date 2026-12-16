@@ -250,6 +250,41 @@ final class LocationDAO
     }
 
     /**
+     * Stores the locations the player has been to in one playthrough. With $complete the given set replaces the
+     * stored one (the game's list after a load); otherwise the given locations are added (one just entered).
+     *
+     * @param list<int> $locationIds
+     */
+    public static function saveVisited(string $playthroughId, array $locationIds, bool $complete): void
+    {
+        $connection = self::getInstance()->connection();
+        $connection->transactional(static function (Connection $connection) use ($playthroughId, $locationIds, $complete): void {
+            if ($complete) {
+                $connection->executeStatement('DELETE FROM core_location_visited WHERE playthrough_id = :playthrough', ['playthrough' => $playthroughId]);
+            }
+            foreach (array_values(array_unique($locationIds)) as $locationId) {
+                $connection->executeStatement(
+                    'INSERT INTO core_location_visited (playthrough_id, location_id) VALUES (:playthrough, :location) ON CONFLICT DO NOTHING',
+                    ['playthrough' => $playthroughId, 'location' => $locationId]
+                );
+            }
+        });
+    }
+
+    /**
+     * Returns the IDs of the locations the player has been to in one playthrough.
+     *
+     * @return list<int>
+     */
+    public static function visitedIds(string $playthroughId): array
+    {
+        return array_map('intval', self::getInstance()->connection()->fetchFirstColumn(
+            'SELECT location_id FROM core_location_visited WHERE playthrough_id = :playthrough',
+            ['playthrough' => $playthroughId]
+        ));
+    }
+
+    /**
      * Stores whether a location is cleared in one playthrough; the last observation wins.
      */
     public static function saveState(string $playthroughId, int $locationId, bool $cleared, DateTimeImmutable $now): void

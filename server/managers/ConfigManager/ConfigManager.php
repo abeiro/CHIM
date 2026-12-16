@@ -697,6 +697,8 @@ final class ConfigManager
     public const BGL_AUTO_ENROLL_ENABLED = 'bgl.auto_enroll.enabled';
     public const BGL_AUTO_ENROLL_MIN_EVENTS = 'bgl.auto_enroll.min_events';
     public const BGL_AUTO_DRIVE_ENABLED = 'bgl.auto_drive.enabled';
+    // The Background Life map shows every place instead of only those the player has been to.
+    public const BGL_MAP_REVEAL_ALL = 'bgl.map_reveal_all';
     public const BGL_AUTO_DRIVE_MIN_EVENTS = 'bgl.auto_drive.min_events';
     public const BGL_SCHEDULE = 'bgl.schedule';
     public const BGL_CONTROL = 'bgl.control';
@@ -2023,6 +2025,10 @@ final class ConfigManager
             'description' => 'Gives this NPC a background life while the player is away.',
         ],
         // A stored opt-out wins over the default. Drive is a separate opt-in for automatically enrolled NPCs.
+        self::BGL_MAP_REVEAL_ALL => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Show every place on the Background Life map. Off shows only the places you have been to in this playthrough, and the places inside them.',
+        ],
         self::BGL_AUTO_ENROLL_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Add NPCs to Background Life in Observe after they have spoken to you and shared enough events. Their normal routines continue. Turning this off stops new enrollments.',

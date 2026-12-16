@@ -631,10 +631,14 @@ is a map with a side panel. `ui/assets/roleplay-bgl-map.js` draws the map;
   **Run now**, **Plant a thought** (Inception), and **Re-send** / **Release…**
   for a driven NPC, then its five newest entries. A place shows its tags, its
   hold and town, the NPCs there and the towns or places in it.
-- **Discovery.** When `GET /bgl/map` places carry `discovered`, a
-  **Discovered only** toggle (on by default) hides the undiscovered ones, and an
-  NPC in one reads "An undiscovered place in <hold>". Without that field
-  everything is shown.
+- **Discovery.** The game reports the locations the player has been to
+  (`POST /api/v1/locations/visited`: every location with a fast-travel map
+  marker after each load, and each location on entry). `GET /bgl/map` then marks
+  each place `discovered` when the player has been to it or to a place it lies
+  in, the map hides the rest, and an NPC in one reads "An undiscovered place in
+  <hold>". The global setting `bgl.map_reveal_all` (off by default) leaves the
+  field out, as does a playthrough with no visit reported yet, and everything is
+  shown.
 - **History** (`&bgl_tab=history`, or `&character=N`, `&kind=` or `&q=`) is the
   journal table with its NPC, type and text filters, as before.
 

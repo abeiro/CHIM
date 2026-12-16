@@ -128,10 +128,9 @@
         const hasTerrain = [...tiles.values()].some(list => list.length > 0);
         const tileIndex = new Map(levels.map(level => [level, new Map(tiles.get(level).map(tile => [tile.x + ',' + tile.y, tile]))]));
         let loadingTiles = 0;
-        // Discovery is optional: shown only when the catalog says, per place, whether this playthrough has discovered it.
-        const knowsDiscovery = places.some(p => typeof p.discovered === 'boolean');
-        let onlyDiscovered = knowsDiscovery;
-        const shown = p => !onlyDiscovered || p.discovered !== false;
+        // Only the places the player has been to: the catalog marks them unless the global setting bgl.map_reveal_all
+        // is on (or the game has reported no visit yet), and then every place is shown.
+        const shown = p => p.discovered !== false;
 
         const B = (() => {
             if (!own.length) return map.id === 'skyrim' ? {...DEFAULT_BOUNDS}
@@ -215,11 +214,7 @@
         const tip = document.createElement('div');
         tip.className = 'bgl-map-tip';
         tip.hidden = true;
-        const disc = document.createElement('button');
-        disc.type = 'button';
-        disc.className = 'bgl-map-discovered';
-        disc.hidden = !knowsDiscovery;
-        host.append(canvas, crumbs, zoom, legend, hint, tip, disc);
+        host.append(canvas, crumbs, zoom, legend, hint, tip);
         const ctx = canvas.getContext('2d');
 
         // ---- View
@@ -767,11 +762,6 @@
             });
             canvas.setAttribute('aria-label', `Map of ${parts.map(p => p.text).join(', ')}. Arrow keys pan, plus and minus zoom, Escape steps out. The roster beside the map lists every NPC.`);
         };
-        const renderDiscovered = () => {
-            disc.setAttribute('aria-pressed', String(onlyDiscovered));
-            const found = places.filter(p => !isHold(p) && p.discovered === true).length;
-            disc.textContent = `${onlyDiscovered ? '☑' : '☐'} Discovered only · ${found} of ${places.filter(p => !isHold(p)).length}`;
-        };
 
         // ---- Navigation
         const goWorld = () => { openedHold = null; openedTown = null; animateTo(fitAll()); };
@@ -920,13 +910,11 @@
             if (!button) return;
             if (button.dataset.zoom === 'fit') goWorld(); else zoomAt(button.dataset.zoom === 'in' ? 1.5 : 1 / 1.5, width / 2, height / 2);
         });
-        disc.addEventListener('click', () => { onlyDiscovered = !onlyDiscovered; renderDiscovered(); followCamera(); draw(); onSelect(selected, true); });
         const observer = new ResizeObserver(() => { measure(); draw(); });
         observer.observe(host);
 
         measure();
         renderCrumbs();
-        renderDiscovered();
         draw();
 
         return {
