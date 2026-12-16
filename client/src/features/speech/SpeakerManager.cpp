@@ -159,8 +159,8 @@ namespace chim {
         }
 
         // Game thread. Why an NPC line's speaker or NPC listener is busy in the game (Scene Safety), or nullptr.
-        // Lines of the player and the narrator, object NPCs, the game's own lines and bard songs (which
-        // replace the bard's performance scene) are never held.
+        // Lines of the player and the narrator, object NPCs, the game's own lines and bard songs with their
+        // introductions (which replace the bard's performance scene) are never held.
         const char* lineBusyReason(RE::FormID argSpeakerId, RE::FormID argListenerId, bool argGameLine, bool argBardSong) {
             if (argGameLine || argBardSong || argSpeakerId == SpeechLine::NARRATOR_ID || argSpeakerId == SpeechLine::PLAYER_ID) {
                 return nullptr;
@@ -1489,7 +1489,7 @@ namespace chim {
                             return;
                         }
                         // A scene or vanilla dialogue can still begin between the wait and this start.
-                        if (const auto* reason = lineBusyReason(line.speakerId, line.listenerId, line.gameLine, line.bardSong)) {
+                        if (const auto* reason = lineBusyReason(line.speakerId, line.listenerId, line.gameLine, line.bardSong || line.bardPerformance)) {
                             spdlog::info("speech_dropped_busy reason={} stage=start utterance_id={} {}", reason, line.utteranceId, playbackIds(line));
                             return;
                         }
@@ -1938,7 +1938,7 @@ namespace chim {
         }
         // The actors are read on the game thread. A task that times out counts as not busy, and the start
         // checks again; the answer is shared because such a task may still run after this wait returned.
-        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong]() {
+        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong || argLine.bardPerformance]() {
             auto answer = std::make_shared<std::atomic<const char*>>(nullptr);
             runOnGameThread([answer, speakerId, listenerId, gameLine, bard]() { answer->store(lineBusyReason(speakerId, listenerId, gameLine, bard)); });
             return answer->load();

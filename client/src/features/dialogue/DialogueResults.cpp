@@ -3182,6 +3182,7 @@ namespace chim {
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
         line.bardSong = result->value("bard_song", nlohmann::json(false)) == true;
+        line.bardPerformance = result->value("bard_performance", nlohmann::json(false)) == true;
         // Legacy wire name identifies book passages; it no longer makes audio mandatory.
         line.readingPassage = result->value("requires_audio", nlohmann::json(false)) == true;
         setMood(line, speech);
