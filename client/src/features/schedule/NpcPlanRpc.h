@@ -42,9 +42,6 @@ namespace chim {
         // slot without having issued (a seated NPC stands up first) is given HELPER_LIMIT.
         static constexpr std::chrono::seconds REISSUE_INTERVAL{3};
         static constexpr std::chrono::seconds HELPER_LIMIT{30};
-        // An issued walk whose NPC has not closed STALL_PROGRESS game units for STALL_LIMIT is asked for again.
-        static constexpr std::chrono::seconds STALL_LIMIT{15};
-        static constexpr float STALL_PROGRESS = 64.0f;
         // The longest a note or item hand-over may take to show in the recipient's inventory.
         static constexpr std::chrono::seconds HANDOVER_LIMIT{10};
 
@@ -78,8 +75,6 @@ namespace chim {
             State state = State::WALKING;
             std::string reason;
             std::chrono::steady_clock::time_point lastIssue;
-            // The distance to the target when the walk was last issued or last closed in.
-            float issueDistance = -1.0f;
             std::chrono::steady_clock::time_point handedAt;
             // The recipient's count of the item before the hand-over, to see it arrive.
             std::int32_t recipientBefore = 0;
@@ -100,7 +95,7 @@ namespace chim {
         // Checks the NPC, the target and the walk once, and moves the step on: walking, handing over, done or failed.
         void advance(Step& argStep);
 
-        // Asks for the approach offset and queues the walk, at most once per REISSUE_INTERVAL, and again when it stalls.
+        // Asks for the approach offset and queues the walk, at most once per REISSUE_INTERVAL.
         void issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);
 
         // Hands the item or note over; the step is done once the recipient holds it.
