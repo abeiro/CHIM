@@ -17,7 +17,8 @@
  * only when diary_nearby names them and nearby_sleep holds. A party grant never
  * stands in for either nearby grant. The same character is one author, party
  * first on a wait, and at most four are called. The grant must predate the job.
- * The lines and the one private call per author are those of RequestedDiaries.
+ * Each author reads its own dialogue history since its last diary page, with its profile;
+ * the one private call per author is that of RequestedDiaries.
  * Without a grant, the Auto Diary setting (ConfigManager::DIARY_AUTO_ENABLED,
  * resolved for the author: NPC, profile, NPC Defaults, Global) stands in for
  * every scope while it is On, for the destination the author has at that moment.
@@ -32,11 +33,15 @@ use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RequestedDiary;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ConfigManager\ConfigManager;
+use Chim\Managers\ContextManager\CommentHistory;
 use Chim\Managers\ContextManager\ContextEventType;
+use Chim\Managers\ContextManager\ContextManager;
+use Chim\Managers\ContextManager\DialogueContextRequest;
 use Chim\Managers\ContextManager\Normalizer\TimeSkipEventNormalizer;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
+use Chim\Managers\WorldManager\WorldManager;
 use Closure;
 use DomainException;
 use InvalidArgumentException;
@@ -53,6 +58,12 @@ final class WaitDiaries
     // Names the consent_id of an entry the Auto Diary setting allowed (settingConsent()).
     private const SETTING_CONSENT_VERSION = 'wait-diary.setting.v1';
     private const PLAYER_RID = '00000014';
+    // The history an author reads: its rough token room, the characters of all its lines and of the previous page.
+    private const HISTORY_TOKENS = 3000;
+    private const MAX_HISTORY_CHARS = 9000;
+    private const MAX_PREVIOUS_PAGE_CHARS = 1500;
+    // History lines that only set the scene; a history of nothing else gives no entry.
+    private const SETTING_ONLY_TYPES = ['location', 'time.skip'];
     // The player's name in the prompt when config.inc.php names none.
     private const UNNAMED_PLAYER = 'the traveller';
 
@@ -516,9 +527,11 @@ final class WaitDiaries
         if ($consent === null) {
             return 'no_consent';
         }
-        // Only lines the NPC had said by the end of the wait, at most readSources' default cap of 30.
+        // The NPC's own history up to the end of the wait, since its last diary page: what it said, heard and saw.
         $config = new ConfigManager();
-        $sources = RequestedDiary::readSources($wait['playthrough_id'], $characterId, [$wait['gamets'], $wait['gametm']]);
+        $lastPage = RequestedDiary::readLastPage($wait['playthrough_id'], $characterId, [$wait['gamets'], $wait['gametm']]);
+        $sources = self::historySources($wait, $characterId, $lastPage,
+            (int) $config->getForCharacter(ConfigManager::DIARY_HISTORY_EVENTS, $characterId));
         if ($sources === []) {
             return 'no_sources';
         }
@@ -526,12 +539,104 @@ final class WaitDiaries
         if ($connector === null || RequestedDiaries::destination($connector) !== $subject['destination']) {
             return 'stale_source';
         }
+        try {
+            $profile = RequestedDiaries::profileContext($subject);
+        } catch (DomainException $refusal) {
+            return $refusal->getMessage();
+        }
+        $previous = $lastPage === null || trim($lastPage['text']) === '' ? [] : [
+            'Your previous diary page, written earlier in your own words. Continue from it; do not repeat it: '
+            . json_encode(mb_substr(trim($lastPage['text']), 0, self::MAX_PREVIOUS_PAGE_CHARS), JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+        ];
+        $clock = WorldManager::clock($wait['gamets']);
 
         return ['changed' => false, 'subject' => $subject, 'consent' => $consent, 'digest' => $digest, 'sources' => $sources,
             'source_digest' => RequestedDiary::sourceDigest($characterId, $sources), 'connector' => $connector,
             'cooldown_seconds' => (int) $config->getForCharacter(ConfigManager::DIARY_COOLDOWN_SECONDS, $characterId),
             'instructions' => self::instructions((string) $config->getForCharacter(ConfigManager::DIARY_PROMPT, $characterId), $subject['name']),
+            'profile' => $profile, 'context' => $previous,
+            'history_heading' => $lastPage === null
+                ? 'What ' . $subject['name'] . ' lived recently, in chronological order (oldest first):'
+                : 'What ' . $subject['name'] . ' lived since the previous diary page, in chronological order (oldest first):',
+            'history_footer' => "Now: {$clock['date']}, {$clock['time']} ({$clock['period']}), just after the "
+                . ($provenance === RequestedDiary::PROVENANCE_AFTER_SLEEP ? 'sleep' : 'wait') . '.',
             'scope' => $scope, 'provenance' => $provenance];
+    }
+
+    /**
+     * Returns the newest lines of the NPC's own dialogue history at the end of the skip, after its last diary page, oldest first.
+     *
+     * The history is the one the NPC has in a dialogue (ContextManager::recentHistory(), lasting events only), so
+     * it holds what other NPCs said where this one was present, and what happened around it. Lines told before or
+     * at the last page are left out. Each line is "[time] Speaker (to Listener): text" for speech and the narrative
+     * line for anything else; the date is written when it changes. An empty list, or one holding only places and
+     * time skips, means nothing new to write about.
+     *
+     * @param array<string, mixed> $wait
+     * @param array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null $lastPage
+     * @return list<array{event_id: int, gamets: int, gametm: int, text: string}>
+     */
+    private static function historySources(array $wait, int $characterId, ?array $lastPage, int $maxEvents): array
+    {
+        $lines = ContextManager::createDefault()->recentHistory(new DialogueContextRequest(
+            $wait['playthrough_id'],
+            $wait['gamets'],
+            $wait['gametm'],
+            maxEvents: max(1, $maxEvents),
+            maxTokens: self::HISTORY_TOKENS,
+            npcCharacterId: $characterId,
+            withoutIdleActions: true,
+        ), withoutExpiring: true);
+
+        $kept = [];
+        $total = 0;
+        $told = false;
+        foreach (array_reverse($lines) as $line) {
+            $type = (string) ($line['event_type'] ?? '');
+            $text = is_string($line['text'] ?? null) ? trim($line['text']) : '';
+            if (!is_int($line['event_id'] ?? null) || $text === '' || CommentHistory::isNoise($type, $text)
+                || ($lastPage !== null && !self::afterPage($line, $lastPage))) {
+                continue;
+            }
+            if (in_array($type, CommentHistory::SPOKEN_TYPES, true)) {
+                $listener = is_string($line['listener'] ?? null) && $line['listener'] !== '' ? " (to {$line['listener']})" : '';
+                $text = (is_string($line['speaker'] ?? null) && $line['speaker'] !== '' ? $line['speaker'] : 'Someone') . $listener . ': ' . $text;
+            }
+            $text = mb_substr($text, 0, RequestedDiary::MAX_SOURCE_CHARS);
+            if ($total + mb_strlen($text) > self::MAX_HISTORY_CHARS) {
+                break;
+            }
+            $total += mb_strlen($text);
+            $told = $told || !in_array($type, self::SETTING_ONLY_TYPES, true);
+            $kept[] = ['event_id' => $line['event_id'], 'gamets' => (int) $line['gamets'], 'gametm' => (int) $line['gametm'], 'text' => $text];
+        }
+        if (!$told) {
+            return [];
+        }
+
+        $sources = [];
+        $day = null;
+        foreach (array_reverse($kept) as $source) {
+            $clock = WorldManager::clock($source['gamets']);
+            $stamp = $clock['date'] === $day ? $clock['time'] : "{$clock['date']}, {$clock['time']}";
+            $day = $clock['date'];
+            $source['text'] = "[{$stamp}] {$source['text']}";
+            $sources[] = $source;
+        }
+
+        return $sources;
+    }
+
+    /**
+     * Tells whether a history line comes after the last diary page: later in game time, or at its time with a higher event id.
+     *
+     * @param array<string, mixed> $line
+     * @param array{gamets: int, gametm: int, last_event_id: ?int} $page
+     */
+    private static function afterPage(array $line, array $page): bool
+    {
+        return [(int) $line['gamets'], (int) $line['gametm'], (int) $line['event_id']]
+            > [$page['gamets'], $page['gametm'], $page['last_event_id'] ?? PHP_INT_MAX];
     }
 
     /**
@@ -606,7 +711,8 @@ final class WaitDiaries
             if ($cancelWhen()) {
                 return 'consent_changed';
             }
-            $text = $this->writer->writeEntry($plan['subject'], $plan['connector'], $plan['sources'], self::PURPOSE, $cancelWhen, $plan['instructions']);
+            $text = $this->writer->writeEntry($plan['subject'], $plan['connector'], $plan['sources'], self::PURPOSE, $cancelWhen, $plan['instructions'],
+                $plan['profile'], $plan['context'], $plan['history_heading'], $plan['history_footer']);
             $published = Playthrough::withActivePlaythrough(
                 $wait['playthrough_id'],
                 static fn (): bool => self::consentStillHolds($wait, $plan, true) && RequestedDiary::publishWaitDiary($id, $text)

@@ -851,6 +851,35 @@ final class RequestedDiaryDAO
     }
 
     /**
+     * Returns the NPC's newest written diary page of any kind at or before a game moment, or null when it has none.
+     *
+     * Requested, automatic and Background Life entries all count: a new automatic entry continues from the last page,
+     * whoever asked for it. Reads in the caller's transaction.
+     *
+     * @param array{0: int, 1: int} $through The (gamets, gametm) the page may not be later than.
+     * @return array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null
+     */
+    public static function readLastPage(string $playthroughId, int $characterId, array $through): ?array
+    {
+        $row = self::connection()->fetchAssociative(
+            'SELECT gamets, gametm, last_event_id, text FROM core_npc_diary '
+            . 'WHERE playthrough_id = ? AND character_id = ? AND status = ? AND (gamets, gametm) <= (?, ?) '
+            . 'ORDER BY gamets DESC, gametm DESC, id DESC LIMIT 1',
+            [$playthroughId, $characterId, self::WRITTEN, $through[0], $through[1]]
+        );
+        if ($row === false) {
+            return null;
+        }
+
+        return [
+            'gamets' => (int) $row['gamets'],
+            'gametm' => (int) $row['gametm'],
+            'last_event_id' => $row['last_event_id'] === null ? null : (int) $row['last_event_id'],
+            'text' => mb_substr((string) $row['text'], 0, self::MAX_ENTRY_CHARS),
+        ];
+    }
+
+    /**
      * Returns an author's written diaries of one provenance in the loaded game, newest first, from one read snapshot.
      *
      * The default provenance is after_wait, so a sleep entry is not listed by the existing wait-entry read.

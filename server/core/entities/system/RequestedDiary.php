@@ -297,6 +297,17 @@ class RequestedDiary extends AbstractNpcDiary
     }
 
     /**
+     * Returns the NPC's newest written diary page of any kind at or before a game moment, or null.
+     *
+     * @param array{0: int, 1: int} $through
+     * @return array{gamets: int, gametm: int, last_event_id: ?int, text: string}|null
+     */
+    public static function readLastPage(string $playthroughId, int $characterId, array $through): ?array
+    {
+        return RequestedDiaryDAO::readLastPage($playthroughId, $characterId, $through);
+    }
+
+    /**
      * Returns an author's written diaries of one provenance in the loaded game, newest first.
      *
      * Omitting provenance keeps the existing after_wait list and leaves sleep entries out of it.

@@ -58,6 +58,8 @@ final class WaitDiaryNearbyTest extends TestCase
 
     private int $rowSerial = 0;
 
+    private ?NearbyDiaryScriptedTransport $transport = null;
+
     /**
      * Creates the diary tables, one plugin and one diary connector on a fresh playthrough.
      */
@@ -293,6 +295,46 @@ final class WaitDiaryNearbyTest extends TestCase
         self::assertStringStartsWith("Historical context, in chronological order (oldest first):\n", $messages[2]['content']);
         self::assertStringContainsString("\n1. " . $preview['sources'][0]['context_line'], $messages[2]['content']);
         self::assertStringStartsWith('Instruction: Roleplay as Lydia', $messages[3]['content']);
+    }
+
+    /**
+     * The wait diary sends the diarist's profile, its previous page, and its history since that page up to the wait,
+     * with what another NPC said while it was there.
+     */
+    public function testWaitDiaryReadsProfileAndHistorySinceTheLastPage(): void
+    {
+        $lydia = $this->author('Lydia', '00000021');
+        $faendal = $this->author('Faendal', '00000022');
+        $this->database->connection->executeStatement(
+            'UPDATE core_npc SET npc_static_bio = ? WHERE character_id = ?',
+            ['A housecarl sworn to the Thane of Whiterun.', $lydia]
+        );
+        $old = $this->line($lydia, 'An old line already in the diary.', 1000);
+        $this->requestedEntry($lydia, 'We reached Riverwood.', 1000, 0, $old);
+        $this->line($lydia, 'I will keep watch.', 2000);
+        $this->lineWithParticipants([
+            ['character_id' => $faendal, 'role' => 'speaker'],
+            ['player' => true, 'role' => 'listener'],
+            ['character_id' => $lydia, 'role' => 'present'],
+        ], 'Camilla will never look at me.', 2001, 'Faendal', 'Varek');
+        $this->grant($lydia, DiaryConsentScope::PartyWait);
+        $this->backdateGrants();
+        $eventId = $this->storeSkip('wait', [['character_id' => $lydia, 'rid' => '00000021']], null);
+
+        $result = $this->diaries()->runJob($eventId);
+
+        self::assertSame([$lydia => 'written'], $result['authors']);
+        $messages = json_decode($this->transport->requestBodies[0], true, 512, JSON_THROW_ON_ERROR)['messages'];
+        self::assertSame(['system', 'user', 'user', 'user'], array_column($messages, 'role'));
+        self::assertStringContainsString('A housecarl sworn to the Thane of Whiterun.', $messages[1]['content']);
+        self::assertStringContainsString('We reached Riverwood.', $messages[2]['content']);
+        $history = $messages[3]['content'];
+        self::assertStringStartsWith('What Lydia lived since the previous diary page', $history);
+        self::assertStringContainsString('Lydia (to ', $history);
+        self::assertStringContainsString('I will keep watch.', $history);
+        self::assertStringContainsString('Faendal (to Varek): Camilla will never look at me.', $history);
+        self::assertStringNotContainsString('An old line already in the diary.', $history);
+        self::assertMatchesRegularExpression('/\nNow: .+, just after the wait\.\z/', $history);
     }
 
     /**
@@ -1002,6 +1044,7 @@ final class WaitDiaryNearbyTest extends TestCase
             'choices' => [['message' => ['role' => 'assistant', 'content' => self::REPLY], 'finish_reason' => 'stop']],
         ], JSON_THROW_ON_ERROR);
         $transport = new NearbyDiaryScriptedTransport($body, $onFirstRead, $this->requests);
+        $this->transport = $transport;
         $this->requests = 0;
 
         return new WaitDiaries(static function (LlmConnector $connector, LlmRequestRecorder $recorder) use ($transport): LLMWrapper {
