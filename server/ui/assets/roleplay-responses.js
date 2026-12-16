@@ -185,14 +185,15 @@
         }
         if (requestType === 'unlabelled' && !catalog.has_unlabelled) throw new Error('No unlabelled requests are available.');
         const global = requestType !== 'timeline';
-        const typeOptions = [
-            `<option value="timeline"${requestType === 'timeline' ? ' selected' : ''}>Dialogue responses in selected playthrough</option>`,
-            `<option value="all"${requestType === 'all' ? ' selected' : ''}>All requests (global)</option>`,
-            ...(catalog.has_unlabelled ? [`<option value="unlabelled"${requestType === 'unlabelled' ? ' selected' : ''}>No purpose recorded (global)</option>`] : []),
-            ...catalog.purposes.map(value => `<option value="${escape('purpose:' + value)}"${requestType === 'purpose:' + value ? ' selected' : ''}>${escape(value)} (global)</option>`),
-        ].join('');
-        const scope = await loadFilters(`<label>Request type<select name="request_type">${typeOptions}</select></label>
-            <label>Rows per page<select name="limit">${[50,100,200].map(size => `<option${size === limit ? ' selected' : ''}>${size}</option>`).join('')}</select></label>`, global);
+        const typeOption = (value, label) => `<option value="${escape(value)}"${requestType === value ? ' selected' : ''}>${escape(label)}</option>`;
+        const typeOptions = `<optgroup label="This save">${typeOption('timeline', 'Dialogue replies')}</optgroup>`
+            + `<optgroup label="Every save and background task">${[
+                typeOption('all', 'All requests'),
+                ...(catalog.has_unlabelled ? [typeOption('unlabelled', 'No purpose recorded')] : []),
+                ...catalog.purposes.map(value => typeOption('purpose:' + value, value)),
+            ].join('')}</optgroup>`;
+        const scope = await loadFilters(`<label>Show<select name="request_type">${typeOptions}</select></label>
+            <label>Per page<select name="limit">${[50,100,200].map(size => `<option${size === limit ? ' selected' : ''}>${size}</option>`).join('')}</select></label>`, global);
         if (signal.aborted || (!global && !scope)) return;
         // Page links omit the open record and preserve the selected global purpose or playthrough.
         const pageUrl = (offset, detail = {}) => url({
@@ -222,13 +223,42 @@
             ['Combined LLM/TTS timing', 'Only the LLM duration is recorded; TTS time is not joined to the attempt.'],
         ]);
         const activeRatings = global ? null : ratings;
-        if (activeRatings) addTools('<button type="button" data-rating-tool="summary">Rating summary</button><button type="button" data-rating-tool="insight">Summarise my ratings…</button>');
-        const viewButton = (index, view) => `<button type="button" data-response-index="${index}" data-view="${view}">View ${view === 'http' ? 'HTTP details' : view[0].toUpperCase() + view.slice(1)}</button>`;
-        content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}${missing}</div>
-            ${global ? '<p class="activity-summary">Global request view: entries can belong to any playthrough or background task.</p>' : ''}
-            <p class="activity-summary">Showing ${list.items.length} of ${list.total} ${global ? 'requests' : 'attempts'} · newest UTC time, then log ID</p>
-            ${list.items.length ? `<div class="table-container" tabindex="0" role="region" aria-label="${global ? 'Global LLM requests' : 'AI Responses'}"><table class="activity-table"><thead><tr>${['Time (UTC)','AI Response','Model / Purpose','Prompt','Status & timing',...(activeRatings ? ['Rating'] : global && ratings ? ['Explain'] : []),'Log'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${list.items.map((item, index) => `<tr><td>${escape(item.created_at)}${validId(item.replay_of_id) ? `<br><span class="reply-replay-mark">Replay of #${escape(item.replay_of_id)}</span>` : ''}</td><td><span class="response-preview">${escape(item.response_preview)}</span></td><td>${escape(item.model)}<br><small class="muted">${escape(item.purpose ?? 'Purpose not recorded')}</small></td><td><div class="response-prompt-actions">${viewButton(index, 'prompt')}${viewButton(index, 'response')}</div></td><td>Generation: <strong>${escape(item.generation_status)}</strong><br><small>Dialogue request: ${escape(global ? 'Not checked' : dialogueStatus(item.dialogue_status))}</small><br><small>LLM time: ${item.duration_ms === null ? 'Not recorded' : escape(item.duration_ms) + ' ms'}</small><br>${viewButton(index, 'http')}</td>${activeRatings ? `<td class="reply-rating-cell"><span data-rating-mark="${index}">${activeRatings.stars(item.rating)}</span><br><button type="button" data-rating-action="rate" data-rating-index="${index}">Rate</button> <button type="button" data-rating-action="compare" data-rating-index="${index}">Compare</button> <button type="button" data-rating-action="explain" data-rating-index="${index}">Explain</button></td>` : global && ratings ? `<td><button type="button" data-rating-action="explain" data-rating-index="${index}">Explain</button></td>` : ''}<td>#${escape(item.log_id)}</td></tr>`).join('')}</tbody></table></div>`
-                : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No generation attempts are recorded in this playthrough.'}</p>`}`;
+        if (activeRatings) addTools('<button type="button" class="btn-sm" data-rating-tool="summary">Rating summary</button><button type="button" class="btn-sm" data-rating-tool="insight">Summarise my ratings…</button>');
+        const viewButton = (index, view, label) => `<button type="button" class="btn-linklike" data-response-index="${index}" data-view="${view}">${label}</button>`;
+        const ratingButton = (index, action, label) => `<button type="button" class="btn-linklike" data-rating-action="${action}" data-rating-index="${index}">${label}</button>`;
+        // Rows show the UTC clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
+        const when = item => {
+            const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})/.exec(String(item.created_at ?? ''));
+            const time = match ? match[2] : String(item.created_at ?? '');
+            return `<span class="response-time" title="${escape(item.created_at)}">${escape(time)}</span>`
+                + `<small>${match ? escape(match[1]) + ' · ' : ''}#${escape(item.log_id)}</small>`
+                + (validId(item.replay_of_id) ? `<small class="reply-replay-mark">Replay of #${escape(item.replay_of_id)}</small>` : '');
+        };
+        // A coloured pill for the generation status; the dialogue request status is listed only when it says something else.
+        const status = item => {
+            const generation = String(item.generation_status ?? '');
+            const dialogue = global ? null : dialogueStatus(item.dialogue_status);
+            const tone = generation === 'completed' ? 'ok' : generation === 'failed' ? 'bad' : 'other';
+            const title = 'Generation: ' + generation + (global ? '' : ' · Dialogue request: ' + (dialogue ?? 'none') + '. Neither confirms speech.');
+            return `<span class="response-status response-status-${tone}" title="${escape(title)}">${escape(generation || 'unknown')}</span>`
+                + `<small>${item.duration_ms === null ? 'Time not recorded' : escape(item.duration_ms) + ' ms'}</small>`
+                + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(dialogue ?? 'none')}</small>` : '');
+        };
+        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status', ...(activeRatings ? ['Rating'] : [])];
+        const row = (item, index) => `<tr>
+            <td class="response-when">${when(item)}</td>
+            <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span>
+                <div class="response-actions">${viewButton(index, 'response', 'Response')}${viewButton(index, 'prompt', 'Prompt')}${viewButton(index, 'http', 'Details')}${global && ratings ? ratingButton(index, 'explain', 'Explain') : ''}</div></td>
+            <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(item.purpose ?? 'no purpose')}</small></td>
+            <td class="response-state">${status(item)}</td>
+            ${activeRatings ? `<td class="reply-rating-cell"><button type="button" class="btn-linklike response-stars" data-rating-action="rate" data-rating-index="${index}" title="Rate this reply" aria-label="Rate log #${escape(item.log_id)}"><span data-rating-mark="${index}">${activeRatings.stars(item.rating)}</span></button>
+                <div class="response-actions">${ratingButton(index, 'compare', 'Compare')}${ratingButton(index, 'explain', 'Explain')}</div></td>` : ''}
+        </tr>`;
+        const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;
+        content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}<p class="activity-summary">${summary}</p></div>
+            ${list.items.length ? `<div class="table-container" tabindex="0" role="region" aria-label="${global ? 'Global LLM requests' : 'AI Responses'}"><table class="activity-table response-table"><thead><tr>${headings.map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${list.items.map(row).join('')}</tbody></table></div>`
+                : `<p class="activity-empty">${global ? 'No requests match this type.' : 'No generation attempts are recorded in this playthrough.'}</p>`}
+            ${missing}`;
         const buttons = [...content.querySelectorAll('[data-response-index]')];
         for (const button of buttons) button.addEventListener('click', () => { openResponse(scope, list.items[Number(button.dataset.responseIndex)].log_id, button.dataset.view, button, global); });
         // A saved score updates its row in place; the comparison can rate rows that are not on this page.
