@@ -108,7 +108,7 @@ namespace chim {
 
         // Tells the page its opening, whether the Recent Context and the Info HUD are on, the plugin version for the
         // footer, the item Make this an NPC would turn into an NPC, and the NPC the wheel is for.
-        static void sendState();
+        static void sendState(bool argCornerSaveFailed = false);
         static void checkConnection();
         static void sendConnection(std::string_view argNotice = {});
         static inline bool startupAvailable = false;

@@ -81,8 +81,6 @@ namespace chim {
         std::optional<NarratorObjectSelection> handedObject;
         std::chrono::steady_clock::time_point handedAt;
         constexpr auto HANDED_OBJECT_LIFETIME = std::chrono::seconds(3);
-        // The NPC under the crosshair when the menu opened, for Configure NPC; 0 for nobody.
-        RE::FormID configureNpcId = 0;
         // NPC editor tabs the wheel may open; anything else from the page is refused.
         constexpr std::array<std::string_view, 6> NPC_WHEEL_TABS = {"roleplay", "relationships", "history", "schedules", "info", "actions"};
         // Game-thread only. Never send the one-use approval back to the HTML page.
@@ -335,12 +333,6 @@ namespace chim {
         objectNpcChoices.clear();
         objectNpcItems.clear();
         objectNpcReason.clear();
-        configureNpcId = npcWheelId;
-        if (const auto aimed = Crosshair::target(RE::CrosshairPickData::GetSingleton()); aimed && configureNpcId == 0) {
-            if (const auto* actor = aimed->As<RE::Actor>(); actor && !actor->IsPlayerRef()) {
-                configureNpcId = actor->GetFormID();
-            }
-        }
         NarratorObjectSelection selection;
         bool found = !NarratorObject::capture(objectNpcReason, &selection, true).is_null();
         // Nothing under the crosshair now: the item the chat noted, while it is fresh and still in the world.
@@ -523,7 +515,7 @@ namespace chim {
         }
     }
 
-    void MasterMenuView::sendState() {
+    void MasterMenuView::sendState(bool argCornerSaveFailed) {
         // Plain values only; the page shows them as text and attributes, never as markup. The version is
         // the one the CHIM MCM shows: the SKSE plugin version and the commit it was built from.
         const auto* plugin = SKSE::PluginDeclaration::GetSingleton();
@@ -551,6 +543,8 @@ namespace chim {
         const auto json = nlohmann::json{{"opening", std::to_string(openingSequence)},
             {"contextVisible", ChatView::isContextVisible()},
             {"infoHudVisible", StatusHudView::isEnabled()},
+            {"contextCorner", Papyrus::contextCorner()}, {"infoHudCorner", Papyrus::infoHudCorner()},
+            {"cornerSaveFailed", argCornerSaveFailed},
             // A socket client id means the plugin is connected to the CHIM server now.
             {"server", !ServerSocket::get().clientId().empty()},
             // Make this an NPC: the items it offers, or why there is none, and whether the page opens on that section.
@@ -762,6 +756,21 @@ namespace chim {
             handOff("diaries", []() { DiariesView::openFromMenu(); });
         } else if (action == "backgroundLife") {
             handOff("background_life", []() { BackgroundLifeView::openFromMenu(); });
+        } else if (action == "npcBackgroundLife" && npcWheelId != 0) {
+            handOff("background_life", [actorId = npcWheelId]() { BackgroundLifeView::openFromMenu(actorId); });
+        } else if (action == "contextCorner" || action == "infoHudCorner") {
+            const auto value = readText("value");
+            if (value.size() != 1 || value.front() < '0' || value.front() > '3') {
+                return;
+            }
+            const bool context = action == "contextCorner";
+            const auto code = Papyrus::setConfigNumber(nullptr, context ? "Chat.ContextCorner" : "Menu.InfoHudCorner",
+                static_cast<float>(value.front() - '0'));
+            // The HUD polls the saved positions. The passive viewer needs a push without changing visibility.
+            if (code == 1 && context) {
+                ChatView::setContextVisible(ChatView::isContextVisible());
+            }
+            sendState(code != 1);
         } else if (action == "infoHud") {
             // A passive display: the menu stays open and shows the new state.
             StatusHudView::toggleFromMenu();
@@ -772,9 +781,6 @@ namespace chim {
                     InteractView::openFromCurrentCrosshair();
                 }
             });
-        } else if (action == "configureNpc") {
-            // The NPC editor, on the NPC noted when the menu opened, else the one last spoken to.
-            handOff("npc_editor", [actorId = configureNpcId]() { ConfigManagerView::openNpcEditorFromKey(actorId); });
         } else if (action == "npcTab") {
             // The NPC wheel: CHIM Settings opens on one tab of the wheel's NPC editor. The tab is checked here.
             const auto tab = readText("tab");
