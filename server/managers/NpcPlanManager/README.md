@@ -19,9 +19,9 @@ follow them.
 Available on the web and in game (`AssistantTools`):
 
 - `npc_plan_create {npc, steps[], replace?}`: stores the plan and wakes the worker. Answers the plan id and one
-  sentence per step. Refused when no game load is active, the NPC is unknown or ambiguous, follows the player
-  (`player_teammate`), is not exactly one placed actor, already has an active plan (unless `replace`), or a step
-  is not valid.
+  sentence per step. Refused when no game load is active, the NPC is unknown or ambiguous, is not exactly one
+  placed actor, already has an active plan (unless `replace`), or a step is not valid. A player follower is
+  refused by the game at the first moving step (`player_teammate`), which ends the plan.
 - `npc_plan_status {plan_id | npc}`: the plan's status and each step's state, attempt and reason.
 - `npc_plan_cancel {plan_id | npc}`: ends the plan and lets its current game task go (now when the game answers,
   otherwise on the worker's next run).

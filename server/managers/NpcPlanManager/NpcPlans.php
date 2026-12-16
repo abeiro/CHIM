@@ -3,7 +3,9 @@
 /**
  * Creates, reports and cancels NPC plans for the assistant tools (npc_plan_create, npc_plan_status, npc_plan_cancel).
  *
- * A plan runs in the active load only, for an NPC with exactly one placed actor that does not follow the player.
+ * A plan runs in the active load only, for an NPC with exactly one placed actor. A player follower is refused by the
+ * game at the plan's first moving step (player_teammate), which ends the plan: the server has no reliable list of
+ * followers, since the party it knows is only the one the last game event saw near the player.
  * Creating or cancelling wakes the npc-plan worker, which does the game work. Every refusal is an
  * InvalidArgumentException written for the assistant to read and act on.
  */
@@ -53,9 +55,6 @@ final class NpcPlans
         $session = Playthrough::findActiveSession() ?? throw new InvalidArgumentException('No game load is active. A plan runs only while the player is in a loaded game.');
         [$characterId, $name] = $this->npc($npc);
         $core = new CoreService(NpcPlanRunner::PLUGIN_ID);
-        if (in_array($characterId, array_column($core->party(), 'characterId'), true)) {
-            throw new InvalidArgumentException("player_teammate: {$name} follows the player. Plans cannot move a follower yet; ask the player to dismiss them first.");
-        }
         $actors = (int) $this->connection->fetchOne(
             "SELECT count(*) FROM core_npc_actor WHERE character_id = ? AND plugin <> '' AND refid ~ '^00[0-9A-Fa-f]{6}$'", [$characterId]
         );
