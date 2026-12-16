@@ -381,7 +381,8 @@ final class ItemDescriptionDAO
     public static function spendPictureClaim(string $plugin, string $baseid, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $claimedAfter): ?array
     {
         $claim = self::getInstance()->connection()->fetchAssociative(
-            'UPDATE core_item_description SET updated_at = :now '
+            // Always later than the claim, even when the clock did not move or went back.
+            "UPDATE core_item_description SET updated_at = GREATEST(CAST(:now AS TIMESTAMPTZ), created_at + INTERVAL '1 microsecond') "
             . 'WHERE plugin = :plugin AND baseid = :baseid AND catalog_version = :picture '
             . 'AND updated_at = created_at AND created_at > :claimed_after RETURNING name, reported_plugin, description',
             ['plugin' => $plugin, 'baseid' => $baseid, 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT),
