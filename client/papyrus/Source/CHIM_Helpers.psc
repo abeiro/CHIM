@@ -921,101 +921,56 @@ function CombatAttack(Actor npc, Actor target, String token) global
 endFunction
 
 function CombatBrawl(Actor npc, Actor player, String token) global
-	; A non-lethal fist fight with the player. Everything changed here is put back when it ends:
-	; weapons and spells, the essential flag, Aggression, Confidence, the player-teammate flag, the relationship
-	; rank and the player's crime gold with the NPC's crime faction (so the brawl adds no bounty).
-	; The game never lets a player teammate or a friend fight the player, so for the brawl the NPC stops being a
-	; teammate and a friendly rank drops to Rival (-1) for the fight.
+	; A vanilla Skyrim brawl with the player: DialogueFavorGeneric.Brawl sends the FavorBrawlEvent story event,
+	; which starts DGIntimidateQuest. The quest equips fists, keeps it a brawl (no bounty, no death), escalates it
+	; to a real fight when the player uses a weapon or magic, and cleans up at stage 200. Nothing is changed here.
 	if (!npc || !player || !token || npc.IsDead() || player.IsDead())
 		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
 		return
 	endIf
-	ActorBase base = npc.GetActorBase()
-	bool wasEssential = base.IsEssential()
-	float aggression = npc.GetBaseActorValue("Aggression")
-	float confidence = npc.GetBaseActorValue("Confidence")
-	bool teammate = npc.IsPlayerTeammate()
-	int rank = npc.GetRelationshipRank(player)
-	Faction crime = npc.GetCrimeFaction()
-	int goldNonViolent = 0
-	int goldViolent = 0
-	if (crime)
-		goldNonViolent = crime.GetCrimeGoldNonViolent()
-		goldViolent = crime.GetCrimeGoldViolent()
-	endIf
-	Weapon right = npc.GetEquippedWeapon(false)
-	Weapon left = npc.GetEquippedWeapon(true)
-	Spell spellLeft = npc.GetEquippedSpell(0)
-	Spell spellRight = npc.GetEquippedSpell(1)
-	base.SetEssential(true)
-	if (right)
-		npc.UnequipItem(right, false, true)
-	endIf
-	if (left)
-		npc.UnequipItem(left, false, true)
-	endIf
-	if (spellLeft)
-		npc.UnequipSpell(spellLeft, 0)
-	endIf
-	if (spellRight)
-		npc.UnequipSpell(spellRight, 1)
-	endIf
-	if (teammate)
-		npc.SetPlayerTeammate(false)
-	endIf
-	if (rank > -1)
-		npc.SetRelationshipRank(player, -1)
-	endIf
-	npc.SetActorValue("Aggression", 1.0)
-	; Confidence 4 (Foolhardy) as in the vanilla brawl, so the NPC does not flee from the fight.
-	npc.SetActorValue("Confidence", 4.0)
-	npc.StartCombat(player)
-	Utility.Wait(1.0)
-	if (!npc.IsInCombat() && !npc.IsDead() && !player.IsDead())
-		; The conversation hold may still have held the NPC when the first call ran; chim.dll released it.
-		npc.StartCombat(player)
-		Utility.Wait(1.0)
-	endIf
-	bool started = npc.IsInCombat()
-	if (started)
-		CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
-		float waited = 1.0
-		while (waited < 90.0 && npc.IsInCombat() && !npc.IsDead() && !player.IsDead() && npc.Is3DLoaded() && !npc.IsBleedingOut() && npc.GetActorValuePercentage("Health") > 0.25 && player.GetActorValuePercentage("Health") > 0.25)
-			Utility.Wait(0.5)
-			waited += 0.5
-		endWhile
-	endIf
-	npc.StopCombat()
-	npc.StopCombatAlarm()
-	npc.SetActorValue("Aggression", aggression)
-	npc.SetActorValue("Confidence", confidence)
-	npc.SetRelationshipRank(player, rank)
-	if (teammate)
-		npc.SetPlayerTeammate(true)
-	endIf
-	if (crime)
-		crime.SetCrimeGold(goldNonViolent)
-		crime.SetCrimeGoldViolent(goldViolent)
-	endIf
-	if (right && npc.GetItemCount(right) > 0)
-		npc.EquipItemEx(right, 1, false, false)
-	endIf
-	if (left && npc.GetItemCount(left) > 0)
-		npc.EquipItemEx(left, 2, false, false)
-	endIf
-	if (spellLeft)
-		npc.EquipSpell(spellLeft, 0)
-	endIf
-	if (spellRight)
-		npc.EquipSpell(spellRight, 1)
-	endIf
-	base.SetEssential(wasEssential)
-	npc.EvaluatePackage()
-	if (started)
-		CHIM_Functions.notifyCombatAction(npc, token, "brawl_ended")
-	else
+	FavorDialogueScript favorDialogue = Game.GetForm(0x0005A6DC) as FavorDialogueScript
+	Quest brawlQuest = Game.GetForm(0x00047AE6) as Quest
+	if (!favorDialogue || !brawlQuest || brawlQuest.IsRunning())
+		Debug.Trace("[CHIM] CombatBrawl: DGIntimidateQuest is unavailable or already running")
 		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+		return
 	endIf
+	favorDialogue.Brawl(npc)
+	float waited = 0.0
+	while (!brawlQuest.IsRunning() && waited < 10.0)
+		Utility.Wait(0.2)
+		waited += 0.2
+	endWhile
+	if (!brawlQuest.IsRunning())
+		; The story manager refused the event (its conditions rule out this NPC).
+		Debug.Trace("[CHIM] CombatBrawl: DGIntimidateQuest did not start for " + npc.GetDisplayName())
+		CHIM_Functions.notifyCombatAction(npc, token, "not_observed")
+		return
+	endIf
+	CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
+	; Vanilla sets stage 15 when the NPC bleeds out, 150 on weapon or magic use and 180 when the player bleeds out.
+	; GetStageDone keeps the result after stage 200 stopped the quest.
+	String outcome = ""
+	waited = 0.0
+	while (outcome == "" && waited < 600.0)
+		if (brawlQuest.GetStageDone(150))
+			outcome = "brawl_escalated"
+		elseIf (brawlQuest.GetStageDone(180))
+			outcome = "brawl_npc_won"
+		elseIf (brawlQuest.GetStageDone(15))
+			outcome = "brawl_player_won"
+		elseIf (!brawlQuest.IsRunning())
+			outcome = "brawl_ended"
+		else
+			Utility.Wait(1.0)
+			waited += 1.0
+		endIf
+	endWhile
+	if (outcome == "")
+		outcome = "brawl_timeout"
+	endIf
+	Debug.Trace("[CHIM] CombatBrawl outcome " + outcome + " for " + npc.GetDisplayName())
+	CHIM_Functions.notifyCombatAction(npc, token, outcome)
 endFunction
 
 function CombatSurrender(Actor npc, Actor player, String token) global
