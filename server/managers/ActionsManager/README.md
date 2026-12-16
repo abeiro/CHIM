@@ -78,6 +78,9 @@ The roster says where it came from: `selected: true` for a group the player chos
 the companion the player is speaking to (`addressed`), and an order that names no companion and uses no
 group word ("come here", "follow me") stays that companion's own: the scope is `normal`. A selected
 group, or a client that sends no `selected`, keeps the group reading.
+A sleeping companion hears only what is said to it: the client leaves a sleeping (or falling asleep)
+member out of the roster unless it is the line's listener, so "come here" to an awake companion never
+wakes another.
 The plan request is saved in `core_llm_request_log` (purpose
 `decision` on JEV, `decision.dialogue.group_plan` on the chat connector); the willingness request, which carries profiles and memories, is not.
 Group replies wait for the whole answer. One willingness request covers all eligible companions.
