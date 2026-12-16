@@ -104,6 +104,18 @@ final class ActionResolver
     /** Resolutions whose amount may come from the NPC's own reply when the player named none. See amountFor(). */
     private const REPLY_AMOUNT_RESOLUTIONS = ['sale', 'take_gold', 'give_gold_to'];
 
+    /** The words a spoken amount of gold may follow. */
+    private const CURRENCY = '(?:gold|septims?|coins?|drakes?)';
+
+    /** Spelled-out numbers below one hundred that wordNumbersAsDigits() reads, longest first so "seventeen" wins over "seven". */
+    private const NUMBER_WORDS = [
+        'seventeen' => 17, 'thirteen' => 13, 'fourteen' => 14, 'eighteen' => 18, 'nineteen' => 19,
+        'fifteen' => 15, 'sixteen' => 16, 'seventy' => 70, 'twelve' => 12, 'eleven' => 11,
+        'twenty' => 20, 'thirty' => 30, 'eighty' => 80, 'ninety' => 90, 'forty' => 40, 'fifty' => 50,
+        'sixty' => 60, 'three' => 3, 'seven' => 7, 'eight' => 8, 'four' => 4, 'five' => 5, 'nine' => 9,
+        'one' => 1, 'two' => 2, 'six' => 6, 'ten' => 10,
+    ];
+
     /**
      * Creates a resolver. Tests pass a TypedChoice; production uses forDecisions().
      */
@@ -964,11 +976,12 @@ final class ActionResolver
      *
      * A second different number of gold is not a guess. Another number counts against it unless a
      * plain word follows it, as in "2 apples for 10 gold"; "100 or 200 gold" and "100-200 gold" stay ambiguous.
+     * Spelled-out numbers count the same as digits, so "five gold" is 5 and "five or ten gold" stays ambiguous.
      */
     private static function explicitAmount(string $text): ?int
     {
-        $currency = '(?:gold|septims?|coins?|drakes?)';
-        if (preg_match_all('/(?<![\p{L}\d+\x{2212}.,-])([1-9][0-9]{0,5})[ \t]+' . $currency . '\b/iu', $text, $matches) < 1) {
+        $text = self::wordNumbersAsDigits($text);
+        if (preg_match_all('/(?<![\p{L}\d+\x{2212}.,-])([1-9][0-9]{0,5})[ \t]+' . self::CURRENCY . '\b/iu', $text, $matches) < 1) {
             return null;
         }
         $unique = array_values(array_unique($matches[1]));
@@ -993,6 +1006,65 @@ final class ActionResolver
         }
 
         return $amount;
+    }
+
+    /**
+     * Rewrites spelled-out numbers as digits: "Five gold" becomes "5 gold", "twenty-five" 25, "a hundred and fifty" 150.
+     *
+     * Models and players usually write prices in words, and explicitAmount() reads only digits.
+     * A phrase that is not one well-formed number stays as words, and so does one joined to a
+     * word by a hyphen ("two-handed"). A lone "one" changes only before a currency word, "or" or
+     * "to", so "which one?" or "no one" does not count as a second number.
+     */
+    private static function wordNumbersAsDigits(string $text): string
+    {
+        $word = implode('|', array_keys(self::NUMBER_WORDS)) . '|hundred|thousand';
+        $pattern = '/\b(?:a[ \t]+(?=(?:hundred|thousand)\b))?(?:' . $word . ')(?:(?:[ \t]+(?:and[ \t]+)?|-)(?:' . $word . '))*\b'
+            . '(?!-\p{L})(?=([ \t]+(?:' . self::CURRENCY . '|or|to)\b)?)/iu';
+
+        return preg_replace_callback($pattern, static function (array $match): string {
+            $phrase = mb_strtolower($match[0], 'UTF-8');
+            if ($phrase === 'one' && ($match[1] ?? '') === '') {
+                return $match[0];
+            }
+            // Below a hundred, a ten may be followed by one unit ("twenty five"); "and" follows only hundred or thousand.
+            $total = 0;
+            $group = 0;
+            $previous = '';
+            foreach (preg_split('/[ \t-]+/', $phrase) ?: [] as $token) {
+                if ($token === 'a') {
+                    // "a hundred" and "a thousand": the scale word that follows counts it as one.
+                    continue;
+                }
+                $low = $group % 100;
+                if ($token === 'and') {
+                    if ($previous !== 'hundred' && $previous !== 'thousand') {
+                        return $match[0];
+                    }
+                } elseif ($token === 'hundred') {
+                    if ($group >= 100) {
+                        return $match[0];
+                    }
+                    $group = max($group, 1) * 100;
+                } elseif ($token === 'thousand') {
+                    if ($total > 0) {
+                        return $match[0];
+                    }
+                    $total = max($group, 1) * 1000;
+                    $group = 0;
+                } else {
+                    $value = self::NUMBER_WORDS[$token];
+                    $fits = $value < 10 ? $low === 0 || ($low >= 20 && $low % 10 === 0) : $low === 0;
+                    if (!$fits) {
+                        return $match[0];
+                    }
+                    $group += $value;
+                }
+                $previous = $token;
+            }
+
+            return (string) ($total + $group);
+        }, $text) ?? $text;
     }
 
     /**
