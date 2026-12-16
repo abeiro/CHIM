@@ -4,6 +4,7 @@
 #include "features/npcs/CharacterCreator.h"
 #include "skyrim/PluginForms.h"
 #include "skyrim/GameTask.h"
+#include "features/npcs/ObjectNpcs.h"
 
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
@@ -147,6 +148,7 @@ namespace chim {
     void NpcRegistration::periodicCheck() {
         // Waiting actors first, so an NPC registered here is not also seen as renamed.
         registerSettled();
+        ObjectNpcs::refreshNames();
         checkRenames();
     }
 
@@ -639,6 +641,9 @@ namespace chim {
         }
         if (argAgent.kind == OBJECT_KIND) {
             npc[KIND_FIELD] = OBJECT_KIND;
+            if (argAgent.characterId > 0) {
+                npc["object_character_id"] = argAgent.characterId;
+            }
             if (!argAgent.bio.empty()) {
                 npc[BIO_FIELD] = argAgent.bio;
             }

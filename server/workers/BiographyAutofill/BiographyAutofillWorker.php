@@ -11,7 +11,7 @@
  * profile lock, actor link, no biography text, no matching template), the
  * same per-NPC lock keeps a manual click and this worker from paying twice,
  * and the conditional write never replaces authored text. It runs only while
- * biography.autofill.enabled is on.
+ * biography.autofill.enabled is on for ordinary actors. Explicit object creation requests run without a line threshold.
  *
  * An NPC is due when, in the active playthrough, it was the speaker of at
  * least biography.autofill.min_lines spoken (or game-authored) dialogue and
@@ -134,6 +134,9 @@ final class BiographyAutofillWorker implements WorkerInterface
             } catch (BiographyGenerationRefused $refusal) {
                 // Not a failure: the NPC no longer qualifies, another request is writing it, or a save or load made the answer stale.
                 $report->unitsSkipped++;
+                if (in_array($refusal->reason, [BiographyGenerationRefused::HAS_BIOGRAPHY, BiographyGenerationRefused::TEMPLATE_AVAILABLE], true)) {
+                    Playthrough::withCurrentWorkerCapture($capture, static fn () => NpcBiographyGeneration::retireObject($characterId));
+                }
                 if ($refusal->reason === BiographyGenerationRefused::CHANGED_MEANWHILE && $stale) {
                     break;
                 }
@@ -161,9 +164,6 @@ final class BiographyAutofillWorker implements WorkerInterface
      */
     private function idleReason(): ?string
     {
-        if ($this->config->get(ConfigManager::BIOGRAPHY_AUTOFILL_ENABLED) !== true) {
-            return 'biography.autofill.enabled is off';
-        }
         // The generator's own choice: its connector, else the large background model, else Characters & World.
         if ($this->completion === null
             && ConfigManager::resolveTaskConnector(
@@ -195,13 +195,18 @@ final class BiographyAutofillWorker implements WorkerInterface
             }
         }
 
-        return NpcBiographyGeneration::findAutofillCandidates(
+        // Explicitly created objects do not depend on ambient actor autofill or a first spoken line.
+        $objects = NpcBiographyGeneration::pendingObjects($waiting, self::MAX_CANDIDATES);
+        if (count($objects) >= self::MAX_CANDIDATES || $this->config->get(ConfigManager::BIOGRAPHY_AUTOFILL_ENABLED) !== true) {
+            return $objects;
+        }
+        return array_merge($objects, NpcBiographyGeneration::findAutofillCandidates(
             $playthroughId,
             self::LINE_TYPES,
             (int) $this->config->get(ConfigManager::BIOGRAPHY_AUTOFILL_MIN_LINES),
-            self::MAX_CANDIDATES,
+            self::MAX_CANDIDATES - count($objects),
             $waiting
-        );
+        ));
     }
 
     /**

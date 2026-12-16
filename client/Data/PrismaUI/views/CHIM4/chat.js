@@ -2835,7 +2835,7 @@
         var anyChosen = targets.some(function (target) { return target.chosen; });
         document.getElementById('chat-target-rail-row').hidden = anyChosen;
         var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
-            return {rid: target.rid, name: target.name, note: Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
+            return {rid: target.rid, name: target.name, object: target.object, note: (target.object ? 'Object · ' : '') + Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
         }));
         entries.forEach(function (entry) {
             var item = document.createElement('li');
@@ -2843,6 +2843,9 @@
             var name = document.createElement('span');
             var note = document.createElement('span');
             button.type = 'button';
+            if (entry.object) {
+                item.className = 'chatbox-object-target';
+            }
             button.className = 'chatbox-target-item' + (entry.chosen ? ' active' : '');
             button.setAttribute('aria-pressed', entry.chosen ? 'true' : 'false');
             button.title = entry.rid === '' ? 'Talk to the NPC you look at, or the nearest' : 'Talk to ' + entry.name;
@@ -2879,7 +2882,7 @@
         if (draftTarget === 'npc' && typeof data.target === 'string') {
             showTargetName(data.target, data.livePortrait);
         }
-        var targets = Array.isArray(data.targets) && data.targets.length <= 10 ? data.targets.filter(function (target) {
+        var targets = Array.isArray(data.targets) && data.targets.length <= 42 ? data.targets.filter(function (target) {
             return target && typeof target.rid === 'string' && RID_PATTERN.test(target.rid) && typeof target.name === 'string'
                 && typeof target.distance === 'number' && typeof target.chosen === 'boolean';
         }) : [];

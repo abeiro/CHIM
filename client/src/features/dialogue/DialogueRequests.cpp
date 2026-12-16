@@ -629,6 +629,33 @@ namespace chim {
             return clean.empty() ? std::string("Unnamed item") : clean;
         }
 
+        // Match the registration checks for a nearest listener before offering a manual choice.
+        std::vector<ObjectNpcPresence> objectChoices() {
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            if (!session) {
+                return {};
+            }
+            auto objects = ObjectNpcs::around(DialogueRequests::hearingRange());
+            std::erase_if(objects, [&session](const auto& argObject) {
+                const auto agent = AgentRegistry::get().find(argObject.rid);
+                return !agent || !agent->active || agent->state != Agent::State::MANAGED || agent->characterId <= 0 ||
+                    agent->sessionId != session->sessionId || agent->requestId.empty();
+            });
+            return objects;
+        }
+
+        // Object choices have no actor handle. Recheck the exact binding and hearing distance on each use.
+        std::optional<ObjectNpcPresence> selectedObject() {
+            if (chosenTargetId && !chosenTarget && chosenTargetEpoch == LoadEpoch::current()) {
+                for (auto& object : objectChoices()) {
+                    if (object.reference == chosenTargetId) {
+                        return object;
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
         // Game thread. The nearest managed object NPC within hearing, or held, for a line no actor can answer. Objects
         // are never group members, so a group conversation never falls back to one.
         std::optional<ObjectNpcPresence> nearestObject(const LoadSession& argSession) {
@@ -927,8 +954,12 @@ namespace chim {
             return false;
         }
         // An object NPC the player aims at, holds or opened the chat on answers before any actor.
-        if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection())) {
+        const auto selected = selectedObject();
+        if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection(), !selected && !chosenActor(hearingRange()))) {
             return sendToObject(*object, argText, "crosshair", "standard", *argSession);
+        }
+        if (selected) {
+            return sendToObject(*selected, argText, "chosen", "standard", *argSession);
         }
         if (auto named = namedListener(argText, *argSession)) {
             const auto actor = named->handle.get();
@@ -1299,11 +1330,13 @@ namespace chim {
             target.heldAtStart = TakeHeldItem::captureHeldItem();
         }
         // A spoken line goes to an object NPC under the crosshair or held, outside the chat, before any actor.
-        if (const auto object = argObjects ? ObjectNpcs::addressed(nullptr) : std::nullopt) {
+        const auto selected = argObjects ? selectedObject() : std::nullopt;
+        const auto aimedObject = argObjects ? ObjectNpcs::addressed(nullptr, !selected && !chosenActor(hearingRange())) : std::nullopt;
+        if (const auto object = aimedObject ? aimedObject : selected) {
             target.listenerId = object->reference;
             target.listenerName = object->name;
             target.objectRid = object->rid;
-            target.reason = "crosshair";
+            target.reason = aimedObject ? "crosshair" : "chosen";
             target.session = *session;
             return target;
         }
@@ -1378,7 +1411,7 @@ namespace chim {
                 spdlog::info("dialogue_request_dropped reason=group_started listener={:08X}", argTarget.listenerId);
                 return false;
             }
-            for (const auto& object : ObjectNpcs::around(MAX_LISTENER_DISTANCE)) {
+            for (const auto& object : objectChoices()) {
                 if (object.rid == argTarget.objectRid && object.reference == argTarget.listenerId) {
                     sendToObject(object, argText, argTarget.reason, "voice", argTarget.session, argTakeId);
                     return true;
@@ -3621,8 +3654,12 @@ namespace chim {
         argActorHandle = 0;
         // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
         // No target with Send and Direct disabled. An object NPC aimed at or held answers first, as a typed line does.
-        if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection())) {
+        const auto selected = selectedObject();
+        if (const auto object = ObjectNpcs::addressed(ChatView::objectSelection(), !selected && !chosenActor(hearingRange()))) {
             return object->name;
+        }
+        if (selected) {
+            return selected->name;
         }
         const auto  session = LoadEpoch::sessionOf(LoadEpoch::ready());
         const char* reason = nullptr;
@@ -3731,6 +3768,8 @@ namespace chim {
             return choices;
         }
         const auto* chosen = chosenActor(reach);
+        // Keep room for the nearest actors even when the save has many talking objects.
+        const auto objects = objectChoices();
         std::vector<std::pair<float, RE::Actor*>> found;
         for (auto& handle : processLists->highActorHandles) {
             const auto actor = handle.get();
@@ -3749,6 +3788,14 @@ namespace chim {
             choices.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
                 {"distance", static_cast<std::int64_t>(distance)}, {"chosen", actor == chosen}});
         }
+        for (const auto& object : objects) {
+            choices.push_back({{"rid", object.rid}, {"name", object.name}, {"object", true},
+                {"distance", static_cast<std::int64_t>(object.distance)},
+                {"chosen", chosenTargetEpoch == LoadEpoch::current() && chosenTargetId == object.reference}});
+        }
+        std::stable_sort(choices.begin(), choices.end(), [](const auto& argLeft, const auto& argRight) {
+            return argLeft.at("distance") < argRight.at("distance");
+        });
         return choices;
     }
 
@@ -3762,6 +3809,16 @@ namespace chim {
             chosenTargetId = 0;
             chosenTargetEpoch = 0;
             return true;
+        }
+        for (const auto& object : objectChoices()) {
+            if (object.rid == argRid) {
+                playerConversation.voiceFocus = {};
+                playerConversation.focusId = 0;
+                chosenTarget = {};
+                chosenTargetId = object.reference;
+                chosenTargetEpoch = LoadEpoch::current();
+                return true;
+            }
         }
         const auto formId = ReferenceResolver::parseRid(argRid);
         auto*      actor = formId ? RE::TESForm::LookupByID<RE::Actor>(*formId) : nullptr;

@@ -3140,6 +3140,10 @@ body {
     list-style: none;
 }
 
+.chatbox-object-target {
+    grid-column: 1 / -1;
+}
+
 .chatbox-target-list:empty {
     display: none;
 }
