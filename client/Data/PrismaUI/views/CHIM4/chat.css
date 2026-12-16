@@ -3129,43 +3129,76 @@ body {
     color: #ffd7b0;
 }
 
-/* The NPCs the player can choose to talk to, two to a row. It never scrolls on its own, so the wheel always
-   scrolls the drawer. */
-.chatbox-target-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    margin: 0 0 8px;
-    padding: 0;
-    list-style: none;
+/* One scrolling surface for the Scene drawer, including the expanded profile. */
+.scene-mode, .scene-footer, .scene-row, .scene-person, .scene-avatar {
+    display: flex;
+    align-items: center;
 }
-
-.chatbox-object-target {
-    grid-column: 1 / -1;
-}
-
-.chatbox-target-list:empty {
-    display: none;
-}
-
-.chatbox-target-list .chatbox-target-item {
-    width: 100%;
-    min-width: 0;
-    margin: 0;
-    padding: 4px 8px;
+.scene-mode, .scene-footer { margin: 8px 0; min-height: 28px; }
+.scene-mode > span, .scene-footer > span { margin-right: auto; }
+.scene-mode button, .scene-row button.scene-person, .scene-profile {
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border: 0;
     cursor: pointer;
 }
-
-#focus-chatbox-shell .chatbox-target-item.will-answer {
+.scene-mode button {
+    padding: 4px 12px;
+    border: 1px solid var(--chim-frame-dim);
+}
+.scene-mode button[aria-pressed="true"], .scene-tag, .scene-avatar {
+    color: var(--chim-accent);
+    background: rgba(242, 124, 17, 0.12);
+}
+.chatbox-target-list { padding: 0; margin: 0; list-style: none; }
+.scene-row {
+    flex-wrap: wrap;
+    font-size: .92em;
+    padding: 3px 6px;
+    margin-bottom: 3px;
+    border-radius: 4px;
+    min-height: 46px;
+}
+.scene-row:hover, .scene-row:focus-within { background: rgba(255, 255, 255, 0.06); }
+.scene-row.will-answer, .scene-row.picked {
     outline: 2px dotted var(--chim-accent);
     outline-offset: -2px;
+    background: rgba(242, 124, 17, 0.08);
 }
-
-.chatbox-target-list .chatbox-target-name {
+.scene-row.picked { outline-style: solid; }
+.scene-person {
+    flex: 1;
+    min-width: 0;
+    gap: 7px;
+    padding: 4px 0;
+    text-align: left;
+}
+.scene-avatar {
+    position: relative;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
+.scene-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.scene-name { font-weight: 600; }
+.scene-tag:not(:empty) { font-size: .78em; padding: 1px 4px; margin-left: 5px; }
+.scene-detail, .scene-help, .scene-distance { font-size: .85em; color: var(--chim-text-muted, #bdbdc7); }
+.scene-detail { display: block; min-height: 1.2em; text-wrap: balance; }
+.scene-distance { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scene-profile { opacity: 0; padding: 4px; min-width: 24px; }
+.scene-row:hover .scene-profile, .scene-row:focus-within .scene-profile, .scene-profile[aria-expanded="true"] { opacity: 1; }
+.scene-member { color-scheme: dark; width: 16px; height: 16px; margin: 4px; accent-color: var(--chim-accent); cursor: pointer; }
+.scene-member:disabled { opacity: .45; cursor: default; }
+.scene-row > #profile-panel { flex-basis: 100%; min-width: 0; }
+.scene-footer { border-top: 1px solid var(--chim-frame-dim); padding-top: 6px; }
+.scene-help { margin: 0; line-height: 1.35; }
+#chat-group :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+#profile-home { display: none; }
 
 /* Let the drawer scroll with open choices, including long custom model names. */
 .chat-fold-body .chatbox-tile-selector,
@@ -3188,5 +3221,3 @@ body {
 .chat-fold-body .focus-chatbox-soulgaze { flex-direction: column; }
 .chat-fold-body .chat-delete-options:not(.hidden) { grid-template-columns: 1fr; }
 .chat-fold-body .chat-delete-selector { width: auto; }
-#chat-live-portrait { width: 42px; height: 56px; flex: none; object-fit: cover; border: 1px solid #998862; }
-#chat-target-rail-row[hidden] { display: none; }

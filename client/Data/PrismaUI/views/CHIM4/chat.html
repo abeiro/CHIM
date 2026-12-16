@@ -55,31 +55,31 @@
                             <button id="chat-tab-description" class="chatbox-target-tab" type="button" role="tab" aria-selected="false" aria-controls="chat-tabpanel-description" tabindex="-1">Description</button>
                         </div>
                         <div id="chat-tabpanel-npcs" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-npcs">
-                        <!-- The NPC who answers now; only on this tab, so the Narrator tab never shows an NPC. -->
-                        <div id="chat-target-rail-row" class="chatbox-target-item" aria-label="Current target">
-                            <span class="chatbox-target-meta">
-                                <span id="chat-target-rail" class="chatbox-target-name">No target</span>
-                            </span>
-                        </div>
-                        <!-- The NPCs your voice reaches, nearest first: choosing one makes them answer; Auto goes back to the
-                             NPC you look at, then the nearest. chat.js fills it from chim4ChatSetGroup. -->
-                        <ul id="chat-target-list" class="chatbox-target-list" aria-label="Talk to"></ul>
-                        <!-- CHIM 4 addition: the group conversation. It starts with one button; then nearby NPCs can be
-                             added, the members are listed with Add people and End beside them. chat.js fills the list. -->
-                        <div id="chat-group" class="chatbox-group" role="group" aria-labelledby="chat-group-label" aria-describedby="chat-group-note">
-                            <div class="chatbox-group-header">
-                                <div id="chat-group-label" class="chatbox-control-label" tabindex="-1">Group conversation</div>
-                                <span id="chat-group-count" class="chatbox-group-count" aria-hidden="true"></span>
+                            <div id="chat-group">
+                                <div class="scene-mode" role="group" aria-label="Talking to">
+                                    <span class="chatbox-control-label">Talking to</span>
+                                    <button type="button" id="scene-auto" aria-pressed="true" title="Use the NPC you look at or the nearest listener">Auto</button>
+                                    <button type="button" id="scene-pick" aria-pressed="false" title="Pick an NPC below">Pick</button>
+                                </div>
+                                <ul id="chat-target-list" class="chatbox-target-list" aria-label="Nearby NPCs"></ul>
+                                <p id="scene-empty" class="chatbox-target-empty">Nobody nearby can hear you.</p>
+                                <div class="scene-footer">
+                                    <span id="chat-group-count" aria-live="polite"></span>
+                                    <button id="chat-group-end" type="button" class="focus-btn focus-btn-compact" hidden>End group</button>
+                                </div>
+                                <p class="scene-help">Ticked NPCs answer and follow up. Everyone nearby still hears.</p>
                             </div>
-                            <div class="chatbox-group-actions">
-                                <button id="chat-group-start" class="focus-btn" type="button">Start group conversation</button>
-                                <button id="chat-group-add" class="focus-btn" type="button" aria-expanded="false" hidden>Add people</button>
-                                <button id="chat-group-end" class="focus-btn" type="button" hidden>End group</button>
-                            </div>
-                            <ul id="chat-group-list" class="chatbox-group-list"></ul>
-                            <p id="chat-group-more" class="chatbox-group-more" aria-hidden="true" hidden>Scroll for more &#9662;</p>
-                            <p id="chat-group-note" class="chatbox-target-empty">Nobody nearby can join a group conversation.</p>
-                        </div>
+                            <template id="scene-row">
+                                <li class="scene-row">
+                                    <button type="button" class="scene-person">
+                                        <span class="scene-avatar" aria-hidden="true"></span>
+                                        <span class="scene-copy"><span class="scene-name"></span><span class="scene-tag"></span><span class="scene-detail"></span></span>
+                                        <span class="scene-distance"></span>
+                                    </button>
+                                    <button type="button" class="scene-profile" aria-controls="profile-panel" aria-expanded="false">&#8943;</button>
+                                    <input type="checkbox" class="scene-member">
+                                </li>
+                            </template>
                         </div>
                         <div id="chat-tabpanel-narrator" class="chatbox-target-tabpanel" role="tabpanel" aria-labelledby="chat-tab-narrator" hidden>
                             <ul id="chat-narrator-list" class="chatbox-group-list" aria-label="Narrators"></ul>
@@ -191,17 +191,7 @@
                             <p id="scene-note-status" class="scene-note-status" role="status" aria-live="polite"></p>
                         </div>
                     </section>
-                    <section class="chat-drawer-section" aria-labelledby="profile-toggle-label">
-                        <!-- The original's Profile menu toggle, beside the CHIM 4 private narrator; chat-profile.js fills it. -->
-                        <div class="chatbox-profile-inline">
-                            <div id="profile-toggle-label" class="chatbox-control-label">Profile</div>
-                            <button id="profile-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="profile-panel" aria-labelledby="profile-toggle-label profile-toggle-name profile-toggle-mode" disabled>
-                                <span id="profile-toggle-name" class="chatbox-profile-name">No Profile</span>
-                                <span id="profile-toggle-mode" class="profile-mode-dot">Fixed</span>
-                            </button>
-                        </div>
-                        <!-- The original chatbox's Profile menu, for the NPC who answers. Each change asks the plugin; the
-                             menu shows only what the server then reports. Behaviour is in chat-profile.js. -->
+                    <section id="profile-home">
                         <div id="profile-panel" class="chatbox-profile-menu" role="group" aria-labelledby="profile-panel-title profile-panel-eyebrow" hidden>
                             <div class="profile-menu-header">
                                 <div>

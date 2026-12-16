@@ -1,8 +1,7 @@
 /*
- * CHIM 4 chat: the original chatbox's Profile menu and Add BGL button (page version 30), for the NPC who
- * answers when the chat opens. Kept apart from chat.js; it shares only the page id (window.chim4ChatPageId)
- * and the plugin's command function.
- *
+ * CHIM 4 chat edits the profile of the Scene row named by rid. Background Life stays
+ * bound to the NPC who answers when the chat opens.
+ * Profile commands and responses carry rid as well as the opening and game token.
  * Native -> web (sent when the window opens and after each change):
  *   window.chim4ChatSetProfile(json) {"page", "opening", "token", "state": "none" | "loading" | "ready" | "error",
  *     "reason" (why there is no menu, for "none"), "problem" (why the last change did not apply, or ""), "writing",
@@ -24,9 +23,7 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
     var STATE_LABELS = {on: 'ON', off: 'OFF'};
 
-    var toggle = document.getElementById('profile-toggle');
-    var toggleName = document.getElementById('profile-toggle-name');
-    var toggleMode = document.getElementById('profile-toggle-mode');
+    var toggle = null;
     var panel = document.getElementById('profile-panel');
     var title = document.getElementById('profile-panel-title');
     var slotLine = document.getElementById('profile-panel-slot');
@@ -85,6 +82,7 @@
             }
             opening = data.opening;
             setPanelOpen(false, false);
+            profileWriting = false;
             bglAsked = null;
             showProblem('');
         }
@@ -94,6 +92,10 @@
 
     // Sends one command to the plugin; returns false when it did not get there.
     function sendCommand(command) {
+        if (command.action !== 'bgl') {
+            if (!toggle) { return false; }
+            command.rid = toggle.parentNode.dataset.rid;
+        }
         command.opening = opening;
         command.token = token;
         if (typeof window.chim4ChatCommand !== 'function') {
@@ -116,10 +118,15 @@
 
     // Opens or closes the Profile menu; with returnFocus its toggle takes the keyboard back.
     function setPanelOpen(open, returnFocus) {
+        if (!toggle) { return; }
         panel.hidden = !open;
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
         if (!open && returnFocus) {
             toggle.focus();
+        }
+        if (!open) {
+            document.getElementById('profile-home').appendChild(panel);
+            toggle = null;
         }
     }
 
@@ -194,21 +201,6 @@
         var random = data && data.random ? data.random : {on: false, source: ''};
         var middle = data && data.middleTerm ? data.middleTerm : {on: false, source: ''};
         var editable = !!data && !profileWriting;
-        toggle.disabled = profileState === 'none';
-        toggle.title = profileState === 'none' ? reason : 'Open the profile menu';
-        if (profileState === 'none') {
-            setPanelOpen(false, false);
-        }
-        if (data) {
-            toggleName.textContent = data.profile && data.profile.label ? data.profile.label : 'No Profile';
-        } else if (profileState === 'loading') {
-            toggleName.textContent = 'Reading...';
-        } else {
-            toggleName.textContent = profileState === 'error' ? 'Unavailable' : 'No Profile';
-        }
-        toggleMode.hidden = !data;
-        toggleMode.textContent = random.on ? 'Random' : 'Fixed';
-        toggleMode.classList.toggle('random', random.on);
         title.textContent = data && data.target ? data.target + ' Profile' : 'No target selected';
         if (data && data.profile && data.profile.id) {
             slotLine.textContent = (data.profile.label || 'Profile ' + data.profile.id) +
@@ -243,6 +235,8 @@
         if (!acceptOpening(data) || ['none', 'loading', 'ready', 'error'].indexOf(data.state) < 0) {
             return;
         }
+        if (!toggle) { profileWriting = data.writing === true; return; }
+        if (data.rid !== toggle.parentNode.dataset.rid) { return; }
         profileState = data.state;
         profileWriting = data.writing === true;
         if (data.state === 'ready') {
@@ -298,8 +292,31 @@
         bglButton.setAttribute('aria-label', text);
     }
 
-    toggle.addEventListener('click', function () {
-        setPanelOpen(panel.hidden, false);
+    // Keep one editor and bind every read and write to the row that opened it.
+    document.getElementById('chat-target-list').addEventListener('click', function (event) {
+        var button = event.target.closest('.scene-profile');
+        if (!button) { return; }
+        var same = button === toggle;
+        if (profileWriting && !same) {
+            showProblem('Wait for the current profile change to finish.');
+            return;
+        }
+        setPanelOpen(false, false);
+        if (same) { return; }
+        toggle = button;
+        button.parentNode.appendChild(panel);
+        setPanelOpen(true, false);
+        profileState = 'loading';
+        profileData = null;
+        renderProfile('');
+        showProblem('');
+        title.textContent = 'Reading profile...';
+        if (!sendCommand({action: 'profileRefresh'})) {
+            profileState = 'error';
+            renderProfile('');
+            showProblem('The profile request did not reach CHIM.');
+        }
+        document.getElementById('profile-close').focus();
     });
     document.getElementById('profile-close').addEventListener('click', function () {
         setPanelOpen(false, true);
