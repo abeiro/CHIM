@@ -67,7 +67,7 @@ assignable profile: profile lists, `Profile::findById()`, new NPCs, narrators
 and assignment rules never use it, its role and ID cannot change and it cannot
 be deleted. PHP runtime code reads it only through `Profile::findNpcDefaults()`; the
 generic editor still opens it by ID, for its settings and prompt. The
-middle-term SQL (`MemoryDAO::npcDefaultsOverride()`) reads it at the same
+Recollections (internally middle-term) SQL (`MemoryDAO::npcDefaultsOverride()`) reads it at the same
 level; the worker's capture and publication compare its value only when
 neither the NPC nor the profile holds a valid override, so editing it does not
 cancel work an explicit override decides.
@@ -114,7 +114,7 @@ profile and compatibility do not turn it on. The settings projection still
 leaves that key out.
 
 Example metadata of a profile, or of one NPC, that keeps book
-reads out of its context and turns middle-term memory on:
+reads out of its context and turns recollections on:
 
 ```json
 {"settings": {"context.include.book_read": false, "memory.middle_term.enabled": true}}
@@ -349,9 +349,9 @@ Compact history. **`memory.compact_scene_history.limit`** (integer 1 to 50,
 every scope, default `10`) caps how many; 10 was the fixed cap before the
 setting existed.
 
-**Memories between middle-term and history** (`memory.gap_memories.limit`,
+**Memories between recollections and history** (`memory.gap_memories.limit`,
 integer 0 to 10, every scope, default `2`) is the standard-history
-counterpart: the newest memories between the middle-term summary and the
+counterpart: the newest memories between the Recollections summary and the
 first history line, added to the memories section right after the summary.
 0 adds none. See [MemoryManager](../MemoryManager/README.md#the-memories-section).
 
@@ -499,7 +499,7 @@ current-turn level and skills message; the turn stays private),
 (what has changed lately, noted from the NPC's memories), and `character.observed_appearance` (the stored look,
 apart from the written appearance), `character.in_sight` (what the NPC can see from its own eyes, from the game's
 point-of-view scan) and `character.middle_term_memory`
-(the NPC's middle-term summary), `scene_notes` (the Director's scene notes for the current load, see
+(the NPC's recollections), `scene_notes` (the Director's scene notes for the current load, see
 [Dialogue API, "Director scene notes"](../../api/v1/dialogue/PLAN.md#director-scene-notes)), and
 `dialogue_target.equipment` (the equipped items the game read for the NPC the
 player addresses, independent of `nearby_actors` and its keys, see
@@ -601,7 +601,7 @@ The memory workers read these settings (see `workers/README.md`):
 | --- | --- | --- | --- | --- |
 | `memory.summary.enabled` | boolean | `true` | global | Allows new memory summaries when a legacy connector is assigned. `false` pauses generation and keeps the assignment. |
 | `memory.middle_term.enabled` | boolean | `true` | global, profile, npc | Keeps a running summary of the NPC's recent memories. Missing means on. An explicit false at that level turns it off. |
-| `memory.middle_term.llm_connector_id` | integer | `0` | global | Connector that writes the middle-term summaries; `0` leaves the worker idle and keeps the assignment. |
+| `memory.middle_term.llm_connector_id` | integer | `0` | global | Connector that writes the recollections; `0` leaves the worker idle and keeps the assignment. |
 | `memory.middle_term.min_memories` | integer | `10` | global | New memories needed before a summary is updated. |
 | `memory.middle_term.keep` | integer | `5` | global | Summaries kept per NPC. |
 
@@ -623,7 +623,7 @@ A saved `memory.summary.llm_connector_id` row still decides, including
 older IDs stored as digit strings: a positive ID is used, and zero keeps
 summaries off. Without that row the large background model
 (`llm.background.large_connector_id`) writes the summaries, as it writes the
-middle-term summaries (`ConfigManager::memorySummaryConnectorId()`).
+recollections (`ConfigManager::memorySummaryConnectorId()`).
 Connector status is visible in Background work. The `memory.summary.enabled`
 switch pauses generation while keeping the saved assignment.
 To delete its connector, pause Memory summaries first. Deleting the connector
@@ -1003,7 +1003,7 @@ are never copied to the background default or the conversation mode.
 
 `llm.background.small_connector_id` and `llm.background.large_connector_id`
 are Size rows on the connectors page. Small supplies player respeech and Auto Chat.
-Large supplies middle-term consolidation, biography generation and autofill,
+Large supplies Recollections, biography generation and autofill,
 dynamic biography, quest creation and Background Life. Explicit task choices
 take precedence. A supported explicit Off value remains Off.
 A fresh database sets Small to Gemini 3.1 Flash Lite and Large to DeepSeek V4 Pro. DeepSeek V4 Pro is
@@ -1227,7 +1227,7 @@ voice IDs and authored guidance; keep it private and do not upload it.
 
 - `ConfigManager::settingsFallbackProfileId()` is `default_profile_id` until
   the migration row is stored, and null after. The PHP resolver (`explain()`
-  and everything built on it) and the SQL readers (the middle-term worker's
+  and everything built on it) and the SQL readers (the Recollections worker's
   candidates, capture and publication, and `nearbyItemsEnabled()` /
   `listenerFactionsEnabled()`) all use it.
 - The migration row is the reserved `core_config_setting` key
@@ -1390,9 +1390,9 @@ A pin is an ordinary NPC override. An NPC pinned while unassigned keeps it
 when a profile is assigned to it later, where before it would inherit that
 profile; the editor shows the pin as the NPC's own value.
 
-### Intended change: middle-term SQL
+### Intended change: Recollections SQL
 
-The middle-term SQL now reads `memory.middle_term.enabled` as PHP does: the
+The Recollections SQL now reads `memory.middle_term.enabled` as PHP does: the
 exact key, else the first spelling that trims and lowercases to it; JSON
 booleans, the integers 0 and 1, and the boolean words after trimming. Before,
 it read only the exact key and did not trim, so `" on "` or

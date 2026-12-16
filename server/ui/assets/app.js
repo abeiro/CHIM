@@ -53,7 +53,7 @@
         ['favorite',params => params.set('filter[npc_favorite]','1'),'Favorites','','⭐'],
         ['dynamic',params => params.set('filter[dynamic_profile]','1'),'Dynamic profile','','♻️'],
         ['locked',params => params.set('filter[lock_profile]','1'),'Locked','','🔒'],
-        ['middle_term',params => params.append('npc_own[]','middle_term'),'Middle-term memory','NPCs whose own setting turns Middle Term Memory on (inherited values do not count)','📃'],
+        ['middle_term',params => params.append('npc_own[]','middle_term'),'Recollections','NPCs whose own setting turns Recollections on (inherited values do not count)','📃'],
         ['auto_greeting',params => params.append('npc_own[]','auto_greeting'),'Auto Greeting','NPCs whose own setting turns Auto Greeting on (inherited values do not count)','👋'],
         ['created',params => params.set('npc_unbound','1'),'Created here','NPCs with no game actor: created or imported in this editor','🧬'],
     ];
@@ -1088,7 +1088,7 @@
     // Guard unsaved drafts before replacing the current editor.
     const leaveBackground = () => {
         const unsaved = [backgroundDirty() && 'the player background', relationshipDirty() && 'the relationship', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
-            npcMemoryDirty() && (npcMemoryHeld() ? 'an unsettled middle-term memory save' : 'the middle-term memory edit'),
+            npcMemoryDirty() && (npcMemoryHeld() ? 'a pending save for Recollections' : 'the edit to Recollections'),
             window.ChimPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
         if (unsaved.length && !window.confirm(`Leave ${unsaved.join(' and ')}? Your unsaved changes will be lost.`)) return false;
         background = null;
@@ -3976,6 +3976,7 @@
 
     // Shared configuration summaries contain labels and presence flags, never API key material.
     const connectorSummaryHtml = (connectors) => Object.entries(connectors || {}).map(([name, item]) => {
+        if (name === 'Middle-term consolidation') name = 'Recollections';
         const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Application default profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
             llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };

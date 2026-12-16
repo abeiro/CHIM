@@ -419,7 +419,7 @@ final class ConfigManager
         'character.groups' => 'the factions the game says the NPC belongs to',
         'character.goals' => "the NPC's goals",
         'character.recent_developments' => 'what has changed for the NPC lately, noted from its memories',
-        'character.middle_term_memory' => "the NPC's middle-term memory summary, keeping recalled memories",
+        'character.middle_term_memory' => "the NPC's recollections, keeping recalled memories",
         'relationships' => "the author's relationships of the NPC to the people present",
         'player_background' => "the background the player wrote for their own character",
         'player_condition' => 'how the player looks, judged from the game when they spoke',
@@ -2018,7 +2018,7 @@ final class ConfigManager
         self::MEMORY_GAP_MEMORIES_LIMIT => [
             'unit' => 'count',
             'type' => 'int', 'range' => [0, 10], 'default' => 2, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Most memories added from between the newest middle-term summary and the start of the recent history, the newest first, so the prompt has no gap. 0 adds none. Compact Chat uses its own scene summaries instead.',
+            'description' => 'Most memories added from between the latest recollections and the start of the recent history, the newest first, so the prompt has no gap. 0 adds none. Compact Chat uses its own scene summaries instead.',
         ],
         // On by default; off pauses new summaries and keeps a stored legacy connector row.
         self::MEMORY_SUMMARY_ENABLED => [
@@ -2314,17 +2314,17 @@ final class ConfigManager
         self::MIDDLE_TERM_LLM_CONNECTOR_ID => [
             'unit' => 'connector',
             'type' => 'int', 'range' => [0, 2147483647], 'default' => 0, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'LLM connector that writes the middle-term summaries; 0 for none.',
+            'description' => 'LLM connector that updates each NPC\'s recollections; 0 for none.',
         ],
         self::MIDDLE_TERM_MIN_MEMORIES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 1000], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'New memories an NPC needs before its middle-term summary is updated.',
+            'description' => 'New memories an NPC needs before its recollections are updated.',
         ],
         self::MIDDLE_TERM_KEEP => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 100], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Middle-term summaries kept per NPC.',
+            'description' => 'Versions of recollections kept per NPC.',
         ],
         // Dynamic updates require global opt-in. Biography autofill runs independently.
         // An NPC has a dynamic profile only when it, its profile, the NPC defaults or Global say Yes (followers, usually).
@@ -2340,12 +2340,12 @@ final class ConfigManager
         self::BIOGRAPHY_DYNAMIC_MIN_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [1, 1000], 'default' => 30, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'New events an NPC needs before its dynamic profile is updated, when no newer middle-term summary exists.',
+            'description' => 'New events an NPC needs before its dynamic profile is updated, when no newer version of recollections exists.',
         ],
         self::BIOGRAPHY_DYNAMIC_MIN_UPDATE_EVENTS => [
             'unit' => 'events',
             'type' => 'int', 'range' => [0, 1000], 'default' => 5, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Fewest new events an NPC needs for any dynamic profile update, also a newer middle-term summary or Update profile now. With fewer the update is skipped, so the model does not invent what did not happen. Force update ignores it. 0 turns the check off.',
+            'description' => 'Fewest new events an NPC needs for any dynamic profile update, including updates triggered by new recollections or Update profile now. With fewer the update is skipped, so the model does not invent what did not happen. Force update ignores it. 0 turns the check off.',
         ],
         self::BIOGRAPHY_DYNAMIC_MAX_EVENTS => [
             'unit' => 'events',
@@ -2394,7 +2394,7 @@ final class ConfigManager
         // On by default; off leaves memories, summaries and middle-term memory as they are and only stops long-term recall.
         self::MEMORY_RECALL_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Recalls long-term memories that fit the conversation into the NPC's prompt, and keeps the one recalled after a reply for the next line. Off adds no recalled memories; middle-term memory and memory summaries are unchanged.",
+            'description' => "Recalls long-term memories that fit the conversation into the NPC's prompt, and keeps the one recalled after a reply for the next line. Off adds no recalled memories; recollections and memory summaries are unchanged.",
         ],
         self::MEMORY_RECALL_LIMIT => [
             'unit' => 'count',

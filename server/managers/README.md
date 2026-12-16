@@ -30,7 +30,7 @@ Current managers include:
 | [`WorldManager`](./WorldManager/) | Describes location, game date/time and nearby items; hold, weather and items wait for WorldState. |
 | [`LocationManager`](./LocationManager/) | Keeps the location catalog the DLL exports: stable location IDs, hierarchy, holds and global positions. |
 | [`AssistantManager`](./AssistantManager/) | The distro assistant: web bubble and in-game target, tools over DwemerDistro, chim settings and the database; changes run at once, audited. |
-| [`MemoryManager`](./MemoryManager/) | Gives the dialogue the NPC's middle-term memory, written by the `middle-term` worker (see [`workers/README.md`](../workers/README.md)). |
+| [`MemoryManager`](./MemoryManager/) | Gives the dialogue the NPC's Recollections (internally middle-term), written by the `middle-term` worker (see [`workers/README.md`](../workers/README.md)). |
 | [`OghmaManager`](./OghmaManager/README.md) | Gives the dialogue the Skyrim knowledge articles an NPC may know for the place and the player's line, with authored additions; the catalog is imported with `bin/oghma-catalog.php`. |
 | [`RumorManager`](./RumorManager/) | Gives the dialogue the live Dynamic Oghma rumors that have reached an NPC (witnesses, spread steps, hand-written rumors); see [`OghmaManager`](./OghmaManager/README.md#rumors-severity-and-the-rumor-judge). |
 | [`ActionsManager`](./ActionsManager/README.md) | Lists the book actions the prompt offers an NPC; `CompanionOrders` adds the Follow, Wait and Release orders, and `ConfirmedTrading` the one-item sale, when the game offered them for the line. |

@@ -6,7 +6,7 @@
     // One line at the top of each tab whose contents do not wait for the header Save: they save with their own buttons
     // or act at once. General, Roleplay and Info are the record form, which Save stores.
     const tabSaveNotes = {
-        relationships:'Relationships and Recent Middle Term Memory save with their own buttons here. Save at the top stores General, Roleplay and Info.',
+        relationships:'Relationships and Recollections save with their own buttons here. Save at the top stores General, Roleplay and Info.',
         actions:'These act in the loaded game straight away. Nothing here waits for Save.',
         'background-life':'Background Life Goals is stored by Save at the top. The switches and actions below apply at once.',
         plans:'Schedules and tasks save with their own buttons. Save at the top does not store them.',
@@ -1211,7 +1211,7 @@
                 settingToggles.push(self);
                 return self;
             };
-            toggle({key:memoryKey,name:'Middle Term Memory',icon:'\u{1F4C3}',uid:'npc-memory',
+            toggle({key:memoryKey,name:'Recollections',icon:'\u{1F4C3}',uid:'npc-memory',
                 attrs:{cell:'npcMemoryToggle',status:'npcMemoryStatus',choice:'npcMemoryChoice'},
                 inheritHint:'Inherits from its profile, NPC defaults, then Global.',follows:'its profile, then NPC defaults, then Global',
                 place: cell => {
@@ -1332,7 +1332,7 @@
                         ['character.speech_style','Speech style','The NPC\'s speech style.'],
                         ['character.goals','Goals','The NPC\'s goals.'],
                         ['character.recent_developments','Recent developments','What has changed for the NPC lately, noted from its memories.'],
-                        ['character.middle_term_memory','Middle-term memory','The middle-term memory summary. Recalled memories stay.'],
+                        ['character.middle_term_memory','Recollections','What this NPC remembers lately. Recalled memories stay.'],
                         ['current_quest','Current quest','Title and briefing of an active quest the author cast the NPC in.'],
                         ['quest_topics','Quest topics','Authored topics of an active quest that the NPC gives.'],
                     ]],
@@ -2092,7 +2092,7 @@
                 // The memory draft would be lost when the NPC is read again after a biography.
                 if (memoryDirty()) {
                     status.dataset.blocked = '';
-                    status.textContent = memoryHeld() ? 'Finish or check the middle-term memory save in Relationships first.' : 'Save or discard your middle-term memory edit in Relationships first.';
+                    status.textContent = memoryHeld() ? 'Finish or check the save for Recollections in Relationships first.' : 'Save or discard your changes to Recollections in Relationships first.';
                     return;
                 }
                 // A save still running or with an unknown outcome must be settled first, like unsaved changes.
@@ -3188,10 +3188,10 @@
                     if (importing) return 'Import bio is still reading its file. Wait for it to finish, then restore.';
                     if (resetting) return 'Reset NPC is still reading the bundled biography. Wait for it to finish, then restore.';
                     if (hostUnsettled()) return 'Finish or check your save first. Restore is held until then.';
-                    if (memoryHeld()) return 'Finish or check the middle-term memory save in Relationships first. Restore is held until then.';
+                    if (memoryHeld()) return 'Finish or check the save for Recollections in Relationships first. Restore is held until then.';
                     if (lockedHere()) return 'This NPC is locked (Lock This NPC), so its profile cannot be restored. Unlock and save it first.';
                     if (last.changed.length) return 'Save or discard your unsaved edits first: a restore replaces the stored profile, and this editor would then be out of date.';
-                    if (memoryDirty()) return 'Save or discard your middle-term memory edit in Relationships first: a restore reads this NPC again and would drop it.';
+                    if (memoryDirty()) return 'Save or discard your changes to Recollections in Relationships first: a restore reads this NPC again and would drop it.';
                     return '';
                 };
                 let open = null;
@@ -4543,7 +4543,7 @@
             };
             const draftObject = base => { try { const parsed = JSON.parse(base.draft); return plainObject(parsed) ? parsed : null; } catch { return null; } };
             const keptNote = 'Your unsaved Metadata draft is kept and now holds this setting too.';
-            const keepNote = ' A Metadata or Middle Term Memory change from this editor would be refused at Save; reopen this NPC before making one.';
+            const keepNote = ' A Metadata or Recollections change from this editor would be refused at Save; reopen this NPC before making one.';
             // Why On/Off cannot be written now ('' when it can): a Save or restore in progress, or a Metadata draft that could
             // not carry the new value (it is never rewritten or dropped).
             // what names the setting in these reasons (Background Life for bgl.enabled, the Letters rule for its key).
@@ -5489,7 +5489,7 @@
             const memoryNotice = make('div',{class:'npc-mtm-notice',role:'group','aria-labelledby':'npc-mtm-notice-text','data-npc-mtm-notice':'',hidden:true});
             const memoryBody = make('div',{class:'npc-mtm-body','data-npc-mtm-body':''});
             const memorySection = make('section',{class:'npc-tab-section npc-mtm','aria-labelledby':'npc-mtm-title','data-npc-mtm':''},
-                sectionHead('npc-mtm-title','Recent Middle Term Memory',memoryEditable ? '' : 'Read-only here.',memoryRefresh),
+                sectionHead('npc-mtm-title','Recollections',memoryEditable ? '' : 'Read-only here.',memoryRefresh),
                 memoryStatus,memoryNotice,memoryBody);
             const memoryHost = extras.get('relationships');
             if (memoryHost) memoryHost.append(memorySection); else panels.get('relationships').append(memorySection);
@@ -5510,12 +5510,12 @@
                 if (kind) { extendedNote.dataset.kind = kind; extendedNote.setAttribute('role','status'); }
             };
             if (plainObject(stored) && Object.hasOwn(stored,'middle_term_memory'))
-                noteExtended('middle_term_memory is managed separately: edit the latest summary in Relationships › Recent Middle Term Memory. Here it shows as read when this NPC was opened. The other keys are edited here as usual.');
-            const memoryStoredHere = () => noteExtended('The middle-term memory was changed in Relationships after this NPC was opened, so middle_term_memory in this field is out of date. It is managed separately; reload the NPC to see it as stored. The other keys are edited here as usual.','stale');
+                noteExtended('middle_term_memory is managed separately: edit the latest summary in Relationships › Recollections. Here it shows as read when this NPC was opened. The other keys are edited here as usual.');
+            const memoryStoredHere = () => noteExtended('Recollections changed in Relationships after this NPC was opened, so middle_term_memory in this field is out of date. It is managed separately; reload the NPC to see it as stored. The other keys are edited here as usual.','stale');
             const apiBase = shell?.dataset.apiBase;
             const sayMemory = (text,kind = '') => { memoryStatus.textContent = text; memoryStatus.dataset.kind = kind; };
             if (!characterId || typeof apiBase !== 'string') {
-                sayMemory(saved ? 'Recent Middle Term Memory is unavailable in this editor.' : 'Create the NPC first.');
+                sayMemory(saved ? 'Recollections are unavailable in this editor.' : 'Create the NPC first.');
             } else {
                 const uuid = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
                 // A stored key exactly as the server's digestVersions keeps it: 1 to 19 digits, leading zeros allowed, at most
@@ -5630,24 +5630,24 @@
                     const digestsLink = uiLink({section:'roleplay',tab:'memory',playthrough:view.playthroughId,known_by:String(characterId),view:'digests',npc:typeof record?.canonical_name === 'string' ? record.canonical_name.slice(0,200) : ''},'Open every stored version in Memories');
                     const {latest,all} = view;
                     if (!latest && !memoryEditable) {
-                        memoryBody.replaceChildren(scope,make('p',{class:'npc-mtm-empty','data-npc-mtm-empty':'',text:'No middle term memory yet.'}));
+                        memoryBody.replaceChildren(scope,make('p',{class:'npc-mtm-empty','data-npc-mtm-empty':'',text:'No recollections yet.'}));
                         syncMemo();
                         return;
                     }
                     // With nothing stored, the same textarea writes the first memory; the empty line names it.
                     const meta = latest ? make('p',{id:'npc-mtm-meta',class:'npc-mtm-meta','data-npc-mtm-meta':'',text:'Covers to game time '+latest.gamets+(all.length > 1 ? ' · latest of '+all.length+' stored versions' : '')+(latest.text.trim() === '' ? ' · this version is blank' : '')})
-                        : make('p',{id:'npc-mtm-meta',class:'npc-mtm-empty','data-npc-mtm-empty':'',text:'No middle term memory yet.'});
+                        : make('p',{id:'npc-mtm-meta',class:'npc-mtm-empty','data-npc-mtm-empty':'',text:'No recollections yet.'});
                     if (!memoryEditable) {
                         memoryBody.replaceChildren(scope,meta,
                             latest.text.trim() === '' ? make('p',{class:'npc-mtm-empty','data-npc-mtm-blank':'',text:'The latest stored version is blank.'})
                                 : make('blockquote',{class:'npc-mtm-text','data-npc-mtm-text':'',text:clip(lines(latest.text))}),
-                            make('p',{class:'npc-mtm-hint',text:'Written by the middle-term memory worker. That it is stored does not show a prompt used it.'}),
+                            make('p',{class:'npc-mtm-hint',text:'Written by the Recollections worker. That it is stored does not show a prompt used it.'}),
                             digestsLink ? make('p',{class:'npc-mtm-link'},digestsLink) : null);
                         syncMemo();
                         return;
                     }
                     const draft = make('textarea',{id:'npc-mtm-draft',class:'npc-mtm-draft','data-npc-mtm-draft':'',rows:'5',spellcheck:'true',
-                        placeholder:latest ? 'The latest stored version is blank.' : 'Write the first middle-term memory here.','aria-labelledby':'npc-mtm-title npc-mtm-meta','aria-describedby':'npc-mtm-hint'});
+                        placeholder:latest ? 'The latest stored version is blank.' : 'Write the first summary of this NPC\'s recollections here.','aria-labelledby':'npc-mtm-title npc-mtm-meta','aria-describedby':'npc-mtm-hint'});
                     // The textarea shows LF line ends; base keeps the raw stored text for expected_text.
                     draft.value = keep ?? (latest ? lines(latest.text) : '');
                     const save = make('button',{type:'button',class:'npc-mtm-primary','data-npc-mtm-save':'',text:'Save memory'});
@@ -5673,10 +5673,10 @@
                     // The donor's hint, then the one difference: this memory has its own Save.
                     memoryBody.replaceChildren(...[scope,meta,draft,
                         make('p',{id:'npc-mtm-hint',class:'npc-mtm-hint',text:latest
-                            ? 'Manual edits save to the latest middle-term memory entry. Future auto-generated summaries continue appending after your edit. '
+                            ? 'Manual edits save to the latest version of this NPC\'s recollections. Future auto-generated summaries continue appending after your edit. '
                         +(clearBlank ? 'This latest entry is blank: write to fill it, or choose Clear blank entry to remove only it.' : 'To clear only this latest entry, empty the text and choose Save memory.')
                         +' Save memory stores it on its own; the NPC Save does not include it.'
-                            : 'Write a summary and choose Save memory to create the first middle-term memory entry. Future auto-generated summaries continue appending after it. Save memory stores it on its own; the NPC Save does not include it.'}),
+                            : 'Write a summary and choose Save memory to create the first version of this NPC\'s recollections. Future auto-generated summaries continue appending after it. Save memory stores it on its own; the NPC Save does not include it.'}),
                         make('div',{class:'npc-mtm-actions'},...[save,discard,clearBlank,state].filter(Boolean)),
                         digestsLink && latest ? make('p',{class:'npc-mtm-link'},digestsLink) : null].filter(Boolean));
                     syncMemo();
@@ -5697,12 +5697,12 @@
                         const first = Array.isArray(active.items) ? active.items[0] : undefined;
                         if (first === undefined) {
                             clear();
-                            sayMemory('No active playthrough. Middle-term memory is stored on the loaded save\'s NPC record, so it is shown only while a playthrough is active.');
+                            sayMemory('No active playthrough. Recollections are stored on the loaded save\'s NPC record, so they are shown only while a playthrough is active.');
                             return;
                         }
                         if (!plainObject(first) || first.active !== true || !uuid(first.playthrough_id)) throw new Error('the active playthrough could not be verified');
                         const playthroughId = first.playthrough_id;
-                        sayMemory('Reading the latest middle-term memory…');
+                        sayMemory('Reading the latest recollections…');
                         let answer;
                         try { answer = await get(digestPath(playthroughId)); }
                         catch (error) {
@@ -5720,7 +5720,7 @@
                     } catch (error) {
                         if (!live(mine,record)) return;
                         clear();
-                        sayMemory('Recent Middle Term Memory could not be read ('+reason(error)+'). Nothing was changed; use Refresh to try again.','error');
+                        sayMemory('Recollections could not be read ('+reason(error)+'). Nothing was changed; use Refresh to try again.','error');
                     } finally {
                         if (mine === token) { reading = false; memoryRefresh.removeAttribute('aria-disabled'); memoryRefresh.hidden = false; memoryBody.removeAttribute('aria-busy'); syncMemo(); }
                     }
@@ -5773,12 +5773,12 @@
                     }
                     // Nothing is stored now: an emptied draft has nothing left to clear; a written one can become the first memory.
                     if (!view.latest) {
-                        notice('stale',why+' No middle-term memory is stored now. '+failed+(blank ? '; there is nothing left to clear.' : '. Keep my draft to create it as a new memory, or show the empty memory.'),null,
+                        notice('stale',why+' No recollections are stored now. '+failed+(blank ? '; there is nothing left to clear.' : '. Keep my draft to create it as a new memory, or show the empty memory.'),null,
                             blank ? null : noticeButton('Keep my draft','data-npc-mtm-keep-draft',() => {
                                 notice(null); render(view,{draft:draftText,focus:true});
                                 sayMemory('Your draft is kept as a new memory. Choose Save memory to create it.');
                             }),
-                            noticeButton('Show stored memory','data-npc-mtm-use-stored',() => { notice(null); render(view,{focus:true}); sayMemory(blank ? 'No middle-term memory is stored.' : 'Your draft was discarded.'); }));
+                            noticeButton('Show stored memory','data-npc-mtm-use-stored',() => { notice(null); render(view,{focus:true}); sayMemory(blank ? 'No recollections are stored.' : 'Your draft was discarded.'); }));
                         sayMemory(failed+'.','error');
                         focusNotice();
                         return;
@@ -5829,7 +5829,7 @@
                     if (!clearable()) return;
                     const still = () => memo === current && current.phase === 'ready' && !reading && intent() === 'clear' && clearable();
                     const back = () => (opener && opener === current.clearBlank && opener.isConnected ? opener : current.draft);
-                    notice('clear','Clear the latest middle-term memory (game time '+current.base.gamets+')? Only this entry is removed. '+olderLine(current.older),
+                    notice('clear','Clear the latest version of these recollections (game time '+current.base.gamets+')? Only this entry is removed. '+olderLine(current.older),
                         current.older ? (current.older.text.trim() === '' ? make('p',{class:'npc-mtm-empty npc-mtm-newer','data-npc-mtm-older':'',text:'The older version is blank.'})
                             : make('blockquote',{class:'npc-mtm-text npc-mtm-newer','data-npc-mtm-older':'',text:clip(lines(current.older.text))})) : null,
                         noticeButton('Clear latest memory','data-npc-mtm-confirm-clear',() => { if (still()) { const target = opener?.isConnected ? opener : current.draft; target.focus(); notice(null); clearOfHead(target); saveMemory(true); } },true),
@@ -5839,7 +5839,7 @@
                 };
                 // The latest after a clear, named older only when its key sorts before the cleared key; a newer one written meanwhile
                 // is named neutrally, never as the older entry.
-                const clearedLine = (view,key) => !view.latest ? 'No middle-term memory is stored now.'
+                const clearedLine = (view,key) => !view.latest ? 'No recollections are stored now.'
                     : byKey(view.latest,{gamets:key}) < 0 ? 'The older memory covering to game time '+view.latest.gamets+' is now the latest.'
                     : 'The stored memory changed meanwhile: the memory covering to game time '+view.latest.gamets+' is now the latest.';
                 const saveMemory = async (explicit = false) => {
@@ -6432,7 +6432,7 @@
                 reviewed: creating ? 'Check done. Create again only if none of these NPCs is yours.' : 'Saved record checked. Continue editing or discard your draft.',
             }[phase] || [names.length ? 'Unsaved: '+names.join(', ')+'.' : '',
                 // Only a held memory save is named here; a plain memory draft shows in Relationships and on its tab.
-                memoryHeld() ? 'Save is held until the middle-term memory save '+(memoryPhase() === 'saving' ? 'is answered.' : 'is checked in Relationships.') : '',
+                memoryHeld() ? 'Save is held until the save for Recollections '+(memoryPhase() === 'saving' ? 'is answered.' : 'is checked in Relationships.') : '',
                 bglHeld() ? 'Save is held until '+bglHeld()+' is answered.' : ''].filter(Boolean).join(' ');
             summary.dataset.phase = phase;
             summary.classList.toggle('has-draft',names.length > 0);

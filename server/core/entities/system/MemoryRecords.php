@@ -248,7 +248,7 @@ final class MemoryRecords
     private static function initialDigest(array $body): string
     {
         if (array_keys($body) !== ['text']) {
-            throw new InvalidArgumentException('An initial middle-term summary requires exactly text.');
+            throw new InvalidArgumentException('The first version of recollections requires exactly text.');
         }
 
         $text = self::digestText($body['text']);
@@ -271,7 +271,7 @@ final class MemoryRecords
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
         );
         if (strlen($witness) > self::MAX_BODY_BYTES) {
-            throw new InvalidArgumentException('An initial middle-term summary must fit in one clear request.');
+            throw new InvalidArgumentException('The first version of recollections must fit in one clear request.');
         }
     }
 
@@ -285,7 +285,7 @@ final class MemoryRecords
     {
         $expected = ['expected_gamets', 'expected_text'];
         if (array_diff(array_keys($body), $expected) !== [] || array_diff($expected, array_keys($body)) !== []) {
-            throw new InvalidArgumentException('Clearing the latest middle-term summary requires exactly expected_gamets and expected_text.');
+            throw new InvalidArgumentException('Clearing the latest version of recollections requires exactly expected_gamets and expected_text.');
         }
         $gamets = $body['expected_gamets'];
         if (!is_string($gamets) || preg_match('/\A[0-9]{1,19}\z/', $gamets) !== 1 || (strlen($gamets) === 19 && $gamets > '9223372036854775807')) {
