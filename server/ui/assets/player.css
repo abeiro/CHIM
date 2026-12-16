@@ -16,6 +16,16 @@
     overflow-wrap: anywhere;
 }
 
+/* The outcome of Export or Import, under the header bar; empty until one runs. */
+.player-page .player-transfer-status {
+    margin: 0 0 12px;
+    font-size: 0.84rem;
+}
+
+.player-page .player-transfer-status:empty {
+    display: none;
+}
+
 /* The heading takes focus when a Player state is painted. Its ring follows :focus-visible, so it shows after keyboard use
    (including that programmatic focus) and is hidden after pointer use. */
 #page-content.player-page h1[tabindex="-1"]:focus {

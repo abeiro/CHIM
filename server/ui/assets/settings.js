@@ -3330,6 +3330,38 @@ window.ChimSettings = (() => {
             }
             mountInlinePrompts(token);
             mountCommon(entries);
+            // Export and Import carry the values of the rows shown here. Connector choices (and the chat mode built
+            // on them), service addresses and audio devices belong to this server and never travel; the Player voice
+            // rows travel with the Player page.
+            const rowFor = (key) => container.querySelector(`form[data-scope="global"][data-key="${CSS.escape(key)}"]`)
+                || container.querySelector(`[data-pair-part="${CSS.escape(key)}"]`);
+            const transferable = visible.filter((entry) => choicesFor(entry,data.choices) === undefined && !entry.key.endsWith('connector_id')
+                && entry.key !== 'llm.conversation_mode' && !['url','audio_device'].includes(entry.type) && rowFor(entry.key));
+            window.ChimSettingsTransfer.bindValues({
+                scope:'globals',toolbar,before:toolbar.querySelector('[data-save-all]'),status:toolbar.querySelector('[data-save-status]'),
+                definitions:transferable,keys:new Set(transferable.map((entry) => entry.key)),
+                read:() => {
+                    const settings = {}, defaults = [];
+                    for (const entry of transferable) {
+                        if (entry.override.present) settings[entry.key] = entry.override.value;
+                        else defaults.push(entry.key);
+                    }
+                    return {settings,defaults};
+                },
+                mayImport:() => {
+                    if (!dirty()) return true;
+                    toolbar.querySelector('[data-save-status]').textContent = 'Save All or reload to drop unsaved edits before importing.';
+                    return false;
+                },
+                stage:({values}) => {
+                    for (const [key,{present,value}] of values) rowFor(key)?.chimSetDraft?.(present,value);
+                    const changed = drafts.filter((draft) => draft.changed());
+                    revealCards(changed.map((draft) => draft.form));
+                    syncSaveAll();
+                    if (changed.length) activate(changed[0].form.closest('[data-category]')?.dataset.category || activeTab);
+                    return changed.length;
+                },
+            });
             bindCategoryTabs(Object.entries(globalCategories));
             // Connectors: current values, mirrors and the typed picker over the rows wired above.
             disposeConnectors?.();
