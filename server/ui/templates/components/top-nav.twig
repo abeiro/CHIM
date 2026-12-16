@@ -63,7 +63,7 @@
 
 {% macro item(item, nav_current, base, scope) %}
 {%- set on = item.key == nav_current -%}
-<a class="chim-top-item{{ on ? ' active' : '' }}" href="{{ (base ~ item.href ~ (item.scoped|default(false) ? scope : ''))|e }}"
+<a class="chim-top-item{{ on ? ' active' : '' }}{{ item.gap is defined ? ' is-soon' : '' }}" href="{{ (base ~ item.href ~ (item.scoped|default(false) ? scope : ''))|e }}"
    {%- if item.settings_section|default(false) %} data-settings-section="{{ item.key|e }}"{% endif %}
    {%- if on %} aria-current="page"{% endif %}><span class="chim-top-icon" aria-hidden="true">{{ item.icon }}</span><span>{{ item.label }}</span>{% if item.gap is defined %}<span class="chim-top-soon">not available yet</span>{% endif %}</a>
 {%- endmacro %}

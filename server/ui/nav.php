@@ -99,8 +99,8 @@ $navigation = [
             ['key' => 'soulgaze', 'icon' => '🖼️', 'label' => 'Soulgaze', 'href' => '/?section=roleplay&tab=soulgaze'],
         ]],
         ['key' => 'world-quests', 'label' => 'World & Quests', 'aria' => 'World and quest pages', 'items' => [
-            ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quest Manager', 'href' => '/?section=roleplay&tab=questgen'],
             ['key' => 'backgroundlife', 'icon' => '🗺️', 'label' => 'Background Life', 'href' => '/?section=roleplay&tab=backgroundlife'],
+            ['key' => 'questgen', 'icon' => '🧭', 'label' => 'AI Quest Manager', 'href' => '/?section=roleplay&tab=questgen', 'gap' => 'AI Quest Manager is not in CHIM 4 yet.'],
         ]],
     ],
 
@@ -164,7 +164,7 @@ $navigation['chim'] = [
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player'], ['player' => ['entity' => 'playthrough']]),
         $pick(['roleplay'],
-            ['eventlog', 'responselog', 'memory', 'diaries', 'bardsongs', 'questgen', 'backgroundlife', 'soulgaze'],
+            ['eventlog', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'soulgaze', 'questgen'],
             ['eventlog' => ['label' => 'Event Log'] + $scoped, 'responselog' => $scoped, 'memory' => $scoped,
                 'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
