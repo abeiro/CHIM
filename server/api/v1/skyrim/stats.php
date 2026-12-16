@@ -88,7 +88,7 @@ function skyrimStatsRead(): void
  * Stores one native report for the current load.
  *
  * The body is bounded and checked before the database is opened. The game
- * posts it after a load, a new game and a save; this route does not call the game.
+ * posts it after a load and after a save (a new game has none until its first save); this route does not call the game.
  */
 function skyrimStatsWrite(): void
 {
