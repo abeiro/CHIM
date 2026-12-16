@@ -2393,7 +2393,9 @@ An opening line with group orders also seals `group_refusals` (runtime ID to
 character ID) and `group_accepted` (runtime ID to `{id, order, target}`). A
 later turn by a companion who refused is told it declined; one who accepted is
 told the order it agreed to and is already doing, so its reply does not
-contradict it ("I'll keep first watch" after accepting to sleep).
+contradict it ("I'll keep first watch" after accepting to sleep). Every later
+turn is also told the orders the other companions accepted, so each one knows
+the whole group's plan.
 
 **Receipts.** The server checks the sealed count against delivered segments,
 unique indexes and qualified playback-start receipts, with the existing

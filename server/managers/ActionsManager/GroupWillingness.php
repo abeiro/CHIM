@@ -110,7 +110,7 @@ final class GroupWillingness {
      *
      * @param list<array<string, mixed>> $accepted The accepted orders decide() returned.
      * @param array<string, array<string, mixed>> $roster The frozen roster, for target names.
-     * @return array<string, array{id: int, order: string, target: ?string}>
+     * @return array<string, array{id: int, name: ?string, order: string, target: ?string}>
      */
     public static function acceptedByActor(array $accepted, array $roster): array {
         $names = array_column($roster, 'name', 'rid');
@@ -120,6 +120,7 @@ final class GroupWillingness {
                 $target = $order['target'] ?? null;
                 $byActor[$order['rid']] = [
                     'id' => $order['id'],
+                    'name' => is_string($order['name'] ?? null) ? $order['name'] : ($names[$order['rid']] ?? null),
                     'order' => $order['action'],
                     'target' => is_string($target) ? ($names[$target] ?? null) : null,
                 ];
@@ -137,6 +138,30 @@ final class GroupWillingness {
         if (!is_array($row) || ($row['id'] ?? null) !== $characterId || !is_string($row['order'] ?? null) || $row['order'] === '') {
             return null;
         }
+        return self::orderText($row);
+    }
+
+    /**
+     * The orders the other companions accepted on the same opening line, as "Name: order" for this companion's prompt,
+     * or null when none did. A later turn must know the whole group's plan, not only its own part.
+     */
+    public static function othersAgreed(mixed $accepted, string $rid): ?string {
+        if (!is_array($accepted)) {
+            return null;
+        }
+        $others = [];
+        foreach ($accepted as $otherRid => $row) {
+            if ($otherRid === $rid || !is_array($row) || !is_string($row['name'] ?? null) || trim($row['name']) === ''
+                || !is_string($row['order'] ?? null) || $row['order'] === '') {
+                continue;
+            }
+            $others[] = trim($row['name']) . ': ' . self::orderText($row);
+        }
+        return $others === [] ? null : implode('; ', $others);
+    }
+
+    /** One accepted order in words: the action's summary, and its target when there is one. */
+    private static function orderText(array $row): string {
         $summary = trim(DirectorSceneCatalog::summary($row['order']));
         $text = $summary !== '' ? rtrim($summary, '.') : str_replace('_', ' ', $row['order']);
         if (is_string($row['target'] ?? null) && trim($row['target']) !== '') {

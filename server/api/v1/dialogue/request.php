@@ -3960,14 +3960,16 @@ function acceptRechat(array $wire): void
         // The exchange can outlive its opening messages. An empty map still prevents a second Sleep offer.
         $refusals = $root['request_payload']['rechat_seal']['group_refusals'] ?? null;
         $declined = $refusals === null ? null : ($refusals[$rid->value] ?? null) === $characterId;
-        $agreed = GroupWillingness::agreedOrderOf($root['request_payload']['rechat_seal']['group_accepted'] ?? null, $rid->value, $characterId);
-        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined, $agreed];
+        $groupAccepted = $root['request_payload']['rechat_seal']['group_accepted'] ?? null;
+        $agreed = GroupWillingness::agreedOrderOf($groupAccepted, $rid->value, $characterId);
+        $othersAgreed = GroupWillingness::othersAgreed($groupAccepted, $rid->value);
+        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined, $agreed, $othersAgreed];
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
         sendErrorResponse(409, 'rechat_unavailable');
         return;
     }
-    [$input, $request, $id, $speaker, $listener, $lines, $declined, $agreed] = $outcome['result'];
+    [$input, $request, $id, $speaker, $listener, $lines, $declined, $agreed, $othersAgreed] = $outcome['result'];
     // Only the approved responder's state, read for this follow-up's session, chain and game times, shapes its voice,
     // and only while the follow-up still names the playthrough captured from its wire body.
     $voiceState = ActorVoiceState::validate(
@@ -3978,7 +3980,7 @@ function acceptRechat(array $wire): void
     DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
         bardRole: !isset($input['background_socket']) && is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
-        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
+        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed, 'others_agreed' => $othersAgreed], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
 }
 
 /**
@@ -5164,6 +5166,11 @@ function processDialogue(
             // The order is already carried out in the game. A later turn must not take it back or offer something else.
             $replyInstructions .= ' You already agreed to the player\'s group order and are doing it now: ' . $rechat['agreed']
                 . '. Speak accordingly. Do not contradict it, refuse it now or offer to do something else instead.';
+        }
+        if (is_string($rechat['others_agreed'] ?? null) && $rechat['others_agreed'] !== '') {
+            // The whole group's plan, so no one offers to keep watch for a companion who is going to sleep too.
+            $replyInstructions .= ' The other companions also agreed to the player\'s group order and are doing it now: '
+                . $rechat['others_agreed'] . '. Do not speak as if they were doing something else.';
         }
         // A relationship checkpoint accompanies ordinary orders but still rules out inline narration.
         $ordinaryReplyBlocked = $groupOrdersBlocked || $relationship !== null;

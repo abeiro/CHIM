@@ -90,6 +90,10 @@ final class DialogueRechatChoiceTest extends TestCase
         self::assertNull(GroupWillingness::agreedOrderOf($seal['group_accepted'], self::CAMILLA, $this->ids[self::CAMILLA]));
         self::assertNull(GroupWillingness::agreedOrderOf($seal['group_accepted'], self::FAENDAL, $this->ids[self::FAENDAL] + 1000));
         self::assertNull(GroupWillingness::agreedOrderOf(null, self::FAENDAL, $this->ids[self::FAENDAL]));
+        // Every other companion learns what the ones who accepted are doing; the one who accepted is not listed to itself.
+        self::assertStringStartsWith('Faendal: ', (string) GroupWillingness::othersAgreed($seal['group_accepted'], self::CAMILLA));
+        self::assertNull(GroupWillingness::othersAgreed($seal['group_accepted'], self::FAENDAL));
+        self::assertNull(GroupWillingness::othersAgreed(null, self::CAMILLA));
         self::assertSame(self::FAENDAL, $seal['target']);
         self::assertSame(2, $seal['count']);
     }
