@@ -1,134 +1,40 @@
-/* CHIM Diaries (roleplay-diaries.twig / roleplay-diaries.js). Scoped to the diary mount; layout only, theme colours inherited. */
-[data-requested-diary] .rd-facts {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: 4px 16px;
-    margin: 8px 0 12px;
-}
-[data-requested-diary] .rd-facts dt { font-weight: 600; }
-[data-requested-diary] .rd-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* CHIM Diaries (roleplay-diaries.twig / roleplay-diaries.js): the toolbar and the list view, scoped to the diary mount.
+   The book and its print copy are styled by journal-book.css. */
 
-[data-requested-diary] .rd-profile summary { cursor: pointer; font-weight: 600; }
-[data-requested-diary] .rd-profile-context {
-    max-height: 18rem;
-    overflow: auto;
-    margin: 8px 0 12px;
-    padding: 8px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 6px;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
+/* ---- Toolbar ---- */
+[data-requested-diary] .rd-toolbar .rd-spacer { flex: 1 1 auto; }
+[data-requested-diary] .rd-toolbar select[hidden] { display: none; }
+[data-requested-diary] .rd-views { display: inline-flex; gap: 4px; }
+[data-requested-diary] .rd-count { margin: 0; color: #aaa; font-size: 0.88rem; }
+[data-requested-diary] .rd-foot { margin: 12px 0 0; font-size: 0.82rem; }
 
-[data-requested-diary] .rd-sources-region {
-    max-height: 28rem;
-    overflow-y: auto;
-    padding: 8px 12px;
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: 6px;
-}
-[data-requested-diary] .rd-sources {
-    margin: 0;
-    padding-left: 2.25em; /* room for the list numbers inside the scroll region */
-}
-[data-requested-diary] .rd-sources li { margin: 0 0 8px; overflow-wrap: anywhere; }
-[data-requested-diary] .rd-sources li:last-child { margin-bottom: 0; }
-
-[data-requested-diary] .rd-consent {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    margin: 12px 0;
-}
-[data-requested-diary] .rd-consent input[type="checkbox"] {
-    flex: 0 0 auto;
-    width: 18px;
-    height: 18px;
-    margin: 2px 0 0;
-}
-[data-requested-diary] .rd-consent label {
-    flex: 1 1 auto;
-    min-width: 0;
-    margin: 0;
-    font-weight: normal;
-    overflow-wrap: anywhere;
-    cursor: pointer;
-}
-
-[data-requested-diary] .rd-entry-title { margin: 0 0 4px; }
-[data-requested-diary] [data-rd-request] > * + * { margin-top: 10px; }
-
-/* ---- The diary book: one NPC's entries in a serif reading column, newest first under their game date. The diarist
-   is chosen in a popup; asking for an entry is a second popup. chim-theme.css paints every button with !important, so
-   the resets for this page's own buttons say so too. ---- */
-[data-requested-diary] .rd-book { position: relative; padding: 14px clamp(14px, 4vw, 44px) 22px; background: #1e1c19; border: 1px solid #3b362e; border-radius: 10px; }
-[data-requested-diary] .rd-book-head { display: grid; justify-items: center; gap: 4px; margin-bottom: 10px; text-align: center; }
-[data-requested-diary] .rd-book-nav { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; }
-body.herika-pilot [data-requested-diary] .rd-step { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: none !important; color: #ddb574 !important; font-size: 1.6rem !important; line-height: 1; cursor: pointer; }
-body.herika-pilot [data-requested-diary] .rd-step:hover:not(:disabled) { background: rgba(221, 181, 116, 0.12) !important; }
-body.herika-pilot [data-requested-diary] .rd-step:disabled { color: #4a443a !important; cursor: default; }
-body.herika-pilot [data-requested-diary] .rd-diarist { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 0 !important; margin: 0 !important; padding: 4px 12px !important; border: 1px solid transparent !important; border-radius: 8px !important; background: none !important; color: #f1e4c8 !important; font: 600 1.6rem/1.15 Georgia, 'Times New Roman', serif !important; cursor: pointer; text-wrap: balance; }
-body.herika-pilot [data-requested-diary] .rd-diarist:hover:not(:disabled), body.herika-pilot [data-requested-diary] .rd-diarist:focus-visible { border-color: #5a5040 !important; background: rgba(221, 181, 116, 0.06) !important; }
-body.herika-pilot [data-requested-diary] .rd-diarist:disabled { cursor: default; }
-[data-requested-diary] .rd-caret { color: #ddb574; font: 0.8rem sans-serif; }
-[data-requested-diary] .rd-book-sub { margin: 0; color: var(--chim-text-muted, #aaa69e); font-size: 0.85rem; }
-[data-requested-diary] .rd-ask { position: absolute; top: 14px; right: 16px; }
-[data-requested-diary] .rd-filters { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; }
-[data-requested-diary] .rd-filters[hidden] { display: none; }
-body.herika-pilot [data-requested-diary] .rd-chip { min-height: 0 !important; margin: 0 !important; padding: 2px 10px !important; border: 1px solid var(--chim-border, #404040) !important; border-radius: 999px !important; background: var(--chim-surface-2, #2b2b2b) !important; color: var(--chim-text, #f5f1e8) !important; font-size: 0.78rem !important; font-weight: normal; cursor: pointer; }
-body.herika-pilot [data-requested-diary] .rd-chip[aria-pressed="true"] { border-color: #f27c11 !important; background: rgba(242, 124, 17, 0.13) !important; color: #ff9738 !important; }
-[data-requested-diary] .rd-pages { max-width: 64ch; margin: 0 auto; }
-[data-requested-diary] .rd-day { padding: 16px 0 4px; }
-[data-requested-diary] .rd-day + .rd-day { border-top: 1px solid #3b362e; }
-[data-requested-diary] .rd-day > h3 { margin: 0 0 4px; color: #f1e4c8; font: 600 1.3rem/1.2 Georgia, 'Times New Roman', serif; letter-spacing: 0; }
-[data-requested-diary] .rd-day .rd-entry + .rd-entry { margin-top: 14px; padding-top: 12px; border-top: 1px dotted #3b362e; }
-[data-requested-diary] .rd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 4px 0 8px; color: var(--chim-text-muted, #aaa69e); font-size: 0.75rem; }
-[data-requested-diary] .rd-src { padding: 0 8px; border: 1px solid currentColor; border-radius: 999px; }
+/* ---- Entry meta in the list ---- */
+[data-requested-diary] .rd-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 6px; color: #9a9a9a; font-size: 0.8rem; }
+[data-requested-diary] .rd-time { color: #ddd; font-weight: 600; }
+[data-requested-diary] .rd-src { padding: 0 7px; border: 1px solid currentColor; border-radius: 4px; font-size: 0.72rem; line-height: 1.5; }
 [data-requested-diary] .rd-src[data-source="requested"] { color: #ff9738; }
-[data-requested-diary] .rd-src[data-source="after_wait"], [data-requested-diary] .rd-src[data-source="after_sleep"] { color: #7f8fd6; }
+[data-requested-diary] .rd-src[data-source="after_wait"], [data-requested-diary] .rd-src[data-source="after_sleep"] { color: #8f9de0; }
 [data-requested-diary] .rd-src[data-source="background_life"] { color: #6aa7a0; }
-[data-requested-diary] .rd-text p { margin: 0 0 0.65em; color: #e8dfcd; font: 1.12rem/1.6 Georgia, 'Times New Roman', serif; overflow-wrap: anywhere; white-space: pre-line; }
-[data-requested-diary] .rd-writing-text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: #c9bfab; font: italic 1.05rem Georgia, 'Times New Roman', serif; }
-[data-requested-diary] .rd-quill { display: inline-block; animation: rd-quill 1.2s ease-in-out infinite; }
-@keyframes rd-quill { 50% { transform: translate(3px, -2px) rotate(-8deg); } }
-@media (prefers-reduced-motion: reduce) { [data-requested-diary] .rd-quill { animation: none; } }
-[data-requested-diary] .rd-empty { margin: 18px auto 10px; color: #c9bfab; font: italic 1.05rem/1.5 Georgia, 'Times New Roman', serif; text-align: center; }
-[data-requested-diary] .rd-first, [data-requested-diary] .rd-older { display: block; margin: 12px auto 0; }
-[data-requested-diary] .rd-foot { max-width: 64ch; margin: 18px auto 0; color: var(--chim-text-muted, #aaa69e); font-size: 0.8rem; }
-body.herika-pilot [data-requested-diary] .rd-link { display: inline; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; color: #ff9738 !important; font: inherit !important; text-decoration: underline; cursor: pointer; }
-body.herika-pilot [data-requested-diary] .rd-link:disabled { color: var(--chim-text-muted, #aaa69e) !important; text-decoration: none; cursor: default; }
 
-/* The diarist and ask popups. */
-[data-requested-diary] dialog.rd-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 14px 16px 16px; color: var(--chim-text, #f5f1e8); background: var(--chim-surface-1, #232323); border: 1px solid #5a5040; border-radius: 12px; box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6); }
-[data-requested-diary] dialog.rd-dialog-wide { width: min(600px, calc(100vw - 32px)); }
-[data-requested-diary] dialog.rd-dialog::backdrop { background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(3px); }
-[data-requested-diary] dialog.rd-dialog > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
-[data-requested-diary] dialog.rd-dialog h2 { margin: 0; color: #f1e4c8; font: 600 1.25rem Georgia, 'Times New Roman', serif; letter-spacing: 0; }
-body.herika-pilot [data-requested-diary] .rd-x { flex: none; width: 30px; height: 30px; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: none !important; color: #ddb574 !important; font-size: 1.3rem !important; line-height: 1; cursor: pointer; }
-body.herika-pilot [data-requested-diary] .rd-x:hover { background: rgba(221, 181, 116, 0.12) !important; }
-[data-requested-diary] .rd-note { margin: 0 0 8px; color: var(--chim-text-muted, #aaa69e); font-size: 0.8rem; }
-[data-requested-diary] [data-rd-search] input { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
-[data-requested-diary] [data-rd-picker-list] h3 { margin: 10px 0 4px; color: #ddb574; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; }
-[data-requested-diary] [data-rd-picker-list] ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-body.herika-pilot [data-requested-diary] .rd-pick-row { display: grid; gap: 1px; width: 100%; min-height: 0 !important; margin: 0 !important; padding: 6px 8px !important; border: 1px solid transparent !important; border-radius: 7px !important; background: none !important; color: var(--chim-text, #f5f1e8) !important; font-size: 0.9rem !important; font-weight: normal; text-align: left; cursor: pointer; }
-body.herika-pilot [data-requested-diary] .rd-pick-row:hover { background: var(--chim-surface-2, #2b2b2b) !important; }
-body.herika-pilot [data-requested-diary] .rd-pick-row[aria-current] { border-color: #f27c11 !important; background: rgba(242, 124, 17, 0.13) !important; }
-[data-requested-diary] .rd-pick-name { font-weight: 600; }
-[data-requested-diary] .rd-pick-detail { color: var(--chim-text-muted, #aaa69e); font-size: 0.75rem; }
-body.herika-pilot [data-requested-diary] .rd-pick-quiet .rd-pick-row { color: var(--chim-text-muted, #aaa69e) !important; }
-[data-requested-diary] .rd-pick-none { margin: 4px 8px; color: var(--chim-text-muted, #aaa69e); font-size: 0.8rem; }
+/* ---- List view: the bordered list Background Life History uses, newest first under date header rows ---- */
+[data-requested-diary] .rd-list { border: 1px solid #393939; border-radius: 7px; background: #181818; overflow: hidden; }
+[data-requested-diary] .rd-day + .rd-day { border-top: 1px solid #303030; }
+[data-requested-diary] .rd-day > h3 { margin: 0; padding: 10px 12px; border-bottom: 1px solid rgba(242, 124, 17, 0.5); background: #202020; color: #efb47d; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+[data-requested-diary] .rd-entry { padding: 10px 12px; }
+[data-requested-diary] .rd-entry:hover { background: #1f1f1f; }
+[data-requested-diary] .rd-day .rd-entry + .rd-entry { border-top: 1px solid #303030; }
+[data-requested-diary] .rd-text { max-width: 90ch; }
+[data-requested-diary] .rd-text p { margin: 0 0 0.6em; color: #f2f2f2; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-line; }
+[data-requested-diary] .rd-text p:last-child { margin-bottom: 0; }
+[data-requested-diary] .rd-older { display: block; margin: 12px auto 0; }
+
+/* chim-theme.css sets heading fonts and spacing with !important; the list's date headers keep theirs. */
+body.herika-pilot [data-requested-diary] .rd-day > h3 { font: 600 0.8rem/1.3 var(--chim-font-body, sans-serif) !important; letter-spacing: 0.06em !important; word-spacing: normal !important; text-transform: uppercase !important; color: #efb47d !important; }
+
 @media (max-width: 760px) {
-    [data-requested-diary] .rd-ask { position: static; display: block; margin: 0 auto 8px; }
-    [data-requested-diary] .rd-text p { font-size: 1.02rem; }
-}
-/* chim-theme.css sets heading and button fonts and centring with !important; the book keeps its serif type and left-aligned rows. */
-body.herika-pilot [data-requested-diary] .rd-day > h3 { font: 600 1.3rem/1.2 Georgia, 'Times New Roman', serif !important; letter-spacing: 0 !important; word-spacing: normal !important; text-transform: none !important; color: #f1e4c8 !important; }
-body.herika-pilot [data-requested-diary] dialog.rd-dialog h2 { font: 600 1.25rem Georgia, 'Times New Roman', serif !important; letter-spacing: 0 !important; word-spacing: normal !important; color: #f1e4c8 !important; }
-body.herika-pilot [data-requested-diary] [data-rd-picker-list] h3 { font: 600 0.7rem/1.4 var(--chim-font-body, sans-serif) !important; letter-spacing: 0.07em !important; text-transform: uppercase !important; color: #ddb574 !important; }
-body.herika-pilot [data-requested-diary] .rd-diarist, body.herika-pilot [data-requested-diary] [data-rd-title] { font: 600 1.6rem/1.15 Georgia, 'Times New Roman', serif !important; letter-spacing: 0 !important; word-spacing: normal !important; }
-body.herika-pilot [data-requested-diary] .rd-pick-row { justify-content: start !important; justify-items: start !important; text-align: left !important; }
-body.herika-pilot [data-requested-diary] .rd-pick-row span { text-align: left !important; }
-@media (max-width: 760px) {
-    body.herika-pilot [data-requested-diary] .rd-diarist, body.herika-pilot [data-requested-diary] [data-rd-title] { font-size: 1.25rem !important; }
-    body.herika-pilot [data-requested-diary] .rd-ask { width: max-content; max-width: 100%; margin: 0 auto 8px !important; }
+    [data-requested-diary] .rd-toolbar { gap: 8px; }
+    [data-requested-diary] .rd-toolbar .rd-spacer { display: none; }
+    [data-requested-diary] .rd-toolbar > select { flex: 1 1 100%; }
+    [data-requested-diary] .rd-toolbar > .rd-views, [data-requested-diary] .rd-toolbar > button { flex: 1 1 auto; }
+    [data-requested-diary] .rd-count { flex: 1 1 100%; order: -1; }
 }

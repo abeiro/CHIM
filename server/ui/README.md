@@ -683,8 +683,7 @@ playthrough exists the directory shows it as a read-only preview card, and
 `&entity=default` opens its preview page, with nothing to save. Once a
 playthrough is known its built-in narrator is an ordinary record, listed first
 and edited like any other, and `&entity=default` opens that record. The page
-never adds a built-in narrator the server did not send.
-`&view=pairing` is the separate advanced live game pairing page. Old
+never adds a built-in narrator the server did not send. Old
 `?tab=narrators` URLs redirect here with the same arguments.
 
 **Inline narration** is a Global Settings card, Prompt & Rechat → Inline

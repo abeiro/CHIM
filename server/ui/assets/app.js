@@ -523,20 +523,11 @@
     // "New game", with race, level, day and last played as detail.
     const playthroughLabels = (choices) => choices.map((entry) => window.SaveLabel.full(entry));
 
-    // The save's own name (the only thing the player renames) and the character facts the game reported, read-only.
-    // An empty name resets the save to the character name. The save ID sits under Details.
+    // The character facts the game reported, read-only. The player's name cannot be changed here. The save ID sits under Details.
     const playerSaveDetails = (save) => {
         const facts = [['Character', save.character_name], ['Race', save.character_race],
             ['Level', Number.isInteger(save.character_level) && save.character_level > 0 ? String(save.character_level) : '']];
         return `<div class="player-save-details">
-            <form class="player-save-rename" data-save-rename novalidate>
-                <label for="player-save-name">Rename save</label>
-                <input id="player-save-name" type="text" maxlength="80" autocomplete="off" spellcheck="false"
-                    value="${escapeHtml(save.save_name ?? '')}" placeholder="${escapeHtml(save.character_name || 'New game')}" aria-describedby="player-save-name-help">
-                <button type="submit" class="save-button">Save name</button>
-                <span class="muted" id="player-save-name-help">Leave empty to use the character name.</span>
-                <span role="status" data-save-rename-status></span>
-            </form>
             <dl class="player-save-facts" aria-label="From the game (read-only)">
                 ${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value || 'Not reported yet')}</dd></div>`).join('')}
             </dl>
@@ -605,42 +596,6 @@
             form.querySelector('label[for="player-playthrough"]').hidden = !reveal;
             switchSave.setAttribute('aria-expanded', String(reveal));
             if (reveal) select.focus();
-        });
-        bindSaveRename(root, initial);
-    };
-
-    // Rename save: POST /edit/save-name {playthrough_id, save_name}; an empty name clears it. Reloads to show the label.
-    const bindSaveRename = (root, playthroughId) => {
-        const rename = root.querySelector('[data-save-rename]');
-        if (!rename || !validPlaythroughId(playthroughId)) return;
-        const input = rename.querySelector('input');
-        const status = rename.querySelector('[data-save-rename-status]');
-        const button = rename.querySelector('button');
-        rename.addEventListener('submit', async (event) => {
-            event.preventDefault();
-            const name = input.value.trim();
-            if ([...name].length > 80) { status.textContent = 'Use at most 80 characters.'; return; }
-            if (/\p{Cc}/u.test(name)) { status.textContent = 'Remove control characters, such as tabs, from the name.'; return; }
-            button.disabled = true; status.textContent = 'Saving…';
-            try {
-                const response = await fetch(`${apiBase}/save-name`, {
-                    method: 'POST', cache: 'no-store', credentials: 'same-origin',
-                    headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-Chim-Request': 'save-name' },
-                    body: JSON.stringify({ playthrough_id: playthroughId, save_name: name }),
-                });
-                const data = await response.json().catch(() => null);
-                if (!response.ok) {
-                    const reason = response.status === 403 ? 'Saves can be renamed only from a browser on the server machine.'
-                        : response.status === 404 ? 'That save no longer exists.'
-                        : typeof data?.error === 'string' && response.status === 400 ? data.error : `The name could not be saved (HTTP ${response.status}).`;
-                    throw new Error(reason);
-                }
-                status.textContent = name ? 'Saved.' : 'Name cleared: the save uses the character name.';
-                window.location.reload();
-            } catch (error) {
-                status.textContent = error instanceof TypeError ? 'The server could not be reached.' : error.message;
-                button.disabled = false;
-            }
         });
     };
 
@@ -1279,8 +1234,7 @@
         const describe = (saved) => `Revision ${saved.revision}, last changed ${saved.updated_at ? new Date(saved.updated_at).toLocaleString() : 'never'}.`;
         // The card's meta line: when the saved text last changed; the revision stays in its tooltip and the messages.
         const describeShort = (saved) => {
-            const changed = playthroughTime(saved.updated_at);
-            return changed ? `Last saved ${changed}` : 'Not saved yet';
+            return saved.updated_at ? `Last saved ${new Date(saved.updated_at).toLocaleString()}` : 'Not saved yet';
         };
         // A counter appears from 80% of its limit, so the card stays quiet while there is room.
         const paintCount = (node, length, limit) => {
@@ -4420,6 +4374,7 @@ ${escapeHtml(value)}</textarea>`;
         'player.menu_voice_wait': ['NPC answer timing', 'When the NPC starts answering a voiced choice.'],
         'player.menu_voice_skip_goodbye': ['Skip goodbye choices', 'Back and other navigation is never voiced.'],
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
+        'player.auto_chat': ['Auto Chat', 'Turns an Auto Chat instruction into a spoken player line. Off sends the instruction as typed.'],
         'player.elevenlabs.model_id': ['Model', ''],
         'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
         'player.elevenlabs.stability': ['Stability', '0 to 1. Blank uses the default.'],

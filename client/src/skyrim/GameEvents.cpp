@@ -1344,6 +1344,7 @@ namespace chim {
                 return;
             }
             const RE::FormID locationId = argEvent.newLoc ? argEvent.newLoc->GetFormID() : 0;
+            BackgroundVision::get().onPlayerLocationChanged(locationId);
             const auto       originEpoch = LoadEpoch::ready();
             const auto       gametm = ContextEvents::currentGametm();
             const auto*      tasks = SKSE::GetTaskInterface();

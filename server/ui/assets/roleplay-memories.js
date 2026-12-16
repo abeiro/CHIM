@@ -1,4 +1,8 @@
 /**
+ * Memories: what NPCs remember in one playthrough, as a book or as a list.
+ * Book (the default): the chosen NPC's memories as a handwritten journal, oldest first (journal-book.js), with Export PDF;
+ * without a chosen NPC it offers the NPCs who own recent memories. List (?layout=list): the memories manager below.
+ *
  * Memories manager: a read-only NPC timeline of native memory records within one playthrough.
  * A named NPC picker narrows the timeline to the memories that NPC knows (known_by, applied server-side); without it
  * the administrator view of every record remains. Administrative scope filters stay under a Filters disclosure and keep
@@ -14,6 +18,10 @@
     const params = new URLSearchParams(window.location.search);
     const uiBase = root.dataset.uiBase || '';
     const PAGE = 50;
+    // The book reads at most this many memories of one NPC, newest first, then lays them out oldest first.
+    const BOOK_LIMIT = 500;
+    // List rows carry at most this many characters of text (MemoryRecordDAO); a longer memory is read whole for the book.
+    const PREVIEW_CHARS = 400;
     const escape = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const validScope = value => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
     const validCharacter = value => /^[1-9][0-9]*$/.test(value) && value.length <= 10 && Number(value) <= 2147483647;
@@ -46,7 +54,7 @@
             return url.pathname === uiBase + '/' || url.pathname.startsWith(uiBase + '/') ? url.href : null;
         } catch { return null; }
     };
-    const sourceLabel = type => ({context:'Scene episode',events:'Scene episode',bgl_diary:'Diary',npc_diary:'Diary',diary:'Diary',bgl_letter:'Letter',letter:'Letter'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
+    const sourceLabel = type => ({context:'Scene episode',events:'Scene episode',individual:'Reflection',bgl_diary:'Diary',npc_diary:'Diary',diary:'Diary',bgl_letter:'Letter',letter:'Letter'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
     const scopeLabel = item => item.owner_character_id === null
         ? 'Shared' + (item.character_count === null ? '' : ' · ' + item.character_count + (item.character_count === 1 ? ' person' : ' people'))
         : 'Private to ' + (item.owner_name || 'character #' + item.owner_character_id);
@@ -69,6 +77,7 @@
         let npcName = knownBy ? Array.from(params.get('npc') ?? '').slice(0,200).join('') : '';
         const requestedMemory = validId(params.get('memory') ?? '') ? params.get('memory') : null;
         let view = params.get('view') === 'digests' && knownBy ? 'digests' : 'timeline';
+        const layout = params.get('layout') === 'list' ? 'list' : 'book';
 
         const [first,active] = await Promise.all([api('/playthrough?limit=500'),api('/playthrough?limit=2&filter[active]=true')]);
         const choices = [...first.items];
@@ -88,8 +97,14 @@
             ? `<span class="memory-npc-chosen"><span data-npc-name>${escape(npcName || 'Character')}</span> <small>#${escape(knownBy)}</small></span><button type="button" class="memory-npc-clear" data-npc-clear>Show all NPCs</button>`
             : '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(administrator view)</small></span>';
 
-        content.innerHTML = `<div class="memory-overview">
-<div class="memory-overview-head"><div class="memory-overview-main"><p class="memory-overview-desc"><span class="memory-overview-term">Memories:</span> stored long-term memory records in this timeline. Choose an NPC to see the memories it knows: its private memories and shared ones it took part in. Without an NPC, this administrator view lists every record, including private ones. Names are current labels, not historical snapshots.</p></div></div>
+        const description = layout === 'book'
+            ? 'Choose an NPC to read what it remembers, in its own hand.'
+            : 'Choose an NPC to see what it knows: its private memories and shared ones it took part in. Without one, every record is listed, private ones included.';
+        content.innerHTML = `<div class="memory-modebar"><div class="rd-views" role="group" aria-label="View">
+<button type="button" class="btn-secondary" data-layout="book" aria-pressed="${layout === 'book'}">Book</button><button type="button" class="btn-secondary" data-layout="list" aria-pressed="${layout === 'list'}">List</button></div>
+<span class="memory-modebar-spacer"></span><button type="button" class="secondary-button" data-memory-export hidden disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button></div>
+<div class="memory-overview${layout === 'book' ? ' is-book' : ''}${knownBy ? ' has-npc' : ''}">
+<div class="memory-overview-head"><div class="memory-overview-main"><p class="memory-overview-desc">${escape(description)}</p></div></div>
 <form class="memory-filters" action="${escape(uiBase + '/')}" method="get" novalidate>
 <input type="hidden" name="section" value="roleplay"><input type="hidden" name="tab" value="memory">
 <input type="hidden" name="known_by" value="${escape(knownBy)}"><input type="hidden" name="npc" value="${escape(npcName)}">
@@ -131,6 +146,7 @@
             if (![q,source].every(textLimit)) { filterError.textContent = 'Search and source type must be at most 128 characters.'; return; }
             const next = {section:'roleplay',tab:'memory',playthrough:selectedScope,owner,character,q,source,status:form.elements.namedItem('status').value};
             if (npcId) { next.known_by = npcId; next.npc = form.elements.namedItem('npc').value; }
+            if (layout === 'list') next.layout = 'list';
             window.location.assign(uiBase + '/?' + new URLSearchParams(next));
         });
 
@@ -195,6 +211,89 @@
             notice.textContent = unknownScope ? 'The selected save no longer exists. Choose another save.' : active.total > 1 ? 'More than one save is marked as playing now. Choose one explicitly.' : 'No save is playing now. Choose a save.';
             if (unknownScope) notice.setAttribute('role','alert');
             content.append(notice); return;
+        }
+
+        // ---- Book view (the default): the chosen NPC's memories as a handwritten journal ----
+        const modeButtons = content.querySelectorAll('[data-layout]');
+        modeButtons.forEach(button => button.addEventListener('click', () => {
+            if (button.dataset.layout === layout) return;
+            const next = new URLSearchParams(window.location.search);
+            if (button.dataset.layout === 'list') next.set('layout', 'list'); else next.delete('layout');
+            window.location.assign(uiBase + '/?' + next);
+        }));
+        if (layout === 'book') {
+            const shelf = document.createElement('div');
+            shelf.className = 'memory-book';
+            content.append(shelf);
+            const scopedMemories = '/playthrough/' + encodeURIComponent(scope) + '/memories';
+            const listQuery = values => new URLSearchParams({owner:'all',character:'',q:'',source:'',status:'active',limit:String(PAGE),...values});
+            if (!knownBy) {
+                // Without an NPC the book offers the owners of the newest private memories; the NPC search above finds anyone.
+                shelf.innerHTML = '<p class="memory-loading">Looking for NPCs who remember…</p>';
+                try {
+                    const recent = await api(scopedMemories + '?' + listQuery({offset:'0'}));
+                    if (disposed) return;
+                    const owners = new Map();
+                    for (const item of recent.items ?? []) {
+                        if (item.owner_character_id !== null && !owners.has(item.owner_character_id)) owners.set(item.owner_character_id, item.owner_name || 'Character #' + item.owner_character_id);
+                    }
+                    shelf.innerHTML = owners.size
+                        ? `<div class="memory-book-chooser"><p>Whose recollections?</p><div class="memory-book-names">${[...owners].slice(0, 12).map(([id, name]) => `<button type="button" class="btn-secondary" data-book-npc="${escape(id)}" data-book-name="${escape(name)}">${escape(name)}</button>`).join('')}</div><p class="memory-note">Or find any NPC with the search above.</p></div>`
+                        : '<p class="memory-empty">No NPC has a memory of its own yet. Find an NPC above, or switch to List to see shared records.</p>';
+                    shelf.querySelectorAll('[data-book-npc]').forEach(button => button.addEventListener('click', () => choose(button.dataset.bookNpc, button.dataset.bookName)));
+                } catch (error) {
+                    if (aborted(error) || disposed) return;
+                    shelf.innerHTML = `<p class="error" role="alert">${escape('Memories could not be read: ' + error.message)}</p>`;
+                }
+                return;
+            }
+            const exportButton = content.querySelector('[data-memory-export]');
+            exportButton.hidden = false;
+            shelf.innerHTML = `<p class="memory-loading">Reading what ${escape(npcName || 'this NPC')} remembers…</p>`;
+            try {
+                const items = [];
+                let total = Infinity;
+                while (items.length < total && items.length < BOOK_LIMIT) {
+                    const page = await api(scopedMemories + '?' + listQuery({known_by:knownBy, offset:String(items.length)}));
+                    if (disposed) return;
+                    total = page.total;
+                    if (!page.items?.length) break;
+                    items.push(...page.items);
+                }
+                // A memory longer than a list row is read whole, a few at a time.
+                const full = new Map();
+                const long = items.filter(item => Array.from(item.text_preview ?? '').length >= PREVIEW_CHARS);
+                for (let index = 0; index < long.length; index += 4) {
+                    const batch = await Promise.all(long.slice(index, index + 4).map(item =>
+                        api(scopedMemories + '/' + encodeURIComponent(item.memory_id) + '?' + new URLSearchParams({known_by:knownBy})).then(data => [item.memory_id, data.item?.text]).catch(() => [item.memory_id, null])));
+                    if (disposed) return;
+                    for (const [id, text] of batch) if (typeof text === 'string') full.set(id, text);
+                }
+                if (!items.length) {
+                    shelf.innerHTML = `<p class="memory-empty">${escape(npcName || 'This NPC')} remembers nothing in this playthrough yet.</p>`;
+                    return;
+                }
+                const book = {
+                    name: npcName || 'Character #' + knownBy, kicker: 'The recollections of', noun: ['memory', 'memories'],
+                    label: `Memories of ${npcName || 'character #' + knownBy}`, announce: message => { status.textContent = message; },
+                    entries: [...items].reverse().map(item => ({
+                        id: item.memory_id, date: item.clock?.date ?? 'Game time ' + item.gamets, time: item.clock?.time ?? null,
+                        paragraphs: String(full.get(item.memory_id) ?? item.text_preview ?? '').split(/\n\s*\n/).map(part => part.trim()).filter(Boolean),
+                    })),
+                };
+                window.ChimJournalBook.mount(shelf, {...book, open: items[0].memory_id});
+                status.textContent = items.length < total ? `The book holds the newest ${items.length} of ${total} memories.` : '';
+                exportButton.disabled = false;
+                exportButton.addEventListener('click', () => {
+                    exportButton.disabled = true;
+                    status.textContent = 'The print dialog is open; choose Save as PDF.';
+                    window.ChimJournalBook.print({...book, fileName: `Memories of ${book.name}`, done: () => { exportButton.disabled = false; }});
+                });
+            } catch (error) {
+                if (aborted(error) || disposed) return;
+                shelf.innerHTML = `<p class="error" role="alert">${escape('Memories could not be read: ' + error.message)}</p>`;
+            }
+            return;
         }
 
         // ---- Views: Timeline and, when the scoped digest read exists for the chosen NPC, Digests. ----

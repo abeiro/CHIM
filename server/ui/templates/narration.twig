@@ -8,11 +8,7 @@
     ?tab=narration&playthrough=<uuid>                directory: narrator cards, then talking-object cards
     ?tab=narration&playthrough=<uuid>&entity=<uuid>  one narrator's full-page editor, or a talking object's read-only page
     ?tab=narration&playthrough=<uuid>&entity=new     a new narrator (nothing is created until Save)
-    ?tab=narration&view=pairing                      the advanced live game pairing page (narration-panel.twig); its
-                                                     bridge is offered only to a browser at localhost on the server's
-                                                     machine, and any other browser is told so instead
-  The directory lists the everyday tasks (create, voice preview, who narrates) above the cards and keeps live
-  game pairing in its own Advanced section at the end.
+  The directory lists the everyday tasks (create, voice preview, who narrates) above the cards.
   Old ?tab=narrators URLs redirect here with their other arguments (ui/public/index.php). An unknown or malformed
   playthrough or entity shows "not found"; it never falls back to another record.
 
@@ -23,7 +19,6 @@
   edit is in the game: only a narrator the game reported at exactly its current revision is shown as "Confirmed by Skyrim".
 #}
 {% extends 'herika-shell.twig' %}
-{% set pairing = narrators_view|default(null) == 'pairing' %}
 {% block title %}Narrators · CHIM{% endblock %}
 {% block styles %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings-controls.css">
@@ -34,17 +29,6 @@
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/narrators.css">
 {% endblock %}
 {% block content %}
-{% if pairing %}
-<div class="chim-settings narration-page narrators-page narrators-pairing-page" data-ui-base="{{ ui_base_path|e }}">
-    <nav class="narrators-crumbs" aria-label="Breadcrumb">
-        <ol>
-            <li><a href="{{ ui_base_path|e }}/configuration?tab=narration">Narrators</a></li>
-            <li aria-current="page">Live game pairing</li>
-        </ol>
-    </nav>
-    {% include 'narration-panel.twig' %}
-</div>
-{% else %}
 <div class="narration-page narrators-page narrators-directory-page" data-ui-base="{{ ui_base_path|e }}">
     <div id="narrators-app" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}" aria-busy="true">
         <p class="narrators-loading" data-narrators-loading>Loading narrators…</p>
@@ -52,9 +36,8 @@
     </div>
 </div>
 <p id="narrators-live" class="visually-hidden" role="status" aria-live="polite"></p>
-{% endif %}
 {% endblock %}
 {% block scripts %}
 <script src="{{ ui_base_path|e }}/assets/settings-controls.js"></script>
-{% if pairing %}<script src="{{ ui_base_path|e }}/assets/narration.js"></script>
-{% else %}<script src="{{ ui_base_path|e }}/assets/narrators-roster.js"></script>{% endif %}{% endblock %}
+<script src="{{ ui_base_path|e }}/assets/narrators-roster.js"></script>
+{% endblock %}

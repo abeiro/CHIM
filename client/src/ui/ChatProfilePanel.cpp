@@ -116,7 +116,8 @@ namespace chim {
         bglWriting = false;
         bglEnrolled = actor != 0 && BglRoster::contains(actor);
         showBgl();
-        // Load profiles only when a row menu opens.
+        // Narrator choices are needed immediately. NPC profiles load when a row menu opens.
+        readNarratorProfiles();
     }
 
     void ChatProfilePanel::close() {
@@ -152,6 +153,40 @@ namespace chim {
             session ? session->localEpoch : 0);
         if (!queued) {
             showProfile("error", "The profile read could not be sent. Close and open the chat to try again.");
+        }
+    }
+
+    void ChatProfilePanel::readNarratorProfiles() {
+        if (!session) {
+            return;
+        }
+        const auto originOpening = opening;
+        const auto originPage = page;
+        const bool queued = ApiClient::get().get(std::string(EDIT_PATH) + "profile?limit=" + std::to_string(MAX_PROFILES) + "&order=slot",
+            [originOpening, originPage](const ApiResponse& argResponse) {
+                ViewSupport::onGameThread([response = argResponse, originOpening, originPage]() {
+                    if (!isCurrent(originOpening, originPage)) {
+                        return;
+                    }
+                    const auto& items = member(response.body, "items");
+                    if (response.status != 200 || !items.is_array() || items.size() > MAX_PROFILES) {
+                        spdlog::warn("chat_narrator_profiles_read_failed status={}", response.status);
+                        return;
+                    }
+                    Json profiles = Json::array();
+                    for (const auto& item : items) {
+                        if (const auto id = recordId(member(item, "id")); id != 0) {
+                            profiles.push_back({{"id", id}, {"label", Text::limit(textOf(item, "label"), MAX_LABEL_LENGTH)}});
+                        }
+                    }
+                    Json message = {{"page", page}, {"opening", std::to_string(opening)}, {"token", std::to_string(session->localEpoch)},
+                        {"profiles", std::move(profiles)}};
+                    call(SET_NARRATOR_PROFILES_FUNCTION, message.dump(-1, ' ', false, Json::error_handler_t::replace));
+                });
+            },
+            session->localEpoch);
+        if (!queued) {
+            spdlog::warn("chat_narrator_profiles_read_failed reason=not_sent");
         }
     }
 

@@ -438,7 +438,7 @@
                     .catch(error => { throw Object.assign(error,{message:sentence(error.message) + ' Active playthrough: ' + scope + '.'}); });
                 const settings = new Map(config.items.map(entry => [entry.key,entry.value]));
                 const lastAt = last.items[0]?.recorded_at ?? null;
-                announce({scope, lastRecordedAt: lastAt, settings});
+                announce({scope, session: current.companion_comment_session ?? null, lastRecordedAt: lastAt, settings});
                 if (!disposed) {
                     const clockText = gameTime(clock.items[0]?._display?.clock);
                     gameClock.textContent = clockText === 'Not recorded' ? 'Game time not recorded' : clockText;

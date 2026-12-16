@@ -72,24 +72,8 @@
  * lists the narrators. Pressing one sends {"action": "narratorPick", "narrator", "token", "opening", "checkpoint"}:
  * the plugin addresses it, selecting it first when another is selected, and the chat stays open. The full narrator
  * editor sits under Manage narrators in that tab.
- * Local web editor (page version 16): window.chim4ChatSetNarratorWeb(json) {"page", "opening", "token", "state":
- * "unpaired" | "pairing" | "paired", "reason", "refused", "pending"} shows this game's pairing with the web editor on
- * this computer. The plugin sends it when the window opens, when the narrator popover opens and after each web action,
- * a refused one included; refused names why the last press was refused ("not_focused") or is empty. A press refused
- * because the game changed gets only {"page", "opening", "token", "refused": "other_game"}, with no state.
- * pending is null or {"operation", "current", "settings": {"name", "personality", "background", "style", "voice",
- * "profile_id"}, "remaining"} (seconds left to answer). Web -> native: {"action": "narratorPair", "code", "token",
- * "opening"}, {"action": "narratorUnpair" | "narratorWebRefresh", "token", "opening"} and {"action":
- * "narratorWebConfirm" | "narratorWebDecline", "operation", "token", "opening"}. The code is sent once, never logged
- * and cleared from the page. A staged edit changes nothing until the player presses Approve, and each shown edit is
- * answered at most once. Nothing is polled in the background: the player presses Refresh to check again.
  * Direct (page version 17): {"action": "direct", "text", "token", "page", "request", "opening"} sends the line as a
  *   Director instruction to the NPCs, settled by chim4ChatSendResult like a typed line. No narrator change.
- * Welcome review (page version 18): pending settings also carry "welcome_enabled" (boolean or null) and
- * "welcome_cooldown" (whole minutes 1-1440 or null); null is shown as not reported. An older page would hide them.
- * Book review: pending settings may also carry "book_mode" ("auto" or "stop") and "book_lines_per_batch" (a whole
- * number above 0). Either may be missing or null when an older CHIM build staged the edit; the review then says it
- * was not reported and names the default (Auto, 8 lines). A reported value of any other form hides the edit.
  * Director scene note (page version 20 on its own branch, merged in 21): a public note, written in its own box
  * behind the Scene Note button, never the message box or a narrator draft. Web -> native: {"action": "sceneNote",
  * "text", "token", "page", "request", "opening"} and {"action": "sceneNoteQuery", "page", "request", "opening"},
@@ -97,37 +81,12 @@
  * window.chim4ChatSceneNoteResult(json) {"page", "request", "opening", "outcome", "message"}, outcome "posting"
  * (queued, not answered yet), "posted" (the server confirmed it), "refused", "unavailable", "unconfirmed" (no clear
  * answer), "not_sent", "not_ready", "other_game" or "not_received". Only "posted" is shown as a success.
- * Trigger review (page version 20 on its own branch, merged in 21): pending settings also carry "random_enabled" and
- * "bored_enabled" (booleans), "random_chance" and "bored_chance" (whole percents 1-100) and "random_cooldown"
- * (whole conversation rounds 0-10).
- * The plugin always reports all five, so a missing, null or malformed one hides the edit. A version 19 page would
- * hide them, which is why the version changed.
- * Version 21 joins the scene note and the trigger review, which each shipped as version 20 apart; a version 20
- * page lacks one or the other, so the plugin refuses to open it and no staged edit can be approved through it.
- * Quest comment review (page version 22): pending settings may also carry "quest_comment_enabled" (boolean),
- * "quest_comment_chance" (whole percent 0-100) and "quest_comment_cooldown" (whole minutes 1-60). A key the staged
- * edit lacks is left out, and the review says it is not set and names the default (Off, 10%, 3 minutes). A reported
- * null or malformed value hides the edit. A version 21 page would hide them, which is why the version changed.
- * Book summary review (page version 23): pending settings may also carry "books_only_narrator" (boolean), shown as
- * "Narrator book summaries". It only chooses who summarizes a book when the plain CHIM chat key is pressed in the
- * Book Menu: On, the selected narrator; Off, an NPC. Other narrator interactions are unchanged. A staged edit that
- * lacks it comes from an older build, and the review says it is not set and names the default (Off). A reported
- * null or any value other than true or false hides the edit. The page version is checked by the plugin apart from
- * the native protocol header; a version 22 page would hide the setting.
- * Narrator prompt review (page version 24): pending settings may also carry seven prompt texts of an ordinary narrator,
- * "prompt_head", "goals", "oghma_knowledge_tags", "welcome_prompt", "random_prompt", "bored_prompt" and
- * "quest_comment_prompt", each a string of at most 2000, 1000, 500, 600, 600, 600 and 600 UTF-8 bytes without a NUL.
- * The plugin has already carried a stored text forward, so a key the staged edit lacks means the narrator has no such
- * text and the edit adds none; the review says "Keep current text". A carried non-empty text is shown as it is. "" is
- * a reported value: the edit stores an empty text, which clears any earlier one, and the review says "Clear text",
- * apart from the kept one. Neither ever has a default. A reported null,
- * a value of another type, an over-long text or one with a NUL hides the edit. The texts the target's definitions now
- * carry are never shown outside this review. A version 23 page would hide them, which is why the version changed.
- * Read history review (page version 25): pending settings may also carry "read_all_history" (boolean), shown as
- * "Read other narrators' history". On lets the edited narrator read every other ordinary narrator's history in the
- * loaded save regardless of their opt-in. A staged edit that lacks it is shown as not set with its default (Off). A
- * reported null or any value other than true or false hides the edit. A version 24 page would hide the setting.
  * Page version 43 removes local conversation controls. The server owns turn policy.
+ * Page version 44 removes the local web editor pairing and its staged-edit review. Narrator settings are
+ * edited on the server's Narrators page and reach the game when a save loads. The narrator form's Profile is a choice
+ * of the server's profiles: window.chim4ChatSetNarratorProfiles(json) {"page", "opening", "token", "profiles":
+ * [{"id", "label"}]} is sent once per opening; until it arrives, or when the read fails, the choice holds Default and
+ * the narrator's stored profile ID.
  * One-line shortcuts (page version 28): "@text" switches the composer to the private narrator and keeps the text for
  *   Enter, ">text" sends it as a Director instruction and "((text))" fills the Scene Note box. No new command and no
  *   narrator protocol change.
@@ -202,8 +161,7 @@
  * and "retire" (true when the server takes retire). Retire, beside Select narrator, is shown only with "retire" true and
  * never for the shipped default narrator; it asks in the panel first and then sends {"action": "narratorRetire",
  * "narrator", "checkpoint", "token", "opening"}. The chat closes once the retire is queued; the next opening shows the
- * manifest without that entry. The transcript is labelled with the narrator whose history it is. Approving a web edit
- * keeps the chat open: the status line says the edit is applying, then gives the outcome.
+ * manifest without that entry. The transcript is labelled with the narrator whose history it is.
  * In-game assistant (page version 36): chim4ChatSetTarget carries "assistant" {"offered", "active", "name"}; name is the
  * one the server configured, or "" when it sent none. Only with "offered" true does the page show the Assistant mode
  * tile, and read "?text" as a line for the assistant. The tile sends
@@ -447,6 +405,8 @@
     var narratorComment = document.getElementById('narrator-comment');
     var narratorHistory = document.getElementById('narrator-history');
     var narratorProfile = document.getElementById('narrator-profile');
+    // The server's profiles for the narrator form's Profile choice, as {id, label}; empty until the plugin sends them.
+    var narratorProfiles = [];
     var narratorBind = document.getElementById('narrator-bind');
     var narratorObject = document.getElementById('narrator-object');
     var narratorTalkObject = document.getElementById('narrator-talk-object');
@@ -461,110 +421,6 @@
     var DEFAULT_NARRATOR_ID = '6e617272-6174-4f72-8d65-6661756c7401';
     var narratorFields = ['name', 'personality', 'background', 'style', 'voice'];
     var narratorState = null;
-
-    var narratorToggleWeb = document.getElementById('narrator-toggle-web');
-    var webSection = document.getElementById('narrator-web');
-    var webStatus = document.getElementById('narrator-web-status');
-    var webPairForm = document.getElementById('narrator-web-pair');
-    var webCode = document.getElementById('narrator-web-code');
-    var webPaired = document.getElementById('narrator-web-paired');
-    var webReview = document.getElementById('narrator-web-review');
-    var webReviewCurrent = document.getElementById('narrator-web-review-current');
-    var webReviewExpiry = document.getElementById('narrator-web-review-expiry');
-    var webReviewValues = document.getElementById('narrator-web-review-values');
-    var webApprove = document.getElementById('narrator-web-approve');
-    var webDecline = document.getElementById('narrator-web-decline');
-    var WEB_STATES = ['unpaired', 'pairing', 'paired'];
-    // The 32-character code the web editor shows, once dashes and spaces between its groups are removed.
-    var WEB_CODE_PATTERN = /^[0-9A-HJKMNP-TV-Z]{32}$/;
-    var WEB_OPERATION_PATTERN = /^[0-9A-Za-z-]{1,64}$/;
-    // The staged values shown for approval, in order. The welcome and book settings follow the text fields; a
-    // CHIM build that does not report them sends neither, and the review then says so instead of guessing their
-    // values. The five trigger settings follow and are always reported. The quest comment settings come last and,
-    // like the book settings, may be left out of an edit, which the review then says. The narrator book summary
-    // switch follows the book settings and, when an edit leaves it out, is shown as not set with its default. The
-    // seven prompt texts follow; each is shown as kept, as cleared or as its text, never with a default. The read
-    // history switch comes last and, when an edit leaves it out, is shown as not set with its default.
-    var WEB_FIELDS = [['name', 'Name'], ['personality', 'Personality'], ['background', 'Background'], ['style', 'Style'],
-        ['voice', 'Voice'], ['profile_id', 'Profile ID'], ['welcome_enabled', 'Welcome narration'],
-        ['welcome_cooldown', 'Welcome cooldown'], ['book_mode', 'Book reading'],
-        ['book_lines_per_batch', 'Book lines per batch'], ['books_only_narrator', 'Narrator book summaries'],
-        ['random_enabled', 'Random narration'],
-        ['random_chance', 'Random narration chance'], ['random_cooldown', 'Random narration cooldown'],
-        ['bored_enabled', 'Bored narration'], ['bored_chance', 'Bored narration chance'],
-        ['quest_comment_enabled', 'Quest comments'], ['quest_comment_chance', 'Quest comment chance'],
-        ['quest_comment_cooldown', 'Quest comment cooldown'], ['prompt_head', 'Prompt head'], ['goals', 'Goals'],
-        ['oghma_knowledge_tags', 'Oghma knowledge tags'], ['welcome_prompt', 'Welcome prompt'],
-        ['random_prompt', 'Random narration prompt'], ['bored_prompt', 'Bored narration prompt'],
-        ['quest_comment_prompt', 'Quest comment prompt'], ['read_all_history', 'Read other narrators\' history']];
-    // The longest each prompt text may be, in UTF-8 bytes, as the server and the plugin check it.
-    var WEB_PROMPT_LIMITS = {prompt_head: 2000, goals: 1000, oghma_knowledge_tags: 500, welcome_prompt: 600,
-        random_prompt: 600, bored_prompt: 600, quest_comment_prompt: 600};
-    var WEB_WELCOME_COOLDOWN_MIN = 1;
-    var WEB_WELCOME_COOLDOWN_MAX = 1440;
-    // Book reading modes the plugin may report, with the player-facing text for each.
-    var WEB_BOOK_MODES = {auto: 'Auto (keep reading)', stop: 'Stop after each batch'};
-    var WEB_BOOK_MODE_DEFAULT = 'auto';
-    var WEB_BOOK_LINES_DEFAULT = 8;
-    // Narrator book summaries are off (an NPC summarizes) when an edit from an older build does not set them.
-    var WEB_BOOKS_ONLY_DEFAULT = false;
-    // Reading other narrators' history is off when an edit from an older build does not set it.
-    var WEB_READ_ALL_HISTORY_DEFAULT = false;
-    // What the read history switch does, shown under its value so the player knows what they approve.
-    var WEB_READ_ALL_HISTORY_NOTE = 'When On, the edited narrator can read every other ordinary narrator\'s history ' +
-        'in the loaded save, regardless of their opt-in. Recent excerpts go to the edited narrator\'s AI provider.';
-    // Trigger chances are whole percents, and the random cooldown is whole conversation rounds.
-    var WEB_TRIGGER_CHANCE_MIN = 1;
-    var WEB_TRIGGER_CHANCE_MAX = 100;
-    var WEB_RANDOM_COOLDOWN_MIN = 0;
-    var WEB_RANDOM_COOLDOWN_MAX = 10;
-    // Quest comment chances are whole percents from 0, the cooldown whole minutes, each with the value used
-    // when an edit does not set it.
-    var WEB_QUEST_CHANCE_MIN = 0;
-    var WEB_QUEST_CHANCE_MAX = 100;
-    var WEB_QUEST_COOLDOWN_MIN = 1;
-    var WEB_QUEST_COOLDOWN_MAX = 60;
-    var WEB_QUEST_ENABLED_DEFAULT = false;
-    var WEB_QUEST_CHANCE_DEFAULT = 10;
-    var WEB_QUEST_COOLDOWN_DEFAULT = 3;
-    var WEB_NOT_SET = 'Not set in this edit';
-    var WEB_NOT_REPORTED = 'Not reported by this CHIM version';
-    // A prompt text the edit lacks (the narrator has none, and nothing changes) and one it sets empty (any earlier
-    // text is cleared).
-    var WEB_PROMPT_NOT_SET = 'Keep current text';
-    var WEB_PROMPT_CLEARED = 'Clear text';
-    var WEB_NO_GAME = 'Load a game to pair the web editor.';
-    var WEB_REASONS = {
-        bad_code: 'That is not a pairing code. Check it and try again.',
-        unknown_code: 'The web editor did not recognise that code. Check it or get a new one.',
-        not_local: 'Web pairing works only while the CHIM server addresses are on this computer.',
-        loopback_only: 'Web pairing works only from this computer.',
-        not_in_game: 'Load a game before pairing.',
-        not_connected: 'CHIM is not connected to its server.',
-        server_unavailable: 'The CHIM server did not answer. Try again.',
-        already_paired: 'A web editor is already paired. Unpair it first.',
-        connection_taken: 'Another game connection is already paired with that web editor.',
-        timeout: 'The server did not answer in time. Try again.',
-        bad_proof: 'The server pairing answer was not accepted. Try again.',
-        expired_proof: 'The pairing took too long. Try again.',
-        closed_socket: 'The server connection closed while pairing. Try again.',
-        session_changed: 'The pairing belonged to another game load. Pair again.',
-        connection_changed: 'The server connection changed, so the pairing ended. Pair again.',
-        unknown_session: 'The web editor session ended. Get a new code and pair again.',
-        not_paired: 'The web editor is no longer paired. Pair again.',
-        busy: 'The server is busy. Try again in a moment.'
-    };
-    // Why the plugin refused the last web press; nothing was sent to the web editor or the server.
-    var WEB_REFUSALS = {
-        not_focused: 'That press was not used: the chat must be in front with no other menu open. Try again.',
-        other_game: 'That press was not used: the game changed since the chat opened. Reopen the chat.'
-    };
-    // A staged value longer than this, or with this many lines, is taken to scroll until it can be measured.
-    var WEB_VALUE_SCROLL_LENGTH = 200;
-    var WEB_VALUE_SCROLL_LINES = 5;
-    // The staged edit this opening shows, or null; answered turns true at the first Approve or Decline.
-    var webPending = null;
-    var webExpiryTimer = 0;
 
     var soulgazeButton = soulgazeSelector.toggle;
     var soulgazeNote = document.getElementById('chat-soulgaze-note');
@@ -1064,6 +920,23 @@
         });
     }
 
+    // Fills the narrator form's Profile choice: Default, then the server's profiles, with selected (a profile ID or
+    // null) chosen. A stored ID the list lacks is still offered, so saving never changes it unasked.
+    function showNarratorProfileChoices(selected) {
+        var choices = [{id: null, label: 'Default'}].concat(narratorProfiles);
+        if (Number.isInteger(selected) && !narratorProfiles.some(function (item) { return item.id === selected; })) {
+            choices.push({id: selected, label: ''});
+        }
+        narratorProfile.textContent = '';
+        choices.forEach(function (item) {
+            var option = document.createElement('option');
+            option.value = item.id === null ? '' : String(item.id);
+            option.textContent = item.label === '' ? 'Profile ' + item.id : item.label;
+            narratorProfile.appendChild(option);
+        });
+        narratorProfile.value = Number.isInteger(selected) ? String(selected) : '';
+    }
+
     function populateNarratorDefinition() {
         var id = narratorDefinition.value;
         var entry = narratorState && narratorState.definitions[id];
@@ -1073,7 +946,7 @@
             var value = settings[field];
             document.getElementById('narrator-' + field).value = typeof value === 'string' ? value : '';
         });
-        narratorProfile.value = Number.isInteger(settings.profile_id) ? settings.profile_id : '';
+        showNarratorProfileChoices(Number.isInteger(settings.profile_id) ? settings.profile_id : null);
         // Only a new definition can be bound; an existing binding never changes.
         narratorBind.hidden = !!id;
         if (id) {
@@ -1208,354 +1081,6 @@
         });
     });
 
-    // Marks the web editor as waiting for the plugin. The controls that wait are aria-busy; the status line
-    // is not, so what it says while waiting is still announced.
-    function setWebBusy(busy) {
-        var value = busy ? 'true' : 'false';
-        webSection.setAttribute('data-busy', value);
-        webPairForm.setAttribute('aria-busy', value);
-        webPaired.setAttribute('aria-busy', value);
-        webReview.setAttribute('aria-busy', value);
-    }
-
-    // Sends one local web editor command of this opening and game. Returns false, with the reason shown in the
-    // web editor section, when there is no game or the command did not reach CHIM.
-    function webCommand(action, data) {
-        if (draftToken === '') {
-            webStatus.textContent = WEB_NO_GAME;
-            return false;
-        }
-        var result = sendCommand(Object.assign({action: action, token: draftToken, opening: opening}, data));
-        if (result !== 'sent') {
-            webStatus.textContent = result === 'missing' ? 'The chat is not connected to the game.' : 'The web editor action did not reach CHIM. Try again.';
-            setWebBusy(false);
-            return false;
-        }
-        setWebBusy(true);
-        return true;
-    }
-
-    // Empties the pairing code field, so a code never stays in the page.
-    function clearWebCode() {
-        webCode.value = '';
-    }
-
-    // Shows one staged value. An empty one is marked as such, since the edit replaces every field.
-    // Adds one staged value to the review. muted greys a value that is not a setting the player typed: an empty
-    // text field, or a prompt text that is not set or set empty.
-    function addWebValue(label, value, muted) {
-        var term = document.createElement('dt');
-        var detail = document.createElement('dd');
-        term.textContent = label;
-        detail.textContent = value === '' ? '(empty)' : value;
-        detail.classList.toggle('empty', value === '' || muted === true);
-        // Until it can be measured, a long or many-line value is taken to scroll.
-        detail.setAttribute('data-likely-scrolls', value.length > WEB_VALUE_SCROLL_LENGTH ||
-            value.split('\n').length >= WEB_VALUE_SCROLL_LINES ? 'true' : 'false');
-        webReviewValues.appendChild(term);
-        webReviewValues.appendChild(detail);
-    }
-
-    // Whether a staged value may be shown for approval. Text fields are strings and the profile is a whole
-    // number or null. A welcome setting may be missing or null (not reported), but a reported one must be a
-    // boolean switch or a whole minute count from 1 to 1440, so a malformed edit is never shown. A trigger
-    // setting must always be reported: a boolean switch, a whole percent from 1 to 100 or a whole round count
-    // from 0 to 10, so the player never approves a trigger value the review did not show. A quest comment
-    // setting may be missing (not set), but a reported one must be a boolean switch, a whole percent from 0 to
-    // 100 or a whole minute count from 1 to 60; null is a reported value and hides the edit. The narrator
-    // book summary and read history switches may be missing (not set) but are otherwise strictly true or false. A
-    // prompt text may be missing (not set) but is otherwise a string within its UTF-8 byte limit without a NUL; ""
-    // is valid and clears.
-    function webValueValid(key, value) {
-        if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
-            return value === undefined || (typeof value === 'string' && value.indexOf('\u0000') < 0 &&
-                utf8Length(value) <= WEB_PROMPT_LIMITS[key]);
-        }
-        if (key === 'profile_id') {
-            return value === null || Number.isSafeInteger(value);
-        }
-        if (key === 'welcome_enabled') {
-            return value === undefined || value === null || typeof value === 'boolean';
-        }
-        if (key === 'welcome_cooldown') {
-            return value === undefined || value === null ||
-                (Number.isSafeInteger(value) && value >= WEB_WELCOME_COOLDOWN_MIN && value <= WEB_WELCOME_COOLDOWN_MAX);
-        }
-        if (key === 'book_mode') {
-            return value === undefined || value === null ||
-                (typeof value === 'string' && Object.prototype.hasOwnProperty.call(WEB_BOOK_MODES, value));
-        }
-        if (key === 'book_lines_per_batch') {
-            return value === undefined || value === null || (Number.isSafeInteger(value) && value >= 1);
-        }
-        if (key === 'books_only_narrator' || key === 'read_all_history') {
-            return value === undefined || typeof value === 'boolean';
-        }
-        if (key === 'random_enabled' || key === 'bored_enabled') {
-            return typeof value === 'boolean';
-        }
-        if (key === 'random_chance' || key === 'bored_chance') {
-            return Number.isSafeInteger(value) && value >= WEB_TRIGGER_CHANCE_MIN && value <= WEB_TRIGGER_CHANCE_MAX;
-        }
-        if (key === 'random_cooldown') {
-            return Number.isSafeInteger(value) && value >= WEB_RANDOM_COOLDOWN_MIN && value <= WEB_RANDOM_COOLDOWN_MAX;
-        }
-        if (key === 'quest_comment_enabled') {
-            return value === undefined || typeof value === 'boolean';
-        }
-        if (key === 'quest_comment_chance') {
-            return value === undefined ||
-                (Number.isSafeInteger(value) && value >= WEB_QUEST_CHANCE_MIN && value <= WEB_QUEST_CHANCE_MAX);
-        }
-        if (key === 'quest_comment_cooldown') {
-            return value === undefined ||
-                (Number.isSafeInteger(value) && value >= WEB_QUEST_COOLDOWN_MIN && value <= WEB_QUEST_COOLDOWN_MAX);
-        }
-        return typeof value === 'string';
-    }
-
-    // The player-facing text for one valid staged value.
-    function webValueText(key, value) {
-        if (Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, key)) {
-            return value === undefined ? WEB_PROMPT_NOT_SET : value === '' ? WEB_PROMPT_CLEARED : value;
-        }
-        if (key === 'profile_id') {
-            return value === null ? 'Default' : String(value);
-        }
-        if (key === 'welcome_enabled') {
-            return typeof value === 'boolean' ? welcomeEnabledText(value) : WEB_NOT_REPORTED;
-        }
-        if (key === 'welcome_cooldown') {
-            return typeof value === 'number' ? welcomeCooldownText(value) : WEB_NOT_REPORTED;
-        }
-        if (key === 'book_mode') {
-            return typeof value === 'string' ? WEB_BOOK_MODES[value] :
-                WEB_NOT_REPORTED + ' (default: ' + WEB_BOOK_MODES[WEB_BOOK_MODE_DEFAULT] + ')';
-        }
-        if (key === 'book_lines_per_batch') {
-            return typeof value === 'number' ? bookLinesText(value) :
-                WEB_NOT_REPORTED + ' (default: ' + bookLinesText(WEB_BOOK_LINES_DEFAULT) + ')';
-        }
-        if (key === 'books_only_narrator') {
-            return typeof value === 'boolean' ? booksOnlyText(value) :
-                WEB_NOT_SET + ' (default: ' + booksOnlyText(WEB_BOOKS_ONLY_DEFAULT) + ')';
-        }
-        if (key === 'read_all_history') {
-            return (typeof value === 'boolean' ? welcomeEnabledText(value) :
-                WEB_NOT_SET + ' (default: ' + welcomeEnabledText(WEB_READ_ALL_HISTORY_DEFAULT) + ')') +
-                '\n' + WEB_READ_ALL_HISTORY_NOTE;
-        }
-        if (key === 'random_enabled' || key === 'bored_enabled') {
-            return value ? 'On' : 'Off';
-        }
-        if (key === 'random_chance' || key === 'bored_chance') {
-            return value + '%';
-        }
-        if (key === 'random_cooldown') {
-            return value + (value === 1 ? ' conversation round' : ' conversation rounds');
-        }
-        if (key === 'quest_comment_enabled') {
-            return typeof value === 'boolean' ? welcomeEnabledText(value) :
-                WEB_NOT_SET + ' (default: ' + welcomeEnabledText(WEB_QUEST_ENABLED_DEFAULT) + ')';
-        }
-        if (key === 'quest_comment_chance') {
-            return typeof value === 'number' ? value + '%' : WEB_NOT_SET + ' (default: ' + WEB_QUEST_CHANCE_DEFAULT + '%)';
-        }
-        if (key === 'quest_comment_cooldown') {
-            return typeof value === 'number' ? welcomeCooldownText(value) :
-                WEB_NOT_SET + ' (default: ' + welcomeCooldownText(WEB_QUEST_COOLDOWN_DEFAULT) + ')';
-        }
-        return value;
-    }
-
-    // The welcome switch as the player reads it.
-    function welcomeEnabledText(enabled) {
-        return enabled ? 'On' : 'Off';
-    }
-
-    // Who summarizes a book from the Book Menu chat key, as the player reads it.
-    function booksOnlyText(enabled) {
-        return enabled ? 'On — selected narrator summarizes' : 'Off — an NPC summarizes';
-    }
-
-    // The welcome cooldown in whole minutes, with the singular for one minute.
-    function welcomeCooldownText(minutes) {
-        return minutes.toLocaleString('en-US') + (minutes === 1 ? ' minute' : ' minutes');
-    }
-
-    // The book batch size in whole lines, with the singular for one line.
-    function bookLinesText(lines) {
-        return lines.toLocaleString('en-US') + (lines === 1 ? ' line' : ' lines');
-    }
-
-    // Lets every staged value that scrolls inside its box take keyboard focus, so a keyboard or controller
-    // player can read all of it before approving. A shown value is measured; a hidden one keeps its estimate.
-    function markScrollingWebValues() {
-        Array.prototype.forEach.call(webReviewValues.querySelectorAll('dd'), function (detail) {
-            var measured = detail.clientHeight > 0;
-            var scrolls = measured ? detail.scrollHeight > detail.clientHeight + 1 : detail.getAttribute('data-likely-scrolls') === 'true';
-            if (scrolls) {
-                detail.tabIndex = 0;
-                detail.setAttribute('aria-label', detail.previousElementSibling.textContent + ', scrolls: ' + detail.textContent);
-            } else if (detail !== document.activeElement) {
-                detail.removeAttribute('tabindex');
-                detail.removeAttribute('aria-label');
-            }
-        });
-    }
-
-    // Ends the shown edit's buttons here: it expired, or it was answered once already. The text also goes to
-    // the status line, a live region, so a screen reader announces it.
-    function closeWebReview(text) {
-        clearTimeout(webExpiryTimer);
-        webExpiryTimer = 0;
-        webApprove.disabled = true;
-        webDecline.disabled = true;
-        webReviewExpiry.textContent = text;
-        webStatus.textContent = text;
-    }
-
-    // The selected narrator's name as the popover knows it, or '' when none is selected.
-    function selectedNarratorName() {
-        var entry = narratorState && typeof narratorState.selected === 'string' ? narratorState.definitions[narratorState.selected] : null;
-        return entry && entry.settings && typeof entry.settings.name === 'string' ? entry.settings.name : '';
-    }
-
-    // Draws the pairing state and the staged edit; null shows the state before the plugin answered. Focus
-    // left on a control now hidden or disabled goes to the status line, never back to the page.
-    function showWeb(data) {
-        var active = document.activeElement;
-        var hadFocus = webSection.contains(active);
-        clearTimeout(webExpiryTimer);
-        webExpiryTimer = 0;
-        setWebBusy(false);
-        webPending = null;
-        webReviewValues.textContent = '';
-        var state = data ? data.state : '';
-        if (!data) {
-            webStatus.textContent = draftToken === '' ? WEB_NO_GAME : 'Open this popover or press Refresh to check the web editor.';
-        } else if (state === 'paired') {
-            webStatus.textContent = 'Paired with the web editor for this game. Edits it stages wait here for your approval.';
-        } else if (state === 'pairing') {
-            webStatus.textContent = 'Pairing with the web editor... Press Refresh to check.';
-        } else if (data.reason !== '') {
-            webStatus.textContent = WEB_REASONS[data.reason] || 'Pairing did not succeed. Try again.';
-        } else {
-            webStatus.textContent = 'Not paired. Open the CHIM web editor on this computer and enter the code it shows.';
-        }
-        webPairForm.hidden = state !== 'unpaired';
-        webPaired.hidden = state !== 'paired' && state !== 'pairing';
-        if (webPairForm.hidden) {
-            clearWebCode();
-        }
-        var edit = state === 'paired' ? data.pending : null;
-        if (edit) {
-            webPending = {operation: edit.operation, answered: false};
-            // The edit may be of any narrator entry, so the one it changes is named apart from the selected one.
-            var selectedName = selectedNarratorName();
-            webReviewCurrent.textContent = 'Edits narrator: ' + (edit.current || 'Unnamed') + '. ' +
-                (selectedName === '' ? 'No narrator is selected. ' : 'Your selected narrator: ' + selectedName +
-                    (selectedName === edit.current ? '. ' : ' (a different narrator). ')) +
-                'The web editor proposes the values below. Nothing changes unless you approve.';
-            WEB_FIELDS.forEach(function (field) {
-                var value = edit.settings[field[0]];
-                var unsetPrompt = Object.prototype.hasOwnProperty.call(WEB_PROMPT_LIMITS, field[0]) &&
-                    (value === undefined || value === '');
-                addWebValue(field[1], webValueText(field[0], value), unsetPrompt);
-            });
-            webApprove.disabled = false;
-            webDecline.disabled = false;
-            var deadline = new Date(Date.now() + edit.remaining * 1000);
-            webReviewExpiry.textContent = 'Approve or decline by ' + deadline.toLocaleTimeString('en-US', {hour12: false}) +
-                '. After that the edit expires.';
-            // One local timer for this edit, so an expired edit cannot be pressed; the plugin refuses it too.
-            webExpiryTimer = setTimeout(function () {
-                closeWebReview('This edit expired. Press Refresh to check for a new one.');
-            }, edit.remaining * 1000);
-        }
-        webReview.hidden = !webPending;
-        markScrollingWebValues();
-        narratorToggleWeb.hidden = !webPending;
-        narratorToggleWeb.textContent = webPending ? 'Web edit waiting' : '';
-        if (hadFocus && (active.disabled || !active.isConnected || active.closest('[hidden]'))) {
-            webStatus.focus();
-        }
-        // A refused press is written last, so it is what the status line announces.
-        if (data && data.refused !== '') {
-            webStatus.textContent = WEB_REFUSALS[data.refused] || 'That press was not used. Try again.';
-        }
-    }
-
-    // A press refused before CHIM could check the game: the page stops waiting and keeps what it shows. An
-    // answered edit stays closed; reopening the chat shows it again.
-    function showWebRefusal(reason) {
-        setWebBusy(false);
-        if (webPending && webPending.answered) {
-            closeWebReview('Your answer was not used. Reopen the chat to review the edit again.');
-        }
-        webStatus.textContent = WEB_REFUSALS[reason] || 'That press was not used. Try again.';
-    }
-
-    // The plugin's web editor state when it is well formed and meant for this page, opening and game; else null.
-    function readWeb(data) {
-        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken) {
-            return null;
-        }
-        var refused = data.refused === undefined ? '' : data.refused;
-        if (typeof refused !== 'string' || refused.length > 64) {
-            return null;
-        }
-        if (data.state === undefined && refused !== '') {
-            return {refusalOnly: true, refused: refused};
-        }
-        if (WEB_STATES.indexOf(data.state) < 0 || typeof data.reason !== 'string' || data.reason.length > 64) {
-            return null;
-        }
-        data.refused = refused;
-        var edit = data.pending;
-        if (edit === null) {
-            return data;
-        }
-        var valid = !!edit && typeof edit === 'object' && typeof edit.operation === 'string' && WEB_OPERATION_PATTERN.test(edit.operation) &&
-            typeof edit.current === 'string' && !!edit.settings && typeof edit.settings === 'object' &&
-            Number.isSafeInteger(edit.remaining) && edit.remaining >= 0 && edit.remaining <= 3600 &&
-            WEB_FIELDS.every(function (field) { return webValueValid(field[0], edit.settings[field[0]]); });
-        return valid ? data : null;
-    }
-
-    // Sends the typed or pasted code once, after a local format check, and clears it from the field. A code
-    // that fails the check stays only so the player can correct it.
-    function pairWeb() {
-        var code = webCode.value.replace(/[-\s]+/g, '').toUpperCase();
-        if (!WEB_CODE_PATTERN.test(code)) {
-            webStatus.textContent = WEB_REASONS.bad_code;
-            webCode.focus();
-            return;
-        }
-        clearWebCode();
-        if (webCommand('narratorPair', {code: code})) {
-            webStatus.textContent = 'Pairing with the web editor...';
-        }
-        code = '';
-    }
-
-    // Answers the shown staged edit once. The plugin checks again that it is this opening's edit, unexpired and
-    // still matching the narrator; a second press of either button is ignored here.
-    function answerWeb(approve) {
-        if (!webPending || webPending.answered || webApprove.disabled) {
-            return;
-        }
-        webPending.answered = true;
-        // Focus moves first, so the status text written next is announced. Sent is not applied: CHIM checks
-        // that the edit is still current before it applies it.
-        webStatus.focus();
-        closeWebReview(approve ? 'Approval sent for this edit only. CHIM applies it only if it is still current.' :
-            'Decline sent for this edit.');
-        if (!webCommand(approve ? 'narratorWebConfirm' : 'narratorWebDecline', {operation: webPending.operation})) {
-            closeWebReview('Your answer did not reach CHIM. Press Refresh to review the edit again.');
-        }
-    }
-
     // Opens or closes the CHIM 4 private narrator popover. Closing by keyboard or its close button gives
     // focus back to the Current Target sub-button; an outside click leaves focus where the player clicked.
     function setNarratorPanelOpen(open, returnFocus) {
@@ -1568,10 +1093,6 @@
         }
         narratorPanel.hidden = !open;
         narratorToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        // A pairing code typed but not sent does not outlive the popover.
-        if (!open) {
-            clearWebCode();
-        }
         if (!open && returnFocus) {
             narratorToggle.focus();
         }
@@ -1723,8 +1244,6 @@
         clearInterval(targetTimer);
         setContextPlacement(false);
         showNarrator(null);
-        clearWebCode();
-        showWeb(null);
         acknowledgeCueOffer();
     };
 
@@ -1853,7 +1372,7 @@
     });
     narratorForm.addEventListener('submit', function (event) {
         event.preventDefault();
-        var settings = {profile_id: narratorProfile.value === '' ? null : narratorProfile.valueAsNumber};
+        var settings = {profile_id: narratorProfile.value === '' ? null : Number(narratorProfile.value)};
         narratorFields.forEach(function (field) {
             settings[field] = document.getElementById('narrator-' + field).value;
         });
@@ -2632,10 +2151,9 @@
         if (notePending) {
             queryNote();
         }
+        // The previous opening's profile list is dropped; the plugin sends this one's next.
+        narratorProfiles = [];
         showNarrator(data.narrator);
-        // The web editor state of an earlier opening is never shown or answered; the plugin sends this one's next.
-        clearWebCode();
-        showWeb(null);
         // The dot of the previous opening may be of another place; the plugin sends this one's next.
         visualContextState = 'unknown';
         visualContextLocation = '';
@@ -2843,14 +2361,21 @@
         showTargets(targets, data);
     };
 
-    // Shows the local web editor's pairing and any staged edit of this opening and game.
-    window.chim4ChatSetNarratorWeb = function (json) {
-        var data = readWeb(parse(json));
-        if (data && data.refusalOnly) {
-            showWebRefusal(data.refused);
-        } else if (data) {
-            showWeb(data);
+    // The server's profiles for the narrator form's Profile choice, for this page, opening and game only.
+    window.chim4ChatSetNarratorProfiles = function (json) {
+        var data = parse(json);
+        if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken ||
+            !Array.isArray(data.profiles) || data.profiles.length > 100) {
+            return;
         }
+        var valid = data.profiles.every(function (item) {
+            return !!item && Number.isSafeInteger(item.id) && item.id > 0 && typeof item.label === 'string' && item.label.length <= 128;
+        });
+        if (!valid) {
+            return;
+        }
+        narratorProfiles = data.profiles.map(function (item) { return {id: item.id, label: item.label}; });
+        showNarratorProfileChoices(narratorProfile.value === '' ? null : Number(narratorProfile.value));
     };
 
     // Shows or hides the status line under the conversation.
@@ -3337,40 +2862,10 @@
         }
     });
 
-    // The Current Target sub-button opens the private narrator popover, or closes it when open. Opening it
-    // checks the web editor once; focus stays on the sub-button as before.
+    // The Current Target sub-button opens the private narrator popover, or closes it when open; focus stays on
+    // the sub-button as before.
     narratorToggle.addEventListener('click', function () {
-        var opened = narratorPanel.hidden;
-        setNarratorPanelOpen(opened, false);
-        if (opened) {
-            // Values drawn while the popover was closed can be measured only now that it shows.
-            markScrollingWebValues();
-        }
-        if (opened && draftToken !== '') {
-            webCommand('narratorWebRefresh', {});
-        }
-    });
-    // The web editor's own controls. Pair sends the code once, Clear code empties it, and Approve or Decline
-    // answers only the staged edit shown; none of them is the narrator form's Save or Select.
-    webPairForm.addEventListener('submit', function (event) {
-        event.preventDefault();
-        pairWeb();
-    });
-    document.getElementById('narrator-web-clear').addEventListener('click', function () {
-        clearWebCode();
-        webCode.focus();
-    });
-    document.getElementById('narrator-web-refresh').addEventListener('click', function () {
-        webCommand('narratorWebRefresh', {});
-    });
-    document.getElementById('narrator-web-unpair').addEventListener('click', function () {
-        webCommand('narratorUnpair', {});
-    });
-    webApprove.addEventListener('click', function () {
-        answerWeb(true);
-    });
-    webDecline.addEventListener('click', function () {
-        answerWeb(false);
+        setNarratorPanelOpen(narratorPanel.hidden, false);
     });
     // The popover's close button closes it and returns focus to the sub-button that opened it.
     document.getElementById('narrator-close').addEventListener('click', function () {
@@ -3615,5 +3110,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 43;
+    window.chim4ChatVersion = 44;
 }());

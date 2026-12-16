@@ -19,7 +19,7 @@
         card.removeAttribute('data-state');
         // The share completed is the headline; the raw counts lead the note so the tile stays one line wide on phones.
         value.textContent = period.total === 0 ? 'No requests' : Math.round(period.completed/period.total*100) + '%';
-        label.textContent = 'AI requests completed (' + labels[selected] + ')';
+        label.textContent = 'AI requests (' + labels[selected] + ')';
         note.textContent = (period.total === 0 ? '' : period.completed + ' of ' + period.total + ' completed · ') + 'Server-wide · ' + period.failed + ' failed · ' + period.cancelled + ' cancelled · ' + period.running + ' recorded running · ' + period.unknown + ' unknown · '
             + (period.from === null ? 'all records' : 'from ' + minute(period.from)) + ' to ' + minute(snapshot.as_of) + ' UTC'
             + (problem ? ' · ' + problem : '');
