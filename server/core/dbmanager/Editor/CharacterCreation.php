@@ -293,13 +293,15 @@ final class CharacterCreation
     }
 
     /**
-     * Writes $text as the NPC's appearance only while it is still empty, checked under the NPC row lock in the same
-     * transaction as the write, so an appearance an author saved meanwhile is never replaced. Returns whether it wrote.
+     * Writes $text as the appearance of placed created NPC $id only while it is still empty, checked under the NPC row
+     * lock in the same transaction as the write, so an appearance an author saved meanwhile is never replaced.
+     * Returns whether it wrote.
      */
     public static function fillEmptyAppearance(Connection $db, EntityEditor $editor, int $id, string $text): bool
     {
         return $db->transactional(static function () use ($db, $editor, $id, $text): bool {
-            $current = $db->fetchOne('SELECT appearance FROM core_npc WHERE character_id=? FOR UPDATE', [$id]);
+            $current = $db->fetchOne('SELECT n.appearance FROM core_npc n JOIN core_character_creation c ON c.character_id=n.character_id
+                WHERE n.character_id=? AND c.creation_key IS NOT NULL FOR UPDATE OF n', [$id]);
             if ($current === false || trim((string) $current) !== '') {
                 return false;
             }
