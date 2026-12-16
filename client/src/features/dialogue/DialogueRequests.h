@@ -106,6 +106,11 @@ namespace chim {
         // API worker: bind a fetched result to its single qualified encounter.
         static bool bindCompanionComment(SpeechLine& line, const nlohmann::json& result, const std::string& argConversation);
 
+        // Any thread: the server just made argRid an active NPC in load argEpoch. When the server takes greetings,
+        // the NPC is queued and asked for dialogue.npc_greeting once it is within hearing and in sight of the player,
+        // within 60 seconds and when nothing else has priority. The server decides whether it greets.
+        static void noteNpcActivated(const std::string& argRid, std::uint64_t argEpoch);
+
         // Game thread, right after NarratorDialogue::pollIdle offered an idle moment to the NPCs: asks the
         // nearest eligible NPC to speak once, as dialogue.npc_bored with chain_id argOccurrenceId in argSession.
         // The speaker is chosen once here and never replaced; the line takes the automatic comment's single
