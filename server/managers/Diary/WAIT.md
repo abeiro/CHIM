@@ -4,7 +4,7 @@ A completed and uninterrupted wait can request a diary from each eligible party 
 
 ## Ingress
 
-`WaitIngress` handles a `time.skip` sleep or wait that carries `session_id`. The router keeps that body from every request filter, because it carries the load's session, and refuses a plugin's replacement body that is one. `context/event.php` checks it before the `game.event.received` filter, the same way it checks quest objectives (`QuestObjectiveIngress`). Only a direct loopback request or a user authenticated by the web server can queue a diary job. The session ID identifies the active load. Inside one short transaction holding the active playthrough row:
+`WaitIngress` handles a `time.skip` sleep or wait that carries `session_id`. The router keeps that body from every request filter, because it carries the load's session, and refuses a plugin's replacement body that is one. `context/event.php` checks it before the `game.event.received` filter, the same way it checks quest objectives (`QuestObjectiveIngress`). Any address can queue a diary job (`LocalAccess::allows()`); the session check below decides. The session ID identifies the active load. Inside one short transaction holding the active playthrough row:
 
 - the session must be the current load (`409 stale_session` otherwise, nothing stored);
 - a `request_id` already stored returns that event's receipt again when it is the same delivery, and is refused as `409 request_id_conflict` otherwise;

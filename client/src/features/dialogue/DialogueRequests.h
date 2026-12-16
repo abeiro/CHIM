@@ -225,6 +225,8 @@ namespace chim {
         static constexpr auto SERVER_MISMATCH_NOTICE = "The server does not match this client version. Update the client and server together.";
         // A 409 auto_chat_unavailable: the server could not write the Auto Chat line, so nothing was said or recorded.
         static constexpr auto AUTO_CHAT_UNAVAILABLE_NOTICE = "Auto Chat could not write your line, so nothing was said. Try again, or send it as a normal line.";
+        // A 409 auto_chat_unavailable with reason "off": Auto Chat is switched off in the server's Player settings.
+        static constexpr auto AUTO_CHAT_OFF_NOTICE = "Auto Chat is turned off on the CHIM Player page, so nothing was said. Send it as a normal line.";
         // listener_inventory limits, the same ones the server checks: at most this many items, names of
         // at most this many UTF-8 bytes, and this many bytes of compact JSON for the whole snapshot.
         // Most entries in actors.nearby; a town keeps the request small.

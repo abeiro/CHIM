@@ -764,6 +764,11 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             throw new InvalidArgumentException('dialogue.auto_chat_instruction is written only by the server.');
         }
         if (($decoded->dialogue ?? null) instanceof stdClass && property_exists($decoded->dialogue, PlayerGhostwrite::FIELD)) {
+            // Switched off on the Player page: refused with the reason, so the game can say so. Never spoken as typed.
+            if ((new ConfigManager())->get(ConfigManager::PLAYER_AUTO_CHAT) !== true) {
+                sendJsonResponse(409, ['error' => PlayerGhostwrite::UNAVAILABLE_ERROR, 'reason' => 'off']);
+                return;
+            }
             $autoChat = PlayerGhostwrite::rewriteRequest(json_decode($body, true, 32, JSON_THROW_ON_ERROR));
             if ($autoChat['outcome'] === PlayerGhostwrite::OUTCOME_INACTIVE) {
                 sendJsonResponse(409, ['error' => 'inactive_playthrough']);

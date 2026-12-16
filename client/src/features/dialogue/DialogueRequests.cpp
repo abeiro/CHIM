@@ -3468,6 +3468,8 @@ namespace chim {
         const bool  serverTooOld = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "origin_required";
         // Auto Chat could not write the player's line; the server recorded and answered nothing.
         const bool  autoChatUnavailable = argResponse.status == 409 && body.is_object() && body.value("error", nlohmann::json()) == "auto_chat_unavailable";
+        // The server's Auto Chat setting is off (reason "off"); older servers send no reason.
+        const bool  autoChatOff = autoChatUnavailable && body.value("reason", nlohmann::json()) == "off";
         spdlog::warn("dialogue_request_failed status={} server_too_old={} auto_chat_unavailable={} epoch={} session_id={} {}", argResponse.status, serverTooOld,
             autoChatUnavailable, argSession.localEpoch, Log::shown(argSession.sessionId), Log::correlation(body).format());
         const auto* tasks = SKSE::GetTaskInterface();
@@ -3476,13 +3478,13 @@ namespace chim {
             return;
         }
         try {
-            GameTask::add(tasks, [argListenerName, argSession, serverTooOld, autoChatUnavailable]() {
+            GameTask::add(tasks, [argListenerName, argSession, serverTooOld, autoChatUnavailable, autoChatOff]() {
                 if (!LoadEpoch::matches(argSession)) {
                     return;
                 }
                 ChatView::setStatus({});
                 if (autoChatUnavailable) {
-                    tellPlayer(AUTO_CHAT_UNAVAILABLE_NOTICE);
+                    tellPlayer(autoChatOff ? AUTO_CHAT_OFF_NOTICE : AUTO_CHAT_UNAVAILABLE_NOTICE);
                     return;
                 }
                 tellPlayer(serverTooOld ? std::string(SERVER_MISMATCH_NOTICE) : argListenerName + " did not get your words (server error).");
