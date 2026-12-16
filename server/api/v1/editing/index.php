@@ -372,7 +372,7 @@ try {
         return;
     }
 
-    // Group the complete selected timeline, not one page of the event log.
+    // Group the complete selected timeline, not one page of events.
     if ($editEntity === 'event-types') {
         header('Cache-Control: no-store');
         requireEditMethod($editMethod, ['GET']);

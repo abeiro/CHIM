@@ -78,7 +78,7 @@ To expose a new entity, add one entry to `EntityCatalog::ENTITIES`.
 | POST | `/edit/npc-history/{playthrough_id}/{character_id}/events` | Adds a note for that NPC and up to 11 other NPCs, by character id. Body: `text` and `recipient_ids`. Local and same-origin (`npc-history-event`). |
 | DELETE | `/edit/npc-history/{playthrough_id}/{character_id}/events/{event_id}` | Takes that NPC off an editor note, and deletes the note when they were the last person on it. Recorded game events stay. |
 | POST | `/edit/event-edits/{playthrough_id}/preview` | What deleting `event_ids` (or the `latest` 5/10/20/50/100) would remove and what depends on it. Writes nothing. Local, same-origin (`event-edit`). |
-| POST | `/edit/event-edits/{playthrough_id}/delete` | Deletes `event_ids` under the Event Log rules (`ContextEventRemoval`); `include_diaries` deletes the diary entries written from them too. Answers `deleted`, `kept` with reasons, `absent` and the undoable `branch`. |
+| POST | `/edit/event-edits/{playthrough_id}/delete` | Deletes `event_ids` using the same rules as the Events page (`ContextEventRemoval`); `include_diaries` deletes the diary entries written from them too. Answers `deleted`, `kept` with reasons, `absent` and the undoable `branch`. |
 | GET | `/edit/event-edits/{playthrough_id}/recent` | The playthrough's deletes from the web and the game, newest first, with whether each can still be undone. |
 | POST | `/edit/event-edits/{playthrough_id}/undo/{branch_id}` | Puts a delete back (`{}`); 409 `restored`, `rewound` or `conflict`. |
 | GET | `/edit/event-edits/{playthrough_id}/audit` | Pages `core_edit_audit` (`limit`, `offset`, `entity`). |
@@ -132,7 +132,7 @@ unchanged; recreation still receives a new ID.
 - `q=text`: case-insensitive search in every text column.
 - `filter[column]=value`: exact match; may be repeated for several columns.
 - Context-event lists only: `event_order=log` sorts descending by `gamets`,
-  `gametm`, `recorded_at`, then `id`. The Event Log uses this to put newer
+  `gametm`, `recorded_at`, then `id`. The Events page uses this to put newer
   native events first when their game timestamps match. It combines with
   search/exact filters before paging and cannot be combined with `order`.
   Other values or use on other entities are 400. Omitting it preserves the
@@ -1691,9 +1691,9 @@ when a same-scope target still exists, `url` and sometimes `events`.
   `events`. The ids bound the stored source window; they do not prove that
   every retained line was supplied to the summary worker.
 - The `url` for a resolvable window is the Events route:
-  `{prefix}/ui/?section=roleplay&tab=eventlog&playthrough={uuid}&record={source_id_to}`.
+  `{prefix}/ui/?section=roleplay&tab=events&playthrough={uuid}&record={source_id_to}`.
   `prefix` is taken from the `/api/v1` path of this request, or empty when that
-  path is not available. `record` is the deep link the Event Log already opens.
+  path is not available. `record` is the deep link the Events page already opens.
 - `npc_diary` (`core_npc_diary`) and `bgl_letter` resolve `source_key` to that source row in the
   same playthrough. A row stored on another playthrough is not an origin.
   `url` is added only while this playthrough is active, because Background

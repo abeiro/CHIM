@@ -91,7 +91,8 @@ $app->add(TwigMiddleware::create($app, $twig));
 //   /configuration?tab=xtts                                   /tts-studio (arguments dropped)
 //   /configuration?tab=playthrough|dbmgr                      /?section=control&tab=storage (arguments dropped)
 //   /?section=control&tab=latency                             /?section=control&tab=requests (arguments dropped)
-//   /?section=roleplay&tab=adventure                          /?section=roleplay&tab=eventlog&view=adventure (all kept)
+//   /?section=roleplay&tab=eventlog                           /?section=roleplay&tab=events (all kept)
+//   /?section=roleplay&tab=adventure                          /?section=roleplay&tab=events&view=adventure (all kept)
 //   /?section=roleplay&tab=quests                             /configuration?tab=player#active-quests (arguments dropped)
 //   /?section=roleplay&tab=books [&playthrough=P]             /configuration?tab=player[&playthrough=P]#player-books (a valid
 //                                                             playthrough kept; offset and record dropped)
@@ -158,11 +159,16 @@ $legacyRedirect = static function (ServerRequestInterface $request) use ($uiBase
         && ($query['section'] ?? null) === 'control' && $tab === 'latency') {
         return $uiBasePath . '/?section=control&tab=requests';
     }
-    // The retired Adventure Log tab: it is now the Adventure subtab of the Event Log. Its playthrough, clock, month,
+    if (in_array($path, [$uiBasePath, $uiBasePath . '/'], true)
+        && ($query['section'] ?? null) === 'roleplay' && $tab === 'eventlog') {
+        $query['tab'] = 'events';
+        return $uiBasePath . '/?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+    }
+    // The retired Adventure Log tab: it is now the Adventure subtab of Events. Its playthrough, clock, month,
     // date, day and offset arguments mean the same there, so every argument travels along.
     if (in_array($path, [$uiBasePath, $uiBasePath . '/'], true)
         && ($query['section'] ?? null) === 'roleplay' && $tab === 'adventure') {
-        $destination = ['section' => 'roleplay', 'tab' => 'eventlog', 'view' => 'adventure']
+        $destination = ['section' => 'roleplay', 'tab' => 'events', 'view' => 'adventure']
             + array_diff_key($query, ['section' => true, 'tab' => true, 'view' => true]);
         return $uiBasePath . '/?' . http_build_query($destination, '', '&', PHP_QUERY_RFC3986);
     }
@@ -461,7 +467,7 @@ $render = static function (
     $controlTab = is_string($tab) && isset($controlTabs[$tab]) ? $tab : 'requests';
     // The Roleplay tabs, keyed, from nav.roleplay in ui/nav.php.
     $roleplayTabs = array_column(array_merge(...array_column($navigation['roleplay'], 'items')), null, 'key');
-    $roleplayTab = is_string($tab) && isset($roleplayTabs[$tab]) ? $tab : 'eventlog';
+    $roleplayTab = is_string($tab) && isset($roleplayTabs[$tab]) ? $tab : 'events';
     $roleplayScope = $query['playthrough'] ?? null;
     // Any playthrough key, even empty, "0" or an array, makes the page historical, so CHIM Diaries never offers a request.
     $roleplayScopePresent = array_key_exists('playthrough', $query);
@@ -562,11 +568,11 @@ $render = static function (
         'control_tabs' => $controlTabs,
         'control_tab' => $controlTab,
         'roleplay_tab' => $roleplayTab,
-        // The Event Log's subtab: Events (inspection, the default) or Adventure (the story by day).
-        'event_log_view' => $roleplayTab === 'eventlog' && ($query['view'] ?? null) === 'adventure' ? 'adventure' : 'events',
+        // The selected subtab of Events: Events (inspection, the default) or Adventure (the story by day).
+        'event_log_view' => $roleplayTab === 'events' && ($query['view'] ?? null) === 'adventure' ? 'adventure' : 'events',
         'roleplay_scope' => is_string($roleplayScope) ? $roleplayScope : null,
         'roleplay_scope_present' => $roleplayScopePresent,
-        'roleplay_title' => $roleplayTab === 'eventlog' ? 'Event Log' : $roleplayTabs[$roleplayTab]['label'],
+        'roleplay_title' => $roleplayTabs[$roleplayTab]['label'],
         'roleplay_gap' => $roleplayTabs[$roleplayTab]['gap'] ?? null,
         'action_catalog' => null,
         'prompt_catalog' => null,

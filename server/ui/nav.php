@@ -91,7 +91,7 @@ $navigation = [
     // A tab with a `gap` is not available yet; the page says why. The selected playthrough travels with every tab link.
     'roleplay' => [
         ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
-            ['key' => 'eventlog', 'icon' => '📝', 'label' => 'Event Log', 'href' => '/?section=roleplay&tab=eventlog'],
+            ['key' => 'events', 'icon' => '📝', 'label' => 'Events', 'href' => '/?section=roleplay&tab=events'],
             ['key' => 'responselog', 'icon' => '💬', 'label' => 'AI Responses', 'href' => '/?section=roleplay&tab=responselog'],
         ]],
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
@@ -166,8 +166,8 @@ $navigation['chim'] = [
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player'], ['player' => ['entity' => 'playthrough']]),
         $pick(['roleplay'],
-            ['eventlog', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'soulgaze', 'questgen'],
-            ['eventlog' => ['label' => 'Event Log'] + $scoped, 'responselog' => $scoped, 'memory' => $scoped,
+            ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'soulgaze', 'questgen'],
+            ['events' => $scoped, 'responselog' => $scoped, 'memory' => $scoped,
                 'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],

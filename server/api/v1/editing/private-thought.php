@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Serves the private thought behind one Event Log line, for the local viewer only, as one self-contained leaf.
+ * Serves the private thought behind one recorded event, for the local viewer only, as one self-contained leaf.
  *
  * GET /api/v1/edit/context-event/{event_id}/private-thought?playthrough_id={uuid}
  *     {"owner": "<NPC name>", "text": "<thought>"}

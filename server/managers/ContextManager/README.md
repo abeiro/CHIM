@@ -777,12 +777,12 @@ The work runs in one transaction under the active playthrough's shared lock,
 so a save or load waits for it and the session cannot change midway.
 
 The accepted lines are removed by `ContextEventRemoval::archiveAndDelete()`,
-the same path as the Event Log's delete: they are kept as an undoable edit
+the same path as deleting from Events: they are kept as an undoable edit
 branch (`EditArchiveDAO`, cause `edit`) and one `core_edit_audit` row with
-channel `game` records the delete. The Event Log's Recently deleted lists them
+channel `game` records the delete. Recently deleted on the Events page lists them
 and can undo them for 30 days.
 
-### Event Log deletes (`ContextEventRemoval`)
+### Deleting events (`ContextEventRemoval`)
 
 `ContextEventRemoval` is the one removal path for recorded events. Besides the
 game's narrow rules above, it serves the web rules: any event of one

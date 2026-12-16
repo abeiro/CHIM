@@ -11,8 +11,8 @@
     const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const validScope = value => typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
     const count = value => Number.isSafeInteger(value) && value >= 0;
-    // The Adventure view is the Event Log's Adventure subtab, so its links name tab=eventlog&view=adventure.
-    const route = tab === 'adventure' ? {tab:'eventlog', view:'adventure'} : {tab};
+    // The Adventure view is the Adventure subtab of Events, so its links name tab=events&view=adventure.
+    const route = tab === 'adventure' ? {tab:'events', view:'adventure'} : {tab};
     const url = values => root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay', ...route, ...values});
     const routeInputs = Object.entries(route).map(([name, value]) => `<input type="hidden" name="${name}" value="${escape(value)}">`).join('');
     let dialog = null;
@@ -216,12 +216,12 @@
 
 /**
  * Lists and inspects recorded events only within the selected playthrough, with each event's status for prompts,
- * a live view of the newest events and the reference of every event type. Runs on the Event Log tab only.
+ * a live view of the newest events and the reference of every event type. Runs on the Events tab only.
  */
 (() => {
     'use strict';
     if (window.ChimEditorRedirecting) return;
-    if (document.querySelector('.roleplay-page')?.dataset.activityTab !== 'eventlog') return;
+    if (document.querySelector('.roleplay-page')?.dataset.activityTab !== 'events') return;
     const content = document.querySelector('#roleplay-content');
     if (!window.ChimRoleplayActivity) {
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no events were requested. Reload this page.</p>';
@@ -318,7 +318,7 @@
     // The table of one page of events in the donor's column order; a row the live view sees for the first time is marked New.
     // The paged view adds a selection column for deleting; the live view never offers it.
     const table = (items, emptyText, fresh = () => false, selectable = false) => items.length
-        ? `<div class="table-container" tabindex="0" role="region" aria-label="Event Log"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Event','Events','People present','Tamrielic time','Time (UTC)','Location','Prompt status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
+        ? `<div class="table-container" tabindex="0" role="region" aria-label="Events"><table class="activity-table"><thead><tr>${selectable ? '<th scope="col" class="event-select"><input type="checkbox" data-select-all aria-label="Select every event on this page"></th>' : ''}${['Event','Events','People present','Tamrielic time','Time (UTC)','Location','Prompt status','Record'].map(label => `<th scope="col">${label}</th>`).join('')}</tr></thead><tbody>${items.map(item => row(item, fresh(item), selectable)).join('')}</tbody></table></div>`
         : `<p class="activity-empty">${escape(emptyText)}</p>`;
 
     // Replaces only the list, so the controls and the open reference stay as they are. Keyboard focus returns to the

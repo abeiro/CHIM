@@ -331,7 +331,7 @@
         if (detail) status.insertAdjacentHTML('beforeend', ` <small>${escape(detail)}</small>`);
         character.textContent = 'Player name not recorded'; character.dataset.source = 'none';
         const eventLog = root.querySelector('[data-event-log]');
-        eventLog.href = root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'eventlog',playthrough:scope});
+        eventLog.href = root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'events',playthrough:scope});
         eventLog.hidden = false;
         const query = values => new URLSearchParams({'filter[playthrough_id]':scope,...values});
         const events = async values => {

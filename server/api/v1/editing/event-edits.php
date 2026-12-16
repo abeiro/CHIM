@@ -1,7 +1,7 @@
 <?php
 
 /**
- * Serves /api/v1/edit/event-edits/{playthrough_id}: deleting recorded events from the Event Log, with Undo and the edit audit.
+ * Serves /api/v1/edit/event-edits/{playthrough_id}: deleting records on the Events page, with Undo and the edit audit.
  *
  * - POST /edit/event-edits/{playthrough_id}/preview  {"event_ids": [id, ...]} or {"latest": 5|10|20|50|100}
  *        → what a delete would remove and what depends on it (memories, diaries, private thoughts,

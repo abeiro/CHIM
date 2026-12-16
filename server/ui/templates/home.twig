@@ -26,7 +26,7 @@
             <p class="hd-welcome" data-home-welcome hidden>Load a save in Skyrim to begin.</p>
             <p class="hd-meta" data-home-scoped><span data-home-gametime></span><span class="hd-activity" data-home-activity></span></p>
             <nav class="hd-actions" aria-label="Playthrough links">
-                <a class="hd-btn" data-event-log data-home-scoped hidden href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog">Event Log</a>
+                <a class="hd-btn" data-event-log data-home-scoped hidden href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=events">Events</a>
                 <a class="hd-btn" href="{{ ui_base_path|e }}/?section=home&amp;quickstart=1">Quickstart</a>
                 <a class="hd-btn" href="{{ ui_base_path|e }}/configuration?tab=player">Player</a>
                 <button type="button" class="hd-btn home-playthrough-browse" data-home-saves aria-haspopup="dialog">Browse saves</button>
@@ -48,7 +48,7 @@
         <ul class="hd-status" data-home-health>
             {% set tiles = [
                 {key: 'server', icon: '🖥️', name: 'Server', href: '/?section=control&tab=srvlogs'},
-                {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=eventlog'},
+                {key: 'game', icon: '🎮', name: 'Game', href: '/?section=roleplay&tab=events'},
                 {key: 'llm', icon: '🧠', name: 'AI model', href: '/configuration?tab=settings&settings_tab=global-connectors'},
                 {key: 'tts', icon: '🔊', name: 'Voices', href: '/configuration?tab=ttscfg'},
                 {key: 'stt', icon: '🎤', name: 'Microphone', href: '/configuration?tab=sttcfg'},
@@ -87,7 +87,7 @@
     <div class="hd-world hd-story">
         {# The latest Adventure log chapter (event-calendar), drawn as the Adventure subtab draws it. #}
         <section class="hd-card" data-home-scoped data-home-tale aria-labelledby="home-tale-heading" hidden>
-            <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog&amp;view=adventure">Adventure log</a></div>
+            <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=events&amp;view=adventure">Adventure log</a></div>
             <div class="hd-card-body roleplay-page" data-body></div>
         </section>
         {# The newest NPC diary entry on a parchment page; ‹ › step through the other diarists' newest entries (home-world.js). #}
