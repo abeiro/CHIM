@@ -19,7 +19,10 @@ namespace chim {
         // A CHIM handoff must not take input from a game menu, even while CHIM itself pauses the game.
         static bool isGameMenuBlocking() {
             auto* ui = RE::UI::GetSingleton();
-            return !ui || ui->IsItemMenuOpen() || ui->IsMenuOpen(RE::Console::MENU_NAME) ||
+            // Phantasm's item carrier sets the item-menu flag for about half a second per item picture (Create
+            // Character's outfit cards); it takes no input and draws nothing, so alone it never blocks.
+            const bool onlyItemCarrier = ui && ui->numItemMenus == 1 && ui->IsMenuOpen("PhantasmItemCarrier");
+            return !ui || (ui->IsItemMenuOpen() && !onlyItemCarrier) || ui->IsMenuOpen(RE::Console::MENU_NAME) ||
                 ui->IsMenuOpen(RE::DialogueMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) ||
                 ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::MessageBoxMenu::MENU_NAME);
         }
