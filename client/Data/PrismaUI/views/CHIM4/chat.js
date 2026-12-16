@@ -2835,7 +2835,7 @@
         var anyChosen = targets.some(function (target) { return target.chosen; });
         document.getElementById('chat-target-rail-row').hidden = anyChosen;
         var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
-            return {rid: target.rid, name: target.name, note: (target.object ? 'Object · ' : '') + Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
+            return {rid: target.rid, name: target.name, object: target.object, note: (target.object ? 'Object · ' : '') + Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
         }));
         entries.forEach(function (entry) {
             var item = document.createElement('li');
@@ -2843,6 +2843,9 @@
             var name = document.createElement('span');
             var note = document.createElement('span');
             button.type = 'button';
+            if (entry.object) {
+                item.className = 'chatbox-object-target';
+            }
             button.className = 'chatbox-target-item' + (entry.chosen ? ' active' : '');
             button.setAttribute('aria-pressed', entry.chosen ? 'true' : 'false');
             button.title = entry.rid === '' ? 'Talk to the NPC you look at, or the nearest' : 'Talk to ' + entry.name;
