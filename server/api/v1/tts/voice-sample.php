@@ -12,6 +12,7 @@
  */
 declare(strict_types=1);
 
+use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Npc;
 use Chim\Core\Entities\System\TtsConnector;
 use Chim\Managers\CharacterManager\NpcVoice;
@@ -33,6 +34,7 @@ try {
     $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
     // A dedicated background request keeps warming independent of uploads and dialogue.
     if (($input['type'] ?? null) === 'tts.warm_voice' && is_string($input['voice_id'] ?? null)) {
+        Database::boot();
         $character = $input['character_id'] ?? null;
         $character = is_int($character) && $character > 0 ? $character : null;
         $stored = $character === null ? null : Npc::findVoiceId($character);
