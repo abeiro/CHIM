@@ -19,6 +19,7 @@ use Chim\Drivers\Tts\Storage\AudioCache;
 use Chim\Drivers\Tts\Exception\TTSException;
 use Chim\Drivers\Tts\TTSRequest;
 use Chim\Drivers\Tts\TTSWrapper;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -129,7 +130,7 @@ final class PlayerMenuVoice
     {
         $items = [];
         $queue = [];
-        $voice = $settings['enabled'] ? $this->voiceProfile() : null;
+        $voice = $settings['enabled'] ? $this->voiceProfile($playthroughId) : null;
         $identity = $settings['enabled'] ? $this->rewriteIdentity($settings, $playthroughId) : null;
         foreach (array_values($lines) as $index => $raw) {
             $skip = $this->skipReason($settings, $raw);
@@ -202,7 +203,7 @@ final class PlayerMenuVoice
      */
     public function prepare(string $sessionId, string $chainId, array $settings, ?string $playthroughId): void
     {
-        $voice = $this->voiceProfile();
+        $voice = $this->voiceProfile($playthroughId);
         if ($voice === null) {
             return;
         }
@@ -249,7 +250,7 @@ final class PlayerMenuVoice
     public function lookup(array $settings, string $sessionId, string $raw, ?string $playthroughId): array
     {
         $skip = $this->skipReason($settings, $raw);
-        $voice = $skip === null ? $this->voiceProfile() : null;
+        $voice = $skip === null ? $this->voiceProfile($playthroughId) : null;
         if ($skip !== null || $voice === null) {
             return ['state' => 'skipped', 'reason' => $skip ?? 'voice_unavailable'];
         }
@@ -315,12 +316,20 @@ final class PlayerMenuVoice
      *
      * @return array{connector_id: int, tts: TTSWrapper, voice_id: string, options: array<string, mixed>, filter: string, fingerprint: string}|null
      */
-    private function voiceProfile(): ?array
+    private function voiceProfile(?string $playthroughId): ?array
     {
         try {
             $connectorId = ConfigManager::getPlayerTtsConnectorId();
             $tts = TTSWrapper::fromConnectorId($connectorId);
             $voiceId = ConfigManager::getPlayerVoiceId();
+            // As for the player's other lines: a blank Voice ID uses the game's voice type for the character.
+            if ($voiceId === '' && $playthroughId !== null) {
+                try {
+                    $voiceId = Playthrough::findCharacterVoiceType($playthroughId);
+                } catch (Throwable $exception) {
+                    SoftFailure::log('PlayerMenuVoice', 'the character voice type', $exception);
+                }
+            }
             $options = ConfigManager::getPlayerTtsRequestOptions($tts->getDriverName());
             $filter = ConfigManager::getPlayerTtsFilterPreset();
             $fingerprint = hash('sha256', json_encode([$connectorId, $tts->getDriverName(), $voiceId, $options, $filter], JSON_THROW_ON_ERROR));

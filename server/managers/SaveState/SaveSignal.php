@@ -42,7 +42,8 @@ final class SaveSignal
         'registration_protocol',
     ];
     // The text keys of "player" and their limits in UTF-8 bytes.
-    private const PLAYER_TEXT = ['name' => 64, 'race' => 64, 'location' => 128, 'save_file' => 256];
+    // voice_type: the lowercase editor ID of the player's voice type, as NPC registration sends voice_id.
+    private const PLAYER_TEXT = ['name' => 64, 'race' => 64, 'voice_type' => 128, 'location' => 128, 'save_file' => 256];
     private const PLAYER_LEVEL_MAX = 1000;
 
     /**
@@ -111,7 +112,7 @@ final class SaveSignal
      * Unknown keys are ignored. An empty text means unknown and is left out, like a missing key, so the stored
      * value is kept.
      *
-     * @return array{name?: string, race?: string, level?: int, location?: string, save_file?: string}|null
+     * @return array{name?: string, race?: string, voice_type?: string, level?: int, location?: string, save_file?: string}|null
      */
     private static function player(mixed $value, string $playthroughId): ?array
     {

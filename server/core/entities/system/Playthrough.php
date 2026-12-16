@@ -34,6 +34,14 @@ class Playthrough extends AbstractPlaythrough
     }
 
     /**
+     * Returns the voice type the game reported for this playthrough's character, or '' when it never did.
+     */
+    public static function findCharacterVoiceType(string $playthroughId): string
+    {
+        return PlaythroughDAO::findCharacterVoiceType($playthroughId);
+    }
+
+    /**
      * Returns the ID of the playthrough the server follows, or null before the first save or load.
      */
     public static function findActiveId(): ?string

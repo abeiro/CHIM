@@ -8255,7 +8255,7 @@ function startPlayerSpeech(
         if ($playerTts && $voiceText !== '') {
             try {
                 $pendingAudio = startPlayerSynthesis($input, $voiceText,
-                    playerVoiceId($speaker, $request->requestId), $effectiveText !== null, $request->requestId);
+                    playerVoiceId($speaker, is_string($input['playthrough_id'] ?? null) ? $input['playthrough_id'] : null, $request->requestId), $effectiveText !== null, $request->requestId);
             } catch (Throwable $exception) {
                 $pendingAudio = $exception;
             }
@@ -12614,10 +12614,11 @@ function boundedLogText(string $text): string
  * Returns the TTS voice of the player's own line (the request's dialogue speaker).
  *
  * Order: the configured player voice, then the voice stored for the speaker's
- * character, then the provider default. options.voice_id is never used here,
+ * character, then the voice type the game reported for the playthrough's character,
+ * then the provider default. options.voice_id is never used here,
  * because it may carry the NPC's voice.
  */
-function playerVoiceId(ReferenceResolution $speaker, string $requestId): string
+function playerVoiceId(ReferenceResolution $speaker, ?string $playthroughId, string $requestId): string
 {
     try {
         $configured = ConfigManager::getPlayerVoiceId();
@@ -12629,8 +12630,20 @@ function playerVoiceId(ReferenceResolution $speaker, string $requestId): string
     }
 
     $stored = storedVoiceId($speaker, $requestId);
+    if (is_string($stored) && $stored !== '') {
+        return $stored;
+    }
+    // The game's voice type for the player's race and sex, reported on save and load.
+    if ($playthroughId === null) {
+        return '';
+    }
+    try {
+        return Playthrough::findCharacterVoiceType($playthroughId);
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: player voice type unavailable: " . $exception->getMessage());
 
-    return is_string($stored) ? $stored : '';
+        return '';
+    }
 }
 
 /**
