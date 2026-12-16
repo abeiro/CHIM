@@ -103,8 +103,7 @@ An ordinary narrator definition may hold `books_only_narrator` (a boolean,
 off when absent; "Only the Narrator can Summarize Books"). It follows the other
 optional narrator settings: an edit that omits it keeps the previous
 definition's value, an explicit `false` is kept as `false`, an object entry
-refuses it, and `LocalNarrationBroker` accepts it in snapshots and staged
-edits. When the selected narrator's current definition has it, the game sends
+refuses it. When the selected narrator's current definition has it, the game sends
 the chat-key press as a private narrator `generate` instead of the NPC
 `dialogue/observe` above:
 
@@ -328,8 +327,7 @@ An ordinary narrator definition may hold `book_mode` (`auto` or `stop`,
 `auto` when absent) and `book_lines_per_batch` (a whole number from 1 to
 9007199254740991, the largest a browser number holds exactly, 8 when absent). They are separate from every companion reading setting. An
 edit that omits them keeps the previous definition's values, as for the
-welcome settings; an object entry refuses them. `LocalNarrationBroker` accepts
-the same optional keys in snapshots and staged edits. A reading freezes the
+welcome settings; an object entry refuses them. A reading freezes the
 mode and batch size of the definition it started under.
 
 ### Sequence

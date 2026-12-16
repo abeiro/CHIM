@@ -188,7 +188,7 @@ final class ConfigManager
     public const RELATIONSHIP_NEVER_CLEAR_DATA = 'relationships.never_clear_data';
     // In-game days a load (or a save made earlier than recorded events) must go back before what it removes is kept as a timeline branch.
     public const TIMELINE_ROLLBACK_PROMPT_DAYS = 'timeline.rollback_prompt_days';
-    // How many timeline branches each playthrough keeps before the oldest are purged.
+    // How many unanswered timeline branches each playthrough keeps before the oldest are purged; kept ones stay.
     public const TIMELINE_KEPT_BRANCHES = 'timeline.kept_branches';
     public const COMPANION_COMMENTS_ENABLED = 'dialogue.companion_comments.enabled';
     public const COMPANION_COMMENTS_CHANCE = 'dialogue.companion_comments.chance';
@@ -1329,7 +1329,7 @@ final class ConfigManager
         self::TIMELINE_KEPT_BRANCHES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 100], 'default' => 10, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'How many kept or unanswered timelines each playthrough stores. When a new one is made, the oldest beyond this number are deleted.',
+            'description' => 'How many unanswered timelines each playthrough stores. When a new one is made, the oldest unanswered ones beyond this number are deleted. Timelines you chose to keep are never deleted automatically.',
         ],
         self::COMPANION_COMMENTS_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,
@@ -2508,8 +2508,8 @@ final class ConfigManager
         ],
         self::VISION_BACKGROUND_LOCATION_REFRESH_HOURS => [
             'unit' => 'hours',
-            'type' => 'int', 'range' => [1, 720], 'default' => 24, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Real hours before the look of a place is described again.',
+            'type' => 'int', 'range' => [1, 720], 'default' => 720, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Real hours before the look of a place is described again. Places rarely change, so the default is 30 days.',
         ],
         self::VISION_GALLERY_KEEP_IMAGES => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,

@@ -3361,7 +3361,7 @@ namespace chim {
         }
     }
 
-    nlohmann::json DialogueRequests::groupChoices(const LoadSession& argSession) {
+    nlohmann::json DialogueRequests::groupChoices(const LoadSession& argSession, bool argMembersOnly) {
         // Members first, so a full list still shows every one of them, then the nearest other candidates.
         auto          choices = nlohmann::json::array();
         auto*         player = RE::PlayerCharacter::GetSingleton();
@@ -3373,14 +3373,20 @@ namespace chim {
             connection = playerConversation.connection;
             cell = playerConversation.cell;
             for (const auto& member : group) {
-                choices.push_back({{"rid", member.rid}, {"name", member.name}, {"selected", true}});
-            }
-            for (const auto& candidate : groupCandidates(argSession)) {
-                if (choices.size() >= MAX_GROUP_CHOICES) {
-                    break;
+                if (const auto actor = member.handle.get()) {
+                    choices.push_back({{"rid", member.rid}, {"name", member.name}, {"selected", true},
+                        {"distance", static_cast<std::int64_t>(distanceToPlayer(actor.get()))}});
                 }
-                if (std::ranges::none_of(group, [&candidate](const GroupMember& argMember) { return argMember.rid == candidate.rid; })) {
-                    choices.push_back({{"rid", candidate.rid}, {"name", candidate.name}, {"selected", false}});
+            }
+            // A distance refresh already checks eligibility on the visible actors.
+            if (!argMembersOnly) {
+                for (const auto& candidate : groupCandidates(argSession)) {
+                    if (choices.size() >= MAX_GROUP_CHOICES) {
+                        break;
+                    }
+                    if (std::ranges::none_of(group, [&candidate](const GroupMember& argMember) { return argMember.rid == candidate.rid; })) {
+                        choices.push_back({{"rid", candidate.rid}, {"name", candidate.name}, {"selected", false}});
+                    }
                 }
             }
         }
@@ -3661,7 +3667,7 @@ namespace chim {
     }
 
     std::string DialogueRequests::describeTarget(std::uint32_t& argActorHandle, std::string& argRid) {
-        // Resolve the name, portrait and Scene chip from the same typed-line listener. Objects and absent listeners have no actor texture.
+        // Resolve the name, portrait and Scene row from the same typed-line listener. Objects and absent listeners have no actor texture.
         argActorHandle = 0;
         argRid.clear();
         // Shown in the chat header when it opens; empty when nobody would answer, which the chat shows as
@@ -3787,6 +3793,11 @@ namespace chim {
             return choices;
         }
         const auto* chosen = chosenActor(reach);
+        const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+        const auto* aimed = session && !chosen ? chatOpenActor(*session) : nullptr;
+        if (!aimed) {
+            aimed = aimedListener(Config::get().vr);
+        }
         // Keep room for the nearest actors even when the save has many talking objects.
         const auto objects = objectChoices();
         std::vector<std::pair<float, RE::Actor*>> found;
@@ -3808,7 +3819,10 @@ namespace chim {
                 }
                 choices.erase(choices.end() - 1);
             }
+            const auto* base = actor->GetActorBase();
+            const auto role = base && base->npcClass ? Text::limit(base->npcClass->GetFullName(), 64) : std::string();
             choices.push_back({{"rid", ReferenceResolver::toRid(actor->GetFormID())}, {"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
+                {"role", role}, {"looking", actor == aimed}, {"eligible", session && groupCandidate(actor, *session).has_value()}, {"handle", actor->GetHandle().native_handle()},
                 {"distance", static_cast<std::int64_t>(distance)}, {"chosen", actor == chosen}});
         }
         for (const auto& object : objects) {

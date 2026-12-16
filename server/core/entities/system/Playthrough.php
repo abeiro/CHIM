@@ -46,6 +46,7 @@ class Playthrough extends AbstractPlaythrough
      *
      * A save that cuts at least $archiveGap of recorded game time archives the cut as a timeline branch.
      * The same transaction stamps last_played_at and stores the reported $player values.
+     * $newGame (a new game's first signal) makes the playthrough active without a save point.
      *
      * @param array<string, string|int>|null $player Validated SaveSignal player values; a missing key keeps the stored value.
      * @return array<string, mixed>
@@ -58,8 +59,9 @@ class Playthrough extends AbstractPlaythrough
         int $archiveGap = 0,
         int $keptBranches = PlaythroughDAO::DEFAULT_KEPT_BRANCHES,
         ?array $player = null,
+        bool $newGame = false,
     ): array {
-        return PlaythroughDAO::recordSave($playthroughId, $gamets, $keptSaves, $session, $archiveGap, $keptBranches, $player);
+        return PlaythroughDAO::recordSave($playthroughId, $gamets, $keptSaves, $session, $archiveGap, $keptBranches, $player, $newGame);
     }
 
     /**

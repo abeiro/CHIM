@@ -131,8 +131,11 @@ final class BackgroundVision
             && VisionDescription::frameIsOutdated($subjectId, $frame->playthroughId, $frame->sessionId, $frame->frameTm)) {
             return self::skipped(VisionDescription::SKIP_OUTDATED_FRAME, 0);
         }
+        // A place with no look yet is described when the player arrives, without the gap between frames;
+        // the hourly and session caps below still hold.
+        $newPlace = $frame->subjectKind === VisionDescription::KIND_LOCATION && !VisionDescription::locationHasLook($subjectId);
         $sinceNewest = VisionDescription::secondsSinceNewestAttempt($now);
-        if ($sinceNewest !== null && $sinceNewest < $interval) {
+        if (!$newPlace && $sinceNewest !== null && $sinceNewest < $interval) {
             return self::skipped('interval', max(1, $interval - $sinceNewest));
         }
         if (VisionDescription::countAttemptsSince($now, 3600) >= (int) ($this->setting)(ConfigManager::VISION_BACKGROUND_CALLS_PER_HOUR)) {

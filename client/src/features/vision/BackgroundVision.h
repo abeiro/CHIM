@@ -1,7 +1,9 @@
 // Captures a frame now and then while the player stands idle, so the server can describe what an NPC
-// or the place looks like and keep that text for later replies. Off unless chim.ini has
-// [Vision] Background=1 and the server's policy allows it. The frame stays in memory, is sent to the
-// server once and is never written to disk. A follower's proven change of worn equipment is also
+// or the place looks like and keep that text for later replies. A place the player arrives at is
+// captured a few seconds after arrival, before any NPC, without waiting for the player to stand idle.
+// Off unless chim.ini has [Vision] Background=1 and the server's policy allows it. The interface is
+// hidden while the frame is taken. The frame stays in memory, is sent to the server once and is never
+// written to disk. A follower's proven change of worn equipment is also
 // reported, so the server stops using a look that no longer matches; every frame carries the time it
 // was taken, so the server can tell a frame of the old look from one of the new.
 
@@ -29,6 +31,8 @@ namespace chim {
         static constexpr auto IDLE_TIME = std::chrono::seconds(10);
         // No frame this soon after the player entered another cell: the scene is still settling.
         static constexpr auto CELL_SETTLE_TIME = std::chrono::seconds(10);
+        // A place the player arrived at is captured this long after the arrival and the last cell change.
+        static constexpr auto ARRIVAL_SETTLE_TIME = std::chrono::seconds(4);
         // The server's policy is asked again after this long.
         static constexpr auto POLICY_MAX_AGE = std::chrono::minutes(10);
         // Wait after a frame could not be captured or the server was busy.
@@ -54,6 +58,9 @@ namespace chim {
         void onMenuOpened();
         // The player entered another cell. Safe from any thread.
         void onPlayerCellChanged();
+        // The player entered argLocation (0 for no location). The place is captured soon after, once per
+        // session, unless the server already has a fresh look of it. Safe from any thread.
+        void onPlayerLocationChanged(RE::FormID argLocation);
         // ItemEvents proved that argPartner's worn equipment changed in a follower exchange whose
         // equipment facts it passed to ContextEvents, closed at argObservedTm (ContextEvents::currentGametm) in the load
         // argReadyEpoch. Tells the server, so the follower's described look is skipped in that load
@@ -104,10 +111,12 @@ namespace chim {
         // Updates how long the player has stood still without turning.
         void trackStillness(Clock::time_point argNow);
         // True when nothing but gameplay is on screen, no fade or cutscene holds the player's controls,
-        // and the player and camera are idle, so a frame may be taken.
-        bool sceneIsQuiet(Clock::time_point argNow) const;
+        // and the player and camera are idle, so a frame may be taken. For an arrival the player may be
+        // moving; only ARRIVAL_SETTLE_TIME since the arrival and the last cell change is needed.
+        bool sceneIsQuiet(Clock::time_point argNow, bool argArrival) const;
         // Picks the NPC or place to describe, with the registered NPCs in view; formId 0 when none.
-        Subject chooseSubject() const;
+        // argPlaceFirst prefers the current place over a new NPC close by.
+        Subject chooseSubject(bool argPlaceFirst) const;
         // Captures and uploads one frame on its own thread, then reports back to the game thread.
         // argMenusSeen is menuOpenings as read before the scene was judged quiet; a menu opened since
         // then drops the frame before it is captured or sent.
@@ -122,6 +131,9 @@ namespace chim {
         std::atomic_bool           checkQueued{false};
         std::atomic_bool           busy{false};
         std::atomic<std::int64_t>  cellChangedAtMs{0};
+        // The place the player last arrived at and when; 0 once it is done this session or left.
+        std::atomic<RE::FormID>    arrivalLocation{0};
+        std::atomic<std::int64_t>  arrivedAtMs{0};
         // How many menus have opened; onMenuOpened counts every one, whether or not a capture runs.
         std::atomic<std::uint64_t> menuOpenings{0};
         std::mutex                 stopMutex;
@@ -136,6 +148,8 @@ namespace chim {
         bool                             policyPending = false;
         Clock::time_point                policyAskedAt{};
         Clock::time_point                nextAllowedAt{};
+        // The wait the last answer asked for, without the interval; an arrival waits only for this.
+        Clock::time_point                retryAt{};
         Clock::time_point                stillSince{};
         RE::NiPoint3                     lastPosition;
         float                            lastHeading = 0.0f;

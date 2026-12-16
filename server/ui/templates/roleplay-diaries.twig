@@ -22,9 +22,9 @@
 {% set bgl_diaries = ui_base_path ~ '/?section=roleplay&tab=backgroundlife&bgl_tab=history&kind=diary' %}
 <div id="roleplay-content">
 {% if roleplay_scope_present %}
-<div class="table-container roleplay-table-empty"><p>Diary entries are asked for and read in the active playthrough only, so an earlier playthrough has no diary page. <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Open the diaries of the active playthrough</a></p></div>
+<div class="table-container roleplay-table-empty"><p>Diaries are read in the active playthrough only, so an earlier playthrough has no diary page. <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Open the diaries of the active playthrough</a></p></div>
 {% elseif rd.unavailable|default(false) %}
-<section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">Diaries cannot be read now</h2><p>CHIM could not open its database for this page. Check that the CHIM server is running, then reload this page. No diary is read and no diary request is offered.</p></section>
+<section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">Diaries cannot be read now</h2><p>CHIM could not open its database for this page. Check that the CHIM server is running, then reload this page. No diary can be shown until then.</p></section>
 {% elseif not rd.playthrough_id|default(null) or not rd.session_id|default(null) %}
 <section class="roleplay-gap" aria-labelledby="rd-refused"><h2 id="rd-refused">No active playthrough</h2><p>Load a save in Skyrim, then reload this page. Diary entries belong to the playthrough that is loaded.</p></section>
 {% else %}
@@ -32,14 +32,11 @@
     data-ui-base="{{ ui_base_path|e }}" data-api-root="{{ api_root_path|e }}"
     data-author-source="{{ rd.author_source|default(api_base_path ~ '/npc')|e }}"
     data-playthrough-id="{{ rd.playthrough_id|e }}" data-session-id="{{ rd.session_id|e }}"{% if rd.include_automatic|default(false) is same as(true) %} data-include-automatic="1"{% endif %}>
-<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-diaries.css">
+<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/journal-book.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-diaries.css">
 <p class="visually-hidden" role="status" aria-live="polite" data-rd-status></p>
 <div role="alert" data-rd-alert></div>
 <div class="rd-book" data-rd-book>
-<div class="bgl-history-header">
-<h2 id="rd-title" data-rd-title>Diaries</h2>
-<p class="bgl-history-status" data-rd-sub></p>
-</div>
+<h2 id="rd-title" class="visually-hidden" data-rd-title>Diaries</h2>
 <div class="bgl-history-toolbar rd-toolbar">
 <select aria-label="Whose diary" data-rd-pick disabled><option value="">Loading diarists…</option></select>
 <select aria-label="Show entries" data-rd-filter hidden></select>
@@ -47,12 +44,13 @@
 <button type="button" class="btn-secondary" data-rd-view="book" aria-pressed="true">Book</button>
 <button type="button" class="btn-secondary" data-rd-view="list" aria-pressed="false">List</button>
 </div>
+<p class="rd-count" data-rd-sub></p>
 <span class="rd-spacer"></span>
 <button type="button" class="secondary-button" data-rd-refresh disabled>Refresh</button>
 <button type="button" class="secondary-button" data-rd-export disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button>
 </div>
 <div data-rd-entries aria-live="polite"><p class="activity-empty" role="status">Loading diaries…</p></div>
-<p class="rd-foot muted">Background Life entries are read-only here; <a href="{{ bgl_diaries|e }}" data-rd-bgl-link>see them in Background Life</a>.{% if rd.include_automatic|default(false) is same as(true) %} “After a wait” and “After sleep” entries are written on their own.{% endif %}</p>
+<p class="rd-foot muted">Entries written in Background Life are also in <a href="{{ bgl_diaries|e }}" data-rd-bgl-link>Background Life history</a>.</p>
 </div>
 <noscript><p class="error">Diaries need JavaScript.</p></noscript>
 </section>

@@ -1,5 +1,6 @@
 /*
-  Home's world blocks (home.twig): the Background Life board, the latest Adventure log chapter, the Chronicle of counts,
+  Home's world blocks (home.twig): the Background Life board, the latest Adventure log chapter, the newest NPC diary
+  entry, the Chronicle of counts,
   rumors, the Civil War holds, the newest letter, Soulgaze picture and bard song. Each one reads what its own page reads (Background Life,
   Event Log Adventure, Dynamic Oghma, Gallery, Bard Songs) and draws that page's markup, so the page's own CSS styles
   it. A block stays hidden until it has something to show; a failed read leaves it hidden, and its page shows why.
@@ -271,6 +272,47 @@
             <span class="hd-chronicle-value">${escape(counts[key].toLocaleString())}</span><span class="hd-chronicle-label">${escape(label)}</span></a>`).join(''));
     };
 
+    // The newest NPC diary entry on a small parchment page; the arrows step through each diarist's newest entry, most
+    // recent writer first (api/v1/diary diarists and book, the reads CHIM Diaries makes, with its request marker).
+    // Automatic wait and sleep entries exist only on builds that write them, so asking for them is harmless elsewhere.
+    const showNpcDiary = async (scope, session) => {
+        if (!session) return;
+        const post = async (route, body) => {
+            const response = await fetch(apiRoot + '/diary/' + route, {method: 'POST', signal: controller.signal, cache: 'no-store', credentials: 'same-origin',
+                headers: {'Content-Type': 'application/json', Accept: 'application/json', 'X-Chim-Request': 'requested-diary'},
+                body: JSON.stringify({playthrough_id: scope, session_id: session, include_automatic: true, ...body})});
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(data.error || 'The request failed.');
+            return data;
+        };
+        const diarists = (await post('diarists', {})).diarists ?? [];
+        if (!diarists.length) return;
+        const section = fill('npc-diary', '<div class="hd-npc-diary"><div class="hd-npc-diary-page" data-page></div><div class="hd-npc-diary-nav"><button type="button" class="hd-btn hd-btn-small" data-step="-1" aria-label="Newer diarist">‹</button><span data-where></span><button type="button" class="hd-btn hd-btn-small" data-step="1" aria-label="Older diarist">›</button></div></div>');
+        const page = section.querySelector('[data-page]'), where = section.querySelector('[data-where]'), link = section.querySelector('[data-npc-diary-link]');
+        const newest = new Map();
+        let at = 0;
+        const show = async () => {
+            const diarist = diarists[at];
+            where.textContent = `${at + 1} of ${diarists.length}`;
+            section.querySelector('[data-step="-1"]').disabled = at === 0;
+            section.querySelector('[data-step="1"]').disabled = at === diarists.length - 1;
+            link.href = uiBase + '/?' + query({section: 'roleplay', tab: 'diaries', character: diarist.character_id});
+            if (!newest.has(diarist.character_id)) newest.set(diarist.character_id, (await post('book', {character_id: diarist.character_id, offset: 0})).entries?.[0] ?? null);
+            if (diarists[at] !== diarist) return;
+            const entry = newest.get(diarist.character_id);
+            const text = String(entry?.text ?? '').split(/\n\s*\n/).map(part => part.trim()).filter(Boolean);
+            page.innerHTML = `<p class="hd-npc-diary-name">${escape(diarist.name)}</p><p class="hd-npc-diary-date">${escape([entry?.game_date, entry?.game_time].filter(Boolean).join(' · '))}</p>
+                <div class="hd-npc-diary-text">${text.map(part => `<p>${escape(part)}</p>`).join('')}</div>`;
+        };
+        section.querySelectorAll('[data-step]').forEach(button => button.addEventListener('click', () => {
+            const next = at + Number(button.dataset.step);
+            if (next < 0 || next >= diarists.length) return;
+            at = next;
+            show().catch(ignore);
+        }));
+        await show();
+    };
+
     // Every block waits for Home's playthrough read (home.js), so all of them describe the same playthrough.
     root.addEventListener('chimhome:playthrough', event => {
         const scope = event.detail?.scope;
@@ -279,6 +321,7 @@
         journal.then(showBoard).catch(ignore);
         journal.then(showLetter).catch(ignore);
         showTale(scope).catch(ignore);
+        showNpcDiary(scope, event.detail?.session).catch(ignore);
         showWar().catch(ignore);
         const cards = [showRumors(), showSoulgaze(scope), showSong(scope)];
         for (const card of cards) card.catch(ignore);

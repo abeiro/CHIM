@@ -800,6 +800,8 @@ namespace chim {
             return;
         }
         GameTask::add(tasks, []() {
+            // A load the server missed while it was down goes first, so the rest lands on that save.
+            SaveState::resendFailedActivation();
             ReferenceResolver::sendLoadOrderIfDataLoaded();
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
@@ -1344,6 +1346,7 @@ namespace chim {
                 return;
             }
             const RE::FormID locationId = argEvent.newLoc ? argEvent.newLoc->GetFormID() : 0;
+            BackgroundVision::get().onPlayerLocationChanged(locationId);
             const auto       originEpoch = LoadEpoch::ready();
             const auto       gametm = ContextEvents::currentGametm();
             const auto*      tasks = SKSE::GetTaskInterface();

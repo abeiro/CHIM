@@ -721,11 +721,11 @@ final class SaveStateManagerTest extends TestCase
     }
 
     /**
-     * Deleted branches do not count against the limit, so a kept branch outlives newer deleted ones.
+     * Only unanswered branches count against the limit, so a kept branch outlives newer deleted and unanswered ones.
      */
     public function testRetentionIgnoresDeletedBranches(): void
     {
-        $this->manager = new SaveStateManager($this->messages, 3, archiveGap: self::DAY, keptBranches: 2);
+        $this->manager = new SaveStateManager($this->messages, 3, archiveGap: self::DAY, keptBranches: 1);
         $this->save(1000);
         $rollback = function (): string {
             $this->recordEquip(1000 + 2 * self::DAY);
@@ -1080,7 +1080,7 @@ final class SaveStateManagerTest extends TestCase
             ['id' => self::PLAYTHROUGH]
         );
         $same = Playthrough::updateBackground(self::PLAYTHROUGH, 'A hunter.', 1);
-        $this->assertSame(['accepted', false, 1, '2001-02-03 04:05:06'], [$same['outcome'], $same['changed'], $same['background']['revision'], $same['background']['updated_at']]);
+        $this->assertSame(['accepted', false, 1, '2001-02-03T04:05:06Z'], [$same['outcome'], $same['changed'], $same['background']['revision'], $same['background']['updated_at']]);
         $this->assertSame($same['background'], Playthrough::readBackground(self::PLAYTHROUGH));
         // A trailing space is a different text.
         $this->assertTrue(Playthrough::updateBackground(self::PLAYTHROUGH, 'A hunter. ', 1)['changed']);

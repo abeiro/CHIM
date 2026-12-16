@@ -150,23 +150,18 @@ namespace chim {
 
     void SaveState::onGameLoaded() {
         // onLoad already ran for this save. Without a stored ID the save predates this feature, so
-        // it starts a new playthrough; its gamets is then unknown and the current time is sent.
-        // Loading the same such save file again in this game session keeps the UUID it got the first
-        // time, so one old save does not turn into several playthroughs. Without a file name there is
-        // nothing to match, and a new UUID is made as before.
+        // it starts a playthrough; its gamets is then unknown and the current time is sent. The ID
+        // comes from the save file name, so loading the same such save again, even after the game
+        // restarts, keeps one playthrough instead of making a new one each time. Without a file name
+        // there is nothing to match, and a random UUID is made.
         if (currentPlaythroughId.empty()) {
-            const auto known = loadingSaveFile.empty() ? unrecordedSaves.end() : unrecordedSaves.find(loadingSaveFile);
-            if (known != unrecordedSaves.end()) {
-                currentPlaythroughId = known->second;
-                spdlog::info("playthrough_reused playthrough_id={} reason=save_without_state save_file=\"{}\"", currentPlaythroughId,
-                    Text::limit(loadingSaveFile, SAVE_FILE_BYTES));
-            } else {
+            if (loadingSaveFile.empty()) {
                 currentPlaythroughId = Uuid::random();
-                spdlog::info("playthrough_created playthrough_id={} reason=save_without_state", currentPlaythroughId);
-                if (!loadingSaveFile.empty() && unrecordedSaves.size() < UNRECORDED_SAVE_LIMIT) {
-                    unrecordedSaves.emplace(loadingSaveFile, currentPlaythroughId);
-                }
+            } else {
+                currentPlaythroughId = Uuid::fromName("chim-save:" + loadingSaveFile);
             }
+            spdlog::info("playthrough_from_save playthrough_id={} reason=save_without_state save_file=\"{}\"", currentPlaythroughId,
+                Text::limit(loadingSaveFile, SAVE_FILE_BYTES));
         }
         activate(false, loadedGamets >= 0 ? loadedGamets : currentGamets());
     }
@@ -194,9 +189,10 @@ namespace chim {
         // the old game and read their watch once the server answers it.
         QuestMilestones::get().onLoadStarted({epoch, sessionId, currentPlaythroughId});
         // A new game has no player object: the character is only named, and its race chosen, in
-        // character creation, so the first save after that carries them.
+        // character creation, so the first save after that carries them. No save exists yet, so the
+        // server is told not to record a save point.
         if (argNewGame) {
-            post(CREATED_PATH, "save.created", argGamets, sessionId, epoch, nlohmann::json::object());
+            post(CREATED_PATH, "save.created", argGamets, sessionId, epoch, nlohmann::json::object(), true);
         } else {
             post(LOADED_PATH, "save.loaded", argGamets, sessionId, epoch, readPlayer(loadingSaveFile));
         }
@@ -431,14 +427,42 @@ namespace chim {
         loadedGamets = -1;
     }
 
+    void SaveState::resendFailedActivation() {
+        std::optional<FailedActivation> failed;
+        {
+            std::lock_guard lock(failedActivationMutex);
+            failed.swap(failedActivation);
+        }
+        if (!failed) {
+            return;
+        }
+        // Only the game that is still being played: a newer load or new game already sent its own.
+        const auto ready = LoadEpoch::sessionOf(LoadEpoch::ready());
+        if (!ready || ready->localEpoch != failed->originEpoch || ready->sessionId != failed->sessionId ||
+            ready->playthroughId != currentPlaythroughId) {
+            spdlog::info("save_state_resend_skipped path={} session_id={} reason=session_ended", failed->path, Log::shown(failed->sessionId));
+            return;
+        }
+        spdlog::info("save_state_resend path={} session_id={}", failed->path, Log::shown(failed->sessionId));
+        post(failed->path, failed->type, failed->gamets, failed->sessionId, failed->originEpoch, std::move(failed->player), failed->newGame);
+    }
+
     void SaveState::post(const char* argPath, const char* argType, std::int64_t argGamets, const std::string& argSessionId, std::uint64_t argOriginEpoch,
-        nlohmann::json argPlayer) {
+        nlohmann::json argPlayer, bool argNewGame) {
         // A plain message: the server answers once its data matches the save, but nothing here waits
         // for or retries that answer. ApiClient sends in order, so requests queued after this one reach
         // the server after it.
         nlohmann::json body = {{"type", argType}, {"playthrough_id", currentPlaythroughId}, {"gamets", argGamets}};
         if (!argSessionId.empty()) {
             body["session_id"] = argSessionId;
+        }
+        if (argNewGame) {
+            body["new_game"] = true;
+        }
+        // An activating request keeps what it needs to be sent again if the server cannot be reached.
+        std::optional<FailedActivation> retry;
+        if (argOriginEpoch != 0) {
+            retry = FailedActivation{argPath, argType, argGamets, argSessionId, argOriginEpoch, argPlayer, argNewGame};
         }
         const auto playerKeys = argPlayer.size();
         if (!argPlayer.empty()) {
@@ -465,7 +489,7 @@ namespace chim {
         // A later save/created is never withdrawn (epoch 0), but a rollback question it brings back is
         // only asked in the game it was made in.
         const LoadSession promptSession{argOriginEpoch != 0 ? argOriginEpoch : LoadEpoch::ready(), argSessionId, currentPlaythroughId};
-        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets](const ApiResponse& argResponse) {
+        const bool queued = ApiClient::get().post(path, std::move(body), [path, relationshipLoad, sessionId, postedSession, promptSession, argGamets, retry](const ApiResponse& argResponse) {
             if (argResponse.withdrawn) {
                 spdlog::info("save_state_withdrawn path={} session_id={}", path, Log::shown(sessionId));
             } else if (argResponse.status == 200) {
@@ -513,6 +537,12 @@ namespace chim {
             } else {
                 spdlog::error("save_state_failed path={} session_id={} status={} error_code={} {}", path, Log::shown(sessionId), argResponse.status,
                     Log::shown(argResponse.error), Log::answer(argResponse.body));
+                // The server was down, so it never applied this: the next reconnect sends it again. An
+                // answer the server did give (an error status) is not repeated.
+                if (retry && !argResponse.connected) {
+                    std::lock_guard lock(failedActivationMutex);
+                    failedActivation = retry;
+                }
             }
         }, argOriginEpoch);
         if (queued) {

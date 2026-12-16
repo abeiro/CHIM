@@ -22,7 +22,7 @@
 {% if page_tab == 'bardsongs' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/bard-songs.css">
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/music-icons.css">{% endif %}
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css">
-{% if page_tab == 'memory' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-memory-edits.css">{% endif %}
+{% if page_tab == 'memory' %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay-memory-edits.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/journal-book.css">{% endif %}
 {% endblock %}
 {% block section_navigation %}
 {# The Playthrough row (components/chim-nav.twig): the Roleplay tabs are the Playthrough menu, and the selected playthrough
@@ -85,10 +85,10 @@
 {% if activity_view %}<script src="{{ ui_base_path|e }}/assets/roleplay-events.js"></script>{% endif %}
 {% if page_tab == 'eventlog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-event-edits.js"></script>{% endif %}
 {% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>
-{% elseif roleplay_tab == 'memory' %}<script src="{{ ui_base_path|e }}/assets/roleplay-memories.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memory-edits.js"></script>
+{% elseif roleplay_tab == 'memory' %}<script src="{{ ui_base_path|e }}/assets/journal-book.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memories.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memory-edits.js"></script>
 {% elseif page_tab == 'adventure' %}<script src="{{ ui_base_path|e }}/assets/roleplay-adventure.js"></script>
 {% elseif roleplay_tab == 'backgroundlife' %}<script src="{{ ui_base_path|e }}/assets/place-icons.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl.js"></script>
 {% elseif roleplay_tab == 'questgen' %}<script src="{{ ui_base_path|e }}/assets/quest-authoring.js"></script>
 {% elseif roleplay_tab == 'soulgaze' %}<script src="{{ ui_base_path|e }}/assets/roleplay-soulgaze-gallery.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-soulgaze.js"></script>
-{% elseif roleplay_tab == 'diaries' and not roleplay_scope_present and requested_diary.local|default(false) and requested_diary.playthrough_id|default(null) and requested_diary.session_id|default(null) %}<script src="{{ ui_base_path|e }}/assets/roleplay-diaries.js"></script>{% endif %}
+{% elseif roleplay_tab == 'diaries' and not roleplay_scope_present and requested_diary.local|default(false) and requested_diary.playthrough_id|default(null) and requested_diary.session_id|default(null) %}<script src="{{ ui_base_path|e }}/assets/journal-book.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-diaries.js"></script>{% endif %}
 {% endblock %}

@@ -725,3 +725,20 @@ body.herika-pilot .roleplay-page .event-edit-check input[type=text] { width: 9re
 body.herika-pilot .roleplay-page .event-edit-recent { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; }
 body.herika-pilot .roleplay-page .event-edit-recent li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid #3a3a3a; font-size: 0.88em; }
 body.herika-pilot .roleplay-page .event-edit-recent small { color: #9fb1c9; }
+
+/* Memories: the Book/List switch and the Book view (roleplay-memories.js); the book's pages are journal-book.css. */
+body.herika-pilot .roleplay-page .memory-modebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+body.herika-pilot .roleplay-page .memory-modebar .rd-views { display: inline-flex; gap: 4px; }
+body.herika-pilot .roleplay-page .memory-modebar-spacer { flex: 1 1 auto; }
+body.herika-pilot .roleplay-page .memory-overview.is-book .memory-filter-row + .memory-filter-row,
+body.herika-pilot .roleplay-page .memory-overview.is-book.has-npc .memory-overview-head { display: none; }
+body.herika-pilot .roleplay-page .memory-overview.is-book [data-filter-error]:empty { display: none; }
+body.herika-pilot .roleplay-page .memory-book { margin-top: 12px; }
+body.herika-pilot .roleplay-page .memory-book-chooser { max-width: 620px; margin: 8px auto; padding: 26px 30px; border-radius: 4px; text-align: center;
+    background: radial-gradient(ellipse at center, rgba(255, 245, 220, 0) 55%, rgba(110, 70, 30, 0.22) 100%), #efe2c4 url(diary-paper.jpg) center / cover no-repeat;
+    box-shadow: inset 0 0 0 2px #1c1009, 0 12px 30px rgba(0, 0, 0, 0.5); }
+body.herika-pilot .roleplay-page .memory-book-chooser p { margin: 0 0 12px; color: #3a210d !important; font: 1.5rem/1.3 DiaryHand, 'Segoe Print', cursive !important; }
+body.herika-pilot .roleplay-page .memory-book-chooser p.memory-note { margin: 14px 0 0; color: #6d5434 !important; font-size: 1rem !important; }
+body.herika-pilot .roleplay-page .memory-book-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+body.herika-pilot .roleplay-page .memory-book-names button { border-color: #5a3d22 !important; background: rgba(58, 33, 13, 0.08) !important; color: #3a210d !important; font: 1.1rem DiaryHand, 'Segoe Print', cursive !important; }
+body.herika-pilot .roleplay-page .memory-book-names button:hover { background: rgba(58, 33, 13, 0.18) !important; }

@@ -1,8 +1,7 @@
 /*
- * CHIM 4 chat: the original chatbox's Profile menu and Add BGL button (page version 30), for the NPC who
- * answers when the chat opens. Kept apart from chat.js; it shares only the page id (window.chim4ChatPageId)
- * and the plugin's command function.
- *
+ * CHIM 4 chat edits the profile of the Scene row named by rid. Background Life stays
+ * bound to the NPC who answers when the chat opens.
+ * Profile commands and responses carry rid as well as the opening and game token.
  * Native -> web (sent when the window opens and after each change):
  *   window.chim4ChatSetProfile(json) {"page", "opening", "token", "state": "none" | "loading" | "ready" | "error",
  *     "reason" (why there is no menu, for "none"), "problem" (why the last change did not apply, or ""), "writing",
@@ -18,7 +17,7 @@
  * is Rotate; Middle Term Memory is the NPC's own switch. Automatic diaries need consent on the server's Diaries
  * page, which the chat does not give.
  * The menu opens as a popup over the chat with a dimmed backdrop. ×, Esc and a backdrop click close it, Tab stays
- * inside it, and the Profile button takes the keyboard back.
+ * inside it, and the Scene row's Profile button takes the keyboard back.
  */
 (function () {
     'use strict';
@@ -26,9 +25,8 @@
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
     var STATE_LABELS = {on: 'On', off: 'Off'};
 
-    var toggle = document.getElementById('profile-toggle');
-    var toggleName = document.getElementById('profile-toggle-name');
-    var toggleMode = document.getElementById('profile-toggle-mode');
+    // The Scene row's Profile button that opened the popup; null while it is closed.
+    var toggle = null;
     var dialog = document.getElementById('profile-dialog');
     var panel = document.getElementById('profile-panel');
     var title = document.getElementById('profile-panel-target');
@@ -89,6 +87,7 @@
             }
             opening = data.opening;
             setPanelOpen(false, false);
+            profileWriting = false;
             bglAsked = null;
             showProblem('');
         }
@@ -98,6 +97,10 @@
 
     // Sends one command to the plugin; returns false when it did not get there.
     function sendCommand(command) {
+        if (command.action !== 'bgl') {
+            if (!toggle) { return false; }
+            command.rid = toggle.parentNode.dataset.rid;
+        }
         command.opening = opening;
         command.token = token;
         if (typeof window.chim4ChatCommand !== 'function') {
@@ -121,6 +124,7 @@
     // Opens or closes the Profile popup; with returnFocus its toggle takes the keyboard back. An opened popup puts
     // the keyboard on its first usable control.
     function setPanelOpen(open, returnFocus) {
+        if (!toggle) { return; }
         var wasOpen = !dialog.hidden;
         dialog.hidden = !open;
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -128,6 +132,9 @@
             (focusableControls()[0] || document.getElementById('profile-close')).focus();
         } else if (!open && wasOpen && returnFocus) {
             toggle.focus();
+        }
+        if (!open) {
+            toggle = null;
         }
     }
 
@@ -204,30 +211,15 @@
         });
     }
 
-    // Draws the toggle and the menu from the last state the plugin sent.
+    // Draws the popup from the last state the plugin sent.
     function renderProfile(reason) {
         var data = profileState === 'ready' ? profileData : null;
         var random = data && data.random ? data.random : {on: false, source: ''};
         var middle = data && data.middleTerm ? data.middleTerm : {on: false, source: ''};
         var editable = !!data && !profileWriting;
-        toggle.disabled = profileState === 'none';
-        toggle.title = profileState === 'none' ? reason : 'Open the profile menu';
-        if (profileState === 'none') {
-            setPanelOpen(false, false);
-        }
-        if (data) {
-            toggleName.textContent = data.profile && data.profile.label ? data.profile.label : 'No Profile';
-        } else if (profileState === 'loading') {
-            toggleName.textContent = 'Reading...';
-        } else {
-            toggleName.textContent = profileState === 'error' ? 'Unavailable' : 'No Profile';
-        }
-        toggleMode.hidden = !data;
-        toggleMode.textContent = random.on ? 'Random' : 'Fixed';
-        toggleMode.classList.toggle('random', random.on);
-        // Before the profile is read the popup still names the NPC the chat answers for.
-        var answering = document.querySelector('#chat-target:not(.no-target)');
-        title.textContent = data && data.target ? data.target : (answering && answering.textContent.trim()) || 'no NPC';
+        // Before the profile is read the popup names the Scene row it was opened from.
+        var rowName = toggle && toggle.parentNode.querySelector('.scene-name');
+        title.textContent = data && data.target ? data.target : (rowName && rowName.textContent) || 'no NPC';
         if (data && data.profile && data.profile.id) {
             slotLine.textContent = 'Using ' + (data.profile.label || 'Profile ' + data.profile.id) +
                 (data.profile.assigned ? '' : ' (the server default profile)');
@@ -270,6 +262,8 @@
         if (!acceptOpening(data) || ['none', 'loading', 'ready', 'error'].indexOf(data.state) < 0) {
             return;
         }
+        if (!toggle) { profileWriting = data.writing === true; return; }
+        if (data.rid !== toggle.parentNode.dataset.rid) { return; }
         profileState = data.state;
         profileWriting = data.writing === true;
         if (data.state === 'ready') {
@@ -325,8 +319,28 @@
         bglButton.setAttribute('aria-label', text);
     }
 
-    toggle.addEventListener('click', function () {
-        setPanelOpen(dialog.hidden, true);
+    // Keep one popup and bind every read and write to the Scene row that opened it.
+    document.getElementById('chat-target-list').addEventListener('click', function (event) {
+        var button = event.target.closest('.scene-profile');
+        if (!button) { return; }
+        var same = button === toggle;
+        if (profileWriting && !same) {
+            showProblem('Wait for the current profile change to finish.');
+            return;
+        }
+        setPanelOpen(false, false);
+        if (same) { return; }
+        toggle = button;
+        profileState = 'loading';
+        profileData = null;
+        showProblem('');
+        renderProfile('');
+        setPanelOpen(true, false);
+        if (!sendCommand({action: 'profileRefresh'})) {
+            profileState = 'error';
+            renderProfile('');
+            showProblem('The profile request did not reach CHIM.');
+        }
     });
     dialog.querySelector('.profile-dialog-backdrop').addEventListener('click', function () {
         setPanelOpen(false, true);

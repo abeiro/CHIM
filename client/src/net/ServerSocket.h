@@ -35,9 +35,6 @@ namespace chim {
         static constexpr int MAX_MISSED_PONGS = 2;
         // Messages waiting to be written; further sends are refused instead of growing memory.
         static constexpr std::size_t MAX_QUEUED_SENDS = 64;
-        // Frames whose type starts with this carry pairing proofs and narrator settings. Only their type
-        // and size are logged, and they reach the narration handler alone, never the message handler.
-        static constexpr auto NARRATION_PREFIX = "narration.";
 
         // Called on the socket thread for each JSON message. Must return quickly and must not touch
         // game objects; use the SKSE task interface to reach the game thread.
@@ -47,9 +44,6 @@ namespace chim {
         // Called on the socket thread after each failed connection attempt (argWasOpen false) and
         // each time an open connection drops (argWasOpen true). Must return quickly.
         using DisconnectedHandler = std::function<void(bool argWasOpen, const std::string& argDetail)>;
-        // Called on the socket thread for each narration frame with the epoch of the connection it
-        // arrived on. Same rules as MessageHandler.
-        using NarrationHandler = std::function<void(const nlohmann::json&, std::uint64_t argConnection)>;
 
         // Returns the shared client. It lives for the whole process and is never destroyed:
         // SKSE never unloads plugins, and joining a thread during DLL unload is unsafe.
@@ -59,10 +53,6 @@ namespace chim {
         // proxies the socket under a path) and starts the worker. Returns false, and logs why, when
         // the URL is invalid or the client already runs. Never waits on the network.
         bool start(const std::string& argUrl, MessageHandler argOnMessage, ConnectedHandler argOnConnected, DisconnectedHandler argOnDisconnected);
-
-        // Sets the one narration handler; safe from any thread, before or after start(). Narration
-        // frames that arrive while no handler is set are dropped.
-        void setNarrationHandler(NarrationHandler argOnNarration);
 
         // client_id from the server's welcome message on the current connection; empty while
         // disconnected or before the welcome arrives. Safe from any thread.
@@ -100,8 +90,6 @@ namespace chim {
         // Handles one text frame: logs it, keeps the welcome client_id and passes the JSON on.
         void onFrame(const std::string& argFrame);
 
-        // Logs one narration frame by type and size only and passes it to the narration handler.
-        void onNarrationFrame(const std::string& argFrame, const nlohmann::json& argMessage, const std::string& argType);
 
         // Sets or clears the current client_id under the lock.
         void setClientId(const std::string& argClientId);
@@ -121,8 +109,6 @@ namespace chim {
         MessageHandler      onMessage;
         ConnectedHandler    onConnected;
         DisconnectedHandler onDisconnected;
-        // Guarded by mutex; copied out before it is called.
-        NarrationHandler    onNarration;
 
         // Set by retryNow() and cleared by the worker, guarded by retryMutex.
         std::mutex              retryMutex;
