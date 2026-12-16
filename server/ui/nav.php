@@ -9,7 +9,7 @@
  *
  * Hrefs are relative to the UI base path (/ui). Icons are shown in navigation only.
  *
- * settings.js keeps its own copy of the seven Global category keys and labels (its `categories` object), because it
+ * settings.js keeps its own copy of the eight Global category keys and labels (its `categories` object), because it
  * switches those categories in place; keep the two in step.
  *
  */
@@ -49,10 +49,12 @@ $navigation = [
         ]],
     ],
 
-    // The Settings sections: the seven Global categories (settings_tab), then Profiles, Narrators and Player, which are
+    // The Settings sections: the eight Global categories (settings_tab), then Profiles, Narrators and Player, which are
     // their own pages (`page`). The CHIM menus show the categories in their Settings group and the pages under Characters.
     // The category keys stay as they were so saved links keep working.
     'settings' => [
+        // Common holds the starred settings (ui.favorite_settings), shared with the in-game Settings window.
+        ['key' => 'common', 'icon' => '⭐', 'label' => 'Common', 'href' => '/configuration?tab=settings&settings_tab=common'],
         ['key' => 'global-connectors', 'icon' => '🔌', 'label' => 'Models', 'href' => '/configuration?tab=settings&settings_tab=global-connectors'],
         ['key' => 'voice', 'icon' => '🎙️', 'label' => 'Voice', 'href' => '/configuration?tab=settings&settings_tab=voice'],
         ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversations', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
@@ -172,7 +174,7 @@ $navigation['chim'] = [
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
     ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
         ['oghma', 'items', 'animations', 'actions', 'locations'])],
-    // The seven Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
+    // The eight Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section.
     ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], array_keys($categories), $categories)],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],

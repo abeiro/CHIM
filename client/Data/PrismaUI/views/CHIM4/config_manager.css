@@ -566,3 +566,13 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 @media (max-width: 1100px) {
     #settings-shell .mcm-row { grid-template-columns: 1fr; }
 }
+/* Global Settings: a setting with its Common star beside it, and the Common tab's note. */
+.starred-line { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 9px; }
+.starred-line > :first-child { flex: 1; min-width: 0; margin-bottom: 0; }
+.star-button { flex: none; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; }
+.star-button:hover { border-color: var(--accent); color: var(--accent); }
+.star-button.active { color: var(--accent); }
+.star-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.star-button:disabled { opacity: .5; cursor: default; }
+.common-intro { display: grid; gap: 4px; margin-bottom: 10px; }
+.common-intro > span { color: #e8e3db; font-size: .8rem; font-weight: 600; }

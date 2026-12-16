@@ -360,6 +360,9 @@ namespace chim {
                 control = "text";
             } else if (type == "multiline_text") {
                 control = "multiline";
+            } else if (type == "setting_key_list") {
+                // The starred settings of the Common tab: comma-separated keys the server checks on save.
+                control = "favorites";
             }
             Json field = {{"key", key}, {"group", Text::limit(group, 40)}, {"control", control},
                 {"description", Text::limit(textOf(argDefinition, "description"), 400)}, {"withheld", type == "url"}};
