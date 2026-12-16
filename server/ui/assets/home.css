@@ -225,8 +225,6 @@ body.herika-pilot .home-page .hd-journal .journal-body > p:empty { display: none
 
 /* Footer: version record, help and channels, quiet. */
 .hd-footer { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 20px; padding: 6px 2px 0; color: #8a8f96; font: 13px/1.5 Arial, sans-serif; }
-.hd-footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
-.hd-footer-links .home-textbutton { margin: 0 !important; }
 
 /* Saved Playthroughs: donor .pth-picker (1060px, #242424 panel, text Close, sticky #303030 header, ruled rows,
    active row raised). The theme's table rules are !important, so the picker restates its own. */
@@ -379,7 +377,7 @@ button.home-stat:hover:not(:disabled)::before { opacity: 1; }
     /* Long connector names wrap to two lines instead of being cut off. */
     .home-health-value { display: -webkit-box; overflow: hidden; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .home-page .hd-btn { min-height: 44px !important; }
-    .hd-actions a.hd-link, .hd-refresh, .hd-footer-links a, .hd-card-head a.hd-link { display: inline-flex; align-items: center; min-height: 44px; }
+    .hd-actions a.hd-link, .hd-refresh, .hd-card-head a.hd-link { display: inline-flex; align-items: center; min-height: 44px; }
     .hd-bubble { max-width: 88%; }
     .home-saves-dialog td a { display: inline-flex; align-items: center; min-height: 44px; }
     .home-catalog-dialog button:not(.home-close) { min-height: 44px !important; }
