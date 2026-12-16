@@ -922,8 +922,10 @@ endFunction
 
 function CombatBrawl(Actor npc, Actor player, String token) global
 	; A non-lethal fist fight with the player. Everything changed here is put back when it ends:
-	; weapons and spells, the essential flag, Aggression, the relationship rank and the player's crime gold
-	; with the NPC's crime faction (so the brawl adds no bounty).
+	; weapons and spells, the essential flag, Aggression, Confidence, the player-teammate flag, the relationship
+	; rank and the player's crime gold with the NPC's crime faction (so the brawl adds no bounty).
+	; The game never lets a player teammate or a friend fight the player, so for the brawl the NPC stops being a
+	; teammate and a friendly rank drops to Rival (-1) for the fight.
 	if (!npc || !player || !token || npc.IsDead() || player.IsDead())
 		CHIM_Functions.notifyCombatAction(npc, token, "actors_unavailable")
 		return
@@ -931,6 +933,8 @@ function CombatBrawl(Actor npc, Actor player, String token) global
 	ActorBase base = npc.GetActorBase()
 	bool wasEssential = base.IsEssential()
 	float aggression = npc.GetBaseActorValue("Aggression")
+	float confidence = npc.GetBaseActorValue("Confidence")
+	bool teammate = npc.IsPlayerTeammate()
 	int rank = npc.GetRelationshipRank(player)
 	Faction crime = npc.GetCrimeFaction()
 	int goldNonViolent = 0
@@ -956,9 +960,22 @@ function CombatBrawl(Actor npc, Actor player, String token) global
 	if (spellRight)
 		npc.UnequipSpell(spellRight, 1)
 	endIf
+	if (teammate)
+		npc.SetPlayerTeammate(false)
+	endIf
+	if (rank > -1)
+		npc.SetRelationshipRank(player, -1)
+	endIf
 	npc.SetActorValue("Aggression", 1.0)
+	; Confidence 4 (Foolhardy) as in the vanilla brawl, so the NPC does not flee from the fight.
+	npc.SetActorValue("Confidence", 4.0)
 	npc.StartCombat(player)
 	Utility.Wait(1.0)
+	if (!npc.IsInCombat() && !npc.IsDead() && !player.IsDead())
+		; The conversation hold may still have held the NPC when the first call ran; chim.dll released it.
+		npc.StartCombat(player)
+		Utility.Wait(1.0)
+	endIf
 	bool started = npc.IsInCombat()
 	if (started)
 		CHIM_Functions.notifyCombatAction(npc, token, "brawl_started")
@@ -971,7 +988,11 @@ function CombatBrawl(Actor npc, Actor player, String token) global
 	npc.StopCombat()
 	npc.StopCombatAlarm()
 	npc.SetActorValue("Aggression", aggression)
+	npc.SetActorValue("Confidence", confidence)
 	npc.SetRelationshipRank(player, rank)
+	if (teammate)
+		npc.SetPlayerTeammate(true)
+	endIf
 	if (crime)
 		crime.SetCrimeGold(goldNonViolent)
 		crime.SetCrimeGoldViolent(goldViolent)

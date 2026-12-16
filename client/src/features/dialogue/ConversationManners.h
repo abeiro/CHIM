@@ -57,6 +57,10 @@ namespace chim {
         // holdListener, and let go again if the chat closes before a line is sent.
         static void holdForChat(RE::Actor* argListener);
 
+        // Game thread. An action is about to make argActor fight (attack or brawl): a hold on it ends now, so its
+        // offset does not keep it standing where combat needs it to move. Any other held NPC is left alone.
+        static void releaseHoldOn(RE::FormID argActor, const char* argReason);
+
         // Game thread. The chat closed. A hold it started with no line sent since ends, unless the NPC is
         // still answering an earlier line, which checkHold then sees through.
         static void onChatClosed();

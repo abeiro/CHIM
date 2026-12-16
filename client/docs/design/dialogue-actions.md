@@ -1296,13 +1296,20 @@ Confirm runs one `CHIM_Helpers` function, which reports once through `CHIM_Funct
 | Action | Helper | Applied when | Restored afterwards |
 |---|---|---|---|
 | attack | `CombatAttack` | the NPC is in combat 1 s after `StartCombat` (`combat_started`) | nothing |
-| brawl | `CombatBrawl` | the NPC is in combat 1 s after `StartCombat` (`brawl_started`) | weapons and spells, essential flag, Aggression, relationship rank, the player's crime gold with the NPC's crime faction |
+| brawl | `CombatBrawl` | the NPC is in combat 1 s after `StartCombat`, or 1 s after a second `StartCombat` (`brawl_started`) | weapons and spells, essential flag, Aggression, Confidence, player-teammate flag, relationship rank, the player's crime gold with the NPC's crime faction |
 | surrender | `CombatSurrender` | the NPC is out of combat after `StopCombat` (`surrendered`) | Aggression |
 
 A brawl ends when either side is at 25% health, after 90 seconds, or when the NPC unloads or bleeds out;
 the NPC is essential for its length. A surrender holds the NPC out of combat for 60 seconds. Both restore
 inside the same Papyrus call, so a save made mid-brawl restores after the load. Other outcomes are
-`unknown / not_observed`. Allied bystanders may still join a brawl. Not tested in game.
+`unknown / not_observed`. Allied bystanders may still join a brawl.
+
+The game never lets a player teammate or a friend fight the player, so for a brawl the NPC stops being a
+teammate (`SetPlayerTeammate(false)`), a rank above -1 drops to -1 (Rival), and Confidence is 4 so it does
+not flee, as in the vanilla brawl. Before an attack or brawl helper runs, `CombatActions` ends the
+conversation hold on that NPC (`ConversationManners::releaseHoldOn`), whose `KeepOffsetFromActor` on the
+player would otherwise keep it standing. Without these a brawl with a follower ended as
+`unknown / not_observed`.
 
 ## Vampire feed
 
