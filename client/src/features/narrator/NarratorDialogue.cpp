@@ -1497,7 +1497,7 @@ namespace chim {
                     }
                 }
             }
-            setStatus(operation, "The saved narrator is unavailable. Reopen chat to retry.");
+            spdlog::warn("saved_narrator_unavailable");
             NarratorCheckpoint::abandon(operation);
         }, argSession.localEpoch);
         if (!queued) {

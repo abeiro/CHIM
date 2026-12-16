@@ -37,7 +37,7 @@
  * optionally "addressed" {"id", "history"}. {"action": "narratorEdit", "bindObject": true} binds a new definition
  * to the object under the crosshair; {"action": "narratorTarget", "target": "object", "narrator"} addresses it.
  * Layout (page version 12): the page follows the original CHIM chatbox. While closed only the Recent Context
- * viewer shows, bottom left, with the public lines of chim4ChatAddLine. chim4ChatSetTarget opens the focused
+ * viewer shows, bottom left by default, with the public lines of chim4ChatAddLine. chim4ChatSetTarget opens the focused
  * window and moves that same panel under it; chim4ChatClearNarrator, sent when the game closes the chat, moves
  * it back. The private narrator, its status and its transcripts appear only in the focused window, never in
  * the viewer. Original controls CHIM 4 lacks are disabled in the page and have no handlers.
@@ -1797,9 +1797,15 @@
     function showVanillaDialogue(enabled) {
         vanillaEnabled = enabled === true || enabled === false ? enabled : null;
         var pending = vanillaEnabled === null;
+        // Wait for the confirmed setting. Both views share these bounded transcript rows.
+        if (!pending) {
+            log.querySelectorAll('.vanilla').forEach(function (row) { row.hidden = !vanillaEnabled; });
+            logEmpty.hidden = !!log.querySelector('.story-entry:not([hidden])');
+            scrollLogToBottom();
+        }
         var description = pending ? 'Waiting for the current setting.' : vanillaEnabled ?
-            'On. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are added to AI context.' :
-            'Off. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are not added to AI context. Normal dialogue and subtitles still work.';
+            'On. Vanilla dialogue-menu conversations and nearby ambient NPC chatter appear in chat and Recent Context and are added to AI context.' :
+            'Off. Vanilla dialogue-menu conversations and nearby ambient NPC chatter are hidden and excluded from AI context. Normal dialogue and subtitles still work.';
         vanillaStateChip.textContent = pending ? '\u2026' : (vanillaEnabled ? 'ON' : 'OFF');
         vanillaButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (vanillaEnabled ? 'is-on' : 'is-off'));
         // 'mixed' is the honest ARIA value while the value in use is unknown.
@@ -1848,6 +1854,7 @@
     // Shows the newest line and drops the New context button, which only points there.
     function scrollLogToBottom() {
         log.scrollTop = log.scrollHeight;
+        log.classList.toggle('has-older', log.scrollTop > 0);
         logNewButton.hidden = true;
     }
 
@@ -2509,15 +2516,10 @@
         }
     }
 
-    // Removes one line; the oldest line left keeps its time stamp, as when old lines are dropped.
+    // Hidden vanilla lines do not count towards the empty state.
     function removeRow(row) {
-        var next = row.nextElementSibling;
-        var stamp = row.firstChild && row.firstChild.textContent;
         log.removeChild(row);
-        if (next && next.firstChild && stamp && next.firstChild.textContent === '') {
-            next.firstChild.textContent = next.firstChild.dataset.stamp || '';
-        }
-        logEmpty.hidden = log.children.length > 0;
+        logEmpty.hidden = !!log.querySelector('.story-entry:not([hidden])');
     }
 
     // The single answer to a delete. Deleted lines leave the Recent Context even when the window was closed
@@ -2586,8 +2588,7 @@
         }
     }
 
-    // Appends one public line to the Recent Context as an original story entry: the time it arrived, the
-    // speaker and the text. Text is set as text, never as HTML. The idle viewer always follows the newest
+    // Append the speaker and dialogue as text, never HTML. The idle viewer follows the newest
     // line; when focused, a player who scrolled up keeps their place and gets the New context button.
     window.chim4ChatAddLine = function (json) {
         var line = parse(json);
@@ -2606,13 +2607,10 @@
         // An assistant answer looks like a system line, keeps its own class and is never offered for deletion.
         var rowKind = line.kind === 'player' || line.kind === 'npc' ? line.kind : 'system';
         row.className = 'story-entry ' + rowKind + (line.kind === 'assistant' ? ' assistant' : '');
-        var time = document.createElement('span');
-        time.className = 'story-entry-time';
-        // Hours and minutes only. Lines that arrive in the same minute show the stamp once, on the first.
-        var stamp = new Date().toLocaleTimeString('en-US', {hour12: false, hour: '2-digit', minute: '2-digit'});
-        var previous = log.lastElementChild;
-        time.dataset.stamp = stamp;
-        time.textContent = previous && previous.firstChild && previous.firstChild.dataset.stamp === stamp ? '' : stamp;
+        // Vanilla events have no editable conversation record. Keep them out of delete matching.
+        if (line.kind === 'vanilla-player' || line.kind === 'vanilla-npc') {
+            row.className = 'story-entry vanilla ' + (line.kind === 'vanilla-player' ? 'player' : 'npc');
+        }
         var body = document.createElement('div');
         body.className = 'story-entry-line';
         if (typeof line.speaker === 'string' && line.speaker !== '') {
@@ -2625,7 +2623,6 @@
         text.className = 'story-entry-text';
         text.textContent = line.text;
         body.appendChild(text);
-        row.appendChild(time);
         row.appendChild(body);
         if (line.kind === 'player' || line.kind === 'npc') {
             row.dataset.kind = line.kind;
@@ -2633,16 +2630,12 @@
             row.appendChild(createLineDeleteButton(row));
         }
         log.appendChild(row);
-        if (line.kind === 'npc' && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
+        if (row.classList.contains('npc') && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
             var spoken = (typeof line.speaker === 'string' && line.speaker ? line.speaker + ': ' : '') + line.text;
             window.chimAnnounce('dialogue', line.context + ':' + spoken, spoken);
         }
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
-        }
-        // The oldest line left always shows its stamp, even when the line that carried it was removed.
-        if (log.firstElementChild && log.firstElementChild.firstChild) {
-            log.firstElementChild.firstChild.textContent = log.firstElementChild.firstChild.dataset.stamp || '';
         }
         logEmpty.hidden = true;
         if (following) {
@@ -2676,6 +2669,7 @@
         if (!data || data.page !== pageId || typeof data.visible !== 'boolean') {
             return;
         }
+        contextViewer.dataset.corner = ['tl', 'tr', 'bl', 'br'][data.corner] || 'bl';
         contextViewer.classList.toggle('context-hidden', !data.visible);
         if (data.visible) {
             scrollLogToBottom();

@@ -1,7 +1,7 @@
 /*
  * CHIM 4 chat window. The rules are taken from the original CHIM chatbox (CHIM fc56996, chatbox.css)
  * with its class names, sizes and colours, keeping only the parts this page uses. Two states share
- * one Recent Context panel: idle, it sits in the bottom-left viewer; focused, chat.js moves it under
+ * one Recent Context panel: idle, it sits in the chosen corner; focused, chat.js moves it under
  * the chat shell. The page background stays transparent so the game shows around it. CHIM 4 additions
  * are marked: the narrator cue, the status row, the disabled look of unavailable controls, keyboard
  * focus rules and the private narrator form inside the profile popover. Two marked corrections apply
@@ -37,13 +37,33 @@ body {
 /* Idle viewer: the passive Recent Context, which never takes the mouse from the game. */
 #chim-chatbox-viewer {
     position: fixed;
-    bottom: 20px;
+    bottom: 19vh;
     left: 20px;
-    width: min(720px, 44vw);
+    width: min(720px, 36vw);
     height: min(300px, 32vh);
     z-index: 2001;
     animation: slideIn 0.3s ease;
     pointer-events: none;
+}
+
+/* Leave the top compass and bottom subtitle band clear. Only the idle viewer moves. */
+#chim-chatbox-viewer[data-corner^="t"] {
+    top: 10vh;
+    bottom: auto;
+}
+
+#chim-chatbox-viewer[data-corner$="r"] {
+    left: auto;
+    right: 20px;
+}
+
+#chim-chatbox-viewer .focus-chatbox-story-log {
+    overflow: hidden;
+}
+
+#chim-chatbox-viewer .focus-chatbox-story-log.has-older {
+    -webkit-mask-image: linear-gradient(transparent, black 2.5em);
+    mask-image: linear-gradient(transparent, black 2.5em);
 }
 
 /* context-hidden is a CHIM 4 addition: the Context Window switch of the CHIM menu turned the viewer off. */
@@ -1038,19 +1058,6 @@ body {
     color: #d8d8de;
     font-size: 1.05em;
     line-height: 1.42;
-}
-
-.story-entry-time {
-    display: inline;
-    margin-right: 8px;
-    color: #5f5f69;
-    font-size: 0.76em;
-    white-space: nowrap;
-}
-
-/* A line that arrived in the same minute as the one above shows no stamp, and no gap for it. */
-.story-entry-time:empty {
-    display: none;
 }
 
 .story-entry-line {

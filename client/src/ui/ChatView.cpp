@@ -6,6 +6,7 @@
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
+#include "skyrim/Papyrus.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/assistant/AssistantDialogue.h"
@@ -586,9 +587,7 @@ namespace chim {
                 }
                 domPageId = page;
                 // A reloaded page shows the viewer again by itself; the player's choice is repeated.
-                if (!contextVisible) {
-                    setContextVisible(false);
-                }
+                setContextVisible(contextVisible);
                 // The compatible page starts unfocused, showing only its passive Recent Context viewer. Only JavaScript toggles its panels.
                 api(prisma)->Show(view);
                 std::lock_guard lock(cuePage.mutex);
@@ -736,7 +735,8 @@ namespace chim {
     void ChatView::setContextVisible(bool argVisible) {
         // The page stays shown either way: the narrator cue and the focused chat live in it too.
         contextVisible = argVisible;
-        callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible}}.dump());
+        callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible},
+            {"corner", Papyrus::getConfigNumber(nullptr, "Chat.ContextCorner")}}.dump());
     }
 
     void ChatView::toggleContextFromKey() {

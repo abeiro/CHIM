@@ -49,9 +49,6 @@ namespace chim {
         // played. A newer offer replaces an older one.
         static void offer(Offer argOffer);
 
-        // Game thread: a save without a stored playthrough has started a separate history.
-        static void offerNewHistory(std::uint64_t argEpoch);
-
         // Game thread, after each player update: shows the question once the world is clear, and
         // withdraws it when its session ended or it waited too long. Returns at once when none waits.
         static void poll();
@@ -87,7 +84,6 @@ namespace chim {
         static void send(const Offer& argOffer, const char* argDecision);
 
         // Game thread only.
-        static inline std::uint64_t                          newHistoryEpoch = 0;
         static inline std::optional<Offer>                    pending;
         static inline Stage                                   stage = Stage::WAITING;
         static inline ConfirmationView::Kind                 question = ConfirmationView::Kind::ROLLBACK;

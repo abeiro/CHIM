@@ -356,6 +356,8 @@ namespace {
         {"Npcs.AddDistance", [](const chim::Config& argConfig) { return argConfig.npcAddDistance; }},
         {"Context.ListenDistance", [](const chim::Config& argConfig) { return argConfig.listenDistance; }},
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
+        {"Chat.ContextCorner", [](const chim::Config& argConfig) { return argConfig.contextCorner; }},
+        {"Menu.InfoHudCorner", [](const chim::Config& argConfig) { return argConfig.infoHudCorner; }},
         {"Seat.SearchRadius", [](const chim::Config& argConfig) { return argConfig.seat.searchRadius; }},
         {"Seat.DurationGameHours", [](const chim::Config& argConfig) { return argConfig.seat.durationGameHours; }},
     };
@@ -1367,7 +1369,8 @@ namespace chim {
             return 0;
         }
         savedNumbers.store(setting->name, *value);
-        spdlog::info("papyrus_config_number_saved setting={} value={} applies=next_start", setting->name, *value);
+        const bool live = argSetting == "Chat.ContextCorner" || argSetting == "Menu.InfoHudCorner";
+        spdlog::info("papyrus_config_number_saved setting={} value={} applies={}", setting->name, *value, live ? "now" : "next_start");
         return 1;
     }
 
