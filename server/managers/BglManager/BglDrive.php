@@ -151,6 +151,7 @@ final class BglDrive
         private readonly ConfigManager $config = new ConfigManager(),
         private readonly ?Closure $callGame = null,
         private readonly ?RuntimeReferenceResolver $references = null,
+        private readonly BglRoutes $routes = new BglRoutes(),
     ) {
     }
 
@@ -278,7 +279,9 @@ final class BglDrive
         if ($fromLocationId !== null && $town !== null && $this->townOf($fromLocationId) === $town) {
             return 'here in ' . ($this->placeName($town) ?? 'this town');
         }
-        $distance = $this->distance($fromLocationId, $locationId);
+        // The walk along the navmesh route when the game's graph has one, else the straight line.
+        $route = $this->route($fromLocationId, $locationId);
+        $distance = $route['length'] ?? $this->distance($fromLocationId, $locationId);
         $hours = $distance === null ? null : $distance / self::WALK_UNITS_PER_GAME_HOUR;
         $parts = array_values(array_filter([
             $townName,
@@ -684,19 +687,43 @@ final class BglDrive
      */
     public function distance(?int $fromLocationId, ?int $toLocationId): ?float
     {
-        $point = function (?int $id): ?array {
-            foreach ($id === null ? [] : $this->ancestors($id) as $ancestor) {
-                $found = self::point($this->locations()[$ancestor]);
-                if ($found !== null) {
-                    return $found;
-                }
-            }
-            return null;
-        };
-        $from = $point($fromLocationId);
-        $to = $point($toLocationId);
+        $from = $this->mapPoint($fromLocationId);
+        $to = $this->mapPoint($toLocationId);
 
         return $from === null || $to === null || $from[0] !== $to[0] ? null : hypot($from[1] - $to[1], $from[2] - $to[2]);
+    }
+
+    /**
+     * Returns the walking route between two catalog locations on the game's navmesh graph (BglRoutes), or null.
+     *
+     * Null when either place has no map position, they are on different maps,
+     * the game has uploaded no graph, or the graph joins no nodes near both.
+     *
+     * @return array{length: float, hours: float, points: list<array{0: int, 1: int}>}|null
+     */
+    public function route(?int $fromLocationId, ?int $toLocationId): ?array
+    {
+        $from = $this->mapPoint($fromLocationId);
+        $to = $this->mapPoint($toLocationId);
+
+        return $from === null || $to === null ? null : $this->routes->between((int) $fromLocationId, (int) $toLocationId, $from, $to);
+    }
+
+    /**
+     * Returns a location's map position as [map worldspace, x, y], or that of the nearest place holding it, or null.
+     *
+     * @return array{0: int, 1: float, 2: float}|null
+     */
+    private function mapPoint(?int $locationId): ?array
+    {
+        foreach ($locationId === null ? [] : $this->ancestors($locationId) as $ancestor) {
+            $found = self::point($this->locations()[$ancestor]);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -799,9 +826,22 @@ final class BglDrive
             $args += [
                 'slot' => is_int($answer['slot'] ?? null) ? $answer['slot'] : null,
                 'distance' => $distance,
-                'eta_hours' => $row['action'] === self::TRAVEL ? $this->eta($distance, $fromLocationId, (int) $args['location_id']) : null,
                 'started_gamets' => $startedGamets ?? (int) $row['gamets'],
             ];
+            if ($row['action'] === self::TRAVEL) {
+                $route = $this->route($fromLocationId, (int) $args['location_id']);
+                $eta = $route['hours'] ?? $this->eta($distance, $fromLocationId, (int) $args['location_id']);
+                // A travel sent again keeps its first estimate (none counts as DEFAULT_ETA_HOURS) unless the route says
+                // it takes longer: once a travel started its estimate may grow, never shrink.
+                $args['eta_hours'] = array_key_exists('eta_hours', $args)
+                    ? max((float) ($args['eta_hours'] ?? self::DEFAULT_ETA_HOURS), $eta) : $eta;
+                // Where the route starts, so the map can draw its line (BglManager::overview()).
+                if ($route !== null) {
+                    $args['route_from_location_id'] = $fromLocationId;
+                }
+            } else {
+                $args += ['eta_hours' => null];
+            }
             $status = BglHistory::EXECUTED;
             $failure = null;
         } catch (GameCallFailedException $exception) {

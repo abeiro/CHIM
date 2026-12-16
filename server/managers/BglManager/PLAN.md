@@ -452,6 +452,12 @@ Each phase is usable on its own and ends with a gate; later phases only add.
    *ReturnHome and time-skip arrival built (2026-11-21): drives keep where
    they started; `return_home` travels back and releases the slot there; an
    overdue travel away from the player is finished with `bgl.arrive`.*
+   *Real travel times built (2026-12-16, slice 1): the game uploads its
+   navmesh graph, and travel estimates, "~N h away", the map's route line and
+   the courier delay follow the walking route instead of the straight line
+   (README.md, "Travel routes on the navmesh"). Not in this slice: spoken
+   directions, carriage times, triangle-level road geometry; the engine still
+   walks the NPC with its own Travel package.*
 6. **Social actions and UI.** SpeakTo between NPCs, SpreadRumors, map page,
    history table, new actions from the list above.
    *SpeakTo built (2026-11-28): conversations while staying with someone near

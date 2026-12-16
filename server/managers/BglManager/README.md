@@ -489,7 +489,9 @@ game time it happened and its real `created_at`:
    the method, or no `internal_api`), or when the oldest request is older than
    `bgl.courier.timeout_seconds`. While no game answers, or it is paused, the
    worker waits.
-3. `received`: `bgl.courier.delay_hours` game hours after `collected`, dated
+3. `received`: `bgl.courier.delay_hours` game hours after `collected`, or the
+   walk along the navmesh route from where the player was when the courier
+   took it to where the NPC was last seen when that is longer, dated
    the arrival. The letter then becomes a `bgl_letter` memory, and when the NPC
    is on the roster with `bgl.letters` on, a `letter` task asks it to write
    back. That run's prompt has "# Letters <player> sent <NPC>" (the last 3
@@ -929,7 +931,8 @@ of the town the NPC is in are offered too, so eating or resting out in town
 needs no trip, and every place of that town comes first. Each place says where
 it is (`BglDrive::placeDetail()`): "here in Whiterun" for the town the NPC is
 in, else the city or town that holds it and the walk, as travel estimates it
-("Windpeak Inn (Dawnstar, ~8 h away)"); a town is the nearest city or town
+("Windpeak Inn (Dawnstar, ~8 h away)": the navmesh route when there is one,
+else the straight line); a town is the nearest city or town
 among the places really holding it (a house a mod hangs under a city far
 outside it is in none). The merchants in other places say the same after their
 place. It also says where the NPC is heading or keeping to, and its last 3 moves.
@@ -1013,8 +1016,10 @@ once more (args `repeat: true`, the first start kept), so a lost slot is filled
 and the package re-evaluated. Once the run is stored, with nothing locked,
 `BglDrive::execute()` calls `bgl.drive` with the location's plugin and FormID;
 the row becomes `executed` (with the slot, the distance and the walking
-estimate: distance ÷ 14 400 units per game hour, at least 1 hour, 12 when
-nothing is known) or `failed` with the game's code (`no_free_slot`,
+estimate: the navmesh route's hours when the game uploaded its graph (see
+"Travel routes on the navmesh"), else distance ÷ 14 400 units per game hour,
+at least 1 hour, 12 when nothing is known; a known route wins over the game's
+straight distance) or `failed` with the game's code (`no_free_slot`,
 `has_order`, `player_teammate`, `in_other_quest_alias`, ...). When the game
 cannot be reached (not connected, paused, busy, or notify-server refusing the
 call) nothing is decided: the row stays `proposed`, each `bgl-track` pass asks
@@ -1093,6 +1098,66 @@ server.
 Moves show in the journal (kind `move`) and the overview has `drive`
 (`{action, place, status}` or null). The game side and the records are in
 CHIM_4 `docs/design/bgl-drive.md`.
+
+## Travel routes on the navmesh
+
+The CHIM plugin builds the navmesh graph of the player's load order at game
+start: every navmesh of the game's navigation map as a node (its approximate
+centre and its worldspace or interior cell), joined by the navigation map's
+links, the edge links of each navmesh record in the plugin files and doors
+(CHIM_4 `client/docs/design/bgl-nav-graph.md`). It uploads the graph once per
+load order. `BglRoutes` keeps it; `BglRouteFinder` finds routes on it in
+memory.
+
+| Table | What it holds |
+| --- | --- |
+| `core_bgl_nav_graph` | One graph per signature: the load order (`plugins`), each frame resolved to plugin and FormID (`frames`, null when the load order did not resolve it), the nodes and edges as JSON text, and `last_seen_at`. The graph a game reported last is the one routes use. At most 3 are kept (`BglNavDAO::KEEP_GRAPHS`). |
+| `core_bgl_nav_route` | The route between two catalog locations on one graph: the map points it was found for (`ends`), its `length` in game units (null when the graph joins no nodes near both) and its line (`points`, at most 200). Cached once found, also when there is none; found again when a place's map position moved. |
+
+Neither table belongs to a playthrough: a graph describes the game files.
+Migration `Version20270128090000` adds both.
+
+**Routes.** `BglDrive::route()` takes two catalog locations, their map points
+(an interior takes the point of the nearest place holding it, as before) and
+asks `BglRoutes::between()`. Each end snaps to one of the 8 nearest navmeshes
+of that map, the pair in the same connected part with the shortest snaps
+wins, then A* finds the path (steps inside a frame cost the distance between
+navmesh centres, a step through a door 256 units; at most 200,000 steps).
+The length counts the snaps too; hours are length ÷ 14,400, at least 1. The
+first route of a process loads the graph (about 25 ms for 15,000 navmeshes);
+a route takes about 5 ms and is then cached, so travel, prompts and the
+courier read it from the database.
+
+- **Travel.** `execute()` stores the route's hours as `eta_hours`, or the old
+  straight estimate when there is no route. A travel sent again keeps its
+  first estimate unless the route now says it takes longer: once a travel
+  started its estimate may grow, never shrink, so the 1.5x arrival and the
+  stuck release never come sooner. `args.route_from_location_id` records where
+  a travel's route starts.
+- **Prompts.** `placeDetail()` says "~N h away" from the route's length.
+- **Map.** The roster's `drive.route` is a travel's cached route line; the map
+  draws the part still ahead of the NPC as a dashed line behind its pin. It
+  never searches for a route.
+- **Courier.** A letter from the player arrives after the walk from where the
+  player was when the courier took it to where the NPC was last seen, at
+  least `bgl.courier.delay_hours`.
+
+Without a graph, or for places the graph does not join, everything keeps the
+straight distance.
+
+### `POST /api/v1/bgl/nav-graph`
+
+From the game, no login, body at most 8 MB:
+
+- `{"type": "bgl.nav.graph.check", "signature"}` →
+  `200 {"type": "bgl.nav.graph.status", "signature", "known"}`. A known graph
+  becomes the one routes use.
+- `{"type": "bgl.nav.graph", "signature", "plugins", "frames": [{"rid",
+  "interior"}], "nodes": [frame, x, y, z, ...], "edges": [a, b, ...]}` →
+  `200 {"type": "bgl.nav.graph.stored", "signature", "known": true, "nodes",
+  "edges"}`. At most 100,000 nodes, 400,000 edges and 20,000 frames; frame
+  rids are resolved through the current load order.
+- `400` malformed, `413` too large, `503` server failure.
 
 ## Conversations between NPCs
 

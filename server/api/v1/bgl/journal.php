@@ -24,7 +24,8 @@
  * player, its last run, whether a Run now is pending, may_write (true for
  * every roster NPC) and letter_consent (its own bgl.letters, true when unset), its economy and job,
  * whether the anomaly guard suspended its trading, its drive state
- * (drive: {action, place, status} or null), and track_hours with
+ * (drive: {action, place, status, home, intent, route} or null; route is a
+ * travel's navmesh route line on the map, [[x, y], ...], or null), and track_hours with
  * track_hours_effective (the observed or driven refresh age, then that age
  * after this NPC's own bgl.track.hourly cap of one game hour).
  *
