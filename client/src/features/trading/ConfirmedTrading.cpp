@@ -9,6 +9,7 @@
 #include "features/dialogue/DialogueRequests.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/speech/SpeakerManager.h"
+#include "features/vision/ItemPictures.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/ActorInventory.h"
 #include "ui/ChatView.h"
@@ -715,6 +716,13 @@ namespace chim {
         waiting.inDialog = inDialog;
         waiting.confirmBy = now + CONFIRM_LIFETIME;
         spdlog::info("trade_box_shown token={} dialog={} before=({})", waiting.token, inDialog, TradeTransfer::describe(waiting.before));
+        // The question is already shown; the item's picture joins the CHIM dialog when it is ready. The game's box
+        // cannot show one.
+        if (inDialog) {
+            ItemPictures::get().request(waiting.itemId, [token = waiting.token](const std::string& argUrl) {
+                ConfirmationView::showPicture(token, ConfirmationView::Kind::PURCHASE, argUrl);
+            });
+        }
     }
 
     void ConfirmedTrading::presentGold(RE::PlayerCharacter& argPlayer) {
@@ -794,6 +802,12 @@ namespace chim {
         waiting.confirmBy = now + CONFIRM_LIFETIME;
         spdlog::info("gold_box_shown token={} dialog={} amount={} player_gold={} npc_gold={}", waiting.token, inDialog, command.amount,
             waiting.before.playerGold.total, waiting.before.npcGold.total);
+        // The same picture rule as a sale, showing the gold asked for.
+        if (inDialog) {
+            ItemPictures::get().request(parties->gold->GetFormID(), [token = waiting.token](const std::string& argUrl) {
+                ConfirmationView::showPicture(token, ConfirmationView::Kind::PAYMENT, argUrl);
+            });
+        }
     }
 
     void ConfirmedTrading::answer(const Answer& argAnswer, RE::PlayerCharacter& argPlayer) {

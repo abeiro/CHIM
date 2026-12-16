@@ -13,6 +13,7 @@
 #include "features/dialogue/InventoryDetail.h"
 #include "features/references/ReferenceResolver.h"
 #include "features/trading/TradeTransfer.h"
+#include "features/vision/ItemPictures.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/Papyrus.h"
@@ -402,7 +403,9 @@ namespace chim {
         // item_transferred is the only applied reason. A load drops the report instead of sending it.
         if (argApplied) {
             spdlog::info("give_item_to_applied message_id={} base={:08X} amount={}", argPending.messageId, argPending.stack.formId, argPending.amount);
-            notify(std::format("{} gives {} {} to {}.", argPending.giverName, argPending.amount, argPending.stack.name, argPending.recipient.name));
+            const auto notice = std::format("{} gives {} {} to {}.", argPending.giverName, argPending.amount, argPending.stack.name, argPending.recipient.name);
+            notify(notice);
+            ItemPictures::addChatLine(notice, argPending.stack.formId);
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::APPLIED, "item_transferred");
             }
