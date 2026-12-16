@@ -34,6 +34,8 @@ namespace chim {
         constexpr std::size_t STRING_MAX = 4000;
         constexpr std::size_t DESCRIBE_MAX = 400;
         constexpr std::size_t CONDITION_CALLS_MAX = 8;
+        // A round still waiting on a call this long after the deadline is given up (a latent call that never returns).
+        constexpr std::chrono::milliseconds STUCK_ROUND{5000};
 
         // A call or watch id: 1 to ID_MAX letters, digits, '.', '_', ':' or '-'.
         std::optional<std::string> idOf(const nlohmann::json& argParams, const char* argField) {
@@ -872,7 +874,8 @@ namespace chim {
             return;
         }
         auto& watch = found->second;
-        if (std::chrono::steady_clock::now() >= watch.deadline) {
+        // The first round always runs, so a watch with no time (timeout_s 0) evaluates its condition exactly once.
+        if (watch.rounds > 0 && std::chrono::steady_clock::now() >= watch.deadline) {
             watch.state = State::FAILED;
             watch.reason = "timeout";
             spdlog::info("script_watch_timeout id={} rounds={} last={}", argId, watch.rounds, Text::limit(watch.last.dump(), 200));
@@ -942,7 +945,13 @@ namespace chim {
             spdlog::info("script_watch_met id={} rounds={} values={}", argId, watch.rounds, Text::limit(watch.last.dump(), 200));
             return;
         }
-        // A round that ran past its poll time starts the next one at once; pollWatch settles a passed deadline.
+        if (std::chrono::steady_clock::now() >= watch.deadline) {
+            watch.state = State::FAILED;
+            watch.reason = "timeout";
+            spdlog::info("script_watch_timeout id={} rounds={} last={}", argId, watch.rounds, Text::limit(watch.last.dump(), 200));
+            return;
+        }
+        // A round that ran past its poll time starts the next one at once.
         if (watch.due) {
             watch.due = false;
             watch.round = ++watchRounds;
@@ -970,7 +979,7 @@ namespace chim {
         }
         auto& watch = found->second;
         // A round whose call never returned (a latent function stuck) must not hold the watch past its time.
-        if (watch.state == State::RUNNING && std::chrono::steady_clock::now() >= watch.deadline + watch.poll) {
+        if (watch.state == State::RUNNING && std::chrono::steady_clock::now() >= watch.deadline + std::max<std::chrono::milliseconds>(watch.poll, STUCK_ROUND)) {
             watch.state = State::FAILED;
             watch.reason = "timeout";
             spdlog::info("script_watch_timeout id={} rounds={} pending={}", *id, watch.rounds, watch.pending);

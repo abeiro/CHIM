@@ -6,7 +6,8 @@
 // dispatches it. The return value is read on the virtual machine's thread when the call returns, latent calls
 // included, and handed to the game thread; the server polls script.call.status for it. script.watch.start evaluates a
 // condition (Papyrus calls compared with values, joined by all/any/not) every poll interval until it holds or times
-// out, so the server, which ticks every few seconds, does not miss a short moment. Calls and watches live only in
+// out, so the server, which ticks every few seconds, does not miss a short moment. A watch with timeout_s 0 evaluates
+// once: "met", or "failed" with reason "timeout" when the condition is false. Calls and watches live only in
 // memory, are keyed by the server's ids, and a load drops them all. Everything except the return of a call runs on
 // the game thread. See server/managers/NpcPlanManager/README.md.
 
