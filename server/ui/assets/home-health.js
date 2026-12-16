@@ -203,24 +203,57 @@
 
     Promise.all([server, connectors, keys, locations, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
 
-    // Test LLM: one short request to the saved dialogue model, only when pressed.
-    const test = root.querySelector('[data-health-test]'), testResult = root.querySelector('[data-health-test-result]');
-    test?.setAttribute('title', 'Sends one short request to the dialogue model');
-    test?.addEventListener('click', async () => {
+    // Keep the last report available without sending another paid request.
+    const test = root.querySelector('[data-health-test]'), report = root.querySelector('[data-health-test-result]');
+    const dialog = root.querySelector('.home-models');
+    const summary = dialog.querySelector('[role=status]'), rows = dialog.querySelector('ul');
+    report.addEventListener('click', () => dialog.showModal());
+    test.addEventListener('click', async () => {
         if (disposed || test.disabled) return;
-        test.disabled = true; testResult.textContent = 'Testing…';
-        const result = await quiet(read(apiRoot + '/health/llm'));
-        if (disposed || !result) return;
-        test.disabled = false;
-        const tile = tiles.get('llm');
-        if (result.ok && result.data?.llm === 'ok') {
-            testResult.textContent = 'AI answered ✓';
-            clear('llm-test');
-            if (tile) { tile.dataset.state = 'ok'; tile.querySelector('[data-sub]').textContent = 'Test passed just now'; }
-        } else {
-            testResult.textContent = 'Test failed';
-            if (tile) { tile.dataset.state = 'error'; tile.querySelector('[data-sub]').textContent = 'Test failed just now'; }
-            action('llm-test', 'error', 'The AI model did not answer', 'Check the connector, its API key and the request log.', '/?section=control&tab=requests', 'Request Logs');
+        test.disabled = true;
+        report.hidden = false;
+        report.textContent = 'Testing…';
+        summary.textContent = 'Testing each active connector once…';
+        rows.replaceChildren();
+        dialog.showModal();
+        try {
+            const response = await fetch(apiRoot + '/health/llm', {
+                method: 'POST', signal: controller.signal, body: '{}',
+                headers: {'Content-Type': 'application/json', 'X-Chim-Request': 'reply-models'},
+            });
+            if (response.status === 429) {
+                report.textContent = 'Test busy';
+                summary.textContent = 'Another connector test is running. Try again shortly.';
+                return;
+            }
+            const data = response.ok && await response.json();
+            if (!Array.isArray(data?.results) || !data.results.length) throw new Error();
+            const results = data.results;
+            const passed = results.filter(row => row.status === 'pass').length;
+            const failed = results.filter(row => row.status === 'fail').length;
+            const skipped = results.length - passed - failed;
+            const missing = !data.dialogue_ready;
+            report.textContent = failed ? `${failed} failed` : missing ? 'Check dialogue' : `${passed} passed`;
+            summary.textContent = `${passed} passed · ${failed} failed · ${skipped} skipped`;
+            rows.innerHTML = results.map(row => {
+                const status = {pass: '✓ Passed', fail: '✗ Failed', skip: 'Skipped'}[row.status];
+                const model = [row.name, row.model].filter(Boolean).join(' · ');
+                return `<li><strong>${escape(row.roles.join(' · '))}</strong>
+                    <span data-outcome="${escape(row.status)}">${escape(status)}${Number.isFinite(row.ms) ? ' · ' + row.ms + ' ms' : ''}</span>
+                    ${model ? `<div>${escape(model)}</div>` : ''}
+                    ${row.message ? `<div>${escape(row.message)}</div>` : ''}</li>`;
+            }).join('');
+            if (failed || missing) {
+                action('llm-test', 'error', missing ? 'The main dialogue model did not answer' : 'A reply model did not answer',
+                    'Open the test results for details.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
+            } else {
+                clear('llm-test');
+            }
+        } catch {
+            report.textContent = 'Test unavailable';
+            summary.textContent = 'Could not run the test. Check the server connection and retry.';
+        } finally {
+            test.disabled = false;
         }
     });
 })();
