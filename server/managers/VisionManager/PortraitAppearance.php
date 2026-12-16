@@ -4,7 +4,7 @@
  * Fills an empty NPC appearance from the portrait the game just rendered of that NPC (the automatic headshot).
  *
  * vision.portrait_appearance.mode chooses which NPCs: off, created (characters made in the Character Creator and
- * placed in the game, the default) or all (every registered NPC except objects and locked profiles; created
+ * placed in the game) or all (the default: every registered NPC except objects and locked profiles; created
  * characters always count). Only a portrait the server has just stored is described, with the NPC's own vision
  * connector, and only while the appearance is empty, so a portrait refresh never describes an NPC that already has
  * one. The text is written only while the appearance is still empty, checked under the NPC row lock, so an

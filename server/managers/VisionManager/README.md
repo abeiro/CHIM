@@ -135,8 +135,8 @@ portrait the game just rendered of that NPC (`X-Chim-Vision-Mode: portrait`, `ap
 It writes no other store: the background look in `core_vision_description` is a separate, per-playthrough
 description of how the NPC looks right now, and both can reach a prompt.
 
-- **Who.** `vision.portrait_appearance.mode`: `created` (default) only characters made in the Character Creator
-  and placed in the game; `all` every registered NPC except objects (their look comes from the object profile)
+- **Who.** `vision.portrait_appearance.mode`: `created` only characters made in the Character Creator
+  and placed in the game; `all` (default) every registered NPC except objects (their look comes from the object profile)
   and locked profiles, plus created characters; `off` none.
 - **When.** Only right after the server stored a new portrait, and only while the appearance is empty, so a
   portrait refresh never describes an NPC that already has one. The plugin gets its answer first; the provider

@@ -848,7 +848,7 @@ All Global. See [`VisionManager`](../VisionManager/README.md).
 | `vision.background.location_refresh_hours` | 720 | 1 to 720 | Real hours before a place is described again (30 days) |
 | `vision.gallery.keep_images` | true | | Keep frames the player asked for in the Soulgaze gallery (never background frames) |
 | `vision.gallery.max_megabytes` | 2048 | 64 to 102400 | Space the gallery may use; new files are refused once full |
-| `vision.portrait_appearance.mode` | created | off, created, all | Fill an empty NPC appearance from its new automatic portrait (one vision call each): Character Creator characters only, every NPC except objects and locked profiles, or none |
+| `vision.portrait_appearance.mode` | all | off, created, all | Fill an empty NPC appearance from its new automatic portrait (one vision call each): Character Creator characters only, every NPC except objects and locked profiles, or none |
 | `vision.portrait_appearance.calls_per_hour` | 20 | 1 to 120 | Appearances described from portraits per real hour |
 | `perception.enabled` | true | | Read the game's point-of-view scan of what an NPC sees into that NPC's prompt |
 | `perception.max_age_minutes` | 30 | 1 to 1440 | Game minutes a scan stays in the prompt |
