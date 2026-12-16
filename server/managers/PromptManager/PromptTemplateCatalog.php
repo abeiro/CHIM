@@ -137,6 +137,12 @@ final class PromptTemplateCatalog
             'label' => 'Combat bark',
             'use' => 'During an eligible fight the bark route requests a short in-character line using bounded combat context and profile details.',
         ],
+        'companion_comment' => [
+            'feature' => 'dialogue',
+            'label' => 'Companion comment (after a fight)',
+            'use' => 'When a fight quiets down, a companion makes one brief remark to the player. It also sees the scene and the last lines '
+                . 'it witnessed. Request logs list this call as companion_comment. The length and spoken-only rules stay required.',
+        ],
         'npc_event_comment' => [
             'feature' => 'dialogue',
             'label' => 'NPC game event comment',
@@ -164,8 +170,10 @@ final class PromptTemplateCatalog
         ],
         'idle_npc_directive' => [
             'feature' => 'dialogue',
-            'label' => 'Idle NPC directive',
-            'use' => 'The game director can suggest what an idle NPC should talk about. The generated directive becomes input to a later dialogue turn.',
+            'label' => 'Idle NPC directive (bored NPC)',
+            'use' => 'When the player is idle, the game director gives one nearby NPC an instruction for a bored line to the player. '
+                . 'The generated directive becomes input to a later dialogue turn. Request logs list this call as npc_bored.instruction. '
+                . 'The actor and listener binding and the answer fields stay required.',
         ],
         'player_respeech' => [
             'feature' => 'dialogue',
@@ -476,7 +484,7 @@ final class PromptTemplateCatalog
     {
         $file = PromptWording::WORKER_FILES[$id] ?? null;
         $source = PromptWording::DEFAULTS[$id] ?? null;
-        $protected = '';
+        $protected = PromptWording::OWNED_RULES[$id] ?? '';
         if ($file !== null) {
             [$worker, $filename] = explode('/', $file, 2);
             $text = self::readTextFile(dirname(__DIR__, 2) . "/workers/{$worker}/templates/{$filename}.txt");
