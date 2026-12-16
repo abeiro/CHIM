@@ -25,7 +25,7 @@ namespace chim {
 
         // Removes the plugin's own subtitles said by argSpeaker, leaving the game's subtitles alone.
         // Game thread only.
-        static void clear(RE::TESObjectREFR* argSpeaker);
+        static void clear(RE::TESObjectREFR* argSpeaker, bool argKeepTimed = false);
 
         // Shows argText as a narration line said by argName (the record's own "Narrator" when empty), on the narration
         // speaker placed next to the player. Without that record in CHIM.esp, or while the player has no cell, it is

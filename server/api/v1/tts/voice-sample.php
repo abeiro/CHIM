@@ -12,6 +12,10 @@
  */
 declare(strict_types=1);
 
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\TtsConnector;
+use Chim\Managers\CharacterManager\NpcVoice;
 use Chim\Drivers\Tts\Audio\VoiceSampleConverter;
 use Chim\Drivers\Tts\Exception\TTSException;
 use Chim\Drivers\Tts\TTSWrapper;
@@ -28,6 +32,19 @@ try {
         throw new InvalidArgumentException('The request body is missing or too large.');
     }
     $input = json_decode($body, true, 4, JSON_THROW_ON_ERROR);
+    // A dedicated background request keeps warming independent of uploads and dialogue.
+    if (($input['type'] ?? null) === 'tts.warm_voice' && is_string($input['voice_id'] ?? null)) {
+        Database::boot();
+        $character = $input['character_id'] ?? null;
+        $character = is_int($character) && $character > 0 ? $character : null;
+        $stored = $character === null ? null : Npc::findVoiceId($character);
+        $voice = trim((string) $stored) !== '' ? $stored : $input['voice_id'];
+        $id = NpcVoice::connectorId($character);
+        $connector = $id === null ? null : TtsConnector::findById($id);
+        $warmed = $connector !== null && TTSWrapper::warmGameVoice($connector, $voice);
+        sendJsonResponse(200, ['type' => 'tts.warm_voice', 'warmed' => $warmed]);
+        return;
+    }
     if (!is_array($input) || ($input['type'] ?? null) !== 'tts.voice_sample') {
         throw new InvalidArgumentException('The request type must be tts.voice_sample.');
     }

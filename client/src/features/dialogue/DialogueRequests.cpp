@@ -61,6 +61,8 @@
 #include "features/dialogue/PlayerLineDelivery.h"
 #include "features/dialogue/PushToTalk.h"
 #include "features/npcs/NpcRegistration.h"
+#include "features/speech/VanillaVoiceMute.h"
+#include "features/voices/VoiceExport.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
 #include "skyrim/PlayerFollowers.h"
@@ -964,6 +966,9 @@ namespace chim {
         ObjectNpcs::watchReply(argObject, argSession);
         spdlog::info("object_npc_request_queued reference={:08X} held={} chain_id={}", argObject.reference, argObject.held, Log::shown(chainId));
         ChatView::addLine(playerName, argText, "player");
+        if (std::string_view(argInputMode) == "standard") {
+            SpeakerManager::showTypedLine(player, argText, chainId);
+        }
         ChatView::setStatus("Waiting for " + argObject.name + "...");
         return true;
     }
@@ -1830,6 +1835,8 @@ namespace chim {
         if (playerChoices && inputMode == "standard") {
             PlayerLineDelivery::attachAutoChat(body, ServerHandshake::get().autoChat());
         }
+        const bool showTyped = playerChoices && inputMode == "standard" &&
+            !body["dialogue"].contains(PlayerLineDelivery::AUTO_CHAT_FIELD);
         if (playerChoices && argListener && ActorCondition::onMainThread()) {
             offerBardPerformance(body, *argListener);
         }
@@ -3000,6 +3007,9 @@ namespace chim {
             // A full plugin turn shows its line only when the plugin gave the player's words (never the marker).
             if (!scene && (!argPluginTurn || argPluginTurn->showLine)) {
                 ChatView::addLine(playerName, argText, "player");
+                if (showTyped) {
+                    SpeakerManager::showTypedLine(player, argText, chainId);
+                }
             }
             ChatView::setStatus("Waiting for " + listenerName + "...");
         } else {
@@ -3558,6 +3568,15 @@ namespace chim {
         chatOpenTarget = actor->GetHandle();
         chatOpenTargetId = actor->GetFormID();
         chatOpenTargetEpoch = LoadEpoch::current();
+        // Start the existing once-per-voice upload while the player is typing.
+        if (const auto* base = actor->GetActorBase()) {
+            if (const auto* voice = VanillaVoiceMute::originalVoice(base)) {
+                const auto voiceId = Text::from(voice->GetFormEditorID());
+                const auto registration = NpcRegistration::readiness(actor);
+                VoiceExport::get().warmListener(voiceId, registration.ready ? registration.characterId : 0);
+                VoiceExport::get().sendForNpc(voiceId, chatOpenTargetId);
+            }
+        }
         spdlog::info("chat_opened_on listener={:08X}", chatOpenTargetId);
     }
 
