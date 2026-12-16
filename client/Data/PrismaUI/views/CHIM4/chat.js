@@ -925,10 +925,11 @@
         });
     }
 
-    // Fills the narrator form's Profile choice: Default, then the server's profiles, with selected (a profile ID or
-    // null) chosen. A stored ID the list lacks is still offered, so saving never changes it unasked.
+    // Fills the narrator form's Profile choice: Server default (no profile, so the server's fallback applies), then
+    // the server's profiles, with selected (a profile ID or null) chosen. A stored ID the list lacks is still offered,
+    // so saving never changes it unasked.
     function showNarratorProfileChoices(selected) {
-        var choices = [{id: null, label: 'Default'}].concat(narratorProfiles);
+        var choices = [{id: null, label: 'Server default'}].concat(narratorProfiles);
         if (Number.isInteger(selected) && !narratorProfiles.some(function (item) { return item.id === selected; })) {
             choices.push({id: selected, label: ''});
         }
