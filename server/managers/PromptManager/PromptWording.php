@@ -17,6 +17,10 @@ final class PromptWording
     public const EVENT_COMMENT = 'React to what just happened to the player in your own voice, as someone who saw it.';
     public const SCENE_CLASSIFIER = 'Choose the dominant genre of the recent dialogue between these Skyrim characters.';
     public const QUEST_PROGRESSION = 'Decide whether the dialogue line in the data completes the current step of one of the quests below.';
+    public const IDLE_NPC_DIRECTIVE = 'You are the game director of a Skyrim roleplay. The player has been idle and nobody is talking. '
+        . 'Give exactly one instruction to the one actor below, so that they say one brief line aloud to the player. '
+        . 'The instruction says what the line is about or what the actor wants from the player. '
+        . 'The actor finds the words: do not write the line itself, and ask for no sigh, gesture or movement.';
 
     /** Identifies existing authoring owners without cloning their settings. */
     public const OWNER_IDS = ['wait_npc_diary'];
@@ -41,7 +45,7 @@ final class PromptWording
         'vision_place' => 'what kind of place it is, its buildings or landscape, light and mood.',
         'quest_draft' => 'You design short quests for a Skyrim roleplay game. Keep to The Elder Scrolls lore.',
         'biography_draft' => 'You write character sheets for NPCs in a Skyrim roleplay game, from the little the game records about them.',
-        'idle_npc_directive' => 'You are the game director of a Skyrim roleplay.',
+        'idle_npc_directive' => self::IDLE_NPC_DIRECTIVE,
         'rated_reply_insights' => 'Say what the well scored lines have in common and what the badly scored lines have in common.',
         'requested_npc_diary' => 'You write one private diary entry for a character of a role-playing game set in Skyrim.',
         'player_diary' => 'You write one private diary entry for {{player}}, the player\'s character in a role-playing game set in Skyrim.',
@@ -51,6 +55,16 @@ final class PromptWording
         'player_respeech' => 'Restyle only the supplied line as speech for the authored character.',
         'player_auto_chat' => 'Write the next line the player character speaks, from the player\'s instruction.',
         'player_auto_chat_continue' => 'Write the next line the player character speaks so that it naturally continues the current conversation.',
+    ];
+
+    /**
+     * Rules that follow the owned wording in the same request and stay required, because the answer parser depends on them.
+     * The editor shows them read-only; owned() never includes them.
+     */
+    public const OWNED_RULES = [
+        'idle_npc_directive' => 'Use only this actor and only the player as listener: never add, name or address anyone else, '
+            . 'and start no action, fight, quest or event. Answer with the actor\'s exact name as "character", "player" as "listener" '
+            . 'and the instruction.',
     ];
 
     /** Names the specific checked-in worker file that owns each editable fragment. */
