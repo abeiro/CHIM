@@ -8271,6 +8271,7 @@ function startPlayerSpeech(
     ?array $control = null
 ): Closure {
     $messages = MessageHandler::createDefault();
+    $playerTts = false;
     try {
         $text = $effectiveText ?? requiredString($input['dialogue']['text'] ?? null, 'dialogue.text');
         $playerTts = ConfigManager::getPlayerTts();
@@ -8311,13 +8312,15 @@ function startPlayerSpeech(
     }
 
     return static function (bool $onlyIfReady = false) use (
-        $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
+        $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control,
+        $playerTts
     ): bool {
         if ($onlyIfReady && $pendingAudio instanceof PendingPlayerAudio && !$pendingAudio->isReady()) {
             return false;
         }
         publishPlayerSpeech($messages, $request, $messageId, static function () use (
-            $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control
+            $messages, $input, $request, $messageId, $speaker, $listener, $text, $pendingAudio, $effectiveText, $originalEventId, $control,
+            $playerTts
         ): void {
             $audio = $pendingAudio === null ? null : audioOrNull(
                 static fn (): array => $pendingAudio instanceof Throwable ? throw $pendingAudio : $pendingAudio->finish(),
@@ -8325,7 +8328,7 @@ function startPlayerSpeech(
                 'Player line',
                 omitErrorDetail: $effectiveText !== null
             );
-            $payload = buildPlayerSpeechPayload($input, $request, $audio, $speaker, $listener, $text);
+            $payload = buildPlayerSpeechPayload($input, $request, $audio, $speaker, $listener, $text, $playerTts);
             if ($effectiveText === null || $originalEventId === null) {
                 $messages->complete($messageId, $payload);
                 return;
@@ -12475,6 +12478,7 @@ function conversationEcho(array $input): array
  *
  * @param array<string, mixed> $input
  * @param array{cache_key: string, audio_path: string, audio_bytes: int, from_cache: bool}|null $audio Null sends the line as text only.
+ * @param bool $speakPlayerLines Whether Speak my lines (player.tts) is on, sent as result.speak_player_lines.
  * @return array<string, mixed>
  */
 function buildPlayerSpeechPayload(
@@ -12483,7 +12487,8 @@ function buildPlayerSpeechPayload(
     ?array $audio,
     ReferenceResolution $speaker,
     ?ReferenceResolution $listener,
-    string $text
+    string $text,
+    bool $speakPlayerLines = false
 ): array {
     return [
         'type' => 'dialogue.result',
@@ -12495,6 +12500,8 @@ function buildPlayerSpeechPayload(
         'gametm' => $input['gametm'],
         'result' => [
             'kind' => 'player_line',
+            // Speak my lines (player.tts). The DLL holds the reply for a silent line's reading time only when it is on.
+            'speak_player_lines' => $speakPlayerLines,
             'speaker_rid' => speakerRid($input),
             'speaker_character_id' => characterId($speaker),
             'speaker' => actorReference($speaker),

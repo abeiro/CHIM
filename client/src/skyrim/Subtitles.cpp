@@ -71,17 +71,17 @@ namespace chim {
         }
     }
 
-    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText, double argEchoSeconds) {
+    bool Subtitles::show(RE::TESObjectREFR* argSpeaker, const std::string& argText, double argEchoSeconds, bool argHoldReplies) {
         auto* manager = RE::SubtitleManager::GetSingleton();
         if (!manager || !argSpeaker || argText.empty()) {
             return false;
         }
-        // A player echo shares the preview timer for as long as the line takes to read. A new player line replaces either one.
+        // A player echo shares the preview timer. A new player line replaces either one.
         if (argSpeaker->IsPlayerRef()) {
             if (argEchoSeconds > 0.0) {
                 timedEpoch = LoadEpoch::ready();
                 const auto reading = std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(argEchoSeconds));
-                setTimedEnd(std::chrono::steady_clock::now() + reading, true);
+                setTimedEnd(std::chrono::steady_clock::now() + reading, argHoldReplies);
             } else if (timedEnd != std::chrono::steady_clock::time_point{}) {
                 setTimedEnd({}, false);
                 timedEpoch = 0;

@@ -2663,6 +2663,10 @@ namespace chim {
         const auto kind = text(result, "kind");
         const bool isPlayerLine = kind.empty() ? line->speakerId == SpeechLine::PLAYER_ID : kind == "player_line";
         line->silentPlayerEcho = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID && line->audioPath.empty() && !line->audio;
+        // Older servers do not send the flag: their silent echoes keep the short timer and do not hold the reply.
+        const auto speakPlayerLines = result.find("speak_player_lines");
+        line->echoHoldsReply = line->silentPlayerEcho && speakPlayerLines != result.end() && speakPlayerLines->is_boolean() &&
+            speakPlayerLines->get<bool>();
         const bool playerPresentation = isPlayerLine && line->speakerId == SpeechLine::PLAYER_ID &&
             result.contains("player_presentation") && result["player_presentation"].is_object();
         const auto load = LoadEpoch::sessionOf(argOriginEpoch);

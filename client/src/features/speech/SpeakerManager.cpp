@@ -1364,7 +1364,7 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
-        // A silent player line has no audio to wait for. The reply waits until its reading time is over.
+        // A silent player line has no audio to wait for. With Speak my lines on, the reply waits until its reading time is over.
         if (!waitForPlayerEcho(argLine, stoppedByInput)) {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
@@ -2094,8 +2094,8 @@ namespace chim {
     }
 
     void SpeakerManager::showTypedLine(RE::Actor* argPlayer, const std::string& argText, const std::string& argChainId) {
-        // Reuse the timed player subtitle without starting speech or issuing a receipt. It stays up for its reading time.
-        if (Subtitles::show(argPlayer, argText, estimateSeconds(argText))) {
+        // Reuse the timed player subtitle without starting speech or issuing a receipt. The echo decides whether it holds the reply.
+        if (Subtitles::show(argPlayer, argText, Subtitles::ECHO_SECONDS)) {
             if (typedLines.size() >= MAX_QUEUED_LINES) {
                 typedLines.pop_front();
             }
@@ -2162,13 +2162,16 @@ namespace chim {
                 typedLines.erase(preview);
             }
         }
-        if (typed && argLine.silentPlayerEcho) {
+        // With Speak my lines on, a silent echo is shown again for its reading time and holds the reply.
+        if (typed && argLine.silentPlayerEcho && !argLine.echoHoldsReply) {
             dispatched = true;
         } else if (!argLine.hideSubtitle && argLine.speakerId == SpeechLine::NARRATOR_ID) {
             const auto name = argLine.subtitleSpeaker.empty() ? inlineNarrationAuthor(argLine) : argLine.subtitleSpeaker;
             dispatched = Subtitles::showNarration(name, onScreen);
         } else if (!argLine.hideSubtitle) {
-            dispatched = Subtitles::show(actor, onScreen, argLine.silentPlayerEcho ? estimateSeconds(onScreen) : 0.0);
+            const double echoSeconds = !argLine.silentPlayerEcho ? 0.0 :
+                (argLine.echoHoldsReply ? estimateSeconds(onScreen) : Subtitles::ECHO_SECONDS);
+            dispatched = Subtitles::show(actor, onScreen, echoSeconds, argLine.echoHoldsReply);
         }
         if (argSubtitleDispatched) {
             *argSubtitleDispatched = dispatched;

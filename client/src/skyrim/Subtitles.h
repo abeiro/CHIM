@@ -21,11 +21,16 @@ namespace chim {
         static void requestPreview();
         static void pollTimedSubtitles();
 
-        // Replace only the marked line for this speaker. A player echo (argEchoSeconds above zero) has no audio, so it
-        // stays on screen for that reading time and then expires. Game thread only.
-        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText, double argEchoSeconds = 0.0);
+        // Seconds a player echo stays up when it does not hold the reply (Speak my lines off, or a typed preview).
+        static constexpr double ECHO_SECONDS = 2.0;
 
-        // When the player's silent echo finishes being "said", or the epoch value when none is showing. Any thread.
+        // Replace only the marked line for this speaker. A player echo (argEchoSeconds above zero) has no audio, so it
+        // stays on screen that long and then expires. With argHoldReplies, NPC lines wait for it (playerEchoEnd()).
+        // Game thread only.
+        static bool show(RE::TESObjectREFR* argSpeaker, const std::string& argText, double argEchoSeconds = 0.0,
+            bool argHoldReplies = false);
+
+        // When the player's echo that holds replies finishes being "said", or the epoch value when none does. Any thread.
         static std::chrono::steady_clock::time_point playerEchoEnd();
 
         // Removes the plugin's own subtitles said by argSpeaker, leaving the game's subtitles alone.
