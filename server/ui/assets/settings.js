@@ -1577,6 +1577,7 @@ window.ChimSettings = (() => {
         'player.tts': 'Player TTS',
         'player.respeech': 'Player Respeech',
         'player.auto_chat': 'Auto Chat',
+        'player.spectator': 'Spectator Mode',
         'player.tts_connector_id': 'Player TTS Connector',
         'player.voice_id': 'Player Voice',
         'player.tts_filter_preset': 'Player Voice Filter',

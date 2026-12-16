@@ -384,7 +384,8 @@ final class PromptManager
             $sceneHistory
         );
         // The last known location before the history comes first, so the history starts from where the player came from.
-        $locationBefore = is_string($sections['locationBeforeHistory'] ?? null) ? trim($sections['locationBeforeHistory']) : '';
+        // Spectator mode leaves it out: it says where the player was.
+        $locationBefore = is_string($sections['locationBeforeHistory'] ?? null) && !$selection->spectating() ? trim($sections['locationBeforeHistory']) : '';
         if ($history !== [] && $locationBefore !== '') {
             array_unshift($history, ['role' => 'user', 'content' =>
                 ($sceneHistory === [] ? 'Before the events below, ' : 'Before the recent conversation, ')

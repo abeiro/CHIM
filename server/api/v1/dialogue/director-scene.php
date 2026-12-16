@@ -367,32 +367,46 @@ try {
         if ($rentFees !== []) {
             $parameterRule .= 'rent_room takes no arguments and no price. Its gold fee is already set. ';
         }
+        // Spectator mode (player.spectator): the player is not there, so the scene plays among the cast alone.
+        $spectating = (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true && count($speakerIds) > 1;
         $parser = new DirectorSceneParser(DirectorSceneScript::responseSchema(
             $speakerIds,
             array_values($actionIds),
             $typedSpeakers,
+            $spectating,
         ));
         $playerName = PlayerName::forDisplay();
         $playerLine = 'The player is ' . json_encode($playerName === '' ? 'unnamed' : $playerName, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)
             . '; that name in the direction means the player. ';
+        $audience = 'so that the scene happens in front of the player instead of being reported. ';
+        $listenerRule = 'speaker id, or "player" when the direction has the NPC ask, tell or offer the player something. ';
+        $example = 'Example for "Bryn is cold and asks the player to light a fire, Olaf offers to fetch wood": first Bryn to player, '
+            . '"Bryn is shivering, complains about the cold and asks the player to light a fire."; then Olaf to player, '
+            . '"Olaf sees Bryn shivering and offers to go and fetch firewood." ';
+        if ($spectating) {
+            $playerLine = 'The player is not there: nobody speaks to the player, mentions the player or waits for the player. ';
+            $audience = 'so that the scene plays out among the NPCs instead of being reported. ';
+            $listenerRule = 'speaker id. ';
+            $example = 'Example for "Bryn is cold and asks Olaf to light a fire, Olaf offers to fetch wood": first Bryn to Olaf, '
+                . '"Bryn is shivering, complains about the cold and asks Olaf to light a fire."; then Olaf to Bryn, '
+                . '"Olaf sees Bryn shivering and offers to go and fetch firewood." ';
+        }
         $sceneMessages = [
             [
                 'role' => 'system',
                 'content' => 'You are the director of one Skyrim scene. You set the scene and tell each NPC what to do; you never '
                     . 'write dialogue. The user text is what the player wants to happen: off-stage direction that nobody in the scene said or heard. '
-                    . 'Break it into beats in their natural order, one per line, so that the scene happens in front of the player instead of being '
-                    . 'reported. Whoever the direction is about acts it out in person: if it says that someone is hurt and asks for help, that NPC '
+                    . 'Break it into beats in their natural order, one per line, ' . $audience
+                    . 'Whoever the direction is about acts it out in person: if it says that someone is hurt and asks for help, that NPC '
                     . 'complains and asks, and another NPC reacts afterwards. Never have one NPC relay what another should say. '
                     . 'Each line has speaker, listener, and instruction. speaker is one id from the cast. listener is who the NPC talks to: another '
-                    . 'speaker id, or "player" when the direction has the NPC ask, tell or offer the player something. '
+                    . $listenerRule
                     . 'Every line is something said aloud to someone else, never to the speaker itself. A purely physical act, such as sitting '
                     . 'down, is never a line: use a listed action after that NPC\'s own line, or leave it out. '
                     . 'instruction is a short note to that NPC in the third person, in English: what the NPC wants, feels and has to get across now, '
                     . 'with the facts of the direction the line needs. No quotes and no ready-made words: the NPC, who knows its own '
                     . 'character and memories, finds the words. '
-                    . 'Example for "Bryn is cold and asks the player to light a fire, Olaf offers to fetch wood": first Bryn to player, '
-                    . '"Bryn is shivering, complains about the cold and asks the player to light a fire."; then Olaf to player, '
-                    . '"Olaf sees Bryn shivering and offers to go and fetch firewood." '
+                    . $example
                     . 'Use as few lines as the direction needs, at most five, and at most three actions. '
                     . 'Do not invent actors or important facts, '
                     . 'and never decide what the player says or does. ' . $playerLine
@@ -442,6 +456,7 @@ try {
                 $reply->data,
                 $evidence,
                 $rentFees,
+                $spectating,
             );
             if ($plan['actions'] !== []) {
                 $decision = ConfigManager::usableDecisionConnectorId((new ConfigManager())->get(ConfigManager::LLM_DECISIONS));

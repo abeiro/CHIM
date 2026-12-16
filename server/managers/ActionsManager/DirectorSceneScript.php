@@ -63,6 +63,7 @@ final class DirectorSceneScript
         array $model,
         array $evidence = [],
         array $sealedFees = [],
+        bool $spectating = false,
     ): array {
         if (array_keys($model) !== ['lines', 'actions'] && array_keys($model) !== ['actions', 'lines']) {
             $allowed = ['lines' => true, 'actions' => true];
@@ -89,7 +90,7 @@ final class DirectorSceneScript
         }
         $kept = [];
         foreach ($lines as $index => $line) {
-            $kept[] = self::line($line, $index + 1, $byToken);
+            $kept[] = self::line($line, $index + 1, $byToken, $spectating);
         }
 
         $boundActions = [];
@@ -239,9 +240,10 @@ final class DirectorSceneScript
      * @param array<string, list<string>> $typedSpeakers Action id => speaker tokens.
      * @return array<string, mixed>
      */
-    public static function responseSchema(array $speakerIds, array $actionIds, array $typedSpeakers = []): array
+    public static function responseSchema(array $speakerIds, array $actionIds, array $typedSpeakers = [], bool $spectating = false): array
     {
-        $listeners = array_values(array_unique([...$speakerIds, self::PLAYER]));
+        // In spectator mode the player is not there; a cast of one still needs a listener, and its line stays the player's.
+        $listeners = $spectating && count($speakerIds) > 1 ? $speakerIds : array_values(array_unique([...$speakerIds, self::PLAYER]));
         $actionItem = self::actionSchema($speakerIds, $actionIds, $typedSpeakers);
 
         return [
@@ -280,10 +282,12 @@ final class DirectorSceneScript
     /**
      * Checks one planned line and binds it to the admitted actor.
      *
+     * In spectator mode a line to the player or to oneself goes to the next actor of the cast instead, when there is one.
+     *
      * @param array<string, array{token: string, order: int, rid: string, character_id: int, name: string}> $byToken
      * @return array<string, mixed>
      */
-    private static function line(mixed $line, int $number, array $byToken): array
+    private static function line(mixed $line, int $number, array $byToken, bool $spectating = false): array
     {
         if (!is_array($line) || array_is_list($line)) {
             throw new InvalidArgumentException("Director scene line {$number} is not an object.");
@@ -302,6 +306,10 @@ final class DirectorSceneScript
         $instruction = trim($instruction);
         if ($instruction === '' || mb_strlen($instruction) > self::MAX_LINE_CHARS || preg_match('/\p{Cc}/u', $instruction) === 1) {
             throw new InvalidArgumentException("Director scene line {$number} has an instruction the plan cannot carry.");
+        }
+        if ($spectating && ($listener === $speaker || $listener === self::PLAYER) && count($byToken) > 1) {
+            $tokens = array_keys($byToken);
+            $listener = $tokens[(array_search($speaker, $tokens, true) + 1) % count($tokens)];
         }
         if ($listener === $speaker) {
             // A remark to oneself is heard by the player, who is always there. It does not cost the whole scene.
