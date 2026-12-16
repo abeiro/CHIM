@@ -66,19 +66,23 @@ are ready at once; nothing waits for a server answer. Starting the new epoch wit
 request of the old game, stops its speech and push-to-talk take, and drops late answers of the old
 game. `save/created` and `save/loaded` are plain messages sent in order with `type`,
 `playthrough_id`, `gamets` and the `session_id` (a save made before any session sends none); the
-plugin never waits for them, reads them back or resends them. A save message that is lost (server
-down, an error answer or a full queue) is not replayed, so the server's timeline can stay behind the
-game until a later save or load is delivered; the plugin adds no wait or retry for this.
+plugin never waits for them or reads them back. One exception: when the `save/loaded` of the game
+being played, or a new game's `save/created`, cannot reach the server at all (server down), it is
+sent again when the server link comes back, before anything else the reconnect sends
+(`save_state_resend` in the log). Any other lost save message (an error answer, a full queue, a later
+`save/created`) is not replayed, so the server's timeline can stay behind the game until a later save
+or load is delivered.
 
 Every save and every load also sends an optional `player` object: the character's `name`, the race
 display name (`race`), `level`, the current location's display name (`location`) and the SKSE save
 name (`save_file`). Text is cut to 64, 64, 128 and 256 bytes on a UTF-8 boundary, and a value that
 cannot be read is left out. The `save/created` sent at the start of a new game has none, because the
-character is only named in character creation; the first save after that carries it. After a
+character is only named in character creation; the first save after that carries it. It carries
+`"new_game": true` instead, so the server records no save point for a save that does not exist. After a
 successful `save/loaded` the game shows "Continuing <name>" ("your game" when the name is unknown).
-A save made before playthrough IDs existed gets a new ID when it loads; loading the same save file
-again in the same game session reuses that ID (`playthrough_reused` in the log), so one old save does
-not become several playthroughs.
+A save without a stored playthrough ID (made before playthrough IDs existed, or a test save made
+without the plugin) gets an ID made from its save file name (`playthrough_from_save` in the log), so
+loading the same save file again, even after the game restarts, keeps one playthrough.
 
 When relationship checkpoints are available, `save/loaded` also carries the co-save's
 `relationship_checkpoint` record (version 1) and, beside it, `relationship_retention: true`. The
