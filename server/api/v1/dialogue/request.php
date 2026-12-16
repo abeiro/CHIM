@@ -3113,7 +3113,9 @@ function directorSceneReply(
             $npcId,
             $line['speaker_name'],
             TurnKind::DIRECTOR,
-            ['instruction' => DirectorScenePerformance::turn($line, $said, $castNames, PlayerName::forDisplay()), 'situation' => ''],
+            ['instruction' => DirectorScenePerformance::turn(
+                $line, $said, $castNames, PlayerName::forDisplay(), (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true
+            ), 'situation' => ''],
             PromptManager::replyInstructions($language, DirectorScenePerformance::WORD_TARGET),
             $requestId
         );
@@ -3884,7 +3886,8 @@ function acceptRechat(array $wire): void
         $input += [
             'actors' => ['present' => rechatListeners($root, $speaker->rid, $rid->value)],
             // Kept apart from the actors so the follow-up's context event does not list the player as present.
-            'rechat_player' => $background ? null : rechatPlayer($root),
+            // In spectator mode the player is not there to be spoken to.
+            'rechat_player' => $background || (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true ? null : rechatPlayer($root),
             'rechat_audience' => $root['request_payload']['rechat_audience'],
             'rechat_child_mode' => $root['request_payload']['rechat_mode'],
             'rechat_root' => $root['request_id'],

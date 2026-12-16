@@ -6,8 +6,10 @@
  * Every unprompted source calls decide() once, before it admits its line:
  * idle (bored) lines, Rechat follow-ups, narrator welcome/random/bored lines,
  * companion, event and quest comments, Director moments, Background Life
- * conversations, combat barks and greetings. Two things can stop the line:
+ * conversations, combat barks and greetings. Three things can stop the line:
  *
+ * 0. Spectator mode (player.spectator): lines said to the player, idle lines,
+ *    comments and greetings, are skipped while the player is not there.
  * 1. NPC overrides: a muted or busy NPC (ActorOverrides) is taken out of the
  *    candidates, and a line core already gave to such an NPC is skipped.
  * 2. dialogue.unprompted.decide: a plugin may narrow the candidates or
@@ -22,6 +24,7 @@ namespace Chim\Managers\PluginManager;
 
 use Chim\Core\Entities\System\Npc;
 use Chim\Lib\Logger;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\UnpromptedDecisionPayload;
 
@@ -29,6 +32,8 @@ final class UnpromptedSpeech
 {
     public const SPEAK = 'speak';
     public const SKIP = 'skip';
+    // The kinds whose line is said to the player; spectator mode skips them.
+    private const TO_PLAYER_KINDS = ['idle', 'core_comment', 'greeting'];
 
     /**
      * Returns what happens to one unprompted line, and the candidates and speaker core may still use.
@@ -46,6 +51,9 @@ final class UnpromptedSpeech
         ?int $speakerId,
         ?PluginHost $host = null,
     ): array {
+        if (in_array($kind, self::TO_PLAYER_KINDS, true) && (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true) {
+            return self::answer(self::SKIP, $candidateIds, null, 'spectator', $kind);
+        }
         $hadCandidates = $candidateIds !== [];
         $silenced = ActorOverrides::silenced(array_values(array_filter([...$candidateIds, $speakerId], 'is_int')));
         $candidateIds = array_values(array_diff($candidateIds, $silenced));

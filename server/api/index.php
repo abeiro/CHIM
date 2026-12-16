@@ -760,6 +760,20 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         // so the NPC answers it and history keeps it (PlayerGhostwrite). Only the flag, dialogue.text and the kept
         // instruction change. The shape and the active playthrough are checked before the model is asked; a line for
         // another playthrough, or that no line could be written for, is refused, never spoken as typed.
+        // Spectator mode: the player is not there, so a line the player types or speaks, Auto Chat included, is refused
+        // before anything stores it. A Cheat Mode line directs the NPC instead of being said, so it still passes.
+        $spokenLine = ($decoded->type ?? null) === 'dialogue.request' && ($decoded->dialogue ?? null) instanceof stdClass
+            && in_array($decoded->dialogue->input_mode ?? null, ['standard', 'voice'], true)
+            && ($decoded->dialogue->compliance ?? null) === null
+            && (($decoded->dialogue->speaker_rid ?? null) === RuntimeId::PLAYER
+                || (($decoded->dialogue->speaker ?? null) instanceof stdClass && ($decoded->dialogue->speaker->rid ?? null) === RuntimeId::PLAYER));
+        if ($spokenLine) {
+            Database::boot();
+            if ((new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true) {
+                sendJsonResponse(409, ['error' => 'spectator']);
+                return;
+            }
+        }
         if (($decoded->dialogue ?? null) instanceof stdClass && property_exists($decoded->dialogue, PlayerGhostwrite::INSTRUCTION_FIELD)) {
             throw new InvalidArgumentException('dialogue.auto_chat_instruction is written only by the server.');
         }

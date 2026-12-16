@@ -210,7 +210,10 @@ try {
         $line = null;
         if ($verb === null) {
             $payload['result']['kind'] = 'director_no_action';
-            // No order fits, so the companion says what the instruction asks, in its own words, to the player.
+        }
+        // No order fits, so the companion says what the instruction asks, in its own words, to the player. In spectator
+        // mode the player is not there to be spoken to, so nothing is said.
+        if ($verb === null && (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) !== true) {
             $line = directorSpokenLine($input, $request->requestId, $rid->value, $npcId, $instruction, $cancelWhen);
             if ($cancelledDuringCall) {
                 return;

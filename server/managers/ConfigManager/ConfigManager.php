@@ -96,6 +96,8 @@ final class ConfigManager
     public const PLAYER_RESPEECH_STAGE_DIRECTIONS = 'player.respeech_stage_directions';
     // Lets a chat Auto Chat line replace the player's instruction with a generated player line (PlayerGhostwrite).
     public const PLAYER_AUTO_CHAT = 'player.auto_chat';
+    // Spectator mode: NPCs act as if the player were not there. The chat menu's Spectator switch sets it.
+    public const PLAYER_SPECTATOR = 'player.spectator';
 
     public const PLAYER_TTS = 'player.tts';
     public const PLAYER_INPUT_ASTERISKS = 'player.input_asterisks';
@@ -1031,6 +1033,10 @@ final class ConfigManager
         self::PLAYER_AUTO_CHAT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Let the chat’s Auto Chat mode turn an instruction into a spoken player line. The NPC answers, and history keeps, the generated line. Off refuses Auto Chat lines and the game says it is off; nothing is said.',
+        ],
+        self::PLAYER_SPECTATOR => [
+            'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Spectator mode: NPCs talk among themselves as if the player were not there. Prompts leave out the player, Director scenes never address the player, and lines typed or spoken by the player are refused. History and memories are kept.',
         ],
         self::PLAYER_RESPEECH => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,

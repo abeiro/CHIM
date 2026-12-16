@@ -355,6 +355,15 @@
                                 <span class="chatbox-mode-help" tabindex="0" aria-label="Vanilla Dialogue help" aria-describedby="chat-vanilla-dialogue-help">?</span>
                                 <div id="chat-vanilla-dialogue-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, vanilla dialogue-menu conversations and nearby ambient NPC chatter appear in chat and Recent Context and are added to AI context. When off, both are hidden and capture stops; normal dialogue and subtitles still work. Each save keeps its own choice.</div>
                             </div>
+                            <!-- Spectator mode, the server setting player.spectator. Disabled until the server reports it. -->
+                            <div class="focus-chatbox-capture-controls">
+                                <button id="chat-spectator" class="focus-btn focus-btn-capture is-pending" type="button" aria-pressed="mixed" disabled title="Spectator. Waiting for the current setting." aria-label="Spectator. Waiting for the current setting.">
+                                    <span>Spectator</span>
+                                    <span id="chat-spectator-state" class="capture-background-chat-state">&#8230;</span>
+                                </button>
+                                <span class="chatbox-mode-help" tabindex="0" aria-label="Spectator help" aria-describedby="chat-spectator-help">?</span>
+                                <div id="chat-spectator-help" class="chatbox-mode-shortcuts capture-background-chat-help" role="tooltip">When on, NPCs act as if you were not there: they talk among themselves, Director scenes leave you out, and nobody speaks to you or hears your lines. Director, Event Inject, Cheat Mode and the narrator still work. It stays on for every save until you turn it off.</div>
+                            </div>
                             </div>
                     </details>
                     <details class="chat-fold" data-fold="actions" open>
