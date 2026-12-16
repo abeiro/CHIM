@@ -28,8 +28,6 @@ namespace chim {
         // JavaScript functions: web -> native answer, native -> web state.
         static constexpr auto ANSWER_FUNCTION = "chim4ConfirmationAnswer";
         static constexpr auto SET_STATE_FUNCTION = "chim4ConfirmationSetState";
-        // Adds an item's picture to the open question; a page without it shows the question alone.
-        static constexpr auto SET_PICTURE_FUNCTION = "chim4ConfirmationSetPicture";
         // confirmation.js sets window.chim4ConfirmationVersion; only a page with this version is used.
         static constexpr auto PAGE_VERSION = "13";
         // Longest answer the page may send and longest question shown, in bytes.
@@ -129,10 +127,6 @@ namespace chim {
 
         // The question of argToken was withdrawn or expired: closes its dialog without an answer.
         static void close(std::uint64_t argToken, Kind argKind = Kind::PURCHASE);
-
-        // Shows argUrl, an item picture as a data URL, beside the question of argToken while its dialog is still open.
-        // The question is already on screen and never waits for it; nothing happens once that dialog has closed.
-        static void showPicture(std::uint64_t argToken, Kind argKind, const std::string& argUrl);
 
         // A load or revert closes the dialog; an accept still on its way is discarded.
         static void onGameEnding();

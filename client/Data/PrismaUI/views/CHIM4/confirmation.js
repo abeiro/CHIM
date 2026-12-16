@@ -9,9 +9,6 @@
     var NUMBER = /^[1-9][0-9]{0,19}$/;
     var MAX_JSON_LENGTH = 8192;
     var MAX_MESSAGE_LENGTH = 1024;
-    // An item picture is a JPEG data URL of about 30 KB.
-    var MAX_PICTURE_JSON_LENGTH = 262144;
-    var PICTURE_PREFIX = 'data:image/jpeg;base64,';
     // A click or key that was already on its way when the dialog appeared must not buy, give, submit,
     // resist, keep, delete or allow anything.
     var ARM_DELAY_MS = 400;
@@ -19,7 +16,6 @@
     var root = document.getElementById('chim-confirmation');
     var title = document.getElementById('confirmation-title');
     var message = document.getElementById('confirmation-message');
-    var picture = document.getElementById('confirmation-picture');
     var cancelButton = document.getElementById('confirmation-cancel');
     var acceptButton = document.getElementById('confirmation-accept');
     var giveButton = document.getElementById('confirmation-give');
@@ -142,13 +138,6 @@
         active = false;
         root.hidden = true;
         message.textContent = '';
-        clearPicture();
-    }
-
-    // Removes the item picture, so a later question never shows the picture of an earlier one.
-    function clearPicture() {
-        picture.hidden = true;
-        picture.removeAttribute('src');
     }
 
     // Shows only the buttons of nextKind and names the dialog for it. data-kind names the question
@@ -195,7 +184,6 @@
             || typeof state.message !== 'string' || state.message.length === 0
             || state.message.length > MAX_MESSAGE_LENGTH) { return; }
         opening = state.opening;
-        clearPicture();
         applyKind(KINDS[state.kind], state.kind);
         // Keep the action or count prominent and all supplied names as plain text.
         if (state.kind === 'connection' || state.kind === 'version' || state.kind === 'incompatible' || state.kind === 'pluginIssues' ||
@@ -217,17 +205,6 @@
         if (reader && typeof reader.announce === 'function') {
             reader.announce(state.message, {assertive: true});
         }
-    };
-
-    // Native picture entry point: {"opening", "url"}, the picture of the item the open question names, sent once
-    // it is drawn. The question is already shown without it; a picture for another opening is ignored.
-    window.chim4ConfirmationSetPicture = function (json) {
-        var state;
-        if (!active || typeof json !== 'string' || json.length > MAX_PICTURE_JSON_LENGTH) { return; }
-        try { state = JSON.parse(json); } catch (error) { return; }
-        if (!state || state.opening !== opening || typeof state.url !== 'string' || state.url.indexOf(PICTURE_PREFIX) !== 0) { return; }
-        picture.src = state.url;
-        picture.hidden = false;
     };
 
     // Cancel and the close control send the harmless answer of the open kind.

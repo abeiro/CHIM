@@ -12,7 +12,6 @@
 #include "core/Uuid.h"
 #include "features/connection/ServerHandshake.h"
 #include "features/references/ReferenceResolver.h"
-#include "features/vision/ItemPictures.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/Papyrus.h"
@@ -411,9 +410,7 @@ namespace chim {
         // gold_transferred is the only applied reason. A load drops the report instead of sending it.
         if (argApplied) {
             spdlog::info("give_gold_to_applied message_id={} amount={}", argPending.messageId, argPending.amount);
-            const auto notice = std::format("{} gives {} gold to {}.", argPending.giverName, argPending.amount, argPending.recipient.name);
-            notify(notice);
-            ItemPictures::addChatLine(notice, GOLD_FORM_ID);
+            notify(std::format("{} gives {} gold to {}.", argPending.giverName, argPending.amount, argPending.recipient.name));
             if (argPending.receipt) {
                 ActionReceipts::get().report(*argPending.receipt, ActionReceipts::Outcome::APPLIED, "gold_transferred");
             }

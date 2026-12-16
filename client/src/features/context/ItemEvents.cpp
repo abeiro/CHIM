@@ -13,10 +13,8 @@
 #include "features/references/ReferenceResolver.h"
 #include "features/saves/SaveState.h"
 #include "features/vision/BackgroundVision.h"
-#include "features/vision/ItemPictures.h"
 
 #include <algorithm>
-#include <format>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -504,26 +502,6 @@ namespace chim {
             NpcRegistration::registerActor(receiverRef->As<RE::Actor>());
             given.party = ContextEvents::party();
             queueTransfers(given, ContextEvents::currentGametm(), sent, dropped);
-            // The chat shows one line per named item given, in the order given, each with the item's picture.
-            std::vector<std::pair<RE::FormID, std::int32_t>> items;
-            for (const auto& move : argGift.moves) {
-                if (move.receiver != given.partnerFormId || move.count <= 0) {
-                    continue;
-                }
-                const auto known = std::ranges::find(items, move.base, &std::pair<RE::FormID, std::int32_t>::first);
-                if (known != items.end()) {
-                    known->second += move.count;
-                } else if (items.size() < MAX_GIFT_LINES) {
-                    items.emplace_back(move.base, move.count);
-                }
-            }
-            const auto receiverName = Text::limit(Text::from(receiverRef->GetDisplayFullName()), MAX_NAME_LENGTH);
-            for (const auto& [base, count] : items) {
-                const auto name = itemName(base);
-                if (!name.empty()) {
-                    ItemPictures::addChatLine(std::format("You give {} {} to {}.", count, name, receiverName), base);
-                }
-            }
         }
         spdlog::info("item_gift_closed token={} receiver={:08X} facts={} moves={} unnamed_items={} truncated={}", given.token, given.partnerFormId, sent,
             argGift.moves.size(), given.unnamedItems, argGift.truncated || given.truncated || dropped > 0);

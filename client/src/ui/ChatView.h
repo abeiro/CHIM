@@ -25,8 +25,6 @@ namespace chim {
         // JavaScript functions: web -> native command, native -> web updates.
         static constexpr auto COMMAND_FUNCTION = "chim4ChatCommand";
         static constexpr auto ADD_LINE_FUNCTION = "chim4ChatAddLine";
-        // Adds an item's picture to a line shown earlier; a page without it shows the line alone.
-        static constexpr auto SET_LINE_PICTURE_FUNCTION = "chim4ChatSetLinePicture";
         static constexpr auto SET_TARGET_FUNCTION = "chim4ChatSetTarget";
         static constexpr auto SET_STATUS_FUNCTION = "chim4ChatSetStatus";
         static constexpr auto SEND_RESULT_FUNCTION = "chim4ChatSendResult";
@@ -162,13 +160,8 @@ namespace chim {
 
         // Appends a line to the window's log. argKind is "player", "npc", "system" or "assistant" (an answer of the
         // in-game assistant, shown only, never part of the public history).
-        // History is displayed without announcing it as new dialogue. A line with argPicture above 0 may get a
-        // picture later through setLinePicture().
-        static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory = false,
-            std::uint64_t argPicture = 0);
-        // Adds argUrl, an item picture as a data URL, to the line added with argPicture. The page ignores it when that
-        // line is no longer shown.
-        static void setLinePicture(std::uint64_t argPicture, const std::string& argUrl);
+        // History is displayed without announcing it as new dialogue.
+        static void addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory = false);
         // Game thread, once a load is ready: reads the save's latest public lines from the server and shows them in
         // the Recent Context, oldest first, so the conversation picks up where it was saved.
         static void showRecentLines(const LoadSession& argSession);
