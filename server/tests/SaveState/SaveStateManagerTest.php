@@ -721,11 +721,11 @@ final class SaveStateManagerTest extends TestCase
     }
 
     /**
-     * Deleted branches do not count against the limit, so a kept branch outlives newer deleted ones.
+     * Only unanswered branches count against the limit, so a kept branch outlives newer deleted and unanswered ones.
      */
     public function testRetentionIgnoresDeletedBranches(): void
     {
-        $this->manager = new SaveStateManager($this->messages, 3, archiveGap: self::DAY, keptBranches: 2);
+        $this->manager = new SaveStateManager($this->messages, 3, archiveGap: self::DAY, keptBranches: 1);
         $this->save(1000);
         $rollback = function (): string {
             $this->recordEquip(1000 + 2 * self::DAY);

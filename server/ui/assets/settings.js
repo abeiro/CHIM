@@ -869,7 +869,7 @@ window.ChimSettings = (() => {
         'relationships.update_chance':'How often a finished conversation updates the NPC\'s relationship with you. 0 stops updates.',
         'relationships.never_clear_data':'Loading an older save of this playthrough keeps relationships NPCs learned later. Other playthroughs are never used.',
         'timeline.rollback_prompt_days':'Loading a save this far behind asks whether to keep the later events as a separate timeline. 0 always deletes them.',
-        'timeline.kept_branches':'How many other timelines each playthrough keeps. The oldest are deleted first.',
+        'timeline.kept_branches':'How many unanswered timelines each playthrough keeps. The oldest unanswered ones are deleted first; timelines you chose to keep stay.',
         'memory.compact_scene_history':'In Compact Chat, adds summaries of recent scenes before the conversation. Off makes prompts shorter.',
         'memory.compact_scene_history.limit':'How many recent scene summaries Compact Chat adds.',
         'memory.gap_memories.limit':'Adds a few memories from just before the recent conversation so nothing is missed. 0 adds none.',
