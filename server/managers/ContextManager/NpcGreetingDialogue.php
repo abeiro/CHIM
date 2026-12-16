@@ -29,6 +29,7 @@ use Chim\Drivers\Tts\Audio\VoiceFilter;
 use Chim\Drivers\Tts\Audio\VoiceFilterCatalog;
 use Chim\Drivers\Tts\Storage\AudioCache;
 use Chim\Lib\Logger;
+use Chim\Lib\PlayerName;
 use Chim\Managers\BookManager\CompanionReading;
 use Chim\Managers\CharacterManager\NpcDialogueAudio;
 use Chim\Managers\CharacterManager\NpcDialogueModel;
@@ -42,6 +43,7 @@ use Chim\Managers\MessageHandler\Message\MessageRequest;
 use Chim\Managers\MessageHandler\Message\MessageStatus;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Managers\PromptManager\PromptManager;
+use Chim\Managers\WorldManager\WorldManager;
 use Chim\Managers\ReferenceResolver\ActorReferenceResolver;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
@@ -103,21 +105,27 @@ final class NpcGreetingDialogue
      * @param Closure(): DateTimeImmutable|null $clock
      * @param Closure(array<string, mixed>, MessageRequest, Npc, string, int, DateTimeImmutable): (?string)|null $lines
      *        Replaces the conversation model. Production leaves this null.
+     * @param Closure(array<string, mixed>, int, string, string, array{instruction: string, situation: string}, string, string): array{messages: list<array{role: string, content: string}>, forced: array<string, string>}|null $prompt
+     *        Builds the whole dialogue prompt (unpromptedLinePrompt() in api/v1/dialogue/request.php) with the
+     *        greeting in place of a player's line. Without it the greeting is written from the profile alone.
      */
     public function __construct(
         private readonly MessageHandler $messages,
         ?Closure $clock = null,
         private readonly ?Closure $lines = null,
+        private readonly ?Closure $prompt = null,
     ) {
         $this->clock = $clock ?? static fn (): DateTimeImmutable => new DateTimeImmutable('now', new DateTimeZone('UTC'));
     }
 
     /**
      * Creates the handler the API uses. Database::boot() must have run.
+     *
+     * @param Closure|null $prompt The dialogue prompt builder; see the constructor.
      */
-    public static function createDefault(): self
+    public static function createDefault(?Closure $prompt = null): self
     {
-        return new self(MessageHandler::createDefault());
+        return new self(MessageHandler::createDefault(), prompt: $prompt);
     }
 
     /**
@@ -256,6 +264,7 @@ final class NpcGreetingDialogue
                 'message_id' => $message->id,
                 'expires' => $expires,
                 'anchor_key' => $anchorKey,
+                'anchor_gamets' => $anchorGamets,
             ];
         }, serializeDialogue: true);
 
@@ -270,7 +279,7 @@ final class NpcGreetingDialogue
      * supplies the text and does not call a provider.
      *
      * @param array<string, mixed> $input
-     * @param array{request: MessageRequest, message_id: int, expires: DateTimeImmutable} $accepted
+     * @param array{request: MessageRequest, message_id: int, expires: DateTimeImmutable, anchor_gamets?: int} $accepted
      */
     public function generate(array $input, array $accepted): void
     {
@@ -292,7 +301,7 @@ final class NpcGreetingDialogue
             $ttsId = false;
             $text = $this->lines !== null
                 ? ($this->lines)($input, $request, $npc, $name, $llmId, $expires)
-                : $this->line($input, $request, $npc, $name, $llmId, $expires, $ttsId);
+                : $this->line($input, $request, $npc, $name, $llmId, $expires, $ttsId, $accepted['anchor_gamets'] ?? 0);
             if ($text === null || !$current()) {
                 return;
             }
@@ -430,7 +439,36 @@ final class NpcGreetingDialogue
     }
 
     /**
+     * Tells the NPC what to say now, in place of a player's line: a greeting after the time apart.
+     *
+     * The time is counted from the anchor (the last direct exchange or heard greeting); with no anchor the
+     * NPC is told it has not talked with the player in a long while.
+     *
+     * @return array{instruction: string, situation: string}
+     */
+    public static function turn(int $gamets, int $anchorGamets): array
+    {
+        $player = PlayerName::forDisplay();
+        $days = intdiv(max(0, $gamets - $anchorGamets), WorldManager::GAMETS_PER_DAY);
+        $apart = $anchorGamets <= 0
+            ? "You have not talked with {$player} in a long while."
+            : "The last time you talked with {$player} was about {$days} days ago.";
+
+        return [
+            'instruction' => "{$player} has just come back to where you are. {$apart} On your own initiative, greet "
+                . "{$player} in one brief sentence, at most " . self::MAX_WORDS . ' words, the way you would after that '
+                . 'time apart: from what you remember of them, how things stood between you, and where you are now. '
+                . 'Write only the words you say aloud: no actions, gestures or stage directions, and no asterisks. '
+                . 'Do not address anyone else, do not repeat what you already said, and do not invent facts.',
+            'situation' => '',
+        ];
+    }
+
+    /**
      * Asks the NPC's conversation model for one sentence.
+     *
+     * With the dialogue prompt builder the NPC sees what an ordinary reply sees (profile, memories, history,
+     * place and scene), with the greeting as its turn. Without it, only the profile.
      *
      * @param array<string, mixed> $input
      */
@@ -442,22 +480,34 @@ final class NpcGreetingDialogue
         int $llmId,
         DateTimeImmutable $expires,
         int|false|null &$ttsId,
+        int $anchorGamets,
     ): ?string {
-        $language = NpcVoice::replyLanguage(new ConfigManager(), $input['speaker_character_id'], $ttsId);
-        $profile = array_intersect_key(
-            $npc->getProfileTexts(),
-            array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
-        );
-        $prompt = [
-            ['role' => 'system', 'content' => "Speak as {$name}. The player has come back after some time away. "
-                . 'Greet them in one brief sentence, at most ' . self::MAX_WORDS . ' words, spoken aloud. No actions. '
-                . 'Do not claim a fight, a quest, or facts you were not given. '
-                . PromptManager::replyInstructions($language, self::MAX_WORDS)],
-            ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
-            ['role' => 'user', 'content' => '[Game event: The player is here again. Give your brief greeting now.]'],
-        ];
-        // The every-turn hooks see the greeting as turnKind greeting (API 1.6).
-        $prompt = self::turnHooks($input, $name)->prompt($request->requestId, $prompt);
+        $npcId = $input['speaker_character_id'];
+        $language = NpcVoice::replyLanguage(new ConfigManager(), $npcId, $ttsId);
+        $replyInstructions = PromptManager::replyInstructions($language, self::MAX_WORDS);
+        $turn = self::turn($input['gamets'], $anchorGamets);
+        $hooks = self::turnHooks($input, $name);
+        $forced = [];
+        if ($this->prompt !== null) {
+            ['messages' => $prompt, 'forced' => $forced] = ($this->prompt)(
+                $input, $npcId, $name, TurnKind::GREETING, $turn, $replyInstructions, $request->requestId
+            );
+            // The context sections hook already ran inside the builder; the message hooks still run (API 1.6).
+            $prompt = $hooks->messages($request->requestId, $prompt);
+        } else {
+            $profile = array_intersect_key(
+                $npc->getProfileTexts(),
+                array_flip(['prompt_head', 'short_description', 'bio', 'personality', 'home', 'speech_style', 'custom'])
+            );
+            $prompt = [
+                ['role' => 'system', 'content' => "Speak as {$name}. " . $turn['instruction'] . ' ' . $replyInstructions],
+                ['role' => 'system', 'content' => 'Character profile: ' . json_encode($profile, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)],
+                ['role' => 'user', 'content' => '[Game event: The player is here again. Give your brief greeting now.]'],
+            ];
+            // The every-turn hooks see the greeting as turnKind greeting (API 1.6).
+            $prompt = $hooks->prompt($request->requestId, $prompt);
+            $forced = $hooks->forcedReplyFields();
+        }
         $parser = new DialogueResponseParser(speechOnly: true);
         $llmRequest = new LLMRequest(
             messages: $prompt,
@@ -473,7 +523,8 @@ final class NpcGreetingDialogue
         $response = LLMWrapper::forDialogue($llmId)->run($llmRequest, function () use ($expires): bool {
             return $this->now() < $expires;
         });
-        $data = $response?->data;
+        // The reply fields a plugin forced for this line replace the model's own.
+        $data = is_array($response?->data) ? $forced + $response->data : null;
         $text = trim(is_string($data['message'] ?? null) ? $data['message'] : '');
         return UnpromptedLine::read($text);
     }

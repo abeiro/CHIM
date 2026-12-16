@@ -20,7 +20,11 @@ if (($route ?? 'dialogue/request') !== 'dialogue/request' || ($privateCompanionC
 }
 $greetingInput = NpcGreetingDialogue::validate($input);
 Database::boot();
-$greetings = NpcGreetingDialogue::createDefault();
+// The greeting is written from the whole dialogue prompt, as a bored line is (unpromptedLinePrompt() in request.php).
+$greetings = NpcGreetingDialogue::createDefault(
+    static fn (array $input, int $npcId, string $name, string $kind, array $turn, string $reply, string $requestId): array =>
+        unpromptedLinePrompt($input, $npcId, $name, $kind, $turn, $reply, $requestId, withoutIdleActions: true)
+);
 $greetingDecision = $greetings->accept($greetingInput);
 if ($greetingDecision['outcome'] === NpcGreetingDialogue::INACTIVE) {
     sendErrorResponse(409, 'inactive_playthrough');

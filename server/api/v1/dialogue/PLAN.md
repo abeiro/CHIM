@@ -3002,6 +3002,13 @@ lines, and lines whose source is `companion_comment`, `npc_greeting`,
 `combat_bark`, `npc_bored` or `quest_comment` do not count. A menu line that
 only carries `quest_rid` still counts.
 
+The line is written from the whole dialogue prompt, as a bored line is
+(`unpromptedLinePrompt()`: profile, memories, history, place and scene), with
+the greeting as the NPC's turn in place of a player's line. The turn tells the
+NPC how many game days have passed since the anchor (or that it has not talked
+with the player in a long while when there is none). Plugin hooks see it as
+turn kind `greeting`.
+
 An admission leases that anchor for 90 seconds and queues one
 `companion_comment` message for 15 seconds. The result is one `speech`
 object, `requires_audio: false`, and no narration parts. Its `kind` and the
