@@ -237,7 +237,7 @@ equipped and inventory items.
   (`client/src/features/vision/ItemDescriptions`). Each item is asked about
   once per game start, one at a time, never in combat, menus or dialogue;
   background items also wait while an NPC speaks. Background asks are at least
-  15 seconds apart, a background picture is followed by a 60-second pause, and
+  5 seconds apart, a background picture is followed by a 60-second pause, and
   at most 30 background pictures are drawn per game start.
 - **Switch.** `vision.items.enabled` (default on) is the one switch, in the web
   Settings page and in the game's CHIM Settings (Vision tab, "Item

@@ -53,7 +53,7 @@ namespace chim {
         static constexpr std::size_t MAX_SCANNED_ACTORS = 8;
         // Background items: the shortest time between two asks, the pause after one that drew a still, and the most
         // stills drawn in one game start.
-        static constexpr std::chrono::seconds BACKGROUND_INTERVAL{15};
+        static constexpr std::chrono::seconds BACKGROUND_INTERVAL{5};
         static constexpr std::chrono::seconds BACKGROUND_STILL_PAUSE{60};
         static constexpr int MAX_BACKGROUND_STILLS = 30;
 
