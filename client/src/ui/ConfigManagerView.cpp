@@ -70,9 +70,12 @@ namespace chim {
         constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
             "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
-        constexpr std::array<std::string_view, 7> MCM_FLAGS = {"Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+        constexpr std::array<std::string_view, 8> MCM_FLAGS = {"Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
             "LipSync.BetterFacialAnimations", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled"};
-        constexpr std::array<std::string_view, 11> MCM_NUMBERS = {"Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
+        constexpr std::array<std::string_view, 23> MCM_NUMBERS = {
+            "Npcs.Humanoids", "Npcs.Followers", "Npcs.Undead", "Npcs.Daedra", "Npcs.Dragons", "Npcs.Automatons",
+            "Npcs.Creatures", "Npcs.Wildlife", "Npcs.Pets", "Npcs.Children", "Npcs.Guards", "Npcs.Merchants",
+            "Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
             "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
             "Seat.SearchRadius", "Seat.DurationGameHours", "Chat.ContextCorner", "Menu.InfoHudCorner"};
         constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};

@@ -6,8 +6,7 @@
  * The actor reference (rid) decides the NPC: an already registered reference
  * keeps its character_id, and a new one gets a new NPC. Stored values are
  * never overwritten; only empty actor fields are filled in. There are two
- * exceptions. npc.activation "manual" (the player's activation key) turns an
- * inactive NPC active, and nothing turns an active NPC inactive. And a
+ * exceptions. Activation follows client discovery and explicit key choices. A
  * registered plugin NPC that arrives under another name takes that name, with
  * or without npc.previous_name, because mods such as RealNames Extended can
  * give the same reference a new name on every load. The activation is kept in core_npc.metadata, so loading an
@@ -346,15 +345,14 @@ final class NpcRegistrar
     /**
      * Activates the NPC when the player asked for it or the policy allows it, and returns its activation.
      *
-     * An NPC that is already active stays active with the reason it was
-     * activated with, whatever this request says. When the policy does not
-     * activate an inactive NPC, nothing is stored and the policy's reason is
-     * returned, so a later "manual" request or a changed policy still can.
-     *
+     * Key choices survive later discovery. Resolve both under the metadata row lock.
      * @return array{active: bool, reason: string|null}
      */
     private function activate(int $characterId, ReferenceResolution $actor, NpcRegistrationRequest $request): array
     {
+        if ($request->activation === NpcActivation::ManualOff) {
+            return Npc::activate($characterId, NpcActivation::ManualOff->value, false);
+        }
         if ($request->activation === NpcActivation::Manual) {
             return Npc::activate($characterId, NpcManagementPolicy::ACTIVATED_MANUALLY);
         }
@@ -362,6 +360,9 @@ final class NpcRegistrar
         $inactiveReason = $this->policy->inactiveReasonFor($actor, $request);
         if ($inactiveReason === null) {
             return Npc::activate($characterId, NpcManagementPolicy::ACTIVATED_BY_POLICY);
+        }
+        if ($request->activation === NpcActivation::Inactive) {
+            return Npc::activate($characterId, $inactiveReason, false);
         }
         $stored = Npc::findActivation($characterId);
 

@@ -282,17 +282,12 @@ class Npc extends AbstractNpc
     }
 
     /**
-     * Marks the NPC active with the given reason unless it already is, and returns its activation afterwards.
-     *
-     * The activation is stored in metadata.active and
-     * metadata.activation_reason. An NPC that is already active keeps the
-     * reason it was activated with.
-     *
+     * Apply activation under the metadata row lock, preserving key choices during discovery.
      * @return array{active: bool, reason: string|null}
      */
-    public static function activate(int $characterId, string $reason): array
+    public static function activate(int $characterId, string $reason, bool $active = true): array
     {
-        return NpcDAO::activate($characterId, $reason);
+        return NpcDAO::activate($characterId, $reason, $active);
     }
 
     /**

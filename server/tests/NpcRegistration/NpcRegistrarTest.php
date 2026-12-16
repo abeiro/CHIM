@@ -302,6 +302,23 @@ final class NpcRegistrarTest extends TestCase
         $this->assertSame(['active' => true, 'activation_reason' => 'manual'], $this->storedMetadata($first->characterId));
     }
 
+    // The key overrides both discovery modes, including repeated registration.
+    public function testDiscoveryAndKeyToggle(): void {
+        foreach ([
+            ['auto', true, 'policy'],
+            ['inactive', false, 'inactive'],
+            ['manual', true, 'manual'],
+            ['inactive', true, 'manual'],
+            ['manual_off', false, 'manual_off'],
+            ['auto', false, 'manual_off'],
+            ['manual', true, 'manual'],
+        ] as [$mode, $active, $reason]) {
+            $result = $this->register(['activation' => $mode]);
+            $this->assertSame([$active, $reason], [$result->active, $result->activationReason]);
+            $this->assertSame(['active' => $active, 'activation_reason' => $reason], $this->storedMetadata($result->characterId));
+        }
+    }
+
     /**
      * A new NPC registered with the activation key is active by hand; an NPC already active keeps its reason.
      */

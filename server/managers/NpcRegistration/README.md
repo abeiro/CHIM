@@ -60,7 +60,7 @@ Biography autofill leaves matched and previously imported stock profiles alone.
 | `voice_id` | no | The NPC's voice type editor ID (`BGSVoiceType`), up to 128 characters, such as `femaleeventoned` or `malenord`. Stored lowercased and trimmed in `core_npc.voiceid`, and used as the TTS voice name of the NPC's replies. Omit it when the NPC has no voice type. |
 | `voice_type_rid` | no | FormID of the voice type, as hexadecimal text. Accepted for diagnostics only because load order can change. Omit it when the NPC has no voice type. |
 | `factions` | no | List of every faction the actor belongs to: `{"rid", "plugin", "name", "rank", "vendor"?, "crime"?}`. `rid` and `plugin` are the faction's, checked like the actor's; `name` is its display name and may be empty; `rank` is 0 to 127. Up to 128 entries, and an unusable one is left out. A list, also `[]`, replaces the NPC's stored factions; without the field they stay. A value that is not a list is a `400`. See `../FactionManager/README.md`. |
-| `activation` | no | `auto` (default when absent or null): the server's policy decides whether the NPC becomes active. `manual`: the player pressed the activation key on this NPC; the server activates it whenever it can register it, even if the policy would not. Any other value (including `""` or `"MANUAL"`) is a `400`. See section 5. |
+| activation | no | auto (default), inactive, manual or manual_off. Other strings return 400. See section 5. |
 | `kind` | no | `object` registers a world object the player turned into an NPC (Make this an NPC); `rid` is then the object reference. Absent or null is an ordinary actor; any other value is a `400`. See section 6. |
 | `bio` | no | With `kind` `object` only: the player's short biography, up to 2000 characters, line breaks allowed. Written to `core_npc.npc_static_bio` when the NPC is created; later requests only fill an empty one. |
 
@@ -143,8 +143,7 @@ registered as usual. Registration keeps its plain rules: the same `rid`
 with `created: false`. Values already stored for an NPC are
 never overwritten; a repeated request only fills fields that were empty.
 This includes `voice_id`: a stored voice is never
-replaced or cleared by a later request. The exceptions are `activation:
-"manual"` (section 5) and a changed `name` (below).
+replaced or cleared by a later request. The exceptions are activation (section 5) and a changed `name` (below).
 
 **Paired release (2026-11-06).** `session_id` and `request_id` are required
 from this release on, and the guarded fields of the previous DLL
@@ -239,27 +238,36 @@ separate decision and does not change with activation.
 
 | Situation | `active` | `activation_reason` |
 |---|---|---|
-| `auto`, policy activates (today: every registered NPC) | `true` | `policy` |
-| `auto`, policy does not activate (no such rule yet; e.g. a future creature rule) | `false` | the policy's reason, e.g. `creature` |
-| `manual`, NPC registered | `true` | `manual` |
-| NPC was already active (any mode) | `true` | the reason it was activated with (`policy` or `manual`) |
-| `rejected` | `false` | the rejection `reason`, e.g. `player_reference`, `plugin_mismatch`, `unknown_plugin_prefix` |
-| `failed` | `false` | `null` |
+| Auto discovery (auto) | true | policy |
+| Manual discovery (inactive) | false | inactive |
+| Activate key on (manual) | true | manual |
+| Activate key off (manual_off) | false | manual_off |
+| Rejected or failed | false | rejection reason or null |
 
-Rules:
+Key choices survive later discovery, retries and renames. Both fields are stored
+in core_npc.metadata under a row lock and restored with the save. Repeated
+activation of an already active NPC preserves its original reason.
 
-- `manual` is the one exception to "a repeated request only fills empty
-  fields": a repeated `npc.add` with `activation: "manual"` for an NPC that
-  is registered but inactive makes it active.
-- Nothing deactivates an NPC: a later `auto` request, or a policy that would
-  now say no, leaves an active NPC active.
-- A rejected rid is never activated, even with `manual`: no NPC exists for it.
-- The activation is stored in `core_npc.metadata` (`active`,
-  `activation_reason`). It is part of the NPC's saved state, so loading an
-  older save restores the activation the NPC had at that save. An inactive
-  NPC has nothing stored: its reason is computed again on every request.
-- NPCs registered before activation existed have no stored activation; the
-  next `npc.add` (`auto`) activates them by policy.
+### Client rules
+
+In the NPC Activation page or [Npcs], use Auto (0), Manual (1) or Off (2).
+Off skips new discovery. The key can still register any valid actor. Restart
+after changing the rules. Hostility does not affect discovery.
+
+Never wins over Always, then legacy Races and extra ActorKeywords count as
+Always. The stock ActorTypeNPC keyword follows Humanoids. Lists use commas.
+Always and Never accept race or keyword editor IDs and actor base records
+such as Example.esp|012345. NamedOnly checks the unique flag.
+Followers take precedence, then dragons, automatons, daedra, undead, pets,
+wildlife, creatures and humanoids. Children, guards and merchants only restrict.
+Pets include horses, unique animals, dogs, huskies and domestic livestock.
+
+onActorLoaded and readActor admit Auto and Manual for registration.
+isAllowedKind admits new Auto actors and known active actors, including key
+overrides. DialogueRequests uses it for listening and answering, BglNearbyRpc
+for nearby candidates and registration, ActionEvents for witnesses and range,
+ContextEvents for speakers and nearby actors, CrimeEvents for witnesses and
+QuestMemory for followers. Each keeps its existing distance and safety checks.
 
 ## 6. Object NPCs (`kind: "object"`)
 

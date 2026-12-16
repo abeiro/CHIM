@@ -846,7 +846,7 @@ class NpcDAO
     }
 
     /**
-     * Sets metadata.active and metadata.activation_reason unless the NPC is already active, and returns the result.
+     * Sets metadata.active and metadata.activation_reason under a row lock, and returns the result.
      *
      * Like the voice type, the metadata JSON is read and written back under a
      * row lock, so other keys are kept and two requests cannot both activate
@@ -854,10 +854,10 @@ class NpcDAO
      *
      * @return array{active: bool, reason: string|null}
      */
-    public static function activate(int $characterId, string $reason): array
+    public static function activate(int $characterId, string $reason, bool $active = true): array
     {
         return self::getInstance()->entityManager->getConnection()->transactional(
-            static fn (): array => self::activateInTransaction($characterId, $reason)
+            static fn (): array => self::activateInTransaction($characterId, $reason, $active)
         );
     }
 
@@ -866,7 +866,7 @@ class NpcDAO
      *
      * @return array{active: bool, reason: string|null}
      */
-    private static function activateInTransaction(int $characterId, string $reason): array
+    private static function activateInTransaction(int $characterId, string $reason, bool $active = true): array
     {
         $connection = self::getInstance()->entityManager->getConnection();
         $lock = $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? ' FOR UPDATE' : '';
@@ -878,10 +878,14 @@ class NpcDAO
             return ['active' => false, 'reason' => null];
         }
         $metadata = self::decodeMetadata($stored);
-        if (($metadata['active'] ?? null) === true) {
-            return self::activationOf($metadata);
+        // Discovery follows the current client policy until the player explicitly toggles AI.
+        $current = self::activationOf($metadata);
+        $explicit = in_array($current['reason'], ['manual', 'manual_off'], true);
+        if (($explicit && in_array($reason, ['policy', 'inactive'], true)) ||
+            ($active && $current['active']) || (!$active && $current['reason'] === $reason)) {
+            return $current;
         }
-        $metadata['active'] = true;
+        $metadata['active'] = $active;
         $metadata['activation_reason'] = $reason;
         $connection->update(
             'core_npc',
@@ -984,7 +988,7 @@ class NpcDAO
         $active = ($metadata['active'] ?? null) === true;
         $reason = $metadata['activation_reason'] ?? null;
 
-        return ['active' => $active, 'reason' => $active && is_string($reason) ? $reason : null];
+        return ['active' => $active, 'reason' => is_string($reason) ? $reason : null];
     }
 
     private static function getInstance(): self

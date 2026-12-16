@@ -87,7 +87,7 @@ final class NpcRegistrationRequest
      * and an unusable entry is left out. Other fields, such as playthrough_id,
      * are ignored. voice_id (the voice type's editor ID, used as the TTS voice name)
      * is lowercased. activation is "auto" (the default when absent or null)
-     * or "manual"; any other value is refused. is_essential is an optional
+     * or another NpcActivation value. is_essential is an optional
      * boolean (null counts as not sent); any other value is refused. gamets, session_id and
      * request_id come from the top level of the request, as in dialogue
      * requests; both IDs are required UUIDs, trimmed and lowercased. kind is
@@ -147,7 +147,7 @@ final class NpcRegistrationRequest
             ? NpcActivation::Auto
             : (is_string($activation) ? NpcActivation::tryFrom($activation) : null);
         if ($activation === null) {
-            throw new InvalidArgumentException('The npc.activation field must be auto or manual.');
+            throw new InvalidArgumentException('The npc.activation field must be auto, inactive, manual or manual_off.');
         }
         $essential = $npc['is_essential'] ?? null;
         if ($essential !== null && !is_bool($essential)) {
