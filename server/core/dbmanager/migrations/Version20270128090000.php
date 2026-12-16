@@ -1,8 +1,14 @@
 <?php
 
 /**
- * Points the ACE-Step music preset at DwemerDistro's ACE-Step component (port 8026). Only a preset still on the old
- * default origin, http://127.0.0.1:8001, changes; an origin the user edited is kept. Running this again changes nothing.
+ * Adds the navmesh graph the game uploads for Background Life travel times, and the routes found on it.
+ *
+ * core_bgl_nav_graph keeps one graph per signature: the navmeshes of one load
+ * order as map nodes and walkable links (BglRoutes). core_bgl_nav_route caches
+ * the route between two catalog locations on one graph, or that there is none.
+ * Neither belongs to a playthrough: a graph describes the game's files, not a
+ * save. Routes go with their graph or either location. Running this again
+ * changes nothing.
  */
 declare(strict_types=1);
 
@@ -18,25 +24,41 @@ final class Version20270128090000 extends AbstractMigration
      */
     public function getDescription(): string
     {
-        return 'Point the ACE-Step music preset at the DwemerDistro port';
+        return 'Add the navmesh graph and the routes of Background Life travel';
     }
 
     /**
-     * Moves the untouched default origin to the new port.
+     * Creates both tables. Safe to run again.
      */
     public function up(Schema $schema): void
     {
         $this->addSql(
-            "UPDATE public.core_music_connector SET url = 'http://127.0.0.1:8026' "
-            . "WHERE driver = 'ace' AND url = 'http://127.0.0.1:8001'"
+            'CREATE TABLE IF NOT EXISTS public.core_bgl_nav_graph ('
+            . "signature VARCHAR(16) PRIMARY KEY CHECK (signature ~ '^[0-9a-f]{16}$'), "
+            . "plugins JSONB NOT NULL DEFAULT '[]', "
+            . "frames JSONB NOT NULL DEFAULT '[]', "
+            . 'graph TEXT NOT NULL, '
+            . 'node_count INTEGER NOT NULL, edge_count INTEGER NOT NULL, '
+            . 'created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL, last_seen_at TIMESTAMP(6) WITH TIME ZONE NOT NULL)'
+        );
+        $this->addSql(
+            'CREATE TABLE IF NOT EXISTS public.core_bgl_nav_route ('
+            . 'signature VARCHAR(16) NOT NULL REFERENCES public.core_bgl_nav_graph (signature) ON DELETE CASCADE, '
+            . 'from_location_id BIGINT NOT NULL REFERENCES public.core_location (location_id) ON DELETE CASCADE, '
+            . 'to_location_id BIGINT NOT NULL REFERENCES public.core_location (location_id) ON DELETE CASCADE, '
+            . "ends JSONB NOT NULL DEFAULT '[]', "
+            . 'length DOUBLE PRECISION DEFAULT NULL, points JSONB DEFAULT NULL, '
+            . 'created_at TIMESTAMP(6) WITH TIME ZONE NOT NULL, '
+            . 'PRIMARY KEY (signature, from_location_id, to_location_id))'
         );
     }
 
     /**
-     * Leaves the origin in place: it may be the user's saved setting by now.
+     * Drops both tables; the graphs and routes are lost until the game uploads its graph again.
      */
     public function down(Schema $schema): void
     {
-        $this->throwIrreversibleMigrationException('The ACE-Step origin may hold the user\'s saved setting.');
+        $this->addSql('DROP TABLE IF EXISTS public.core_bgl_nav_route');
+        $this->addSql('DROP TABLE IF EXISTS public.core_bgl_nav_graph');
     }
 }

@@ -235,7 +235,8 @@ final class BglDriveTest extends TestCase
         $moves = array_values(array_filter($manager->journal(self::PLAYTHROUGH, null, 50), static fn (array $entry): bool => $entry['kind'] === 'move'));
         self::assertSame('Lydia set out for Riverwood.', $moves[0]['text']);
         self::assertMatchesRegularExpression('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$/', $moves[0]['created_at'], 'the real time it was written');
-        self::assertSame(['action' => 'travel', 'place' => 'Riverwood', 'status' => 'executed', 'home' => false, 'intent' => null], $manager->overview(self::PLAYTHROUGH)[0]['drive']);
+        self::assertSame(['action' => 'travel', 'place' => 'Riverwood', 'status' => 'executed', 'home' => false, 'intent' => null, 'route' => null],
+            $manager->overview(self::PLAYTHROUGH)[0]['drive'], 'no navmesh graph, so no route line');
         self::assertSame(self::DRAGONSREACH, $row['args']['home_location_id'], 'the drive started at Dragonsreach');
 
         // On her way, her position is due every quarter game hour instead of every hour, so her arrival is seen soon.

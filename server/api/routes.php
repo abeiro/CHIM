@@ -158,6 +158,11 @@ if ($route === 'bgl/map-tiles' && $method === 'POST') {
     return;
 }
 
+if ($route === 'bgl/nav-graph' && $method === 'POST') {
+    require __DIR__ . '/v1/bgl/nav-graph.php';
+    return;
+}
+
 if (str_starts_with($route, 'bgl/map-tile/') && $method === 'GET') {
     require __DIR__ . '/v1/bgl/map-tile.php';
     return;
