@@ -1179,8 +1179,13 @@ works: that NPC is the only candidate and counts as a follower. An event
 comment shares the post-combat comment's place: the same refusal while the
 player speaks, a narrator reply is pending or a companion reading is open, the
 same 15-second start limit, and the same cancellation by new input, a load or
-a lost connection. Its wording is the Prompts Manager entry **NPC game event
-comment** (`npc_event_comment`). The event itself is a `player.action`, so
+a lost connection. Its prompt is the whole dialogue prompt of the chosen NPC, as
+a bored line's (`unpromptedLinePrompt()`): the profile as dialogue shows it
+(dynamic biography and recent developments included), the relationship with the
+player, middle-term memory, the scene and the ordinary history
+(`context.max_events`, `context.max_tokens`, without idle actions), with the
+event in place of a player's line and no actions. Its wording is the Prompts
+Manager entry **NPC game event comment** (`npc_event_comment`). The event itself is a `player.action`, so
 `context.include.player_action` still decides whether it reaches the NPCs'
 context.
 
