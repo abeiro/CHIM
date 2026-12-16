@@ -1415,7 +1415,7 @@ final class ConfigManager
         ],
         self::DIARY_LATEST_CONTEXT_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::PROFILE_ONLY,
-            'description' => "When this NPC answers your typed or spoken line, its latest requested diary entry is sent to its dialogue connector, or to this profile's Dialogue Fallback connector if the reply is retried there. What the NPC says and its ordinary action choices may reflect the entry. Writing diary entries is authorized separately. Only the NPC's assigned named profile turns this on.",
+            'description' => "When this NPC answers your typed or spoken line, its latest diary entry (requested or written automatically after a wait or sleep) is sent to its dialogue connector, or to this profile's Dialogue Fallback connector if the reply is retried there. What the NPC says and its ordinary action choices may reflect the entry. Writing diary entries is authorized separately. Only the NPC's assigned named profile turns this on.",
         ],
         self::OGHMA_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
