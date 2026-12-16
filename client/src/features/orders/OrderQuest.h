@@ -298,11 +298,15 @@ namespace chim {
         // True when the selected, current or run-once package of argActor is one of CHIM's.
         bool runsOwnPackage(RE::Actor& argActor) const;
 
+        // CHIM's actor alias (0) and marker alias (1) as the quest holds them now, or nullptr. They are read
+        // each time instead of kept from qualify(): starting a quest that was stopped rebuilds its alias
+        // objects, and a kept pointer then no longer matches the entry a fill makes.
+        RE::BGSRefAlias* actorAlias() const;
+        RE::BGSRefAlias* markerAlias() const;
+
         Fill fill = nullptr;
         Clear clear = nullptr;
         RE::TESQuest* quest = nullptr;
-        RE::BGSRefAlias* actorAlias = nullptr;
-        RE::BGSRefAlias* markerAlias = nullptr;
         // The pace set_pace last applied to this slot's follow packages.
         Pace currentPace = Pace::DEFAULT;
         // The preferred speeds qualify() read from the generated follow packages, restored by resetPace().
