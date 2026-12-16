@@ -1,7 +1,8 @@
 /**
- * CHIM Diaries as a diary book: one NPC's entries at a time, newest first under their Tamrielic date, from three sources
- * (asked for by the player, automatic after a wait or sleep when enabled, and read-only Background Life entries).
- * The diarist is chosen in a popup that lists the NPCs who have written; ‹ › step between them. Asking for an entry keeps
+ * CHIM Diaries: one NPC's entries at a time, newest first under their Tamrielic date, from three sources (asked for by
+ * the player, automatic after a wait or sleep when enabled, and read-only Background Life entries), laid out like
+ * Background Life History. The diarist is a toolbar select of the NPCs who have written; "Find another NPC…" opens a
+ * search popup for NPCs who have not written yet. Asking for an entry keeps
  * the same preview, explicit consent, send and cancel-by-operation-ID steps (api/v1/diary, RequestedDiaries), in a second
  * popup. Entry and line text is always set as text, never as HTML.
  */
@@ -25,12 +26,14 @@
         after_sleep: {label: 'After sleep', filter: 'automatic'},
         background_life: {label: 'Background Life', filter: 'background_life'},
     };
-    const FILTERS = [['all', 'All'], ['requested', 'Asked by you'], ['automatic', 'Waits and sleep'], ['background_life', 'Background Life']];
+    const FILTERS = [['all', 'All entries'], ['requested', 'Asked by you'], ['automatic', 'Waits and sleep'], ['background_life', 'Background Life']];
+    // The diarist select's option that opens the NPC search popup instead of choosing a diarist.
+    const FIND_OTHER = 'find';
     const SEARCH_PAGE = 20;
 
     const status = find('status'), alertBox = find('alert');
     const book = find('book'), askButton = find('ask'), pickButton = find('pick'), title = find('title');
-    const previous = find('prev'), next = find('next'), sub = find('sub'), filters = find('filters');
+    const sub = find('sub'), filterSelect = find('filter');
     const entriesBody = find('entries'), refreshButton = find('refresh'), bglLink = find('bgl-link');
     const picker = find('picker'), searchForm = find('search'), query = find('query'), pickerList = find('picker-list');
     const asker = find('asker'), askTitle = find('ask-title');
@@ -115,15 +118,8 @@
 
     // ---- The book's head: the diarist, ‹ ›, the Ask button, and the controls a running request locks ----
     const firstName = () => (state.name || '').split(/\s+/)[0] || 'this NPC';
-    const diaristIndex = () => state.diarists.findIndex(item => item.character_id === state.character);
     const setAuthorControls = () => {
-        const disabled = locked();
-        const at = diaristIndex();
-        pickButton.disabled = disabled;
-        previous.disabled = disabled || at <= 0;
-        next.disabled = disabled || at < 0 || at >= state.diarists.length - 1;
-        previous.title = previous.disabled ? '' : state.diarists[at - 1].name;
-        next.title = next.disabled ? '' : state.diarists[at + 1].name;
+        pickButton.disabled = locked() || !state.diaristsLoaded;
         askButton.hidden = state.character === null;
         refreshButton.disabled = state.character === null || state.phase === 'reload';
     };
@@ -144,7 +140,7 @@
     const authorName = () => el('span', {'data-rd-name': ''}, state.name || `NPC #${state.character}`);
     const renderCurrent = () => {
         if (state.character === null) {
-            title.textContent = 'CHIM Diaries';
+            title.textContent = 'Diaries';
         } else {
             title.textContent = state.name ? `${state.name}’s diary` : `Diary of NPC #${state.character}`;
             for (const node of mount.querySelectorAll('[data-rd-name]')) node.textContent = state.name || `NPC #${state.character}`;
@@ -155,7 +151,19 @@
         if (state.character === null) link.searchParams.delete('character');
         else link.searchParams.set('character', String(state.character));
         bglLink.setAttribute('href', link.pathname + link.search);
+        renderDiaristSelect();
         setAuthorControls();
+    };
+    // The diarist select: everyone who has written, most recent first, plus the chosen NPC when it has not written yet.
+    const renderDiaristSelect = () => {
+        const options = state.diarists.map(item => el('option', {value: String(item.character_id)}, `${item.name} (${item.entries})`));
+        if (state.character !== null && !state.diarists.some(item => item.character_id === state.character)) {
+            options.unshift(el('option', {value: String(state.character)}, state.name || `NPC #${state.character}`));
+        }
+        if (state.character === null) options.unshift(el('option', {value: ''}, state.diaristsLoaded ? 'Choose an NPC' : 'Loading diarists…'));
+        options.push(el('option', {value: FIND_OTHER}, 'Find another NPC…'));
+        pickButton.replaceChildren(...options);
+        pickButton.value = state.character === null ? '' : String(state.character);
     };
 
     const chooseAuthor = (character, name = '', {updateUrl = true} = {}) => {
@@ -413,20 +421,23 @@
         if (!['sending', 'unknown'].includes(state.phase) || !state.preview) return;
         const cancelOff = state.cancelState === 'pending' || ['cancelled', 'already_written'].includes(state.cancelState);
         const text = state.phase === 'sending' ? `${firstName()} is writing…` : 'No answer came back for the last request.';
-        entriesBody.prepend(el('section', {class: 'rd-day rd-writing', 'data-rd-writing': ''},
+        const writing = el('section', {class: 'rd-day rd-writing', 'data-rd-writing': ''},
             el('div', {class: 'rd-entry'},
                 el('div', {class: 'rd-meta'}, el('span', {class: 'rd-src', 'data-source': 'requested'}, 'Asked by you')),
                 el('p', {class: 'rd-writing-text'}, el('span', {class: 'rd-quill', 'aria-hidden': 'true'}, '✒'), ' ', text, ' ',
                     el('button', {type: 'button', class: 'rd-link', onclick: () => openAsker()}, 'Details'), ' ',
                     el('button', {type: 'button', class: 'rd-link', disabled: cancelOff, onclick: () => runCancel()},
-                        state.cancelState === 'pending' ? 'Cancelling…' : 'Cancel')))));
+                        state.cancelState === 'pending' ? 'Cancelling…' : 'Cancel'))));
+        const list = entriesBody.querySelector('.rd-list');
+        if (list) list.prepend(writing);
+        else entriesBody.prepend(el('div', {class: 'rd-list', 'data-rd-writing': ''}, writing));
     };
     // An entry splits into paragraphs at blank lines; each paragraph is set as text.
     const entryText = text => text.split(/\n\s*\n/).map(part => part.trim()).filter(Boolean).map(part => el('p', {text: part}));
     const entryNode = entry => el('div', {class: 'rd-entry', 'data-source': entry.provenance},
         el('div', {class: 'rd-meta'},
+            typeof entry.game_time === 'string' ? el('span', {class: 'rd-time'}, entry.game_time) : null,
             el('span', {class: 'rd-src', 'data-source': entry.provenance}, SOURCES[entry.provenance].label),
-            typeof entry.game_time === 'string' ? el('span', {}, entry.game_time) : null,
             el('span', {}, 'Written ', localTime(entry.written_at))),
         el('div', {class: 'rd-text'}, entryText(entry.text)));
     // The request popup's card for an entry it shows (an existing or a new one), which carries no game date.
@@ -438,11 +449,11 @@
     const renderBook = () => {
         const {entries, more, filter} = state.book;
         const present = new Set(entries.map(entry => SOURCES[entry.provenance].filter));
-        const chips = FILTERS.filter(([key]) => key === 'all' || present.has(key));
-        // Filters appear only when the loaded entries come from more than one place.
-        filters.hidden = chips.length < 3;
-        filters.replaceChildren(...chips.map(([key, label]) => el('button', {type: 'button', class: 'rd-chip', 'aria-pressed': String(filter === key),
-            onclick: () => { state.book.filter = key; renderBook(); }}, label)));
+        const choices = FILTERS.filter(([key]) => key === 'all' || present.has(key));
+        // The source filter appears only when the loaded entries come from more than one place.
+        filterSelect.hidden = choices.length < 3;
+        filterSelect.replaceChildren(...choices.map(([key, label]) => el('option', {value: key}, label)));
+        filterSelect.value = filter;
         const shown = entries.filter(entry => filter === 'all' || SOURCES[entry.provenance].filter === filter);
         const known = state.diarists.find(item => item.character_id === state.character);
         if (entries.length === 0) sub.textContent = '';
@@ -450,19 +461,19 @@
         else sub.textContent = `${entries.length}${more ? '+' : ''} ${entries.length === 1 ? 'entry' : 'entries'}`;
         const nodes = [];
         if (entries.length === 0) {
-            nodes.push(el('p', {class: 'rd-empty'}, authorName(), ' has not written anything in this playthrough yet.'),
-                el('button', {type: 'button', class: 'save-button rd-first', onclick: () => openAsker()}, `Ask ${firstName()} to write the first entry`));
+            nodes.push(el('p', {class: 'activity-empty'}, authorName(), ' has not written anything in this playthrough yet.'));
         } else {
-            // Entries are grouped under their game date, newest first.
+            // Entries are grouped under their game date, newest first, in one bordered list.
+            const list = el('div', {class: 'rd-list', role: 'region', 'aria-label': 'Diary entries'});
             let day = null;
             for (const entry of shown) {
                 if (!day || day.date !== entry.game_date) {
                     day = {date: entry.game_date, node: el('section', {class: 'rd-day'}, el('h3', {}, entry.game_date))};
-                    nodes.push(day.node);
+                    list.append(day.node);
                 }
                 day.node.append(entryNode(entry));
             }
-            if (shown.length === 0) nodes.push(el('p', {class: 'rd-empty'}, 'No entries of this kind are loaded yet.'));
+            nodes.push(shown.length ? list : el('p', {class: 'activity-empty'}, 'No loaded entry matches this filter.'));
             if (more) nodes.push(el('button', {type: 'button', class: 'secondary-button rd-older', onclick: () => loadEntries({older: true})}, 'Older entries'));
         }
         entriesBody.replaceChildren(...nodes);
@@ -476,7 +487,7 @@
         const offset = older ? state.book.entries.length : 0;
         book.setAttribute('aria-busy', 'true');
         refreshButton.disabled = true;
-        if (!older && (!state.entriesLoaded || !quiet)) entriesBody.replaceChildren(el('p', {role: 'status'}, 'Loading entries…'));
+        if (!older && (!state.entriesLoaded || !quiet)) entriesBody.replaceChildren(el('p', {class: 'activity-empty', role: 'status'}, 'Loading entries…'));
         if (!quiet) announce('Loading entries…');
         try {
             const body = {...scope(), offset};
@@ -527,9 +538,11 @@
 
     // ---- Diarists: the NPCs who have written, most recent first ----
     const renderNobody = () => {
-        sub.textContent = 'No NPC has written a diary entry in this playthrough yet.';
-        entriesBody.replaceChildren(el('p', {class: 'rd-empty'}, 'Choose an NPC to ask for the first entry.'),
-            el('button', {type: 'button', class: 'btn-secondary rd-first', onclick: () => openPicker()}, 'Choose an NPC'));
+        sub.textContent = '';
+        filterSelect.hidden = true;
+        entriesBody.replaceChildren(el('p', {class: 'activity-empty'}, 'No NPC has written a diary entry in this playthrough yet. ',
+            el('button', {type: 'button', class: 'rd-link', onclick: () => openPicker()}, 'Find an NPC'), ' to ask for the first one.'));
+        renderDiaristSelect();
         setAuthorControls();
     };
     const loadDiarists = async () => {
@@ -581,11 +594,10 @@
         const row = (character, name, detail) => el('li', {}, el('button', {type: 'button', class: 'rd-pick-row', 'aria-current': character === state.character ? 'true' : null,
             onclick: () => { picker.close(); if (character !== state.character) chooseAuthor(character, name); }},
             el('span', {class: 'rd-pick-name'}, name), detail ? el('span', {class: 'rd-pick-detail'}, detail) : null));
-        const nodes = [el('h3', {}, 'Have written')];
-        if (!state.diaristsLoaded) nodes.push(el('p', {class: 'rd-pick-none'}, 'Loading…'));
-        else if (wrote.length) nodes.push(el('ul', {}, wrote.map(item => row(item.character_id, item.name,
+        // Diarists are already in the toolbar select, so they are listed here only when they match a search.
+        const nodes = [];
+        if (text && wrote.length) nodes.push(el('h3', {}, 'Have written'), el('ul', {}, wrote.map(item => row(item.character_id, item.name,
             `${item.entries} ${item.entries === 1 ? 'entry' : 'entries'} · latest ${item.latest_date}`))));
-        else nodes.push(el('p', {class: 'rd-pick-none'}, text ? 'No diarist matches.' : 'No one has written yet.'));
         nodes.push(el('h3', {}, 'No entries yet'));
         if (!text) {
             nodes.push(el('p', {class: 'rd-pick-none'}, 'Type a name to find an NPC who has not written yet.'));
@@ -637,16 +649,15 @@
     };
 
     // ---- Wiring ----
-    pickButton.addEventListener('click', openPicker);
+    pickButton.addEventListener('change', () => {
+        const value = pickButton.value;
+        // The select keeps showing the current diarist; a choice takes effect through chooseAuthor or the search popup.
+        pickButton.value = state.character === null ? '' : String(state.character);
+        if (value === FIND_OTHER) openPicker();
+        else if (validCharacter(value) && Number(value) !== state.character) chooseAuthor(Number(value));
+    });
+    filterSelect.addEventListener('change', () => { state.book.filter = filterSelect.value; renderBook(); });
     askButton.addEventListener('click', openAsker);
-    previous.addEventListener('click', () => {
-        const at = diaristIndex();
-        if (at > 0) chooseAuthor(state.diarists[at - 1].character_id, state.diarists[at - 1].name);
-    });
-    next.addEventListener('click', () => {
-        const at = diaristIndex();
-        if (at >= 0 && at < state.diarists.length - 1) chooseAuthor(state.diarists[at + 1].character_id, state.diarists[at + 1].name);
-    });
     searchForm.addEventListener('submit', event => { event.preventDefault(); clearTimeout(searchTimer); searchOthers(); });
     query.addEventListener('input', () => {
         clearTimeout(searchTimer);
