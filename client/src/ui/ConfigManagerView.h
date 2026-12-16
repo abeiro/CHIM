@@ -43,7 +43,7 @@ namespace chim {
         // Native -> web answer of a command of the CHIM MCM tab, with every value that tab shows.
         static constexpr auto MCM_RESULT_FUNCTION = "chim4ConfigMcmResult";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "12";
+        static constexpr auto PAGE_VERSION = "13";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,

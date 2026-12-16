@@ -55,7 +55,8 @@
  * A state of an earlier opening or read, and a result of another save, are ignored.
  *
  * A global setting with the control "connector" is a choice among "options" [{"value", "label"}],
- * the connectors the server lists for it; "allowsNone" adds 0 for none.
+ * the connectors the server lists for it; "allowsNone" adds 0 for none. The setting with the control
+ * "favorites" holds the comma-separated keys of the starred settings the Common tab shows.
  *
  * What a save is checked against: a global setting, an override, the favorite switch and a profile's
  * chat model slots carry the value the edit was made over, and the server refuses the save when that
@@ -66,7 +67,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 12;
+    window.chim4ConfigVersion = 13;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -893,7 +894,18 @@
         byId('save-notice').hidden = canSave;
     }
 
-    // Global Settings: one tab per group, one card per part of the key, one row per setting.
+    // The Common tab of Global Settings shows the starred settings: the comma-separated keys of this
+    // setting, shared with the web Settings page. A star is an edit of it, saved with the other edits.
+    var FAVORITES_KEY = 'ui.favorite_settings';
+    var COMMON_GROUP = 'common';
+
+    // The starred keys as the page shows them: the unsaved edit when there is one.
+    function starredKeys(favorites) {
+        var value = favorites ? shown('globals', FAVORITES_KEY, favorites.value) : '';
+        return typeof value === 'string' && value !== '' ? value.split(',') : [];
+    }
+
+    // Global Settings: the Common tab, then one tab per group, one card per part of the key, one row per setting.
     function renderGlobals() {
         var tabs = byId('global-tabs');
         var sections = byId('global-sections');
@@ -904,8 +916,13 @@
             sections.appendChild(el('p', 'loading-row', isBroken('globals') ? 'Global settings are unavailable.' : 'Loading global settings...'));
             return;
         }
-        var groups = [];
-        data.settings.forEach(function (setting) { if (groups.indexOf(setting.group) < 0) { groups.push(setting.group); } });
+        var favorites = findSetting(data.settings, FAVORITES_KEY);
+        // Starring needs the list as text the plugin can save; an older plugin shows no stars.
+        var canStar = !!favorites && favorites.control === 'favorites' && typeof favorites.value === 'string';
+        var starred = canStar ? starredKeys(favorites) : [];
+        var settings = data.settings.filter(function (setting) { return setting.key !== FAVORITES_KEY; });
+        var groups = canStar ? [COMMON_GROUP] : [];
+        settings.forEach(function (setting) { if (groups.indexOf(setting.group) < 0) { groups.push(setting.group); } });
         if (groups.indexOf(globalGroup) < 0) { globalGroup = groups[0] || ''; }
         groups.forEach(function (group) {
             // Short group names are abbreviations (stt, tts, llm) and are written in capitals.
@@ -920,20 +937,56 @@
             });
             tabs.appendChild(tab);
         });
-        // Settings of a group are gathered in cards by the second part of their key.
+        var isCommon = globalGroup === COMMON_GROUP;
+        var shownSettings = isCommon
+            ? starred.map(function (key) { return findSetting(settings, key); }).filter(Boolean)
+            : settings.filter(function (setting) { return setting.group === globalGroup; });
+        if (isCommon) {
+            var intro = el('div', 'settings-section common-intro');
+            intro.appendChild(el('span', '', 'Starred settings'));
+            intro.appendChild(el('small', 'field-note', shownSettings.length
+                ? 'The settings you star here and on the web Settings page. Press a star to add or remove one, then Save.'
+                : 'No starred settings yet. Press the star beside any setting on the other tabs, then Save.'));
+            sections.appendChild(track('globals', FAVORITES_KEY, intro));
+        }
+        // Settings of a group are gathered in cards by the second part of their key; on Common, by group.
         var cards = {};
-        data.settings.forEach(function (setting) {
-            if (setting.group !== globalGroup) { return; }
+        shownSettings.forEach(function (setting) {
             var parts = setting.key.split('.');
             var name = parts.length > 2 ? parts[1].replace(/_/g, ' ') : 'general';
+            if (isCommon) { name = setting.group; }
             if (!cards[name]) {
                 cards[name] = el('section', 'settings-section');
-                cards[name].appendChild(el('h2', '', name.charAt(0).toUpperCase() + name.slice(1)));
+                cards[name].appendChild(el('h2', '', name.length <= 3 ? name.toUpperCase() : name.charAt(0).toUpperCase() + name.slice(1)));
                 sections.appendChild(cards[name]);
             }
             var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, setting.present ? '' : 'Default in use.');
             if (parts.length > 2) { spec.label = labelOf(parts.slice(1).join('.')); }
-            cards[name].appendChild(fieldRow('globals', setting.key, spec, setting.value, editable('globals')));
+            var row = fieldRow('globals', setting.key, spec, setting.value, editable('globals'));
+            if (!canStar) {
+                cards[name].appendChild(row);
+                return;
+            }
+            var isStarred = starred.indexOf(setting.key) >= 0;
+            var star = el('button', 'star-button' + (isStarred ? ' active' : ''), isStarred ? '★' : '☆');
+            star.type = 'button';
+            star.disabled = !editable('globals');
+            star.title = isStarred ? 'Remove from Common' : 'Add to Common';
+            star.setAttribute('aria-label', star.title + ': ' + spec.label);
+            star.setAttribute('aria-pressed', isStarred ? 'true' : 'false');
+            star.setAttribute('data-star', setting.key);
+            star.addEventListener('click', function () {
+                var keys = starredKeys(favorites).filter(function (key) { return key !== setting.key; });
+                if (!isStarred) { keys.push(setting.key); }
+                edit('globals', FAVORITES_KEY, favorites.value, {ok: true, value: keys.join(',')});
+                render();
+                var again = sections.querySelector('[data-star="' + setting.key + '"]');
+                if (again) { again.focus(); }
+            });
+            var line = el('div', 'starred-line');
+            line.appendChild(row);
+            line.appendChild(star);
+            cards[name].appendChild(line);
         });
         if (!canSave) { note('globals', READ_ONLY_NOTE, ''); }
     }

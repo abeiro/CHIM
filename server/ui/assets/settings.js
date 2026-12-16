@@ -415,6 +415,8 @@ window.ChimSettings = (() => {
     };
     // Tab keys stay as they were so saved links, bookmarks and other pages' links keep working; only the labels changed.
     const categories = {'global-connectors':'Models','voice':'Voice','prompt-rechat':'Conversations','context-knowledge':'Knowledge','ai-memory':'Memory','world':'World','lore':'Lore'};
+    // The Global page also has Common first: the starred settings, which profiles do not have.
+    const globalCategories = {'common':'Common',...categories};
     // Where each setting is shown: [Settings tab, group card]. Which model does a job lives in Models; whether a feature runs,
     // and how often, lives with that feature. Player voice defaults belong to the Player page only. Keys added later and not
     // listed here still appear, in an "Other settings" card of the tab their first key segment suggests.
@@ -1725,7 +1727,7 @@ window.ChimSettings = (() => {
     // Characters & World). No row, draft, kept-exception card or Save All touches them.
     // Also the settings edited elsewhere or not by players (the reviewed hidden list): the assistant bubble, NPC-only
     // rules, the open mic microphone and calibration the game sets, test-only modes and storage caps.
-    const unlistedSettings = new Set(['llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','context.include.first_meeting','context.include.nearby_items','context.include.power_awareness','context.include.player_identity','context.include.listener_factions','context.include.nearby_actor_factions','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch']);
+    const unlistedSettings = new Set(['ui.favorite_settings','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','context.include.first_meeting','context.include.nearby_items','context.include.power_awareness','context.include.player_identity','context.include.listener_factions','context.include.nearby_actor_factions','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // Settings most players never change; Global shows them after Show advanced.
     const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.types','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters']);
@@ -2989,7 +2991,7 @@ window.ChimSettings = (() => {
         // Global categories are links of the shell's Settings menu and Settings bar (components/top-nav.twig, settings-nav.twig); a
         // profile's categories are a smaller tab row inside its editor.
         const sectionLinks = [...document.querySelectorAll('.chim-top-nav [data-settings-section], .chim-navigation [data-settings-section], .chim-settings-nav [data-settings-section]')]
-            .filter((link) => Object.hasOwn(categories,link.dataset.settingsSection));
+            .filter((link) => Object.hasOwn(globalCategories,link.dataset.settingsSection));
         let activeTab = null;
         const categoryTabs = (available, label = 'Profile setting categories') => `
             <div class="pf-tabs" role="tablist" aria-label="${escape(label)}">
@@ -3269,7 +3271,7 @@ window.ChimSettings = (() => {
                 : keptProblem === 'invalid' ? '<p role="alert" class="settings-compat-note" data-kept-unread>The server reported an invalid protected settings record, so kept NPC exceptions are not shown.</p>' : '';
             container.innerHTML = `
                 <div class="settings-panels">
-                    ${Object.entries(categories).map(([key,label]) => `
+                    ${Object.entries(globalCategories).map(([key,label]) => `
                         <div class="settings-panel" id="panel-${key}" data-category="${key}" role="region" aria-label="${escape(label)}">
                             ${key === 'global-connectors' && connectorsHtml !== null ? connectorsHtml
                                 : groupCards(ordinary.filter((entry) => settingTab(entry) === key),(entry) => row(entry,key),'global-' + key,key,
@@ -3321,7 +3323,8 @@ window.ChimSettings = (() => {
                 inlineSection.querySelector('.settings-group-title')?.setAttribute('tabindex','-1');
             }
             mountInlinePrompts(token);
-            bindCategoryTabs(Object.entries(categories));
+            mountCommon(entries);
+            bindCategoryTabs(Object.entries(globalCategories));
             // Connectors: current values, mirrors and the typed picker over the rows wired above.
             disposeConnectors?.();
             disposeConnectors = null;
@@ -3329,7 +3332,7 @@ window.ChimSettings = (() => {
                 const globalEntries = new Map(entries.map((entry) => [entry.key,entry]));
                 // Chat modes list chat connectors only, as the chat fallback does.
                 const chatChoices = choicesFor({key:'llm.dialogue_fallback_connector_id'},data.choices);
-                const wired = connectorView.wire({container,uiBase,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories,activate,
+                const wired = connectorView.wire({container,uiBase,entryOf:(key) => globalEntries.get(key),choices:data.choices,itt,zeroOff,settingLabel,settingTab,categories:globalCategories,activate,
                     jevChoices:(key) => rowChoices.get(rowId(true,key)) ?? null,chatModes:Array.isArray(chatModes?.items) ? chatModes.items : null,chatChoices,
                     api:(path, body, method) => api(path,body,method)});
                 disposeConnectors = wired.dispose;
@@ -3337,7 +3340,7 @@ window.ChimSettings = (() => {
             // Global rows hold their own value; a row shows "Global" once it is saved, otherwise the built-in default applies.
             const globalNote = (row) => row.elements?.namedItem('mode')?.value === 'override' ? 'Global value' : 'Built-in default';
             // A moved row is found under its own page and opens it there.
-            mountFinder(container,findableRows((row) => relocated[row.dataset.key]?.[0] || categories[row.closest('[data-category]')?.dataset.category] || '',
+            mountFinder(container,findableRows((row) => relocated[row.dataset.key]?.[0] || globalCategories[row.closest('[data-category]')?.dataset.category] || '',
                 (row) => relocated[row.dataset.key] && movedCard?.hidden ? 'On the ' + relocated[row.dataset.key][0] + ' page' : globalNote(row))
                 .map((item) => ({...item,go:() => {
                     const home = relocated[item.row.dataset.key];
@@ -3345,6 +3348,88 @@ window.ChimSettings = (() => {
                     activate(item.row.closest('[data-category]').dataset.category); revealRow(item.row,item.control);
                 }})));
         }
+        // Common: the starred settings (ui.favorite_settings, shared with the in-game Settings window). A starred row is
+        // moved into the Common panel and put back where it was when unstarred; a star saves at once, apart from Save All.
+        const FAVORITES_KEY = 'ui.favorite_settings';
+        const mountCommon = (entries) => {
+            const panel = container.querySelector('#panel-common');
+            const stored = entries.find((entry) => entry.key === FAVORITES_KEY);
+            if (!panel || !stored) return;
+            let saved = {present:stored.override.present,value:String(stored.effective?.value ?? '')};
+            const listed = () => saved.value.split(',').filter(Boolean);
+            const labelOf = new Map(entries.map((entry) => [entry.key,settingLabel(entry.key)]));
+            panel.innerHTML = `<section class="settings-group content-section" data-group="Common" aria-labelledby="group-global-common">
+                <h2 class="settings-group-title" id="group-global-common">Common settings</h2>
+                <div class="provider-grid" data-common-rows><p class="settings-note">The settings you star, here and in the game's Settings window. Star a setting on any tab to add it; unstar it to put it back.</p>
+                <p class="settings-note" data-common-elsewhere hidden></p><p class="settings-note" data-common-empty hidden>No starred settings yet.</p></div></section>`;
+            const rows = panel.querySelector('[data-common-rows]');
+            const homes = new Map();
+            const forms = new Map([...container.querySelectorAll('form[data-scope="global"][data-key]')]
+                .filter((form) => !form.closest('[data-relocated]')).map((form) => [form.dataset.key,form]));
+            const place = () => {
+                const keys = listed();
+                for (const [key,home] of homes) {
+                    if (keys.includes(key)) continue;
+                    const form = forms.get(key);
+                    home.marker.replaceWith(form);
+                    form.dataset.category = home.category;
+                    form.classList.toggle('is-advanced',home.advanced);
+                    form.hidden = activeTab !== home.category;
+                    homes.delete(key);
+                }
+                for (const key of keys) {
+                    const form = forms.get(key);
+                    if (!form) continue;
+                    if (!homes.has(key)) {
+                        const marker = document.createComment('common:' + key);
+                        form.before(marker);
+                        homes.set(key,{marker,category:form.dataset.category,advanced:form.classList.contains('is-advanced')});
+                    }
+                    form.dataset.category = 'common';
+                    form.classList.remove('is-advanced');
+                    form.hidden = activeTab !== 'common';
+                    rows.append(form);
+                }
+                // Starred settings edited on another page (Player) are linked, not moved.
+                const elsewhere = keys.filter((key) => !forms.has(key) && labelOf.has(key));
+                const note = rows.querySelector('[data-common-elsewhere]');
+                note.hidden = !elsewhere.length;
+                note.innerHTML = elsewhere.length ? 'Also starred, on the <a data-settings-destination href="' + escape(uiBase)
+                    + '/configuration?tab=player">Player</a> page: ' + elsewhere.map((key) => escape(labelOf.get(key))).join(', ') + '.' : '';
+                rows.querySelector('[data-common-empty]').hidden = keys.length > 0;
+                for (const [key,form] of forms) {
+                    const star = form.querySelector('[data-favorite]');
+                    const on = keys.includes(key);
+                    star.textContent = on ? '★ Starred' : '☆ Star';
+                    star.setAttribute('aria-pressed',String(on));
+                }
+            };
+            for (const [key,form] of forms) {
+                const star = document.createElement('button');
+                star.type = 'button';
+                star.className = 'setting-action';
+                star.dataset.favorite = '';
+                star.setAttribute('aria-label','Show ' + (labelOf.get(key) || key) + ' on the Common tab');
+                (form.querySelector('[data-actions]') || form.querySelector('.setting-control') || form).prepend(star);
+                star.addEventListener('click', async () => {
+                    const keys = listed();
+                    const value = (keys.includes(key) ? keys.filter((item) => item !== key) : [...keys,key]).join(',');
+                    const status = form.querySelector('[data-status]');
+                    for (const other of container.querySelectorAll('[data-favorite]')) other.disabled = true;
+                    try {
+                        const result = await api('/config/' + encodeURIComponent(FAVORITES_KEY),{present:true,value,expected:saved});
+                        saved = {present:true,value:String(result?.item?.value ?? value)};
+                        if (status) status.textContent = '';
+                        place();
+                    } catch (error) {
+                        if (status) status.textContent = error.status === 409 ? 'Starred settings changed elsewhere. Reload Settings and try again.' : error.message;
+                    } finally {
+                        for (const other of container.querySelectorAll('[data-favorite]')) other.disabled = false;
+                    }
+                });
+            }
+            place();
+        };
         // Global Inline narration card: the optional Narrator voice and NPC voice prompts, when the prompt catalog lists
         // them, beside the shared one, and which one the mode now chosen in the card uses (staged or saved). A failed or slow read leaves the
         // shared link alone; nothing here changes a setting.

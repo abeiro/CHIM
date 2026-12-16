@@ -855,6 +855,14 @@ final class ConfigManager
     // after a wait or sleep it is near), through its profile's Diary Connector. An explicit grant on the NPC page
     // still counts on its own; an NPC set to Off writes only with such a grant. See managers/Diary/WAIT.md.
     public const DIARY_AUTO_ENABLED = 'diary.auto.enabled';
+    // The settings shown on the Common tab of both settings windows (web and in game), in order, comma separated.
+    public const UI_FAVORITE_SETTINGS = 'ui.favorite_settings';
+    private const MAX_FAVORITE_SETTINGS = 60;
+    private const DEFAULT_FAVORITE_SETTINGS = 'llm.conversation_mode,dialogue.reply_language,player.tts,player.voice_id,'
+        . 'player.respeech,player.menu_voice,player.auto_chat,dialogue.inline_narration.mode,conversations.enabled,'
+        . 'conversations.max_turns,conversations.background,dialogue.unprompted.max_per_10_minutes,'
+        . 'dialogue.companion_comments.enabled,dialogue.bored_event.chance,tts.filler_voices,speech.open_mic.enabled,'
+        . 'speech.open_mic.npc_voice_policy,speech.open_mic.pause_in_combat,vision.background.enabled';
     public const DIARY_PROMPT_DEFAULT = "Please write a short summary of #PLAYER_NAME# and #HERIKA_NAME#s last dialogues and events written above "
         . "into #HERIKA_NAME#s diary . WRITE AS IF YOU WERE #HERIKA_NAME#. Start the diary entry with the current date and time.";
 
@@ -2565,6 +2573,10 @@ final class ConfigManager
             'type' => 'multiline_text', 'default' => self::DIARY_PROMPT_DEFAULT, 'scopes' => [self::SCOPE_GLOBAL, self::SCOPE_PROFILE],
             'description' => 'Instruction for an automatic NPC diary after a wait. #HERIKA_NAME# is the NPC and #PLAYER_NAME# the player.',
         ],
+        self::UI_FAVORITE_SETTINGS => [
+            'type' => 'setting_key_list', 'default' => self::DEFAULT_FAVORITE_SETTINGS, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Settings shown on the Common tab of the web and in-game settings, in order. Star a setting to add it.',
+        ],
     ];
 
     /**
@@ -3994,6 +4006,9 @@ final class ConfigManager
                 ],
                 'choice' => ['type' => 'string', 'enum' => $setting['choices']]
                     + (isset($setting['choice_labels']) ? ['enumNames' => $setting['choice_labels']] : []),
+                // Comma-separated keys, so both settings windows can save it as one text value.
+                'setting_key_list' => ['type' => 'string', 'maxLength' => self::MAX_FAVORITE_SETTINGS * 64,
+                    'pattern' => '^([a-z0-9_.]+(,[a-z0-9_.]+)*)?$'],
                 'two_letter_language' => ['type' => 'string', 'minLength' => 2, 'maxLength' => 2, 'pattern' => '^[a-z]{2}$'],
                 // The driver's pattern without delimiters; maxLength counts characters, the 200-byte limit is checked on save.
                 'audio_tags' => ['type' => 'string', 'maxLength' => self::ELEVENLABS_MAX_AUDIO_TAGS_BYTES,
@@ -4750,6 +4765,20 @@ final class ConfigManager
         }
         if ($type === 'choice' && !in_array($value, self::SETTINGS[$key]['choices'], true)) {
             throw new InvalidArgumentException('Choose one of: ' . implode(', ', self::SETTINGS[$key]['choices']) . '.');
+        }
+        if ($type === 'setting_key_list') {
+            // Global settings that the catalog lists, each once, stored without spaces in the order given. A key that
+            // is no longer a listed global setting is dropped, not refused, so a star saved earlier never blocks a save.
+            if (!is_string($value)) {
+                throw new InvalidArgumentException("Configuration '{$key}' must be a comma-separated list of setting keys.");
+            }
+            $keys = array_values(array_unique(array_filter(array_map('trim', explode(',', $value)),
+                static fn (string $item): bool => $item !== $key && isset(self::SETTINGS[$item]) && self::isPublished($item)
+                    && in_array(self::SCOPE_GLOBAL, self::SETTINGS[$item]['scopes'], true))));
+            if (count($keys) > self::MAX_FAVORITE_SETTINGS) {
+                throw new InvalidArgumentException("Configuration '{$key}' lists more than " . self::MAX_FAVORITE_SETTINGS . ' settings.');
+            }
+            $value = implode(',', $keys);
         }
         if ($type === 'two_letter_language') {
             // Stored in lower case, as ElevenLabs takes it; blank is not a value, the setting is unset instead.
