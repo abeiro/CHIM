@@ -269,7 +269,7 @@
     };
     const retiredChip = (item) => item.retired ? chip('is-warn', 'Retired', 'Hidden from Skyrim from the next load on. Older saves keep it.') : null;
     const profileLabel = (id) => {
-        if (id === null) return 'Default profile';
+        if (id === null) return 'Server default';
         if (state.profiles === null) return state.profileError ? 'Profile ' + id : 'Loading…';
         return state.profiles.find((p) => p.id === id)?.label ?? 'Missing profile';
     };
@@ -1044,12 +1044,12 @@
                 profile.select.hidden = true;
                 profile.number.hidden = false;
                 profile.number.value = selected === null ? '' : String(selected);
-                profile.hint.textContent = state.profileError ? 'Profile names could not be loaded. Enter a profile number, or leave blank for the default profile.' : 'Loading profiles…';
+                profile.hint.textContent = state.profileError ? 'Profile names could not be loaded. Enter a profile number, or leave blank for the server default.' : 'Loading profiles…';
                 return;
             }
             profile.select.hidden = false;
             profile.number.hidden = true;
-            const options = [el('option', {value: '', text: 'Default profile'})];
+            const options = [el('option', {value: '', text: 'Server default'})];
             if (selected !== null && !state.profiles.some((p) => p.id === selected)) options.push(el('option', {value: String(selected), text: 'Missing profile (' + selected + ')'}));
             for (const p of state.profiles) options.push(el('option', {value: String(p.id), text: p.label}));
             profile.select.replaceChildren(...options);
