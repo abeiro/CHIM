@@ -106,6 +106,10 @@ namespace chim {
         std::uint64_t groupReadingEpoch = 0;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
+        // The reply's own emotion word in lower case ("angry", or an NPC's custom word) and its strength
+        // (weak 0.33, medium 0.66, strong 1). Sent to DCMF when DCMF Emotions is on; empty sends nothing.
+        std::string emotion;
+        float       emotionIntensity = 0.0f;
         // Named idle for an ordinary NPC line. Empty unless the reply carried a gesture that passed
         // the checks. The speaker plays it only after this line's voice has started.
         std::optional<ResolvedGesture> gesture;

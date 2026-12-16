@@ -69,8 +69,9 @@ namespace chim {
         constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
             "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
-        constexpr std::array<std::string_view, 9> MCM_FLAGS = {"Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
-            "LipSync.BetterFacialAnimations", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled", "Dialogue.SceneSafety"};
+        constexpr std::array<std::string_view, 10> MCM_FLAGS = {"Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+            "LipSync.BetterFacialAnimations", "LipSync.DCMFEmotions", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled",
+            "Dialogue.SceneSafety"};
         constexpr std::array<std::string_view, 21> MCM_NUMBERS = {
             "Npcs.Humanoids", "Npcs.Followers", "Npcs.Undead", "Npcs.Daedra", "Npcs.Dragons", "Npcs.Automatons",
             "Npcs.Creatures", "Npcs.Wildlife", "Npcs.Pets", "Npcs.Children", "Npcs.Guards", "Npcs.Merchants",
@@ -1786,7 +1787,8 @@ namespace chim {
         values["controls"] = std::move(controls);
         values["status"] = {{"version", Text::limit(Papyrus::getChimVersion(nullptr), MAX_LABEL_LENGTH)},
             {"connected", Papyrus::isServerConnected(nullptr)}, {"prisma", Papyrus::isDependencyLoaded(nullptr, "PrismaUI")},
-            {"betterFacialAnimations", Papyrus::isDependencyLoaded(nullptr, "BetterFacialAnimations")}};
+            {"betterFacialAnimations", Papyrus::isDependencyLoaded(nullptr, "BetterFacialAnimations")},
+            {"dcmf", Papyrus::isDependencyLoaded(nullptr, "DCMF")}};
         values["faction"] = Papyrus::getFactionExportProgress(nullptr);
         values["factionMessage"] = Text::limit(Papyrus::getFactionExportMessage(nullptr), MAX_TEXT_LENGTH);
         return values;
