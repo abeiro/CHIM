@@ -1079,6 +1079,10 @@ body {
     color: #b8b8c0;
 }
 
+.story-entry.vanilla {
+    font-style: italic;
+}
+
 .story-entry.system {
     color: #a9a9b2;
     font-style: italic;

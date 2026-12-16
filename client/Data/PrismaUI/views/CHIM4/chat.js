@@ -2609,6 +2609,9 @@
         row.className = 'story-entry ' + rowKind + (line.kind === 'assistant' ? ' assistant' : '');
         // Vanilla events have no editable conversation record. Keep them out of delete matching.
         if (line.kind === 'vanilla-player' || line.kind === 'vanilla-npc') {
+            // Replay can arrive before the first opening reports the loaded save's setting.
+            var confirmed = draftToken === line.context && vanillaEnabled !== null;
+            row.hidden = confirmed ? !vanillaEnabled : line.vanillaDialogue === false;
             row.className = 'story-entry vanilla ' + (line.kind === 'vanilla-player' ? 'player' : 'npc');
         }
         var body = document.createElement('div');
@@ -2630,12 +2633,16 @@
             row.appendChild(createLineDeleteButton(row));
         }
         log.appendChild(row);
-        if (row.classList.contains('npc') && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
+        if (!row.hidden && row.classList.contains('npc') && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
             var spoken = (typeof line.speaker === 'string' && line.speaker ? line.speaker + ': ' : '') + line.text;
             window.chimAnnounce('dialogue', line.context + ':' + spoken, spoken);
         }
         while (log.children.length > MAX_LINES) {
             log.removeChild(log.firstChild);
+        }
+        if (row.hidden) {
+            logEmpty.hidden = !!log.querySelector('.story-entry:not([hidden])');
+            return;
         }
         logEmpty.hidden = true;
         if (following) {
