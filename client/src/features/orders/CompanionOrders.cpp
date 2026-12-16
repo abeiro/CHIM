@@ -2166,9 +2166,26 @@ namespace chim {
         // CHIM's own alias is removed. Under a priority-100 quest, becoming or being a player teammate
         // does not end it: CHIM's packages outrank the follower system's, which takes over again after
         // the release. Under an earlier priority-10 set, becoming a player teammate ends it even with
-        // no other quest's alias, and any other quest's alias ends it.
-        if (actor->IsDead() || actor->IsCommandedActor() || actor->IsInCombat() || actor->GetCurrentScene() ||
-            (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) || quest.isShared(*actor)) {
+        // no other quest's alias, and any other quest's alias ends it. The log names which one took the NPC.
+        const char* takenBy = nullptr;
+        if (actor->IsDead()) {
+            takenBy = "dead";
+        } else if (actor->IsCommandedActor()) {
+            takenBy = "commanded";
+        } else if (actor->IsInCombat()) {
+            takenBy = "combat";
+        } else if (actor->GetCurrentScene()) {
+            takenBy = "scene";
+        } else if (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) {
+            takenBy = "teammate";
+        } else if (quest.isShared(*actor)) {
+            takenBy = "other_quest_alias";
+        }
+        if (takenBy) {
+            const auto* scene = actor->GetCurrentScene();
+            const auto* sceneQuest = scene ? scene->parentQuest : nullptr;
+            spdlog::info("companion_order_taken_over slot={} npc={:08X} by={} scene={:08X} scene_quest={:08X}", quest.slot(), actor->GetFormID(), takenBy,
+                scene ? scene->GetFormID() : 0, sceneQuest ? sceneQuest->GetFormID() : 0);
             endOrder(argSlot, "actor_taken_over");
             return;
         }

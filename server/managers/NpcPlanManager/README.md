@@ -34,7 +34,7 @@ Available on the web and in game (`AssistantTools`):
 | `stay` | `place`, `minutes` (1-2880) | Travels there first, then a timed Stay at the same marker is reported `stayed` and the clock passed its end. |
 | `wait` | `minutes` (1-2880) | The game clock passed the end. The NPC goes about its own day. |
 | `say` | `text` (1-300), `mode` `line` or `improvise` | `line`: `plugin.say` was taken and the words had time to be spoken. `improvise`: a short turn (up to 40 words) about the text was spoken. |
-| `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player). It is the player's own Follow: it stays after the plan and saves keep it. |
+| `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player) and held for 12 seconds. It is the player's own Follow: it stays after the plan and saves keep it. An order ended within those 12 seconds fails the step with `follow_not_held` (see below). |
 | `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. |
 | `give` | `actor_name`, and `item` + `count` or `note {title, body}` | The NPC walked to within 350 units, then the recipient holds the item or the named note. |
 
@@ -42,6 +42,13 @@ Available on the web and in game (`AssistantTools`):
 Sleep, Follow Actor, or Follow when the walk is not to the player, the step is refused or fails with
 `player_order_held`, and `on_fail` decides (by default a retry 10 game minutes later, then skip). The player's
 Follow carries a walk to the player as it is.
+
+`follow_player` gives the same CHIM Follow the player gives in dialogue, so it ends the same way: combat, a
+scene or another quest taking the NPC releases it (`actor_taken_over`; the game log line
+`companion_order_taken_over` names which). In an inn an ambient scene can pick up a patron within seconds, so the
+step waits 12 seconds with the order held before it reports done; an order ended in that time fails the step
+with `follow_not_held` and `on_fail` decides (by default a retry 10 game minutes later). A Follow taken over
+after the step is done is not given again.
 
 Places are names from the location catalogue: a game location with a usable marker, or a curated or player
 place with its own position. An exact name wins; otherwise the one name that contains the text. Several

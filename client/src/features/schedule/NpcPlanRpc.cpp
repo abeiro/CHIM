@@ -131,7 +131,7 @@ namespace chim {
 
         // The wire name of a step's state.
         const char* nameOf(int argState) {
-            static constexpr const char* NAMES[] = {"walking", "handing_over", "queued", "done", "failed"};
+            static constexpr const char* NAMES[] = {"walking", "handing_over", "queued", "done", "failed", "following"};
             return NAMES[argState];
         }
     }
@@ -331,8 +331,17 @@ namespace chim {
             return;
         }
         if (argStep.kind == Kind::FOLLOW_PLAYER) {
-            // Done once the queued Follow order applied; a dropped order runs into the server's timeout.
-            if (CompanionOrders::get().followPace(*actor)) {
+            // Done once the Follow order has held for FOLLOW_SETTLE; one ended before that fails the step. An order
+            // dropped before it applied runs into the server's timeout.
+            const bool held = CompanionOrders::get().followPace(*actor).has_value();
+            const auto now = std::chrono::steady_clock::now();
+            if (argStep.state == State::QUEUED && held) {
+                argStep.state = State::FOLLOWING;
+                argStep.followSince = now;
+                spdlog::info("npc_plan_follow_held token={} actor={:08X}", argStep.token, argStep.actorId);
+            } else if (argStep.state == State::FOLLOWING && !held) {
+                fail("follow_not_held");
+            } else if (argStep.state == State::FOLLOWING && now - argStep.followSince >= FOLLOW_SETTLE) {
                 argStep.state = State::DONE;
                 spdlog::info("npc_plan_step_done token={} kind=follow_player actor={:08X}", argStep.token, argStep.actorId);
             }

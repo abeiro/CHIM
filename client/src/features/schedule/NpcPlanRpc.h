@@ -8,7 +8,9 @@
 // CHIM_Helpers.PlanApproach, after a seated NPC was stood up by a plan-owned Follow order. give then hands over an
 // item the NPC carries, or a written note named with its title (BglLetterNotes keeps its text), and is
 // done once the recipient holds it. follow_player queues the CHIM Follow order as the player's own
-// (CompanionOrders::queuePlanFollow) and is done once that order applies; it stays after the plan.
+// (CompanionOrders::queuePlanFollow) and is done once that order has held for FOLLOW_SETTLE; it stays after the plan.
+// An order ended within that time (an ambient scene, combat or the player took the NPC: actor_taken_over, as for a
+// Follow given in dialogue) fails the step with follow_not_held, so the server's on_fail decides.
 // Plan-owned orders are quiet when refused, left out of saves, and ended directly (CompanionOrders::endPlanOrder)
 // on arrival, failure and release, whatever the player's distance. An NPC holding an order the player or a reply
 // gave (Wait, Sit, Sleep, Follow Actor, or Follow when the walk is not to the player) is not walked: approach and give
@@ -56,6 +58,8 @@ namespace chim {
         static constexpr std::chrono::seconds ORDER_LIMIT{2 * REISSUE_INTERVAL.count()};
         // The longest a note or item hand-over may take to show in the recipient's inventory.
         static constexpr std::chrono::seconds HANDOVER_LIMIT{10};
+        // How long a follow_player Follow order must hold before the step is done.
+        static constexpr std::chrono::seconds FOLLOW_SETTLE{12};
 
         // The one instance for the process.
         static NpcPlanRpc& get();
@@ -68,7 +72,7 @@ namespace chim {
 
     private:
         enum class Kind : std::uint8_t { FOLLOW_PLAYER, APPROACH, GIVE };
-        enum class State : std::uint8_t { WALKING, HANDING_OVER, QUEUED, DONE, FAILED };
+        enum class State : std::uint8_t { WALKING, HANDING_OVER, QUEUED, DONE, FAILED, FOLLOWING };
 
         // One step the server applied: its token, load, NPC, target and what it hands over.
         struct Step {
@@ -95,6 +99,8 @@ namespace chim {
             std::chrono::steady_clock::time_point lastOrder;
             // When the walk order was first queued, for ORDER_LIMIT.
             std::chrono::steady_clock::time_point orderSince;
+            // follow_player: when its Follow order was first seen in effect (state FOLLOWING).
+            std::chrono::steady_clock::time_point followSince;
             // The walk order could not be queued or did not take effect; the step walks by PlanApproach instead.
             bool orderFailed = false;
             // True while the last PlanApproach helper has not returned; helperIssue names that helper.
