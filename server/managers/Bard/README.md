@@ -18,14 +18,13 @@ Bard eligibility, autonomy, memory use, caching, cooldown and daily limits remai
 | Provider | Key |
 | --- | --- |
 | Suno via SunoAPI.org | Use a [SunoAPI.org](https://docs.sunoapi.org/suno-api/generate-music) gateway key for apibox.erweima.ai. A Suno subscription alone will not work. |
-| ACE-Step | [Local service](https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/API.md). Anonymous access by default. |
+| ACE-Step | [Local service](https://github.com/ACE-Music/ACE-Step-1.5/blob/main/docs/en/API.md). No key needed. |
 | Eleven Music | Use the existing [ElevenLabs](https://elevenlabs.io/docs/api-reference/music/compose) key with music access. |
 | MiniMax Music via fal | Use a [fal.ai key](https://fal.ai/models/fal-ai/minimax-music/v2.6/api) for fal.run. |
 
 ACE-Step defaults to `http://127.0.0.1:8026`, where the DwemerDistro launcher's **ACE-Step music** component
 serves it. Change the origin in the connector editor.
-For a protected instance, save one ACE-Step key for that exact origin in the Launcher.
-Use HTTPS or loopback HTTP. Without a unique matching key CHIM attempts anonymous access.
+Use HTTPS or loopback HTTP. CHIM sends no key, so the ACE-Step server must accept requests without one.
 
 ## Match a bard to an ElevenLabs voice
 
