@@ -116,14 +116,6 @@ final class NpcPlanStore
         );
     }
 
-    /** Tells whether the NPC has an active plan, so schedules leave it alone. */
-    public function hasActive(string $playthroughId, int $characterId): bool
-    {
-        return $this->connection->fetchOne(
-            "SELECT 1 FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND status = 'active'", [$playthroughId, $characterId]
-        ) !== false;
-    }
-
     /**
      * Writes a plan's progress: status, cursor, steps, session, created time and held task.
      * Only a row at the same revision is written, so a cancel made meanwhile is never overwritten. False when it moved.

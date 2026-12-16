@@ -56,7 +56,11 @@ refusal ends the whole plan whatever `on_fail` says.
   `plan:<plan_id>:<step>:<attempt>` (`:stay` added for a Stay) and is written to the plan's `release` column
   before the call is sent; a step that ends lets it go before the next step starts.
 - A daily schedule occurrence holding the NPC gives way: its token is released and the occurrence interrupted.
-  The schedule worker leaves an NPC with an active plan alone. A pending destination task makes the plan wait.
+  The schedule worker starts no new occurrence for an NPC with an active plan, but still settles one already
+  running. A pending destination task makes the plan wait.
+- A retry starts the step over: a new token, the full marker list, a new improvised turn and new end times.
+  A Stay's end is counted from when the Stay is sent, not from arrival.
+- A fixed `say` is voiced inside the run, so a slow voice service holds the shared schedule lock meanwhile.
 - `follow_player`, `approach` and `give` use `npc_plan.step.apply/status/release` (notify-server allows them
   for the newest game only, and the answer must repeat the load and token).
 - `say` is pushed under the plugin id `chim-npc-plan`; no plugin is installed with that id.
@@ -87,3 +91,5 @@ and `npc_plan_step_failed`.
 
 - Moving an NPC who follows the player (needs new CHIM.esp order packages).
 - A UI page for plans; the assistant tools are the only way in.
+- Unique note titles. A plan note shares the letter-note text store, so a title already used by another letter
+  rewrites that letter's text. A recipient already holding a note of that title is refused (`note_title_taken`).

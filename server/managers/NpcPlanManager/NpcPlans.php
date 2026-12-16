@@ -66,6 +66,10 @@ final class NpcPlans
         $replaced = null;
         $planId = $this->store->create($session['playthrough_id'], $characterId, $normalized, (int) ($core->playthrough()['gamets'] ?? 0),
             $origin, $replace, $replaced);
+        if ($replaced !== null) {
+            // The replaced plan lets its game task go before the new plan's first step can take the NPC.
+            $this->releaseNow($replaced['plan_id'], $session);
+        }
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_created plan={$planId} character={$characterId} steps=" . count($normalized) . " origin={$origin}");
 
@@ -108,24 +112,32 @@ final class NpcPlans
         if (!$this->store->finish($plan['plan_id'], 'cancelled', 'cancelled')) {
             throw new InvalidArgumentException("That plan is already {$plan['status']}.");
         }
-        $released = false;
         $session = Playthrough::findActiveSession();
-        if ($session !== null && $session['playthrough_id'] === $plan['playthrough_id']) {
-            $config = require __DIR__ . '/../../config/config.inc.php';
-            $broker = ScheduleBroker::fromConfig($config);
-            try {
-                $scope = $broker->clock($session['playthrough_id'], $session['session_id'], 2000);
-                $runner = new NpcPlanRunner($this->connection, $broker, GameRpcClient::fromConfig($config), $this->store,
-                    new HostGameService(NpcPlanRunner::PLUGIN_ID));
-                $released = $runner->releaseNow($plan['plan_id'], $scope);
-            } catch (GameRpcException) {
-                // The worker lets the task go on its next run.
-            }
-        }
+        $released = $session !== null && $session['playthrough_id'] === $plan['playthrough_id'] && $this->releaseNow($plan['plan_id'], $session);
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_cancelled plan={$plan['plan_id']} released=" . ($released ? 'yes' : 'no'));
 
         return ['plan_id' => $plan['plan_id'], 'released' => $released];
+    }
+
+    /**
+     * Lets an ended plan's held game task go now when the game answers. Otherwise the worker does it on its next run.
+     *
+     * @param array{playthrough_id: string, session_id: string} $session
+     */
+    private function releaseNow(string $planId, array $session): bool
+    {
+        $config = require __DIR__ . '/../../config/config.inc.php';
+        $broker = ScheduleBroker::fromConfig($config);
+        try {
+            $scope = $broker->clock($session['playthrough_id'], $session['session_id'], 2000);
+            $runner = new NpcPlanRunner($this->connection, $broker, GameRpcClient::fromConfig($config), $this->store,
+                new HostGameService(NpcPlanRunner::PLUGIN_ID));
+
+            return $runner->releaseNow($planId, $scope);
+        } catch (GameRpcException) {
+            return false;
+        }
     }
 
     /**

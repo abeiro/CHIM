@@ -216,6 +216,10 @@ namespace chim {
             if (Text::folded(step.noteTitle).empty() || step.noteBody.empty() || step.noteTitle.find_first_of("\r\n") != std::string::npos) {
                 return RpcOutcome::failure("bad_params", "note needs a one-line title and a body.");
             }
+            // A recipient already holding a note of this title would count as handed over at once.
+            if (BglLetterNotes::holds(resolve(step.target, step.targetId), step.noteTitle)) {
+                return RpcOutcome::failure("note_title_taken", "The recipient already holds a note with that title; pick another title.");
+            }
             // The note shows the text stored under its title, so the text is stored before the note exists.
             if (!BglLetterNotes::storeText(step.noteTitle, step.noteBody)) {
                 return RpcOutcome::failure("storage_failed", "The note text could not be stored.");

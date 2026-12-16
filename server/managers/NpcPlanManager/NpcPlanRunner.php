@@ -13,6 +13,9 @@
  * up to its retries, then skip), skip or abort. A player follower ends the whole plan (player_teammate). A new load
  * drops the held task; a load from before the plan was made marks it rewound, and a later load restarts the first
  * step finished after the loaded time. Nothing is simulated for an NPC the game does not have loaded.
+ *
+ * A fixed say voices its line inside advance(), so a slow voice service holds the shared schedule lock that long;
+ * schedules and destination tasks answer busy meanwhile and run again on their next tick.
  */
 declare(strict_types=1);
 
@@ -98,7 +101,10 @@ final class NpcPlanRunner
             }
             if ($plan['session_id'] === null) {
                 $plan['session_id'] = $scope['session_id'];
-                $plan['created_gamets'] = $scope['gamets'];
+                // Keep the time the plan was made; only a plan made without a game clock takes this reading.
+                if ($plan['created_gamets'] <= 0) {
+                    $plan['created_gamets'] = $scope['gamets'];
+                }
             } elseif ($plan['session_id'] !== $scope['session_id']) {
                 $this->rewind($plan, $scope);
                 if ($plan['status'] !== NpcPlanStore::ACTIVE) {
@@ -205,6 +211,8 @@ final class NpcPlanRunner
             if (($step['not_before_gamets'] ?? 0) > $now) {
                 return 'retry_waiting';
             }
+            // A retry starts over: a new turn, the full marker list and new end times.
+            $step = ['attempt' => $step['attempt']] + self::fresh($step);
             $step['state'] = 'active';
             $step['attempt']++;
             $step['started_gamets'] = $now;
@@ -307,7 +315,12 @@ final class NpcPlanRunner
             $candidate = $step['markers'][$step['candidate']];
             $marker = ['plugin' => $candidate['plugin'], 'refid' => $candidate['refid']];
             $stay = $step['phase'] === 'stay';
-            $plan['release'] = ['kind' => 'schedule', 'token' => $step['token'], 'session_id' => $scope['session_id']];
+            if ($stay) {
+                // The Stay lasts its full minutes from when it is sent, even when a busy run delayed it after arrival.
+                $step['until_gamets'] = $now + NpcPlanValidator::gametsOf($step['minutes']);
+                $step['deadline_gamets'] = $step['until_gamets'] + NpcPlanValidator::gametsOf(self::RETRY_DELAY_MINUTES);
+            }
+            $plan['release'] =['kind' => 'schedule', 'token' => $step['token'], 'session_id' => $scope['session_id']];
             $step['dispatched'] = true;
             if (!$this->persist($plan)) {
                 return ['plan_changed', null];
