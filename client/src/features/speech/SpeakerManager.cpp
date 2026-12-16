@@ -59,6 +59,15 @@ namespace chim {
             {"DialogueDisgusted", 6}, {"MoodNeutral", 7}, {"MoodAnger", 8}, {"MoodFear", 9}, {"MoodHappy", 10}, {"MoodSad", 11},
             {"MoodSurprise", 12}, {"MoodPuzzled", 13}, {"MoodDisgusted", 14}, {"CombatAnger", 15}, {"CombatShout", 16}};
         constexpr float EXPRESSION_STRENGTH = 0.9f;
+        // The emotion sent to DCMF when an NPC line ends, so a DCMF config lets the face go.
+        constexpr auto ENDED_EMOTION = "neutral";
+
+        // True when NPC line emotions go to DCMF ([LipSync] DCMFEmotions, DCMF loaded, not VR) instead of the
+        // game's expression override.
+        bool dcmfEmotions() {
+            return Config::get().lipSync.dcmfEmotions && !REL::Module::IsVR() && GetModuleHandleA("DCMF.dll") != nullptr;
+        }
+
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
         constexpr float SPEAKING_VOICE_TIMER = 10.0f;
         // The longest text one private narrator cue page shows, in bytes.
@@ -1991,6 +2000,9 @@ namespace chim {
         // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine && !argFiller) {
             Papyrus::endDialogue(actor);
+            if (dcmfEmotions()) {
+                PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, actor->GetFormID());
+            }
         }
         if (argMoveMouth) {
             actor->GetActorRuntimeData().voiceTimer = 0.0f;
@@ -2275,6 +2287,19 @@ namespace chim {
 
         // Echoes have no playback cleanup to release a facial expression.
         if (argLine.silentPlayerEcho) {
+            return true;
+        }
+        // With DCMF Emotions on, a DCMF config shows the reply's emotion and the game's expression is left alone.
+        // A line without one, such as a director scene part, keeps the game's expression.
+        if (!argLine.emotion.empty() && argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID &&
+            !argLine.gameLine && dcmfEmotions()) {
+            // An expression an earlier line left on the face would fight DCMF, so it is taken off first.
+            if (auto* face = actor->GetFaceGenAnimationData()) {
+                RE::BSSpinLockGuard lock(face->lock);
+                face->ClearExpressionOverride();
+                face->exprOverride = false;
+            }
+            PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
             return true;
         }
         const auto expression = EXPRESSIONS.find(argLine.expression);

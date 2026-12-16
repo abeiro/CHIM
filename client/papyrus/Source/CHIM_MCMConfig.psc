@@ -525,6 +525,7 @@ function ShowVoice()
 	AddNumber("Max Recording Time", "Voice.MaxSeconds", 1.0, 15.0, 0.5, "{1} s", "", "A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.")
 	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "Strength of the mouth movement while a line plays. 0 to 5.")
 	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets Better Facial Animations animate the face when it is installed.")
+	AddFlag("DCMF Emotions", "LipSync.DCMFEmotions", "Sends each NPC line's emotion to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR.")
 endFunction
 
 ; Let the existing listener finish its scan without blocking the game thread.

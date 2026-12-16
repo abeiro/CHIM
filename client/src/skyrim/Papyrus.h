@@ -342,8 +342,8 @@ namespace chim {
         // message arrived (ServerSocket::clientId is set). Safe from any thread.
         static bool isServerConnected(RE::StaticFunctionTag*);
 
-        // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI"
-        // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
+        // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI",
+        // "BetterFacialAnimations" or "DCMF") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
 
         // Starts the Utilities voice export from the MCM on the game thread.

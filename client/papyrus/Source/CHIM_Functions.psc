@@ -112,7 +112,7 @@ String function getConfigTextDefault(String setting) Global Native
 String function getChimVersion() Global Native
 ; True while the server socket is open and the server's welcome message arrived.
 bool function isServerConnected() Global Native
-; True when the optional mod's DLL is loaded: "PrismaUI" or "BetterFacialAnimations".
+; True when the optional mod's DLL is loaded: "PrismaUI", "BetterFacialAnimations" or "DCMF".
 ; VR microphone setup uses a local device list and a short peak meter.
 string function microphoneSetup(string a_command, int a_index = 0) global native
 string[] function microphoneChoices() global native

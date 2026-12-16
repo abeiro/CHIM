@@ -405,6 +405,7 @@ namespace {
         {"Audio.PauseWithMenus", [](const chim::Config& argConfig) { return argConfig.audio.pauseWithMenus; }},
         {"Dialogue.SceneSafety", [](const chim::Config& argConfig) { return argConfig.sceneSafety; }},
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
+        {"LipSync.DCMFEmotions", [](const chim::Config& argConfig) { return argConfig.lipSync.dcmfEmotions; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
         {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
         {"Npcs.NamedOnly", [](const chim::Config& argConfig) { return argConfig.npcNamedOnly; }},
@@ -436,6 +437,7 @@ namespace {
         {"VRIK", "VRIK.dll"},
         {"PrismaUI", "PrismaUI.dll"},
         {"BetterFacialAnimations", BFA_PLUGIN_NAME ".dll"},
+        {"DCMF", "DCMF.dll"},
     };
 
     // Papyrus may hand a string back in another letter case (its string table ignores case), so

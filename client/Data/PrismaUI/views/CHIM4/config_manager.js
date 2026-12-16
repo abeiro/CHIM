@@ -50,7 +50,7 @@
  *     native returned to the change, as the MCM gets it. values holds "keys", "flags", "numbers" and
  *     "texts" by chim.ini name, each {"value", "default"}, "controls" (keyboard codes the game's own
  *     controls use, with their names), "status" {"version", "connected", "prisma",
- *     "betterFacialAnimations"}, "faction" ([running, total, sent, stored, refused, succeeded]) and
+ *     "betterFacialAnimations", "dcmf"}, "faction" ([running, total, sent, stored, refused, succeeded]) and
  *     "factionMessage".
  * A state of an earlier opening or read, and a result of another save, are ignored.
  *
@@ -2523,7 +2523,8 @@
             {title: 'Voice & Face', rows: [
                 {kind: 'number', label: 'Max Recording Time', setting: 'Voice.MaxSeconds', min: 1, max: 15, step: 0.5, decimals: 1, unit: ' s', zero: '', help: 'A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.'},
                 {kind: 'number', label: 'Lip-Sync Intensity', setting: 'LipSync.Intensity', min: 0, max: 5, step: 0.1, decimals: 1, unit: '', zero: '', help: 'Strength of the mouth movement while a line plays. 0 to 5.'},
-                {kind: 'flag', label: 'Better Facial Animations', setting: 'LipSync.BetterFacialAnimations', help: 'Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.'}
+                {kind: 'flag', label: 'Better Facial Animations', setting: 'LipSync.BetterFacialAnimations', help: 'Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.'},
+                {kind: 'flag', label: 'DCMF Emotions', setting: 'LipSync.DCMFEmotions', help: 'Sends the emotion of each NPC line to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR. The Status page shows whether DCMF is loaded.'}
             ]}
         ]},
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
@@ -2848,7 +2849,8 @@
         [['chim.dll', status.version, 'Version and build of the running CHIM plugin.'],
             ['Server', status.connected ? 'Connected' : 'Not connected', 'Connected once the server link is open and the server has greeted the plugin.'],
             ['PrismaUI', status.prisma ? 'Loaded' : 'Not loaded', 'Whether PrismaUI.dll is loaded. PrismaUI draws the chat, Utilities and other CHIM windows.'],
-            ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.']
+            ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.'],
+            ['DCMF', status.dcmf ? 'Loaded' : 'Not loaded', 'Whether the optional DCMF plugin is loaded. With DCMF Emotions on, it shows the emotion of NPC lines on their faces.']
         ].forEach(function (item) {
             var box = el('div', 'field mcm-row');
             box.appendChild(el('span', '', item[0]));
