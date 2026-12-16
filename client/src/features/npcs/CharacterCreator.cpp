@@ -95,8 +95,29 @@ namespace chim {
             }
             const auto handle = policy->GetHandleForObject(object->GetFormType(), object);
             if (handle != policy->EmptyHandle()) {
-                RE::BSSpinLockGuard lock(vm->attachedScriptsLock);
-                if (vm->attachedScripts.find(handle) != vm->attachedScripts.end()) {
+                // Papyrus binds a form to the type a script was handed it as (Form, Armor...), for example in an equip
+                // event. Those are the form's own type or its parents; a script attached to the record extends them.
+                RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> nativeType;
+                vm->GetScriptObjectTypeNoLoad(static_cast<RE::VMTypeID>(object->GetFormType()), nativeType);
+                std::set<std::string> ownTypes;
+                for (const auto* type = nativeType.get(); type; type = type->GetParent()) {
+                    ownTypes.insert(Text::folded(type->GetName()));
+                }
+                std::string script;
+                {
+                    RE::BSSpinLockGuard lock(vm->attachedScriptsLock);
+                    if (const auto found = vm->attachedScripts.find(handle); found != vm->attachedScripts.end()) {
+                        for (const auto& attached : found->second) {
+                            const auto* type = attached ? attached->GetTypeInfo() : nullptr;
+                            if (!type || !ownTypes.contains(Text::folded(type->GetName()))) {
+                                script = type ? type->GetName() : "unknown";
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (!script.empty()) {
+                    spdlog::info("creator_item_script form={:08X} script={}", object->GetFormID(), script);
                     return "Attached script";
                 }
             }
@@ -607,7 +628,11 @@ namespace chim {
 
         // Validate all records in the current load before placing anything, including winning slot masks.
         RpcOutcome spawn(const Json& params) {
-            const auto fail = [](const char* message) { return RpcOutcome::failure("bad_params", message); };
+            // Every refusal names its check in the log; the server only shows the code to the player.
+            const auto fail = [](const char* message) {
+                spdlog::info("creator_spawn_refused reason={}", message);
+                return RpcOutcome::failure("bad_params", message);
+            };
             const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
             if (!session || !params.is_object() || invalidSave ||
                 params.value("session_id", Json(nullptr)) != session->sessionId ||
