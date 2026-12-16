@@ -3155,8 +3155,8 @@ body {
 .scene-row {
     flex-wrap: wrap;
     font-size: .92em;
-    padding: 3px 6px;
-    margin-bottom: 3px;
+    padding: 2px 6px;
+    margin-bottom: 2px;
     border-radius: 4px;
     min-height: 46px;
 }
@@ -3171,7 +3171,7 @@ body {
     flex: 1;
     min-width: 0;
     gap: 7px;
-    padding: 4px 0;
+    padding: 2px 0;
     text-align: left;
 }
 .scene-avatar {
@@ -3186,10 +3186,13 @@ body {
 .scene-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scene-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .scene-name { font-weight: 600; }
-.scene-tag:not(:empty) { font-size: .78em; padding: 1px 4px; margin-left: 5px; }
+.scene-tag:not(:empty) { font-size: .94em; padding: 0 4px; }
+.scene-role:not(:empty) + .scene-tag:not(:empty) { margin-left: 5px; }
 .scene-detail, .scene-help, .scene-distance { font-size: .85em; color: var(--chim-text-muted, #bdbdc7); }
-.scene-detail { display: block; min-height: 1.2em; text-wrap: balance; }
-.scene-distance { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Reserve the status line so a change of aim never moves the next control. */
+.scene-detail { display: block; line-height: 1.2; min-height: 2.4em; }
+.scene-status { display: block; }
+.scene-distance { min-width: 4ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .scene-profile { opacity: 0; padding: 4px; min-width: 24px; }
 .scene-row:hover .scene-profile, .scene-row:focus-within .scene-profile, .scene-profile[aria-expanded="true"] { opacity: 1; }
 .scene-member { color-scheme: dark; width: 16px; height: 16px; margin: 4px; accent-color: var(--chim-accent); cursor: pointer; }

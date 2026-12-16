@@ -2747,7 +2747,7 @@
             var person = row.querySelector('.scene-person');
             var checkbox = row.querySelector('.scene-member');
             var menu = row.querySelector('.scene-profile');
-            var detail = [entry.role, entry.looking && 'Looking at', answering && 'will answer'].filter(Boolean).join(' · ');
+            var detail = [entry.looking && 'Looking at', answering && 'will answer'].filter(Boolean).join(' · ');
             var distance = Math.max(1, Math.round(entry.distance / UNITS_PER_METRE)) + ' m';
             row.classList.toggle('picked', !!entry.chosen);
             row.classList.toggle('will-answer', !chosen && answering);
@@ -2755,12 +2755,13 @@
             person.disabled = !!entry.groupOnly;
             person.setAttribute('aria-pressed', String(!!entry.chosen));
             person.title = entry.groupOnly ? 'Outside the target list' : 'Talk to ' + entry.name;
-            var signature = JSON.stringify([entry.name, member, entry.object, detail, distance]);
+            var signature = JSON.stringify([entry.name, member, entry.object, entry.role, detail, distance]);
             if (row.dataset.signature !== signature) {
                 row.dataset.signature = signature;
                 row.querySelector('.scene-name').textContent = entry.name;
                 row.querySelector('.scene-tag').textContent = member ? 'group' : entry.object ? 'object' : '';
-                row.querySelector('.scene-detail').textContent = detail;
+                row.querySelector('.scene-role').textContent = entry.role || '';
+                row.querySelector('.scene-status').textContent = detail;
                 row.querySelector('.scene-distance').textContent = distance;
             }
             menu.hidden = !!entry.object || !!entry.groupOnly || draftTarget !== 'npc' || typeof entry.eligible !== 'boolean';
