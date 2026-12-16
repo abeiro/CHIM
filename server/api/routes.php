@@ -32,6 +32,11 @@ if ($route === 'health/npcs-available' && $method === 'GET') {
     return;
 }
 
+if ($route === 'health/llm' && $method === 'POST') {
+    require __DIR__ . '/v1/reply-models.php';
+    return;
+}
+
 if ($route === 'health/llm' && $method === 'GET') {
     require __DIR__ . '/v1/health.php';
     return;

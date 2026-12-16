@@ -76,7 +76,11 @@ final class LLMWrapper
     }
 
     /** Validates the dialogue endpoint and driver without starting a provider request. */
-    public static function forDialogue(?int $connectorId, ?LlmRequestRecorder $recorder = null): self
+    public static function forDialogue(
+        ?int $connectorId,
+        ?LlmRequestRecorder $recorder = null,
+        ?HttpTransportInterface $transport = null,
+    ): self
     {
         $connector = $connectorId === null || $connectorId <= 0 ? null : LlmConnector::findById($connectorId);
         if ($connector === null) {
@@ -93,7 +97,7 @@ final class LLMWrapper
             self::rejectConfiguration('The selected dialogue connector needs a full HTTP or HTTPS endpoint without credentials or a fragment.');
         }
 
-        return self::fromConnector($connector, null, $recorder);
+        return self::fromConnector($connector, $transport, $recorder);
     }
 
     /** Identifies the known Jev models and legacy OpenRouter decision endpoint. */

@@ -68,8 +68,13 @@ body.herika-pilot .tab-content.active:has(.home-page) .embed-wrap { border: 0; b
 .hd-overall[data-state=error] { border-color: rgba(198, 83, 83, .6); background: rgba(198, 83, 83, .16); color: #ffb3b3; }
 .hd-overall[data-state=error] .hd-overall-dot { background: var(--hd-error); box-shadow: 0 0 0 4px rgba(198, 83, 83, .24); }
 .hd-test { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 14px; }
-.home-test-result { color: var(--chim-text-muted); font-size: .8rem; }
-.home-test-result:empty { display: none; }
+.home-page .home-test-result[hidden] { display: none; }
+.home-models ul { list-style: none; padding: 0; margin: 12px 0; }
+.home-models li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 10px 0; border-top: 1px solid var(--chim-border); }
+.home-models li div { grid-column: 1 / -1; color: #ccc; font-size: .9rem; }
+.home-models [data-outcome=pass] { color: #8de2a4; }
+.home-models [data-outcome=fail] { color: #ffab9c; }
+.home-models [data-outcome=skip] { color: #ccc; }
 
 /* Alerts: only what needs doing, each with the button that goes there. */
 .hd-alerts { display: grid; gap: 8px; margin-bottom: 0; padding: 0; list-style: none; }
