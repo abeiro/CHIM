@@ -767,9 +767,12 @@ if ($route === 'dialogue/request' && $method === 'POST') {
             && ($decoded->dialogue->compliance ?? null) === null
             && (($decoded->dialogue->speaker_rid ?? null) === RuntimeId::PLAYER
                 || (($decoded->dialogue->speaker ?? null) instanceof stdClass && ($decoded->dialogue->speaker->rid ?? null) === RuntimeId::PLAYER));
-        if ($spokenLine && (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true) {
-            sendJsonResponse(409, ['error' => 'spectator']);
-            return;
+        if ($spokenLine) {
+            Database::boot();
+            if ((new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true) {
+                sendJsonResponse(409, ['error' => 'spectator']);
+                return;
+            }
         }
         if (($decoded->dialogue ?? null) instanceof stdClass && property_exists($decoded->dialogue, PlayerGhostwrite::INSTRUCTION_FIELD)) {
             throw new InvalidArgumentException('dialogue.auto_chat_instruction is written only by the server.');
