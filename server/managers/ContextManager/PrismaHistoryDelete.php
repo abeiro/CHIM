@@ -20,7 +20,7 @@
  * from it is cascaded away. Everything runs in one transaction under the
  * shared lock of the active playthrough, so a save or load waits for it.
  * Removed lines are kept as an undoable edit (ContextEventRemoval), so the
- * Event Log lists them under Recently deleted with the web's own deletes.
+ * The Events page lists them under Recently deleted with the web's own deletes.
  */
 declare(strict_types=1);
 
@@ -287,7 +287,7 @@ final class PrismaHistoryDelete
      * Deletes the checked rows of this playthrough as one undoable edit; every one of them must go.
      *
      * The rows are locked by this transaction. ContextEventRemoval archives
-     * them (so the Event Log can undo the delete) and writes the edit audit
+     * them (so the Events page can undo the delete) and writes the edit audit
      * with channel game; a different count rolls the whole request back.
      *
      * @param list<int> $ids

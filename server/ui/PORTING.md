@@ -249,7 +249,7 @@ not expose server files, keys or private narrator data through new public APIs.
 | Server Plugins / installer | PluginManager manifests and plugin routes; `plugin` is game plugins | Dedicated list/details, typed settings and enable/disable controls. Conditional writes, scan/upgrade/uninstall and compatible package installation remain open; see `evidence/server-plugins.md`. |
 | Home versions / status | `/edit/server/recorded-status` read-only projection | Home now shows the native installation's saved release/check summary with exact UTC check time, explicit missing states and manual reread. It does not invoke the status checker, expose diagnostic reports or prove installed build/client versions or current liveness. Browser/review gates remain open; see `evidence/home-recorded-server.md`. |
 | Home recent events / full timeline | `/edit/context-event` | Dedicated recent-dialogue widget #123/#129 and scoped Events link implemented; stable microsecond/ID selection and exact event/read totals. This does not implement the other Home aggregates. See `evidence/home-actions.md`. |
-| Home event-type breakdown | `/edit/event-types?playthrough={uuid}` | Read-only full-timeline counts, paged Home dialog and exact-type Event Log links implemented. No eager group read; browser acceptance pending. See `evidence/home-event-types.md`. |
+| Home event-type breakdown | `/edit/event-types?playthrough={uuid}` | Read-only full-timeline counts, paged Home dialog and exact-type Events links implemented. No eager group read; browser acceptance pending. See `evidence/home-event-types.md`. |
 | Home request completion periods | `/edit/request-outcomes` | Native recorded outcome totals for 24h/72h/week/lifetime, cached period cycling and manual Refresh. Explicit server-wide scope and all-status denominator; monetary totals remain blocked. Browser acceptance pending; see `evidence/home-request-outcomes.md`. |
 | Home recent word cloud | `/edit/dialogue-words?playthrough={uuid}` | Complete newest-10000-line aggregate, top-100 SVG cloud, pointer/keyboard count display and local resize implemented. Full count table accompanies the cloud. Browser acceptance pending; see `evidence/home-dialogue-words.md`. |
 | Home Detected Mods | `/edit/load-order/status` and bounded `/edit/load-order` | Recorded active-prefix count and full/light load-order dialog implemented; retained rows excluded and counted separately. Server-wide recorded state, not playthrough scope or game liveness. Browser acceptance pending; see `evidence/home-actions.md`. |
@@ -304,7 +304,7 @@ in `evidence/donor-support-file-coverage.md`.
 The visible hub has 16 buttons. Roleplay includes Events, AI Responses,
 Memories, CHIM Diaries, Books, Soulgaze Gallery, Active Quests,
 AI Quest Manager and Background Life. The Adventure Log is the Adventure subtab
-of Events (`?section=roleplay&tab=eventlog&view=adventure`); old
+of Events (`?section=roleplay&tab=events&view=adventure`); old
 `tab=adventure` links redirect there with their arguments. Control Panel's tabs include Database,
 the native backup page that replaces the donor's conditional Database Manager. External wiki/social/dashboard destinations
 are external links, not chim features.

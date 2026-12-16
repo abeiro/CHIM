@@ -319,7 +319,7 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
     return;
 }
 
-// The private thought behind one Event Log line is answered here as well, ahead
+// The private thought behind one recorded event is answered here as well, ahead
 // of the generic edit route: no plugin, edit entity or MCP tool sees it, and
 // the leaf runs its own access checks. An alias of the path (empty, dot or
 // encoded segments, other case, a trailing slash) also lands here, to be refused.
@@ -531,7 +531,7 @@ if ($route === 'edit/save-name' || str_starts_with($route, 'edit/save-name/')) {
     return;
 }
 
-// Event Log deletes, Undo and the edit audit (ContextEventRemoval), ahead of the generic editor, where
+// Deleting events, Undo and the edit audit (ContextEventRemoval), ahead of the generic editor, where
 // context-event is read-only. The leaf checks machine-local access and same-origin JSON on every method.
 if (str_starts_with($route, 'edit/event-edits/')) {
     $eventEditKey = array_map('rawurldecode', explode('/', substr($route, strlen('edit/event-edits/'))));

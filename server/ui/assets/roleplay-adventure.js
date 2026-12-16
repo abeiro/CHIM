@@ -1,5 +1,5 @@
 /**
- * The Event Log's Adventure subtab: the selected playthrough as a journal, one chapter per day. The chapter's date steps
+ * The Adventure subtab of Events: the selected playthrough as a journal, one chapter per day. The chapter's date steps
  * to the previous or next day with events, and opens a month calendar in a popup to jump anywhere. The chapter reads one
  * bounded page of that day's stored narrative in game-time order, with a heading for each place. Read-only.
  */
@@ -239,7 +239,7 @@
                 : (small ? `<p class="journal-hidden">Small moments are shown. <a href="${escape(link(others))}">Hide them</a></p>` : '');
             chapterNode.innerHTML = `${records.total_events > PAGE ? pagination('Pages of this day', offset, Math.min(records.total_events, 1000000 + PAGE), PAGE, dayUrl) : ''}
                 <div class="journal-body">${html || '<p class="journal-note">Only small moments were recorded on this day.</p>'}</div>${moments}
-                <p class="journal-foot muted">Told from the stored event text, with current names for people and places. <a href="${escape(root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay', tab:'eventlog', playthrough:scope}))}">See every event in the Events table</a>.</p>`;
+                <p class="journal-foot muted">Told from the stored event text, with current names for people and places. <a href="${escape(root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay', tab:'events', playthrough:scope}))}">See every event in the Events table</a>.</p>`;
         } catch (error) {
             if (!signal.aborted) { sub.textContent = ''; chapterNode.innerHTML = `<p class="error" role="alert">${escape(error.message)}</p><a href="${escape(link(dayState))}">Retry this day</a>`; }
         }

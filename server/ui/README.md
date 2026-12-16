@@ -793,7 +793,8 @@ The former Latency tab is retired. Its bookmarks
 
 ### Roleplay Events
 
-Roleplay opens Events with the active playthrough selected. Choose another
+Roleplay opens Events (`?section=roleplay&tab=events`) with the active playthrough selected.
+Old bookmarks redirect to Events with their filters and selected record intact. Choose another
 playthrough to inspect its own events. View includes the full record; names are
 current catalog labels and game time uses the server formatter. Other Roleplay
 destinations and unsupported event operations remain explicit gaps. See

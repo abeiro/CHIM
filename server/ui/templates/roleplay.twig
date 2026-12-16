@@ -13,9 +13,9 @@
 {% set current_section = 'roleplay' %}
 {# The shell's frame is the donor tab panel: #<tab>-tab.tab-content.active. #}
 {% set config_tab = roleplay_tab ~ '-tab' %}
-{# The Adventure Log is the Event Log's Adventure subtab (?tab=eventlog&view=adventure); page_tab names the view shown. #}
-{% set page_tab = roleplay_tab == 'eventlog' and event_log_view|default('events') == 'adventure' ? 'adventure' : roleplay_tab %}
-{% set activity_view = page_tab in ['eventlog', 'responselog', 'adventure'] %}
+{# The Adventure Log is the Adventure subtab of Events (?tab=events&view=adventure); page_tab names the view shown. #}
+{% set page_tab = roleplay_tab == 'events' and event_log_view|default('events') == 'adventure' ? 'adventure' : roleplay_tab %}
+{% set activity_view = page_tab in ['events', 'responselog', 'adventure'] %}
 {% set scope_query = roleplay_scope ? '&playthrough=' ~ roleplay_scope|url_encode : '' %}
 {% block title %}{{ roleplay_title }} · CHIM{% endblock %}
 {% block styles %}
@@ -33,7 +33,7 @@
 {% import 'components/ui.twig' as ui %}
 {# The page header bar (page-shell.css): the tab title and a one-line purpose. #}
 {% set roleplay_notes = {
-    eventlog: 'What happened in the selected playthrough: inspect every recorded event, or read it day by day',
+    events: 'What happened in the selected playthrough: inspect every recorded event, or read it day by day',
     responselog: 'Every AI reply in the selected playthrough: click one to read its response, prompt and timing',
     memory: 'What NPCs remember in the selected playthrough, with the evidence behind each memory',
     diaries: 'Diary entries NPCs write in the active playthrough',
@@ -49,12 +49,12 @@
 {% set head_actions %}<div class="chim-page-head-actions bgl-head-actions"><span class="bgl-summary" data-bgl-summary></span><button type="button" class="secondary" data-refresh-positions disabled title="Ask the game for every roster NPC's position now">Refresh positions</button><span class="bgl-refresh-status" role="status" data-refresh-status></span></div>{% endset %}
 {% endif %}
         {{ ui.page_head(roleplay_title, roleplay_notes[roleplay_tab]|default(null), {actions_html: head_actions}) }}
-{% if roleplay_tab == 'eventlog' %}
+{% if roleplay_tab == 'events' %}
         {# The playthrough bar sits above both subtabs; each subtab link keeps the selected playthrough. #}
         <form id="activity-filters" class="event-log-toolbar{{ page_tab == 'adventure' ? ' roleplay-scope-bar' : '' }}" aria-label="{{ page_tab == 'adventure' ? 'Adventure playthrough' : 'Event filters' }}" method="get" action="{{ ui_base_path|e }}/" hidden></form>
-        <nav class="event-log-views" aria-label="Event Log views">
-            <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog{{ scope_query|e }}"{% if page_tab == 'eventlog' %} aria-current="page"{% endif %}><b>Events</b><small>Every recorded event, for inspection</small></a>
-            <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog&amp;view=adventure{{ scope_query|e }}"{% if page_tab == 'adventure' %} aria-current="page"{% endif %}><b>Adventure</b><small>The playthrough day by day</small></a>
+        <nav class="event-log-views" aria-label="Events views">
+            <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=events{{ scope_query|e }}"{% if page_tab == 'events' %} aria-current="page"{% endif %}><b>Events</b><small>Every recorded event, for inspection</small></a>
+            <a href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=events&amp;view=adventure{{ scope_query|e }}"{% if page_tab == 'adventure' %} aria-current="page"{% endif %}><b>Adventure</b><small>The playthrough day by day</small></a>
         </nav>
 {% if page_tab == 'adventure' %}
         <div id="roleplay-content"><p role="status">Loading the journal…</p></div>
@@ -83,7 +83,7 @@
 {% block scripts %}
 {% if page_tab == 'bardsongs' %}<script src="{{ ui_base_path|e }}/assets/bard-songs.js"></script>{% endif %}
 {% if activity_view %}<script src="{{ ui_base_path|e }}/assets/roleplay-events.js"></script>{% endif %}
-{% if page_tab == 'eventlog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-event-edits.js"></script>{% endif %}
+{% if page_tab == 'events' %}<script src="{{ ui_base_path|e }}/assets/roleplay-event-edits.js"></script>{% endif %}
 {% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>
 {% elseif roleplay_tab == 'memory' %}<script src="{{ ui_base_path|e }}/assets/journal-book.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memories.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memory-edits.js"></script>
 {% elseif page_tab == 'adventure' %}<script src="{{ ui_base_path|e }}/assets/roleplay-adventure.js"></script>

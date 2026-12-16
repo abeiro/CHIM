@@ -176,8 +176,8 @@ body.herika-pilot .roleplay-page :is(.activity-text, .adventure-text, .response-
 body.herika-pilot .roleplay-page .activity-table small { font-size: 0.85em; }
 body.herika-pilot .roleplay-page .activity-fresh td { background: #1f3324; }
 body.herika-pilot .roleplay-page .activity-new { color: #7fd19b; }
-body.herika-pilot .roleplay-page[data-roleplay-tab=eventlog] .activity-table th:nth-child(3), body.herika-pilot .roleplay-page[data-roleplay-tab=eventlog] .activity-table td:nth-child(3) { min-width: 160px; }
-body.herika-pilot .roleplay-page[data-roleplay-tab=eventlog] .activity-table td:nth-child(2) { min-width: 260px; }
+body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table th:nth-child(3), body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-child(3) { min-width: 160px; }
+body.herika-pilot .roleplay-page[data-roleplay-tab=events] .activity-table td:nth-child(2) { min-width: 260px; }
 
 /* Reply ratings on AI Responses (chim): stars in the list, the rating form and answers side by side. */
 body.herika-pilot .roleplay-page .reply-rating-cell { white-space: nowrap; }
@@ -605,7 +605,7 @@ body.herika-pilot .roleplay-page .bgl-history h2 { margin: 0; font-size: 17px; }
     body.herika-pilot .roleplay-page .bgl-map-hint { display: none; }
 }
 
-/* ---- chim: the Event Log page. Events | Adventure subtabs under the playthrough bar. ---- */
+/* ---- chim: the Events page. Events | Adventure subtabs under the playthrough bar. ---- */
 body.herika-pilot .roleplay-page .event-log-views { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 4px 0 12px; border-bottom: 1px solid var(--chim-border, #404040); }
 body.herika-pilot .roleplay-page .event-log-views a { display: grid; padding: 6px 14px 7px; margin-bottom: -1px; border: 1px solid transparent; border-radius: 6px 6px 0 0; color: var(--chim-text-muted, #aaa69e); text-decoration: none; line-height: 1.2; }
 body.herika-pilot .roleplay-page .event-log-views a b { font-size: 0.95rem; }
@@ -691,7 +691,7 @@ body.herika-pilot dialog.journal-calendar .journal-none { margin: 10px 0 0; colo
     body.herika-pilot .roleplay-page .journal-title { font-size: 1.2rem; }
     body.herika-pilot .roleplay-page .journal-body > p { font-size: 1.02rem; }
 }
-/* Event Log deletes (roleplay-event-edits.js): the selection column, the toolbar, the preview dialog and the undo toasts. */
+/* Deleting events (roleplay-event-edits.js): the selection column, the toolbar, the preview dialog and the undo toasts. */
 body.herika-pilot .roleplay-page .activity-table .event-select { width: 28px; text-align: center; }
 body.herika-pilot .roleplay-page .activity-table .event-select input { width: auto; min-height: 0; margin: 0; }
 body.herika-pilot .roleplay-page .event-edit-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

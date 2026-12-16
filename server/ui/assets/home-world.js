@@ -2,7 +2,7 @@
   Home's world blocks (home.twig): the Background Life board, the latest Adventure log chapter, the newest NPC diary
   entry, the Chronicle of counts,
   rumors, the Civil War holds, the newest letter, Soulgaze picture and bard song. Each one reads what its own page reads (Background Life,
-  Event Log Adventure, Dynamic Oghma, Gallery, Bard Songs) and draws that page's markup, so the page's own CSS styles
+  the Adventure view in Events, Dynamic Oghma, Gallery, Bard Songs) and draws that page's markup, so the page's own CSS styles
   it. A block stays hidden until it has something to show; a failed read leaves it hidden, and its page shows why.
   Every request is a GET: nothing here changes data, calls an AI provider or asks the game.
 */
@@ -151,7 +151,7 @@
         if (!html) return;
         const section = fill('tale', `<div class="journal-page hd-journal"><div class="journal-head"><span class="journal-title">${escape(records.label || day.label)}</span>
             <p class="journal-sub">The latest moments of the day</p></div><div class="journal-body">${html}</div></div>`);
-        section.querySelector('[data-tale-link]').href = uiBase + '/?' + query({section: 'roleplay', tab: 'eventlog', view: 'adventure', ...base});
+        section.querySelector('[data-tale-link]').href = uiBase + '/?' + query({section: 'roleplay', tab: 'events', view: 'adventure', ...base});
         // The newest moment is last, so the capped page opens at its end.
         const page = section.querySelector('.hd-journal');
         page.scrollTop = page.scrollHeight;
@@ -235,14 +235,14 @@
         window.setTimeout(() => resolve(null), 15000);
     });
     const STATS = [
-        ['days', 'Days in Skyrim', '/?section=roleplay&tab=eventlog&view=adventure'],
+        ['days', 'Days in Skyrim', '/?section=roleplay&tab=events&view=adventure'],
         ['npcs', 'CHIM NPCs', '/configuration?tab=npc#entity/npc'],
-        ['lines', 'Lines spoken', '/?section=roleplay&tab=eventlog'],
-        ['player', 'Your words', '/?section=roleplay&tab=eventlog'],
+        ['lines', 'Lines spoken', '/?section=roleplay&tab=events'],
+        ['player', 'Your words', '/?section=roleplay&tab=events'],
         ['memories', 'Memories kept', '/?section=roleplay&tab=memory'],
         ['diary', 'Diary pages', '/configuration?tab=player'],
-        ['books', 'Books read', '/?section=roleplay&tab=eventlog'],
-        ['deaths', 'Deaths seen', '/?section=roleplay&tab=eventlog'],
+        ['books', 'Books read', '/?section=roleplay&tab=events'],
+        ['deaths', 'Deaths seen', '/?section=roleplay&tab=events'],
         ['rumors', 'Rumors spreading', '/configuration?tab=oghma&view=gameplay&list=rumors#entries'],
         ['soulgaze', 'Soulgaze pictures', '/?section=roleplay&tab=soulgaze'],
         ['songs', 'Songs sung', '/?section=roleplay&tab=bardsongs'],

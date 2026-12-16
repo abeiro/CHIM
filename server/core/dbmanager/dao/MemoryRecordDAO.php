@@ -781,7 +781,7 @@ final class MemoryRecordDAO
         $origin = [
             'kind' => 'events',
             'label' => 'Stored events in the recorded source window',
-            'url' => self::roleplayUrl(['section' => 'roleplay', 'tab' => 'eventlog', 'playthrough' => $scope, 'record' => $to]),
+            'url' => self::roleplayUrl(['section' => 'roleplay', 'tab' => 'events', 'playthrough' => $scope, 'record' => $to]),
         ];
         $events = $connection->fetchAllAssociative(
             'SELECT CAST(id AS TEXT) AS id, CAST(gamets AS TEXT) AS gamets FROM core_context_event '

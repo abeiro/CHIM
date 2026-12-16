@@ -22,7 +22,7 @@
         const dialog = document.createElement('dialog');
         dialog.className = 'home-event-types-dialog home-catalog-dialog';
         dialog.setAttribute('aria-labelledby', 'home-event-types-heading');
-        dialog.innerHTML = '<header><h2 id="home-event-types-heading">Event types</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p>All recorded events in this playthrough. Select a type to open it in the Event Log.</p><p data-counts></p><nav class="home-pager" aria-label="Event type pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded event types"><table><thead><tr><th scope="col">Event type</th><th scope="col">Count</th></tr></thead><tbody></tbody></table></div>';
+        dialog.innerHTML = '<header><h2 id="home-event-types-heading">Event types</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p data-scope></p><p>All recorded events in this playthrough. Select a type to open it in Events.</p><p data-counts></p><nav class="home-pager" aria-label="Event type pages"><p data-status role="status">Loading…</p><button type="button" data-prev disabled>Previous</button><button type="button" data-next disabled>Next</button><button type="button" data-refresh disabled>Refresh</button></nav><div class="home-mods-table" tabindex="0" role="region" aria-label="Recorded event types"><table><thead><tr><th scope="col">Event type</th><th scope="col">Count</th></tr></thead><tbody></tbody></table></div>';
         dialog.querySelector('[data-scope]').textContent = 'Playthrough: ' + selected;
         document.body.append(dialog);
         let closed = false, reading = false, offset = 0, total = 0, sequence = 0, controller = null;
@@ -62,7 +62,7 @@
                         keys.add(item.event_type); sum += item.event_count;
                     }
                     if (!Number.isSafeInteger(sum) || sum > value.total_events || (requested === 0 && value.total <= 50 && sum !== value.total_events)) throw new Error('Event type totals are inconsistent. No partial page is shown.');
-                    dialog.querySelector('tbody').innerHTML = value.items.map(item => '<tr><td>' + (item.event_type === '' ? '(empty recorded type)' : '<a href="' + escape(root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'eventlog',playthrough:selected,event_type:item.event_type})) + '">' + escape(item.event_type) + '</a>') + '</td><td>' + item.event_count + '</td></tr>').join('');
+                    dialog.querySelector('tbody').innerHTML = value.items.map(item => '<tr><td>' + (item.event_type === '' ? '(empty recorded type)' : '<a href="' + escape(root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'events',playthrough:selected,event_type:item.event_type})) + '">' + escape(item.event_type) + '</a>') + '</td><td>' + item.event_count + '</td></tr>').join('');
                     offset = value.total ? requested : 0; total = value.total;
                     dialog.querySelector('[data-counts]').textContent = value.total_events + ' recorded events across ' + total + ' types.';
                     status.textContent = total ? (offset+1) + '–' + (offset+value.items.length) + ' of ' + total + ' types' : 'No recorded events in this playthrough.';

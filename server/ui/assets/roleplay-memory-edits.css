@@ -1,5 +1,5 @@
 /* Memories page edits (roleplay-memory-edits.js): row selection, the toolbars, the dialogs and the undo toasts.
-   The dialog and toast rules match the Event Log's, so both pages look the same. */
+   The dialog and toast rules match those on the Events page, so both pages look the same. */
 body.herika-pilot .roleplay-page .memory-rows li { display: flex; align-items: stretch; }
 body.herika-pilot .roleplay-page .memory-rows li > .memory-select { flex: 0 0 auto; width: auto; min-height: 0; margin: 0 4px 0 8px; align-self: center; }
 body.herika-pilot .roleplay-page .memory-rows li > button.memory-row { flex: 1 1 auto; min-width: 0; }

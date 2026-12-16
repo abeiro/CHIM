@@ -6,7 +6,7 @@ Comments are disabled by default. In chim, set `dialogue.companion_comments.enab
 
 The [player update](narrators.md#player-update-hook) observes combat and searching on the game thread, whether or not push-to-talk or open mic is set up, so a player without a voice key still gets post-combat comments and combat barks. A verified desktop hook or the VR input fallback can keep comments available when another plugin owns the slot. The request pins the follower's handle, RID, character ID, session and encounter UUID. New input, renewed combat, a load, loss of the socket or departure of that follower stops only the owned line. The server queues one voice result separately from ordinary dialogue and stores no player utterance for it.
 
-Client and server changes must be used together. The feature is independent of the informational combat event log.
+Client and server changes must be used together. The feature is independent of the informational combat events.
 
 ## Game event comments
 

@@ -5000,7 +5000,7 @@
         {
             const panel = panels.get('history');
             const apiBase = shell?.dataset.apiBase;
-            const eventLog = uiLink({section:'roleplay',tab:'eventlog'},'Open the Event Log (every NPC in the selected playthrough)');
+            const eventLog = uiLink({section:'roleplay',tab:'events'},'Open Events (every NPC in the selected playthrough)');
             const bglHistory = characterId ? uiLink({section:'roleplay',tab:'backgroundlife',bgl_tab:'history',character:String(characterId)},'Open this NPC\'s Background Life history') : null;
             const inject = make('section',{class:'npc-tab-section','aria-labelledby':'npc-history-inject-title','data-npc-history-inject':''},
                 sectionHead('npc-history-inject-title','Inject Event','Add roleplay context directly to this NPC, even while they are outside the current scene.'));

@@ -598,7 +598,7 @@ nothing waits for the player's answer.
   tables are not archived.
 - **Not yet:** restoring a kept branch into the live timeline, and letting
   NPCs recall a kept branch as "another timeline".
-- **Editor deletes (2026-12-03).** Deleting events from the Event Log or the
+- **Editor deletes (2026-12-03).** Deleting records on the Events page or the
   in-game Chat page reuses the same archive with cause `edit`
   (`Version20261204090000`, `EditArchiveDAO`). Edit branches start `kept`,
   become `restored` after Undo, may span a single game time, and are left out
