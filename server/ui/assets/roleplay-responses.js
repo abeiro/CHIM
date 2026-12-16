@@ -1,5 +1,4 @@
-/** Reads scoped generation attempts without sending requests or consuming queued dialogue. The Rate, Compare, Explain and
-    rating summary buttons open the dialogs of roleplay-ratings.js, which alone sends changes or provider requests. */
+/** Reads scoped generation attempts without sending requests or consuming queued dialogue. */
 (() => {
     'use strict';
     if (window.ChimEditorRedirecting) return;
@@ -8,7 +7,7 @@
         content.innerHTML = '<p class="error" role="alert">The Activity script did not load, so no responses were requested. Reload this page.</p>';
         return;
     }
-    const {addTools, api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
+    const {api, escape, loadFilters, openDetail, pagination, params, readPage, showError, unavailable, url, signal} = window.ChimRoleplayActivity;
     const limit = ['50','100','200'].includes(params.get('limit')) ? Number(params.get('limit')) : 50;
     const validId = id => typeof id === 'string' && /^[1-9][0-9]{0,18}$/.test(id);
     const recorded = value => value !== null && value !== undefined && value !== '' && !(Array.isArray(value) && !value.length);
@@ -25,8 +24,6 @@
     };
     const jsonDetails = (label, value) => recorded(value) ? node('details', '', node('summary', '', label), node('pre', '', pretty(value))) : null;
 
-    // Rating is optional page furniture: without its script the list still reads as before.
-    const ratings = window.ChimReplyRatings ?? null;
     // A replay row carries this status instead of its original's dialogue request status.
     const dialogueStatus = status => status === 'not_sent' ? 'Not sent to the game (replay)' : status;
 
@@ -181,9 +178,6 @@
             ['Oghma Topic column', 'Oghma retrieval provenance is not recorded for an attempt.'],
             ['Combined LLM/TTS timing', 'Only the LLM duration is recorded; TTS time is not joined to the attempt.'],
         ]);
-        const activeRatings = global ? null : ratings;
-        if (activeRatings) addTools('<button type="button" class="btn-sm" data-rating-tool="summary">Rating summary</button><button type="button" class="btn-sm" data-rating-tool="insight">Summarise my ratings…</button>');
-        const ratingButton = (index, action, label) => `<button type="button" class="btn-sm" data-rating-action="${action}" data-rating-index="${index}">${label}</button>`;
         // Rows show the UTC clock time large and the date and log ID small; the full recorded timestamp is the tooltip.
         const when = item => {
             const match = stamp(item.created_at);
@@ -202,16 +196,13 @@
                 + `<small>${item.duration_ms === null ? 'Time not recorded' : escape(item.duration_ms) + ' ms'}</small>`
                 + (!global && dialogue !== generation ? `<small>Dialogue: ${escape(dialogue ?? 'none')}</small>` : '');
         };
-        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status', ...(activeRatings ? ['Rating'] : ratings ? [''] : [])];
-        // The whole row opens the attempt's popup; the rating buttons inside it keep their own actions.
+        const headings = ['Time (UTC)', 'Reply', 'Model', 'Status'];
+        // The whole row opens the attempt's popup.
         const row = (item, index) => `<tr class="response-row" tabindex="0" data-response-index="${index}" title="Open the response, prompt and details">
             <td class="response-when">${when(item)}</td>
             <td class="response-reply"><span class="response-preview">${escape(item.response_preview) || '<span class="muted">No reply text</span>'}</span></td>
             <td class="response-model">${escape(item.model)}<small class="activity-tag">${escape(item.purpose ?? 'no purpose')}</small></td>
             <td class="response-state">${status(item)}</td>
-            ${activeRatings ? `<td class="reply-rating-cell"><button type="button" class="btn-sm response-stars" data-rating-action="rate" data-rating-index="${index}" title="Rate this reply" aria-label="Rate log #${escape(item.log_id)}"><span data-rating-mark="${index}">${activeRatings.stars(item.rating)}</span></button>
-                <div class="response-actions">${ratingButton(index, 'compare', 'Compare')}${ratingButton(index, 'explain', 'Explain')}</div></td>`
-                : ratings ? `<td class="reply-rating-cell">${ratingButton(index, 'explain', 'Explain')}</td>` : ''}
         </tr>`;
         const summary = `${list.items.length} of ${list.total} ${global ? 'requests from every save and background task' : 'replies'} · newest first`;
         content.innerHTML = `<div class="activity-pager">${pagination(global ? 'Request pages' : 'Response pages', offset, list.total, limit, pageUrl)}<p class="activity-summary">${summary}</p></div>
@@ -221,28 +212,9 @@
         const rows = [...content.querySelectorAll('tr[data-response-index]')];
         for (const tableRow of rows) {
             const open = () => openResponse(scope, list.items[Number(tableRow.dataset.responseIndex)].log_id, tableRow, global);
-            // A click on a button, or one that ends a text selection, is not a request to open the popup.
-            tableRow.addEventListener('click', event => { if (!event.target.closest('button, a') && !String(getSelection())) open(); });
+            // A click that ends a text selection is not a request to open the popup.
+            tableRow.addEventListener('click', () => { if (!String(getSelection())) open(); });
             tableRow.addEventListener('keydown', event => { if (event.target === tableRow && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open(); } });
-        }
-        // A saved score updates its row in place; the comparison can rate rows that are not on this page.
-        const showRating = (id, rating) => {
-            const index = list.items.findIndex(item => item.log_id === id);
-            const mark = !activeRatings || index < 0 ? null : content.querySelector('[data-rating-mark="' + index + '"]');
-            if (!mark) return;
-            list.items[index].rating = rating;
-            mark.innerHTML = activeRatings.stars(rating);
-        };
-        for (const button of content.querySelectorAll('[data-rating-action]')) {
-            button.addEventListener('click', () => {
-                const item = list.items[Number(button.dataset.ratingIndex)];
-                if (button.dataset.ratingAction === 'explain' && ratings) ratings.openExplain(scope, item, button, global);
-                else if (button.dataset.ratingAction === 'rate' && activeRatings) activeRatings.openRate(scope, item, button, showRating);
-                else if (button.dataset.ratingAction === 'compare' && activeRatings) activeRatings.openCompare(scope, item, button, showRating);
-            });
-        }
-        for (const button of document.querySelectorAll('#activity-filters [data-rating-tool]')) {
-            button.addEventListener('click', () => { button.dataset.ratingTool === 'summary' ? activeRatings.openSummary(scope, button) : activeRatings.openInsight(scope, button); });
         }
         if (params.has('record')) {
             const id = params.get('record');

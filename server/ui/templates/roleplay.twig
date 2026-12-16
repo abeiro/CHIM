@@ -34,7 +34,7 @@
 {# The page header bar (page-shell.css): the tab title and a one-line purpose. #}
 {% set roleplay_notes = {
     eventlog: 'What happened in the selected playthrough: inspect every recorded event, or read it day by day',
-    responselog: 'Every AI reply in the selected playthrough: read its prompt and response, check its timing, or rate it',
+    responselog: 'Every AI reply in the selected playthrough: click one to read its response, prompt and timing',
     memory: 'What NPCs remember in the selected playthrough, with the evidence behind each memory',
     diaries: 'Diary entries NPCs write in the active playthrough',
     bardsongs: 'Songs bards performed in this playthrough, with lyrics and audio',
@@ -84,7 +84,7 @@
 {% if page_tab == 'bardsongs' %}<script src="{{ ui_base_path|e }}/assets/bard-songs.js"></script>{% endif %}
 {% if activity_view %}<script src="{{ ui_base_path|e }}/assets/roleplay-events.js"></script>{% endif %}
 {% if page_tab == 'eventlog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-event-edits.js"></script>{% endif %}
-{% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-ratings.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>
+{% if roleplay_tab == 'responselog' %}<script src="{{ ui_base_path|e }}/assets/roleplay-responses.js"></script>
 {% elseif roleplay_tab == 'memory' %}<script src="{{ ui_base_path|e }}/assets/roleplay-memories.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-memory-edits.js"></script>
 {% elseif page_tab == 'adventure' %}<script src="{{ ui_base_path|e }}/assets/roleplay-adventure.js"></script>
 {% elseif roleplay_tab == 'backgroundlife' %}<script src="{{ ui_base_path|e }}/assets/place-icons.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl-map.js"></script><script src="{{ ui_base_path|e }}/assets/roleplay-bgl.js"></script>
