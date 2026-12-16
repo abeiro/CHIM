@@ -215,7 +215,7 @@ window.ChimCharacterCreator = (() => {
         let reply;
         try { reply = JSON.parse(json); } catch { return; }
         const key = reply.outfit+'|'+reply.sex;
-        const url = typeof reply.url === 'string' && reply.url.startsWith('data:image/png;base64,') ? reply.url : '';
+        const url = typeof reply.url === 'string' && reply.url.startsWith('data:image/jpeg;base64,') ? reply.url : '';
         // A missing picture is asked again on the next draw; the plugin remembers the armours that never draw.
         if (url) stills.set(key,url);
         for (const resolve of stillWaiters.get(key) || []) resolve(url);
@@ -440,26 +440,26 @@ window.ChimCharacterCreator = (() => {
             button('Zoom out',() => liveView && preview('zoom',{dz:240,u:.5,v:.4})));
         // The image is sized from the view's own size, never from the picture: Magelight keeps its first size.
         const LIVE_WIDTH = 300, LIVE_HEIGHT = 440;
-        liveFrame.style.width = liveImage.style.width = LIVE_WIDTH+'px';
-        liveFrame.style.height = liveImage.style.height = LIVE_HEIGHT+'px';
+        liveImage.style.width = LIVE_WIDTH+'px';
+        liveImage.style.height = LIVE_HEIGHT+'px';
         function openLive() {
             if (!phantasm().views || !saved?.confirmed || typeof saved.rid !== 'string' || !root.isConnected) return;
             const ratio = window.devicePixelRatio || 1;
             liveImage.alt = 'Live view of '+saved.name;
-            liveImage.hidden = true;
+            liveImage.style.visibility = 'hidden';
             liveNote.textContent = 'Loading the live view...';
             live.hidden = false;
             liveView = reply => {
                 if (!root.isConnected) return;
                 if (reply.state === 'shown' && typeof reply.url === 'string' && reply.url) {
                     if (liveImage.getAttribute('src') !== reply.url) liveImage.src = reply.url;
-                    liveImage.hidden = false;
+                    liveImage.style.visibility = 'visible';
                     liveNote.textContent = 'Drag to turn. Scroll to zoom.';
                 } else if (reply.state === 'waiting') {
                     liveNote.textContent = 'Live view paused while other views draw.';
                 } else if (reply.state === 'ended') {
                     liveView = null;
-                    liveImage.hidden = true;
+                    liveImage.style.visibility = 'hidden';
                     liveNote.textContent = 'Live view unavailable ('+String(reply.reason || 'unknown').slice(0,40)+'). Reopen the character to try again.';
                 }
             };

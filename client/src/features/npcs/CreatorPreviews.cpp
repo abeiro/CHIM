@@ -4,13 +4,10 @@
 #include "core/Text.h"
 #include "features/npcs/CharacterCreator.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/vision/WindowCapture.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Phantasm.h"
 #include "ui/UiHost.h"
-
-#include <Windows.h>
-#include <wincodec.h>
-#include <winrt/base.h>
 
 #include <algorithm>
 #include <bit>
@@ -29,61 +26,6 @@ namespace chim {
         constexpr auto VIEW_SLOT = "creator";
         constexpr unsigned MIN_VIEW_SIDE = 32;
         constexpr unsigned MAX_VIEW_SIDE = 2048;
-
-        // Worker only. Phantasm's still is premultiplied by alpha in linear light, then sRGB-encoded; a PNG keeps
-        // straight alpha, so the card's own background shows through. Empty when nothing was drawn.
-        std::string encodePng(std::string argRgba, unsigned argWidth, unsigned argHeight) {
-            auto* pixels = reinterpret_cast<std::uint8_t*>(argRgba.data());
-            bool visible = false;
-            for (std::size_t i = 0; i < argRgba.size(); i += 4) {
-                const auto alpha = pixels[i + 3];
-                visible |= alpha != 0;
-                if (alpha != 0 && alpha != 255) {
-                    for (int channel = 0; channel < 3; ++channel) {
-                        const auto light = std::pow(pixels[i + channel] / 255.0, 2.2) / (alpha / 255.0);
-                        pixels[i + channel] = static_cast<std::uint8_t>(255 * std::pow(std::min(1.0, light), 1.0 / 2.2) + 0.5);
-                    }
-                }
-                std::swap(pixels[i], pixels[i + 2]);
-            }
-            if (!visible) {
-                return {};
-            }
-            winrt::init_apartment(winrt::apartment_type::multi_threaded);
-            struct Apartment {
-                ~Apartment() { winrt::uninit_apartment(); }
-            } apartment;
-            winrt::com_ptr<IWICImagingFactory> factory;
-            winrt::check_hresult(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(factory.put())));
-            winrt::com_ptr<IWICBitmap> bitmap;
-            winrt::check_hresult(factory->CreateBitmapFromMemory(argWidth, argHeight, GUID_WICPixelFormat32bppBGRA, argWidth * 4,
-                static_cast<UINT>(argRgba.size()), pixels, bitmap.put()));
-            winrt::com_ptr<IStream> stream;
-            winrt::check_hresult(CreateStreamOnHGlobal(nullptr, TRUE, stream.put()));
-            winrt::com_ptr<IWICBitmapEncoder> encoder;
-            winrt::check_hresult(factory->CreateEncoder(GUID_ContainerFormatPng, nullptr, encoder.put()));
-            winrt::check_hresult(encoder->Initialize(stream.get(), WICBitmapEncoderNoCache));
-            winrt::com_ptr<IWICBitmapFrameEncode> frame;
-            winrt::check_hresult(encoder->CreateNewFrame(frame.put(), nullptr));
-            winrt::check_hresult(frame->Initialize(nullptr));
-            winrt::check_hresult(frame->WriteSource(bitmap.get(), nullptr));
-            winrt::check_hresult(frame->Commit());
-            winrt::check_hresult(encoder->Commit());
-            STATSTG info{};
-            winrt::check_hresult(stream->Stat(&info, STATFLAG_NONAME));
-            if (!info.cbSize.QuadPart || info.cbSize.QuadPart > 2 * argRgba.size()) {
-                throw std::runtime_error("creator_png_size");
-            }
-            LARGE_INTEGER start{};
-            winrt::check_hresult(stream->Seek(start, STREAM_SEEK_SET, nullptr));
-            std::string png(static_cast<std::size_t>(info.cbSize.QuadPart), '\0');
-            ULONG read = 0;
-            winrt::check_hresult(stream->Read(png.data(), static_cast<ULONG>(png.size()), &read));
-            if (read != png.size()) {
-                throw std::runtime_error("creator_png_read");
-            }
-            return png;
-        }
 
         // A finite number from the page within argLimit either way, or nothing.
         std::optional<float> readNumber(const nlohmann::json& argCommand, const char* argKey, double argLimit) {
@@ -306,8 +248,9 @@ namespace chim {
             std::thread([request, width, height, rgba = std::move(rgba), tasks = SKSE::GetTaskInterface()]() mutable {
                 std::string url;
                 try {
-                    const auto png = encodePng(std::move(rgba), width, height);
-                    url = png.empty() ? std::string{} : "data:image/png;base64," + Text::base64(png);
+                    // The same star field and blend as the NPC portraits; empty when nothing was drawn.
+                    const auto jpeg = encodeActorStill(std::move(rgba), width, height, nullptr);
+                    url = jpeg.empty() ? std::string{} : "data:image/jpeg;base64," + Text::base64(jpeg);
                 } catch (...) {
                     spdlog::warn("creator_still_encode_failed");
                 }

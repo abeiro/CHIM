@@ -195,50 +195,10 @@
                         <!-- The original's Profile menu toggle, beside the CHIM 4 private narrator; chat-profile.js fills it. -->
                         <div class="chatbox-profile-inline">
                             <div id="profile-toggle-label" class="chatbox-control-label">Profile</div>
-                            <button id="profile-toggle" class="chatbox-profile-menu-toggle" type="button" aria-expanded="false" aria-controls="profile-panel" aria-labelledby="profile-toggle-label profile-toggle-name profile-toggle-mode" disabled>
+                            <button id="profile-toggle" class="chatbox-profile-menu-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profile-panel" aria-labelledby="profile-toggle-label profile-toggle-name profile-toggle-mode" disabled>
                                 <span id="profile-toggle-name" class="chatbox-profile-name">No Profile</span>
                                 <span id="profile-toggle-mode" class="profile-mode-dot">Fixed</span>
                             </button>
-                        </div>
-                        <!-- The original chatbox's Profile menu, for the NPC who answers. Each change asks the plugin; the
-                             menu shows only what the server then reports. Behaviour is in chat-profile.js. -->
-                        <div id="profile-panel" class="chatbox-profile-menu" role="group" aria-labelledby="profile-panel-title profile-panel-eyebrow" hidden>
-                            <div class="profile-menu-header">
-                                <div>
-                                    <div id="profile-panel-eyebrow" class="profile-menu-eyebrow">Profile &amp; LLM</div>
-                                    <div id="profile-panel-title" class="profile-menu-target">No target selected</div>
-                                    <div id="profile-panel-slot" class="profile-menu-slot">No profile slot</div>
-                                </div>
-                                <button id="profile-close" class="profile-menu-close" type="button" aria-label="Close profile menu" title="Close (Esc)">&times;</button>
-                            </div>
-                            <p id="profile-problem" class="profile-menu-problem" role="status" aria-live="polite" hidden></p>
-                            <div class="profile-menu-section">
-                                <label class="profile-menu-label" for="profile-select">Assigned Profile</label>
-                                <select id="profile-select" class="profile-menu-select" aria-describedby="profile-assign-hint" disabled>
-                                    <option value="">No profile available</option>
-                                </select>
-                                <div id="profile-assign-hint" class="profile-menu-hint">Select a single NPC target to assign a profile.</div>
-                            </div>
-                            <div class="profile-menu-section profile-default-list">
-                                <button id="profile-random" class="profile-default-toggle off" type="button" data-setting="random" aria-pressed="false" aria-describedby="profile-random-hint" disabled>
-                                    <span class="profile-default-label">&#x1F3B2; Random LLM</span>
-                                    <span class="profile-default-state">OFF</span>
-                                </button>
-                                <div id="profile-random-hint" class="profile-menu-hint"></div>
-                                <button id="profile-middle-term" class="profile-default-toggle off" type="button" data-setting="middleTerm" aria-pressed="false" aria-describedby="profile-middle-term-hint" disabled>
-                                    <span class="profile-default-label">&#x1F4C3; Middle Term Memory</span>
-                                    <span class="profile-default-state">OFF</span>
-                                </button>
-                                <div id="profile-middle-term-hint" class="profile-menu-hint">For this NPC only.</div>
-                                <div class="profile-menu-hint">Auto Diary and Auto Diary Wait: automatic diaries after a wait need your consent for each NPC on the server's Diaries page.</div>
-                            </div>
-                            <div class="profile-menu-section">
-                                <div class="profile-menu-label">Configured Connectors</div>
-                                <div id="profile-connectors" class="profile-connector-list">
-                                    <div class="profile-connector-empty">Select a target profile to view its connectors.</div>
-                                </div>
-                                <button id="profile-refresh" class="focus-btn focus-btn-compact profile-refresh" type="button" hidden>Read again</button>
-                            </div>
                         </div>
                     </section>
                 </div>
@@ -492,6 +452,60 @@
                 </div>
             </aside>
 
+        </div>
+        <!-- The original chatbox's Profile menu, for the NPC who answers, as a popup over the chat. Each change asks
+             the plugin; the popup shows only what the server then reports. Behaviour is in chat-profile.js. -->
+        <div id="profile-dialog" class="profile-dialog" hidden>
+            <div class="profile-dialog-backdrop"></div>
+            <div id="profile-panel" class="chatbox-profile-menu profile-dialog-panel" role="dialog" aria-modal="true" aria-labelledby="profile-panel-title" aria-describedby="profile-panel-slot">
+                <div class="profile-menu-header">
+                    <div>
+                        <h2 id="profile-panel-title" class="profile-menu-target">Profile &amp; LLM: <span id="profile-panel-target">no NPC</span></h2>
+                        <div id="profile-panel-slot" class="profile-menu-slot">No profile in use</div>
+                    </div>
+                    <button id="profile-close" class="profile-menu-close" type="button" aria-label="Close Profile &amp; LLM" title="Close (Esc)">&times;</button>
+                </div>
+                <p id="profile-problem" class="profile-menu-problem" role="status" aria-live="polite" hidden></p>
+                <div class="profile-menu-section">
+                    <label class="profile-menu-label" for="profile-select">Assigned profile</label>
+                    <select id="profile-select" class="profile-menu-select" aria-describedby="profile-assign-hint" disabled>
+                        <option value="">No profile available</option>
+                    </select>
+                    <div id="profile-assign-hint" class="profile-menu-hint">Select a single NPC to assign a profile.</div>
+                </div>
+                <div class="profile-menu-section profile-default-list">
+                    <div class="profile-switch-row">
+                        <div>
+                            <div id="profile-random-label" class="profile-menu-label">Random LLM</div>
+                            <div class="profile-menu-hint">Picks one of the profile's models at random for each reply.</div>
+                            <div id="profile-random-hint" class="profile-menu-hint"></div>
+                        </div>
+                        <button id="profile-random" class="profile-default-toggle off" type="button" role="switch" data-setting="random" aria-checked="false" aria-labelledby="profile-random-label" aria-describedby="profile-random-hint" disabled>
+                            <span class="profile-switch-track" aria-hidden="true"><span class="profile-switch-knob"></span></span>
+                            <span class="profile-default-state">Off</span>
+                        </button>
+                    </div>
+                    <div class="profile-switch-row">
+                        <div>
+                            <div id="profile-middle-term-label" class="profile-menu-label">Middle Term Memory</div>
+                            <div class="profile-menu-hint">Adds a summary of this NPC's recent conversations to its replies.</div>
+                            <div id="profile-middle-term-hint" class="profile-menu-hint">For this NPC only.</div>
+                        </div>
+                        <button id="profile-middle-term" class="profile-default-toggle off" type="button" role="switch" data-setting="middleTerm" aria-checked="false" aria-labelledby="profile-middle-term-label" aria-describedby="profile-middle-term-hint" disabled>
+                            <span class="profile-switch-track" aria-hidden="true"><span class="profile-switch-knob"></span></span>
+                            <span class="profile-default-state">Off</span>
+                        </button>
+                    </div>
+                    <div class="profile-menu-hint">Auto Diary and Auto Diary Wait: automatic diaries after a wait need your consent for each NPC on the server's Diaries page.</div>
+                </div>
+                <div class="profile-menu-section">
+                    <div id="profile-connectors-label" class="profile-menu-label">Configured connectors</div>
+                    <div id="profile-connectors" class="profile-connector-list" role="list" aria-labelledby="profile-connectors-label">
+                        <div class="profile-connector-empty">Select a single NPC to see its connectors.</div>
+                    </div>
+                    <button id="profile-refresh" class="focus-btn focus-btn-compact profile-refresh" type="button" hidden>Read again</button>
+                </div>
+            </div>
         </div>
     </div>
     <script src="portraits.js"></script>

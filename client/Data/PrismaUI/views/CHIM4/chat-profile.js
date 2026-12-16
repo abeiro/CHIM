@@ -17,18 +17,21 @@
  * Random LLM is the switch of the profile the NPC uses (dialogue.connector.rotate), which applies while LLM Model
  * is Rotate; Middle Term Memory is the NPC's own switch. Automatic diaries need consent on the server's Diaries
  * page, which the chat does not give.
+ * The menu opens as a popup over the chat with a dimmed backdrop. ×, Esc and a backdrop click close it, Tab stays
+ * inside it, and the Profile button takes the keyboard back.
  */
 (function () {
     'use strict';
 
     var NUMBER_PATTERN = /^[1-9][0-9]*$/;
-    var STATE_LABELS = {on: 'ON', off: 'OFF'};
+    var STATE_LABELS = {on: 'On', off: 'Off'};
 
     var toggle = document.getElementById('profile-toggle');
     var toggleName = document.getElementById('profile-toggle-name');
     var toggleMode = document.getElementById('profile-toggle-mode');
+    var dialog = document.getElementById('profile-dialog');
     var panel = document.getElementById('profile-panel');
-    var title = document.getElementById('profile-panel-title');
+    var title = document.getElementById('profile-panel-target');
     var slotLine = document.getElementById('profile-panel-slot');
     var problemLine = document.getElementById('profile-problem');
     var select = document.getElementById('profile-select');
@@ -36,6 +39,7 @@
     var randomToggle = document.getElementById('profile-random');
     var randomHint = document.getElementById('profile-random-hint');
     var middleToggle = document.getElementById('profile-middle-term');
+    var middleHint = document.getElementById('profile-middle-term-hint');
     var connectorList = document.getElementById('profile-connectors');
     var refreshButton = document.getElementById('profile-refresh');
     var bglButton = document.getElementById('chat-bgl');
@@ -114,20 +118,31 @@
         problemLine.hidden = text === '';
     }
 
-    // Opens or closes the Profile menu; with returnFocus its toggle takes the keyboard back.
+    // Opens or closes the Profile popup; with returnFocus its toggle takes the keyboard back. An opened popup puts
+    // the keyboard on its first usable control.
     function setPanelOpen(open, returnFocus) {
-        panel.hidden = !open;
+        var wasOpen = !dialog.hidden;
+        dialog.hidden = !open;
         toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-        if (!open && returnFocus) {
+        if (open && !wasOpen) {
+            (focusableControls()[0] || document.getElementById('profile-close')).focus();
+        } else if (!open && wasOpen && returnFocus) {
             toggle.focus();
         }
+    }
+
+    // The popup's controls the keyboard can reach now, in page order.
+    function focusableControls() {
+        return Array.prototype.filter.call(panel.querySelectorAll('button, select'), function (control) {
+            return !control.disabled && !control.hidden && control.offsetParent !== null;
+        });
     }
 
     // Marks one switch on or off and enables it only when the plugin can change it now.
     function showSwitch(button, on, enabled) {
         button.classList.toggle('on', on);
         button.classList.toggle('off', !on);
-        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+        button.setAttribute('aria-checked', on ? 'true' : 'false');
         button.querySelector('.profile-default-state').textContent = on ? STATE_LABELS.on : STATE_LABELS.off;
         button.disabled = !enabled;
     }
@@ -169,13 +184,14 @@
         if (connectors.length === 0) {
             var empty = document.createElement('div');
             empty.className = 'profile-connector-empty';
-            empty.textContent = data ? 'No connectors are configured for this profile.' : 'Select a target profile to view its connectors.';
+            empty.textContent = data ? 'No connectors are configured for this profile.' : 'Select a single NPC to see its connectors.';
             connectorList.appendChild(empty);
             return;
         }
         connectors.forEach(function (connector) {
             var row = document.createElement('div');
             row.className = 'profile-connector-row';
+            row.setAttribute('role', 'listitem');
             var role = document.createElement('div');
             role.className = 'profile-connector-slot';
             role.textContent = typeof connector.role === 'string' ? connector.role : '';
@@ -209,31 +225,40 @@
         toggleMode.hidden = !data;
         toggleMode.textContent = random.on ? 'Random' : 'Fixed';
         toggleMode.classList.toggle('random', random.on);
-        title.textContent = data && data.target ? data.target + ' Profile' : 'No target selected';
+        title.textContent = data && data.target ? data.target : 'no NPC';
         if (data && data.profile && data.profile.id) {
-            slotLine.textContent = (data.profile.label || 'Profile ' + data.profile.id) +
-                (data.profile.assigned ? '' : ' - server default profile');
+            slotLine.textContent = 'Using ' + (data.profile.label || 'Profile ' + data.profile.id) +
+                (data.profile.assigned ? '' : ' (the server default profile)');
+        } else if (profileState === 'loading') {
+            slotLine.textContent = 'Reading the profile...';
         } else {
-            slotLine.textContent = profileState === 'error' ? 'The profile could not be read' : 'No profile slot';
+            slotLine.textContent = profileState === 'error' ? 'The profile could not be read. Use Read again.' : 'No profile in use';
         }
         if (data) {
             showProfileChoices(data, editable);
         } else {
             select.replaceChildren(new Option('No profile available', ''));
             select.disabled = true;
-            assignHint.textContent = profileState === 'none' ? reason : 'Select a single NPC target to assign a profile.';
+            assignHint.textContent = profileState === 'none' ? reason : 'Select a single NPC to assign a profile.';
         }
         // Random LLM is the profile's switch; an NPC that overrides it keeps its own, set on the NPC page.
         var npcOwnsRandom = random.source === 'npc';
         showSwitch(randomToggle, random.on, editable && !npcOwnsRandom && !!(data.profile && data.profile.id));
-        if (npcOwnsRandom) {
+        if (!data) {
+            randomHint.textContent = 'Select a single NPC to change this.';
+        } else if (profileWriting) {
+            randomHint.textContent = 'Saving the last change...';
+        } else if (npcOwnsRandom) {
             randomHint.textContent = 'This NPC has its own Random LLM setting; change it on the NPC page.';
-        } else if (data && !data.rotateMode) {
-            randomHint.textContent = 'For every NPC using this profile. It picks among the profile\'s models only while LLM Model is Rotate.';
+        } else if (!(data.profile && data.profile.id)) {
+            randomHint.textContent = 'This NPC uses no profile, so there is nothing to switch.';
+        } else if (!data.rotateMode) {
+            randomHint.textContent = 'For every NPC using this profile. It applies only while LLM Model is Rotate.';
         } else {
-            randomHint.textContent = data ? 'For every NPC using this profile.' : '';
+            randomHint.textContent = 'For every NPC using this profile.';
         }
         showSwitch(middleToggle, middle.on, editable);
+        middleHint.textContent = !data ? 'Select a single NPC to change this.' : profileWriting ? 'Saving the last change...' : 'For this NPC only.';
         showConnectors(data);
         refreshButton.hidden = profileState !== 'error';
     }
@@ -299,7 +324,25 @@
     }
 
     toggle.addEventListener('click', function () {
-        setPanelOpen(panel.hidden, false);
+        setPanelOpen(dialog.hidden, true);
+    });
+    dialog.querySelector('.profile-dialog-backdrop').addEventListener('click', function () {
+        setPanelOpen(false, true);
+    });
+    // Tab and Shift+Tab cycle inside the popup while it is open.
+    panel.addEventListener('keydown', function (event) {
+        if (event.key !== 'Tab' && event.keyCode !== 9) {
+            return;
+        }
+        var controls = focusableControls();
+        if (controls.length === 0) {
+            event.preventDefault();
+            return;
+        }
+        var index = controls.indexOf(document.activeElement);
+        var next = event.shiftKey ? (index <= 0 ? controls.length - 1 : index - 1) : (index + 1) % controls.length;
+        event.preventDefault();
+        controls[next].focus();
     });
     document.getElementById('profile-close').addEventListener('click', function () {
         setPanelOpen(false, true);
@@ -327,7 +370,7 @@
             }
             showProblem('');
             button.disabled = true;
-            if (!sendCommand({action: 'profileSetting', setting: button.dataset.setting, enabled: button.getAttribute('aria-pressed') !== 'true'})) {
+            if (!sendCommand({action: 'profileSetting', setting: button.dataset.setting, enabled: button.getAttribute('aria-checked') !== 'true'})) {
                 showProblem('The change did not reach CHIM. Try again.');
                 renderProfile('');
             }
@@ -347,18 +390,9 @@
         renderBgl();
     });
 
-    // A click outside the menu and its toggle closes it, as the original's menus do. Inside the Scene drawer
-    // (page version 31) the menu is a section of the drawer, so it stays open until its toggle or close button.
-    document.addEventListener('click', function (event) {
-        if (!panel.hidden && !panel.closest('.chat-drawer') && !panel.contains(event.target) && !toggle.contains(event.target)) {
-            setPanelOpen(false, false);
-        }
-    });
-    // Esc closes the menu before chat.js would close the chat: this listener runs first, in the capture phase.
-    // An open dropdown or More menu sits in front of it, so chat.js closes that first.
+    // Esc closes the popup before chat.js would close the chat: this listener runs first, in the capture phase.
     document.addEventListener('keydown', function (event) {
-        var frontMenu = document.querySelector('.chatbox-tile-options:not(.hidden), .chat-more-menu:not([hidden]), .chat-mood-custom:not(.hidden)');
-        if ((event.key === 'Escape' || event.keyCode === 27) && !panel.hidden && !frontMenu) {
+        if ((event.key === 'Escape' || event.keyCode === 27) && !dialog.hidden) {
             event.preventDefault();
             event.stopPropagation();
             setPanelOpen(false, true);

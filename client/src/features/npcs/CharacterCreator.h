@@ -20,6 +20,9 @@ namespace chim {
         static void resolveAssets(const std::vector<CharacterAssets::Pack>& packs);
         // Metadata for the current creator request, never raw runtime form IDs.
         static const nlohmann::json& assets();
+        // Every wearable armour and outfit of the installed plugins beyond Skyrim.esm, found on the first call (game
+        // thread) and kept for the process: {"items", "outfits", "skipped"}. Sent with the creator's full catalog scan.
+        static const nlohmann::json& detected();
         // Return a placement key, or an empty string for ordinary actors.
         static std::string keyOf(RE::FormID actor);
         // The wearable armour a creator catalog key names ("0136D5" in Skyrim.esm, or "plugin.esp:00ABCD" from

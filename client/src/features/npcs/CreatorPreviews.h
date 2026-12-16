@@ -1,8 +1,8 @@
 // Phantasm pictures for Create Character: worn-armour stills for the outfit cards and a live, turnable view of a
 // placed character. The outfit card shows its main piece (the body armour, else the piece with the most slots) as
-// worn by a man or a woman, rendered one at a time because the game refuses to save while an item still draws
-// (about half a second each). Finished stills stay in memory for the life of the process, keyed by the armour and
-// the wearer's sex. The live view shows only an actor the creator placed in this save, and follows its equipment.
+// worn by a man or a woman on CHIM's star field, rendered one at a time because the game refuses to save while an item
+// still draws (about half a second each). Finished stills stay in memory for the life of the process, keyed by the
+// armour and the wearer's sex. The live view shows only an actor the creator placed in this save, and follows its equipment.
 // Without Phantasm, or with a UI host that cannot show its images, the page keeps its static pictures.
 
 #pragma once

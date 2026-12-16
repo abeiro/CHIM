@@ -162,13 +162,14 @@
 .char-create .cc-model > .cc-head { inset:0 30% 68.75%; }
 .char-create .cc-model img { position:absolute; max-width:none; height:auto; }
 .char-create .cc-model > .cc-reference img { height:100%; object-fit:contain; }
-/* A Phantasm worn-armour still: one transparent picture over the studio backdrop. */
+/* A Phantasm worn-armour still, already drawn on CHIM's star field. */
 .char-create .cc-model > img.cc-worn { inset:0; width:100%; height:100%; object-fit:contain; }
 /* The live view's image keeps the size the view was opened at (set inline), never height:auto. */
 .char-create .cc-live { display:flex; flex-direction:column; align-items:center; gap:.4rem; margin:.4rem 0 .8rem; }
+/* Phantasm draws live views on an opaque backdrop of its own, so the star field frames the view instead. */
 .char-create .cc-live-frame {
-    line-height:0; cursor:grab; border:1px solid var(--chim-frame); border-radius:8px; overflow:hidden;
-    background:url('creator/studio.png') center / cover;
+    line-height:0; cursor:grab; border:1px solid var(--chim-frame); border-radius:8px; overflow:hidden; padding:10px;
+    background:#111 url('navbarback.png') 88.57% center / auto 100% no-repeat;
 }
 .char-create .cc-live-frame:active { cursor:grabbing; }
 .char-create .cc-live-frame img { display:block; max-width:none; object-fit:fill; }

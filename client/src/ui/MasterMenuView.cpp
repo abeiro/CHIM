@@ -756,6 +756,8 @@ namespace chim {
                         auto request = body;
                         request["assets"] = CharacterCreator::assets();
                         request["assets"]["skippedPacks"] = skipped;
+                        // Installed mod armour and outfits travel only with the full scan; the server keeps them per scan.
+                        request["detected"] = CharacterCreator::detected();
                         send(request);
                     });
                 });

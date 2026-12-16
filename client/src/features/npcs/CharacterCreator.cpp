@@ -117,6 +117,147 @@ namespace chim {
 
         std::map<std::string, RE::FormID> describedForms;
         std::optional<std::set<RE::FormID>> blockedItems;
+        // Mod armour found once per process: the load order cannot change while the game runs.
+        std::map<std::string, RE::FormID> detectedForms;
+        std::optional<Json> detectedCatalog;
+        constexpr std::size_t MAX_DETECTED_ITEMS = 16384;
+        constexpr std::size_t MAX_DETECTED_OUTFITS = 4096;
+
+        // "plugin.esp:00ABCD" with the plugin folded, or empty when the form does not resolve back to itself.
+        std::string stableKey(RE::TESDataHandler& data, RE::TESForm* form) {
+            const auto plugin = Text::folded(ReferenceResolver::owningPlugin(form->GetFormID()));
+            const auto local = ReferenceResolver::localFormId(form->GetFormID());
+            if (plugin.empty() || !local || PluginForms::lookup(data, local, plugin) != form) {
+                return {};
+            }
+            return std::format("{}:{:06X}", plugin, local);
+        }
+
+        // A piece someone can wear: an addon for a playable race with a model for either sex.
+        bool wearable(const RE::TESObjectARMO& armor) {
+            for (const auto* addon : armor.armorAddons) {
+                if (!addon) {
+                    continue;
+                }
+                bool playable = addon->race && addon->race->GetPlayable();
+                for (const auto* race : addon->additionalRaces) {
+                    playable = playable || (race && race->GetPlayable());
+                }
+                const auto* male = addon->bipedModels[RE::SEXES::kMale].GetModel();
+                const auto* female = addon->bipedModels[RE::SEXES::kFemale].GetModel();
+                if (playable && ((male && *male) || (female && *female))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // An outfit entry's armour: the piece itself, or the first armour a leveled list can give (four levels deep).
+        RE::TESObjectARMO* firstArmor(RE::TESForm* form, int depth) {
+            if (!form || depth > 4) {
+                return nullptr;
+            }
+            if (auto* armor = form->As<RE::TESObjectARMO>()) {
+                return armor;
+            }
+            auto* list = form->As<RE::TESLevItem>();
+            if (!list) {
+                return nullptr;
+            }
+            for (const auto& entry : list->entries) {
+                if (auto* armor = firstArmor(entry.form, depth + 1)) {
+                    return armor;
+                }
+            }
+            return nullptr;
+        }
+
+        // Scan every armour and outfit beyond Skyrim.esm and CHIM.esp with the pack rules: playable, named, not a quest
+        // or scripted item, not a skin, worn by a playable race, and outfits without overlapping slots.
+        Json detectInstalled(RE::TESDataHandler& data, RE::BGSListForm& vanilla) {
+            if (!blockedItems) {
+                blockedItems = questObjects(data);
+            }
+            std::set<RE::FormID> skins;
+            for (const auto* race : data.GetFormArray<RE::TESRace>()) {
+                if (race && race->skin) {
+                    skins.insert(race->skin->GetFormID());
+                }
+            }
+            for (const auto* npc : data.GetFormArray<RE::TESNPC>()) {
+                if (npc && npc->skin) {
+                    skins.insert(npc->skin->GetFormID());
+                }
+            }
+            const auto modded = [](const std::string& key) {
+                return !key.empty() && !key.starts_with("skyrim.esm:") && !key.starts_with("chim.esp:");
+            };
+            Json items = Json::object();
+            Json outfits = Json::object();
+            std::size_t skipped = 0;
+            for (auto* armor : data.GetFormArray<RE::TESObjectARMO>()) {
+                if (!armor || skins.contains(armor->GetFormID()) || itemRejection(armor, *blockedItems) || !wearable(*armor)) {
+                    continue;
+                }
+                const auto key = stableKey(data, armor);
+                if (!modded(key)) {
+                    continue;
+                }
+                if (items.size() >= MAX_DETECTED_ITEMS) {
+                    ++skipped;
+                    continue;
+                }
+                items[key] = Json::array({Text::limit(Text::from(armor->GetName()), 120), itemKind(armor->GetFormType()),
+                    armor->GetSlotMask().underlying(), armor->GetWeight(), armor->GetGoldValue(),
+                    Text::limit(Text::from(armor->GetFormEditorID()), 128), "", "Items"});
+                detectedForms[key] = armor->GetFormID();
+            }
+            constexpr auto BODY = std::to_underlying(RE::BGSBipedObjectForm::BipedObjectSlot::kBody);
+            for (auto* outfit : data.GetFormArray<RE::BGSOutfit>()) {
+                const auto key = outfit ? stableKey(data, outfit) : std::string{};
+                if (!modded(key) || outfit->outfitItems.empty() || outfit->outfitItems.size() > 32) {
+                    continue;
+                }
+                Json pieces = Json::array();
+                std::uint32_t slots = 0;
+                std::string mainName;
+                for (auto* entry : outfit->outfitItems) {
+                    auto* armor = firstArmor(entry, 0);
+                    const std::uint32_t mask = armor ? armor->GetSlotMask().underlying() : 0;
+                    if (!mask || (slots & mask)) {
+                        continue;
+                    }
+                    // Vanilla pieces keep their bare Skyrim.esm key and must be in CHIM's list, as for placement.
+                    auto piece = stableKey(data, armor);
+                    if (piece.starts_with("skyrim.esm:") && vanilla.HasForm(armor) && !itemRejection(armor, *blockedItems)) {
+                        piece = piece.substr(11);
+                    } else if (!detectedForms.contains(piece)) {
+                        continue;
+                    }
+                    slots |= mask;
+                    pieces.push_back(piece);
+                    if (mainName.empty() || (mask & BODY)) {
+                        mainName = Text::from(armor->GetName());
+                    }
+                }
+                if (pieces.empty()) {
+                    continue;
+                }
+                if (outfits.size() >= MAX_DETECTED_OUTFITS) {
+                    ++skipped;
+                    continue;
+                }
+                // Outfits have no display name; without editor IDs the main piece names the set.
+                const auto editor = Text::from(outfit->GetFormEditorID());
+                const auto plugin = key.substr(0, key.find(':'));
+                outfits[key] = Json::array({Text::limit(editor.empty() ? mainName + " outfit" : editor, 120), std::move(pieces),
+                    Text::limit(plugin, 120)});
+            }
+            spdlog::info("creator_detected items={} outfits={} skipped={}", items.size(), outfits.size(), skipped);
+            // Mod text is not always UTF-8; the server takes it only as valid JSON text.
+            const Json result{{"items", std::move(items)}, {"outfits", std::move(outfits)}, {"skipped", skipped}};
+            return Json::parse(result.dump(-1, ' ', false, Json::error_handler_t::replace));
+        }
 
         // Resolve a bounded batch against this opening's winning forms. No actor or inventory mutation.
         RpcOutcome resolveItems(const Json& params) {
@@ -570,6 +711,8 @@ namespace chim {
                         form = RE::TESForm::LookupByID(entry->second);
                     } else if (const auto found = describedForms.find(row["id"].get<std::string>()); found != describedForms.end()) {
                         form = RE::TESForm::LookupByID(found->second);
+                    } else if (const auto seen = detectedForms.find(row["id"].get<std::string>()); seen != detectedForms.end()) {
+                        form = RE::TESForm::LookupByID(seen->second);
                     }
                 } else {
                     form = PluginForms::lookup(*data, static_cast<RE::FormID>(local), "Skyrim.esm");
@@ -712,6 +855,21 @@ namespace chim {
         return assetCatalog;
     }
 
+    const nlohmann::json& CharacterCreator::detected() {
+        // Game thread. Without the data handler or CHIM's item list nothing is detected, and the next call tries again.
+        if (detectedCatalog) {
+            return *detectedCatalog;
+        }
+        static const Json none = {{"items", Json::object()}, {"outfits", Json::object()}, {"skipped", 0}};
+        auto* data = RE::TESDataHandler::GetSingleton();
+        auto* vanilla = data ? PluginForms::lookup<RE::BGSListForm>(*data, ITEM_LIST, "CHIM.esp") : nullptr;
+        if (!data || !vanilla) {
+            return none;
+        }
+        detectedCatalog = detectInstalled(*data, *vanilla);
+        return *detectedCatalog;
+    }
+
     void CharacterCreator::install() {
         // Never schedule placement on the socket worker.
         RpcDispatcher::get().add("character.items", RpcDispatcher::Thread::BoundTask, resolveItems);
@@ -739,6 +897,8 @@ namespace chim {
                 form = RE::TESForm::LookupByID(entry->second);
             } else if (const auto found = describedForms.find(key); found != describedForms.end()) {
                 form = RE::TESForm::LookupByID(found->second);
+            } else if (const auto seen = detectedForms.find(key); seen != detectedForms.end()) {
+                form = RE::TESForm::LookupByID(seen->second);
             }
         } else {
             unsigned local = 0;

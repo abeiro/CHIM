@@ -44,7 +44,7 @@ final class CharacterCreation
                 throw EditError::invalid('Invalid item scan.');
             }
             if ($operation === 'catalog' && !$body) {
-                $resolved = self::describedItems($db, $scope, $scan, $client, $catalog);
+                $resolved = self::describedItems($db, $scope, $scan, $client, $catalog, $message['detected'] ?? null);
             } else {
                 $snapshot = $db->fetchOne('SELECT items FROM core_creator_item_scan WHERE session_id=? AND scan_id=?',
                     [$scope['session_id'], $scan]);
@@ -53,7 +53,10 @@ final class CharacterCreation
                 }
                 $resolved = json_decode($snapshot, true, 8, JSON_THROW_ON_ERROR);
             }
-            CharacterCatalog::addDescribedItems($catalog, $resolved);
+            // A scan stores {"items", "outfits"}; a row written before installed outfits were detected is a bare item map.
+            $outfits = array_key_exists('outfits', $resolved) ? $resolved['outfits'] : [];
+            CharacterCatalog::addDescribedItems($catalog, array_key_exists('outfits', $resolved) ? $resolved['items'] : $resolved);
+            CharacterCatalog::addDetectedOutfits($catalog, $outfits);
         }
         if ($operation === 'catalog' || $operation === 'pieces') {
             CharacterCatalog::applyItemOverrides($db, $catalog);
@@ -135,12 +138,19 @@ final class CharacterCreation
         return CharacterCatalog::validate($recipe, $catalog ?? CharacterCatalog::load());
     }
 
-    /** Ask the game once per refresh. Later picker pages and drafts reuse only that session's record metadata. */
-    private static function describedItems(Connection $db, array $scope, string $scan, ?GameRpcClient $client, array &$catalog): array
+    /**
+     * Ask the game once per refresh. Later picker pages and drafts reuse only that session's record metadata.
+     * $detected is the armour and outfits the game found in its installed plugins; it is kept with the described items.
+     *
+     * @return array{items: array<string, list<mixed>>, outfits: array<string, list<mixed>>}
+     */
+    private static function describedItems(Connection $db, array $scope, string $scan, ?GameRpcClient $client, array &$catalog,
+        mixed $detected): array
     {
+        $found = CharacterCatalog::detected($detected);
         $keys = ItemDescriptionDAO::creatorCandidates($db, $unavailable);
         $overflow = count($keys) > 8192;
-        $keys = array_diff(array_slice($keys, 0, 8192), array_keys($catalog['items']));
+        $keys = array_diff(array_slice($keys, 0, 8192), array_keys($catalog['items']), array_keys($found['items']));
         $items = [];
         $skipped = [];
         $skippedCount = 0;
@@ -189,11 +199,16 @@ final class CharacterCreation
         if ($overflow) {
             $catalog['packs'][] = ['name' => 'Items', 'error' => 'Only the first 8192 installed mod records were checked.'];
         }
+        if ($found['skipped'] > 0) {
+            $catalog['packs'][] = ['name' => 'Items', 'error' => 'Only the first ' . count($found['items']) . ' installed armour pieces and '
+                . count($found['outfits']) . ' outfits are listed.'];
+        }
+        $snapshot = ['items' => $items + $found['items'], 'outfits' => $found['outfits']];
         $db->executeStatement('INSERT INTO core_creator_item_scan (session_id,scan_id,items)
             VALUES (?, ?, ?) ON CONFLICT (singleton) DO UPDATE SET
                 session_id=EXCLUDED.session_id, scan_id=EXCLUDED.scan_id, items=EXCLUDED.items',
-            [$scope['session_id'], $scan, json_encode($items, JSON_THROW_ON_ERROR)]);
-        return $items;
+            [$scope['session_id'], $scan, json_encode($snapshot, JSON_THROW_ON_ERROR)]);
+        return $snapshot;
     }
 
     /** Only send a bounded page of matches. Resolve descriptions for the selected piece on demand. */
