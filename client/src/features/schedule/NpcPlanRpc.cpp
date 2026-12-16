@@ -459,11 +459,11 @@ namespace chim {
     }
 
     void NpcPlanRpc::issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
-        // A walk that holds its offset is left alone, and so is one whose helper has not returned yet: a second
-        // helper would fight the first for the slot. One that lost the slot after its helper returned is asked for again.
+        // A walk whose helper has not returned yet is left alone: a second helper would fight the first for the slot.
+        // Once the helper returned short of the target, the walk is issued again even if its offset still holds,
+        // because an offset alone did not move an NPC its own package holds (seen in game on a 2600-unit walk).
         const auto now = std::chrono::steady_clock::now();
-        if (argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL ||
-            ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token) {
+        if (argStep.helperRunning || now - argStep.lastIssue < REISSUE_INTERVAL) {
             return;
         }
         argStep.lastIssue = now;
