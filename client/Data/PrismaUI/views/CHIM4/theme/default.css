@@ -296,6 +296,8 @@ html[data-ml-input="gamepad"][data-ml-gamepad-mode="navigation"] [data-ml-focuse
     color: var(--chim-speaker-player);
 }
 
+#chim-chatbox .story-entry.vanilla,
+#chim-chatbox .story-entry.vanilla .story-entry-speaker,
 #chim-chatbox .story-entry.system {
     color: var(--chim-text-muted);
 }
