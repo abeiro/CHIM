@@ -34,9 +34,14 @@ Available on the web and in game (`AssistantTools`):
 | `stay` | `place`, `minutes` (1-2880) | Travels there first, then a timed Stay at the same marker is reported `stayed` and the clock passed its end. |
 | `wait` | `minutes` (1-2880) | The game clock passed the end. The NPC goes about its own day. |
 | `say` | `text` (1-300), `mode` `line` or `improvise` | `line`: `plugin.say` was taken and the words had time to be spoken. `improvise`: a short turn (up to 40 words) about the text was spoken. |
-| `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player). |
+| `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player). It is the player's own Follow: it stays after the plan and saves keep it. |
 | `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. |
 | `give` | `actor_name`, and `item` + `count` or `note {title, body}` | The NPC walked to within 350 units, then the recipient holds the item or the named note. |
+
+`approach` and `give` do not replace an order the player (or a reply) gave the NPC: while it holds Wait, Sit,
+Sleep, Follow Actor, or Follow when the walk is not to the player, the step is refused or fails with
+`player_order_held`, and `on_fail` decides (by default a retry 10 game minutes later, then skip). The player's
+Follow carries a walk to the player as it is.
 
 Places are names from the location catalogue: a game location with a usable marker, or a curated or player
 place with its own position. An exact name wins; otherwise the one name that contains the text. Several
@@ -63,11 +68,19 @@ refusal ends the whole plan whatever `on_fail` says.
 - A fixed `say` is voiced inside the run, so a slow voice service holds the shared schedule lock meanwhile.
 - `follow_player`, `approach` and `give` use `npc_plan.step.apply/status/release` (notify-server allows them
   for the newest game only, and the answer must repeat the load and token).
-- An `approach` or `give` walk uses a CHIM order package: Follow toward the player, Follow Actor toward an actor
-  within 1024 units. The package stands a seated NPC up with its animation and walks it over; the order is
-  released on arrival. On the rig, `KeepOffsetFromActor` and `PathToReference` did not move an NPC held by its own
-  package. A target farther away is walked by the `PlanApproach` script after a seated NPC was stood up by the
-  Follow order; that helper is asked for again only after the previous one returned.
+- An `approach` or `give` walk uses a plan-owned CHIM order package: Follow toward the player, Follow Actor toward
+  an actor within 1024 units. The package stands a seated NPC up with its animation and walks it over. On the rig,
+  `KeepOffsetFromActor` and `PathToReference` did not move an NPC held by its own package. A target farther away,
+  or a walk whose order could not be queued or was not in effect 6 seconds after it was first queued, is walked by
+  the `PlanApproach` script after a seated NPC was stood up by a plan-owned Follow order; that helper is asked for
+  again only after the previous one returned.
+- A plan-owned order is ended by the game itself on arrival, on failure and on `npc_plan.step.release` (done,
+  timeout, cancel, retry), whatever the player's distance, also while it is still queued or waiting on its slot.
+  Its refusal is not shown to the player, and saves do not keep it, so a load leaves no plan walk behind.
+- Limit: `PlanApproach` cannot stop a `PathToReference` it already started (to the marker beside the target, or
+  to the target itself, after the offset alone did not move the NPC). Release clears the offset; that path still
+  runs until the NPC arrives or the path fails. No proven way to cancel a running `PathToReference` exists in this
+  codebase.
 - `say` is pushed under the plugin id `chim-npc-plan`; no plugin is installed with that id.
 - Nothing is simulated for an NPC the game does not have loaded. A step that cannot finish runs into its timeout.
 
@@ -85,12 +98,12 @@ A plan remembers the load session it last ran in and the game time it was made. 
 
 Plan: `active`, `completed`, `failed`, `cancelled`, `rewound`. Step: `pending`, `active`, `completed`,
 `skipped`, `failed`, with the last reason (for example `timeout`, `actor_busy`, `stay_unobserved`,
-`target_not_found`, `say_not_delivered`).
+`target_not_found`, `player_order_held`, `say_not_delivered`).
 
 Server log lines use the channel `NpcPlan` (`npc_plan_created`, `npc_plan_step_started`,
 `npc_plan_dispatched`, `npc_plan_step_done`, `npc_plan_step_failed`, `npc_plan_rewound`, `npc_plan_ended`).
-The game logs `npc_plan_step_applied`, `npc_plan_walk_ordered`, `npc_plan_stand_up`, `npc_plan_stood_up`, `npc_plan_stand_order_released`,
-`npc_plan_walk_issued`, `npc_plan_walk_helper_returned`, `npc_plan_step_handover`, `npc_plan_step_done` and
+The game logs `npc_plan_step_applied`, `npc_plan_walk_ordered`, `npc_plan_walk_order_failed`, `npc_plan_stand_up`,
+`npc_plan_stand_order_released`, `npc_plan_walk_issued`, `npc_plan_walk_helper_returned`, `npc_plan_step_handover`, `npc_plan_step_done` and
 `npc_plan_step_failed`.
 
 ## Not built

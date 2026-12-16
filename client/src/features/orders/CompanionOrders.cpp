@@ -1301,10 +1301,10 @@ namespace chim {
         return true;
     }
 
-    bool CompanionOrders::queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession) {
+    bool CompanionOrders::queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession, bool argWalk) {
         // queuePlayerOrder's Follow at the plan's distance; apply() checks everything again before any alias changes.
         if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
-            spdlog::info("companion_order_not_queued source=npc_plan npc={:08X} reason=not_eligible", argActor.GetFormID());
+            spdlog::info("companion_order_not_queued source=npc_plan npc={:08X} walk={} reason=not_eligible", argActor.GetFormID(), argWalk);
             return false;
         }
         CompanionOrderCommand command;
@@ -1314,7 +1314,8 @@ namespace chim {
         command.formId = argActor.GetFormID();
         command.chainId = "player";
         command.fence = fence.load();
-        command.playerOrder = true;
+        command.playerOrder = !argWalk;
+        command.planOwned = argWalk;
         command.maxDistance = PLAN_FOLLOW_DISTANCE;
         queue(std::move(command));
         return true;
@@ -1338,26 +1339,50 @@ namespace chim {
         command.connection = *connection;
         command.fence = fence.load();
         command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        command.planOwned = true;
         queue(std::move(command));
         return true;
     }
 
-    bool CompanionOrders::queuePlanRelease(RE::Actor& argActor, const LoadSession& argSession) {
-        // The same checks as queuePlanFollow; apply() ends the NPC's own slot order and needs no free slot.
-        if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
-            spdlog::info("companion_order_not_queued source=npc_plan verb=release npc={:08X} reason=not_eligible", argActor.GetFormID());
-            return false;
+    void CompanionOrders::endPlanOrder(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
+        // A queued plan order would bind the NPC again after this, so it goes first. A pending change to an order
+        // the player gave is left to run; that order replaces the plan's anyway.
+        if (!available.load() || !ActorCondition::onMainThread() || loading.load() || replaced.load() || retained.load()) {
+            return;
         }
-        CompanionOrderCommand command;
-        command.verb = CompanionOrderCommand::Verb::RELEASE;
-        command.session = argSession;
-        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
-        command.formId = argActor.GetFormID();
-        command.chainId = "player";
-        command.fence = fence.load();
-        command.maxDistance = PLAN_FOLLOW_DISTANCE;
-        queue(std::move(command));
-        return true;
+        {
+            std::lock_guard lock(mutex);
+            const auto removed = std::erase_if(queued, [&](const CompanionOrderCommand& argCommand) {
+                return argCommand.planOwned && argCommand.formId == argFormId && argCommand.actor == argActor;
+            });
+            commandQueued = !queued.empty();
+            if (removed > 0) {
+                spdlog::info("companion_order_cancelled reason=npc_plan_release npc={:08X} queued={}", argFormId, removed);
+            }
+        }
+        for (auto& slot : slots) {
+            if (slot.transition && slot.transition->command.formId == argFormId && slot.transition->command.actor == argActor) {
+                if (slot.transition->command.planOwned) {
+                    dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "npc_plan_release", false);
+                }
+            } else if (slot.active && slot.active->planOwned && slot.active->formId == argFormId && slot.active->actor == argActor) {
+                endOrder(slot, "npc_plan_release");
+            }
+        }
+    }
+
+    bool CompanionOrders::holdsOtherOrder(RE::Actor& argActor, bool argFollowAllowed) const {
+        // An applied order, or the change a slot is waiting to make, that came from the player, a reply or a scene.
+        const auto formId = argActor.GetFormID();
+        return std::any_of(slots.begin(), slots.end(), [&](const Slot& argSlot) {
+            if (argSlot.transition && argSlot.transition->command.formId == formId) {
+                return !argSlot.transition->command.planOwned;
+            }
+            if (!argSlot.active || argSlot.active->formId != formId || argSlot.active->planOwned) {
+                return false;
+            }
+            return !(argFollowAllowed && argSlot.active->mode == OrderQuest::Mode::FOLLOW);
+        });
     }
 
     bool CompanionOrders::requestHalt() {
@@ -1528,6 +1553,8 @@ namespace chim {
             return;
         }
         if (target.active && target.active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
+            // The same Follow given by the player or a reply is theirs from now on, so a plan no longer ends it.
+            target.active->planOwned = target.active->planOwned && argCommand.planOwned;
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
             return;
@@ -1759,6 +1786,7 @@ namespace chim {
         }
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
         argSlot.active->sleep = sleep;
+        argSlot.active->planOwned = argCommand.planOwned;
         if (staysInPlace(*argSlot.active)) {
             holdFollower(argSlot, argActor);
         }
@@ -1838,7 +1866,7 @@ namespace chim {
         std::vector<SavedOrder> saved;
         for (std::size_t index = 0; index < slots.size(); ++index) {
             const auto& slot = slots[index];
-            if (!slot.active || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
+            if (!slot.active || slot.active->planOwned || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
                 continue;
             }
             const auto& active = *slot.active;

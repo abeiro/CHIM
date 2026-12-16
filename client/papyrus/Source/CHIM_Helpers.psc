@@ -910,7 +910,8 @@ function PlanApproach(Actor npc, Actor target, String token) global
 	; slides it out of its seat), so a npc still seated here is left alone. As in ComeCloser, a sandbox or
 	; home package can hold npc in place under the offset, so a npc that has not closed 64 units after 3 s
 	; is walked with ComeCloserPath to a marker beside target, or to target itself when that marker cannot
-	; be reached.
+	; be reached. Such a path cannot be stopped once started: a release clears only the offset, and the
+	; path runs until npc arrives or it fails.
 	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat())
 		return
 	endIf

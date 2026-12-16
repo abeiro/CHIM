@@ -220,6 +220,11 @@ namespace chim {
             if (!target || target == actor) {
                 return RpcOutcome::failure("target_not_found", "No living actor of that name is near the NPC.");
             }
+            // A plan walk would replace an order the player gave, so the step is refused while one holds; the
+            // player's Follow is used as it is for a walk to the player.
+            if (CompanionOrders::get().holdsOtherOrder(*actor, target->IsPlayerRef())) {
+                return RpcOutcome::failure("player_order_held", "The NPC holds an order the player gave; end that order first.");
+            }
             step.target = target->GetHandle();
             step.targetId = target->GetFormID();
         }
@@ -253,7 +258,7 @@ namespace chim {
             step.itemId = object->GetFormID();
         }
         if (step.kind == Kind::FOLLOW_PLAYER) {
-            if (!CompanionOrders::get().queuePlanFollow(*actor, *session)) {
+            if (!CompanionOrders::get().queuePlanFollow(*actor, *session, false)) {
                 return RpcOutcome::failure("not_eligible", "The NPC cannot take a Follow order now (too far, busy or not managed).");
             }
             step.state = State::QUEUED;
@@ -362,35 +367,65 @@ namespace chim {
             handOver(argStep, *actor, *target);
             return;
         }
+        // An order the player gave since the step began is not replaced; the server's on_fail decides what follows.
+        if (CompanionOrders::get().holdsOtherOrder(*actor, target->IsPlayerRef())) {
+            fail("player_order_held");
+            return;
+        }
         // An NPC that is not loaded cannot walk here; the server's timeout covers it.
         if (!actor->Is3DLoaded() || !target->Is3DLoaded()) {
             return;
         }
-        if (target->IsPlayerRef() || (distance >= 0.0f && distance <= FollowActor::RANGE)) {
-            walkByOrder(argStep, *actor, *target);
-        } else if (standUp(argStep, *actor)) {
+        // A walk whose order could not be queued or did not take effect goes on by the stand-up and PlanApproach route.
+        const bool near = target->IsPlayerRef() || (distance >= 0.0f && distance <= FollowActor::RANGE);
+        if (near && !argStep.orderFailed && walkByOrder(argStep, *actor, *target)) {
+            return;
+        }
+        if (standUp(argStep, *actor)) {
             issueWalk(argStep, *actor, *target);
         }
     }
 
-    void NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
+    bool NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
         // PathToReference and KeepOffsetFromActor did not move NPCs held by their own packages in game; an order package does.
         auto& orders = CompanionOrders::get();
         const auto now = std::chrono::steady_clock::now();
-        if (orders.followPace(argActor) || now - argStep.lastOrder < REISSUE_INTERVAL) {
-            return;
+        if (orders.followPace(argActor)) {
+            return true;
+        }
+        const auto giveUp = [&](const char* argReason) {
+            argStep.orderFailed = true;
+            if (argStep.walkOrder) {
+                orders.endPlanOrder(argStep.actor, argStep.actorId);
+                argStep.walkOrder = false;
+            }
+            spdlog::info("npc_plan_walk_order_failed token={} actor={:08X} reason={}", argStep.token, argStep.actorId, argReason);
+            return false;
+        };
+        if (argStep.walkOrder && now - argStep.orderSince >= ORDER_LIMIT) {
+            return giveUp("not_applied");
+        }
+        if (now - argStep.lastOrder < REISSUE_INTERVAL) {
+            return true;
         }
         argStep.lastOrder = now;
-        const bool queued = argTarget.IsPlayerRef() ? orders.queuePlanFollow(argActor, argStep.session)
+        const bool queued = argTarget.IsPlayerRef() ? orders.queuePlanFollow(argActor, argStep.session, true)
                                                     : orders.queuePlanFollowActor(argActor, argTarget, argStep.session);
-        argStep.walkOrder = argStep.walkOrder || queued;
         spdlog::info("npc_plan_walk_ordered token={} actor={:08X} target={:08X} distance={:.0f} queued={}", argStep.token, argStep.actorId,
             argStep.targetId, ActorApproach::distance(&argActor, &argTarget), queued);
+        if (!queued) {
+            return giveUp("not_queued");
+        }
+        if (!argStep.walkOrder) {
+            argStep.walkOrder = true;
+            argStep.orderSince = now;
+        }
+        return true;
     }
 
     bool NpcPlanRpc::standUp(Step& argStep, RE::Actor& argActor) {
-        // Both orders apply on the next player update, and each is asked for again every REISSUE_INTERVAL while it
-        // has not taken effect. A Follow order the plan did not give is left alone.
+        // The plan-owned Follow applies on the next player update and is asked for again every REISSUE_INTERVAL while
+        // it has not taken effect; it ends here once the NPC stands. An NPC holding an order the player gave never gets here.
         auto& orders = CompanionOrders::get();
         const auto now = std::chrono::steady_clock::now();
         const bool ordered = orders.followPace(argActor).has_value();
@@ -398,7 +433,7 @@ namespace chim {
         if (seated(argActor)) {
             if (!ordered && due) {
                 argStep.lastOrder = now;
-                const bool queued = orders.queuePlanFollow(argActor, argStep.session);
+                const bool queued = orders.queuePlanFollow(argActor, argStep.session, true);
                 argStep.walkOrder = argStep.walkOrder || queued;
                 spdlog::info("npc_plan_stand_up token={} actor={:08X} queued={}", argStep.token, argStep.actorId, queued);
             }
@@ -407,16 +442,10 @@ namespace chim {
         if (!argStep.walkOrder) {
             return true;
         }
-        if (ordered) {
-            if (due) {
-                argStep.lastOrder = now;
-                const bool queued = orders.queuePlanRelease(argActor, argStep.session);
-                spdlog::info("npc_plan_stood_up token={} actor={:08X} release_queued={}", argStep.token, argStep.actorId, queued);
-            }
-            return false;
-        }
+        // Standing: the plan's order ends here at once, so it does not walk the NPC on toward the player.
+        orders.endPlanOrder(argStep.actor, argStep.actorId);
         argStep.walkOrder = false;
-        spdlog::info("npc_plan_stand_order_released token={} actor={:08X}", argStep.token, argStep.actorId);
+        spdlog::info("npc_plan_stand_order_released token={} actor={:08X} was_applied={}", argStep.token, argStep.actorId, ordered);
         return true;
     }
 
@@ -489,16 +518,18 @@ namespace chim {
         advance(argStep);
     }
 
-    void NpcPlanRpc::releaseWalk(const Step& argStep) {
+    void NpcPlanRpc::releaseWalk(Step& argStep) {
         // Queues the clear only when this token still owns an issued offset; an offset never issued is dropped here.
-        // The plan's Follow or Follow Actor order still on the NPC is released too, so it does not keep following.
+        // The plan-owned Follow or Follow Actor order is ended at once, applied or still queued, wherever the player is;
+        // an order the player gave is left alone. A PlanApproach path already walking runs to its end (see NpcPlanRpc.h).
         const auto release = ActorApproach::releaseOrDrop(argStep.token);
-        auto* actor = release || argStep.walkOrder ? resolve(argStep.actor, argStep.actorId) : nullptr;
+        auto* actor = release ? resolve(argStep.actor, argStep.actorId) : nullptr;
         if (actor && release) {
             Papyrus::releaseOwnedApproach(actor, *release);
         }
-        if (actor && argStep.walkOrder && CompanionOrders::get().followPace(*actor)) {
-            CompanionOrders::get().queuePlanRelease(*actor, argStep.session);
+        if (argStep.walkOrder) {
+            CompanionOrders::get().endPlanOrder(argStep.actor, argStep.actorId);
+            argStep.walkOrder = false;
         }
     }
 
