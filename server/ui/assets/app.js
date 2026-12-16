@@ -320,9 +320,12 @@
         + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in generated speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#narration-inline">Dialogue › Stage directions</a>.</p>`
         + '<div id="player-voice"><p class="muted" role="status">Loading voice settings…</p></div></section>';
     // Every Player page state opens with the same short title. The character name under it is read-only game data.
+    // Its actions box gets Export and Import once the Voice card has read its settings (renderPlayerVoice).
     const playerHeading = (name = '') => '<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">Player</h1>'
         + '<p class="chim-page-head-note">Your character in each playthrough: stats, diary and voice</p>'
-        + `<p class="player-name" id="player-name"${name ? '' : ' hidden'}>${escapeHtml(name)}</p></div>`;
+        + `<p class="player-name" id="player-name"${name ? '' : ' hidden'}>${escapeHtml(name)}</p>`
+        + '<div class="chim-page-head-actions" data-player-transfer></div></div>'
+        + '<p class="muted player-transfer-status" role="status" data-player-transfer-status></p>';
     // The installation's player name (shell data-player-name) stands in only for an active or unknown playthrough.
     const shellPlayerName = () => String(shell.dataset.playerName || '').trim();
 
@@ -4736,6 +4739,63 @@ ${escapeHtml(value)}</textarea>`;
         }
         layout();
         settingsDirty = () => container.isConnected && rows.some((row) => row.busy || changed(row));
+
+        // Export and Import: the character of the open save (when one is open) and these voice settings, without the
+        // voice service connector, which belongs to this server. Imported values stay unsaved edits until saved.
+        const actions = page.querySelector('[data-player-transfer]');
+        const transferStatus = page.querySelector('[data-player-transfer-status]');
+        if (!actions || !transferStatus || !window.ChimSettingsTransfer?.bindValues) return;
+        const transferRows = rows.filter((row) => row.key !== connectorKey);
+        const limits = state.entities.find((entry) => entry.name === 'playthrough')?.background;
+        const characterCard = () => (background?.view.text.isConnected && page.contains(background.view.text) && background.saved ? background : null);
+        window.ChimSettingsTransfer.bindValues({
+            scope: 'player', toolbar: actions, status: transferStatus, definitions, keys: new Set(transferRows.map((row) => row.key)),
+            characterLimits: { background: limits?.max_length, speech_style: limits?.speech_style_max_length, appearance: limits?.appearance_max_length },
+            read: () => {
+                const settings = {}, defaults = [];
+                for (const row of transferRows) {
+                    if (row.saved.present) settings[row.key] = row.saved.value;
+                    else defaults.push(row.key);
+                }
+                const saved = characterCard()?.saved;
+                const character = saved ? Object.fromEntries(['background', 'speech_style', 'appearance', 'bio_known_by_all']
+                    .filter((field) => saved[field] !== undefined).map((field) => [field, saved[field]])) : null;
+                return { settings, defaults, ...(character ? { character } : {}) };
+            },
+            mayImport: () => {
+                if (!backgroundDirty() && !settingsDirty()) return true;
+                transferStatus.textContent = 'Save or undo your unsaved changes before importing.';
+                return false;
+            },
+            stage: ({ values, character, skipped }) => {
+                let staged = 0;
+                for (const [key, { present, value }] of values) {
+                    const row = rowOf(key);
+                    if (!row || row.busy) continue;
+                    row.mode = present ? 'override' : 'inherit';
+                    show(row, present ? asText(value) : inheritedText(row));
+                    paint(row);
+                    if (!changed(row)) continue;
+                    staged += 1;
+                    setStatus(row, 'Imported. Save to apply.');
+                    if (row.group !== 'main' && moreDetails) moreDetails.open = true;
+                }
+                if (!character) return staged;
+                const card = characterCard();
+                if (!card || card.phase !== 'ready') {
+                    skipped.push('character (open a save to import it)');
+                    return staged;
+                }
+                const { view } = card;
+                if (character.background !== undefined) view.text.value = character.background;
+                if (view.style && character.speech_style !== undefined) view.style.value = character.speech_style;
+                if (view.appearance && character.appearance !== undefined) view.appearance.value = character.appearance;
+                if (view.audience && character.bio_known_by_all !== undefined) view.audience.checked = character.bio_known_by_all;
+                view.text.dispatchEvent(new Event('input'));
+                if (card.differs()) staged += 1;
+                return staged;
+            },
+        });
     };
 
     // npcResume reopens an NPC from a record just read, carrying the user's reviewed draft: { item, drafts, notice }.

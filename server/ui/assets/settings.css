@@ -926,6 +926,9 @@ dialog.chim-settings.cx-picker[open] { display: flex; flex-direction: column; ga
 [data-settings-page="globals"] [data-settings-editor]:not(.show-advanced) .setting-row.is-advanced { display: none; }
 [data-settings-page="globals"] [data-settings-editor]:not(.show-advanced) .settings-group:has(.setting-row):not(:has(.setting-row:not(.is-advanced))) { display: none; }
 .chim-settings .settings-advanced-toggle[aria-pressed="true"] { border-color: var(--chim-accent); color: var(--chim-accent-bright); }
+/* The Common tab star: an icon-only toggle, gold while starred. */
+body .chim-settings button.setting-action[data-favorite] { min-width: var(--chim-btn-height-sm, 28px); padding: 2px 6px !important; font-size: 16px !important; line-height: 1; }
+body .chim-settings button.setting-action[data-favorite][aria-pressed="true"] { color: var(--chim-gold, #ddb574) !important; }
 /* Checklists and tables (settings.js compactGroups): short rows several to a line. */
 :where(.herika-pilot [data-settings-page="globals"]) .settings-group.is-compact .provider-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 /* In a compact card each row stacks, as the two-column connector cards do: name and control, then its description. */
