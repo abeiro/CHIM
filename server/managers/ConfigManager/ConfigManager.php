@@ -1022,7 +1022,7 @@ final class ConfigManager
         ],
         self::PLAYER_AUTO_CHAT => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Let the chat’s Auto Chat mode turn an instruction into a spoken player line. The NPC answers, and history keeps, the generated line. Off sends the instruction as typed.',
+            'description' => 'Let the chat’s Auto Chat mode turn an instruction into a spoken player line. The NPC answers, and history keeps, the generated line. Off refuses Auto Chat lines and the game says it is off; nothing is said.',
         ],
         self::PLAYER_RESPEECH => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
@@ -1049,7 +1049,7 @@ final class ConfigManager
         ],
         self::PLAYER_VOICE_ID => [
             'type' => 'voice', 'default' => '', 'scopes' => self::GLOBAL_ONLY,
-            'description' => "Voice ID for the player's lines. Leave empty to use the existing voice fallback.",
+            'description' => "Voice ID for the player's lines. Leave empty to use the voice type the game reports for your character's race and sex.",
         ],
         self::PLAYER_TTS_FILTER_PRESET => [
             'type' => 'voice_filter', 'default' => VoiceFilterCatalog::NONE, 'scopes' => self::GLOBAL_ONLY,

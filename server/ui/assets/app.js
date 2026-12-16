@@ -526,12 +526,13 @@
     // The character facts the game reported, read-only. The player's name cannot be changed here. The save ID sits under Details.
     const playerSaveDetails = (save) => {
         const facts = [['Character', save.character_name], ['Race', save.character_race],
-            ['Level', Number.isInteger(save.character_level) && save.character_level > 0 ? String(save.character_level) : '']];
+            ['Level', Number.isInteger(save.character_level) && save.character_level > 0 ? String(save.character_level) : ''],
+            ['Voice', save.character_voice_type]];
         return `<div class="player-save-details">
             <dl class="player-save-facts" aria-label="From the game (read-only)">
                 ${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value || 'Not reported yet')}</dd></div>`).join('')}
             </dl>
-            <p class="muted player-save-source">Character name, race and level come from the game and cannot be edited here.</p>
+            <p class="muted player-save-source">Character name, race, level and voice come from the game and cannot be edited here.</p>
             <details class="save-scope-details"><summary>Details</summary><span class="mono">Save ID: ${escapeHtml(save.playthrough_id)}</span></details>
         </div>`;
     };
@@ -1142,10 +1143,10 @@
         const savedParts = ['background', ...(withStyle ? ['style'] : []), ...(withAppearance ? ['appearance'] : [])];
         const saveLabel = compact ? 'Save character'
             : `Save ${savedParts.slice(0, -1).join(', ')}${savedParts.length > 1 ? ' and ' : ''}${savedParts[savedParts.length - 1]}`;
-        const audienceName = (knownByAll) => (compact ? (knownByAll ? 'Shared with nearby NPCs' : 'Private') : (knownByAll ? 'Known by all' : 'Private'));
+        const audienceName = (knownByAll) => (compact ? (knownByAll ? 'Shared with the NPC you talk to' : 'Private') : (knownByAll ? 'Known by all' : 'Private'));
         // The words messages use for the text and the description.
         const textName = compact ? 'biography' : 'background';
-        const audienceLabel = compact ? 'Share biography with nearby NPCs' : 'Known by all';
+        const audienceLabel = compact ? 'Share biography with the NPC you talk to' : 'Known by all';
         const appearanceName = compact ? 'appearance' : 'physical description';
         const token = ++backgroundToken;
         const counter = (id) => `<p id="${id}" class="muted player-count"></p>`;
@@ -1159,7 +1160,7 @@
                         <label for="background-text">Biography</label>
                         <textarea id="background-text" class="prose" rows="9" readonly aria-describedby="background-count background-help"></textarea>
                         ${counter('background-count')}
-                        ${withAudience ? `<label class="checkbox player-audience" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with nearby NPCs</label>` : ''}
+                        ${withAudience ? `<label class="checkbox player-audience" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with the NPC you talk to</label>` : ''}
                     </div>
                     ${withAppearance || withStyle ? `<div class="player-character-field">
                         ${withAppearance ? `<label for="background-appearance">Appearance</label>
@@ -1167,7 +1168,7 @@
                         <textarea id="background-appearance" class="prose" rows="4" readonly aria-describedby="background-appearance-count background-appearance-help"></textarea>
                         ${counter('background-appearance-count')}` : ''}
                         ${withStyle ? `<label for="background-style">Speech style</label>
-                        <p class="muted player-help" id="background-style-help">Used by Respeech. Blank uses the biography.</p>
+                        <p class="muted player-help" id="background-style-help">How you talk. Used by Respeech, Auto Chat, in-character dialogue choices and your diary. Blank uses the biography alone.</p>
                         <textarea id="background-style" class="prose" rows="4" readonly aria-describedby="background-style-count background-style-help"></textarea>
                         ${counter('background-style-count')}` : ''}
                     </div>` : ''}
@@ -1209,7 +1210,7 @@
                 <p id="background-audience-help">On: eligible NPCs near you may know this background. Off: it stays private;
                     no NPC is given it and only the private narrator may use it. Either way, Player Respeech can still use it to rewrite your own lines.</p>` : ''}
                 ${withStyle ? `<label for="background-style">Speech style</label>
-                <p id="background-style-help">Used for Player Respeech playback when it is enabled. Leave it blank to use the background instead.</p>
+                <p id="background-style-help">How your character talks. Used by Player Respeech, Auto Chat, in-character dialogue choices and the player diary. Leave it blank to use the background alone.</p>
                 <textarea id="background-style" class="prose" rows="4" readonly aria-describedby="background-style-count background-style-help"></textarea>
                 <div id="background-style-count" class="muted"></div>` : ''}
                 ${withAppearance ? `<label for="background-appearance">Physical description</label>
@@ -4412,14 +4413,15 @@ ${escapeHtml(value)}</textarea>`;
     const playerVoiceText = {
         'player.tts': ['Speak my lines', 'Reads your own lines aloud.'],
         'player.tts_connector_id': ['Voice service', 'The TTS connector for your lines.'],
-        'player.voice_id': ['Voice ID', 'Blank uses the voice fallback.'],
+        'player.respeech': ['Respeech', 'Rewords your voiced lines in your character’s speech style before they are spoken. Needs Speak my lines.'],
+        'player.voice_id': ['Voice ID', 'Blank uses your character’s own game voice, from race and sex, as NPCs do.'],
         'player.tts_filter_preset': ['Voice filter', 'Applied after synthesis. If it fails, the plain line plays.'],
-        'player.menu_voice': ['Voice my dialogue choices', 'Speaks the choice you pick in the vanilla dialogue menu before the NPC answers.'],
+        'player.menu_voice': ['Voice my dialogue choices', 'Speaks the choice you pick in the vanilla dialogue menu before the NPC answers. Needs Speak my lines.'],
         'player.menu_voice_mode': ['Dialogue choice wording', 'In character rewords the choice with the respeech model; the menu text is unchanged.'],
         'player.menu_voice_wait': ['NPC answer timing', 'When the NPC starts answering a voiced choice.'],
         'player.menu_voice_skip_goodbye': ['Skip goodbye choices', 'Back and other navigation is never voiced.'],
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
-        'player.auto_chat': ['Auto Chat', 'Turns an Auto Chat instruction into a spoken player line. Off sends the instruction as typed.'],
+        'player.auto_chat': ['Auto Chat', 'The chat’s Auto Chat mode (or a ** line) writes your spoken line from a short instruction. Off refuses those lines; nothing is said.'],
         'player.elevenlabs.model_id': ['Model', ''],
         'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
         'player.elevenlabs.stability': ['Stability', '0 to 1. Blank uses the default.'],
@@ -4430,7 +4432,7 @@ ${escapeHtml(value)}</textarea>`;
         'player.elevenlabs.language_code': ['Language', 'Two letters, such as en. Blank lets the model detect it.'],
     };
     // The rows shown at once; every other voice setting sits under More voice options.
-    const playerMainVoiceKeys = ['player.tts', 'player.tts_connector_id', 'player.voice_id', 'player.menu_voice'];
+    const playerMainVoiceKeys = ['player.tts', 'player.tts_connector_id', 'player.voice_id', 'player.respeech', 'player.menu_voice'];
     // ElevenLabs request values for the player's lines (player.elevenlabs.*). They are never generic rows: the Player
     // page shows them only when the configuration read carries player_provider_settings, which the playback route that
     // sends them adds. Without it they stay saved and untouched, and nothing on this page edits them.
@@ -4455,7 +4457,7 @@ ${escapeHtml(value)}</textarea>`;
             return;
         }
         if (token !== pageToken || !container.isConnected) return;
-        const definitions = state.entities.find((entry) => entry.name === 'config')?.settings.filter((entry) => entry.group === 'player' && entry.key !== 'player.respeech' && !movedPlayerRows.includes(entry.key)) || [];
+        const definitions = state.entities.find((entry) => entry.name === 'config')?.settings.filter((entry) => entry.group === 'player' && !movedPlayerRows.includes(entry.key)) || [];
         const provider = usablePlayerProvider(config.player_provider_settings) ? config.player_provider_settings : null;
         const connectorKey = 'player.tts_connector_id', modelKey = 'player.elevenlabs.model_id';
         const languageKey = 'player.elevenlabs.language_code', tagsKey = 'player.elevenlabs.v3_audio_tags';

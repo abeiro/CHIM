@@ -264,8 +264,22 @@ namespace chim {
         };
         if (auto* character = RE::PlayerCharacter::GetSingleton()) {
             addText("name", Text::from(character->GetDisplayFullName()), PLAYER_NAME_BYTES);
-            if (const auto* race = character->GetRace()) {
+            const auto* race = character->GetRace();
+            if (race) {
                 addText("race", Text::from(race->GetName()), PLAYER_RACE_BYTES);
+            }
+            // The player's voice type, as NPC registration sends an NPC's: the base's own, else the race's default for
+            // the player's sex. Lowercase editor ID; the server uses it as the player's voice while Voice ID is blank.
+            if (const auto* base = character->GetActorBase()) {
+                const RE::BGSVoiceType* voice = base->voiceType;
+                if (!voice && race) {
+                    voice = race->defaultVoiceTypes[base->GetSex() == RE::SEX::kFemale ? RE::SEXES::kFemale : RE::SEXES::kMale];
+                }
+                if (voice) {
+                    auto voiceName = Text::from(voice->GetFormEditorID());
+                    std::transform(voiceName.begin(), voiceName.end(), voiceName.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+                    addText("voice_type", std::move(voiceName), PLAYER_VOICE_TYPE_BYTES);
+                }
             }
             if (const auto level = character->GetLevel(); level >= 1 && level <= PLAYER_LEVEL_MAX) {
                 player["level"] = level;

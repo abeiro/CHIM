@@ -212,6 +212,7 @@
             return item;
         };
         list.append(
+            line('Untracked quests', 'only quests the journal marks as tracked (active) are listed.'),
             line('Briefing, stages and quest data', 'the game reports the quest name, plugin, quest ID and visible objectives only.'),
             line('Earlier saves or other playthroughs', 'the journal is read live from the loaded save; no quest snapshot is stored per playthrough.'),
         );

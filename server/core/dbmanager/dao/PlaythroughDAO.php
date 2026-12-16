@@ -90,6 +90,7 @@ final class PlaythroughDAO
     private const PLAYER_COLUMNS = [
         'name' => 'character_name',
         'race' => 'character_race',
+        'voice_type' => 'character_voice_type',
         'level' => 'character_level',
         'location' => 'last_location',
         'save_file' => 'last_save_file',
@@ -113,6 +114,19 @@ final class PlaythroughDAO
         // With no player_name configured, the player is called by the character name the game reported for the active save.
         PlayerName::readGameNameWith(static fn (): mixed => self::getInstance()->connection()
             ->fetchOne('SELECT character_name FROM core_playthrough WHERE active'));
+    }
+
+    /**
+     * Returns the voice type the game reported for this playthrough's character, or '' when it never did or there is no such playthrough.
+     */
+    public static function findCharacterVoiceType(string $playthroughId): string
+    {
+        $voice = self::getInstance()->connection()->fetchOne(
+            'SELECT character_voice_type FROM core_playthrough WHERE playthrough_id = :playthrough',
+            ['playthrough' => $playthroughId]
+        );
+
+        return is_string($voice) ? $voice : '';
     }
 
     /**
