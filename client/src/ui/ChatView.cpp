@@ -31,6 +31,8 @@
 #include "ui/ChatEventDelete.h"
 #include "ui/ChatHypnosis.h"
 #include "ui/ChatProfilePanel.h"
+#include "ui/BrowserView.h"
+#include "features/vision/AutoPortraits.h"
 #include "ui/MasterMenuView.h"
 #include "features/vision/SoulgazeHandoff.h"
 #include "features/vision/Soulgaze.h"
@@ -2107,7 +2109,7 @@ namespace chim {
         if (!session) {
             return;
         }
-        auto data = argTargetsOnly ? nlohmann::json::object() : DialogueRequests::groupChoices(*session);
+        auto data = DialogueRequests::groupChoices(*session, argTargetsOnly);
         data["page"] = domPageId;
         data["opening"] = std::to_string(openingSequence);
         data["token"] = std::to_string(argEpoch);
@@ -2120,7 +2122,20 @@ namespace chim {
             data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
         }
         // The NPCs the Scene drawer offers to talk to.
-        data["targets"] = DialogueRequests::targetChoices(targetHandle);
+        auto targets = DialogueRequests::targetChoices(targetHandle);
+        for (auto& row : targets) {
+            if (!row.contains("handle")) {
+                continue;
+            }
+            // Reuse the live texture and stored gallery image without requesting new captures.
+            const auto image = AutoPortraits::get().imageFor(row.at("rid").get<std::string>());
+            row["portrait"] = UiHost::portraitFor(image, row.at("handle").get<std::uint32_t>());
+            row.erase("handle");
+            if (!image.empty()) {
+                row["portraitUrl"] = BrowserView::portraitUrl({{"portrait_image_id", image}}, {});
+            }
+        }
+        data["targets"] = std::move(targets);
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
