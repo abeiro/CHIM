@@ -396,7 +396,7 @@ final class RequestedDiaries
      *
      * @param array{character_id: int, name: string} $subject
      */
-    private static function profileContext(array $subject): string
+    public static function profileContext(array $subject): string
     {
         $npc = Npc::findByCharacterId($subject['character_id']);
         if ($npc === null) {
@@ -497,6 +497,10 @@ final class RequestedDiaries
      * @param Closure(): bool $cancelWhen Checked at every read of the call.
      * @param string|null $instructions The system text instead of the requested diary's own, already filled in (WaitDiaries).
      * @param string|null $profileContext The exact diarist profile context shown by the requested-diary preview.
+     *        With $instructions (WaitDiaries) it is optional and, when given, sent right after the system text.
+     * @param list<string> $context More user messages sent after the profile and before the history (WaitDiaries).
+     * @param string|null $historyHeading The first line of the history message instead of the default one.
+     * @param string|null $historyFooter A last line of the history message, such as the current game time.
      * @throws DomainException connector_unusable, cancelled or provider_failed.
      */
     public function writeEntry(
@@ -506,7 +510,10 @@ final class RequestedDiaries
         string $purpose,
         Closure $cancelWhen,
         ?string $instructions = null,
-        ?string $profileContext = null
+        ?string $profileContext = null,
+        array $context = [],
+        ?string $historyHeading = null,
+        ?string $historyFooter = null,
     ): string {
         if (!self::usableForDialogue($connector)) {
             throw new DomainException('connector_unusable');
@@ -516,7 +523,8 @@ final class RequestedDiaries
             $contextLine = $source['context_line'] ?? $source['text'];
             $lines[] = ($index + 1) . '. ' . $contextLine;
         }
-        $history = "Historical context, in chronological order (oldest first):\n" . implode("\n", $lines);
+        $history = ($historyHeading ?? 'Historical context, in chronological order (oldest first):') . "\n" . implode("\n", $lines)
+            . ($historyFooter === null ? '' : "\n" . $historyFooter);
         $messages = $instructions === null
             ? [
                 ['role' => 'system', 'content' => PromptWording::owned('requested_npc_diary')],
@@ -526,6 +534,8 @@ final class RequestedDiaries
             ]
             : [
                 ['role' => 'system', 'content' => $instructions],
+                ...($profileContext === null ? [] : [['role' => 'user', 'content' => $profileContext]]),
+                ...array_map(static fn (string $text): array => ['role' => 'user', 'content' => $text], $context),
                 ['role' => 'user', 'content' => $history],
             ];
         $request = new LLMRequest(

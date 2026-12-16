@@ -845,8 +845,10 @@ final class ConfigManager
     private const PROFILE_AND_NPC = [self::SCOPE_PROFILE, self::SCOPE_NPC];
 
     // Automatic NPC diaries after a finished wait (managers/Diary/WAIT.md), as the old server's DIARY_COOLDOWN
-    // and DIARY_PROMPT. Source lines use the requested diary's own cap. It keeps its own fixed limits and instructions.
+    // and DIARY_PROMPT. The requested diary keeps its own fixed limits and instructions.
     public const DIARY_COOLDOWN_SECONDS = 'diary.cooldown_seconds';
+    // How many of the NPC's newest history events since its last diary page an automatic diary reads.
+    public const DIARY_HISTORY_EVENTS = 'diary.history_events';
     // The diary model for an NPC or player diary whose profile names none; empty uses the large background model.
     public const DIARY_CONNECTOR_ID = 'diary.connector_id';
     public const DIARY_PROMPT = 'diary.prompt';
@@ -2556,6 +2558,11 @@ final class ConfigManager
             'unit' => 'seconds',
             'type' => 'int', 'range' => [10, 1200], 'default' => 120, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Real seconds an NPC waits between two automatic diary attempts after a wait; a failed attempt counts too.',
+        ],
+        self::DIARY_HISTORY_EVENTS => [
+            'unit' => 'events',
+            'type' => 'int', 'range' => [5, 60], 'default' => 30, 'scopes' => self::EVERY_SCOPE,
+            'description' => "How many of the NPC's most recent events since its last diary page an automatic diary after a wait reads: what it said, heard and saw, other NPCs' lines included.",
         ],
         self::DIARY_AUTO_ENABLED => [
             'type' => 'bool', 'default' => false, 'scopes' => self::EVERY_SCOPE,

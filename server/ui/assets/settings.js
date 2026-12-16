@@ -559,6 +559,7 @@ window.ChimSettings = (() => {
         // Auto Diary: Global, each profile (Profiles) and each NPC (Edit NPC), so all NPCs of a profile can write without per-NPC grants.
         'diary.auto.enabled':['ai-memory','NPC diaries'],
         'diary.cooldown_seconds':['ai-memory','NPC diaries'],
+        'diary.history_events':['ai-memory','NPC diaries'],
         'diary.prompt':['ai-memory','NPC diaries'],
         'quest.engine.enabled':['world','CHIM Quests'],
         'quest.ai_progression.enabled':['world','CHIM Quests'],
@@ -892,6 +893,7 @@ window.ChimSettings = (() => {
         'biography.autofill.enabled':'Writes a biography for an NPC that has none once it has talked enough. Locked profiles are never filled.',
         'biography.autofill.min_lines':'How many lines an NPC must speak in this playthrough before its first biography is written.',
         'diary.cooldown_seconds':'Least time between two automatic diary entries by one NPC after you wait. Failed attempts count.',
+        'diary.history_events':'How many of the latest events since the NPC\'s last diary page an automatic diary reads, including what other NPCs said.',
         'quest.engine.enabled':'Runs the CHIM quests you have activated.',
         'quest.ai_progression.enabled':'Lets conversation move an active CHIM quest to its next step. Needs the Quest Engine on.',
         'quest.player_only_advancement':'Only your lines can move a quest forward. Off lets an NPC deliver a quest step.',
