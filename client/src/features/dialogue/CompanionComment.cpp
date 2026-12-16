@@ -678,6 +678,8 @@ namespace chim {
             Clock::time_point notBefore{};
             Clock::time_point until{};
             int attempts = 0;
+            // The last reason the NPC was not asked yet, logged when it expires; a string literal.
+            const char* held = "not_checked";
         };
 
         // Filled from the socket thread and the API thread, emptied on the game thread; both hold the mutex.
@@ -727,7 +729,7 @@ namespace chim {
             std::erase_if(queuedGreetings, [&](const QueuedGreeting& queued) {
                 const char* reason = queued.epoch != argEpoch ? "session_changed" : (argNow >= queued.until ? "expired" : nullptr);
                 if (reason) {
-                    spdlog::info("npc_greeting_skipped rid={} reason={}", queued.rid, reason);
+                    spdlog::info("npc_greeting_skipped rid={} reason={} held={}", queued.rid, reason, queued.held);
                 }
                 return reason != nullptr;
             });
@@ -748,6 +750,9 @@ namespace chim {
             if (!session || fighting(argPlayer) || pending.load() || encounter.tracking || argCaptureBusy ||
                 SpeakerManager::get().busyForCompanionComment() || NarratorDialogue::hasPendingReply() ||
                 ServerSocket::get().clientId().empty() || !ServerHandshake::get().npcAutoGreeting()) {
+                for (auto& queued : queuedGreetings) {
+                    queued.held = "game_busy";
+                }
                 return;
             }
 
@@ -760,16 +765,23 @@ namespace chim {
                 }
                 const auto formId = ReferenceResolver::parseRid(queued->rid);
                 auto* actor = formId ? ReferenceResolver::findActor(*formId) : nullptr;
+                // Either one seeing the other is enough: an NPC turned away still notices the player walking up.
                 bool unused = false;
-                if (!actor || fighting(*actor) || !sharesSpace(*actor, argPlayer) ||
-                    actor->GetPosition().GetSquaredDistance(argPlayer.GetPosition()) > hearing * hearing ||
-                    !actor->HasLineOfSight(&argPlayer, unused)) {
-                    continue;
-                }
-                if (auto candidate = DialogueRequests::idleSpeaker(actor, *session)) {
+                if (!actor) {
+                    queued->held = "not_loaded";
+                } else if (fighting(*actor)) {
+                    queued->held = "fighting";
+                } else if (!sharesSpace(*actor, argPlayer) ||
+                    actor->GetPosition().GetSquaredDistance(argPlayer.GetPosition()) > hearing * hearing) {
+                    queued->held = "too_far";
+                } else if (!actor->HasLineOfSight(&argPlayer, unused) && !argPlayer.HasLineOfSight(actor, unused)) {
+                    queued->held = "out_of_sight";
+                } else if (auto candidate = DialogueRequests::idleSpeaker(actor, *session)) {
                     selected = std::move(candidate);
                     chosen = queued;
                     break;
+                } else {
+                    queued->held = "not_idle_speaker";
                 }
             }
             if (!selected) {
