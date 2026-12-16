@@ -69,6 +69,7 @@ final class NpcRegistrationRequest
         public readonly ?bool $essential = null,
         public readonly bool $isObject = false,
         public readonly ?string $bio = null,
+        public readonly ?int $objectCharacterId = null,
         public readonly ?string $creationKey = null,
     ) {
     }
@@ -193,6 +194,7 @@ final class NpcRegistrationRequest
             $essential,
             $kind === self::KIND_OBJECT,
             $bio,
+            $kind === self::KIND_OBJECT && is_int($npc['object_character_id'] ?? null) ? $npc['object_character_id'] : null,
             $creationKey,
         );
     }

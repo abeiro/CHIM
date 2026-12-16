@@ -348,7 +348,7 @@ namespace chim {
         static nlohmann::json groupChoices(const LoadSession& argSession);
 
         // The NPCs the player can choose to talk to, nearest first and within hearingRange(): an array of {"rid",
-        // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES. Game thread only.
+        // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES actors plus the bounded object list. Game thread only.
         static nlohmann::json targetChoices();
 
         // Makes the NPC argRid the one who answers, while they can still hear the player; "" goes back to the NPC

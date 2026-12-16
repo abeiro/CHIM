@@ -23,7 +23,13 @@ namespace chim {
     bool AgentRegistry::add(const Agent& argAgent) {
         // try_emplace leaves an existing entry untouched, so a second sighting changes nothing.
         std::lock_guard lock(mutex);
-        return agents.try_emplace(argAgent.rid, argAgent).second;
+        const auto [found, added] = agents.try_emplace(argAgent.rid, argAgent);
+        // A player can bind the same reference again after an object registration was refused.
+        if (!added && !argAgent.kind.empty() && argAgent.kind == found->second.kind && found->second.state == Agent::State::REJECTED) {
+            found->second = argAgent;
+            return true;
+        }
+        return added;
     }
 
     bool AgentRegistry::addOrReplaceReused(const Agent& argAgent) {

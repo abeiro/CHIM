@@ -63,6 +63,7 @@ namespace chim {
             std::uint32_t request = 0;
             RE::ActorHandle handle;
             RE::FormID actor = 0;
+            RE::FormID itemBase = 0;
             std::string rgba;
             unsigned width = 0;
             unsigned height = 0;
@@ -78,12 +79,15 @@ namespace chim {
                 return;
             }
             const auto actor = shot.handle.get();
-            if (argStill->ok && actor && actor->GetFormID() == shot.actor && !Soulgaze::inputBlocked() &&
-                RE::TESForm::LookupByID<RE::Actor>(shot.actor) == actor.get() &&
+            const auto* reference = RE::TESForm::LookupByID<RE::TESObjectREFR>(shot.actor);
+            const bool current = shot.itemBase ?
+                reference && !reference->IsDeleted() && reference->GetBaseObject() && reference->GetBaseObject()->GetFormID() == shot.itemBase :
+                actor && reference == actor.get() && actor->GetFormID() == shot.actor;
+            if (argStill->ok && current && !Soulgaze::inputBlocked() &&
                 (!REL::Module::IsVR() || Crosshair::target(RE::CrosshairPickData::GetSingleton()).get() == actor.get()) &&
                 argStill->rgba && argStill->width && argStill->height && argStill->width <= 768 && argStill->height <= 1024) {
                 try {
-                    if (const auto* race = actor->GetRace(); race && reportedPortraitRaces.insert(race->GetFormID()).second) {
+                    if (const auto* race = actor ? actor->GetRace() : nullptr; race && reportedPortraitRaces.insert(race->GetFormID()).second) {
                         spdlog::info("portrait_pose race={:08X} preferred=standing fallback=current_if_idle_missing", race->GetFormID());
                     }
                     shot.width = argStill->width;
@@ -113,7 +117,7 @@ namespace chim {
 
         // Both attempts share one deadline. Late callbacks cannot satisfy another request.
         std::optional<std::string> actorStill(const ph::Interface1& argApi, RE::FormID argActor, RE::ActorHandle argHandle,
-            std::stop_token argStop, PortraitPixels* argPreview) {
+            std::stop_token argStop, PortraitPixels* argPreview, RE::FormID argItemBase = 0) {
             static ph::ClientId client = 0;
             if (!client && argApi.RegisterClient("chim", [](const ph::Event*, void*) {}, nullptr, &client) != ph::Result::Ok) {
                 return std::nullopt;
@@ -126,9 +130,13 @@ namespace chim {
                 std::unique_lock lock(shot.mutex);
                 shot.handle = argHandle;
                 shot.actor = argActor;
+                shot.itemBase = argItemBase;
                 shot.rgba.clear();
                 const auto hints = attempt == 0 ? angle : angle + ";zoom=0.5";
-                const auto result = argApi.RequestStillHinted(client, argActor, 768, 1024, ph::Framing::Portrait,
+                // Render the whole ground model at an elevated angle. Upload under the reference, never the base.
+                const auto result = argItemBase ?
+                    argApi.RequestItemStill(client, argItemBase, 768, 768, "pitch=35;turn=15", receiveStill, nullptr, &shot.request) :
+                    argApi.RequestStillHinted(client, argActor, 768, 1024, ph::Framing::Portrait,
                     hints.c_str(), receiveStill, nullptr, &shot.request);
                 if (result != ph::Result::Ok) {
                     return std::nullopt;
@@ -147,6 +155,17 @@ namespace chim {
                 const auto height = shot.height;
                 lock.unlock();
 
+                if (argItemBase) {
+                    // Centre the fitted model inside the server's 3:4 crop before blending the stars.
+                    constexpr unsigned SIDE = 768;
+                    constexpr unsigned HEIGHT = 1024;
+                    std::string frame(SIDE * HEIGHT * 4, '\0');
+                    for (unsigned row = 0; row < height; ++row) {
+                        const auto offset = ((row + (HEIGHT - height) / 2) * SIDE + (SIDE - width) / 2) * 4;
+                        rgba.copy(frame.data() + offset, width * 4, row * width * 4);
+                    }
+                    return encodeActorStill(std::move(frame), SIDE, HEIGHT, argPreview);
+                }
                 // Some poses put only the crown in the portrait. Re-render wider, then frame the actual silhouette.
                 const auto top = crownRow(rgba, width, height);
                 if (attempt == 0 && top > height / 4) {
@@ -370,7 +389,7 @@ namespace chim {
         }
     }
 
-    bool ManualCapture::startHeadshot(RE::Actor& argActor, bool argRefresh, HeadshotDone argDone) {
+    bool ManualCapture::startHeadshot(RE::TESObjectREFR& argSubject, bool argRefresh, HeadshotDone argDone) {
         // Shares the one-capture-at-a-time rule with the Soulgaze actions; nothing is shown to the player here, so
         // the caller decides what to say.
         const auto* renderer = actorRenderer();
@@ -379,8 +398,15 @@ namespace chim {
         if (!renderer || !session || !tasks || Soulgaze::inputBlocked() || Soulgaze::get().isBusy() || busy.exchange(true)) {
             return false;
         }
-        const auto formId = argActor.GetFormID();
-        const auto handle = argActor.GetHandle();
+        auto* actor = argSubject.As<RE::Actor>();
+        const auto formId = argSubject.GetFormID();
+        const auto handle = actor ? actor->GetHandle() : RE::ActorHandle{};
+        const auto itemBase = !actor && argSubject.GetBaseObject() ? argSubject.GetBaseObject()->GetFormID() : 0;
+        if (!actor && (!itemBase || renderer->size < offsetof(ph::Interface1, RequestItemStill) + sizeof(renderer->RequestItemStill) ||
+            !renderer->RequestItemStill)) {
+            busy.store(false);
+            return false;
+        }
         const ApiClient::Headers headers{
             {"X-Chim-Vision-Mode", HEADSHOT_MODE},
             {"X-Chim-Playthrough-Id", session->playthroughId},
@@ -394,17 +420,17 @@ namespace chim {
             token = stop.get_token();
         }
         spdlog::info("npc_headshot_started rid={} refresh={} sitting={} moving={} talking={}", ReferenceResolver::toRid(formId),
-            argRefresh, argActor.AsActorState()->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSitting, argActor.IsMoving(), argActor.IsTalking());
+            argRefresh, actor && actor->AsActorState()->GetSitSleepState() == RE::SIT_SLEEP_STATE::kIsSitting, actor && actor->IsMoving(), actor && actor->IsTalking());
         try {
             const bool preview = UiHost::supportsPortraits();
-            std::thread([this, renderer, formId, handle, headers, token, tasks, origin = *session, preview, argDone = std::move(argDone)] {
+            std::thread([this, renderer, formId, itemBase, handle, headers, token, tasks, origin = *session, preview, argDone = std::move(argDone)] {
                 PortraitPixels pixels;
                 std::string imageId;
                 std::string outcome;
                 int status = 0;
                 try {
                     // The render lives only in this block: it is sent once and released, never written to disk.
-                    const auto image = actorStill(*renderer, formId, handle, token, preview ? &pixels : nullptr);
+                    const auto image = actorStill(*renderer, formId, handle, token, preview ? &pixels : nullptr, itemBase);
                     if (image && !image->empty() && !token.stop_requested() && LoadEpoch::matches(origin)) {
                         const auto answer = ApiClient::get().postJpeg("/api/v1/vision/describe", *image, token, headers);
                         status = answer.status;

@@ -914,6 +914,10 @@ class NpcDAO
                 return;
             }
             $metadata = self::decodeMetadata($stored);
+            // Queue only the first registration. The worker fills gaps after this transaction commits.
+            if (($metadata['kind'] ?? null) !== self::OBJECT_KIND) {
+                $metadata['object_profile'] = 'pending';
+            }
             $metadata['kind'] = self::OBJECT_KIND;
             $settings = is_array($metadata['settings'] ?? null) ? $metadata['settings'] : [];
             $settings += [self::BACKGROUND_LIFE_SETTING => false];

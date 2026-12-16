@@ -29,7 +29,7 @@
  * through the same identity: core_npc keyed by its core_npc_actor link (the
  * object's plugin and refid, or its full FF rid). Such an NPC is marked
  * metadata.kind "object", keeps the player's biography, never joins
- * Background Life or the biography writers, and gets one random voice the
+ * Background Life, gets one fill of missing profile fields and one random voice the
  * first time, never a race or gender voice.
  */
 declare(strict_types=1);
@@ -168,11 +168,18 @@ final class NpcRegistrar
         if ($request->rid->isPlayer()) {
             return NpcRegistrationResult::rejected($request, NpcRegistrationResult::PLAYER_REFERENCE);
         }
+        if ($request->rid->isRuntime() && $request->objectCharacterId === null) {
+            return $this->registerRuntimeActor($request);
+        }
+        $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);
+        // Saved objects must still own their reference. Never resurrect a deleted character on load.
+        if ($request->objectCharacterId !== null && ($actor->reason === UnresolvedReason::UnknownReference ||
+            ($actor->isResolved() && ((int) $actor->stableId !== $request->objectCharacterId || !Npc::isObject($request->objectCharacterId))))) {
+            return NpcRegistrationResult::rejected($request, 'object_removed', $actor);
+        }
         if ($request->rid->isRuntime()) {
             return $this->registerRuntimeActor($request);
         }
-
-        $actor = $this->resolver->resolve(ActorReferenceResolver::REFERENCE_TYPE, $request->rid->value);
         if (!in_array($actor->reason, [null, UnresolvedReason::UnknownReference], true)) {
             return NpcRegistrationResult::rejected($request, $actor->reason->value, $actor);
         }
