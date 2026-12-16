@@ -5933,8 +5933,10 @@ function processDialogue(
         // $next is the line sent right after this one, when it is known: its voice starts before this line's audio is waited for.
         $actionFeedback = null;
         $hasNpcAudio = false;
+        $pendingOrder = null;
+        $orderAudio = null;
         $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
-            $groupOffer, &$hasNpcAudio, &$actionFeedback,
+            $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
@@ -6067,6 +6069,12 @@ function processDialogue(
                         Logger::log(Logger::DEBUG, 'GroupOrders', 'Acknowledgements unavailable: ' . $error::class);
                     }
                 }
+                // Read the order response during slow synthesis. Yield as soon as this voice is ready.
+                if ($pendingOrder?->isSuspended() && $lineAudio instanceof PendingNpcAudio) {
+                    $orderAudio = $lineAudio;
+                    $pendingOrder->resume();
+                    $orderAudio = null;
+                }
                 $audio = audioOrNull(
                     static function () use ($lineAudio): array {
                         if ($lineAudio instanceof Throwable) {
@@ -6079,6 +6087,10 @@ function processDialogue(
                     'NPC reply'
                 );
             } else {
+                // Composite narration waits synchronously on several voices, with no job to poll.
+                if ($pendingOrder?->isSuspended()) {
+                    $pendingOrder->resume();
+                }
                 // NPC words and an NPC-voiced direction use the NPC's voice. Narrator mode uses the selected
                 // narrator's stored voice and profile from the checkpoint the request names, with or without part
                 // receipts; an unusable selection, profile or connector leaves that part as text. Only a request that
@@ -7013,14 +7025,40 @@ function processDialogue(
             } elseif ($resolveOrders && $actionIntent === '' && DialogueActions::resolverRuns('order', $resolvable, $listener !== null,
                 $rechat !== null, $observation !== null, false, $journalGrounded)) {
                 // The reply names no action, but its words may agree to an order in the player's line ("I'll sit").
-                $modelData['action'] = ActionResolver::forDecisions()->agreedOrder(
+                // These orders leave in a separate message and never close Rechat. A gesture is different:
+                // an order suppresses it on the spoken line, so that line still needs the answer first.
+                $afterSend = empty($modelData['gesture']) ? static fn () => Fiber::suspend() : null;
+                $superseded = supersededCheck($messages, $request);
+                $pollOrder = static function () use (&$orderAudio, &$actionMessageId, $superseded): bool {
+                    static $checkedAt = 0;
+                    // The decision driver checks cancellation between reads, within its original deadline.
+                    while ($orderAudio !== null && $orderAudio->isReady()) {
+                        Fiber::suspend();
+                    }
+
+                    // A Rechat child is newer too. After reservation, only cancellation of this slot
+                    // (including by a new player send) withdraws the order.
+                    if ($actionMessageId === null) {
+                        return $superseded();
+                    }
+                    $now = hrtime(true);
+                    if ($now - $checkedAt < 250_000_000) {
+                        return false;
+                    }
+                    $checkedAt = $now;
+
+                    return QueuedMessage::findById($actionMessageId)?->getStatus() !== MessageStatus::Pending;
+                };
+                $pendingOrder = new Fiber(static fn (): string => ActionResolver::forJevDecisions($afterSend)->agreedOrder(
                     $resolvable,
                     is_string($input['dialogue']['text'] ?? null) ? $input['dialogue']['text'] : '',
                     is_string($modelData['message'] ?? null) ? $modelData['message'] : '',
-                    supersededCheck($messages, $request)
-                );
-                if ($modelData['action'] !== '') {
-                    Logger::log(Logger::INFO, 'DialogueApi', "Request {$request->requestId}: the reply agreed to order '{$modelData['action']}' without naming it");
+                    $pollOrder
+                ));
+                $pendingOrder->start();
+                if ($pendingOrder->isTerminated()) {
+                    $modelData['action'] = $pendingOrder->getReturn();
+                    $pendingOrder = null;
                 }
             }
         } else {
@@ -7318,11 +7356,12 @@ function processDialogue(
         $seatAction = $seatReceiptMode && $offersOrders && ($replyData['action'] ?? null) === CompanionOrders::SEAT_ACTION
             && ($modelData['action'] ?? null) === CompanionOrders::SEAT_ACTION
             && !CompanionOrders::seatReplyHasArguments($replyData);
-        $sleepAction = $offersSleep
+        $sleepBound = $offersSleep
             && $companionOrderOrigin !== null
             && CompanionOrders::origin($input) === $companionOrderOrigin
             && DialogueActions::origin($input) === $companionOrderOrigin
-            && ActionReceipt::origin($input) === $companionOrderOrigin
+            && ActionReceipt::origin($input) === $companionOrderOrigin;
+        $sleepAction = $sleepBound
             && ($replyData['action'] ?? null) === CompanionOrders::SLEEP_ACTION
             && ($modelData['action'] ?? null) === CompanionOrders::SLEEP_ACTION
             && !CompanionOrders::sleepReplyHasArguments($replyData)
@@ -7513,7 +7552,7 @@ function processDialogue(
             ? SpeechTagSpeech::display($generatedText, $speechTagAllowlist)
             : $generatedText;
         if ($sentLines > 0) {
-            if ($dialogueAction !== null) {
+            if ($dialogueAction !== null || $pendingOrder !== null) {
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }
             $lineCount = $sentLines + count($tail);
@@ -7584,7 +7623,7 @@ function processDialogue(
                 ? null
                 : relationshipOrigin($relationship, $playthroughId, $request->requestId, $speaker, $npcId, $originalEventId, $segments, $messageIds);
             $relationshipMessages = $messageIds;
-            if ($dialogueAction !== null) {
+            if ($dialogueAction !== null || $pendingOrder !== null) {
                 $actionMessageId = reserveDialogueAction($messages, $request, $input, $messageIds[0]);
             }
             foreach ($segments as $index => $segment) {
@@ -7633,6 +7672,27 @@ function processDialogue(
                 proposeDialogueTravel($input, $request, $playthroughId, $npcId, $movementOffers[TravelToAction::ACTION]['origin'],
                     $closingTravelLine, $travelDestination, $movementChoices[TravelToAction::ACTION]);
                 $resolverIntent = '';
+            }
+        }
+        if ($pendingOrder !== null) {
+            // Speech is already available. Only the slot reserved under the original turn can carry this order.
+            if ($pendingOrder->isSuspended()) {
+                $pendingOrder->resume();
+            }
+            $order = $pendingOrder->getReturn();
+            if ($resolveOrders && $order !== '' && $dialogueAction === null
+                && QueuedMessage::findById($actionMessageId)?->getStatus() === MessageStatus::Pending) {
+                $orderReply = ['action' => $order] + $replyData;
+                $dialogueAction = dialogueActionFields(
+                    $input, $npcId, $orderReply, $companionOrderOrigin, null, null, $offersSeats, sleepOrders: $sleepBound
+                );
+                if ($dialogueAction !== null) {
+                    $replyData = $orderReply;
+                }
+            }
+            if ($dialogueAction === null) {
+                cancelDialogueMessage($messages, $actionMessageId);
+                $actionMessageId = null;
             }
         }
         if ($actionMessageId !== null) {

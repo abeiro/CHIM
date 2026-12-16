@@ -756,6 +756,11 @@ namespace chim {
         callPage(SET_STATUS_FUNCTION, nlohmann::json{{"text", Text::limit(argText, MAX_LINE_LENGTH)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
+    // Do not exempt an unrelated menu that opened over Chat.
+    bool ChatView::holdsChatPause() {
+        return isOpen && prisma && view && api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
+    }
+
     const NarratorObjectSelection* ChatView::objectSelection() {
         // A snapshot cannot survive a load or page replacement, or authorize work outside this paused UI.
         if (!ActorCondition::onMainThread()) {

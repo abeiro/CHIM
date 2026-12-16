@@ -115,6 +115,9 @@ namespace chim {
         // to [Chat] ContextKey. Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
         static void init(SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
 
+        // Game thread only. NPC speech may continue while typing, until a send cancels it.
+        static bool holdsChatPause();
+
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
 
