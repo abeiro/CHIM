@@ -209,7 +209,8 @@ namespace chim {
         bool                   npcBusy = false;
         std::string            listenerVoice;
         std::int64_t           listenerCharacter = 0;
-        bool                   warming = false;
+        // The worker also releases this flag when the game rejects its completion task.
+        std::atomic_bool       warming = false;
         bool                   retryWarm = false;
         // Read from any thread so heard lines cost nothing while no voice type waits.
         std::atomic_bool       anyVoiceWaiting = false;

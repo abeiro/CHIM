@@ -326,6 +326,7 @@ namespace chim {
             return;
         }
         const nlohmann::json body{{"type", "tts.warm_voice"}, {"voice_id", listenerVoice}, {"character_id", listenerCharacter}};
+        retryWarm = false;
         warming = true;
         try {
             std::thread([this, request = body.dump()]() {
@@ -338,12 +339,15 @@ namespace chim {
                     spdlog::debug("npc_voice_warm_failed");
                 }
                 // Coalesce uploads and new targets into at most one pending request.
-                onGameThread([this]() {
+                if (!GameTask::add(SKSE::GetTaskInterface(), [this]() {
                     warming = false;
                     if (std::exchange(retryWarm, false)) {
                         warmListener(listenerVoice, listenerCharacter);
                     }
-                });
+                })) {
+                    // A full game queue must not disable future warm-ups for this session.
+                    warming = false;
+                }
             }).detach();
         } catch (const std::system_error&) {
             warming = false;
