@@ -12,7 +12,7 @@
 #}
 {% extends 'herika-shell.twig' %}
 {% block title %}Home · CHIM{% endblock %}
-{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/home.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/active-quests.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/knowledge.css">{% endblock %}
+{% block styles %}<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/home.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/active-quests.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/roleplay.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/knowledge.css"><link rel="stylesheet" href="{{ ui_base_path|e }}/assets/journal-book.css">{% endblock %}
 {% block content %}
 <div class="home-page" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}">
     <h1 class="visually-hidden">CHIM Home</h1>
@@ -88,6 +88,11 @@
         <section class="hd-card" data-home-scoped data-home-tale aria-labelledby="home-tale-heading" hidden>
             <div class="hd-card-head"><h2 id="home-tale-heading">The tale so far</h2><a class="hd-link" data-tale-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=eventlog&amp;view=adventure">Adventure log</a></div>
             <div class="hd-card-body roleplay-page" data-body></div>
+        </section>
+        {# The newest NPC diary entry on a parchment page; ‹ › step through the other diarists' newest entries (home-world.js). #}
+        <section class="hd-card" data-home-scoped data-home-npc-diary aria-labelledby="home-npc-diary-heading" hidden>
+            <div class="hd-card-head"><h2 id="home-npc-diary-heading">NPC diaries</h2><a class="hd-link" data-npc-diary-link href="{{ ui_base_path|e }}/?section=roleplay&amp;tab=diaries">Read the diary</a></div>
+            <div class="hd-card-body" data-body></div>
         </section>
         <section class="hd-card" data-home-diary data-home-scoped aria-labelledby="home-diary-heading" hidden>
             <div class="hd-card-head"><h2 id="home-diary-heading">Latest player diary entry</h2><a class="hd-link" href="{{ ui_base_path|e }}/configuration?tab=player">Open player diary</a></div>
