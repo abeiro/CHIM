@@ -95,19 +95,30 @@ namespace chim {
             }
             const auto handle = policy->GetHandleForObject(object->GetFormType(), object);
             if (handle != policy->EmptyHandle()) {
-                // Papyrus binds a form's own type (Armor, Weapon...) once any script is handed the form, such as an
-                // equip event. Only a script of another type is attached to the record.
+                // Papyrus binds a form to the type a script was handed it as (Form, Armor...), for example in an equip
+                // event. Those are the form's own type or its parents; a script attached to the record extends them.
                 RE::BSTSmartPointer<RE::BSScript::ObjectTypeInfo> nativeType;
                 vm->GetScriptObjectTypeNoLoad(static_cast<RE::VMTypeID>(object->GetFormType()), nativeType);
-                const auto native = nativeType ? Text::folded(nativeType->GetName()) : std::string{};
-                RE::BSSpinLockGuard lock(vm->attachedScriptsLock);
-                if (const auto found = vm->attachedScripts.find(handle); found != vm->attachedScripts.end()) {
-                    for (const auto& attached : found->second) {
-                        const auto* type = attached ? attached->GetTypeInfo() : nullptr;
-                        if (!type || native.empty() || Text::folded(type->GetName()) != native) {
-                            return "Attached script";
+                std::set<std::string> ownTypes;
+                for (const auto* type = nativeType.get(); type; type = type->GetParent()) {
+                    ownTypes.insert(Text::folded(type->GetName()));
+                }
+                std::string script;
+                {
+                    RE::BSSpinLockGuard lock(vm->attachedScriptsLock);
+                    if (const auto found = vm->attachedScripts.find(handle); found != vm->attachedScripts.end()) {
+                        for (const auto& attached : found->second) {
+                            const auto* type = attached ? attached->GetTypeInfo() : nullptr;
+                            if (!type || !ownTypes.contains(Text::folded(type->GetName()))) {
+                                script = type ? type->GetName() : "unknown";
+                                break;
+                            }
                         }
                     }
+                }
+                if (!script.empty()) {
+                    spdlog::info("creator_item_script form={:08X} script={}", object->GetFormID(), script);
+                    return "Attached script";
                 }
             }
             const auto label = Text::folded(Text::from(object->GetName()));
