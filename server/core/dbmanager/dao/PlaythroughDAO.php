@@ -37,6 +37,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Lib\PlayerName;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -109,6 +110,9 @@ final class PlaythroughDAO
     public static function configure(EntityManagerInterface $entityManager): void
     {
         self::$instance = new self($entityManager);
+        // With no player_name configured, the player is called by the character name the game reported for the active save.
+        PlayerName::readGameNameWith(static fn (): mixed => self::getInstance()->connection()
+            ->fetchOne('SELECT character_name FROM core_playthrough WHERE active'));
     }
 
     /**
