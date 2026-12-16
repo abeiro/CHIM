@@ -21,6 +21,7 @@
 #include "features/dialogue/TakeHeldItem.h"
 #include "features/dialogue/PickUpItem.h"
 #include "features/dialogue/OpenInventory.h"
+#include "features/schedule/NpcPlanRpc.h"
 #include "features/dialogue/Training.h"
 #include "features/dialogue/DialogueActions.h"
 #include "features/dialogue/DialogueRequests.h"
@@ -1190,6 +1191,10 @@ namespace chim {
         }
         if (actionId == TakeHeldItem::ACTION) {
             return TakeHeldItem::get().isCurrent(actor, token) && ActorApproach::beginIssue(actor, target, token);
+        }
+        if (actionId == NpcPlanRpc::WALK_ACTION) {
+            // An NPC plan step: the slot granted to the step's token (purpose Plan) is the whole check.
+            return ActorApproach::beginIssue(actor, target, token);
         }
         const bool current = actionId.empty() ? ComeCloser::get().isCurrent(actor, token) :
             DialogueActions::get().isInspectCurrent(actor, actionId, token);

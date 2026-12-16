@@ -913,7 +913,7 @@ function PlanApproach(Actor npc, Actor target, String token) global
 	if (npc.GetSitState() != 0)
 		CHIM_Helpers.ComeCloserPath(npc, target, token)
 	endIf
-	if (!CHIM_Functions.beginApproachIssue(npc, target, token, ""))
+	if (!CHIM_Functions.beginApproachIssue(npc, target, token, "npc_plan"))
 		Debug.Trace("[CHIM] PlanApproach " + token + ": movement held")
 		return
 	endIf

@@ -351,9 +351,12 @@ namespace chim {
     }
 
     void NpcPlanRpc::issueWalk(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
-        // A walk that holds its offset is left alone. One that lost it, or never got it, is asked for again.
+        // A walk that holds its offset is left alone, and so is one whose helper still holds the slot within
+        // HELPER_LIMIT. One that lost the slot, or whose helper never issued, is asked for again.
         const auto now = std::chrono::steady_clock::now();
-        if (now - argStep.lastIssue < REISSUE_INTERVAL || ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token) {
+        const auto waited = now - argStep.lastIssue;
+        if (waited < REISSUE_INTERVAL || ActorApproach::currentIssuedToken(argStep.actorId) == argStep.token ||
+            (waited < HELPER_LIMIT && ActorApproach::owns(&argActor, argStep.token))) {
             return;
         }
         argStep.lastIssue = now;

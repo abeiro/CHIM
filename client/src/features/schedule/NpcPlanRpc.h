@@ -36,8 +36,12 @@ namespace chim {
         // approach is done this close to its target; give hands over this close.
         static constexpr float APPROACH_DISTANCE = 300.0f;
         static constexpr float GIVE_DISTANCE = 350.0f;
-        // A walk that did not get its offset is asked for again after this long.
+        // The action id CHIM_Helpers.PlanApproach passes to beginApproachIssue.
+        static constexpr auto WALK_ACTION = "npc_plan";
+        // A walk whose slot was lost is asked for again after this long; one whose helper still holds the
+        // slot without having issued (a seated NPC stands up first) is given HELPER_LIMIT.
         static constexpr std::chrono::seconds REISSUE_INTERVAL{3};
+        static constexpr std::chrono::seconds HELPER_LIMIT{30};
         // The longest a note or item hand-over may take to show in the recipient's inventory.
         static constexpr std::chrono::seconds HANDOVER_LIMIT{10};
 
