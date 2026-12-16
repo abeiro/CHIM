@@ -224,6 +224,11 @@ if ($route === 'locations/map-icons' && in_array($method, ['GET', 'POST'], true)
     return;
 }
 
+if ($route === 'locations/visited' && $method === 'POST') {
+    require __DIR__ . '/v1/locations/visited.php';
+    return;
+}
+
 if ($route === 'locations/sync-status' && $method === 'GET') {
     require __DIR__ . '/v1/locations/sync-status.php';
     return;
@@ -390,6 +395,7 @@ if (in_array(
         'locations/upsert',
         'locations/place',
         'locations/sync-status',
+        'locations/visited',
         'factions/batch',
         'factions/sync-status',
         'config',

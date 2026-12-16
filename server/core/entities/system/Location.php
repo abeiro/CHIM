@@ -136,6 +136,26 @@ class Location extends AbstractLocation
     }
 
     /**
+     * Stores the locations the player has been to in one playthrough; $complete replaces the stored set.
+     *
+     * @param list<int> $locationIds
+     */
+    public static function saveVisited(string $playthroughId, array $locationIds, bool $complete): void
+    {
+        LocationDAO::saveVisited($playthroughId, $locationIds, $complete);
+    }
+
+    /**
+     * Returns the IDs of the locations the player has been to in one playthrough.
+     *
+     * @return list<int>
+     */
+    public static function visitedIds(string $playthroughId): array
+    {
+        return LocationDAO::visitedIds($playthroughId);
+    }
+
+    /**
      * Returns the game location IDs stored for a plugin and local FormID.
      *
      * @return list<int>

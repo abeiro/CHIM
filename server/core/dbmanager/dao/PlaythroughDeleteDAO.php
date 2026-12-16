@@ -85,6 +85,7 @@ final class PlaythroughDeleteDAO
         'core_interact_run',
         'core_location',
         'core_location_state',
+        'core_location_visited',
         'core_memory',
         'core_narrator_authored',
         'core_narrator_checkpoint',

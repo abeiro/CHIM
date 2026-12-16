@@ -535,8 +535,6 @@ body.herika-pilot .roleplay-page select.bgl-map-switch { min-height: 0; width: a
 body.herika-pilot .roleplay-page select.bgl-map-switch option { background: #16181c; color: var(--chim-text, #f5f1e8); }
 body.herika-pilot .roleplay-page .bgl-map-zoom { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
 body.herika-pilot .roleplay-page .bgl-map-zoom button { width: 32px !important; height: 32px !important; min-height: 0 !important; padding: 0 !important; background: rgba(20, 22, 26, 0.9) !important; font-size: 16px !important; line-height: 1 !important; }
-body.herika-pilot .roleplay-page .bgl-map-discovered { position: absolute; top: 10px; right: 52px; min-height: 0 !important; padding: 4px 10px !important; background: rgba(20, 22, 26, 0.9) !important; font-size: 12px !important; }
-body.herika-pilot .roleplay-page .bgl-map-discovered[aria-pressed="true"] { border-color: var(--chim-accent, #f27c11); color: #ffb36b; }
 body.herika-pilot .roleplay-page .bgl-map-legend { position: absolute; left: 10px; bottom: 10px; display: flex; flex-wrap: wrap; gap: 10px; padding: 4px 8px; border-radius: 6px; background: rgba(20, 22, 26, 0.85); color: var(--chim-text-muted, #aaa69e); font-size: 11px; }
 body.herika-pilot .roleplay-page .bgl-map-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 body.herika-pilot .roleplay-page .bgl-map-hint { position: absolute; right: 10px; bottom: 10px; max-width: 44%; margin: 0; padding: 4px 8px; border-radius: 6px; background: rgba(20, 22, 26, 0.85); color: var(--chim-text-muted, #aaa69e); font-size: 11px; text-align: right; }
