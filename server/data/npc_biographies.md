@@ -167,13 +167,27 @@ prints one JSON line per registered row, and a summary. Only
   legacy text field. Names and groups in the JSON cannot identify directed
   character pairs in a specific playthrough. An NPC's Custom text
   (`core_npc_custom`) is never read or written.
-- **Map review** covers 765 placements. For the five pinned masters,
+- **Map review** covers 767 placements. For the five pinned masters,
   use the unique named base without inherited traits and its single live
   placement. Use the base record's own race, including `ElderRace` for
   elderly humans. Keep original IDs even when later plugins override them.
-  The 52 additions are 40 elders and 12 overridden references.
-- **Unmapped rows** retain their original reason. Of the 528 without a
-  reviewed placement, 85 have a reviewed `fallback_race` from a unique
+  For these two dogs the donor text identifies a dog, and the race comes
+  from the named base's RNAM linked to RACE. Each has one live ACHR whose
+  NAME points to that NPC_ in the pinned masters. All IDs are local to
+  Skyrim.esm. Unique is bit 0x20 of ACBS.
+
+  | Name | NPC_ editor ID | Base | ACHR | Race editor ID | Unique |
+  | --- | --- | --- | --- | --- | --- |
+  | Barbas | DA03Barbas | 0001BFC5 | 00052535 | DA03BarbasDogRace | Yes |
+  | Meeko | dunPOITundraMarshDog | 000D95E9 | 000D95EA | DogCompanionRace | No |
+
+  Meeko's `review_exception` of `single_placement_without_unique_flag`
+  documents an exact placement and base only. He has a template but does
+  not inherit traits. Migration `Version20270123090000` caches both bindings
+  and keeps Meeko ineligible for name fallback. Existing profiles require
+  the explicit import above if they have never received a stock biography.
+- **Unmapped rows** retain their original reason. Of the 526 without a
+  reviewed placement, 84 have a reviewed `fallback_race` from a unique
   named base or the catalog's race tag. The rest cannot match by name.
 
 ### Importing a CSV

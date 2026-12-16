@@ -205,6 +205,13 @@ namespace chim {
             if (!argPlayer || argPlayer != RE::PlayerCharacter::GetSingleton()) {
                 return;
             }
+            // A subtitle can appear between topic events or without a topic notification.
+            static std::chrono::steady_clock::time_point nextSubtitleScan{};
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= nextSubtitleScan) {
+                nextSubtitleScan = now + std::chrono::milliseconds(250);
+                ContextEvents::scanSubtitles();
+            }
             if (voicePolling.load() && LoadEpoch::ready()) {
                 static bool logged = false;
                 if (!logged) {

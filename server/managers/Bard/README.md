@@ -11,7 +11,7 @@ By default the music provider chooses the singing voice. You can match a bard to
 2. For cloud music, save one matching key in **DwemerDistro Launcher → Global API Keys**. Core checks the provider and exact destination. Missing or ambiguous keys prevent cloud generation.
 3. Open **Connectors → Music** after ITT. Choose **New**, name the connector and choose its service, model, style and voice conversion. Choose 10–120 seconds for ElevenLabs or 10–180 seconds for Suno and ACE-Step. MiniMax chooses its own duration. ACE-Step uses the server's loaded model.
 4. Save the connector. **Generate sample** uses a fixed verse and the saved settings, even when a different connector is active. It counts towards the daily limit, may spend credits and shares a cooldown with other operator previews. Play the returned WAV in the editor.
-5. Open **Global Settings → Connectors → Other connectors → Music connector**, choose a saved connector and save the settings. Only one is active. **Off** is the default. Switch away from an active connector before deleting it.
+5. Open **Global Settings → Connectors → Other connectors → Music connector**, choose a saved connector and save the settings. Only one is active. A new install selects the **Suno** preset, which needs a SunoAPI.org key; an upgraded install keeps **Off** until you choose one. Switch away from an active connector before deleting it.
 
 Bard eligibility, autonomy, memory use, caching, cooldown and daily limits remain under **World rules → Game dialogue voice**. Earlier local builds used a provider dropdown. Recreate that choice as a saved connector and select it.
 

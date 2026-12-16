@@ -2186,7 +2186,7 @@ memory recall). `minime_ms` is MiniMe's own call time. `request_id` in the JSON 
 `core_dialogue_request`, `core_message_queue` and `core_llm_request_log.correlation_id`. For a late fetch, read
 `core_message_queue.delivered_at` of `line1_message_id`.
 
-With `dialogue.stream_sentences` on (the default), eligible relationship turns can publish before `llm_done`.
+Eligible relationship turns can publish before `llm_done`.
 Each line carries the message IDs through that line. Only the validated last line sets `stream_final` to true.
 Spoken reports may arrive in any order. Relationship evidence requires every prefix, the final ID list and
 matching parties, input, grant and baseline. Batch replies still repeat the full list without a stream marker.

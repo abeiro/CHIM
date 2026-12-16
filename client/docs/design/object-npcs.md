@@ -15,6 +15,12 @@ An object NPC is not a talking object. A talking object (`narrators.md`) is a pr
 - It is offered no action, also in Rechat.
 - It takes part in Rechat like an NPC: see "Rechat" below.
 
+## Profile and portrait
+
+The Scene drawer includes objects in hearing range. Choosing one targets typed and spoken lines. An aimed object takes priority over a held one. The biography worker fills missing profile text and one goal on creation, keeping the player's bio. For older objects run `php bin/object-profile.php CHARACTER_ID "item description"` from the server directory.
+
+The registration check sets the display name on the exact reference with `SetDisplayName` (extra text data), including after cell and save loads. A saved reference whose server character was deleted restores its previous name on the next registration. With automatic portraits enabled, a nearby object without a portrait gets a still of its base model against the usual stars. The upload belongs to the reference.
+
 ## Voice
 
 There is no voice picker. When the server first registers the object it chooses one random game voice that the NPC's TTS connector speaks (its voice map or local samples) and stores it as the NPC's `voiceid`, so the object always sounds the same. It is never voiced by race or gender.
@@ -34,9 +40,9 @@ On the server the object is an ordinary `core_npc`, linked through `core_npc_act
 | `kind` | `"object"` |
 | `bio` | The player's short bio, up to 2000 bytes, line breaks allowed. Sent on every registration; the server writes it on creation and later only fills an empty biography. |
 
-`rid` is the object reference, `base_rid` its base, `plugin` the reference's plugin (none for `FF`), `name` the chosen name and `activation` `"manual"`. Race, gender, class, voice and factions are not sent.
+`rid` is the object reference, `base_rid` its base, `plugin` the reference's plugin (none for `FF`), `name` the chosen name and `activation` `"manual"`. Class carries the base item name. A saved object also sends its character ID to verify its binding.
 
-A line to the object is an ordinary `dialogue.request` with `routing.listener_rid` set to the object's rid. It carries `location`, `actors`, the player's text and the Rechat fields of a line to an NPC (`rechat_mode`, `rechat_audience` and the rest), but no listener inventory, condition snapshot, gear, factions or action offers. `routing.reason` is `crosshair` for an aimed, held or chat object and `nearest` otherwise (named by the speech-target decision, or the fallback). Object NPCs within `[Context] ListenDistance`, or held, are added to `actors.present` (`is_creature` false) and to the witnesses of context events.
+A line to the object is an ordinary `dialogue.request` with `routing.listener_rid` set to the object's rid. It carries `location`, `actors`, the player's text and the Rechat fields of a line to an NPC (`rechat_mode`, `rechat_audience` and the rest), but no listener inventory, condition snapshot, gear, factions or action offers. `routing.reason` is `crosshair` for an aimed, held or chat object, `chosen` for a Scene selection and `nearest` otherwise (named by the speech-target decision, or the fallback). Object NPCs within `[Context] ListenDistance`, or held, are added to `actors.present` (`is_creature` false) and to the witnesses of context events.
 
 ## Untargeted speech
 

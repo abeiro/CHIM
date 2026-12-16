@@ -6360,7 +6360,7 @@ function processDialogue(
         // A direct single-step line must not publish a model-written action before JEV has chosen.
         $singleStepJev = !$twoStep && DialogueActions::resolvable($offeredActions) !== [];
         // Keep special turns and older Rechat clients on their validated batch path.
-        $canStreamLines = !$offersSong && !$journalGrounded && $config->isOn('dialogue.stream_sentences')
+        $canStreamLines = !$offersSong && !$journalGrounded
             && ($relationship === null || !$groupOrdersBlocked)
             && (!$inRechat || ($input['rechat_streaming'] ?? null) === true);
         // Wait for the complete proposal before publishing the first group reply.

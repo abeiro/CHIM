@@ -20,7 +20,8 @@ try {
         throw new InvalidArgumentException();
     }
     Database::boot();
-    sendJsonResponse(200, PrismaHistoryReadDAO::read($input['playthrough_id'] ?? null, $input['session_id'] ?? null));
+    sendJsonResponse(200, PrismaHistoryReadDAO::read($input['playthrough_id'] ?? null, $input['session_id'] ?? null,
+        ($input['include_vanilla'] ?? false) === true));
 } catch (InvalidArgumentException | JsonException) {
     sendJsonResponse(400, ['error' => 'Invalid history request.']);
 } catch (DomainException) {

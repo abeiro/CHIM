@@ -193,9 +193,17 @@ final class Quickstart
             $settings->set(ConfigManager::CONVERSATION_MODE, 'standard');
             $settings->set(ConfigManager::LLM_DIRECTOR, ($preset['director'] ?? 'standard') === 'powerful' ? $powerful : $standard);
             $settings->set(ConfigManager::LLM_DEFAULT, $standard);
+            $routes = [];
             foreach ([ConfigManager::LLM_BACKGROUND_SMALL => 'small', ConfigManager::LLM_BACKGROUND_LARGE => 'large'] as $setting => $role) {
                 $task = $preset[$role] ?? $model;
-                $settings->set($setting, $task === $model ? $standard : self::connector($db, $editor, $url, $driver, $task, $badge, $router ? null : 0));
+                $routes[$role] = $task === $model ? $standard : self::connector($db, $editor, $url, $driver, $task, $badge, $router ? null : 0);
+                $settings->set($setting, $routes[$role]);
+            }
+            // The small model backs up a failed NPC reply. A provider whose small model is Standard has no backup.
+            if ($routes['small'] === $standard) {
+                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, null, null, false);
+            } else {
+                $settings->set(ConfigManager::DIALOGUE_FALLBACK_CONNECTOR_ID, $routes['small']);
             }
             if ($router) {
                 $decisions = self::connector($db, $editor, 'https://openrouter.ai/api/alpha/decisions', $driver, 'typesafe/jev-1.13', $badge);

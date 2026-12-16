@@ -342,30 +342,9 @@ got `status: managed` and `managed_by: plugin` from
 rids (`player_reference`, `plugin_mismatch`, unresolved references) were
 left out.
 
-`npc.add` now accepts the optional `npc.activation`: `auto` (default, the
-policy decides) or `manual` (the player pressed the activation key; the
-server activates the NPC even if the policy would not). Any other value is a
-`400`. `npc.add.result` gains `npc.activation` (echo), `npc.active` (bool)
-and `npc.activation_reason` (`policy`, `manual`, the policy's reason for
-leaving it inactive, or the rejection reason). `managed_by` is unchanged
-and independent of activation.
-
-- `NpcManagementPolicy::inactiveReasonFor()` returns `null` (activate) for
-  every NPC today; a future rule (for example creatures) returns its reason
-  there.
-- `NpcRegistrar::activate()`: `manual` calls `Npc::activate($id, 'manual')`;
-  `auto` calls `Npc::activate($id, 'policy')` when the policy agrees, and
-  otherwise only reads the stored activation. `Npc::activate()` never
-  changes an NPC that is already active, so it keeps its first reason.
-- Storage, no migration: `core_npc.metadata.active` (true) and
-  `core_npc.metadata.activation_reason`, written by
-  `NpcDAO::activate()` under a row lock. Inactive NPCs store nothing. Because the whole
-  `core_npc` row is copied to `core_npc_history` at each save, a load
-  restores the activation of that save (one timeline, see SaveState).
-- Exception to decision 4 (fill only): `manual` turns a registered but
-  inactive NPC active. Nothing ever deactivates an NPC; a later `auto`
-  keeps it active.
-- Rejected rids are never activated, even with `manual`.
+See README section 5 for the four allowed activation values. Discovery follows
+the client settings. Explicit key choices survive rediscovery. Activation and
+its reason live in NPC metadata, so save restoration needs no new schema.
 
 The open decision above (`managed_by_source`) is still open; activation does
 not need it.

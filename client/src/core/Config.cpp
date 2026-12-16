@@ -78,6 +78,18 @@ namespace chim {
             {"Audio.HeadVoiceVolume", "Audio", "HeadVoiceVolume", 0.0f, 500.0f, 1.0f},
             {"Voice.MaxSeconds", "Voice", "MaxSeconds", 1.0f, Config::MAX_VOICE_SECONDS, 0.1f},
             {"LipSync.Intensity", "LipSync", "Intensity", 0.0f, 5.0f, 0.01f},
+            {"Npcs.Humanoids", "Npcs", "Humanoids", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Followers", "Npcs", "Followers", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Undead", "Npcs", "Undead", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Daedra", "Npcs", "Daedra", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Dragons", "Npcs", "Dragons", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Automatons", "Npcs", "Automatons", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Creatures", "Npcs", "Creatures", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Wildlife", "Npcs", "Wildlife", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Pets", "Npcs", "Pets", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Children", "Npcs", "Children", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Guards", "Npcs", "Guards", 0.0f, 2.0f, 1.0f},
+            {"Npcs.Merchants", "Npcs", "Merchants", 0.0f, 2.0f, 1.0f},
             {"Npcs.AddDistance", "Npcs", "AddDistance", 0.0f, 100000.0f, 1.0f},
             {"Context.ListenDistance", "Context", "ListenDistance", 1.0f, 100000.0f, 1.0f},
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
@@ -421,6 +433,19 @@ namespace chim {
             }
             argTarget = corner;
         };
+        // Accept menu labels in hand-edited files and only exact integer menu indices.
+        const auto readMode = [](const std::string& argKey, const std::string& argValue, float& argTarget) {
+            const auto mode = lower(argValue);
+            if (mode == "auto" || mode == "0") {
+                argTarget = 0.0f;
+            } else if (mode == "manual" || mode == "1") {
+                argTarget = 1.0f;
+            } else if (mode == "off" || mode == "2") {
+                argTarget = 2.0f;
+            } else {
+                spdlog::warn("config_ignored key={} value={} reason=invalid_mode", argKey, argValue);
+            }
+        };
         while (std::getline(file, line)) {
             line = trim(line);
             if (line.empty() || line.front() == ';' || line.front() == '#') {
@@ -447,6 +472,36 @@ namespace chim {
                 config.apiUrl = value;
             } else if (section == "connection" && key == "socketurl") {
                 config.socketUrl = value;
+            } else if (section == "npcs" && key == "humanoids") {
+                readMode(key, value, config.npcHumanoids);
+            } else if (section == "npcs" && key == "followers") {
+                readMode(key, value, config.npcFollowers);
+            } else if (section == "npcs" && key == "undead") {
+                readMode(key, value, config.npcUndead);
+            } else if (section == "npcs" && key == "daedra") {
+                readMode(key, value, config.npcDaedra);
+            } else if (section == "npcs" && key == "dragons") {
+                readMode(key, value, config.npcDragons);
+            } else if (section == "npcs" && key == "automatons") {
+                readMode(key, value, config.npcAutomatons);
+            } else if (section == "npcs" && key == "creatures") {
+                readMode(key, value, config.npcCreatures);
+            } else if (section == "npcs" && key == "wildlife") {
+                readMode(key, value, config.npcWildlife);
+            } else if (section == "npcs" && key == "pets") {
+                readMode(key, value, config.npcPets);
+            } else if (section == "npcs" && key == "children") {
+                readMode(key, value, config.npcChildren);
+            } else if (section == "npcs" && key == "guards") {
+                readMode(key, value, config.npcGuards);
+            } else if (section == "npcs" && key == "merchants") {
+                readMode(key, value, config.npcMerchants);
+            } else if (section == "npcs" && key == "namedonly") {
+                config.npcNamedOnly = flag(value);
+            } else if (section == "npcs" && key == "always") {
+                config.npcAlways = list(value);
+            } else if (section == "npcs" && key == "never") {
+                config.npcNever = list(value);
             } else if (section == "npcs" && key == "actorkeywords") {
                 config.npcKeywords = list(value);
             } else if (section == "npcs" && key == "races") {
