@@ -40,8 +40,8 @@
  *     managed means the server has a record of them to edit in this load, active that CHIM drives them. portrait is
  *     this session's live picture, portraitUrl the stored portrait (or race art) on the server, and canRefresh says
  *     whether New portrait can take a headshot.
- *     phantasm is {"stills", "views"}: whether Create Character may ask the Phantasm renderer for worn outfit
- *     pictures and for a live view of a placed character; missing or false keeps its static pictures.
+ *     phantasm is {"stills", "figures"}: whether Create Character may ask the Phantasm renderer for worn outfit
+ *     pictures and for a full-body picture of a placed character; missing or false keeps its static pictures.
  *     server is true while the plugin is connected to the CHIM server; it is shown under the title.
  *     sent when the menu opens and after the switch changed; opening is a whole number above 0 as
  *     text, the two flags say whether the Recent Context and the Info HUD are on, and version is the
@@ -475,7 +475,7 @@
         }
         var npc = readWheelNpc(data.npc);
         var phantasm = data.phantasm && typeof data.phantasm === 'object' ? data.phantasm : {};
-        window.chim4CreatorPhantasm = {stills: phantasm.stills === true, views: phantasm.views === true};
+        window.chim4CreatorPhantasm = {stills: phantasm.stills === true, figures: phantasm.figures === true};
         if (isNewerOpening(data.opening, opening)) {
             // The list belongs to one opening: a later state of the same opening keeps the player's choice.
             objectState = {items: data.objectNpc.items.map(function (name) { return name.slice(0, 128); }),

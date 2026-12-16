@@ -7,14 +7,12 @@
 #include "features/vision/WindowCapture.h"
 #include "skyrim/GameTask.h"
 #include "skyrim/Phantasm.h"
-#include "ui/UiHost.h"
 
 #include <algorithm>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstring>
-#include <optional>
+#include <functional>
 #include <stdexcept>
 #include <thread>
 
@@ -23,22 +21,41 @@ namespace chim {
         namespace ph = PHANTASM_API;
         // The first Phantasm that draws an armour as worn (0.3.0).
         constexpr std::uint32_t WORN_VERSION = 300;
-        // The live view keeps one slot of CHIM's client, so its image name never changes.
-        constexpr auto VIEW_SLOT = "creator";
-        constexpr unsigned MIN_VIEW_SIDE = 32;
-        constexpr unsigned MAX_VIEW_SIDE = 2048;
 
-        // A finite number from the page within argLimit either way, or nothing.
-        std::optional<float> readNumber(const nlohmann::json& argCommand, const char* argKey, double argLimit) {
-            const auto found = argCommand.find(argKey);
-            if (found == argCommand.end() || !found->is_number()) {
-                return std::nullopt;
+        // Game thread. Copies a still into the middle of a transparent argWidth x argHeight card, so that the star
+        // field fills the whole card; the still keeps the shape of what was drawn.
+        std::string centred(const ph::Still& argStill, unsigned argWidth, unsigned argHeight) {
+            std::string rgba(static_cast<std::size_t>(argWidth) * argHeight * 4, '\0');
+            const auto left = (argWidth - argStill.width) / 2;
+            const auto top = (argHeight - argStill.height) / 2;
+            for (unsigned row = 0; row < argStill.height; ++row) {
+                std::memcpy(rgba.data() + (static_cast<std::size_t>(top + row) * argWidth + left) * 4,
+                    argStill.rgba + static_cast<std::size_t>(row) * argStill.width * 4, static_cast<std::size_t>(argStill.width) * 4);
             }
-            const auto value = found->get<double>();
-            if (!std::isfinite(value) || std::abs(value) > argLimit) {
-                return std::nullopt;
+            return rgba;
+        }
+
+        // Encodes argRgba on a worker with the portraits' star field and blend, then hands the data URL (empty when
+        // nothing was drawn or encoding failed) to argDone as a game task. False when no worker could start.
+        bool encodeLater(std::string argRgba, unsigned argWidth, unsigned argHeight, std::function<void(std::string)> argDone) {
+            try {
+                std::thread([rgba = std::move(argRgba), argWidth, argHeight, argDone = std::move(argDone),
+                        tasks = SKSE::GetTaskInterface()]() mutable {
+                    std::string url;
+                    try {
+                        const auto jpeg = encodeActorStill(std::move(rgba), argWidth, argHeight, nullptr);
+                        url = jpeg.empty() ? std::string{} : "data:image/jpeg;base64," + Text::base64(jpeg);
+                    } catch (...) {
+                        spdlog::warn("creator_picture_encode_failed");
+                    }
+                    if (!GameTask::add(tasks, [argDone = std::move(argDone), url = std::move(url)]() mutable { argDone(std::move(url)); })) {
+                        spdlog::warn("creator_picture_dropped reason=task_queue");
+                    }
+                }).detach();
+            } catch (const std::system_error&) {
+                return false;
             }
-            return static_cast<float>(value);
+            return true;
         }
 
         // Text from the page, or empty when missing, not text or longer than argLimit.
@@ -56,10 +73,6 @@ namespace chim {
         return *instance;
     }
 
-    void CreatorPreviews::install() {
-        Phantasm::setViewEvents(&CreatorPreviews::onViewEvent);
-    }
-
     bool CreatorPreviews::stillsAvailable() {
         // RequestItemStill and CancelStill were added after the first table: the size says whether they are there.
         const auto* api = Phantasm::api();
@@ -68,10 +81,12 @@ namespace chim {
             api->RequestItemStill && api->CancelStill;
     }
 
-    bool CreatorPreviews::viewsAvailable() {
-        // A live view is published as a Magelight texture image; PrismaUI and Magelight's CPU renderer cannot show it.
+    bool CreatorPreviews::figuresAvailable() {
+        // A Cutout with still hints needs RequestStillHinted, added after the first table; the picture is a data URL,
+        // so any UI host can show it.
         const auto* api = Phantasm::api();
-        return api && api->OpenView && api->CloseView && api->Orbit && api->Zoom && api->Refresh && UiHost::supportsPortraits();
+        return api && api->size >= offsetof(ph::Interface1, RequestStillHinted) + sizeof(api->RequestStillHinted) &&
+            api->RequestStillHinted && api->CancelStill;
     }
 
     void CreatorPreviews::handle(const nlohmann::json& argCommand, PageSink argSink) {
@@ -96,57 +111,25 @@ namespace chim {
                 }
             }
             requestStill(outfit, pieces, sex == "female");
-        } else if (operation == "open") {
-            const auto width = readNumber(argCommand, "width", MAX_VIEW_SIDE);
-            const auto height = readNumber(argCommand, "height", MAX_VIEW_SIDE);
-            if (width && height && *width >= MIN_VIEW_SIDE && *height >= MIN_VIEW_SIDE) {
-                openView(readText(argCommand, "rid", 8), static_cast<unsigned>(*width), static_cast<unsigned>(*height));
-            }
-        } else if (operation == "orbit") {
-            const auto dx = readNumber(argCommand, "dx", 720.0);
-            const auto dy = readNumber(argCommand, "dy", 4000.0);
-            const auto* api = Phantasm::api();
-            if (dx && dy && api && view.load()) {
-                api->Orbit(view.load(), *dx, *dy);
-            }
-        } else if (operation == "zoom") {
-            const auto dz = readNumber(argCommand, "dz", 4000.0);
-            const auto u = readNumber(argCommand, "u", 1.0);
-            const auto v = readNumber(argCommand, "v", 1.0);
-            const auto* api = Phantasm::api();
-            if (dz && u && v && *u >= 0 && *v >= 0 && api && view.load()) {
-                api->Zoom(view.load(), *dz, *u, *v);
-            }
-        } else if (operation == "close") {
-            closeView();
+        } else if (operation == "figure") {
+            requestFigure(readText(argCommand, "rid", 8));
         }
     }
 
     void CreatorPreviews::reset() {
-        // The view is closed before the page goes away: Phantasm would keep drawing into a page being torn down.
-        closeView();
+        // Pictures still being drawn are cancelled; their late answers match no request and are dropped.
         const auto* api = Phantasm::api();
-        if (drawingRequest && api && stillsAvailable()) {
-            api->CancelStill(Phantasm::client(), drawingRequest);
+        for (const auto request : {drawingRequest, figureRequest}) {
+            if (request && api && api->size >= offsetof(ph::Interface1, CancelStill) + sizeof(api->CancelStill) && api->CancelStill) {
+                api->CancelStill(Phantasm::client(), request);
+            }
         }
+        figureRequest = 0;
+        figureRid.clear();
         drawingRequest = 0;
         drawing = {};
         waiting.clear();
         sink = nullptr;
-    }
-
-    void CreatorPreviews::onEquip(RE::FormID argActor) {
-        // Taken on the next game task, once the engine has applied the change to the actor's 3D.
-        if (!argActor || viewActor.load() != argActor || !view.load()) {
-            return;
-        }
-        GameTask::add(SKSE::GetTaskInterface(), [argActor] {
-            auto& self = get();
-            const auto* api = Phantasm::api();
-            if (api && self.view.load() && self.viewActor.load() == argActor) {
-                api->Refresh(self.view.load());
-            }
-        });
     }
 
     void CreatorPreviews::requestStill(const std::string& argOutfit, const std::vector<std::string>& argPieces, bool argFemale) {
@@ -244,29 +227,9 @@ namespace chim {
             self.finishStill(request, {}, reason == "no-model" || reason == "missing");
             return;
         }
-        // The still keeps the item's own shape; centre it on a transparent card so the star field fills the whole card.
-        std::string rgba(static_cast<std::size_t>(STILL_WIDTH) * STILL_HEIGHT * 4, '\0');
-        const auto left = (STILL_WIDTH - width) / 2;
-        const auto top = (STILL_HEIGHT - height) / 2;
-        for (unsigned row = 0; row < height; ++row) {
-            std::memcpy(rgba.data() + ((top + row) * STILL_WIDTH + left) * 4, argStill->rgba + static_cast<std::size_t>(row) * width * 4,
-                static_cast<std::size_t>(width) * 4);
-        }
-        try {
-            std::thread([request, rgba = std::move(rgba), tasks = SKSE::GetTaskInterface()]() mutable {
-                std::string url;
-                try {
-                    // The same star field and blend as the NPC portraits; empty when nothing was drawn.
-                    const auto jpeg = encodeActorStill(std::move(rgba), STILL_WIDTH, STILL_HEIGHT, nullptr);
-                    url = jpeg.empty() ? std::string{} : "data:image/jpeg;base64," + Text::base64(jpeg);
-                } catch (...) {
-                    spdlog::warn("creator_still_encode_failed");
-                }
-                if (!GameTask::add(tasks, [request, url = std::move(url)]() mutable { get().finishStill(request, std::move(url), true); })) {
-                    spdlog::warn("creator_still_dropped reason=task_queue");
-                }
-            }).detach();
-        } catch (const std::system_error&) {
+        // The same star field and blend as the NPC portraits, on a full card.
+        if (!encodeLater(centred(*argStill, STILL_WIDTH, STILL_HEIGHT), STILL_WIDTH, STILL_HEIGHT,
+                [request](std::string argUrl) { get().finishStill(request, std::move(argUrl), true); })) {
             self.finishStill(request, {}, false);
         }
     }
@@ -295,18 +258,19 @@ namespace chim {
         startNext();
     }
 
-    void CreatorPreviews::openView(const std::string& argRid, unsigned argWidth, unsigned argHeight) {
-        // Only an actor the creator placed in this save is shown, so the page cannot open a view of anyone else.
+    void CreatorPreviews::requestFigure(const std::string& argRid) {
+        // Only an actor the creator placed in this save is drawn, so the page cannot ask for anyone else. A newer
+        // request replaces one still running, whose late answer is then dropped.
         const auto formId = ReferenceResolver::parseRid(argRid);
         auto* actor = formId ? RE::TESForm::LookupByID<RE::Actor>(*formId) : nullptr;
         const auto* api = Phantasm::api();
         const auto client = Phantasm::client();
-        const auto refuse = [this](const char* argReason) {
+        const auto refuse = [this, &argRid](const char* argReason) {
             if (sink) {
-                sink("chim4CreatorView", {{"state", "ended"}, {"reason", argReason}});
+                sink("chim4CreatorFigure", {{"rid", argRid}, {"url", ""}, {"reason", argReason}});
             }
         };
-        if (!viewsAvailable() || !client) {
+        if (!figuresAvailable() || !client) {
             refuse("unavailable");
             return;
         }
@@ -314,43 +278,52 @@ namespace chim {
             refuse("missing");
             return;
         }
-        ph::ViewId opened = 0;
-        const auto result = api->OpenView(client, VIEW_SLOT, actor->GetFormID(), argWidth, argHeight, ph::Framing::Figure, &opened);
-        if (result != ph::Result::Ok || !opened) {
-            spdlog::warn("creator_view_refused actor={:08X} result={}", actor->GetFormID(), static_cast<int>(result));
+        if (figureRequest) {
+            api->CancelStill(client, figureRequest);
+            figureRequest = 0;
+        }
+        // Phantasm's defaults suit a character card: the standing idle, a neutral face, the Hearth light, a slight
+        // turn, no floor and no weapons, on a transparent ground the star field shows through.
+        std::uint32_t request = 0;
+        const auto result = api->RequestStillHinted(client, actor->GetFormID(), FIGURE_WIDTH, FIGURE_HEIGHT, ph::Framing::Cutout,
+            nullptr, &CreatorPreviews::onFigure, nullptr, &request);
+        if (result != ph::Result::Ok || !request) {
+            spdlog::warn("creator_figure_refused actor={:08X} result={}", actor->GetFormID(), static_cast<int>(result));
             refuse("refused");
             return;
         }
-        // Reopening the held slot keeps its id and points it at this actor and size.
-        viewActor.store(actor->GetFormID());
-        view.store(opened);
-        spdlog::info("creator_view_opened actor={:08X} view={} size={}x{}", actor->GetFormID(), opened, argWidth, argHeight);
+        figureRequest = request;
+        figureRid = argRid;
+        spdlog::info("creator_figure_started actor={:08X} request={}", actor->GetFormID(), request);
     }
 
-    void CreatorPreviews::closeView() {
-        const auto opened = view.exchange(0);
-        viewActor.store(0);
-        if (const auto* api = Phantasm::api(); opened && api) {
-            api->CloseView(opened);
-        }
-    }
-
-    void CreatorPreviews::onViewEvent(const ph::Event& argEvent) {
-        // Game thread. Events are matched by view id: a game load's Ended can arrive after a newer view opened.
+    void CreatorPreviews::onFigure(const ph::Still* argStill, void*) {
+        // Game thread; the pixels live only for this call. Encoding runs on a worker and returns as a game task.
         auto& self = get();
-        if (!argEvent.view || argEvent.view != self.view.load() || !self.sink) {
+        if (!argStill || !self.figureRequest || argStill->requestId != self.figureRequest) {
             return;
         }
-        const std::string reason = argEvent.reason ? argEvent.reason : "";
-        if (argEvent.kind == ph::EventKind::Shown) {
-            self.sink("chim4CreatorView", {{"state", "shown"}, {"url", argEvent.imageUrl ? argEvent.imageUrl : ""}, {"lastSeen", argEvent.lastSeen}});
-        } else if (argEvent.kind == ph::EventKind::Waiting) {
-            self.sink("chim4CreatorView", {{"state", "waiting"}, {"reason", reason}});
-        } else if (argEvent.kind == ph::EventKind::Ended) {
-            spdlog::info("creator_view_ended view={} reason={}", argEvent.view, reason);
-            self.view.store(0);
-            self.viewActor.store(0);
-            self.sink("chim4CreatorView", {{"state", "ended"}, {"reason", reason}});
+        const auto request = argStill->requestId;
+        if (!argStill->ok || !argStill->rgba || !argStill->width || !argStill->height || argStill->width > FIGURE_WIDTH ||
+            argStill->height > FIGURE_HEIGHT) {
+            self.finishFigure(request, {}, argStill->reason && *argStill->reason ? argStill->reason : "failed");
+            return;
+        }
+        if (!encodeLater(centred(*argStill, FIGURE_WIDTH, FIGURE_HEIGHT), FIGURE_WIDTH, FIGURE_HEIGHT,
+                [request](std::string argUrl) { get().finishFigure(request, argUrl, argUrl.empty() ? "empty" : ""); })) {
+            self.finishFigure(request, {}, "failed");
+        }
+    }
+
+    void CreatorPreviews::finishFigure(std::uint32_t argRequest, std::string argUrl, const std::string& argReason) {
+        // A picture replaced by a newer request, or of a page that closed meanwhile, is dropped.
+        if (!argRequest || argRequest != figureRequest) {
+            return;
+        }
+        figureRequest = 0;
+        spdlog::info("creator_figure_finished rid={} shown={} reason={}", figureRid, !argUrl.empty(), argReason);
+        if (sink) {
+            sink("chim4CreatorFigure", {{"rid", figureRid}, {"url", std::move(argUrl)}, {"reason", argReason}});
         }
     }
 }

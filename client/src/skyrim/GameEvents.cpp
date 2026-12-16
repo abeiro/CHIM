@@ -105,7 +105,6 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/AutoPortraits.h"
-#include "features/npcs/CreatorPreviews.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
@@ -1846,8 +1845,6 @@ namespace chim {
         // Equip receipts; ItemEvents keeps only the player's and an exchange partner's inside a window.
         listen<RE::TESEquipEvent>([](const RE::TESEquipEvent& argEvent) {
             ItemEvents::get().onEquip(argEvent);
-            // A creator's live view of this actor takes the new look, equipped or removed.
-            CreatorPreviews::get().onEquip(argEvent.actor ? argEvent.actor->GetFormID() : 0);
             // Equip gear only settles its own watched base, and only on the main thread.
             auto* actor = argEvent.actor ? argEvent.actor->As<RE::Actor>() : nullptr;
             if (!argEvent.equipped || !actor || argEvent.baseObject == 0) {

@@ -191,10 +191,10 @@ window.ChimCharacterCreator = (() => {
         if (reply.status === 200 && reply.body) pending.resolve(reply.body);
         else pending.reject(new Error(reply.body?.error || 'CHIM is unavailable. Check your server connection.'));
     };
-    // Phantasm pictures: worn outfit stills kept for this opening, and one live view of a placed character.
+    // Phantasm pictures: worn outfit stills kept for this opening, and one full-body picture of a placed character.
     const phantasm = () => window.chim4CreatorPhantasm || {};
     const stills = new Map(), stillWaiters = new Map();
-    let liveView = null;
+    let figureShown = null;
     const preview = (op,data = {}) => {
         if (!opening || typeof window.chim4MasterMenuCommand !== 'function') return;
         try { window.chim4MasterMenuCommand(JSON.stringify({action:'creatorPreview',opening,op,...data})); } catch {}
@@ -221,14 +221,10 @@ window.ChimCharacterCreator = (() => {
         for (const resolve of stillWaiters.get(key) || []) resolve(url);
         stillWaiters.delete(key);
     };
-    window.chim4CreatorView = json => {
+    window.chim4CreatorFigure = json => {
         let reply;
         try { reply = JSON.parse(json); } catch { return; }
-        liveView?.(reply);
-    };
-    const closeLive = () => {
-        if (liveView) preview('close');
-        liveView = null;
+        figureShown?.(reply);
     };
     const mayLeave = () => {
         if (!dirtyForm?.() || discard) return true;
@@ -239,7 +235,7 @@ window.ChimCharacterCreator = (() => {
     const close = () => {
         closePreview();
         closeOptions();
-        closeLive();
+        figureShown = null;
         stills.clear();
         stillWaiters.clear();
         opening = '';
@@ -255,7 +251,7 @@ window.ChimCharacterCreator = (() => {
         message.textContent = '';
         selected = list.value = String(id || '');
         discard = false;
-        closeLive();
+        figureShown = null;
         dirtyForm = mount(host,Number(selected),documentData,advanced);
         host.closest('.modal-content').scrollTop = 0;
     }
@@ -426,70 +422,39 @@ window.ChimCharacterCreator = (() => {
         warning.setAttribute('role','alert');
         warning.hidden = true;
         root.insertBefore(warning,actions);
-        // A placed character of this game is drawn live by Phantasm: drag to turn, scroll to zoom.
-        const live = document.createElement('section');
-        live.className = 'cc-live';
-        live.hidden = true;
-        live.innerHTML = '<div class="cc-live-frame"><img alt=""></div><div class="cc-actions"></div><small role="status"></small>';
-        root.insertBefore(live,fields);
-        const liveFrame = live.firstChild, liveImage = liveFrame.firstChild, liveNote = live.lastChild;
-        // The same turns and zoom steps for keyboard and controller players, who cannot drag or scroll.
-        live.children[1].append(button('Turn left',() => liveView && preview('orbit',{dx:-30,dy:0})),
-            button('Turn right',() => liveView && preview('orbit',{dx:30,dy:0})),
-            button('Zoom in',() => liveView && preview('zoom',{dz:-240,u:.5,v:.4})),
-            button('Zoom out',() => liveView && preview('zoom',{dz:240,u:.5,v:.4})));
-        // The image is sized from the view's own size, never from the picture: Magelight keeps its first size.
-        const LIVE_WIDTH = 300, LIVE_HEIGHT = 440;
-        liveImage.style.width = LIVE_WIDTH+'px';
-        liveImage.style.height = LIVE_HEIGHT+'px';
-        function openLive() {
-            if (!phantasm().views || !saved?.confirmed || typeof saved.rid !== 'string' || !root.isConnected) return;
-            const ratio = window.devicePixelRatio || 1;
-            liveImage.alt = 'Live view of '+saved.name;
-            liveImage.style.visibility = 'hidden';
-            liveNote.textContent = 'Loading the live view...';
-            live.hidden = false;
-            liveView = reply => {
-                if (!root.isConnected) return;
-                if (reply.state === 'shown' && typeof reply.url === 'string' && reply.url) {
-                    if (liveImage.getAttribute('src') !== reply.url) liveImage.src = reply.url;
-                    liveImage.style.visibility = 'visible';
-                    liveNote.textContent = 'Drag to turn. Scroll to zoom.';
-                } else if (reply.state === 'waiting') {
-                    liveNote.textContent = 'Live view paused while other views draw.';
-                } else if (reply.state === 'ended') {
-                    liveView = null;
-                    liveImage.style.visibility = 'hidden';
-                    liveNote.textContent = 'Live view unavailable ('+String(reply.reason || 'unknown').slice(0,40)+'). Reopen the character to try again.';
+        // A placed character of this game gets one full-body picture from Phantasm on CHIM's star field. It is taken
+        // again on Spawn and on Refresh, so it shows the current look.
+        const figure = document.createElement('section');
+        figure.className = 'cc-figure';
+        figure.hidden = true;
+        figure.innerHTML = '<div class="cc-figure-frame"><img alt=""></div><small role="status"></small>';
+        root.insertBefore(figure,fields);
+        const figureImage = figure.querySelector('img'), figureNote = figure.lastChild;
+        // Right after Spawn the actor may not be drawable yet; these answers are asked again a few times.
+        const retryReasons = ['not-loaded','not-drawn','busy','timed-out','missing','cancelled'];
+        function showFigure(attempt = 0) {
+            if (!phantasm().figures || !saved?.confirmed || typeof saved.rid !== 'string' || !root.isConnected) return;
+            const rid = saved.rid, name = saved.name;
+            figure.hidden = false;
+            figureImage.alt = 'Full-body picture of '+name;
+            if (!figureImage.getAttribute('src')) figureImage.style.visibility = 'hidden';
+            figureNote.textContent = 'Drawing '+name+'...';
+            figureShown = reply => {
+                if (!root.isConnected || reply.rid !== rid) return;
+                figureShown = null;
+                const url = typeof reply.url === 'string' && reply.url.startsWith('data:image/jpeg;base64,') ? reply.url : '';
+                if (url) {
+                    figureImage.src = url;
+                    figureImage.style.visibility = 'visible';
+                    figureNote.textContent = '';
+                } else if (attempt < 3 && retryReasons.includes(reply.reason)) {
+                    setTimeout(() => showFigure(attempt + 1),1500);
+                } else {
+                    figureNote.textContent = 'No picture of '+name+' ('+String(reply.reason || 'unknown').slice(0,40)+'). Use Refresh to try again.';
                 }
             };
-            preview('open',{rid:saved.rid,width:Math.round(LIVE_WIDTH*ratio),height:Math.round(LIVE_HEIGHT*ratio)});
+            preview('figure',{rid});
         }
-        // Batch pointer travel into at most one turn per frame interval.
-        let drag = null, turn = {dx:0,dy:0}, turnTimer = 0;
-        liveFrame.onmousedown = event => {
-            event.preventDefault();
-            drag = {x:event.clientX,y:event.clientY};
-        };
-        liveFrame.onmousemove = event => {
-            if (!drag || !liveView) return;
-            turn.dx += (event.clientX - drag.x) * 0.5;
-            turn.dy += event.clientY - drag.y;
-            drag = {x:event.clientX,y:event.clientY};
-            if (!turnTimer) turnTimer = setTimeout(() => {
-                turnTimer = 0;
-                preview('orbit',turn);
-                turn = {dx:0,dy:0};
-            },33);
-        };
-        liveFrame.onmouseup = liveFrame.onmouseleave = () => { drag = null; };
-        liveFrame.onwheel = event => {
-            event.preventDefault();
-            if (!liveView) return;
-            const box = liveImage.getBoundingClientRect();
-            const clamp = value => Math.min(1,Math.max(0,value));
-            preview('zoom',{dz:Math.max(-1000,Math.min(1000,event.deltaY)),u:clamp((event.clientX - box.left)/box.width),v:clamp((event.clientY - box.top)/box.height)});
-        };
         const report = error => { status.textContent = error.message || 'Could not load the creator.'; };
         const update = () => {
             const missing = missingItems();
@@ -1168,7 +1133,7 @@ window.ChimCharacterCreator = (() => {
                 changed = !!imported.export_version;
                 status.textContent = changed ? 'Imported into this draft. Review before saving.' : '';
             }
-            openLive();
+            showFigure();
             if (!saved.locked && !root.classList.contains('cc-basic')) await search();
         }
         async function saveDraft() {
@@ -1219,7 +1184,7 @@ window.ChimCharacterCreator = (() => {
             }
             status.textContent = (saved.confirmed ? 'Actor linked.' : 'Placement reported. Link pending. Retry to check.')+
                 (result.complete ? '' : ' Some placement steps could not be verified.');
-            openLive();
+            showFigure();
         }
         const save = button('Save character',() => run(saveDraft));
         const spawn = button('Spawn character',() => run(spawnSaved));

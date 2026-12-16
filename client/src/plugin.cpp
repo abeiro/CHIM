@@ -29,7 +29,6 @@
 #include "features/rpc/BookLookupRpc.h"
 #include "features/quests/QuestAssets.h"
 #include "features/npcs/CharacterCreator.h"
-#include "features/npcs/CreatorPreviews.h"
 #include "features/rpc/QuestProgressRpc.h"
 #include "features/rpc/ActiveQuestsRpc.h"
 #include "features/rpc/RpcDispatcher.h"
@@ -90,7 +89,6 @@ SKSEPluginLoad(const SKSE::LoadInterface* argSkse) {
     chim::QuestProgressRpc::install();
     chim::QuestAssets::install();
     chim::CharacterCreator::install();
-    chim::CreatorPreviews::install();
     chim::ActiveQuestsRpc::install();
     chim::BglDrive::installRpc();
     chim::BglEconomyRpc::install();

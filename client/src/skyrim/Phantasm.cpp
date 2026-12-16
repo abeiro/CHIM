@@ -2,7 +2,6 @@
 #include "skyrim/Phantasm.h"
 
 #include <Windows.h>
-#include <atomic>
 #include <cstddef>
 #include <mutex>
 
@@ -10,14 +9,8 @@ namespace chim {
     namespace {
         namespace ph = PHANTASM_API;
 
-        std::atomic<Phantasm::ViewEvents> viewEvents{nullptr};
-
-        // Game thread (Phantasm delivers there). Stills answer through their own callback, so only views reach here.
-        void receiveEvent(const ph::Event* argEvent, void*) {
-            const auto receiver = viewEvents.load();
-            if (argEvent && receiver) {
-                receiver(*argEvent);
-            }
+        // CHIM opens no live views; stills answer through their own callback, so no event needs handling.
+        void ignoreEvent(const ph::Event*, void*) {
         }
     }
 
@@ -45,15 +38,11 @@ namespace chim {
                 return 0;
             }
             tried = true;
-            if (renderer->RegisterClient("chim", receiveEvent, nullptr, &id) != ph::Result::Ok) {
+            if (renderer->RegisterClient("chim", ignoreEvent, nullptr, &id) != ph::Result::Ok) {
                 id = 0;
                 spdlog::warn("phantasm_client_refused");
             }
         }
         return id;
-    }
-
-    void Phantasm::setViewEvents(ViewEvents argReceiver) {
-        viewEvents.store(argReceiver);
     }
 }

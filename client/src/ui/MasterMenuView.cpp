@@ -457,7 +457,7 @@ namespace chim {
     void MasterMenuView::close() {
         draftWorker.request_stop();
         creatorTicket.clear();
-        // The creator's live view stops drawing before its page is hidden.
+        // Creator pictures still being drawn are dropped with the page.
         CreatorPreviews::get().reset();
         // Also used when focus was refused or the page reloaded, so it never assumes the menu is open.
         // The new opening number makes every click still on its way from the closed menu a stale one.
@@ -553,8 +553,8 @@ namespace chim {
             // Make this an NPC: the items it offers, or why there is none, and whether the page opens on that section.
             {"objectNpc", {{"items", objectNpcItems}, {"reason", objectNpcReason}, {"open", objectNpcOpen}}},
             {"npc", npc}, {"version", version},
-            // What Create Character may ask Phantasm for: worn outfit stills and a live view of a placed character.
-            {"phantasm", {{"stills", CreatorPreviews::stillsAvailable()}, {"views", CreatorPreviews::viewsAvailable()}}}}
+            // What Create Character may ask Phantasm for: worn outfit stills and a full-body picture of a placed character.
+            {"phantasm", {{"stills", CreatorPreviews::stillsAvailable()}, {"figures", CreatorPreviews::figuresAvailable()}}}}
                               .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
         api(prisma)->InteropCall(view, SET_STATE_FUNCTION, json.c_str());
     }
