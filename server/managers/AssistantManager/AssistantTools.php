@@ -5,7 +5,8 @@
  * and the changes it makes directly.
  *
  * Every tool returns {summary, text}: a short line for the transcript and clipped data for the model. The
- * change tools (set_setting, sql_write, service_operation, game_action, console, npc_plan_create, npc_plan_cancel) run at once, with no approval, and
+ * change tools (set_setting, sql_write, service_operation, game_action, console, npc_plan_create, npc_plan_cancel, npc_script_run,
+ * npc_script_cancel) run at once, with no approval, and
  * write one audit row each. In game, console hands the plugin Skyrim console commands of any verb to run. Settings, connectors and database rows reach the model as stored, API keys
  * included; only the distro and server logs are still redacted. Files, shell and DDL stay out of reach.
  */
@@ -26,6 +27,7 @@ use Chim\Managers\ActionsManager\NarratorActions;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\NpcPlanManager\NpcPlans;
 use Chim\Managers\NpcPlanManager\NpcPlanValidator;
+use Chim\Managers\NpcPlanManager\NpcScripts;
 use Doctrine\DBAL\Exception as DbalException;
 use InvalidArgumentException;
 use RuntimeException;
@@ -34,7 +36,8 @@ use Throwable;
 final class AssistantTools
 {
     /** Tools that change something; only a turn that ran one may say it made a change. */
-    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console', 'npc_plan_create', 'npc_plan_cancel'];
+    public const CHANGE_TOOLS = ['set_setting', 'sql_write', 'service_operation', 'game_action', 'console', 'npc_plan_create', 'npc_plan_cancel',
+        'npc_script_run', 'npc_script_cancel'];
     /** The most console commands one answer may run. */
     public const MAX_CONSOLE_COMMANDS = 20;
     /** The most characters one console command may have. */
@@ -102,6 +105,21 @@ final class AssistantTools
             ],
             'npc_plan_status' => ['description' => 'How an NPC plan is going: its status and each step\'s state and reason.', 'args' => ['plan_id' => 'plan id from npc_plan_create', 'npc' => 'or the NPC\'s name, for its newest plan']],
             'npc_plan_cancel' => ['description' => 'CHANGE: stops an NPC plan at once; the NPC goes back to its own routine.', 'args' => ['plan_id' => 'plan id from npc_plan_create', 'npc' => 'or the NPC\'s name, for its active plan']],
+            'npc_script_run' => [
+                'description' => 'CHANGE: runs an NPC script in the game: any Papyrus calls, console lines and NPC plan steps, with variables, if/else,'
+                    . ' loops, waiting for a condition and NPCs acting in parallel (brawls, summoned NPCs, dances, timed scenes). Read npc_script_help first.',
+                'args' => [
+                    'program' => 'list of script nodes (see npc_script_help)',
+                    'name' => 'optional short name to find it again',
+                    'actors' => 'optional list of more NPC names whose daily schedule waits while it runs',
+                    'cleanup' => 'optional true: references it placed are disabled and deleted when it ends',
+                    'replace' => 'optional true to cancel a running script of the same name',
+                ],
+            ],
+            'npc_script_status' => ['description' => 'How an NPC script is going: status, each thread\'s place and wait, variables and log. With no args, lists the scripts.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
+            'npc_script_cancel' => ['description' => 'CHANGE: stops an NPC script at once and lets its NPCs go.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
+            'npc_script_help' => ['description' => 'The NPC script language: nodes, values, conditions and limits (topic language), common Papyrus signatures (papyrus) and full scripts (examples).', 'args' => ['topic' => 'language (default), papyrus or examples']],
+            'papyrus_describe' => ['description' => 'Live Papyrus signatures from the running game: one function, or every function a script declares (mods included).', 'args' => ['script' => 'Papyrus script name such as Actor', 'function' => 'optional function name']],
         ];
         if ($context['surface'] === 'game' && ($context['game_actions'] ?? false) === true) {
             $tools['game_action'] = [
@@ -258,6 +276,11 @@ final class AssistantTools
             'npc_plan_create' => self::npcPlanCreate($args, $context['surface']),
             'npc_plan_status' => self::npcPlanStatus($args),
             'npc_plan_cancel' => self::npcPlanCancel($args, $context['surface']),
+            'npc_script_run' => self::npcScriptRun($args, $context['surface']),
+            'npc_script_status' => self::npcScriptStatus($args),
+            'npc_script_cancel' => self::npcScriptCancel($args, $context['surface']),
+            'npc_script_help' => ['summary' => 'NPC script help', 'text' => NpcScripts::help($args['topic'] ?? null)],
+            'papyrus_describe' => self::papyrusDescribe($args),
             default => throw new InvalidArgumentException('Unknown tool.'),
         };
     }
@@ -725,6 +748,68 @@ final class AssistantTools
         AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_plan', 'target' => $result['plan_id'], 'outcome' => 'cancelled']);
 
         return ['summary' => 'Cancelled NPC plan', 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Starts an NPC script and audits it; the npc-plan worker carries it out in the game.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptRun(array $args, string $surface): array
+    {
+        foreach (['replace', 'cleanup'] as $flag) {
+            if (!is_bool($args[$flag] ?? false)) {
+                throw new InvalidArgumentException("{$flag} must be true or false.");
+            }
+        }
+        $script = NpcScripts::create()->run($args['program'] ?? null, $args['actors'] ?? null, $args['name'] ?? null, $args['replace'] ?? false,
+            $args['cleanup'] ?? false, "assistant:{$surface}");
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script', 'target' => ($script['name'] ?? $script['script_id']) . ": {$script['nodes']} nodes", 'outcome' => 'created']);
+
+        return ['summary' => 'NPC script ' . ($script['name'] ?? $script['script_id']), 'text' => self::forModel($script + [
+            'note' => 'The script starts within seconds while the game runs. Use npc_script_status to follow it.',
+        ])];
+    }
+
+    /**
+     * Reports an NPC script, or lists the playthrough's scripts.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptStatus(array $args): array
+    {
+        $report = NpcScripts::create()->report($args['script_id'] ?? null, $args['name'] ?? null);
+
+        return ['summary' => isset($report['scripts']) ? 'NPC scripts' : "NPC script: {$report['status']}", 'text' => self::forModel($report)];
+    }
+
+    /**
+     * Cancels an NPC script and audits it.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function npcScriptCancel(array $args, string $surface): array
+    {
+        $result = NpcScripts::create()->cancel($args['script_id'] ?? null, $args['name'] ?? null);
+        AssistantStore::audit($surface, 'assistant', 'executed', ['kind' => 'npc_script', 'target' => $result['script_id'], 'outcome' => 'cancelled']);
+
+        return ['summary' => 'Cancelled NPC script', 'text' => self::forModel($result)];
+    }
+
+    /**
+     * Looks a Papyrus signature up in the running game.
+     *
+     * @param array<mixed> $args
+     * @return array{summary: string, text: string}
+     */
+    private static function papyrusDescribe(array $args): array
+    {
+        $answer = NpcScripts::create()->describe($args['script'] ?? null, $args['function'] ?? null);
+
+        return ['summary' => "Papyrus {$answer['script']}", 'text' => self::forModel($answer)];
     }
 
     /**

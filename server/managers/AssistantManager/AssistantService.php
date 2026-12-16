@@ -274,6 +274,7 @@ Rules:
 - You cannot run shell commands on the computer, edit files, or create, alter, drop or truncate tables. Service updates and installs are done in the DwemerDistro launcher.
 - Only name pages that exist (use chim_pages when unsure). If you do not know, say so.
 - When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan_create, tell them the plan in a sentence or two, and follow it with npc_plan_status.
+- For anything scripted beyond one errand (several NPCs at once, Papyrus or console effects, conditions, loops, summoned NPCs, timed scenes), read npc_script_help, write the script, run it with npc_script_run and follow it with npc_script_status.
 PROMPT;
     }
 

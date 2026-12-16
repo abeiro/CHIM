@@ -11,8 +11,10 @@ follow them.
 | `NpcPlanStore.php` | Reads and writes `core_npc_plan`. |
 | `NpcPlanRunner.php` | Moves one plan forward from what the game reports. |
 | `NpcPlans.php` | Create, report and cancel, for the assistant tools. |
-| `../../workers/NpcPlan/NpcPlanWorker.php` | The `npc-plan` worker: one clock reading, then up to 10 plans per run. |
+| `../../workers/NpcPlan/NpcPlanWorker.php` | The `npc-plan` worker: one clock reading, then up to 10 plans or scripts per run. |
 | `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach` and `give`. |
+| `NpcScriptValidator.php`, `NpcScriptInterpreter.php`, `NpcScripts.php`, `script-help.md` | NPC scripts; see [NPC scripts](#npc-scripts). |
+| `client/src/features/script/ScriptRpc.{h,cpp}` | The game side of NPC scripts (`script.*`). |
 
 ## Assistant tools
 
@@ -112,6 +114,82 @@ Server log lines use the channel `NpcPlan` (`npc_plan_created`, `npc_plan_step_s
 The game logs `npc_plan_step_applied`, `npc_plan_walk_ordered`, `npc_plan_walk_order_failed`, `npc_plan_stand_up`,
 `npc_plan_stand_order_released`, `npc_plan_walk_issued`, `npc_plan_walk_helper_returned`, `npc_plan_step_handover`, `npc_plan_step_done` and
 `npc_plan_step_failed`.
+
+## NPC scripts
+
+An NPC script is an open program the assistant writes: any Papyrus function, console lines and the plan steps above,
+with variables, if/else, loops, waiting for a condition and several NPCs acting in parallel. For example: two NPCs walk
+up to each other, start a brawl and stop when one is nearly beaten; a summoned guard walks to the player, speaks and
+vanishes; an NPC dances until the player walks up. The language, its limits and examples are in `script-help.md`,
+which the assistant reads through `npc_script_help`.
+
+### Assistant tools
+
+- `npc_script_run {program, name?, actors?, cleanup?, replace?}`: checks the whole program, stores it and wakes the
+  worker. Refusals name the node by its path (`program[2].then[0].args[1]: ...`).
+- `npc_script_status {script_id | name}`: status, each thread's place and wait, the variables and the script's log;
+  with nothing, the playthrough's scripts.
+- `npc_script_cancel {script_id | name}`.
+- `npc_script_help {topic}`: `language`, `papyrus` (about 25 common signatures) or `examples`.
+- `papyrus_describe {script, function?}`: live signatures from the running game, mods' scripts included.
+
+`npc_plan_*` are unchanged.
+
+### Storage
+
+Scripts are rows of `core_npc_plan` with `kind = 'script'` (migration `Version20261216230000`): `program` (the checked
+nodes), `threads`, `vars` (the script's variables, plus its own bookkeeping under keys starting with `$`: placed
+references, log, call counter, player controls it took, cleanup), `checkpoints`, `actors` (every NPC it names, plus
+`actors` from the tool), `name` and `executed`. `character_id` is null for a script. The one active plan per NPC rule
+holds for plans only. The schedule workers (`ScheduleWorker`, `NpcScheduleWorker`) start no occurrence for an NPC an
+active plan or script claims (`character_id = ? OR ? = ANY(actors)`).
+
+### How a script runs
+
+- `NpcPlanRunner::advance` hands a script row to `NpcScriptInterpreter` under its own advisory lock
+  (`LOCK_NAMESPACE`/`LOCK_SCRIPT`); `travel` and `stay` take the schedule lock (`LOCK_SCHEDULE`) only while they run.
+- The plan steps run through `NpcPlanRunner::runLeaf`, the same code plans use, with the actor, the held game task and a
+  save callback passed in: a plan passes its own row, a script the thread's own `release`. Their tokens are
+  `script:<id>:<thread>:<n>:<attempt>`.
+- A run executes at most 64 instructions in 2.5 seconds. A Papyrus call (`script.call.apply`) or a condition is asked
+  about for up to 0.4 seconds in the same run, so quick calls finish at once; longer ones are asked about on the next
+  runs (the worker runs again after 2 seconds while work is pending). A call is written to the row before it is sent;
+  a lost reply sends the same call id again, never a second call.
+- Conditions are evaluated by the game: an `if` or `repeat until` sends `script.watch.start` with `timeout_s` 0 (checked
+  once), `wait_until` one the game checks every `poll_ms`.
+- `parallel` starts a thread per branch; `join any` stops the others (their calls, watches and game tasks are let go).
+- Limits: 200 nodes, depth 6, 6 branches, `times` 100, `until` 500 rounds, 5000 instructions, 8 calls running per script
+  (32 in the game), 5 active scripts per playthrough, 2 hours, 20 placed references.
+- Deny-list (checked when the script is stored and again with variables resolved before each call): `Delete`,
+  `Disable`, `DisableNoWait`, `SetRace` and `Kill` on the player, `Debug.QuitGame`, `Game.QuitToMainMenu`; console
+  `qqq`, `quitgame`, `save`, `load`, and `disable`/`markfordelete` on the player. `SetStage` and `Delete` on a plugin's
+  reference are allowed and logged (`npc_script_risky_call`).
+- When a script ends (`completed`, `failed`, `cancelled`, `rewound`) its `release` is set to `script_end`; the worker lets
+  every call, watch and game task go, runs `EnablePlayerControls` and `Game.SetPlayerAIDriven(false)` when the script took
+  them, and with `cleanup` disables and deletes the references it placed with `PlaceAtMe`/`PlaceActorAtMe`.
+
+### Saves and loads
+
+A checkpoint is kept at every top-level node (its index, the game time and the variables). After another load a script
+goes back to its last checkpoint at or before the loaded time; `script.refs.check` tells which references in its
+variables the game no longer has (missing, deleted, or an FF id now used by a form of another base), and those
+variables become stale: a node that uses one fails with `stale_ref`. A load from before the script marks it `rewound`.
+
+### Game side
+
+`script.call.apply/status/release` (generic static or method call: the live signature is checked, arguments are typed
+from JSON, the return value is read when the call returns, latent calls included), `script.console` (one line with an
+optional selected reference; `placeatme` with a selected reference is refused, since compiling it crashed the game),
+`script.describe`, `script.watch.start/status/release` and `script.refs.check`. notify-server allows them for the
+newest game only and checks that the answer repeats the load and the call or watch id. The game logs
+`script_call_applied`, `script_call_returned`, `script_call_refused`, `script_call_released`, `script_console_run`,
+`script_watch_started`, `script_watch_met`, `script_watch_timeout` and `script_watch_failed`. Server log lines use the
+channel `NpcScript` (`npc_script_created`, `npc_script_call`, `npc_script_condition`, `npc_script_step_*`,
+`npc_script_node_failed`, `npc_script_rewound`, `npc_script_ended`, `npc_script_tidied`).
+
+### Not built (phase 2)
+
+Triggers (a script that starts on a game event) and saved scripts the player can run again.
 
 ## Not built
 

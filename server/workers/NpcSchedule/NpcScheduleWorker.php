@@ -82,7 +82,8 @@ final class NpcScheduleWorker implements WorkerInterface {
                         WHERE o.schedule_id = s.schedule_id AND o.revision = s.revision
                         AND o.state IN ('arrived','missed') AND :now >= o.travel_starts_at AND :now < o.ends_at)
                     AND NOT EXISTS (SELECT 1 FROM core_npc_plan p
-                        WHERE p.playthrough_id = s.playthrough_id AND p.character_id = s.character_id AND p.status = 'active')
+                        WHERE p.playthrough_id = s.playthrough_id AND p.status = 'active'
+                        AND (p.character_id = s.character_id OR s.character_id = ANY(p.actors)))
             ) SELECT * FROM candidates c ORDER BY priority, md5(character_id::text || :rotation) LIMIT 20",
             ['play' => $playthrough, 'minute' => $minute, 'now' => $scope['gamets'], 'rotation' => (string) intdiv(time(), 2)]
         );
