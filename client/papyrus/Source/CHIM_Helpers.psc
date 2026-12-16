@@ -908,7 +908,8 @@ function PlanApproach(Actor npc, Actor target, String token) global
 	; the offset through ReleaseOwnedApproach when the step ends. A seated npc is stood up and walked with
 	; ComeCloserPath first, as ComeCloser does, so it does not slide out of its seat. As in ComeCloser, a
 	; sandbox or home package can hold npc in place under the offset, so a npc that has not closed 64 units
-	; after 3 s is walked with ComeCloserPath to a marker beside target.
+	; after 3 s is walked with ComeCloserPath to a marker beside target, or to target itself when that
+	; marker cannot be reached.
 	if (!npc || !target || !token || npc.IsDead() || npc.IsInCombat())
 		return
 	endIf
@@ -936,6 +937,13 @@ function PlanApproach(Actor npc, Actor target, String token) global
 	Debug.Trace("[CHIM] PlanApproach " + token + ": offset alone did not move npc (distance " + npc.GetDistance(target) + "), walking it with PathToReference")
 	CHIM_Helpers.ComeCloserPath(npc, target, token)
 	Debug.Trace("[CHIM] PlanApproach " + token + ": after path, distance " + npc.GetDistance(target))
+	; The marker beside target can sit where npc cannot stand (a fire pit, a counter), and then the path
+	; fails at once; npc is then walked to target itself.
+	if (CHIM_Functions.approachOwned(npc, token) && !npc.IsDead() && !npc.IsInCombat() && npc.GetDistance(target) > 300.0)
+		Debug.Trace("[CHIM] PlanApproach " + token + ": marker not reached, walking to the target itself")
+		npc.PathToReference(target, 0.5)
+		Debug.Trace("[CHIM] PlanApproach " + token + ": after target path, distance " + npc.GetDistance(target))
+	endIf
 endFunction
 
 function PlanNoteGive(Actor recipient, Book noteBase, String title) global
