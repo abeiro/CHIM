@@ -26,6 +26,11 @@ final class LocationDAO
 {
     private const TIME_FORMAT = 'Y-m-d H:i:s.uP';
 
+    // Orders a location's map markers (alias m) for its icon as Location::mapIconRank does: a city or hold capital,
+    // then a town or settlement, then a castle, then anything else.
+    public const MAP_ICON_RANK_SQL = 'CASE WHEN m.map_icon = 1 OR (m.map_icon BETWEEN 36 AND 52 AND m.map_icon % 2 = 0) THEN 0 '
+        . 'WHEN m.map_icon IN (2, 3, 54) THEN 1 WHEN m.map_icon BETWEEN 35 AND 51 THEN 2 ELSE 3 END';
+
     // The advisory lock taken while named places change: a class for the location catalog, and one key for places.
     private const PLACE_LOCK_CLASS = 27;
     private const PLACE_LOCK_KEY = 1;
@@ -984,12 +989,13 @@ final class LocationDAO
             . 'l.updated_at, c.updated_at AS custom_updated_at, l.tags AS own_tags, c.tags AS override_tags, c.description, c.hidden, '
             . 'l.parent_location_id, COALESCE(pc.name, p.name) AS parent_name, p.kind AS parent_kind, l.hold_location_id, '
             . 'COALESCE(hc.name, h.name) AS hold_name, s.cleared, l.map_worldspace_id, l.map_x, l.map_y, l.position_source, '
-            // The game map icon of the location's map marker, an enabled one first. A location without one that is the
-            // inside of a same-named place (Abandoned Shack in Abandoned Shack) shows that place's icon.
+            // The game map icon of the location's map marker, an enabled one first, then the city icon before a town,
+            // castle or the city's stables. A location without one that is the inside of a same-named place
+            // (Abandoned Shack in Abandoned Shack) shows that place's icon.
             . "COALESCE((SELECT m.map_icon FROM core_location_marker m WHERE m.location_id = l.location_id AND m.marker_type = 'map_marker' "
-            . 'AND m.map_icon IS NOT NULL ORDER BY m.disabled, m.id LIMIT 1), '
+            . 'AND m.map_icon IS NOT NULL ORDER BY m.disabled, ' . self::MAP_ICON_RANK_SQL . ', m.id LIMIT 1), '
             . "CASE WHEN lower(p.name) = lower(l.name) THEN (SELECT m.map_icon FROM core_location_marker m WHERE m.location_id = p.location_id "
-            . "AND m.marker_type = 'map_marker' AND m.map_icon IS NOT NULL ORDER BY m.disabled, m.id LIMIT 1) END) AS map_icon "
+            . "AND m.marker_type = 'map_marker' AND m.map_icon IS NOT NULL ORDER BY m.disabled, " . self::MAP_ICON_RANK_SQL . ', m.id LIMIT 1) END) AS map_icon '
             . 'FROM core_location l LEFT JOIN core_location_custom c ON c.location_id = l.location_id '
             . 'LEFT JOIN core_location p ON p.location_id = l.parent_location_id LEFT JOIN core_location_custom pc ON pc.location_id = p.location_id '
             . 'LEFT JOIN core_location h ON h.location_id = l.hold_location_id LEFT JOIN core_location_custom hc ON hc.location_id = h.location_id '

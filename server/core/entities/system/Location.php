@@ -233,6 +233,23 @@ class Location extends AbstractLocation
     }
 
     /**
+     * Ranks a game map icon for choosing a place's icon among its map markers, lower first: a city or a hold
+     * capital, then a town or settlement, then a castle, then anything else (a city's stables or docks).
+     * LocationDAO::MAP_ICON_RANK_SQL orders the same way.
+     */
+    public static function mapIconRank(int $icon): int
+    {
+        if ($icon === 1 || ($icon >= 36 && $icon <= 52 && $icon % 2 === 0)) {
+            return 0;
+        }
+        if (in_array($icon, [2, 3, 54], true)) {
+            return 1;
+        }
+
+        return $icon >= 35 && $icon <= 51 ? 2 : 3;
+    }
+
+    /**
      * Writes the computed parent link, hold and global position of one location.
      */
     public static function updateComputed(

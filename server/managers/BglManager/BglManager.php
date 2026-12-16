@@ -455,7 +455,7 @@ final class BglManager
      *
      * @param ?int $mapWorldspaceId The map worldspace (BglMapRegistry worldspace_id); null lists nothing.
      * @param bool $withHolds List the holds without a position too (maps with hold regions).
-     * map_icon is the game's map icon of the place's map marker (an enabled one first), or null.
+     * map_icon is the game's map icon of the place's map marker (an enabled one first, then by Location::mapIconRank), or null.
      *
      * @return list<array{id: int, name: string, tags: list<string>, parent: ?int, hold: ?int, x: ?float, y: ?float, own: bool, map_icon: ?int}>
      */
@@ -469,13 +469,19 @@ final class BglManager
         $holds = $withHolds ? array_fill_keys(array_filter(array_column($rows, 'hold_location_id'), 'is_int'), true) : [];
         $icons = [];
         foreach (Location::allMarkersByLocation() as $locationId => $markers) {
+            $best = null;
             foreach ($markers as $marker) {
-                if ($marker['marker_type'] === 'map_marker' && $marker['map_icon'] !== null && (!isset($icons[$locationId]) || !$marker['disabled'])) {
-                    $icons[$locationId] = $marker['map_icon'];
-                    if (!$marker['disabled']) {
-                        break;
-                    }
+                if ($marker['marker_type'] !== 'map_marker' || $marker['map_icon'] === null) {
+                    continue;
                 }
+                // Enabled before disabled, then the city icon before a town, castle or the city's stables; stored order breaks ties.
+                $key = [$marker['disabled'] ? 1 : 0, Location::mapIconRank($marker['map_icon'])];
+                if ($best === null || $key < $best[0]) {
+                    $best = [$key, $marker['map_icon']];
+                }
+            }
+            if ($best !== null) {
+                $icons[$locationId] = $best[1];
             }
         }
         $places = [];

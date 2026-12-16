@@ -15,6 +15,8 @@
 #include "net/ApiClient.h"
 #include "skyrim/WorldLod.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -297,6 +299,30 @@ namespace chim {
                 }
             }
         }
+        // A city, town or settlement also gets the world map markers named like it near it: the game's own city icon,
+        // which in some load orders no location lists (Whiterun's capitol marker). Near means near its world marker,
+        // else near the first of its own references that stands in a worldspace.
+        RE::NiPointer<RE::TESObjectREFR> anchor = argLocation->worldLocMarker.get();
+        for (const auto& special : argLocation->specialRefs) {
+            if (anchor && anchor->GetWorldspace()) {
+                break;
+            }
+            anchor = RE::NiPointer<RE::TESObjectREFR>(RE::TESForm::LookupByID<RE::TESObjectREFR>(special.refData.refID));
+        }
+        if (anchor && !anchor->IsDeleted() && anchor->GetWorldspace()
+            && (argLocation->HasKeywordString("LocTypeCity") || argLocation->HasKeywordString("LocTypeTown") || argLocation->HasKeywordString("LocTypeSettlement"))) {
+            auto name = Text::from(argLocation->GetFullName());
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+            if (const auto named = markerNameIndex.find(name); named != markerNameIndex.end()) {
+                for (const auto markerId : named->second) {
+                    const auto* marker = RE::TESForm::LookupByID<RE::TESObjectREFR>(markerId);
+                    if (marker && marker->GetWorldspace() == anchor->GetWorldspace()
+                        && marker->GetPosition().GetDistance(anchor->GetPosition()) <= MAX_NAMED_MARKER_DISTANCE) {
+                        add("map_marker", markerId);
+                    }
+                }
+            }
+        }
         record["markers"] = std::move(markers);
         return record;
     }
@@ -354,6 +380,7 @@ namespace chim {
     void LocationExport::buildDoorIndex() {
         // Only persistent references are walked: load doors are persistent, and the walk stays cheap.
         doorIndex.clear();
+        markerNameIndex.clear();
         doorIndexBuilt = true;
         auto* dataHandler = RE::TESDataHandler::GetSingleton();
         if (!dataHandler) {
@@ -365,7 +392,18 @@ namespace chim {
                 continue;
             }
             world->persistentCell->ForEachReference([&doors](RE::TESObjectREFR* argReference) {
-                if (!argReference || argReference->IsDeleted() || !argReference->extraList.HasType<RE::ExtraTeleport>()) {
+                if (!argReference || argReference->IsDeleted()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (const auto* map = argReference->extraList.GetByType<RE::ExtraMapMarker>(); map && map->mapData) {
+                    auto name = Text::from(map->mapData->locationName.GetFullName());
+                    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+                    if (!name.empty()) {
+                        markerNameIndex[name].push_back(argReference->GetFormID());
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (!argReference->extraList.HasType<RE::ExtraTeleport>()) {
                     return RE::BSContainer::ForEachResult::kContinue;
                 }
                 const auto  linked = linkedDoorOf(*argReference);
@@ -381,7 +419,7 @@ namespace chim {
                 return RE::BSContainer::ForEachResult::kContinue;
             });
         }
-        spdlog::info("location_door_index locations={} doors={}", doorIndex.size(), doors);
+        spdlog::info("location_door_index locations={} doors={} map_names={}", doorIndex.size(), doors, markerNameIndex.size());
     }
 
     bool LocationExport::isNamed(const RE::BGSLocation* argLocation) {

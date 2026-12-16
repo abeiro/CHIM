@@ -48,6 +48,9 @@ namespace chim {
         // Outside doors sent per location (enabled ones first), and doors kept per location while indexing.
         static constexpr std::size_t MAX_DOORS = 4;
         static constexpr std::size_t MAX_INDEXED_DOORS = 16;
+        // A world map marker named like a city, town or settlement is added to it when it stands this close
+        // (game units, four cells) to the location's world marker, in the same worldspace.
+        static constexpr float       MAX_NAMED_MARKER_DISTANCE = 16384.0f;
 
         // What the Utilities window shows. Counts cover the current or last export.
         struct Progress {
@@ -123,8 +126,9 @@ namespace chim {
 
         // Indexes the outside doors of locations: every persistent load door in a worldspace whose other side
         // stands in an interior cell, filed under that cell's location. A house or shop with markers only inside
-        // then gets a position where its door stands (outside_door markers). Game thread; once per export, or
-        // on the first record built before any export.
+        // then gets a position where its door stands (outside_door markers). The same walk files every world map
+        // marker under its lowercase map name (markerNameIndex). Game thread; once per export, or on the first
+        // record built before any export.
         static void buildDoorIndex();
 
         // Game thread: lists the locations and sends the first batch. argAutomatic marks a start from sync-status.
@@ -180,5 +184,8 @@ namespace chim {
         // Outside doors by location FormID (buildDoorIndex), and whether the index was built in this process.
         static inline std::unordered_map<RE::FormID, std::vector<RE::FormID>> doorIndex;
         static inline bool                                                   doorIndexBuilt = false;
+        // World map markers by lowercase map name (buildDoorIndex): a city's own marker is listed by no location
+        // in some load orders (Whiterun's capitol marker), so recordOf finds it by name.
+        static inline std::unordered_map<std::string, std::vector<RE::FormID>> markerNameIndex;
     };
 }

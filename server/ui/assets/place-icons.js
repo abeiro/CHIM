@@ -82,7 +82,12 @@
                 const loads = [];
                 for (const [type, svg] of Object.entries(answer.icons)) {
                     if (!/^\d+$/.test(type) || typeof svg !== 'string' || !svg.startsWith('<svg')) continue;
-                    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg), image = new Image();
+                    // The icons come with a viewBox only. Browsers disagree on the size of such an image (Firefox reports
+                    // none), which squeezed them; an explicit size from the viewBox keeps their shape everywhere.
+                    const box = /viewBox="\s*-?[\d.]+[\s,]+-?[\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)\s*"/.exec(svg);
+                    const sized = box && !/^<svg[^>]*\swidth=/.test(svg)
+                        ? svg.replace('<svg', `<svg width="${(Number(box[1]) * 4).toFixed(2)}" height="${(Number(box[2]) * 4).toFixed(2)}"`) : svg;
+                    const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(sized), image = new Image();
                     image.decoding = 'async';
                     loads.push(new Promise(done => { image.onload = image.onerror = done; }));
                     image.src = url;
@@ -96,7 +101,7 @@
     const escapeAttr = value => String(value).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const gameIconHtml = (type, size = 22, title = '') => {
         const icon = game.get(type);
-        return icon ? `<img class="place-icon place-icon-game" src="${escapeAttr(icon.url)}" width="${size}" height="${size}" alt="" title="${escapeAttr(title)}">` : null;
+        return icon ? `<img class="place-icon place-icon-game" src="${escapeAttr(icon.url)}" width="${size}" height="${size}" style="object-fit: contain" alt="" title="${escapeAttr(title)}">` : null;
     };
     const gameImage = type => {
         const image = game.get(type)?.image;
