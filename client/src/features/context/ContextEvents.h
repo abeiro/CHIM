@@ -46,7 +46,7 @@ namespace chim {
         // nothing is written as null and no name or location_id is invented. Safe from any thread.
         static nlohmann::json locationJson(const WorldSnapshot& argSnapshot);
 
-        // A dialogue line began or ended (TESTopicInfoEvent, game thread). In the dialogue menu it
+        // A dialogue line began or ended (TESTopicInfoEvent, any thread). In the dialogue menu it
         // reports the player's chosen line and, when the line ends, the NPC's reply; otherwise it
         // checks the subtitles for ambient dialogue.
         // argSpeaker and argTopicInfo are the event's speaker and topic info; at a line's begin they record what kind
