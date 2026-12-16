@@ -691,13 +691,25 @@ namespace chim {
         clear.dispatch();
     }
 
-    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory) {
+    void ChatView::addLine(const std::string& argSpeaker, const std::string& argText, const char* argKind, bool argHistory,
+            std::uint64_t argPicture) {
         // The log keeps lines even while the window is hidden, so they are there when it opens. Each
         // line carries the local epoch it is shown in, so the page can drop one of a game already ended.
-        callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
-                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory},
-                                        {"vanillaDialogue", VanillaDialogue::isEnabled()}}
-                                        .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+        auto line = nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
+            {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory}, {"vanillaDialogue", VanillaDialogue::isEnabled()}};
+        if (argPicture) {
+            line["picture"] = std::to_string(argPicture);
+        }
+        callPage(ADD_LINE_FUNCTION, line.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    void ChatView::setLinePicture(std::uint64_t argPicture, const std::string& argUrl) {
+        // The page finds the line by its picture number in the current game's log and shows the picture beside it.
+        if (!argPicture || argUrl.empty()) {
+            return;
+        }
+        callPage(SET_LINE_PICTURE_FUNCTION,
+            nlohmann::json{{"context", std::to_string(LoadEpoch::current())}, {"picture", std::to_string(argPicture)}, {"url", argUrl}}.dump());
     }
 
     void ChatView::showRecentLines(const LoadSession& argSession) {

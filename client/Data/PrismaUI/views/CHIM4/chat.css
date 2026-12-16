@@ -1001,6 +1001,22 @@ body {
     font-style: italic;
 }
 
+/* A give line with the item's picture: a small square on the star field before the text. */
+.story-entry.has-picture {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.story-entry-picture {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border: 1px solid rgba(242, 124, 17, 0.34);
+    border-radius: 3px;
+    object-fit: cover;
+}
+
 .focus-chatbox-story-empty {
     position: absolute;
     inset: 0;

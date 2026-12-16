@@ -15,6 +15,7 @@
 #include "features/connection/ServerHandshake.h"
 #include "features/context/ItemEvents.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/vision/ItemPictures.h"
 #include "skyrim/ActorApproach.h"
 #include "skyrim/ActorCondition.h"
 #include "skyrim/GameTask.h"
@@ -277,7 +278,9 @@ namespace chim {
         // One log line per take. The notice is shown only after the item is in the NPC's inventory.
         if (argApplied) {
             spdlog::info("take_held_item_applied message_id={} npc={:08X} item={:08X}", argPending.messageId, argPending.actorId, argPending.itemId);
-            RE::SendHUDMessage::ShowHUDMessage(std::format("{} takes {}.", argPending.npcName, argPending.itemName).c_str(), nullptr, false);
+            const auto notice = std::format("{} takes {}.", argPending.npcName, argPending.itemName);
+            RE::SendHUDMessage::ShowHUDMessage(notice.c_str(), nullptr, false);
+            ItemPictures::addChatLine(notice, argPending.baseId);
             return;
         }
         spdlog::info("take_held_item_result message_id={} reason={}", argPending.messageId, argReason ? argReason : "");

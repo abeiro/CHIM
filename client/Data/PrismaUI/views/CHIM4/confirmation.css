@@ -104,8 +104,28 @@ body {
     box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.6);
 }
 
+/* An item question may show the item's picture beside its text; without one the text fills the row. */
+.confirmation-body {
+    display: flex;
+    align-items: flex-start;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.confirmation-picture {
+    flex: 0 0 auto;
+    width: 96px;
+    height: 96px;
+    margin: 18px 0 18px 16px;
+    border: 1px solid var(--chim-frame-dim, rgba(242, 124, 17, 0.42));
+    border-radius: 4px;
+    object-fit: cover;
+}
+
 /* The question arrives as plain text with blank lines between its three parts. */
 .confirmation-message {
+    flex: 1 1 auto;
+    min-width: 0;
     padding: 18px 16px;
     color: #ddd;
     font-size: 16px;
@@ -188,6 +208,11 @@ body {
 @media (max-width: 420px) {
     .confirmation-button {
         flex: 1 1 100%;
+    }
+
+    .confirmation-picture {
+        width: 64px;
+        height: 64px;
     }
 }
 
