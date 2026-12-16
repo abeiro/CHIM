@@ -1,6 +1,7 @@
 // What the player's followers learn of the quest journal. Each objective the player sees shown, completed or
-// failed is sent as a quest.objective_displayed context event with the journal's own wording, and the tracked
-// quests are sent as quest.journal whenever they or the followers present change. Both name only the
+// failed is sent as a quest.objective_displayed context event with the journal's own wording, and the journal's
+// quests, tracked ones first and marked active, are sent as quest.journal whenever they, their tracking or the
+// followers present change. Both name only the
 // followers near the player in "party"; the server gives the text to nobody else, and keeps it on the
 // timeline, so a load of an earlier save removes it. Quest comments are a separate owner
 // (QuestObjectiveComments) and neither waits for the other.
@@ -39,11 +40,11 @@ namespace chim {
         // objective index of a change the player could notice and queues one game task for it.
         static void onObjectiveChanged(const RE::ObjectiveState::Event& argEvent);
 
-        // Any thread: the tracked quests may have changed (journal menu closed, quest stage set).
+        // Any thread: the journal quests or their tracking may have changed (journal menu closed, quest stage set).
         static void markJournalStale();
 
         // Game thread, from the player update. Every JOURNAL_POLL it compares the followers near the player
-        // and, after a change of them or of the journal, sends the tracked quests when they differ from what
+        // and, after a change of them or of the journal, sends the journal quests when they differ from what
         // was last sent.
         static void onPlayerUpdate(RE::PlayerCharacter& argPlayer);
 
@@ -64,7 +65,7 @@ namespace chim {
         // instance and outcome in a load. Nothing is sent without a follower to learn it.
         static void report(const Change& argChange);
 
-        // Game thread: sends the tracked quests as argFollowers hold them, when that differs from the last
+        // Game thread: sends the journal quests as argFollowers hold them, when that differs from the last
         // reading sent in this load. No followers sends an empty reading, so nobody keeps an old one.
         static void sendJournal(RE::PlayerCharacter& argPlayer, const std::vector<std::string>& argFollowers);
 

@@ -24,7 +24,6 @@
 
     var opening = '';
     var hud = document.getElementById('chim-status-hud');
-    var voiceStatus = document.getElementById('voice-status');
     var voiceBadge = document.getElementById('voice-badge');
     var targetRow = document.getElementById('target-row');
     var targetName = document.getElementById('target-name');
@@ -71,7 +70,8 @@
         modeBadge.classList.toggle('unknown', !facts.mode);
         targetProfile.textContent = facts.profile && target ? clip(facts.profile, MAX_PROFILE_LENGTH) : DASH;
         targetProfile.classList.toggle('unknown', !(facts.profile && target));
-        voiceStatus.classList.toggle('active', facts.speaking);
+        hud.dataset.corner = ['tl', 'tr', 'bl', 'br'][facts.corner] || 'tr';
+        hud.classList.toggle('stacked', facts.stacked === true);
         voiceBadge.classList.toggle('on', facts.speaking);
         voiceBadge.textContent = facts.speaking ? 'Speaking' : 'Quiet';
         targetRow.classList.toggle('has-target', !!target);

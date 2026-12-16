@@ -3,7 +3,7 @@
 /**
  * Reads what the server knows about an NPC that asks for a first biography, and stores that biography.
  *
- * The write fills an NPC whose authored fields are all still empty and whose
+ * An object keeps its registration lock and gets only missing fields. The ordinary write fills an NPC whose authored fields are all still empty and whose
  * profile is not locked, in one statement, so it can never replace text
  * somebody wrote.
  */
@@ -12,6 +12,8 @@ declare(strict_types=1);
 namespace Chim\Core\DbManager\Dao;
 
 use Chim\Core\Entities\System\NpcActor;
+use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Core\Entities\System\NpcBiographyImport;
 use Chim\Core\Entities\System\NpcBiographyTemplate;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -29,6 +31,12 @@ final class NpcBiographyGenerationDAO
     private const FIRST_ACTOR_SQL = 'SELECT a.plugin, a.refid, a.race, a.gender, a.actor_class, a.base_plugin, a.base_formid, '
         . 'a.template_plugin, a.template_formid FROM core_npc_actor a WHERE a.character_id = %s ORDER BY a.plugin, a.refid LIMIT 1';
 
+    // Protect a stock match even before backfill, and a recorded application even after a save rewind.
+    private const NO_STOCK_SQL = "NOT EXISTS (SELECT 1 FROM core_npc_biography_import i
+            WHERE i.character_id = n.character_id AND i.catalog_digest = '" . NpcBiographyImport::CATALOG_DIGEST . "')
+        AND NOT EXISTS (SELECT 1 FROM core_npc_actor a JOIN core_npc_biography_stock b
+            USING (plugin, refid, base_plugin, base_formid) WHERE a.character_id = n.character_id)";
+
     private static ?EntityManagerInterface $entityManager = null;
 
     /**
@@ -44,7 +52,7 @@ final class NpcBiographyGenerationDAO
      *
      * The game data is what registration stored on its first actor link
      * (race, gender and class), plus the NPC's base description. A template
-     * matches when an enabled, undeleted one targets that actor or its base,
+     * or stock profile blocks generation. An enabled template matches that actor or its base,
      * the same keys the registration uses.
      *
      * @return array{name: string, locked: bool, has_biography: bool, has_template: bool, base: ?string, actor: ?array{race: ?string, gender: ?string, actor_class: ?string}}|null
@@ -53,7 +61,8 @@ final class NpcBiographyGenerationDAO
     {
         $connection = self::connection();
         $npc = $connection->fetchAssociative(
-            'SELECT n.canonical_name, n.lock_profile, n.base, NOT (' . self::emptySql() . ') AS has_biography '
+            "SELECT n.canonical_name, n.lock_profile, n.base, n.metadata->>'kind' AS kind, n.metadata->>'object_profile' AS object_profile, "
+            . "n.npc_static_bio, n.personality, n.core, n.occupation, n.appearance, n.speechstyle, n.goals, NOT (" . self::emptySql() . ') AS has_biography, NOT (' . self::NO_STOCK_SQL . ') AS has_stock '
             . 'FROM core_npc n WHERE n.character_id = :characterId',
             ['characterId' => $characterId]
         );
@@ -62,11 +71,26 @@ final class NpcBiographyGenerationDAO
         }
         $actor = $connection->fetchAssociative(sprintf(self::FIRST_ACTOR_SQL, ':characterId'), ['characterId' => $characterId]);
 
+        $object = $npc['kind'] === NpcDAO::OBJECT_KIND;
+        $existing = [];
+        if ($object) {
+            foreach ([...self::GENERATED_COLUMNS, 'appearance', 'goals'] as $key) {
+                $value = trim((string) $npc[$key]);
+                if ($value !== '' && ($key !== 'goals' || !in_array($value, ['null', '[]', '""'], true))) {
+                    $existing[$key] = $value;
+                }
+            }
+        }
+
         return [
+            'object' => $object,
+            'object_complete' => $npc['object_profile'] === 'done' || count($existing) === count(self::GENERATED_COLUMNS) + 2,
+            'existing' => $existing,
+            'form' => ($actor['base_plugin'] ?? '') . ':' . ($actor['base_formid'] ?? ''),
             'name' => (string) $npc['canonical_name'],
             'locked' => (int) $npc['lock_profile'] !== 0,
             'has_biography' => (bool) $npc['has_biography'],
-            'has_template' => $actor !== false && self::hasTemplate($connection, $actor),
+            'has_template' => (bool) $npc['has_stock'] || ($actor !== false && self::hasTemplate($connection, $actor)),
             'base' => is_string($npc['base']) && trim($npc['base']) !== '' ? trim($npc['base']) : null,
             'actor' => $actor === false ? null : ['race' => $actor['race'], 'gender' => $actor['gender'], 'actor_class' => $actor['actor_class']],
         ];
@@ -82,6 +106,23 @@ final class NpcBiographyGenerationDAO
      */
     public static function fillEmpty(int $characterId, array $fields): bool
     {
+        // Object registration locks the profile itself. Keep that lock and fill only gaps in the current row.
+        if (isset($fields['goals'])) {
+            $goals = NpcProfileValues::validateGoals([['id' => 'purpose', 'text' => $fields['goals'], 'status' => 'active']]);
+            $parameters = ['characterId' => $characterId, 'goals' => json_encode($goals, JSON_THROW_ON_ERROR)];
+            $assignments = [];
+            foreach ([...self::GENERATED_COLUMNS, 'appearance'] as $column) {
+                $assignments[] = "{$column} = CASE WHEN btrim(coalesce({$column}, ''), E' \\t\\n\\r') = '' THEN :{$column} ELSE {$column} END";
+                $parameters[$column] = $fields[$column];
+            }
+            return self::connection()->executeStatement(
+                'UPDATE core_npc SET ' . implode(', ', $assignments)
+                . ", goals = CASE WHEN goals IS NULL OR goals::text IN ('null', '[]', '\"\"') THEN CAST(:goals AS jsonb) ELSE goals END"
+                . ", metadata = metadata || jsonb_build_object('object_profile', 'done')"
+                . " WHERE character_id = :characterId AND metadata->>'kind' = 'object' AND metadata->>'object_profile' IS DISTINCT FROM 'done'",
+                $parameters
+            ) === 1;
+        }
         $assignments = [];
         $parameters = ['characterId' => $characterId];
         foreach (self::GENERATED_COLUMNS as $column) {
@@ -90,11 +131,32 @@ final class NpcBiographyGenerationDAO
         }
         $updated = self::connection()->executeStatement(
             'UPDATE core_npc n SET ' . implode(', ', $assignments)
-            . ' WHERE n.character_id = :characterId AND n.lock_profile = 0 AND ' . self::emptySql(),
+            . ' WHERE n.character_id = :characterId AND n.lock_profile = 0 AND ' . self::emptySql() . ' AND ' . self::NO_STOCK_SQL,
             $parameters
         );
 
         return $updated === 1;
+    }
+
+    /** Retire terminal refusals so they cannot occupy the first worker slot forever. */
+    public static function retireObject(int $characterId): void {
+        self::connection()->executeStatement(
+            "UPDATE core_npc SET metadata = metadata - 'object_profile' WHERE character_id = :id "
+            . "AND metadata->>'kind' = 'object' AND metadata->>'object_profile' = 'pending'",
+            ['id' => $characterId]
+        );
+    }
+
+    /** Find explicit object creation requests independently of ambient actor dialogue counts. */
+    public static function pendingObjects(array $skip, int $limit): array {
+        $rows = self::connection()->fetchAllAssociative(
+            "SELECT character_id, canonical_name AS name, 0 AS lines FROM core_npc n WHERE metadata->>'kind' = 'object' "
+            . "AND metadata->>'object_profile' = 'pending' AND character_id <> ALL(CAST(:skip AS integer[])) "
+            . "AND EXISTS (SELECT 1 FROM core_npc_actor a WHERE a.character_id = n.character_id) ORDER BY character_id LIMIT :count",
+            ['skip' => '{' . implode(',', array_map('intval', $skip)) . '}', 'count' => $limit],
+            ['count' => ParameterType::INTEGER]
+        );
+        return $rows;
     }
 
     /**
@@ -150,8 +212,8 @@ final class NpcBiographyGenerationDAO
      *
      * A line is an observation (ContextEventDAO::observationCountsSql()) of
      * $lineTypes with the NPC as speaker. The NPC is unlocked, has no
-     * biography, has an actor link, is not in $skip (NPCs waiting to retry)
-     * and no enabled template matches its first actor link, with the keys
+     * biography, has an actor link, is not in $skip (NPCs waiting to retry),
+     * has no stock match or import, and has no enabled template on its first actor link, with the keys
      * findSubject() uses. Every filter runs before the limit, so NPCs left
      * out never hide later ones. Two read-only statements: the playthrough
      * count with the NPC rows, and one lookup of the matching templates.
@@ -168,7 +230,7 @@ final class NpcBiographyGenerationDAO
             'SELECT n.character_id, n.canonical_name, s.observed, a.* FROM core_npc n '
             . 'JOIN (' . ContextEventDAO::observationCountsSql() . ') s ON s.character_id = n.character_id '
             . 'CROSS JOIN LATERAL (' . sprintf(self::FIRST_ACTOR_SQL, 'n.character_id') . ') a '
-            . 'WHERE n.lock_profile = 0 AND ' . self::emptySql() . ' '
+            . 'WHERE n.lock_profile = 0 AND ' . self::emptySql() . ' AND ' . self::NO_STOCK_SQL . ' '
             . 'AND s.observed >= :minLines AND n.character_id <> ALL(CAST(:skip AS integer[])) ORDER BY n.character_id',
             $parameters + ['minLines' => $minLines, 'skip' => '{' . implode(',', array_map('intval', $skip)) . '}'],
             $types + ['minLines' => ParameterType::INTEGER]

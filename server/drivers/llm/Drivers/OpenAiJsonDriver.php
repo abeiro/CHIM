@@ -527,6 +527,11 @@ class OpenAiJsonDriver implements LLMDriverInterface
             }
 
             $choice = $event['choices'][0] ?? [];
+            // A refused dialogue must not release pending speech, even if the preceding JSON was complete.
+            if (($stream->getRequest()->meta['purpose'] ?? null) === 'dialogue'
+                && (!empty($choice['delta']['refusal']) || ($choice['finish_reason'] ?? null) === 'content_filter')) {
+                throw new DriverRequestException('The provider declined the dialogue reply.');
+            }
             $content = $choice['delta']['content'] ?? null;
             if (is_string($content)) {
                 $text .= $content;

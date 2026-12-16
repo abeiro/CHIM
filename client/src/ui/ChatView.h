@@ -31,7 +31,6 @@ namespace chim {
         static constexpr auto CLEAR_CONTEXT_FUNCTION = "chim4ChatClearContext";
         static constexpr auto SET_CONTEXT_VISIBLE_FUNCTION = "chim4ChatSetContextVisible";
         static constexpr auto SET_GROUP_FUNCTION = "chim4ChatSetGroup";
-        static constexpr auto SET_NARRATOR_WEB_FUNCTION = "chim4ChatSetNarratorWeb";
         static constexpr auto SCENE_NOTE_RESULT_FUNCTION = "chim4ChatSceneNoteResult";
         // The standing scene note of the playthrough: {"page", "opening", "status", "text", "director"}.
         static constexpr auto SET_STANDING_NOTE_FUNCTION = "chim4ChatSetStandingNote";
@@ -47,9 +46,6 @@ namespace chim {
         static constexpr std::size_t MAX_MODEL_MODES = 8;
         static constexpr std::size_t MAX_MODE_KEY_LENGTH = 32;
         static constexpr std::size_t MAX_MODE_NAME_BYTES = 80;
-        // Longest pairing code or staged operation id a narrator web command may carry; longer is malformed.
-        static constexpr std::size_t MAX_PAIR_CODE_LENGTH = 64;
-        static constexpr std::size_t MAX_OPERATION_LENGTH = 64;
         // Longest rid a group command may carry; a longer one is malformed and ignored.
         static constexpr std::size_t MAX_RID_LENGTH = 16;
         static constexpr std::size_t MAX_LINE_LENGTH = 1000;
@@ -96,7 +92,7 @@ namespace chim {
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
         // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "43";
+        static constexpr auto PAGE_VERSION = "44";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -105,7 +101,7 @@ namespace chim {
         // (not that the server answered); false when nothing was sent and the player was told why.
         using SubmitHandler = std::function<bool(const std::string&, std::uint64_t, bool)>;
         // Returns who will answer, shown when the window opens ("Lydia", or a reason nobody can).
-        using TargetHandler = std::function<std::string(std::uint32_t&)>;
+        using TargetHandler = std::function<std::string(std::uint32_t&, std::string&)>;
         // Called when the player presses Cancel reply.
         using CancelHandler = std::function<void()>;
         // Called each time the window opened, such as to check the server connection.
@@ -114,6 +110,9 @@ namespace chim {
         // Creates the hidden view and listens to argToggleKey (DirectInput code; 0 disables the key) and
         // to [Chat] ContextKey. Called once at kDataLoaded. Without PrismaUI the key only shows a notification.
         static void init(SubmitHandler argOnSubmit, TargetHandler argDescribeTarget, CancelHandler argOnCancel, OpenHandler argOnOpen);
+
+        // Game thread only. NPC speech may continue while typing, until a send cancels it.
+        static bool holdsChatPause();
 
         // True while the window is shown and owns the keyboard (game thread).
         static bool isVisible() { return isOpen; }
@@ -195,10 +194,6 @@ namespace chim {
         static void admitNarratorOutput(std::uint64_t argCue, const std::function<void()>& argStart);
         static void clearNarratorCue(std::uint64_t argCue);
 
-        // Game thread: the approved web edit argOperation has an outcome. The open chat that sent its approval
-        // replaces "Applying" with that outcome; a closed chat shows it at the next opening.
-        static void onNarratorWebSettled(const std::string& argOperation);
-
     private:
         static void open();
         // Builds and sends the state of a new opening (target, modes, menus) to the shown page, without
@@ -266,11 +261,8 @@ namespace chim {
         // {"action":"soulgaze","kind","token","opening"} (Describe Scene, or with kind "capture" or "portrait" the
         // Capture Visual Description and Update Targeted NPC Portrait actions), {"action":"vanillaDialogue",
         // "enabled","opening"} (the per-save Vanilla Dialogue switch), {"action":"sceneNote"|"sceneNoteQuery",...}
-        // (a public Director scene note, see onSceneNote), or a narrator web command:
-        // {"action":"narratorPair","code","token","opening"}, {"action":"narratorUnpair","token","opening"},
-        // {"action":"narratorWebRefresh","token","opening"} and {"action":"narratorWebConfirm"|"narratorWebDecline",
-        // "operation","token","opening"}. A command of an earlier opening or page is ignored. argOriginEpoch
-        // is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
+        // (a public Director scene note, see onSceneNote). A command of an earlier opening or page is ignored.
+        // argOriginEpoch is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
         // command counts only if no page load was reported since or is still waiting to be taken in; a
         // send or cancel also needs that epoch and the page's token to be the game still being played.
         static void onCommand(const std::string& argJson, std::uint64_t argOriginEpoch, std::uint64_t argGeneration);
@@ -313,17 +305,7 @@ namespace chim {
 
         // Sends the group conversation list of the ready game argEpoch, and who would answer now, to this
         // opening of the page (game thread). Nothing is sent once argEpoch is no longer the ready game.
-        static void publishGroup(std::uint64_t argEpoch);
-
-        // Sends the local web editor's pairing state, and a staged edit waiting for approval, of the ready game
-        // argEpoch to this opening (game thread). The code, checkpoint, token and history are never sent.
-        // Remembers the shown edit so only this opening can approve or decline exactly that edit. argRefused,
-        // when not empty, names why the page's last web press was refused (for example "not_focused").
-        static void publishNarratorWeb(std::uint64_t argEpoch, std::string_view argRefused = {});
-
-        // Handles a narrator web command of the current opening (game thread): pairing, unpairing, a status
-        // refresh, or the player's approval or refusal of the staged edit this opening was shown.
-        static void onNarratorWeb(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch);
+        static void publishGroup(std::uint64_t argEpoch, bool argTargetsOnly = false);
 
         // Calls a page function with a JSON argument, once the page is ready.
         static void callPage(const char* argFunction, const std::string& argJson);
@@ -364,13 +346,6 @@ namespace chim {
         static inline std::string         noteReceiptMessage;
         // chain_id of the remembered note once it was queued, so Inject & Chat's Continue Speaking can name it.
         static inline std::string         noteReceiptId;
-        // The staged web edit shown to an opening, game thread only; cleared once answered or the chat closes.
-        static inline std::string         shownWebOperation;
-        static inline std::uint64_t       shownWebOpening = 0;
-        // The web edit whose approval this chat sent and whose outcome it still waits for, and an outcome that
-        // arrived while the chat was closed, shown at the next opening. Game thread only; a load clears both.
-        static inline std::string         applyingWebOperation;
-        static inline std::string         webOutcome;
         static inline SubmitHandler       onSubmit;
         static inline TargetHandler       describeTarget;
         static inline CancelHandler       onCancel;

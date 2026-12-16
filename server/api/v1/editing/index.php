@@ -154,6 +154,7 @@ use Chim\Managers\CharacterManager\NpcDialogueModel;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionRefused;
 use Chim\Managers\CharacterManager\NpcProfileEvolutionReport;
 use Chim\Managers\OghmaManager\NpcOghmaMap;
+use Chim\Managers\OghmaManager\OghmaManager;
 use Chim\Managers\Relationships\RelationshipBuildPreview;
 use Chim\Managers\Relationships\RelationshipBuildRefused;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -778,7 +779,8 @@ try {
             return;
         }
         try {
-            $result = CharacterCreation::menu(Database::getEntityManager()->getConnection(), $editor, readEditBody(655360));
+            // The full catalog scan carries every armour piece and outfit the game found in its installed plugins.
+            $result = CharacterCreation::menu(Database::getEntityManager()->getConnection(), $editor, readEditBody(8388608));
             sendJsonResponse(200, $result);
         } catch (EditError $error) {
             throw $error;
@@ -1107,7 +1109,12 @@ try {
 
     requireEditMethod($editMethod, ['GET', 'PATCH', 'DELETE']);
     if ($editMethod === 'GET') {
-        sendJsonResponse(200, ['item' => $editor->read($editEntity, $editKey)]);
+        $result = ['item' => $editor->read($editEntity, $editKey)];
+        if ($editEntity === 'npc') {
+            // Keep automatic tags outside the editable record and off list reads.
+            $result['catalog_tags'] = OghmaManager::readerOf((int) $result['item']['character_id'], null)['tags'];
+        }
+        sendJsonResponse(200, $result);
     } elseif ($editMethod === 'PATCH') {
         // Only a marked NPC save from this server's own page reads the lock setting; other PATCH callers, MCP included, never do.
         $manualNpcSave = $editEntity === 'npc' && ($_SERVER['HTTP_X_CHIM_REQUEST'] ?? null) === EDIT_NPC_MANUAL_SAVE;

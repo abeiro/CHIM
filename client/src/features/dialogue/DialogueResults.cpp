@@ -508,6 +508,7 @@ namespace chim {
             std::string priorSpeaker;
             unsigned ordinal = 0;
             Phase phase = Phase::Starting;
+            const char* failure = "exchange_closed";
             RechatClock::time_point sampled{};
             std::vector<std::string> hearers;
             // Hearers who passed the latest sample, with the character ids captured then. The terminal
@@ -936,7 +937,8 @@ namespace chim {
                     return false;
                 }
                 if (argLine->phase != RechatLine::Phase::Playing || RechatClock::now() - argLine->sampled >= RECHAT_WAIT) {
-                    spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
+                    spdlog::info("rechat_line_untracked reason=actors_failed ordinal={} check={}", argLine->ordinal,
+                        argLine->phase == RechatLine::Phase::Playing ? "sample_expired" : argLine->failure);
                     return false;
                 }
                 argLine->betweenParts = false;
@@ -982,7 +984,7 @@ namespace chim {
                 return std::nullopt;
             }
             if (argLine->phase != RechatLine::Phase::Playing) {
-                spdlog::info("rechat_line_untracked reason=actors_failed ordinal={}", argLine->ordinal);
+                spdlog::info("rechat_line_untracked reason=actors_failed ordinal={} check={}", argLine->ordinal, argLine->failure);
                 return false;
             }
             if (previous) {
@@ -1200,12 +1202,26 @@ namespace chim {
             // Between parts nothing is playing, so an old sample does not expire the line. Actors and hearers
             // are still checked. Once the part is playing again, a stale sample fails it as before.
             const bool sampleExpired = !starting && !line.betweenParts && argNow - line.sampled > RECHAT_WAIT;
-            if (!speaker || !player || (argExchange.channel && !stillJoined(argExchange, line.speaker)) ||
-                !ui || ui->GameIsPaused() || sampleExpired ||
-                (line.ordinal > 0 && !canHear(speaker, prior))) {
-                if (starting) {
-                    spdlog::info("rechat_sample result=failed speaker_present={} ordinal={}", static_cast<bool>(speaker), line.ordinal);
-                }
+            const char* sampleFailure = nullptr;
+            if (!speaker) {
+                sampleFailure = "speaker_missing";
+            } else if (!player) {
+                sampleFailure = "player_missing";
+            } else if (argExchange.channel && !stillJoined(argExchange, line.speaker)) {
+                sampleFailure = "group_member_left";
+            } else if (!ui) {
+                sampleFailure = "ui_missing";
+            } else if (ui->GameIsPaused() && (argExchange.channel || !ChatView::holdsChatPause())) {
+                sampleFailure = "game_paused";
+            } else if (sampleExpired) {
+                sampleFailure = "sample_expired";
+            } else if (line.ordinal > 0) {
+                sampleFailure = hearingFailure(speaker, prior);
+            }
+            if (sampleFailure) {
+                line.failure = sampleFailure;
+                spdlog::info("rechat_sample result=failed check={} speaker={} prior={} ordinal={}", sampleFailure,
+                    line.speaker, line.priorSpeaker, line.ordinal);
                 line.phase = RechatLine::Phase::Failed;
                 rechatReady.notify_all();
                 return;
@@ -1223,7 +1239,7 @@ namespace chim {
             if (starting && (line.ordinal > 0 || argExchange.channel) && !argExchange.roster.empty()) {
                 const auto member = argExchange.roster.find(line.speaker);
                 if (member == argExchange.roster.end() || !stillJoined(argExchange, line.speaker)) {
-                    spdlog::info("rechat_sample result=failed reason=group_member_left rid={} ordinal={}", line.speaker, line.ordinal);
+                    line.failure = "group_member_left";
                     line.phase = RechatLine::Phase::Failed;
                     rechatReady.notify_all();
                     return;
@@ -1240,6 +1256,7 @@ namespace chim {
                 return failure != nullptr;
             });
             if (argExchange.channel && line.hearers.empty()) {
+                line.failure = "no_hearers";
                 line.phase = RechatLine::Phase::Failed;
                 rechatReady.notify_all();
                 return;
@@ -2082,7 +2099,7 @@ namespace chim {
         // No player/speaker same-cell test: it is not reliable "in the wild" (adjacent exterior cells).
         // A pause or the last allowed turn ends further speech and leaves admitted offers stored.
         // A missing actor, a hearing failure, or a changed ordinal is an unsafe break.
-        const bool paused = ui && ui->GameIsPaused();
+        const bool paused = ui && ui->GameIsPaused() && (argChannel || !ChatView::holdsChatPause());
         const bool unsafeFollowUp = !ui || !player || !speaker || !canHear(speaker, responder) || parent->ordinal != exchange->ordinal ||
             DirectorSceneRequest::reservedForScene(exchange->pendingResponder);
         if (paused || unsafeFollowUp || exchange->isLastTurn(parent->ordinal)) {

@@ -194,10 +194,7 @@ final readonly class RelationshipSessionDAO
             return [];
         }
 
-        return $this->connection->fetchAllAssociative(
-            'SELECT message_id, event_id, speaker_side, text_sha256 FROM core_relationship_output_proof '
-            . 'WHERE grant_id = :grant AND exchange_id = :exchange AND origin = CAST(:origin AS JSONB)',
-            ['grant' => $grant, 'exchange' => $exchange, 'origin' => $args['origin']]
-        );
+        // Streamed origins grow by one ID per line. Admission checks the ordered set, including the final seal.
+        return (new RelationshipBatchDAO($this->connection))->proofs($grant, $exchange);
     }
 }

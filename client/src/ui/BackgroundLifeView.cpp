@@ -306,20 +306,20 @@ namespace chim {
         });
     }
 
-    void BackgroundLifeView::openFromMenu() {
+    void BackgroundLifeView::openFromMenu(RE::FormID argActorId) {
         // A failed handoff stays closed; it never restores the menu or steals another owner's focus.
         if (!MasterMenuView::releaseFocus()) {
             return;
         }
-        requestOpen();
+        requestOpen(argActorId);
     }
 
     void BackgroundLifeView::openAfterHandoff() {
         // The caller has already closed its own window and checked that it owned the keyboard.
-        requestOpen();
+        requestOpen(0);
     }
 
-    void BackgroundLifeView::requestOpen() {
+    void BackgroundLifeView::requestOpen(RE::FormID argActorId) {
         // The window that asked was focused with a pause, which may only lift on a later frame. A short
         // wait off the game thread asks the game thread to look again; it touches no game object.
         const auto current = LoadEpoch::sessionOf(LoadEpoch::ready());
@@ -331,10 +331,12 @@ namespace chim {
         const auto deadline = std::chrono::steady_clock::now() + SETTLE_TIMEOUT;
         const auto origin = *current;
         try {
-            std::thread([ticket, origin, deadline]() {
+            std::thread([ticket, origin, deadline, argActorId]() {
                 while (pendingOpen.load() == ticket) {
                     std::this_thread::sleep_for(SETTLE_INTERVAL);
-                    ViewSupport::onGameThread([ticket, origin, deadline]() { settleOpen(ticket, origin, deadline); });
+                    ViewSupport::onGameThread([ticket, origin, deadline, argActorId]() {
+                        settleOpen(ticket, origin, deadline, argActorId);
+                    });
                     if (std::chrono::steady_clock::now() >= deadline) {
                         break;
                     }
@@ -347,7 +349,8 @@ namespace chim {
         }
     }
 
-    void BackgroundLifeView::settleOpen(std::uint64_t argTicket, const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline) {
+    void BackgroundLifeView::settleOpen(std::uint64_t argTicket, const LoadSession& argSession, std::chrono::steady_clock::time_point argDeadline,
+        RE::FormID argActorId) {
         // Every way out except waiting changes the ticket, so the checks still queued do nothing.
         if (pendingOpen.load() != argTicket) {
             return;
@@ -372,15 +375,15 @@ namespace chim {
             return;
         }
         pendingOpen.fetch_add(1);
-        open();
-    }
-
-    void BackgroundLifeView::open() {
         UiHost::openWhenReady(view, []() { return compatible && generation == latestGeneration.load(); },
-            openReady);
+            [argSession, argActorId]() {
+                if (LoadEpoch::matches(argSession)) {
+                    openReady(argActorId);
+                }
+            });
     }
 
-    void BackgroundLifeView::openReady() {
+    void BackgroundLifeView::openReady(RE::FormID argActorId) {
         // Recheck the opening conditions after the document has loaded.
         auto* ui = RE::UI::GetSingleton();
         if (!prisma || !view || !compatible || generation != latestGeneration.load() || ViewSupport::isGameMenuBlocking() ||
@@ -395,7 +398,13 @@ namespace chim {
         }
         session = *current;
         // The target is taken now and kept for this opening: the game pauses while the page is shown.
-        auto* target = crosshairActor();
+        // Never substitute a different crosshair pick while the wheel is handing over focus.
+        fromWheel = argActorId != 0;
+        auto* target = fromWheel ? RE::TESForm::LookupByID<RE::Actor>(argActorId) : crosshairActor();
+        if (fromWheel && (!target || target->IsDeleted() || target->IsPlayerRef())) {
+            RE::SendHUDMessage::ShowHUDMessage("CHIM: that NPC is no longer here.", nullptr, false);
+            return;
+        }
         targetActor = target ? target->GetFormID() : 0;
         targetName = target ? Text::limit(Text::from(target->GetDisplayFullName()), MAX_NAME) : std::string();
         actorsById.clear();
@@ -457,7 +466,7 @@ namespace chim {
                     actorsById.clear();
                     rosterIds.clear();
                     auto npcs = nlohmann::json::array();
-                    bool targetEnrolled = false;
+                    std::string targetId;
                     for (const auto& npc : data["npcs"]) {
                         const auto id = npc.is_object() ? npc.value("character_id", nlohmann::json()) : nlohmann::json();
                         const auto name = npc.is_object() ? npc.value("name", nlohmann::json()) : nlohmann::json();
@@ -467,20 +476,29 @@ namespace chim {
                         }
                         const auto characterId = id.get<std::int64_t>();
                         rosterIds.insert(characterId);
-                        // The first actor reference that is found in this game; its live position wins.
+                        // Prefer the wheel reference when several actors share a roster entry.
                         RE::Actor* actor = nullptr;
                         if (npc.contains("actors") && npc["actors"].is_array()) {
                             for (const auto& reference : npc["actors"]) {
-                                actor = findActor(reference);
-                                if (actor) {
+                                auto* candidate = findActor(reference);
+                                if (!candidate) {
+                                    continue;
+                                }
+                                if (!fromWheel || candidate->GetFormID() == targetActor) {
+                                    actor = candidate;
                                     break;
+                                }
+                                if (!actor) {
+                                    actor = candidate;
                                 }
                             }
                         }
                         Placement placement;
                         if (actor) {
                             actorsById[characterId] = actor->GetFormID();
-                            targetEnrolled = targetEnrolled || actor->GetFormID() == targetActor;
+                            if (actor->GetFormID() == targetActor) {
+                                targetId = std::to_string(characterId);
+                            }
                             placement = livePlacement(*actor);
                         }
                         // Without a live map position, the server's newest sample is drawn.
@@ -540,7 +558,8 @@ namespace chim {
                         });
                     }
                     const auto state = nlohmann::json{{"npcs", std::move(npcs)}, {"truncated", flagOf(data, "truncated")},
-                        {"target", targetActor ? nlohmann::json{{"name", targetName}, {"enrolled", targetEnrolled}} : nlohmann::json()}};
+                        {"target", targetActor ? nlohmann::json{{"name", targetName}, {"enrolled", !targetId.empty()},
+                            {"fromWheel", fromWheel}, {"id", targetId}} : nlohmann::json()}};
                     sendState("ready", state.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
                 });
             }, origin.localEpoch);

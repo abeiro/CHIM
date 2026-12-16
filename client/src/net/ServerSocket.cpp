@@ -64,12 +64,6 @@ namespace chim {
         return true;
     }
 
-    void ServerSocket::setNarrationHandler(NarrationHandler argOnNarration) {
-        // The reader copies the handler under the same lock, so replacing it never races a call.
-        std::lock_guard lock(mutex);
-        onNarration = std::move(argOnNarration);
-    }
-
     std::string ServerSocket::clientId() const {
         // Copied under the lock, so callers never see a half-written value.
         std::lock_guard lock(mutex);
@@ -84,6 +78,7 @@ namespace chim {
         unsigned attempt = 0;
         while (true) {
             bool wasOpen = false;
+            std::string detail;
             try {
                 httplib::ws::WebSocketClient socket(url);
                 socket.set_connection_timeout(CONNECT_TIMEOUT);
@@ -96,6 +91,8 @@ namespace chim {
                 ++attempt;
                 const auto result = socket.connect();
                 if (!result) {
+                    // Only the transport's fixed error text or numeric status is safe to display.
+                    detail = result.status() > 0 ? "HTTP " + std::to_string(result.status()) : httplib::to_string(result.error());
                     spdlog::warn("socket_connect_failed attempt={} error={} http_status={}", attempt, httplib::to_string(result.error()), result.status());
                 } else {
                     spdlog::info("socket_connected attempt={}", attempt);
@@ -133,6 +130,10 @@ namespace chim {
                         }
                     }
                     setClientId({});
+                    const auto code = socket.close_status();
+                    detail = code == httplib::ws::CloseStatus::Abnormal ? "Closed without a close frame" :
+                        code == httplib::ws::CloseStatus::NoStatus ? "Closed without a status code" :
+                        "Closed with code " + std::to_string(static_cast<unsigned>(code));
                     spdlog::warn("socket_disconnected");
                 }
             } catch (const std::exception& argError) {
@@ -141,7 +142,7 @@ namespace chim {
             }
             if (onDisconnected) {
                 try {
-                    onDisconnected(wasOpen);
+                    onDisconnected(wasOpen, detail);
                 } catch (const std::exception& argError) {
                     spdlog::error("socket_disconnect_handler_failed error={}", argError.what());
                 }
@@ -163,20 +164,10 @@ namespace chim {
 
     void ServerSocket::onFrame(const std::string& argFrame) {
         // Frames that are not JSON are logged and dropped. A handler that throws is logged and does
-        // not end the connection. A narration frame is recognised before anything is logged, including
-        // one that is not a JSON object or has a type that is not text, so its proof or settings never
-        // reach the log. A malformed frame with an escape could hide its narration type, so it is kept
-        // out of the log too.
+        // not end the connection.
         const auto message = nlohmann::json::parse(argFrame, nullptr, false);
         const bool textType = message.is_object() && message.contains("type") && message["type"].is_string();
         const auto type = textType ? message["type"].get<std::string>() : std::string();
-        const bool mentionsNarration = argFrame.find(NARRATION_PREFIX) != std::string::npos;
-        const bool oddType = message.is_object() && message.contains("type") && !textType;
-        if (type.starts_with(NARRATION_PREFIX) || ((oddType || !message.is_object()) && mentionsNarration) ||
-            (!message.is_object() && argFrame.find("\\u") != std::string::npos)) {
-            onNarrationFrame(argFrame, message, type);
-            return;
-        }
         spdlog::info("socket_received bytes={} type={} {}", argFrame.size(), Log::shown(type), Log::correlation(message).format());
         if (message.is_discarded() || !message.is_object()) {
             spdlog::warn("socket_frame_ignored reason=not_a_json_object");
@@ -193,35 +184,6 @@ namespace chim {
             } catch (const std::exception& argError) {
                 spdlog::error("socket_handler_failed error={}", argError.what());
             }
-        }
-    }
-
-    void ServerSocket::onNarrationFrame(const std::string& argFrame, const nlohmann::json& argMessage, const std::string& argType) {
-        // The type is logged only when it is short lowercase text, so the server cannot smuggle content
-        // into the log through it. The epoch is read here, on the reader, while this frame's connection
-        // is still the published one.
-        const bool plainType = !argType.empty() && argType.size() <= 40 &&
-            std::all_of(argType.begin(), argType.end(), [](char argCharacter) { return (argCharacter >= 'a' && argCharacter <= 'z') || argCharacter == '.'; });
-        spdlog::info("socket_received bytes={} type={} {}", argFrame.size(), plainType ? argType : std::string("narration.other"),
-            Log::correlation(argMessage).format());
-        if (!argMessage.is_object()) {
-            spdlog::warn("socket_frame_ignored reason=not_a_json_object");
-            return;
-        }
-        NarrationHandler handler;
-        {
-            std::lock_guard lock(mutex);
-            handler = onNarration;
-        }
-        if (!handler) {
-            spdlog::info("socket_frame_ignored reason=no_narration_handler");
-            return;
-        }
-        try {
-            handler(argMessage, socketEpoch.load());
-        } catch (const std::exception&) {
-            // The message could quote the frame, so only the fact is logged.
-            spdlog::error("socket_narration_handler_failed");
         }
     }
 

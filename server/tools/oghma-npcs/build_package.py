@@ -22,7 +22,7 @@ READER_TAGS = os.path.join(os.path.dirname(os.path.abspath(CANDIDATES)), 'reader
 # Who knows each person: the prune pass's kept names (ties/ties-*.jsonl) and the reviewed overrides, beside the candidates.
 TIES_DIR = os.path.join(os.path.dirname(os.path.abspath(CANDIDATES)), 'ties')
 OVERRIDES = os.path.join(os.path.dirname(os.path.abspath(CANDIDATES)), 'tie_overrides.json')
-CATALOG_VERSION = 'npcs-skyrim-vanilla-20261203-v2'
+CATALOG_VERSION = 'npcs-skyrim-vanilla-20261215-v3'
 ROW_FIELDS = ['topic', 'aliases', 'retrieval_phrases', 'topic_desc', 'knowledge_class', 'topic_desc_basic',
               'knowledge_class_basic', 'tags', 'category']
 NGRAM = 12

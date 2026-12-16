@@ -1,21 +1,13 @@
 <?php
 
 /**
- * Imports factory biographies (data/npc_biographies.sql) into NPCs that are already registered, through a reviewed identity map.
+ * Applies factory biographies at registration or by explicit import, through a reviewed identity map.
  *
- * The identity map (data/npc_biography_identities.json) ties a catalog row
- * (npc_name) to one placed actor of a stock Bethesda master, by plugin and
- * local FormID, with its base record. It was built offline from the masters
- * and is never guessed at run time: names are not compared, and an NPC is
- * never created or registered. A mapped row reaches an NPC only when its
- * actor is registered under exactly that plugin and refid, its registered
- * base record is exactly the mapped base_plugin and base_formid (an actor
- * registered without a base is refused as base_unknown), no other mapped row
- * reaches the same NPC, the NPC's profile is not locked and the NPC was never
- * imported. The map's name, editor_id, race and female fields are review
- * notes only; nothing reads them.
+ * Stock imports prefer the reviewed placement and base, even after a race change.
+ * A unique canonical name may identify an eligible actor within the same race family.
+ * CSV imports still require a reviewed placement and base. Neither path registers actors.
  *
- * Only empty columns can be filled, and only with the explicit opt-in: a
+ * Only NULL columns can be filled. The manual import requires opt-in. A
  * stored value, an empty one included, is always kept. Because the editor
  * stores a cleared field as NULL, an empty column may be a deliberate clear,
  * so without the opt-in a run only reports what it would fill. The import is
@@ -23,20 +15,20 @@
  * loading an older save, never fills a field again. Fields: short
  * description (core), background (npc_static_bio, with the catalog's skills
  * text as expertise), personality, speech style, appearance, occupation,
- * goals and voice (voiceid, NULL in every shipped row, so it is reported as
+ * goals, Oghma knowledge tags and voice (voiceid, NULL in every shipped row, so it is reported as
  * no_catalog_value and no voice is assigned). Catalog goals are filled only
  * when every line is an explicit "* text" bullet, as active goals with ids
  * taken from their text
  * (NpcProfileValues::parseCatalogGoals()); other goals text is reported as
- * unusual_catalog_value and never filled. Relationships, knowledge tags,
- * voice filters, race, gender, translations and an NPC's own notes are not
+ * unusual_catalog_value and never filled. Stock relationships stay as legacy text.
+ * Voice filters, race, gender, translations and an NPC's own notes are not
  * imported, and an NPC's Custom text (core_npc_custom) is never read or
  * written.
  *
  * A CSV in the original CHIM bio_templates format can take the place of the
  * catalog (runCsv()): its rows reach NPCs only through their npc_name in the
  * same identity map, by the same rules and into the same ledger, so it fills
- * only NPCs never imported before. Its voiceid is imported; its
+ * only NPCs never imported before. Its voiceid and oghma_knowledge_tags are imported; its
  * tts_filter_preset, like its other identity and relationship columns, is not.
  */
 declare(strict_types=1);
@@ -79,7 +71,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
      * FormID of eight upper-case hexadecimal digits for the actor and its base
      * record, and an actor no other identity names.
      *
-     * @return array{identities: list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string}>, unmatched: int}
+     * @return array{identities: list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string, race: string}>, unmatched: int, unmappedRows: list<array<string, mixed>>}
      * @throws InvalidArgumentException When the map is malformed.
      */
     public static function readIdentityMap(string $json): array
@@ -114,6 +106,9 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
                     throw new InvalidArgumentException("Identity '{$name}' needs a local FormID as {$key}.");
                 }
             }
+            if (!is_string($entry['race'] ?? null) || trim($entry['race']) === '') {
+                throw new InvalidArgumentException("Identity '{$name}' needs a reviewed race.");
+            }
             $actor = "{$entry['plugin']}/{$entry['refid']}";
             if (isset($actors[$actor])) {
                 throw new InvalidArgumentException("Actor {$actor} is mapped to both '{$actors[$actor]}' and '{$name}'.");
@@ -125,6 +120,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
                 'refid' => $entry['refid'],
                 'base_plugin' => $entry['base_plugin'],
                 'base_formid' => $entry['base_formid'],
+                'race' => $entry['race'],
             ];
         }
         foreach ($map['unmatched'] as $index => $entry) {
@@ -132,20 +128,25 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
             if (!is_string($name) || $name === '' || isset($names[$name]) || !is_string($entry['reason'] ?? null) || $entry['reason'] === '') {
                 throw new InvalidArgumentException("Unmatched row {$index} needs an npc_name listed only once and a reason.");
             }
+            if (array_key_exists('fallback_race', $entry)
+                && (!is_string($entry['fallback_race']) || trim($entry['fallback_race']) === ''
+                    || in_array($entry['reason'], ['multiple_named_records', 'not_unique_flag', 'traits_from_template'], true))) {
+                throw new InvalidArgumentException("Unmatched row '{$name}' cannot use that fallback race.");
+            }
             $names[$name] = true;
         }
         if (count($names) !== self::CATALOG_ROWS) {
             throw new InvalidArgumentException('The identity map lists ' . count($names) . ' rows, not ' . self::CATALOG_ROWS . '.');
         }
 
-        return ['identities' => $identities, 'unmatched' => count($map['unmatched'])];
+        return ['identities' => $identities, 'unmatched' => count($map['unmatched']), 'unmappedRows' => $map['unmatched']];
     }
 
     /**
      * Loads the catalog into this database session, checks it, and plans or applies the import.
      *
      * Call it outside a transaction, after Database::boot(). $only limits the
-     * rows reported and written to these npc_names, which must all be mapped.
+     * rows reported and written to these npc_names, which must all be catalog keys.
      * Nothing is written unless $apply and $fillNull are both true, and a
      * failure writes nothing at all.
      *
@@ -157,13 +158,14 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
     public static function run(string $catalogSql, string $identityJson, ?array $only, bool $apply, bool $fillNull, DateTimeImmutable $now): array
     {
         $map = self::readIdentityMap($identityJson);
-        $selected = $only === null ? null : self::selectMapped($map['identities'], $only);
+        $selected = $only === null ? null : self::selectMapped([...$map['identities'], ...$map['unmappedRows']], $only);
         $loaded = NpcBiographyImportDAO::loadCatalog($catalogSql);
         if ($loaded['row_count'] !== self::CATALOG_ROWS || $loaded['digest'] !== self::CATALOG_DIGEST) {
             throw new RuntimeException("The biography catalog loaded {$loaded['row_count']} rows with digest {$loaded['digest']}, not the documented catalog.");
         }
 
-        $rows = NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, self::CATALOG_DIGEST, $now);
+        $rows = NpcBiographyImportDAO::run($map['identities'], $selected, $apply, $fillNull, self::CATALOG_DIGEST, $now,
+            unmappedRows: $map['unmappedRows']);
 
         return self::result($rows, $map, $apply, $fillNull, [
             'catalog_rows' => $loaded['row_count'],
@@ -297,7 +299,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
     }
 
     /**
-     * Returns $only as selected names, each of which must be mapped.
+     * Returns the selected names after checking them against the available rows.
      *
      * @param list<array{npc_name: string}> $identities
      * @param list<string> $only
@@ -309,7 +311,7 @@ class NpcBiographyImport extends AbstractNpcBiographyImport
         $selected = [];
         foreach ($only as $name) {
             if (!isset($mapped[$name])) {
-                throw new InvalidArgumentException("'{$name}' is not a mapped biography row.");
+                throw new InvalidArgumentException("'{$name}' is not an available biography row.");
             }
             $selected[$name] = true;
         }

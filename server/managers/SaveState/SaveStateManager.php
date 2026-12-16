@@ -137,7 +137,8 @@ final class SaveStateManager
             $signal->sessionId,
             $this->archiveGap,
             $this->keptBranches,
-            $signal->player
+            $signal->player,
+            $signal->newGame
         );
         $this->logApplied($signal, $result);
         $this->tellPlugins(Hooks::SAVE_CREATED, $signal, $result['switched'], $result['started'], $result['branch']['branch_id'] ?? null);

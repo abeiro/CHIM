@@ -205,6 +205,13 @@ namespace chim {
             if (!argPlayer || argPlayer != RE::PlayerCharacter::GetSingleton()) {
                 return;
             }
+            // A subtitle can appear between topic events or without a topic notification.
+            static std::chrono::steady_clock::time_point nextSubtitleScan{};
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= nextSubtitleScan) {
+                nextSubtitleScan = now + std::chrono::milliseconds(250);
+                ContextEvents::scanSubtitles();
+            }
             if (voicePolling.load() && LoadEpoch::ready()) {
                 static bool logged = false;
                 if (!logged) {
@@ -261,6 +268,7 @@ namespace chim {
             Subtitles::pollTimedSubtitles();
             VrWrist::poll();
             ConfirmationView::pollVrPrompt();
+            PluginSync::get().pollCompatibilityNotice();
             // A narrator action waiting for the player's Allow or Cancel is shown or expired here. It returns at once when none waits.
             NarratorActions::get().onPlayerUpdate();
             // A plugin's CHIM_API.Confirm question that timed out or lost the screen ends here. Returns at once when none is open.
@@ -299,7 +307,7 @@ namespace chim {
             // A prepared quest comment waits here for the same quiet world and is posted before an idle roll can
             // claim the narrator lane; it returns at once when none is armed.
             QuestObjectiveComments::poll(idle);
-            // The followers' copy of the tracked quests; it looks only every few seconds.
+            // The followers' copy of the journal quests; it looks only every few seconds.
             QuestMemory::onPlayerUpdate(*argPlayer);
             // The sole idle (bored) poll: the narrator rolls first, and only an occurrence it did not take is offered on.
             if (const auto candidate = NarratorDialogue::pollIdle(idle, worldBlocker)) {
@@ -793,6 +801,8 @@ namespace chim {
             return;
         }
         GameTask::add(tasks, []() {
+            // A load the server missed while it was down goes first, so the rest lands on that save.
+            SaveState::resendFailedActivation();
             ReferenceResolver::sendLoadOrderIfDataLoaded();
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.
@@ -801,7 +811,7 @@ namespace chim {
         });
     }
 
-    void GameEvents::onServerDisconnected(bool argWasOpen) {
+    void GameEvents::onServerDisconnected(bool argWasOpen, const std::string& argDetail) {
         DialogueRequests::invalidateCompanionComment();
         CombatBark::get().invalidate("disconnect");
         if (argWasOpen) {
@@ -828,15 +838,15 @@ namespace chim {
                 AssistantDialogue::cancel(*session, "disconnect");
             }
         }
-        ConnectionNotice::get().onSocketDisconnected(argWasOpen);
+        ConnectionNotice::get().onSocketDisconnected(argWasOpen, argDetail);
         if (argWasOpen) {
             PluginApi::get().onServerLost();
         }
     }
 
-    void GameEvents::onApiResult(bool argReachable) {
+    void GameEvents::onApiResult(const ApiResponse& argResponse, const std::string& argPath) {
         // Only the on-screen notice reacts; ApiClient already logged a failed request.
-        ConnectionNotice::get().onApiResult(argReachable);
+        ConnectionNotice::get().onApiResult(argResponse, argPath);
     }
 
     bool GameEvents::playerUpdateHooked() {
@@ -1340,6 +1350,7 @@ namespace chim {
                 return;
             }
             const RE::FormID locationId = argEvent.newLoc ? argEvent.newLoc->GetFormID() : 0;
+            BackgroundVision::get().onPlayerLocationChanged(locationId);
             const auto       originEpoch = LoadEpoch::ready();
             const auto       gametm = ContextEvents::currentGametm();
             const auto*      tasks = SKSE::GetTaskInterface();
@@ -1390,7 +1401,7 @@ namespace chim {
             input->AddEventSink<RE::InputEvent*>(new CallbackEventSink<RE::InputEvent*>([](RE::InputEvent* const&) {
                 // Normally idle. If the engine dispatches input off-thread, queue at most one
                 // desktop task. VR already runs CHIM game tasks on this same input batch.
-                if (!UiHost::openingPending() && (!LoadEpoch::ready() || !StatusHudView::isEnabled())) {
+                if (!UiHost::openingPending() && (!LoadEpoch::ready() || (!StatusHudView::isEnabled() && !PluginSync::get().noticePending()))) {
                     return;
                 }
                 static std::atomic<bool> queued{false};
@@ -1409,6 +1420,7 @@ namespace chim {
                 const auto poll = []() {
                     UiHost::pollOpening();
                     if (LoadEpoch::ready()) {
+                        PluginSync::get().pollCompatibilityNotice();
                         StatusHudView::poll();
                     }
                     queued = false;

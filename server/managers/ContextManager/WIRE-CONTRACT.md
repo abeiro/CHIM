@@ -114,7 +114,7 @@ event gets the NPC's `character_id`.
 ## Quest events (`quest.objective_displayed` and `quest.journal`)
 
 The game tells the server which quest objective the player was shown as new,
-completed or failed, and which quests the player is following. The followers
+completed or failed, and which quests the player's journal shows. The followers
 who were with the player learn them; nobody else does.
 
 ```json
@@ -151,10 +151,14 @@ The last three payload fields come together or not at all. Without them the
 event is the record identity only and takes no `party`.
 
 `quest.journal` has the same top-level fields and rules, and the payload
-`{"complete": bool, "quests": [{"name": text, "objectives": [text]}]}`: at
-most 10 objectives and 2500 bytes of objective text in all, each quest with a
-name and at least one objective. `quests: []` with no `party` says that
-nobody holds the journal any more. Any other key is a `400`.
+`{"complete": bool, "quests": [{"name": text, "objectives": [text], "active": bool}]}`:
+at most 10 objectives and 2500 bytes of objective text in all, each quest with a
+name and at least one objective. `active` is the journal's tracked flag; the
+game sends the tracked quests first, then the other journal quests, and the
+tracked ones fill the bounds first. `active` is optional: a quest without it
+(an older plugin, which sent tracked quests only) counts as active, and is
+stored with `active: true`. `quests: []` with no `party` says that nobody
+holds the journal any more. Any other key is a `400`.
 
 What the server does:
 
@@ -178,7 +182,8 @@ What the server does:
   NPC. The memory worker keeps it from the LLM and stores its lines as a
   memory only those followers remember.
 - The newest `quest.journal` is the `quest_journal` prompt section of the
-  followers listed with it, under the same switch.
+  followers listed with it, under the same switch: active quests first,
+  marked `(active)`, then the others.
 - A server before this change refuses the worded form and `quest.journal`
   with a `400`; update the server before the plugin.
 

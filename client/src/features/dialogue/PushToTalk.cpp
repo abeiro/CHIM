@@ -238,8 +238,8 @@ namespace chim {
         std::optional<DialogueTarget> target;
         if (!toAssistant) {
             std::string problem;
-            // Pinned, and limited to the group conversation's members like a typed line.
-            target = DialogueRequests::prepareTarget(problem, true, true, true);
+            // Pin the aimed actor before recording and defer any join until delivery.
+            target = DialogueRequests::prepareTarget(problem, true, true, true, true);
             if (!target) {
                 RE::SendHUDMessage::ShowHUDMessage(("CHIM: " + problem).c_str(), nullptr, false);
                 return;
@@ -293,7 +293,7 @@ namespace chim {
             return false;
         }
         std::string problem;
-        // Pinned, and limited to the group conversation's members like a typed line.
+        // Background speech cannot recruit a new group member.
         const auto target = DialogueRequests::prepareTarget(problem, true, true, true);
         if (!target) {
             spdlog::info("open_mic_take_refused utterance={} reason=no_listener", argUtterance);

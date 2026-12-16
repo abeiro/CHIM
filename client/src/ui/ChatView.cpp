@@ -6,6 +6,7 @@
 #include "skyrim/GameTask.h"
 
 #include "core/Config.h"
+#include "skyrim/Papyrus.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/assistant/AssistantDialogue.h"
@@ -30,6 +31,8 @@
 #include "ui/ChatEventDelete.h"
 #include "ui/ChatHypnosis.h"
 #include "ui/ChatProfilePanel.h"
+#include "ui/BrowserView.h"
+#include "features/vision/AutoPortraits.h"
 #include "ui/MasterMenuView.h"
 #include "features/vision/SoulgazeHandoff.h"
 #include "features/vision/Soulgaze.h"
@@ -585,10 +588,12 @@ namespace chim {
                     return;
                 }
                 domPageId = page;
-                // A reloaded page shows the viewer again by itself; the player's choice is repeated.
-                if (!contextVisible) {
-                    setContextVisible(false);
+                // If the save became ready first, its history had no page to receive it yet.
+                if (const auto session = LoadEpoch::sessionOf(LoadEpoch::ready())) {
+                    showRecentLines(*session);
                 }
+                // A reloaded page shows the viewer again by itself; the player's choice is repeated.
+                setContextVisible(contextVisible);
                 // The compatible page starts unfocused, showing only its passive Recent Context viewer. Only JavaScript toggles its panels.
                 api(prisma)->Show(view);
                 std::lock_guard lock(cuePage.mutex);
@@ -690,21 +695,30 @@ namespace chim {
         // The log keeps lines even while the window is hidden, so they are there when it opens. Each
         // line carries the local epoch it is shown in, so the page can drop one of a game already ended.
         callPage(ADD_LINE_FUNCTION, nlohmann::json{{"speaker", Text::limit(argSpeaker, 128)}, {"text", Text::limit(argText, MAX_LINE_LENGTH)}, {"kind", argKind},
-                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory}}
+                                        {"context", std::to_string(LoadEpoch::current())}, {"history", argHistory},
+                                        {"vanillaDialogue", VanillaDialogue::isEnabled()}}
                                         .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
     void ChatView::showRecentLines(const LoadSession& argSession) {
         // The same public history read the deletion check makes; its items come newest first. Only the answer for
         // the game still being played is shown, at most RECENT_LINES of it.
+        if (!pageCompatible || !isCurrentPage(domGeneration)) {
+            return;
+        }
         static constexpr std::size_t RECENT_LINES = 30;
-        const auto body = nlohmann::json{{"type", "history.read"}, {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
-        ApiClient::get().post("/api/v1/context/history", body, [argSession](const ApiResponse& argResponse) {
+        const auto body = nlohmann::json{{"type", "history.read"}, {"include_vanilla", true},
+            {"playthrough_id", argSession.playthroughId}, {"session_id", argSession.sessionId}};
+        ApiClient::get().post("/api/v1/context/history", body, [argSession, generation = domGeneration](const ApiResponse& argResponse) {
             const auto response = argResponse;
-            ViewSupport::onGameThread([response, argSession]() {
+            ViewSupport::onGameThread([response, argSession, generation]() {
+                if (!isCurrentPage(generation) || !LoadEpoch::matches(argSession)) {
+                    return;
+                }
                 const auto& data = response.body;
-                if (!LoadEpoch::matches(argSession) || response.status != 200 || !data.is_object() || !data.contains("items") ||
+                if (response.status != 200 || !data.is_object() || !data.contains("items") ||
                     !data["items"].is_array()) {
+                    spdlog::warn("chat_history_read_failed status={}", response.status);
                     return;
                 }
                 const auto& items = data["items"];
@@ -715,18 +729,18 @@ namespace chim {
                         !item["text"].is_string()) {
                         continue;
                     }
-                    const bool player = item.value("kind", std::string()) == "player";
+                    const auto kind = item.find("kind");
+                    if (kind == item.end() || (*kind != "player" && *kind != "npc" && *kind != "vanilla-player" && *kind != "vanilla-npc")) {
+                        continue;
+                    }
                     addLine(Text::limit(item["speaker"].get<std::string>(), 128), Text::limit(item["text"].get<std::string>(), MAX_LINE_LENGTH),
-                        player ? "player" : "npc", true);
+                        kind->get_ref<const std::string&>().c_str(), true);
                 }
             });
         }, argSession.localEpoch);
     }
 
     void ChatView::clearContext() {
-        // A web edit approved in the previous game never reports into this one.
-        applyingWebOperation.clear();
-        webOutcome.clear();
         // Only the public lines and their New context marker go; the private narrator, the status line
         // and a typed draft are left to their own rules. No page id is sent: it is unknown until the page
         // was checked, and lines shown before that must be cleared too.
@@ -736,7 +750,8 @@ namespace chim {
     void ChatView::setContextVisible(bool argVisible) {
         // The page stays shown either way: the narrator cue and the focused chat live in it too.
         contextVisible = argVisible;
-        callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible}}.dump());
+        callPage(SET_CONTEXT_VISIBLE_FUNCTION, nlohmann::json{{"page", domPageId}, {"visible", argVisible},
+            {"corner", Papyrus::contextCorner()}}.dump());
     }
 
     void ChatView::toggleContextFromKey() {
@@ -754,6 +769,11 @@ namespace chim {
     void ChatView::setStatus(const std::string& argText) {
         // Like the log, the status is kept while the window is hidden.
         callPage(SET_STATUS_FUNCTION, nlohmann::json{{"text", Text::limit(argText, MAX_LINE_LENGTH)}}.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
+    // Do not exempt an unrelated menu that opened over Chat.
+    bool ChatView::holdsChatPause() {
+        return isOpen && prisma && view && api(prisma)->HasFocus(view) && !ViewSupport::isGameMenuBlocking();
     }
 
     const NarratorObjectSelection* ChatView::objectSelection() {
@@ -1222,7 +1242,8 @@ namespace chim {
         const bool offersSoulgaze = soulgazeListener && soulgazeProblem.empty();
         const auto readySession = LoadEpoch::sessionOf(currentEpoch);
         std::uint32_t targetHandle = 0;
-        const auto label = describeTarget ? describeTarget(targetHandle) : std::string();
+        std::string targetRid;
+        const auto label = describeTarget ? describeTarget(targetHandle, targetRid) : std::string();
         nlohmann::json target{{"name", label}, {"livePortrait", UiHost::portraitFor({}, targetHandle)}, {"token", token}, {"page", domPageId},
             {"opening", std::to_string(openingSequence)},
             {"soulgaze", {{"offered", offersSoulgaze}, {"reason", soulgazeProblem},
@@ -1303,10 +1324,6 @@ namespace chim {
             domPageId, openingSequence, LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
             soulgazeListener ? soulgazeListener->listenerName : std::string(), privateAddressed);
         callPage(SET_TARGET_FUNCTION, target.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-        // A web edit outcome that arrived while the chat was closed replaces any older status once.
-        if (!webOutcome.empty()) {
-            setStatus(std::exchange(webOutcome, std::string()));
-        }
         // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
         showModelMode({});
         readModelMode();
@@ -1315,7 +1332,6 @@ namespace chim {
         // And the standing scene note, which another opening or the server's page may have changed.
         sendStandingNote("scene.note.read");
         publishGroup(currentEpoch);
-        publishNarratorWeb(currentEpoch);
         // The Profile menu and Add BGL button are about the NPC who would answer now, never the narrator.
         ChatProfilePanel::open([](const char* argFunction, const std::string& argJson) { callPage(argFunction, argJson); }, domPageId, openingSequence,
             LoadEpoch::sessionOf(currentEpoch), soulgazeListener ? soulgazeListener->listenerId : 0,
@@ -1349,7 +1365,6 @@ namespace chim {
         soulgazeListener.reset();
         soulgazeProblem.clear();
         captureProblem.clear();
-        shownWebOperation.clear();
         ChatProfilePanel::close();
         ChatHypnosis::close();
         callPage("chim4ChatClearNarrator", nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)}}.dump());
@@ -1466,9 +1481,6 @@ namespace chim {
             }
             switchTarget(*session, choice == "assistant" ? TalkTarget::ASSISTANT : TalkTarget::NPC, {});
             prepareOpening();
-        } else if (action == "narratorPair" || action == "narratorUnpair" || action == "narratorWebRefresh" || action == "narratorWebConfirm" ||
-                   action == "narratorWebDecline") {
-            onNarratorWeb(action, command, token, argOriginEpoch);
         } else if (action == "narratorTarget" || action == "narratorPick" || action == "narratorSelect" || action == "narratorEdit" ||
                    action == "narratorCommentary" || action == "narratorRetire") {
             if (!ActorCondition::onMainThread() || token != argOriginEpoch) {
@@ -1633,6 +1645,11 @@ namespace chim {
                 setStatus(problem);
             }
             publishGroup(argOriginEpoch);
+        } else if (action == "refreshTargets") {
+            // Only the visible Scene list needs live distances and a listener preview.
+            if (token == argOriginEpoch && LoadEpoch::isReady(argOriginEpoch)) {
+                publishGroup(argOriginEpoch, true);
+            }
         } else if (action == "chooseTarget") {
             // The Scene drawer's NPC list: "" goes back to the NPC looked at, then the nearest. Only for this game.
             if (!LoadEpoch::isReady(argOriginEpoch) || token != argOriginEpoch) {
@@ -2085,211 +2102,41 @@ namespace chim {
                                            .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
     }
 
-    void ChatView::publishGroup(std::uint64_t argEpoch) {
+    void ChatView::publishGroup(std::uint64_t argEpoch, bool argTargetsOnly) {
         // The page keeps the list only for this page, opening and game token, so a list of an earlier opening
         // or game can never be clicked. Choosing members can change who answers, so the target goes along.
         const auto session = LoadEpoch::sessionOf(argEpoch);
         if (!session) {
             return;
         }
-        auto data = DialogueRequests::groupChoices(*session);
+        auto data = DialogueRequests::groupChoices(*session, argTargetsOnly);
         data["page"] = domPageId;
         data["opening"] = std::to_string(openingSequence);
         data["token"] = std::to_string(argEpoch);
         std::uint32_t targetHandle = 0;
-        data["target"] = describeTarget ? describeTarget(targetHandle) : std::string();
-        data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
+        std::string targetRid;
+        data["target"] = describeTarget ? describeTarget(targetHandle, targetRid) : std::string();
+        data["answerRid"] = targetRid;
+        data["targetsOnly"] = argTargetsOnly;
+        if (!argTargetsOnly) {
+            data["livePortrait"] = UiHost::portraitFor({}, targetHandle);
+        }
         // The NPCs the Scene drawer offers to talk to.
-        data["targets"] = DialogueRequests::targetChoices();
+        auto targets = DialogueRequests::targetChoices(targetHandle);
+        for (auto& row : targets) {
+            if (!row.contains("handle")) {
+                continue;
+            }
+            // Reuse the live texture and stored gallery image without requesting new captures.
+            const auto image = AutoPortraits::get().imageFor(row.at("rid").get<std::string>());
+            row["portrait"] = UiHost::portraitFor(image, row.at("handle").get<std::uint32_t>());
+            row.erase("handle");
+            if (!image.empty()) {
+                row["portraitUrl"] = BrowserView::portraitUrl({{"portrait_image_id", image}}, {});
+            }
+        }
+        data["targets"] = std::move(targets);
         callPage(SET_GROUP_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-    }
-
-    void ChatView::publishNarratorWeb(std::uint64_t argEpoch, std::string_view argRefused) {
-        // Only plain pairing state and the staged values go to the page. A pairing or edit of another load
-        // is reported by NarratorWeb as unpaired or absent, so this opening never sees one.
-        shownWebOperation.clear();
-        const auto session = LoadEpoch::sessionOf(argEpoch);
-        if (!session) {
-            return;
-        }
-        const auto pairing = NarratorWeb::pairStatus(*session);
-        const char* state = pairing.state == NarratorWeb::PairState::Paired ? "paired"
-                            : pairing.state == NarratorWeb::PairState::Pairing ? "pairing"
-                                                                               : "unpaired";
-        nlohmann::json data{{"page", domPageId}, {"opening", std::to_string(openingSequence)}, {"token", std::to_string(argEpoch)},
-            {"state", state}, {"reason", Text::limit(pairing.reason, 64)}, {"refused", std::string(argRefused)}, {"pending", nullptr}};
-        if (const auto staged = NarratorWeb::pending(*session); staged && pairing.state == NarratorWeb::PairState::Paired) {
-            // Only the known editable fields are copied; anything else the settings may hold stays native.
-            nlohmann::json settings = nlohmann::json::object();
-            for (const auto* key : {"name", "personality", "background", "style", "voice"}) {
-                const auto value = staged->settings.find(key);
-                settings[key] = value != staged->settings.end() && value->is_string() ? value->get<std::string>() : std::string();
-            }
-            const auto profile = staged->settings.find("profile_id");
-            settings["profile_id"] = profile != staged->settings.end() && profile->is_number_integer() ? *profile : nlohmann::json(nullptr);
-            // The welcome settings go only as a JSON boolean and a whole minute count from 1 to 1440; anything
-            // else, or a value the staged edit lacks, goes as null and the page shows it as not reported.
-            const auto welcomeEnabled = staged->settings.find("welcome_enabled");
-            settings["welcome_enabled"] =
-                welcomeEnabled != staged->settings.end() && welcomeEnabled->is_boolean() ? *welcomeEnabled : nlohmann::json(nullptr);
-            const auto welcomeCooldown = staged->settings.find("welcome_cooldown");
-            const bool cooldownValid = welcomeCooldown != staged->settings.end() && welcomeCooldown->is_number_integer() &&
-                                       welcomeCooldown->get<std::int64_t>() >= 1 && welcomeCooldown->get<std::int64_t>() <= 1440;
-            settings["welcome_cooldown"] = cooldownValid ? *welcomeCooldown : nlohmann::json(nullptr);
-            // The book cadence goes only as "auto" or "stop" and a whole number of lines from 1 to JavaScript's
-            // largest exact integer; anything else, or a missing value, goes as null and shows as not reported.
-            const auto bookMode = staged->settings.find("book_mode");
-            const bool modeValid = bookMode != staged->settings.end() && bookMode->is_string() &&
-                                   (bookMode->get_ref<const std::string&>() == "auto" || bookMode->get_ref<const std::string&>() == "stop");
-            settings["book_mode"] = modeValid ? *bookMode : nlohmann::json(nullptr);
-            const auto bookLines = staged->settings.find("book_lines_per_batch");
-            constexpr std::int64_t JS_MAX_SAFE_INTEGER = 9007199254740991;
-            const bool linesValid = bookLines != staged->settings.end() && bookLines->is_number_integer() &&
-                                    (bookLines->is_number_unsigned()
-                                            ? bookLines->get<std::uint64_t>() >= 1 &&
-                                                  bookLines->get<std::uint64_t>() <= static_cast<std::uint64_t>(JS_MAX_SAFE_INTEGER)
-                                            : bookLines->get<std::int64_t>() >= 1 && bookLines->get<std::int64_t>() <= JS_MAX_SAFE_INTEGER);
-            settings["book_lines_per_batch"] = linesValid ? *bookLines : nlohmann::json(nullptr);
-            // The trigger settings go only as JSON booleans, whole percents from 1 to 100 and a whole round count
-            // from 0 to 10. Anything else goes as null, and the page then refuses to show the edit at all.
-            const auto copyTrigger = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
-                const auto value = staged->settings.find(argKey);
-                const bool valid = value != staged->settings.end() &&
-                                   (argSwitch ? value->is_boolean()
-                                              : value->is_number_integer() && value->get<std::int64_t>() >= argMin && value->get<std::int64_t>() <= argMax);
-                settings[argKey] = valid ? *value : nlohmann::json(nullptr);
-            };
-            copyTrigger("random_enabled", true, 0, 0);
-            copyTrigger("random_chance", false, 1, 100);
-            copyTrigger("random_cooldown", false, 0, 10);
-            copyTrigger("bored_enabled", true, 0, 0);
-            copyTrigger("bored_chance", false, 1, 100);
-            // The quest comment settings, the books-only switch and the read-all-history switch keep their absence:
-            // a key the staged edit lacks is left out, so the page says it is not set and names the default rather
-            // than inventing a value. A present one goes only as a JSON boolean, a whole percent from 0 to 100 or a
-            // whole minute count from 1 to 60; any other present value, null included, goes as null and the page
-            // then refuses to show the edit at all.
-            const auto copyUndefaulted = [&](const char* argKey, bool argSwitch, std::int64_t argMin, std::int64_t argMax) {
-                const auto value = staged->settings.find(argKey);
-                if (value == staged->settings.end()) {
-                    return;
-                }
-                const bool valid = argSwitch ? value->is_boolean()
-                                             : value->is_number_integer() && value->get<std::int64_t>() >= argMin && value->get<std::int64_t>() <= argMax;
-                settings[argKey] = valid ? *value : nlohmann::json(nullptr);
-            };
-            copyUndefaulted("quest_comment_enabled", true, 0, 0);
-            copyUndefaulted("quest_comment_chance", false, 0, 100);
-            copyUndefaulted("quest_comment_cooldown", false, 1, 60);
-            copyUndefaulted("books_only_narrator", true, 0, 0);
-            copyUndefaulted("read_all_history", true, 0, 0);
-            // The prompt texts keep their absence the same way, and "" goes as "" so the page can say it clears. A
-            // present one goes whole, never shortened, only as a string within its UTF-8 byte limit without a NUL;
-            // anything else goes as null and the page then refuses to show the edit, so no text is approved unseen.
-            for (const auto& [key, limit] : PROMPT_TEXT_LIMITS) {
-                const auto value = staged->settings.find(key);
-                if (value == staged->settings.end()) {
-                    continue;
-                }
-                const bool valid = value->is_string() && value->get_ref<const std::string&>().size() <= limit &&
-                                   value->get_ref<const std::string&>().find('\0') == std::string::npos;
-                settings[key] = valid ? *value : nlohmann::json(nullptr);
-            }
-            data["pending"] = {{"operation", staged->operation}, {"current", Text::limit(staged->currentName, MAX_LABEL_LENGTH)},
-                {"settings", std::move(settings)}, {"remaining", (std::max)(staged->remaining.count(), static_cast<std::chrono::seconds::rep>(0))}};
-            shownWebOperation = staged->operation;
-            shownWebOpening = openingSequence;
-        }
-        callPage(SET_NARRATOR_WEB_FUNCTION, data.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
-    }
-
-    void ChatView::onNarratorWeb(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
-        // Every web action is the player's own press in this focused opening of the game being played. The
-        // pairing code is passed on once and never logged; only the action and a short outcome are.
-        const auto readText = [&argCommand](const char* argKey) {
-            const auto found = argCommand.find(argKey);
-            return found != argCommand.end() && found->is_string() ? found->get<std::string>() : std::string();
-        };
-        const auto session = ActorCondition::onMainThread() && LoadEpoch::isReady(argOriginEpoch) && argToken == argOriginEpoch
-                                 ? LoadEpoch::sessionOf(argOriginEpoch)
-                                 : std::nullopt;
-        if (!session) {
-            spdlog::info("chat_command_refused action={} reason=other_game", argAction);
-            setStatus("The game changed since the chat opened. Reopen the chat to use the web editor.");
-            // The page is told only that its press was refused, so it stops showing the action as under way.
-            if (ActorCondition::onMainThread()) {
-                callPage(SET_NARRATOR_WEB_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
-                    {"token", std::to_string(argToken)}, {"refused", "other_game"}}.dump());
-            }
-            return;
-        }
-        if (argAction == "narratorWebRefresh") {
-            publishNarratorWeb(argOriginEpoch);
-            return;
-        }
-        if (!api(prisma)->HasFocus(view) || ViewSupport::isGameMenuBlocking()) {
-            spdlog::info("chat_command_refused action={} reason=not_focused", argAction);
-            setStatus("The web editor needs the chat in front with no other menu open.");
-            // The current state, with the shown edit still answerable, replaces the page's pressed state.
-            publishNarratorWeb(argOriginEpoch, "not_focused");
-            return;
-        }
-        if (argAction == "narratorPair") {
-            // NarratorWeb refuses a malformed code with the reason the page shows; an oversized one is not passed on.
-            auto code = readText("code");
-            code.resize((std::min)(code.size(), MAX_PAIR_CODE_LENGTH + 1));
-            const bool started = NarratorWeb::pair(*session, code);
-            code.assign(code.size(), '\0');
-            spdlog::info("chat_narrator_web action=pair outcome={}", started ? "started" : "refused");
-        } else if (argAction == "narratorUnpair") {
-            NarratorWeb::unpair();
-        } else {
-            // Only the edit this opening was shown can be answered, once; the backend checks expiry and staleness again.
-            const auto operation = readText("operation");
-            const bool shown = !operation.empty() && operation.size() <= MAX_OPERATION_LENGTH && shownWebOpening == openingSequence &&
-                               operation == shownWebOperation;
-            shownWebOperation.clear();
-            if (!shown) {
-                spdlog::info("chat_command_refused action={} reason=not_shown", argAction);
-                setStatus("That web edit is no longer the one shown. Review it again before answering.");
-            } else if (argAction == "narratorWebConfirm") {
-                if (NarratorWeb::confirm(*session, operation)) {
-                    // Queued is not applied: the backend still checks the edit is current before it applies it. The
-                    // chat stays open and onNarratorWebSettled replaces this with the outcome.
-                    applyingWebOperation = operation;
-                    webOutcome.clear();
-                    setStatus("Applying the web edit...");
-                    publishNarratorWeb(argOriginEpoch);
-                    return;
-                }
-                setStatus("The web edit was not applied: it expired, changed or was already answered.");
-            } else {
-                setStatus(NarratorWeb::decline(*session, operation) ? "The web edit was declined." : "The web edit had already expired or been answered.");
-            }
-        }
-        publishNarratorWeb(argOriginEpoch);
-    }
-
-    void ChatView::onNarratorWebSettled(const std::string& argOperation) {
-        if (argOperation.empty() || argOperation != applyingWebOperation) {
-            return;
-        }
-        const auto state = NarratorWeb::editState(argOperation);
-        if (state == "applying") {
-            return;
-        }
-        applyingWebOperation.clear();
-        std::string message = "The web edit was not applied: it changed, expired or the server refused it.";
-        if (state == "applied") {
-            message = "The web edit was applied. Reopen the chat to see the updated narrator.";
-        }
-        spdlog::info("chat_narrator_web action=approve outcome={}", state);
-        if (!isOpen) {
-            webOutcome = message;
-            return;
-        }
-        setStatus(message);
-        publishNarratorWeb(LoadEpoch::current());
     }
 
     void ChatView::callPage(const char* argFunction, const std::string& argJson) {

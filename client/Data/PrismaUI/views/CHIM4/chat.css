@@ -1,7 +1,7 @@
 /*
  * CHIM 4 chat window. The rules are taken from the original CHIM chatbox (CHIM fc56996, chatbox.css)
  * with its class names, sizes and colours, keeping only the parts this page uses. Two states share
- * one Recent Context panel: idle, it sits in the bottom-left viewer; focused, chat.js moves it under
+ * one Recent Context panel: idle, it sits in the chosen corner; focused, chat.js moves it under
  * the chat shell. The page background stays transparent so the game shows around it. CHIM 4 additions
  * are marked: the narrator cue, the status row, the disabled look of unavailable controls, keyboard
  * focus rules and the private narrator form inside the profile popover. Two marked corrections apply
@@ -37,13 +37,33 @@ body {
 /* Idle viewer: the passive Recent Context, which never takes the mouse from the game. */
 #chim-chatbox-viewer {
     position: fixed;
-    bottom: 20px;
+    bottom: 19vh;
     left: 20px;
-    width: min(720px, 44vw);
+    width: min(720px, 36vw);
     height: min(300px, 32vh);
     z-index: 2001;
     animation: slideIn 0.3s ease;
     pointer-events: none;
+}
+
+/* Leave the top compass and bottom subtitle band clear. Only the idle viewer moves. */
+#chim-chatbox-viewer[data-corner^="t"] {
+    top: 10vh;
+    bottom: auto;
+}
+
+#chim-chatbox-viewer[data-corner$="r"] {
+    left: auto;
+    right: 20px;
+}
+
+#chim-chatbox-viewer .focus-chatbox-story-log {
+    overflow: hidden;
+}
+
+#chim-chatbox-viewer .focus-chatbox-story-log.has-older {
+    -webkit-mask-image: linear-gradient(transparent, black 2.5em);
+    mask-image: linear-gradient(transparent, black 2.5em);
 }
 
 /* context-hidden is a CHIM 4 addition: the Context Window switch of the CHIM menu turned the viewer off. */
@@ -420,65 +440,13 @@ body {
     overflow-wrap: anywhere;
 }
 
-/* CHIM 4 addition: local web editor pairing and the review of an edit it staged, in the popover's own styles. */
-.narrator-web-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-}
-
-.narrator-web-status,
+/* CHIM 4 addition: the private narrator popover's notes and its in-panel confirmation. */
 .narrator-web-note {
     margin: 8px 0 0;
-    color: #ddd;
+    color: #b9a18c;
     font-size: 0.86em;
     line-height: 1.42;
     overflow-wrap: anywhere;
-}
-
-.narrator-web-note {
-    color: #b9a18c;
-}
-
-.narrator-web[data-busy="true"] .narrator-web-status {
-    opacity: 0.7;
-}
-
-.narrator-web-pair {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    margin-top: 10px;
-}
-
-.narrator-web-pair .profile-menu-label {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-}
-
-.narrator-web-pair input {
-    min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid rgba(242, 124, 17, 0.38);
-    border-radius: 4px;
-    background: #18151c;
-    color: #fff3e6;
-    font: inherit;
-    font-family: Consolas, "Courier New", monospace;
-    font-size: 1.05em;
-    font-weight: 400;
-    letter-spacing: 0.5px;
-    text-transform: none;
-}
-
-.narrator-web-pair .narrator-web-note {
-    margin-top: 0;
-}
-
-#narrator-web-paired {
-    margin-top: 10px;
 }
 
 .narrator-web-review {
@@ -487,41 +455,6 @@ body {
     border: 1px solid rgba(242, 124, 17, 0.55);
     border-radius: 6px;
     background: rgba(242, 124, 17, 0.06);
-}
-
-.narrator-web-values {
-    display: grid;
-    grid-template-columns: minmax(80px, auto) 1fr;
-    gap: 6px 10px;
-    margin: 10px 0;
-    font-size: 0.86em;
-    line-height: 1.42;
-}
-
-.narrator-web-values dt {
-    color: #b9a18c;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-}
-
-.narrator-web-values dd {
-    margin: 0;
-    max-height: 7.2em;
-    overflow-y: auto;
-    color: #fff3e6;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-.narrator-web-values dd.empty {
-    color: #8f8f9a;
-    font-style: italic;
-}
-
-.profile-mode-dot.web-pending {
-    color: #86efac;
-    background: rgba(46, 204, 113, 0.16);
-    border-color: rgba(46, 204, 113, 0.42);
 }
 
 /* Focused modal */
@@ -1040,19 +973,6 @@ body {
     line-height: 1.42;
 }
 
-.story-entry-time {
-    display: inline;
-    margin-right: 8px;
-    color: #5f5f69;
-    font-size: 0.76em;
-    white-space: nowrap;
-}
-
-/* A line that arrived in the same minute as the one above shows no stamp, and no gap for it. */
-.story-entry-time:empty {
-    display: none;
-}
-
 .story-entry-line {
     display: inline;
     overflow-wrap: anywhere;
@@ -1070,6 +990,10 @@ body {
 
 .story-entry.npc .story-entry-speaker {
     color: #b8b8c0;
+}
+
+.story-entry.vanilla {
+    font-style: italic;
 }
 
 .story-entry.system {
@@ -1990,8 +1914,7 @@ body {
 .profile-menu-close:focus,
 .profile-menu-select:focus,
 .narrator-form input:focus,
-.narrator-form textarea:focus,
-.narrator-web-pair input:focus {
+.narrator-form textarea:focus {
     outline: none;
     border-color: rgb(242, 124, 17);
     box-shadow: 0 0 0 2px rgba(242, 124, 17, 0.24);
@@ -2000,13 +1923,6 @@ body {
 .narrator-form .narrator-bind input:focus {
     outline: 2px solid rgb(242, 124, 17);
     outline-offset: 1px;
-}
-
-/* The web editor's status line takes focus only when the control the player used is gone. */
-.narrator-web-status:focus,
-.narrator-web-values dd:focus {
-    outline: 2px solid rgb(242, 124, 17);
-    outline-offset: 2px;
 }
 
 /* The message box has no border, so its focus is a thin inset accent line. */
@@ -3118,34 +3034,79 @@ body {
     color: #ffd7b0;
 }
 
-/* The NPCs the player can choose to talk to, two to a row. It never scrolls on its own, so the wheel always
-   scrolls the drawer. */
-.chatbox-target-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 4px;
-    margin: 0 0 8px;
-    padding: 0;
-    list-style: none;
+/* One scrolling surface for the Scene drawer, including the expanded profile. */
+.scene-mode, .scene-footer, .scene-row, .scene-person, .scene-avatar {
+    display: flex;
+    align-items: center;
 }
-
-.chatbox-target-list:empty {
-    display: none;
-}
-
-.chatbox-target-list .chatbox-target-item {
-    width: 100%;
-    min-width: 0;
-    margin: 0;
-    padding: 4px 8px;
+.scene-mode, .scene-footer { margin: 8px 0; min-height: 28px; }
+.scene-mode > span, .scene-footer > span { margin-right: auto; }
+.scene-mode button, .scene-row button.scene-person, .scene-profile {
+    color: inherit;
+    font: inherit;
+    background: transparent;
+    border: 0;
     cursor: pointer;
 }
-
-.chatbox-target-list .chatbox-target-name {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.scene-mode button {
+    padding: 4px 12px;
+    border: 1px solid var(--chim-frame-dim);
 }
+.scene-mode button[aria-pressed="true"], .scene-tag, .scene-avatar {
+    color: var(--chim-accent);
+    background: rgba(242, 124, 17, 0.12);
+}
+.chatbox-target-list { padding: 0; margin: 0; list-style: none; }
+.scene-row {
+    flex-wrap: wrap;
+    font-size: .92em;
+    padding: 2px 6px;
+    margin-bottom: 2px;
+    border-radius: 4px;
+    min-height: 46px;
+}
+.scene-row:hover, .scene-row:focus-within { background: rgba(255, 255, 255, 0.06); }
+.scene-row.will-answer, .scene-row.picked {
+    outline: 2px dotted var(--chim-accent);
+    outline-offset: -2px;
+    background: rgba(242, 124, 17, 0.08);
+}
+.scene-row.picked { outline-style: solid; }
+.scene-person {
+    flex: 1;
+    min-width: 0;
+    gap: 7px;
+    padding: 2px 0;
+    text-align: left;
+}
+.scene-avatar {
+    position: relative;
+    justify-content: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    overflow: hidden;
+}
+.scene-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.scene-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.scene-name { font-weight: 600; }
+.scene-tag:not(:empty) { font-size: .94em; padding: 0 4px; }
+.scene-role:not(:empty) + .scene-tag:not(:empty) { margin-left: 5px; }
+.scene-detail, .scene-help, .scene-distance { font-size: .85em; color: var(--chim-text-muted, #bdbdc7); }
+/* Reserve the status line so a change of aim never moves the next control. */
+.scene-detail { display: block; line-height: 1.2; min-height: 2.4em; }
+.scene-status { display: block; }
+.scene-distance { min-width: 4ch; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.scene-profile { opacity: 0; padding: 4px; min-width: 24px; }
+.scene-row:hover .scene-profile, .scene-row:focus-within .scene-profile, .scene-profile[aria-expanded="true"] { opacity: 1; }
+.scene-member { color-scheme: dark; width: 16px; height: 16px; margin: 4px; accent-color: var(--chim-accent); cursor: pointer; }
+.scene-member:disabled { opacity: .45; cursor: default; }
+.scene-row > #profile-panel { flex-basis: 100%; min-width: 0; }
+.scene-footer { border-top: 1px solid var(--chim-frame-dim); padding-top: 6px; }
+.scene-help { margin: 0; line-height: 1.35; }
+#chat-group :focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+#profile-home { display: none; }
 
 /* Let the drawer scroll with open choices, including long custom model names. */
 .chat-fold-body .chatbox-tile-selector,
@@ -3168,5 +3129,3 @@ body {
 .chat-fold-body .focus-chatbox-soulgaze { flex-direction: column; }
 .chat-fold-body .chat-delete-options:not(.hidden) { grid-template-columns: 1fr; }
 .chat-fold-body .chat-delete-selector { width: auto; }
-#chat-live-portrait { width: 42px; height: 56px; flex: none; object-fit: cover; border: 1px solid #998862; }
-#chat-target-rail-row[hidden] { display: none; }

@@ -1,6 +1,6 @@
 /*
  * CHIM 4 chat: the original chatbox's Profile menu and Add BGL button (chat-profile.js), with the original's
- * look. The popover itself reuses chat.css's .chatbox-profile-menu, as the private narrator panel does.
+ * look. The popup panel reuses chat.css's .chatbox-profile-menu, as the private narrator panel does.
  */
 
 /* Add BGL, a secondary button beside Wait Here; chat.css's button scale sets its size. */
@@ -52,6 +52,96 @@
 
 .profile-mode-dot[hidden] {
     display: none;
+}
+
+/* The Profile & LLM popup: centred over the chat on a dimmed backdrop, in front of the chat shell. */
+.profile-dialog {
+    position: absolute;
+    inset: 0;
+    z-index: 500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: auto;
+}
+
+.profile-dialog[hidden] {
+    display: none;
+}
+
+.profile-dialog-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+}
+
+#profile-panel.profile-dialog-panel {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: min(460px, calc(100vw - 40px));
+    max-height: min(80vh, 640px);
+    border: 1px solid var(--chim-frame, rgba(172, 176, 182, 0.55));
+    border-radius: 6px;
+    background: var(--chim-surface-popover, rgba(16, 17, 20, 0.98));
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7);
+}
+
+#profile-panel .profile-menu-target {
+    margin: 0;
+    font-size: 1.05em;
+}
+
+#profile-panel .profile-menu-label {
+    letter-spacing: normal;
+}
+
+/* An on/off switch: its label and plain explanation on the left, the track and state on the right. */
+.profile-switch-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+}
+
+#profile-panel .profile-default-toggle {
+    width: auto;
+    min-height: 32px;
+    padding: 4px 8px;
+    gap: 8px;
+}
+
+.profile-switch-track {
+    position: relative;
+    width: 34px;
+    height: 18px;
+    border-radius: 9px;
+    background: rgba(120, 120, 132, 0.45);
+}
+
+.profile-switch-knob {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #d6d6dc;
+    transition: left 0.12s;
+}
+
+.profile-default-toggle.on .profile-switch-track {
+    background: rgba(46, 204, 113, 0.55);
+}
+
+.profile-default-toggle.on .profile-switch-knob {
+    left: 18px;
+    background: #fff;
+}
+
+#profile-panel .profile-connector-name {
+    white-space: normal;
+    overflow-wrap: anywhere;
 }
 
 /* Profile menu contents. */
@@ -108,16 +198,6 @@
 .profile-default-toggle:disabled {
     opacity: 0.48;
     cursor: not-allowed;
-}
-
-.profile-default-label {
-    min-width: 0;
-    overflow: hidden;
-    font-size: 0.84em;
-    font-weight: 600;
-    text-align: left;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .profile-default-state {

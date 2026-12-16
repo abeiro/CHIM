@@ -845,7 +845,7 @@ All Global. See [`VisionManager`](../VisionManager/README.md).
 | `vision.background.calls_per_hour` | 12 | 1 to 60 | Background descriptions per real hour |
 | `vision.background.subjects_per_session` | 40 | 1 to 500 | Subjects described per game session |
 | `vision.background.npc_refresh_hours` | 6 | 1 to 720 | Real hours before an NPC is described again |
-| `vision.background.location_refresh_hours` | 24 | 1 to 720 | Real hours before a place is described again |
+| `vision.background.location_refresh_hours` | 720 | 1 to 720 | Real hours before a place is described again (30 days) |
 | `vision.gallery.keep_images` | true | | Keep frames the player asked for in the Soulgaze gallery (never background frames) |
 | `vision.gallery.max_megabytes` | 2048 | 64 to 102400 | Space the gallery may use; new files are refused once full |
 | `perception.enabled` | true | | Read the game's point-of-view scan of what an NPC sees into that NPC's prompt |

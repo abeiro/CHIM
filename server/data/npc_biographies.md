@@ -3,8 +3,8 @@
 `npc_biographies.sql` holds HerikaServer's 1293 factory NPC biographies and the
 1158 translated templates it ships with them, as rows of two session-local
 tables: `pg_temp.npc_biographies` and `pg_temp.npc_biography_translations`.
-It is reference data: loading it creates no permanent object, and only the
-operator-run import below copies anything from it into NPCs.
+Loading the file creates no permanent object. The migration below caches the
+reviewed stock profiles for registration.
 
 ## Loading
 
@@ -110,11 +110,21 @@ These are fresh-install rows. An upgraded donor database can differ:
   and `shadowmere`. After `_es_v2` the rows match exactly, and only the stamp
   differs (20250120001). Other languages and direct edits are kept.
 
+## Stock profiles at registration
+
+Migration `Version20270121090000` refreshes the placement cache from
+`Version20270120090000` and indexes the default catalog by name. Neither
+migration changes existing profiles. When no explicit template matches,
+registration uses the rules below once. Repeated registrations preserve
+edits and clears. Biography autofill skips exact matches and recorded imports.
+The editor shows automatic Oghma package tags separately from editable tags.
+
 ## Importing into registered NPCs
 
 `bin/npc-biographies.php` copies biographies into NPCs that are already
-registered. Nothing runs it automatically, not registration, a migration or a
-worker. Run it by hand, against a database you have backed up:
+registered. Back up the database first. Review the `--fill-null` dry run before
+adding `--apply`. This uses the same field checks and ledger as registration.
+Stock imports defer to explicit templates (`template_precedence`).
 
 ```
 php bin/npc-biographies.php verify
@@ -128,28 +138,57 @@ prints one JSON line per registered row, and a summary. Only
 `--fill-null --apply` writes, in one transaction. Rules
 (`NpcBiographyImport`):
 
-- **Identity:** `npc_biography_identities.json` ties 713 rows to one placed
-  actor of a stock master (`plugin`, `refid`) and its base record
-  (`base_plugin`, `base_formid`). A row reaches an NPC only when that exact
-  actor is registered with exactly that base record. A different base is
-  refused (`base_mismatch`), and so is an actor registered without one
-  (`base_unknown`). Names are never compared.
+- **Exact matches** use the original plugin and local FormID for both
+  placement and base. A later plugin can override either record without
+  changing identity. A known placement with a missing or conflicting base
+  stays blocked. A different reported race gives `imported_with_race_override`.
+- **Name fallback** uses the registered canonical name only when no exact
+  match wins. Lowercase letters, whitespace joined with underscores and
+  straight apostrophes and hyphens match the default English catalog key.
+  The verified catalog has one row per key. Translations are separate
+  display text and never compete for a match. Multiple eligible actors
+  for one name in a backfill give `ambiguous_name`.
+- **Eligibility** excludes runtime references, missing bases, template
+  actors, generic names, multiple named records and conflicting reviewed
+  identities. A name needs a known race in the same family. Nord, Breton,
+  Imperial, Redguard and Elder are human. High, Dark, Wood and Snow Elves
+  share a family. Other races stay separate. Child and vampire variants
+  follow their race. A family conflict gives `race_family_mismatch`.
+- **Audit** records `imported_by_name` and any race difference in
+  `core_npc_biography_import.match_report`. A name import never reserves
+  the slot for a later exact actor. Registration logs skipped name matches.
+  The dry run shows the proposed match and the command reports rejections.
 - **Fields:** only NULL columns are filled, and each NPC is imported once
   (`core_npc_biography_import`), so a field cleared later, or rewound by a
   load, is never filled again. The columns are `core`, `npc_static_bio` (with
   `skills` as expertise), `personality`, `speechstyle`, `appearance`,
-  `occupation`, `goals` and `voiceid`. `voiceid` is NULL in every shipped row,
-  so the current catalog assigns no voices. An NPC's Custom text
+  `occupation`, `goals`, `relationships`, `oghma_knowledge_tags` and `voiceid`. `voiceid` is NULL in every shipped row,
+  so the current catalog assigns no voices. Stock relationships stay in the
+  legacy text field. Names and groups in the JSON cannot identify directed
+  character pairs in a specific playthrough. An NPC's Custom text
   (`core_npc_custom`) is never read or written.
-- **Verified:** each of the 713 mappings was re-checked offline against the
-  five stock masters (pinned SHA-256): the name, flags and template, a single
-  live placement, and no Creation Club override. The map keeps `name`,
-  `editor_id`, `race` and `female` as review notes. It has no cell field: the
-  raw cell group labels were not normalised to plugin and local ID.
-- **Unverified:** the other 580 rows are listed under `unmatched` with a
-  reason, most often `not_unique_flag` (231) or `multiple_named_records`
-  (172). They are never imported. Mapping one needs the same offline check
-  first.
+- **Map review** covers 767 placements. For the five pinned masters,
+  use the unique named base without inherited traits and its single live
+  placement. Use the base record's own race, including `ElderRace` for
+  elderly humans. Keep original IDs even when later plugins override them.
+  For these two dogs the donor text identifies a dog, and the race comes
+  from the named base's RNAM linked to RACE. Each has one live ACHR whose
+  NAME points to that NPC_ in the pinned masters. All IDs are local to
+  Skyrim.esm. Unique is bit 0x20 of ACBS.
+
+  | Name | NPC_ editor ID | Base | ACHR | Race editor ID | Unique |
+  | --- | --- | --- | --- | --- | --- |
+  | Barbas | DA03Barbas | 0001BFC5 | 00052535 | DA03BarbasDogRace | Yes |
+  | Meeko | dunPOITundraMarshDog | 000D95E9 | 000D95EA | DogCompanionRace | No |
+
+  Meeko's `review_exception` of `single_placement_without_unique_flag`
+  documents an exact placement and base only. He has a template but does
+  not inherit traits. Migration `Version20270123090000` caches both bindings
+  and keeps Meeko ineligible for name fallback. Existing profiles require
+  the explicit import above if they have never received a stock biography.
+- **Unmapped rows** retain their original reason. Of the 526 without a
+  reviewed placement, 84 have a reviewed `fallback_race` from a unique
+  named base or the catalog's race tag. The rest cannot match by name.
 
 ### Importing a CSV
 
@@ -190,7 +229,8 @@ lydia,Housecarl of Whiterun.,,,"Loyal, dry.",Blunt.,"* Protect the Thane
   is no value; `skills` becomes expertise in the background). A one-line
   plain-text `goals` is one active goal; several goals must be `* text`
   bullets, and anything else is `unusual_catalog_value`. Goals are never
-  marked complete. `oghma_knowledge_tags`, `relationships`, `gender`, `race`,
+  marked complete. `oghma_knowledge_tags` fills only NULL values.
+  `relationships`, `gender`, `race`,
   `refid` and `tts_filter_preset` are accepted and ignored (listed in
   `csv_ignored_columns`): voice filters stay with the NPC editor.
 - **Once:** an NPC already imported, from the catalog or a CSV, is

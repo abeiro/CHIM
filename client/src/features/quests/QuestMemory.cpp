@@ -30,7 +30,7 @@ namespace chim {
         std::mutex pendingMutex;
         std::vector<std::tuple<std::uint64_t, RE::FormID, std::uint16_t, QuestCommentQueue::State, std::int64_t>> pending;
         bool drainQueued = false;
-        // Set from any thread when the tracked quests may differ from the last reading sent.
+        // Set from any thread when the journal quests may differ from the last reading sent.
         std::atomic_bool journalStale{false};
 
         // Game thread only: the objective outcomes already sent in the load sentEpoch.
@@ -224,8 +224,9 @@ namespace chim {
 
     void QuestMemory::sendJournal(RE::PlayerCharacter& argPlayer, const std::vector<std::string>& argFollowers) {
         // Without followers the journal is not read: the empty reading only ends what was told before.
+        // active is part of the reading sent, so tracking or untracking a quest sends it again.
         auto reading = argFollowers.empty() ? std::optional<ActiveQuestReading>(ActiveQuestReading{true, {}})
-                                            : QuestJournal::readActive(argPlayer);
+                                            : QuestJournal::readJournal(argPlayer);
         if (!reading) {
             if (++journal.failures < MAX_JOURNAL_FAILURES) {
                 markJournalStale();
@@ -240,7 +241,7 @@ namespace chim {
         journal.failures = 0;
         auto quests = nlohmann::json::array();
         for (auto& quest : reading->quests) {
-            quests.push_back({{"name", std::move(quest.name)}, {"objectives", std::move(quest.objectives)}});
+            quests.push_back({{"name", std::move(quest.name)}, {"objectives", std::move(quest.objectives)}, {"active", quest.tracked}});
         }
         nlohmann::json payload = {{"complete", reading->complete}, {"quests", std::move(quests)}};
         auto signature = partyOf(argFollowers).dump() + payload.dump();

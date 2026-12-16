@@ -7,6 +7,8 @@
 #include "audio/AudioManager.h"
 #include "core/AgentRegistry.h"
 #include "core/Config.h"
+#include "skyrim/Papyrus.h"
+#include "ui/ChatView.h"
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
 #include "net/ApiClient.h"
@@ -225,7 +227,9 @@ namespace chim {
         nlohmann::json facts;
         std::int64_t character = 0;
         if (!masked) {
-            facts = {{"speaking", AudioManager::get().playingId() != 0}, {"target", nullptr}};
+            const auto corner = Papyrus::infoHudCorner();
+            const bool stacked = ChatView::isContextVisible() && corner == Papyrus::contextCorner();
+            facts = {{"speaking", AudioManager::get().playingId() != 0}, {"target", nullptr}, {"corner", corner}, {"stacked", stacked}};
             if (const auto ref = crosshairActor()) {
                 facts["target"] = {{"name", Text::limit(Text::from(ref->GetDisplayFullName()), MAX_NAME_BYTES)},
                     {"registration", registrationOf(*ref, session)}};

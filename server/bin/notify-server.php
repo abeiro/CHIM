@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 use Chim\Lib\DiagnosticEvents;
 use Chim\Managers\MessageHandler\Message\MessageNotification;
-use Chim\Managers\Narrator\LocalNarrationBroker;
 
 /**
  * Small process server:
@@ -35,28 +34,6 @@ use Chim\Managers\Narrator\LocalNarrationBroker;
  *   503 {"error":"no_game_client"|"busy"|"game_client_disconnected"}  The game cannot answer
  *   504 {"error":"timeout"}                                            No answer in time
  * Calls waiting for an answer are kept only in memory and never outlive their time limit.
- *
- * POST JSON to http://127.0.0.1:8079/narration/... pairs a local browser session with one game
- * socket for live narration (see managers/Narrator/LocalNarrationBroker.php). Unlike the routes
- * above, these refuse any request that is not strictly from this machine, and answer 403
- * {"error":<reason>}, 400 {"error":"bad_request"} or, for a body over 2 KiB (32 KiB for stage),
- * 413 when refused. Their answers are never cached ("Cache-Control: no-store"), and the log names
- * only known routes, never a secret, code, proof, guard, operation, receipt or settings:
- *   /narration/session  {}                          200 {"secret":...}  New browser session
- *   /narration/code     {"secret":...}              200 {"code":...}    Code to paste in the game
- *   /narration/close    {"secret":...}              200 {"ok":true}     End the session and its pairing
- *   /narration/pair     {"proof":...,"code":...}    200 {"ok":true}     Sent by the game with the proof of its socket
- *   /narration/probe    {"secret":...}              200 {"ok":true}     The paired socket answered a probe
- *   /narration/snapshot {"secret":...}              200 {"ok":true,"snapshot":...}
- *   /narration/stage    {"secret","guard","narrator_id","settings"}  200 {"ok":true,"operation","state","expires_ms"}
- *   /narration/status   {"secret","operation"}      200 {"ok":true,"operation","state"[,"receipt"]}
- *   /narration/approve  {"operation","proof"}       200 {"ok":true}     Sent by the game when the player approves, with the proof of the socket that staged it
- * Probe, snapshot, stage and status are calls: each is sent to the paired socket only, as {"type":"narration.<route>",
- * "id","nonce", and its fields but the secret}, and only the answer of type "narration.<route>.response"
- * with that id and nonce from that same socket counts. A game refusal answers 409 {"ok":false,
- * "error":...}, an answer outside the allowed fields 502 {"error":"bad_reply"}, a closed socket 503
- * and a silent one 504. A socket gets its proof by sending {"type":"narration.proof.request"}; the
- * answer {"type":"narration.proof","proof":...} goes to that socket only.
  *
  * The WebSocket client ID is returned in the "X-Client-Id" response header
  * during the handshake and is also included in the connected client's
@@ -132,9 +109,6 @@ $nextClientNumber = 1;
 /** @var array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> $pendingRpc */
 $pendingRpc = [];
 $nextRpcNumber = 1;
-// Narration calls wait in their own table, so /rpc never counts them; the broker keeps what each is for.
-$narration = new LocalNarrationBroker();
-$pendingNarration = [];
 
 try {
     $webSocketServer = createServer($webSocketAddress);
@@ -158,7 +132,7 @@ while (true) {
     $write = null;
     $except = null;
     // Without waiting calls the loop sleeps until a socket is ready; with them it wakes up in time to expire them.
-    $waitMicroseconds = rpcSelectWait($pendingRpc + $pendingNarration);
+    $waitMicroseconds = rpcSelectWait($pendingRpc);
     error_clear_last();
     $ready = $waitMicroseconds === null
         ? @stream_select($read, $write, $except, null)
@@ -184,7 +158,7 @@ while (true) {
                 'id' => $id,
                 'buffer' => '',
                 'handshaken' => false,
-                'witness' => $narration->newWitness(),
+                'witness' => 'nw' . bin2hex(random_bytes(16)),
             ];
         }
         unset($read[array_search($webSocketServer, $read, true)]);
@@ -195,7 +169,7 @@ while (true) {
         if (is_resource($requestSocket)) {
             stream_set_timeout($requestSocket, 2);
             // An /rpc call keeps its socket open until the game answers; every other request is finished here.
-            if (!handleHttpRequest($requestSocket, $clients, $pendingRpc, $nextRpcNumber, $narration, $pendingNarration)) {
+            if (!handleHttpRequest($requestSocket, $clients, $pendingRpc, $nextRpcNumber)) {
                 fclose($requestSocket);
             }
         }
@@ -210,14 +184,14 @@ while (true) {
 
         $chunk = @fread($socket, 8192);
         if ($chunk === false || $chunk === '') {
-            removeClient($clients, $key, $narration);
+            removeClient($clients, $key);
             continue;
         }
 
         $clients[$key]['buffer'] .= $chunk;
         if (!$clients[$key]['handshaken']) {
             if (!finishWebSocketHandshake($clients[$key])) {
-                removeClient($clients, $key, $narration);
+                removeClient($clients, $key);
                 continue;
             }
             if (!$clients[$key]['handshaken']) {
@@ -225,16 +199,10 @@ while (true) {
             }
         }
 
-        processWebSocketFrames($clients, $key, $pendingRpc, $narration, $pendingNarration);
+        processWebSocketFrames($clients, $key, $pendingRpc);
     }
 
     expireRpcRequests($pendingRpc, $clients);
-    // Narration calls reuse the same expiry, with no-store: a closed socket answers 503 and a silent one 504.
-    $waitingCalls = $pendingNarration;
-    expireRpcRequests($pendingNarration, $clients, true);
-    foreach (array_diff_key($waitingCalls, $pendingNarration) as $id => $call) {
-        $narration->forgetCall((string) $id);
-    }
 }
 
 foreach ($clients as $client) {
@@ -331,15 +299,13 @@ function finishWebSocketHandshake(array &$client): bool
 /**
  * Reads complete WebSocket frames and handles client control or message frames.
  *
- * A text frame of type "rpc.response" answers a waiting /rpc call, and the
- * narration frames ask for this socket's proof or answer a call; any other
+ * A text frame of type "rpc.response" answers a waiting /rpc call; any other
  * text frame is echoed back to its client as before.
  *
  * @param array<int, array{socket: resource, id: string, buffer: string, handshaken: bool, witness: string}> &$clients
  * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingRpc
- * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingNarration
  */
-function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, LocalNarrationBroker $narration, array &$pendingNarration): void
+function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc): void
 {
     // Continue until the client's buffered data no longer contains a full frame.
     while (isset($clients[$key])) {
@@ -357,7 +323,7 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
         $offset = 2;
 
         if (!$fin || !$masked || $opcode === 0) {
-            removeClient($clients, $key, $narration);
+            removeClient($clients, $key);
             return;
         }
         if ($length === 126) {
@@ -372,7 +338,7 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
             }
             $parts = unpack('N2', substr($buffer, 2, 8));
             if ($parts[1] !== 0) {
-                removeClient($clients, $key, $narration);
+                removeClient($clients, $key);
                 return;
             }
             $length = $parts[2];
@@ -380,7 +346,7 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
         }
         if ($length > MAX_FRAME_BYTES || strlen($buffer) < $offset + 4 + $length) {
             if ($length > MAX_FRAME_BYTES) {
-                removeClient($clients, $key, $narration);
+                removeClient($clients, $key);
             }
             return;
         }
@@ -399,18 +365,6 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
                     completeRpcRequest($pendingRpc, $message, $key, $clients[$key]['id'], $clients);
                     break;
                 }
-                // The proof goes back over the socket that asked, and is about that socket only.
-                if (is_array($message) && ($message['type'] ?? null) === LocalNarrationBroker::PROOF_REQUEST_TYPE) {
-                    sendWebSocketText($clients[$key]['socket'], json_encode([
-                        'type' => LocalNarrationBroker::PROOF_TYPE,
-                        'proof' => $narration->proofFor($clients[$key]['witness']),
-                    ], JSON_THROW_ON_ERROR));
-                    break;
-                }
-                if (is_array($message) && LocalNarrationBroker::isCallAnswer($message['type'] ?? null)) {
-                    completeNarrationCall($pendingNarration, $message, $clients[$key], $narration);
-                    break;
-                }
                 sendWebSocketText($clients[$key]['socket'], json_encode([
                     'type' => 'message',
                     'client_id' => $clients[$key]['id'],
@@ -419,7 +373,7 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
                 break;
             case 0x8:
                 sendWebSocketControl($clients[$key]['socket'], 0x8, $payload);
-                removeClient($clients, $key, $narration);
+                removeClient($clients, $key);
                 return;
             case 0x9:
                 sendWebSocketControl($clients[$key]['socket'], 0xA, $payload);
@@ -427,7 +381,7 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
             case 0xA:
                 break;
             default:
-                removeClient($clients, $key, $narration);
+                removeClient($clients, $key);
                 return;
         }
     }
@@ -443,10 +397,9 @@ function processWebSocketFrames(array &$clients, int $key, array &$pendingRpc, L
  *
  * @param array<int, array{socket: resource, id: string, buffer: string, handshaken: bool, witness: string}> &$clients
  * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingRpc
- * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingNarration
  * @param resource $socket
  */
-function handleHttpRequest($socket, array &$clients, array &$pendingRpc, int &$nextRpcNumber, LocalNarrationBroker $narration, array &$pendingNarration): bool
+function handleHttpRequest($socket, array &$clients, array &$pendingRpc, int &$nextRpcNumber): bool
 {
     // Read the headers first, then use Content-Length to read the JSON body.
     logMessage('HTTP connection accepted');
@@ -480,13 +433,6 @@ function handleHttpRequest($socket, array &$clients, array &$pendingRpc, int &$n
     }
 
     $contentLength = (int) ($headers['content-length'] ?? 0);
-    // A narration body is refused on its declared size, before any more of it is read.
-    $isNarration = str_starts_with($parts[1] ?? '', '/narration/');
-    $narrationLimit = LocalNarrationBroker::maxBodyBytes(substr($parts[1] ?? '', 11));
-    if ($isNarration && ($contentLength > $narrationLimit || strlen($body) > $narrationLimit)) {
-        writeHttpResponse($socket, 413, ['error' => 'too_large'], true);
-        return false;
-    }
     if ($contentLength > MAX_HTTP_BODY_BYTES) {
         writeHttpResponse($socket, 413, ['error' => 'Request body is too large']);
         return false;
@@ -500,9 +446,6 @@ function handleHttpRequest($socket, array &$clients, array &$pendingRpc, int &$n
     }
     if (($parts[0] ?? '') === 'POST' && ($parts[1] ?? '') === '/rpc') {
         return startRpcRequest($socket, $body, $clients, $pendingRpc, $nextRpcNumber);
-    }
-    if ($isNarration) {
-        return handleNarrationRequest($socket, $parts[0] ?? '', substr($parts[1], 11), $headers, $body, $clients, $narration, $pendingNarration);
     }
     if (($parts[0] ?? '') !== 'POST' || ($parts[1] ?? '') !== '/notify') {
         writeHttpResponse($socket, 404, ['error' => 'Use GET /health, POST /notify or POST /rpc']);
@@ -910,131 +853,24 @@ function completeRpcRequest(array &$pendingRpc, array $message, int $clientKey, 
 }
 
 /**
- * Answers an internal /narration/ request, after checking that it came straight from this machine.
- *
- * Returns true only when a call was sent: its socket then waits for the
- * paired socket's answer, like an /rpc call. Secrets, codes, proofs, call
- * fields and raw routes are never logged, and no answer may be cached.
- *
- * @param array<string, string> $headers
- * @param array<int, array{socket: resource, id: string, buffer: string, handshaken: bool, witness: string}> $clients
- * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingNarration
- * @param resource $socket
- */
-function handleNarrationRequest($socket, string $method, string $route, array $headers, string $body, array $clients, LocalNarrationBroker $narration, array &$pendingNarration): bool
-{
-    if (!LocalNarrationBroker::isStrictlyLoopback((string) stream_socket_get_name($socket, true), $headers)) {
-        writeHttpResponse($socket, 403, ['error' => 'loopback_only'], true);
-        return false;
-    }
-    $request = json_decode($body, true);
-    if ($method !== 'POST' || !is_array($request) || ($request !== [] && array_is_list($request))) {
-        writeHttpResponse($socket, 400, ['error' => 'bad_request'], true);
-        return false;
-    }
-
-    // Only sockets that finished their handshake can be paired or probed.
-    $liveWitnesses = array_column(array_filter($clients, static fn (array $client): bool => $client['handshaken']), 'witness');
-    $label = LocalNarrationBroker::routeLabel($route);
-    try {
-        if (!LocalNarrationBroker::isCall($route)) {
-            writeHttpResponse($socket, 200, $narration->answer($route, $request, $liveWitnesses), true);
-            logMessage("Narration {$label} accepted");
-            return false;
-        }
-        $call = $narration->startCall($route, $request, $liveWitnesses);
-    } catch (InvalidArgumentException $exception) {
-        writeHttpResponse($socket, 400, ['error' => 'bad_request'], true);
-        return false;
-    } catch (DomainException $refusal) {
-        writeHttpResponse($socket, $refusal->getMessage() === 'busy' ? 503 : 403, ['error' => $refusal->getMessage()], true);
-        logMessage("Narration {$label} refused: {$refusal->getMessage()}");
-        return false;
-    }
-
-    // The call goes to the paired socket alone, never to the newest one as /rpc does.
-    $clientKey = null;
-    foreach ($clients as $key => $client) {
-        if ($client['witness'] === $call['witness'] && $client['handshaken']) {
-            $clientKey = $key;
-        }
-    }
-    // The broker only gives out a live witness, but if that socket is not found the call fails closed.
-    if ($clientKey === null) {
-        $narration->forgetCall($call['id']);
-        $narration->socketClosed($call['witness']);
-        writeHttpResponse($socket, 403, ['error' => 'not_paired'], true);
-        logMessage("Narration {$label} refused: not_paired");
-        return false;
-    }
-    sendWebSocketText($clients[$clientKey]['socket'], json_encode($call['frame'], JSON_THROW_ON_ERROR));
-    $now = microtime(true);
-    $pendingNarration[$call['id']] = [
-        'socket' => $socket,
-        'deadline' => $now + LocalNarrationBroker::PROBE_TIMEOUT_MS / 1000,
-        'started' => $now,
-        'method' => "narration {$label}",
-        'client' => $clientKey,
-        'clientId' => $clients[$clientKey]['id'],
-    ];
-    logMessage("Narration {$label} {$call['id']} sent to {$clients[$clientKey]['id']}");
-
-    return true;
-}
-
-/**
- * Answers the waiting call that a narration ".response" frame belongs to.
- *
- * The broker decides: an answer that is not exactly the call's, from its
- * socket, is dropped and the call keeps waiting; otherwise the call ends, with
- * the broker's rebuilt answer only if its session is still paired with that
- * socket in time. Nothing of the answer is logged.
- *
- * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingNarration
- * @param array<string, mixed> $message
- * @param array{socket: resource, id: string, buffer: string, handshaken: bool, witness: string} $client
- */
-function completeNarrationCall(array &$pendingNarration, array $message, array $client, LocalNarrationBroker $narration): void
-{
-    $id = $message['id'] ?? null;
-    $call = is_string($id) ? ($pendingNarration[$id] ?? null) : null;
-    try {
-        $answer = $call === null ? null : $narration->callAnswered($message, $client['witness']);
-        if ($answer === null) {
-            logMessage("Narration answer dropped from {$client['id']}");
-            return;
-        }
-        writeHttpResponse($call['socket'], $answer['ok'] === true ? 200 : 409, $answer, true);
-        logMessage(sprintf('%s %s answered in %d ms', ucfirst($call['method']), $id, (int) round((microtime(true) - $call['started']) * 1000)));
-    } catch (DomainException $refusal) {
-        $status = ['timeout' => 504, 'bad_reply' => 502][$refusal->getMessage()] ?? 403;
-        writeHttpResponse($call['socket'], $status, ['error' => $refusal->getMessage()], true);
-        logMessage(ucfirst($call['method']) . " {$id} refused: {$refusal->getMessage()}");
-    }
-    unset($pendingNarration[$id]);
-    fclose($call['socket']);
-}
-
-/**
  * Answers and forgets every waiting /rpc call whose time ran out or whose game client is gone.
  *
  * Runs on every pass of the main loop, so the table only ever holds calls
- * that can still be answered. $noStore is set for narration calls only, so
- * /rpc answers stay as they were.
+ * that can still be answered.
  *
  * @param array<string, array{socket: resource, deadline: float, started: float, method: string, client: int, clientId: string}> &$pendingRpc
  * @param array<int, array{socket: resource, id: string, buffer: string, handshaken: bool, witness: string}> $clients
  */
-function expireRpcRequests(array &$pendingRpc, array $clients, bool $noStore = false): void
+function expireRpcRequests(array &$pendingRpc, array $clients): void
 {
     $now = microtime(true);
     foreach ($pendingRpc as $id => $call) {
         // The client id is compared too, because a new connection can reuse a closed socket's number.
         if (($clients[$call['client']]['id'] ?? null) !== $call['clientId']) {
-            writeHttpResponse($call['socket'], 503, ['error' => 'game_client_disconnected'], $noStore);
+            writeHttpResponse($call['socket'], 503, ['error' => 'game_client_disconnected']);
             logMessage("RPC {$id} {$call['method']} failed: the game client disconnected");
         } elseif ($call['deadline'] <= $now) {
-            writeHttpResponse($call['socket'], 504, ['error' => 'timeout'], $noStore);
+            writeHttpResponse($call['socket'], 504, ['error' => 'timeout']);
             logMessage("RPC {$id} {$call['method']} timed out");
             DiagnosticEvents::failure(DiagnosticEvents::NOTIFY_RPC_TIMEOUT);
         } else {
@@ -1111,12 +947,10 @@ function sendWebSocketControl($socket, int $opcode, string $payload): void
 /**
  * Writes a JSON response and closes the HTTP connection at the caller.
  *
- * With $noStore, which every narration answer uses, the answer may not be cached.
- *
  * @param resource $socket
  * @param array<string, mixed> $body
  */
-function writeHttpResponse($socket, int $status, array $body, bool $noStore = false): void
+function writeHttpResponse($socket, int $status, array $body): void
 {
     $json = json_encode($body, JSON_THROW_ON_ERROR);
     $reason = [
@@ -1131,19 +965,17 @@ function writeHttpResponse($socket, int $status, array $body, bool $noStore = fa
         504 => 'Gateway Timeout',
     ][$status] ?? 'Error';
     fwrite($socket, "HTTP/1.1 {$status} {$reason}\r\nContent-Type: application/json\r\n"
-        . ($noStore ? "Cache-Control: no-store\r\n" : '')
         . "Content-Length: " . strlen($json) . "\r\nConnection: close\r\n\r\n{$json}");
 }
 
 /**
- * Closes a client socket, ends its narration pairing and removes its state from the active client list.
+ * Closes a client socket and removes its state from the active client list.
  *
  * @param array<int, array{socket: resource, id: string, buffer: string, handshaken: bool, witness: string}> &$clients
  */
-function removeClient(array &$clients, int $key, LocalNarrationBroker $narration): void
+function removeClient(array &$clients, int $key): void
 {
     if (isset($clients[$key])) {
-        $narration->socketClosed($clients[$key]['witness']);
         fclose($clients[$key]['socket']);
         unset($clients[$key]);
     }

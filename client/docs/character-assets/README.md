@@ -2,6 +2,8 @@
 
 Use an asset pack to add custom faces and outfit presets to **Create Character** in Magelight or PrismaUI. The CSV files refer to game records. Keep the original mods installed and enabled.
 
+You do not need a pack for mod armour. Create Character lists every wearable armour piece and outfit of your installed plugins on its own: outfits show their plugin after the name, and pieces appear in the item search. Use a pack for faces, preview pictures, descriptions or hand-picked sets. With Phantasm installed, outfit cards show the main piece as worn.
+
 ## Try the vanilla example
 
 1. Copy the [TrailTrader](TrailTrader) folder into `Data/CHIM/CharacterAssets/` or install it through a mod manager with the same directory layout.

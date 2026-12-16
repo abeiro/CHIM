@@ -37,6 +37,7 @@ declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Lib\PlayerName;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\ParameterType;
@@ -109,6 +110,9 @@ final class PlaythroughDAO
     public static function configure(EntityManagerInterface $entityManager): void
     {
         self::$instance = new self($entityManager);
+        // With no player_name configured, the player is called by the character name the game reported for the active save.
+        PlayerName::readGameNameWith(static fn (): mixed => self::getInstance()->connection()
+            ->fetchOne('SELECT character_name FROM core_playthrough WHERE active'));
     }
 
     /**
@@ -132,6 +136,9 @@ final class PlaythroughDAO
      * load: when the rows it cuts span at least $archiveGap game time units,
      * they are archived as a timeline branch (0 turns that off).
      *
+     * $newGame marks the signal of a new game, which has no save yet: the
+     * playthrough becomes active, but no save point or NPC copy is recorded.
+     *
      * @return array{outcome: string, switched: bool, started: bool, copied: int, branch: ?array<string, mixed>}
      */
     public static function recordSave(
@@ -142,12 +149,13 @@ final class PlaythroughDAO
         int $archiveGap = 0,
         int $keptBranches = self::DEFAULT_KEPT_BRANCHES,
         ?array $player = null,
+        bool $newGame = false,
     ): array {
         $dao = self::getInstance();
 
-        return $dao->connection()->transactional(static function () use ($dao, $playthroughId, $gamets, $keptSaves, $session, $archiveGap, $keptBranches, $player): array {
+        return $dao->connection()->transactional(static function () use ($dao, $playthroughId, $gamets, $keptSaves, $session, $archiveGap, $keptBranches, $player, $newGame): array {
             $revision = $dao->lockControl(true);
-            $result = $dao->saveRows($playthroughId, $gamets, $keptSaves, $session, $archiveGap, $keptBranches);
+            $result = $dao->saveRows($playthroughId, $gamets, $keptSaves, $session, $archiveGap, $keptBranches, $newGame);
             $dao->writePlayed($playthroughId, $player);
             if ($result['started'] || $result['switched']) {
                 $dao->writeCompanionCommentSession($playthroughId, $session);
@@ -799,7 +807,7 @@ final class PlaythroughDAO
      *
      * @return array{switched: bool, started: bool, copied: int, branch: ?array<string, mixed>}
      */
-    private function saveRows(string $playthroughId, int $gamets, int $keptSaves, ?string $session, int $archiveGap, int $keptBranches): array
+    private function saveRows(string $playthroughId, int $gamets, int $keptSaves, ?string $session, int $archiveGap, int $keptBranches, bool $newGame): array
     {
         $connection = $this->connection();
         ['switched' => $switched, 'started' => $started] = $this->activate($playthroughId);
@@ -807,6 +815,10 @@ final class PlaythroughDAO
             // The parked runtime is this playthrough's last live state. A playthrough with none starts empty.
             $this->projectStoredRuntime($playthroughId);
             $this->discardDynamicProfileRequests();
+        }
+        // A new game has no save on disk to come back to, and its clock may still hold the previous game's time.
+        if ($newGame) {
+            return ['switched' => $switched, 'started' => $started, 'copied' => 0, 'branch' => null];
         }
 
         $scope = ['playthrough' => $playthroughId, 'gamets' => $gamets];
@@ -993,7 +1005,7 @@ final class PlaythroughDAO
     }
 
     /**
-     * Stops archiving, records what the branch holds and keeps the playthrough's newest $keptBranches branches.
+     * Stops archiving, records what the branch holds and keeps the playthrough's newest $keptBranches unanswered branches.
      *
      * Returns the branch view, or null when there was no branch or it captured
      * nothing (it is then removed).
@@ -1020,10 +1032,11 @@ final class PlaythroughDAO
             'UPDATE core_timeline_branch SET summary = CAST(:summary AS jsonb) WHERE branch_id = :branch RETURNING *',
             ['summary' => json_encode($counts, JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT), 'branch' => $branch]
         );
-        // Only kept and unanswered branches count against the limit; a deleted one holds no rows.
+        // Only unanswered branches count against the limit: a branch the player chose to keep is never purged, and a
+        // deleted one holds no rows.
         $connection->executeStatement(
             'DELETE FROM core_timeline_branch WHERE playthrough_id = :playthrough AND branch_id IN ('
-            . "SELECT branch_id FROM core_timeline_branch WHERE playthrough_id = :playthrough AND cause <> 'edit' AND status <> 'discarded' "
+            . "SELECT branch_id FROM core_timeline_branch WHERE playthrough_id = :playthrough AND cause <> 'edit' AND status = 'pending' "
             . 'ORDER BY created_at DESC, branch_id OFFSET :keep)',
             ['playthrough' => $playthroughId, 'keep' => max(1, $keptBranches)]
         );
@@ -1203,7 +1216,9 @@ final class PlaythroughDAO
             'playthrough_id' => (string) $row['playthrough_id'],
             'background' => (string) $row['player_background'],
             'revision' => (int) $row['background_revision'],
-            'updated_at' => $row['background_updated_at'] === null ? null : (string) $row['background_updated_at'],
+            // Stored without a zone in UTC (Database runs sessions in UTC); sent with its zone, so browsers show local time.
+            'updated_at' => $row['background_updated_at'] === null ? null
+                : str_replace(' ', 'T', (string) $row['background_updated_at']) . 'Z',
         ];
         // The keys are added in a fixed order, whatever order they were asked in.
         if (in_array('speech_style', $optional, true)) {

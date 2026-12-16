@@ -18,6 +18,9 @@
  * name, race, level, location and save_file, each optional. A malformed
  * "player" is logged once and ignored as a whole; it never refuses the
  * signal, and a signal without it behaves as before.
+ *
+ * On save.created, "new_game": true marks the signal a new game sends before
+ * any save exists: the playthrough starts without a save point.
  */
 declare(strict_types=1);
 
@@ -54,6 +57,7 @@ final class SaveSignal
      * @param string|null $sessionId Lowercase UUID of the load the game is playing, for the log; null when not sent.
      * @param array{name?: string, race?: string, level?: int, location?: string, save_file?: string}|null $player
      *        The known values the game reported, unknown (empty) and missing keys left out; null when not sent or malformed.
+     * @param bool $newGame True for the save.created of a new game, which has no save on disk yet.
      */
     private function __construct(
         public readonly string $type,
@@ -62,6 +66,7 @@ final class SaveSignal
         public readonly ?string $sessionId = null,
         public readonly ?RelationshipLoadRequest $relationship = null,
         public readonly ?array $player = null,
+        public readonly bool $newGame = false,
     ) {
     }
 
@@ -102,7 +107,9 @@ final class SaveSignal
 
         $player = array_key_exists('player', $input) ? self::player($input['player'], $playthroughId) : null;
 
-        return new self($expectedType, $playthroughId, $gamets, $sessionId, $relationship, $player);
+        $newGame = $expectedType === self::SAVE_CREATED && ($input['new_game'] ?? false) === true;
+
+        return new self($expectedType, $playthroughId, $gamets, $sessionId, $relationship, $player, $newGame);
     }
 
     /**

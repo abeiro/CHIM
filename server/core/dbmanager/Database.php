@@ -96,6 +96,9 @@ use Chim\Core\DbManager\Dao\NpcPerceptionDAO;
 use Chim\Core\DbManager\Dao\VisionDescriptionDAO;
 use Chim\Core\DbManager\Dao\WorkerUnitDAO;
 use Chim\Core\DbManager\Types\PreciseDateTimeType;
+use Doctrine\DBAL\Driver;
+use Doctrine\DBAL\Driver\Middleware;
+use Doctrine\DBAL\Driver\Middleware\AbstractDriverMiddleware;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
@@ -292,6 +295,7 @@ final class Database
         self::registerTypes();
         $ormConfiguration = ORMSetup::createAttributeMetadataConfiguration([__DIR__ . '/../entities'], false);
         $ormConfiguration->enableNativeLazyObjects(true);
+        $ormConfiguration->setMiddlewares([self::utcSession()]);
         $connection = DriverManager::getConnection([
             'driver' => 'pdo_pgsql',
             'host' => $config['host'],
@@ -303,5 +307,28 @@ final class Database
         ], $ormConfiguration);
 
         return new EntityManager($connection, $ormConfiguration);
+    }
+
+    /**
+     * Runs every session in UTC, as PHP and Doctrine read zoneless timestamps. Without it NOW() writes zoneless columns
+     * in the server's own zone (Europe/Madrid on DwemerDistro). SET leaves that zone as the session's reset value,
+     * which Version20270124090000 reads to convert the times written before.
+     */
+    private static function utcSession(): Middleware
+    {
+        return new class () implements Middleware {
+            public function wrap(Driver $driver): Driver
+            {
+                return new class ($driver) extends AbstractDriverMiddleware {
+                    public function connect(#[\SensitiveParameter] array $params): Driver\Connection
+                    {
+                        $connection = parent::connect($params);
+                        $connection->exec("SET TIME ZONE 'UTC'");
+
+                        return $connection;
+                    }
+                };
+            }
+        };
     }
 }

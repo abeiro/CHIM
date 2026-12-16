@@ -276,7 +276,9 @@ namespace chim {
         if (!reference) {
             return marker;
         }
-        const auto* cell = reference->GetParentCell();
+        // A persistent reference in a cell that is not loaded has no parent cell; the cell the save keeps for it
+        // (its interior, or its worldspace's persistent cell) still says whether it stands outside, as ActorPosition reads it.
+        const auto* cell = cellOf(*reference);
         const bool  interior = cell && cell->IsInteriorCell();
         if (cell) {
             marker["cell_rid"] = ReferenceResolver::toRid(cell->GetFormID());

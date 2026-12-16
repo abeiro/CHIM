@@ -3,13 +3,16 @@
 /**
  * Loads the factory biography catalog into the session and fills registered NPCs from it, recording each import.
  *
- * Only NpcBiographyImport calls it; see that class for the rules.
+ * Registration uses the same field and identity checks as the one-time command-line import.
  */
 declare(strict_types=1);
 
 namespace Chim\Core\DbManager\Dao;
 
+use Chim\Core\Entities\System\NpcBiographyImport;
+use Chim\Core\Entities\System\NpcBiographyTemplate;
 use Chim\Core\Entities\System\NpcProfileValues;
+use Chim\Lib\Logger;
 use DateTimeImmutable;
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
@@ -29,11 +32,13 @@ class NpcBiographyImportDAO
         'speechstyle' => 'speechstyle',
         'appearance' => 'appearance',
         'occupation' => 'occupation',
+        'relationships' => 'relationships',
         'goals' => 'goals',
         'voiceid' => 'voiceid',
+        'oghma_knowledge_tags' => 'oghma_knowledge_tags',
     ];
 
-    public const CATALOG_COLUMNS = ['core', 'npc_static_bio', 'skills', 'personality', 'speechstyle', 'appearance', 'occupation', 'goals', 'voiceid'];
+    public const CATALOG_COLUMNS = ['core', 'npc_static_bio', 'skills', 'personality', 'speechstyle', 'appearance', 'occupation', 'goals', 'voiceid', 'oghma_knowledge_tags'];
 
     // The digest query of data/npc_biographies.md, over every column in the documented order.
     private const DIGEST_SQL = 'SELECT count(*) AS row_count, encode(sha256(convert_to(string_agg(json_build_array('
@@ -55,21 +60,32 @@ class NpcBiographyImportDAO
     /**
      * Runs the catalog SQL file in this session and returns the row count and digest of what it loaded.
      *
-     * The file holds its own transaction, so it must not run inside another
-     * one. When it fails part way, its transaction is rolled back here and the
-     * error is passed on.
+     * The standalone loader owns its transaction. During migration the supplied
+     * connection already owns one, so only run the bundled file's inner SQL.
      *
      * @return array{row_count: int, digest: string}
      */
-    public static function loadCatalog(string $sql): array
+    public static function loadCatalog(string $sql, ?Connection $connection = null): array
     {
-        $connection = self::connection();
-        if ($connection->isTransactionActive()) {
+        $migration = $connection !== null;
+        $connection ??= self::connection();
+        if ($migration) {
+            // Never commit or roll back the migration runner's transaction.
+            $start = strpos($sql, "\nBEGIN;");
+            $sql = rtrim($sql);
+            if (!$connection->isTransactionActive() || $start === false || !str_ends_with($sql, "\nCOMMIT;")) {
+                throw new LogicException('Expected a wrapped biography catalog inside a migration.');
+            }
+            $sql = substr($sql, $start + strlen("\nBEGIN;"), -strlen("\nCOMMIT;"));
+        } elseif ($connection->isTransactionActive()) {
             throw new LogicException('The biography catalog must be loaded outside a transaction.');
         }
         try {
             $connection->executeStatement($sql);
         } catch (Throwable $exception) {
+            if ($migration) {
+                throw $exception;
+            }
             try {
                 $connection->executeStatement('ROLLBACK');
             } catch (Throwable) {
@@ -198,8 +214,90 @@ class NpcBiographyImportDAO
         return $byName;
     }
 
+    // Catalog keys retain apostrophes and hyphens. Fold typographic variants before the indexed lookup.
+    private const NAME_MATCH_SQL = <<<'SQL'
+        SELECT n.canonical_name, a.character_id, a.plugin, a.refid, a.base_plugin, a.base_formid, a.race,
+               a.template_plugin, a.template_formid, b.npc_name, b.race AS expected_race, b.reason,
+               EXISTS (SELECT 1 FROM core_npc_biography_stock s
+                       WHERE (s.plugin, s.refid) = (a.plugin, a.refid)
+                          OR (s.base_plugin, s.base_formid) = (a.base_plugin, a.base_formid)
+                             AND s.npc_name <> b.npc_name) AS known_identity,
+               (EXISTS (SELECT 1 FROM core_npc_biography_stock s JOIN core_npc_actor x
+                        USING (plugin, refid, base_plugin, base_formid) WHERE s.npc_name = b.npc_name)
+                OR EXISTS (SELECT 1 FROM core_npc_actor x JOIN core_npc_biography_stock s
+                           USING (plugin, refid, base_plugin, base_formid) WHERE x.character_id = a.character_id)) AS exact_registered
+        FROM core_npc_actor a JOIN core_npc n USING (character_id)
+        JOIN core_npc_biography_name b ON b.npc_name = regexp_replace(
+            translate(lower(trim(n.canonical_name)), '’‘‐‑–—', '''''----'), '[[:space:]]+', '_', 'g')
+        WHERE a.plugin <> ''
+        SQL;
+
+    /** Only a stable actor and an unambiguous catalog key can substitute for a reviewed placement. */
+    private static function nameRejection(array $actor): ?string {
+        if (!$actor['plugin'] || !$actor['base_plugin'] || !$actor['base_formid']
+            || str_starts_with($actor['refid'], 'FF') || str_starts_with($actor['base_formid'], 'FF')
+            || $actor['template_plugin'] !== null || $actor['template_formid'] !== null) {
+            return 'runtime_or_template';
+        }
+        if ($actor['known_identity'] || $actor['exact_registered']) {
+            return 'identity_conflict';
+        }
+        if ($actor['reason'] !== null || preg_match('/(?:^|_)(guard|bandit|soldier|watchman)$/', $actor['npc_name'])) {
+            return $actor['reason'] ?? 'generic_name';
+        }
+        // A missing race cannot establish a family for a name-only match.
+        $stored = self::raceFamily((string) $actor['race']);
+        return $stored !== '' && $stored === self::raceFamily((string) $actor['expected_race'])
+            ? null : 'race_family_mismatch';
+    }
+
+    /** Compare editor IDs without child or vampire variants, keeping the beast races separate. */
+    private static function raceFamily(string $race): string {
+        $race = preg_replace('/race(child)?(vampire)?$/', '', strtolower(trim($race)));
+        return match ($race) {
+            'nord', 'imperial', 'redguard', 'breton', 'elder' => 'human',
+            'darkelf', 'highelf', 'woodelf', 'snowelf' => 'elf',
+            default => $race,
+        };
+    }
+
+    /** Apply a cached stock row inside the transaction that just created this NPC and its only actor. */
+    public static function applyStock(Connection $connection, int $characterId, string $plugin, string $refId): void {
+        $entry = $connection->fetchAssociative(
+            'SELECT b.*, a.character_id, a.race AS actor_race FROM core_npc_biography_stock b '
+            . 'JOIN core_npc_actor a USING (plugin, refid, base_plugin, base_formid) '
+            . 'WHERE b.plugin = ? AND b.refid = ? AND a.character_id = ?',
+            [$plugin, $refId, $characterId]
+        );
+        if ($entry === false) {
+            $actor = $connection->fetchAssociative(self::NAME_MATCH_SQL . ' AND a.character_id = ? AND a.plugin = ? AND a.refid = ?',
+                [$characterId, $plugin, $refId]);
+            if ($actor === false) {
+                return;
+            }
+            $reason = self::nameRejection($actor);
+            if ($reason !== null) {
+                Logger::log(Logger::INFO, 'NpcRegistration', [
+                    'character_id' => $characterId, 'npc_name' => $actor['npc_name'], 'stock_biography_skipped' => $reason,
+                ]);
+                return;
+            }
+            $entry = ['race' => $actor['expected_race'], 'by_name' => true] + $actor;
+            $entry['fields'] = $connection->fetchOne(
+                'SELECT coalesce(s.fields, b.fields) FROM core_npc_biography_name b
+                 LEFT JOIN core_npc_biography_stock s USING (npc_name) WHERE b.npc_name = ?', [$entry['npc_name']]
+            );
+        } else {
+            // Keep the observed race distinct from the reviewed one.
+            $actor = ['race' => $entry['actor_race']] + $entry;
+        }
+        $fields = json_decode($entry['fields'], true, 32, JSON_THROW_ON_ERROR);
+        self::importOne($connection, $entry, $actor, $fields, 1, true, true,
+            NpcBiographyImport::CATALOG_DIGEST, new DateTimeImmutable(), false);
+    }
+
     /**
-     * Plans, and with $apply writes, the import of every mapped row, in one transaction.
+     * Plans or applies the catalog and its eligible name matches in one transaction.
      *
      * $map lists the reviewed identities (npc_name, plugin, refid,
      * base_plugin, base_formid). $selected limits the rows reported and
@@ -212,6 +310,7 @@ class NpcBiographyImportDAO
      *
      * @param list<array{npc_name: string, plugin: string, refid: string, base_plugin: string, base_formid: string}> $map
      * @param array<string, true>|null $selected npc_name => true, or null for every row.
+     * @param list<array<string, mixed>> $unmappedRows Catalog keys without a reviewed placement.
      * @param array<string, array<string, string|null>>|null $sourceRows
      * @return list<array<string, mixed>>
      */
@@ -222,22 +321,47 @@ class NpcBiographyImportDAO
         bool $fillNull,
         string $catalogDigest,
         DateTimeImmutable $now,
-        ?array $sourceRows = null
+        ?array $sourceRows = null,
+        array $unmappedRows = []
     ): array {
         $connection = self::connection();
 
-        return $connection->transactional(static function () use ($connection, $map, $selected, $apply, $fillNull, $catalogDigest, $now, $sourceRows): array {
+        return $connection->transactional(static function () use ($connection, $map, $selected, $apply, $fillNull, $catalogDigest, $now, $sourceRows, $unmappedRows): array {
             // Every key is locked in one order, before its actor row, as the other actor writers do.
             usort($map, static fn (array $a, array $b): int => [$a['plugin'], $a['refid']] <=> [$b['plugin'], $b['refid']]);
             $actors = [];
             foreach ($map as $entry) {
                 NpcActorDAO::lockActorKey($connection, $entry['plugin'], $entry['refid']);
                 $actor = $connection->fetchAssociative(
-                    'SELECT character_id, base_plugin, base_formid FROM core_npc_actor WHERE plugin = :plugin AND refid = :refId FOR SHARE',
+                    'SELECT character_id, race, base_plugin, base_formid FROM core_npc_actor WHERE plugin = :plugin AND refid = :refId FOR SHARE',
                     ['plugin' => $entry['plugin'], 'refId' => $entry['refid']]
                 );
                 if ($actor !== false) {
                     $actors[$entry['npc_name']] = $actor;
+                }
+            }
+            if ($sourceRows === null) {
+                // Resolve all exact placements before considering names, even with --only.
+                $map = array_column([...$map, ...$unmappedRows], null, 'npc_name');
+                $candidates = $connection->fetchAllAssociative(
+                    self::NAME_MATCH_SQL . ' ORDER BY a.plugin, a.refid FOR SHARE OF a'
+                );
+                foreach ($candidates as $candidate) {
+                    $name = $candidate['npc_name'];
+                    if (!isset($map[$name]) || (isset($actors[$name]) && !isset($map[$name]['by_name']))) {
+                        continue;
+                    }
+                    $reason = self::nameRejection($candidate);
+                    if (isset($actors[$name])) {
+                        if ($reason === null) {
+                            $map[$name]['rejection'] = 'ambiguous_name';
+                        }
+                        continue;
+                    }
+                    $map[$name] = ['by_name' => true, 'race' => $candidate['expected_race'], 'rejection' => $reason] + $candidate;
+                    if ($reason === null) {
+                        $actors[$name] = $candidate;
+                    }
                 }
             }
             $rowsPerCharacter = [];
@@ -252,7 +376,11 @@ class NpcBiographyImportDAO
                 if ($selected !== null && !isset($selected[$name])) {
                     continue;
                 }
-                $result = ['npc_name' => $name, 'plugin' => $entry['plugin'], 'refid' => $entry['refid']];
+                $result = ['npc_name' => $name, 'plugin' => $entry['plugin'] ?? null, 'refid' => $entry['refid'] ?? null];
+                if (isset($entry['rejection'])) {
+                    $results[] = $result + ['outcome' => 'rejected', 'reason' => $entry['rejection']];
+                    continue;
+                }
                 $actor = $actors[$name] ?? null;
                 if ($actor === null) {
                     $results[] = $result + ['outcome' => 'not_registered'];
@@ -260,6 +388,17 @@ class NpcBiographyImportDAO
                 }
                 $characterId = (int) $actor['character_id'];
                 $result['character_id'] = $characterId;
+                // The stock backfill respects an explicit application or a currently enabled template.
+                if ($sourceRows === null && $connection->fetchOne(
+                    'SELECT 1 FROM core_npc_biography_application WHERE character_id = ?
+                     UNION ALL SELECT 1 FROM core_npc_biography_template WHERE enabled = 1 AND deleted = 0 AND target_key IN (?, ?)',
+                    [$characterId,
+                        NpcBiographyTemplate::targetKey(['kind' => 'actor', 'plugin' => $entry['plugin'], 'formid' => $entry['refid']]),
+                        NpcBiographyTemplate::targetKey(['kind' => 'base', 'plugin' => $entry['base_plugin'], 'formid' => $entry['base_formid']])]
+                )) {
+                    $results[] = $result + ['outcome' => 'rejected', 'reason' => 'template_precedence'];
+                    continue;
+                }
                 $results[] = $result + self::importOne(
                     $connection, $entry, $actor, $catalog[$name] ?? null, $rowsPerCharacter[$characterId], $apply, $fillNull, $catalogDigest, $now, $sourceRows !== null
                 );
@@ -293,12 +432,19 @@ class NpcBiographyImportDAO
         if ($catalogRow === null) {
             return ['outcome' => 'rejected', 'reason' => 'catalog_row_missing'];
         }
-        // The registered base record must be exactly the mapped one; an unknown base is never trusted.
+        // Name candidates carry their actual placement. Reviewed entries must also match the registered base.
         if ($actor['base_plugin'] === null || $actor['base_formid'] === null) {
             return ['outcome' => 'rejected', 'reason' => 'base_unknown'];
         }
         if ($actor['base_plugin'] !== $entry['base_plugin'] || $actor['base_formid'] !== $entry['base_formid']) {
             return ['outcome' => 'rejected', 'reason' => 'base_mismatch', 'stored_base' => "{$actor['base_plugin']}:{$actor['base_formid']}"];
+        }
+        $byName = isset($entry['by_name']);
+        $match = ['outcome' => $byName ? 'imported_by_name' : 'imported'];
+        if (!$fromCsv && trim((string) $actor['race']) !== '' && strcasecmp(trim($actor['race']), $entry['race']) !== 0) {
+            $match['outcome'] = $byName ? 'imported_by_name' : 'imported_with_race_override';
+            $match['stored_race'] = $actor['race'];
+            $match['catalog_race'] = $entry['race'];
         }
         if ($rowsForCharacter > 1) {
             return ['outcome' => 'rejected', 'reason' => 'character_mapped_twice'];
@@ -306,18 +452,26 @@ class NpcBiographyImportDAO
 
         $columns = implode(', ', array_keys(self::FIELDS));
         $npc = $connection->fetchAssociative(
-            "SELECT lock_profile, {$columns} FROM core_npc WHERE character_id = :characterId FOR UPDATE",
+            "SELECT canonical_name, lock_profile, skills, {$columns} FROM core_npc WHERE character_id = :characterId FOR UPDATE",
             ['characterId' => $characterId]
         );
         if ($npc === false) {
             return ['outcome' => 'rejected', 'reason' => 'missing_character'];
         }
-        $ledger = $connection->fetchAllAssociative(
-            'SELECT character_id, npc_name FROM core_npc_biography_import WHERE character_id = :characterId OR npc_name = :name FOR UPDATE',
-            ['characterId' => $characterId, 'name' => $entry['npc_name']]
+        if ($byName && $npc['canonical_name'] !== $actor['canonical_name']) {
+            return ['outcome' => 'rejected', 'reason' => 'name_changed'];
+        }
+        // Concurrent registrations can now compete for the same name on distinct actor keys.
+        $connection->fetchOne('SELECT npc_name FROM core_npc_biography_name WHERE npc_name = ? FOR UPDATE', [$entry['npc_name']]);
+        $ledger = $connection->fetchAssociative(
+            "SELECT character_id, npc_name FROM core_npc_biography_import
+             WHERE character_id = :characterId OR (npc_name = :name
+                AND (:byName = 1 OR match_report->>'outcome' IS DISTINCT FROM 'imported_by_name'))
+             ORDER BY (character_id = :characterId) DESC LIMIT 1 FOR UPDATE",
+            ['characterId' => $characterId, 'name' => $entry['npc_name'], 'byName' => (int) $byName]
         );
-        foreach ($ledger as $record) {
-            $same = (int) $record['character_id'] === $characterId && $record['npc_name'] === $entry['npc_name'];
+        if ($ledger !== false) {
+            $same = (int) $ledger['character_id'] === $characterId && $ledger['npc_name'] === $entry['npc_name'];
 
             return $same
                 ? ['outcome' => 'already_imported']
@@ -327,10 +481,17 @@ class NpcBiographyImportDAO
             return ['outcome' => 'rejected', 'reason' => 'profile_locked'];
         }
 
+        // NPC prompts already append stored legacy skills after the background.
+        if (trim((string) $npc['skills']) !== '') {
+            $catalogRow['skills'] = null;
+        }
         $fields = [];
         $fill = [];
         $kept = [];
         foreach (self::FIELDS as $column => $source) {
+            if ($column === 'relationships' && $fromCsv) {
+                continue;
+            }
             $value = self::sourceValue($catalogRow, $source);
             if ($npc[$column] !== null) {
                 // Any stored value is kept, an empty one included.
@@ -346,23 +507,20 @@ class NpcBiographyImportDAO
                 $fill[$column] = $value;
             }
         }
-        $report = ['fields' => $fields];
+        $report = $match + ['fields' => $fields];
         // A CSV row that fills nothing is not recorded, so it never uses up the one import.
         if (!$fillNull || ($fill === [] && $fromCsv)) {
             return ['outcome' => $fill === [] ? 'nothing_to_fill' : 'needs_fill_null'] + $report;
         }
         if (!$apply) {
-            return ['outcome' => 'would_import'] + $report;
+            return ['outcome' => 'would_import', 'match' => $match['outcome']] + $report;
         }
 
-        foreach ($fill as $column => $value) {
-            $updated = $connection->executeStatement(
-                "UPDATE core_npc SET {$column} = :value WHERE character_id = :characterId AND {$column} IS NULL",
-                ['value' => $value, 'characterId' => $characterId],
-                is_array($value) ? ['value' => Types::JSON] : []
-            );
-            if ($updated !== 1) {
-                throw new LogicException("NPC {$characterId} changed {$column} while it was locked.");
+        // The row is still locked. Write the selected NULL columns together, including structured goals.
+        if ($fill !== []) {
+            $types = isset($fill['goals']) ? ['goals' => Types::JSON] : [];
+            if ($connection->update('core_npc', $fill, ['character_id' => $characterId], $types) !== 1) {
+                throw new LogicException("NPC {$characterId} changed while it was locked.");
             }
         }
         $connection->insert('core_npc_biography_import', [
@@ -373,12 +531,13 @@ class NpcBiographyImportDAO
             'base_plugin' => $entry['base_plugin'],
             'base_formid' => $entry['base_formid'],
             'catalog_digest' => $catalogDigest,
+            'match_report' => $match,
             'filled' => array_keys($fill),
             'kept' => $kept,
             'imported_at' => $now,
-        ], ['filled' => Types::JSON, 'kept' => Types::JSON, 'imported_at' => Types::DATETIME_IMMUTABLE]);
+        ], ['match_report' => Types::JSON, 'filled' => Types::JSON, 'kept' => Types::JSON, 'imported_at' => Types::DATETIME_IMMUTABLE]);
 
-        return ['outcome' => 'imported'] + $report;
+        return $report;
     }
 
     /**
@@ -406,7 +565,8 @@ class NpcBiographyImportDAO
         if ($names === []) {
             return [];
         }
-        $columns = implode(', ', self::CATALOG_COLUMNS);
+        // Stock relationship text is retained as supplied. CSV relationship input remains ignored.
+        $columns = implode(', ', [...self::CATALOG_COLUMNS, 'relationships']);
         $rows = $connection->fetchAllAssociative(
             "SELECT npc_name, {$columns} FROM pg_temp.npc_biographies WHERE npc_name IN (:names)",
             ['names' => $names],

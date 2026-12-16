@@ -17,13 +17,19 @@ objective instance and outcome in a load as `quest.objective_displayed`, with th
 the objective text as the journal words it, aliases filled in (`QuestJournal::objectiveText`). A change
 whose journal row or text cannot be read without doubt is dropped and logged (`quest_memory_dropped`).
 
-## Tracked quests
+## Journal quests
 
-`quest.journal` carries the tracked quests and their open objectives (`QuestJournal::readActive`, the same
-bounds as the direct-line journal reading). Every 5 s the player update compares the followers present;
+`quest.journal` carries every quest the journal shows (displayed, running, incomplete, ordinary quest
+form) with its open objectives and `active`, the journal's tracked flag (`QuestJournal::readJournal`, the
+same bounds as the direct-line journal reading: 10 objectives, 2500 bytes, 512 bytes each). The tracked
+quests come first, then the rest in journal order. The scan reads the tracked quests in a first pass and
+the others in a second, sharing one 4 ms deadline and the first 256 journal rows, so an untracked or
+miscellaneous quest never takes the place of a tracked one. `quests.active.get` still reads the tracked
+quests only (`QuestJournal::readActive`). Every 5 s the player update compares the followers present;
 the journal is read only when they changed (the same twice in a row) or something marked it: an objective
 change, a quest stage, the journal menu closing, a new load. It is sent only when the reading or its
-followers differ from the last one sent. When no follower is left, an empty reading ends the old one.
+followers differ from the last one sent; `active` is part of the reading, so tracking or untracking a
+quest sends it again. When no follower is left, an empty reading ends the old one.
 
 ## Limits
 

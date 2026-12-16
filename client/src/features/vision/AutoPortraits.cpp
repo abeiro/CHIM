@@ -6,6 +6,8 @@
 #include "core/Config.h"
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
+#include "features/npcs/ObjectNpcs.h"
+#include "features/npcs/NpcRegistration.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 
@@ -128,17 +130,30 @@ namespace chim {
     bool AutoPortraits::start(const std::string& argRid, bool argRefresh) {
         // The registry's live handle names the actor of this load; an unloaded, far, dead or disabled one waits.
         const auto agent = AgentRegistry::get().find(argRid);
-        if (!agent || agent->state != Agent::State::MANAGED || agent->actorHandle == 0) {
+        if (!agent || agent->state != Agent::State::MANAGED) {
             return false;
         }
-        const auto actor = RE::Actor::LookupByHandle(agent->actorHandle);
-        const auto* player = RE::PlayerCharacter::GetSingleton();
-        if (!actor || !player || !actor->Is3DLoaded() || actor->IsDisabled() || actor->IsDead() || actor->IsDeleted() ||
-            actor->GetPosition().GetDistance(player->GetPosition()) > MAX_DISTANCE) {
+        RE::NiPointer<RE::TESObjectREFR> subject;
+        if (agent->kind == NpcRegistration::OBJECT_KIND) {
+            for (const auto& object : ObjectNpcs::around(MAX_DISTANCE)) {
+                if (object.rid == argRid) {
+                    subject.reset(RE::TESForm::LookupByID<RE::TESObjectREFR>(object.reference));
+                    break;
+                }
+            }
+        } else if (agent->actorHandle) {
+            const auto actor = RE::Actor::LookupByHandle(agent->actorHandle);
+            const auto* player = RE::PlayerCharacter::GetSingleton();
+            if (actor && player && actor->Is3DLoaded() && !actor->IsDisabled() && !actor->IsDead() && !actor->IsDeleted() &&
+                actor->GetPosition().GetDistance(player->GetPosition()) <= MAX_DISTANCE) {
+                subject = actor;
+            }
+        }
+        if (!subject) {
             return false;
         }
-        const auto name = Text::limit(Text::from(actor->GetDisplayFullName()), 64);
-        const auto started = ManualCapture::get().startHeadshot(*actor, argRefresh, [this, argRid, argRefresh, name](const std::string& argImageId, bool argStored) {
+        const auto name = Text::limit(agent->name, 64);
+        const auto started = ManualCapture::get().startHeadshot(*subject, argRefresh, [this, argRid, argRefresh, name](const std::string& argImageId, bool argStored) {
             running = false;
             nextCheck = std::chrono::steady_clock::now() + PAUSE_AFTER;
             {

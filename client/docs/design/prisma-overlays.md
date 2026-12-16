@@ -144,9 +144,11 @@ Trading itself is still offered only on Skyrim SE 1.6.1170 (`ConfirmedTrading::i
   `{"opening", "answer": "buy" | "give" | "cancel"}`. An NPC action question (`ConfirmationView::openAction`,
   used by attack, brawl and surrender) echoes `"confirm" | "cancel"`.
 - The state native code sends is `{"opening", "status": "open", "kind": "purchase" | "payment" | "arrest" |
-  "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "newPlaythrough", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
-  without a known kind. Page version `12` (`window.chim4ConfirmationVersion`,
-  `ConfirmationView::PAGE_VERSION`). Earlier pages use the native message-box fallback.
+  "rollback" | "rollbackDelete" | "action" | "narrator" | "plugin" | "version" | "incompatible" | "pluginIssues" | "connection" | "newPlaythrough", "message"}` or `{"opening", "status": "closed"}`. The page shows nothing for an open state
+  without a known kind. Page version `13` (`window.chim4ConfirmationVersion`,
+  `ConfirmationView::PAGE_VERSION`). Earlier pages use the caller's native fallback.
+- Connection, version and plugin warnings share one pausing, dismiss-only dialog. A connection
+  failure waits for a free screen. Recovery withdraws only the connection warning and stays in chat.
 - The page retires the opening before it sends, and native code retires it before it reports,
   so a double click or a late answer finds no dialog. An answer of an earlier page load, an
   earlier opening or an unknown value is logged and ignored.

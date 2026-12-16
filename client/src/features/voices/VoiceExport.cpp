@@ -314,6 +314,47 @@ namespace chim {
         }
     }
 
+    void VoiceExport::warmListener(const std::string& argVoiceId, std::int64_t argCharacterId) {
+        // Try the server's existing sample now. Retry on upload if it was still missing.
+        listenerVoice = voiceKey(argVoiceId);
+        listenerCharacter = argCharacterId;
+        if (warming) {
+            retryWarm = true;
+            return;
+        }
+        if (listenerVoice.empty()) {
+            return;
+        }
+        const nlohmann::json body{{"type", "tts.warm_voice"}, {"voice_id", listenerVoice}, {"character_id", listenerCharacter}};
+        retryWarm = false;
+        warming = true;
+        try {
+            std::thread([this, request = body.dump()]() {
+                try {
+                    const auto result = ApiClient::get().postVoiceSample(request, {});
+                    if (result.status != 200 && result.status != 400) {
+                        spdlog::debug("npc_voice_warm_unavailable status={}", result.status);
+                    }
+                } catch (const std::exception&) {
+                    spdlog::debug("npc_voice_warm_failed");
+                }
+                // Coalesce uploads and new targets into at most one pending request.
+                if (!GameTask::add(SKSE::GetTaskInterface(), [this]() {
+                    warming = false;
+                    if (std::exchange(retryWarm, false)) {
+                        warmListener(listenerVoice, listenerCharacter);
+                    }
+                })) {
+                    // A full game queue must not disable future warm-ups for this session.
+                    warming = false;
+                }
+            }).detach();
+        } catch (const std::system_error&) {
+            warming = false;
+            spdlog::debug("npc_voice_warm_worker_unavailable");
+        }
+    }
+
     void VoiceExport::sendForNpc(const std::string& argVoiceId, RE::FormID argActorId) {
         // Registration may run outside the game thread, so the lookup runs in a game-thread task. A
         // bundled sample is sent as it is; any other voice type has its lines ranked, so the best
@@ -580,6 +621,9 @@ namespace chim {
         npcBusy = false;
         if (argStatus == 200) {
             spdlog::info("npc_voice_sample_sent voice={} result={}", argVoiceId, argType);
+            if (argVoiceId == listenerVoice) {
+                warmListener(argVoiceId, listenerCharacter);
+            }
         } else {
             spdlog::warn("npc_voice_sample_upload_failed voice={} status={} error={}", argVoiceId, argStatus, argError);
             npcVoicesHandled.erase(argVoiceId);

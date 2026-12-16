@@ -35,6 +35,16 @@ final class NpcBiographyGeneration
         return NpcBiographyGenerationDAO::findSubject($characterId);
     }
 
+    /** Stop scheduling a fully written or template-protected object. */
+    public static function retireObject(int $characterId): void {
+        NpcBiographyGenerationDAO::retireObject($characterId);
+    }
+
+    /** Newly created objects need their first profile before they have spoken. */
+    public static function pendingObjects(array $skip, int $limit): array {
+        return NpcBiographyGenerationDAO::pendingObjects($skip, $limit);
+    }
+
     /**
      * Returns up to $limit NPCs the Generate biography action would accept that spoke at least $minLines lines of the playthrough, lowest ID first.
      *

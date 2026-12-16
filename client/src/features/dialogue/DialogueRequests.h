@@ -35,9 +35,11 @@ namespace chim {
         // routing.reason: "crosshair" or "nearest".
         const char* reason = "nearest";
         // The group joining (isGroupMember) of the pinned listener when it was chosen from a group
-        // conversation; 0 when no group was chosen then. A spoken line is only sent while that joining
-        // still holds, or, with 0, while no group conversation leaves the pinned NPC out.
+        // conversation; 0 for an outsider or no group. A spoken line is only sent while that joining
+        // still holds, or the aimed newcomer can join the original group.
         std::uint64_t groupJoined = 0;
+        // Existing joins at press time for an aimed outsider. Only a delivered line may add them.
+        std::vector<std::uint64_t> aimedGroup;
         std::size_t otherListeners = 0;
         // The rid of an object NPC (ObjectNpcs) chosen instead of an actor; listenerId is then its reference and
         // listenerHandle stays empty. Empty for an actor.
@@ -316,7 +318,7 @@ namespace chim {
             std::string& argProblem, std::string* argNoteId = nullptr);
 
         // Name of the NPC who would answer now, or empty when nobody would.
-        static std::string describeTarget(std::uint32_t& argActorHandle);
+        static std::string describeTarget(std::uint32_t& argActorHandle, std::string& argRid);
 
         // Game thread, as CHIM Chat opens. The NPC under the crosshair who can answer becomes the one this opening's
         // typed lines go to, joining a group conversation they are not in. Looking at nobody keeps the ordinary choice.
@@ -324,11 +326,11 @@ namespace chim {
 
         // The NPC who would answer a line now, chosen like sendPlayerLine does, with the session of the
         // ready epoch. Nothing when no game is ready or nobody can listen; argProblem then says why, for
-        // the player. argGroup limits a spoken line's listener to the group conversation, as for a typed line.
+        // the player. argGroup prefers group members without aim. argPushToTalk records a possible join.
         // argObjects lets an object NPC under the crosshair or held (ObjectNpcs) be chosen first, for a spoken line,
         // and the nearest object NPC within hearing be chosen when no actor can answer.
         static std::optional<DialogueTarget> prepareTarget(std::string& argProblem, bool argPinListener = false, bool argGroup = false,
-            bool argObjects = false);
+            bool argObjects = false, bool argPushToTalk = false);
 
         // Game thread. A reply addressed to an object NPC lost its object (unloaded, moved or its base changed
         // container): stops waiting replies like Cancel reply does, without a chat line.
@@ -343,11 +345,11 @@ namespace chim {
         // "connection", "cell"}, the members first, then other eligible NPCs nearby by distance, with the
         // conversation's connection epoch and player cell as decimal text. Members that left are dropped first,
         // and a group of another session, server connection or player cell is ended, with a chat line each.
-        static nlohmann::json groupChoices(const LoadSession& argSession);
+        static nlohmann::json groupChoices(const LoadSession& argSession, bool argMembersOnly);
 
         // The NPCs the player can choose to talk to, nearest first and within hearingRange(): an array of {"rid",
-        // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES. Game thread only.
-        static nlohmann::json targetChoices();
+        // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES actors plus the bounded object list. Game thread only.
+        static nlohmann::json targetChoices(std::uint32_t argListenerHandle);
 
         // Makes the NPC argRid the one who answers, while they can still hear the player; "" goes back to the NPC
         // looked at, then the nearest. Lasts for this load. Returns false with argProblem when refused. Game thread only.
@@ -515,8 +517,8 @@ namespace chim {
 
         // The NPC under the crosshair when it can listen, else the nearest one; nullptr when nobody can.
         // argReason becomes "crosshair" or "nearest" (routing.reason). With argGroup and a group
-        // conversation, only its members are chosen: the one under the crosshair, else the nearest.
-        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false, bool argVoice = false);
+        // conversation, argAddress allows an aimed outsider. The nearest fallback stays in the group.
+        static RE::Actor* chooseListener(const char*& argReason, bool argGroup = false, bool argVoice = false, bool argAddress = false);
 
         // Nearest living, loaded NPC of a managed kind within MAX_LISTENER_DISTANCE, or nullptr.
         static RE::Actor* nearestListener();

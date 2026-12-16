@@ -165,6 +165,7 @@ add_commonlibsse_plugin(
 		src/features/rpc/QuestProgressRpc.cpp src/features/rpc/QuestProgressRpc.h
 		src/features/rpc/ActiveQuestsRpc.cpp src/features/rpc/ActiveQuestsRpc.h
 		src/features/npcs/CharacterCreator.cpp src/features/npcs/CharacterCreator.h src/features/npcs/CharacterAssets.h
+		src/features/npcs/CreatorPreviews.cpp src/features/npcs/CreatorPreviews.h
 		src/features/quests/QuestAssets.cpp src/features/quests/QuestAssets.h
 		src/features/quests/QuestProgress.cpp src/features/quests/QuestProgress.h
 		src/features/quests/QuestObjectiveComments.cpp src/features/quests/QuestObjectiveComments.h src/features/quests/QuestCommentQueue.h
@@ -293,6 +294,7 @@ add_commonlibsse_plugin(
 		src/features/vision/UseSoulGaze.cpp src/features/vision/UseSoulGaze.h
 		src/features/vision/BackgroundVision.cpp src/features/vision/BackgroundVision.h
 		src/skyrim/ActorsInView.cpp src/skyrim/ActorsInView.h
+		src/skyrim/Phantasm.cpp src/skyrim/Phantasm.h
 		src/skyrim/NpcSurroundings.cpp src/skyrim/NpcSurroundings.h
 		src/skyrim/PerceptionScan.cpp src/skyrim/PerceptionScan.h
 		src/skyrim/ActorActivity.cpp src/skyrim/ActorActivity.h

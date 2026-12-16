@@ -2,42 +2,21 @@
 /* The page head is the shared bar (.chim-page-head, page-shell.css). */
 
 /* Flat neutral sections with a divided heading, matching the donor settings cards. */
-.narration-page .connector-card, .narration-page .narration-layout .llm-left { margin-bottom: 10px; padding: 14px; border: 1px solid #404040; border-radius: 6px; background: #232323; box-shadow: none; }
-.narration-page .narration-layout .llm-left { gap: 8px; margin-bottom: 0; }
+.narration-page .connector-card { margin-bottom: 10px; padding: 14px; border: 1px solid #404040; border-radius: 6px; background: #232323; box-shadow: none; }
 .narration-page .connector-title { margin: 0; color: #e8e8e8; font-size: 1.05rem; font-weight: normal; line-height: 1.25; letter-spacing: .5px; }
 /* MagicCards has a near-zero space glyph; keep multi-word headings readable. */
-.narration-page .connector-title, .narration-page h3, .narration-dialog h2 { word-spacing: 5px; }
+.narration-page .connector-title, .narration-page h3 { word-spacing: 5px; }
 .narration-page h3 { color: #e8e8e8; font-family: MagicCards, serif; font-size: 1.05rem; font-weight: normal; line-height: 1.25; letter-spacing: .5px; }
-.narration-page .connector-card > .connector-title, .narration-page .connector-card > h3, .narration-card-head { margin: 0 0 10px; padding: 0 0 7px; border-bottom: 1px solid #3b352e; }
+.narration-page .connector-card > .connector-title, .narration-page .connector-card > h3 { margin: 0 0 10px; padding: 0 0 7px; border-bottom: 1px solid #3b352e; }
 .narration-page .hint { margin: 4px 0 0; color: #aaa; font-size: .8rem; line-height: 1.4; }
-
-.narration-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.narration-card-head .narration-push { margin-left: auto; }
 
 .narration-tag { display: inline-flex; align-items: center; gap: 5px; padding: 1px 8px; border: 1px solid #404040; border-radius: 999px; background: #2b2b2b; color: #e9efff; font-size: 12px; line-height: 1.5; white-space: nowrap; }
 .narration-tag.is-muted { color: #b8b8b8; }
 .narration-tag.is-active { border-color: #42a36db3; background: #42a36d24; color: #8fd6ae; }
 .narration-tag.is-draft { border-color: #d5a849b3; background: #d5a8491f; color: #ecc877; }
 .narration-tag.is-warn { border-color: #c65353b3; background: #c653531f; color: #f0a3a3; }
+.narration-tag.is-pending { border-color: #5b8fd6b3; background: #5b8fd61f; color: #a9c8f2; }
 .narration-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-
-.narration-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0 0; color: #b8b8b8; }
-.narration-state.is-unavailable { border-color: #c6535380; }
-
-.narration-scope-list { display: grid; grid-template-columns: minmax(200px, 360px) minmax(0, 1fr); gap: 8px 20px; margin: 0; }
-.narration-scope-list dt, .narration-label { display: block; margin: 0 0 3px; color: #f27c11; font-size: .82rem; font-weight: 600; }
-.narration-scope-list dd { margin: 0; overflow-wrap: anywhere; }
-.narration-scope-list .narration-status { margin: 0; }
-
-/* Narrator list: settings.css .conn-li rows, with the browsed row marked by an inset bar. */
-.narration-page .narration-layout { gap: 12px; margin-bottom: 10px; }
-.narration-page .narration-list { margin: 0; padding: 0; list-style: none; }
-.narration-page .narration-row { display: grid; justify-content: stretch; justify-items: start; gap: 3px; width: 100%; padding: 7px 10px; border-color: #383838; border-radius: 5px; background: #202020; font: inherit; text-align: left; }
-.narration-page .narration-row:hover { border-color: #505050; background: #292929; }
-.narration-page .narration-row.active { border-color: #f27c11; background: #33291f; box-shadow: inset 3px 0 #f27c11; }
-.narration-row-name { color: #e8e8e8; font-size: 14px; font-weight: 700; overflow-wrap: anywhere; }
-.narration-row-sub { color: #aaa; font-size: 12px; overflow-wrap: anywhere; }
-.narration-row-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* Applied definition */
 .narration-dl { display: grid; grid-template-columns: 150px minmax(0, 1fr); margin: 6px 0 0; }
@@ -46,109 +25,17 @@
 .narration-dl dt { padding-right: 12px; color: #f27c11; font-size: .82rem; font-weight: 600; line-height: 1.6; }
 .narration-dl dd { line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; }
 .narration-dl dd small { display: block; color: #aaa; font-size: 12px; white-space: normal; }
-.narration-page code, .narration-id { padding: 1px 5px; border-radius: 4px; background: #1a1a1a; color: #d8d2c4; font: 13px Consolas, "Courier New", monospace; overflow-wrap: anywhere; }
+.narration-dl dd.is-muted { color: #b8b8b8; }
+.narration-page code { padding: 1px 5px; border-radius: 4px; background: #1a1a1a; color: #d8d2c4; font: 13px Consolas, "Courier New", monospace; overflow-wrap: anywhere; }
 
-/* Page-only draft beside the applied values */
-.narration-page .narration-draft { border-color: #d5a8498c; background: #272318; }
-.narration-change { display: grid; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
-.narration-change li { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); gap: 4px 12px; padding-top: 8px; border-top: 1px solid #d5a84933; line-height: 1.45; }
-.narration-change strong { color: #f27c11; font-size: .82rem; }
-.narration-change span { overflow-wrap: anywhere; white-space: pre-wrap; }
-.narration-change b { display: block; color: #b8b8b8; font-size: 11px; font-weight: 600; letter-spacing: .5px; text-transform: uppercase; }
-.narration-change .was { color: #b8b8b8; }
-.narration-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-
-/* Applied definition groups: the donor section titles, compact, above each ruled list. */
-.narration-def { margin-top: 6px; }
-.narration-page h3.narration-group-title { margin: 12px 0 0; padding: 0 0 5px; border-bottom: 1px solid #3b352e; color: #e8e8e8; font: 600 .9rem/1.3 Arial, sans-serif; letter-spacing: 0; word-spacing: 0; }
-.narration-def > .narration-group-title:first-child { margin-top: 4px; }
-.narration-def .narration-dl { margin-top: 2px; }
-
-/* Editor dialog: settings.css .transfer-dialog with the donor's grouped sections (player-narration.css
-   .content-section): Core Settings beside Profile & Voice, Character Description across both. The donor shell has no
-   shared dialog surface, so the editor states its own; it opens in the top layer, above the shell's sticky navbar. */
-.narration-dialog { box-sizing: border-box; max-width: calc(100vw - 2rem); max-height: calc(100dvh - 2rem); overflow: auto; border: 1px solid var(--chim-border, #3a3a3a); border-radius: 12px; background: var(--chim-surface-1, #242424); color: var(--chim-text, #e9efff); box-shadow: 0 18px 48px rgba(0, 0, 0, .42); }
-.narration-dialog::backdrop { background: rgba(0, 0, 0, .72); }
-.narration-dialog h2 { margin: 0; color: #f27c11; font-family: MagicCards, serif; font-weight: normal; }
-.narration-dialog .narration-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 10px; }
-.narration-dialog .narration-group { min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid #404040; border-radius: 6px; background: #232323; }
-.narration-dialog .narration-group.is-wide { grid-column: 1 / -1; }
-.narration-dialog .narration-group > legend { float: left; width: 100%; margin: 0 0 6px; padding: 0 0 7px; border-bottom: 1px solid #3b352e; color: #e8e8e8; font-size: 1.05rem; line-height: 1.25; }
-.narration-dialog .narration-group > legend + * { clear: both; }
-.narration-dialog .narration-field { min-width: 0; }
-.narration-dialog .narration-field label { margin: 8px 0 4px; color: #f27c11; font-size: .82rem; }
-.narration-dialog .narration-field .narration-label { margin: 8px 0 0; color: #f27c11; font-size: .82rem; font-weight: 600; letter-spacing: 0; text-transform: none; }
-.narration-dialog textarea { min-height: 4.5em; }
-.narration-dialog input, .narration-dialog select, .narration-dialog textarea { max-width: none; }
-.narration-dialog .narration-id { display: inline-block; margin-top: 10px; }
-.narration-dialog [aria-invalid="true"] { border-color: #c65353; }
 .narration-count { display: block; margin-top: 3px; color: #b8b8b8; font-size: 12px; }
 .narration-count.is-over { color: #ef8a8a; }
-.narration-dialog .narration-errors { margin: 10px 0; padding: 8px 12px; border: 1px solid #9d5f53; border-left-width: 4px; border-radius: 6px; background: #452622; color: #ffd8cf; }
-.narration-dialog .narration-errors ul { margin: 4px 0 0; padding-left: 18px; }
-.narration-dialog .narration-dialog-actions { flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid #343434; }
-/* Welcome: a checkbox beside a short minutes field, kept narrow. */
-.narration-dialog .narration-welcome > .hint { margin: 0; }
-.narration-dialog .narration-welcome-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 24px; }
-.narration-dialog .narration-welcome-row > .narration-field { flex: 0 1 auto; max-width: 100%; }
-.narration-dialog .narration-check { display: flex; align-items: center; gap: 8px; min-height: 2.25em; margin-top: 8px; }
-.narration-dialog .narration-check input { flex: 0 0 auto; width: 18px; height: 18px; margin: 0; }
-.narration-dialog .narration-field.narration-check label { margin: 0; }
-.narration-dialog #narration-f-welcome-cooldown { width: 8em; }
-.narration-dialog #narration-f-welcome-cooldown-hint { display: block; max-width: 34em; }
-.narration-dialog #narration-f-book-mode { width: auto; min-width: 14em; max-width: 100%; }
-.narration-dialog #narration-f-book-lines { width: 13em; max-width: 100%; }
-.narration-dialog #narration-f-book-mode-hint, .narration-dialog #narration-f-book-lines-hint { display: block; max-width: 30em; }
-.narration-dialog .narration-book-summary .narration-check { margin-top: 4px; }
-.narration-dialog #narration-f-books-only-hint { display: block; max-width: 40em; }
-.narration-dialog .narration-auto input[type="text"] { width: 8em; }
-.narration-dialog .narration-auto .narration-field > .hint { display: block; max-width: 22em; }
-/* Private narrator prompt (v24): one labelled text per key, a Clear button beside its label, and a plain state line. */
-.narration-dialog #narration-private-support:empty { display: none; }
-.narration-dialog .narration-private > #narration-private-support { margin-top: 6px; }
-.narration-dialog .narration-private-field { margin-top: 6px; }
-.narration-dialog .narration-private-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.narration-dialog .narration-private-head button { flex: 0 0 auto; margin: 4px 0; padding: 2px 12px; font-size: 12px; }
-.narration-dialog .narration-private-field > .hint { display: block; max-width: 46em; }
-.narration-private-state { display: block; margin-top: 3px; color: #d7d7d7; font-size: 12px; }
-.narration-private-state.is-clearing { color: #f2c26b; font-weight: 600; }
-.narration-dl dd.is-muted { color: #b8b8b8; }
-.narration-dl dd.narration-private-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* Live bridge (only when the server passes a bridge URL) */
-.narration-tag.is-pending { border-color: #5b8fd6b3; background: #5b8fd61f; color: #a9c8f2; }
-.narration-page .narration-bridge[aria-busy="true"] { opacity: .85; }
 .narration-page .connector-title[tabindex="-1"]:focus { outline: none; }
 .narration-page .connector-title[tabindex="-1"]:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738); outline-offset: 2px; }
-.narration-notice { margin: 8px 0 0; padding: 7px 10px; border: 1px solid #404040; border-left-width: 3px; border-radius: 6px; background: #1f1f1f; line-height: 1.45; overflow-wrap: anywhere; }
-.narration-notice.is-ok { border-color: #42a36d80; border-left-color: #42a36d; }
-.narration-notice.is-info { border-color: #5b8fd680; border-left-color: #5b8fd6; }
-.narration-notice.is-error { border-color: #c6535380; border-left-color: #c65353; color: #ffd8cf; }
-.narration-code-box { margin: 10px 0 0; padding: 10px 12px; border: 1px dashed #d5a849b3; border-radius: 8px; background: #272318; }
-.narration-page .narration-code { display: block; margin: 4px 0 0; padding: 6px 8px; font-size: 18px; letter-spacing: 1px; line-height: 1.5; user-select: all; overflow-wrap: anywhere; }
-.narration-steps { margin: 8px 0 0; padding-left: 22px; line-height: 1.5; }
-.narration-confirm { margin: 10px 0 0; padding: 8px 12px; border: 1px solid #c6535380; border-radius: 8px; background: #2a1f1f; }
-.narration-confirm p { margin: 0; line-height: 1.45; }
-.narration-confirm .narration-actions { margin-top: 8px; }
-.narration-page .narration-draft.is-uncertain { border-color: #c65353a6; }
-.narration-change li.is-empty { display: block; color: #b8b8b8; }
-.narration-page button[aria-disabled="true"] { cursor: progress; opacity: .6; }
-/* The donor theme greys every button with !important; destructive confirmations keep the theme's danger colours. */
-.narration-page button.danger, .narration-dialog button.danger { border-color: #bd5858 !important; background: var(--chim-danger-dark, #7d2b2b) !important; color: #fff !important; }
-@media (max-width: 900px) {
-    .narration-page .narration-layout, .narration-scope-list { grid-template-columns: minmax(0, 1fr); }
-    .narration-page .narration-layout .llm-left { max-height: none; }
-    .narration-change li { grid-template-columns: minmax(0, 1fr); }
-}
 @media (max-width: 560px) {
-    .narration-page .connector-card, .narration-page .narration-layout .llm-left { padding: 11px; }
-    .narration-dl, .narration-dialog .narration-form-grid { grid-template-columns: minmax(0, 1fr); }
+    .narration-page .connector-card { padding: 11px; }
+    .narration-dl { grid-template-columns: minmax(0, 1fr); }
     .narration-dl dt { padding-bottom: 2px; }
     .narration-dl dd { padding-top: 0; border-top: 0; }
-    .narration-dialog .narration-dialog-actions button { flex: 1 1 auto; }
-    .narration-page .narration-actions button { flex: 1 1 auto; }
-    .narration-page .narration-code { font-size: 16px; letter-spacing: .5px; }
-}
-@media (forced-colors: active) {
-    .narration-page .narration-row.active { outline: 2px solid Highlight; }
 }

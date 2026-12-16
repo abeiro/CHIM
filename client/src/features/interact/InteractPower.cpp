@@ -75,7 +75,7 @@ namespace chim {
     void InteractPower::fetch(std::uint64_t argGeneration) {
         // One GET per handshake or load. A newer request makes an older answer leave the cache alone.
         const auto mine = serial.fetch_add(1) + 1;
-        ApiClient::LinkHandler quiet = [](bool) {};
+        ApiClient::LinkHandler quiet = [](const ApiResponse&, const std::string&) {};
         const bool queued = ApiClient::get().get(
             CONFIG_PATH, [argGeneration, mine](const ApiResponse& argResponse) { InteractPower::get().onConfig(argGeneration, mine, argResponse); }, 0,
             std::move(quiet));

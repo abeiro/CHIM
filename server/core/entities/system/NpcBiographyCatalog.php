@@ -8,6 +8,7 @@ namespace Chim\Core\Entities\System;
 use Chim\Core\DbManager\Dao\NpcBiographyImportDAO;
 use Chim\Core\DbManager\Dao\NpcBiographyTemplateDAO;
 use Chim\Core\DbManager\Editor\EditError;
+use Doctrine\DBAL\Connection;
 use InvalidArgumentException;
 use RuntimeException;
 
@@ -92,7 +93,7 @@ final class NpcBiographyCatalog
      *
      * @return array<string, array<string, mixed>>
      */
-    private static function loadVerified(): array
+    public static function loadVerified(?Connection $connection = null): array
     {
         if (!is_readable(NpcBiographyImport::CATALOG_FILE) || !is_readable(NpcBiographyImport::IDENTITY_FILE)) {
             throw new RuntimeException('Bundled biography data is unavailable.');
@@ -103,7 +104,7 @@ final class NpcBiographyCatalog
             throw new RuntimeException('Bundled biography data is unavailable.');
         }
         $identities = NpcBiographyImport::readIdentityMap($identityJson);
-        $loaded = NpcBiographyImportDAO::loadCatalog($sql);
+        $loaded = NpcBiographyImportDAO::loadCatalog($sql, $connection);
         if ($loaded['row_count'] !== NpcBiographyImport::CATALOG_ROWS || $loaded['digest'] !== NpcBiographyImport::CATALOG_DIGEST) {
             throw new RuntimeException('Bundled biography catalog does not match the reviewed digest.');
         }

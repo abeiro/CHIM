@@ -11,6 +11,8 @@
 #include <utility>
 
 namespace chim {
+    struct ApiResponse;
+
     // Forwards one game event type to a callback. The game calls ProcessEvent on its main thread,
     // so the callback must be quick: hand network or disk work to a worker instead of doing it here.
     template <class EventType>
@@ -51,10 +53,10 @@ namespace chim {
 
         // Server socket attempt failed or the open link dropped (socket thread). Passed on to
         // ConnectionNotice, which tells the player once per outage.
-        static void onServerDisconnected(bool argWasOpen);
+        static void onServerDisconnected(bool argWasOpen, const std::string& argDetail);
 
-        // A queued API request finished (API worker); argReachable is false when no HTTP answer came.
-        static void onApiResult(bool argReachable);
+        // A queued API request finished (API worker); forward its status without retaining the response.
+        static void onApiResult(const ApiResponse& argResponse, const std::string& argPath);
 
         // One JSON message from the server (socket thread). Routes each notification type, such as
         // npc.add.result, to the feature that handles it, and game calls (rpc.request) to RpcDispatcher.

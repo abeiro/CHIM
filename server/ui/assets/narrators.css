@@ -2,7 +2,6 @@
    narration.css (page head, chips, read-only lists). The donor theme styles every button and link with !important
    colours, so the few overrides that must win here say so. */
 .narrators-page { min-width: 0; }
-.narrators-pairing-page { padding: 12px 14px 20px; }
 .narrators-page .narrators-loading { margin: 12px 4px; color: #aaa; }
 .narrators-page h1:focus, .narrators-page h1:focus-visible { outline: none; }
 
@@ -38,7 +37,6 @@ body .narrators-page a.narrators-card, body .narrators-page a.narrators-card:hov
 .narrators-page .narrators-empty.is-error { border-color: #c6535380; }
 .narrators-empty-icon { font-size: 2rem; line-height: 1; }
 
-.narrators-foot { margin: 14px 2px 4px; color: #aaa; font-size: .82rem; }
 
 /* Breadcrumb */
 .narrators-crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0 0 8px; padding: 0; list-style: none; font-size: .85rem; }
@@ -140,11 +138,7 @@ body .narrators-page .narrators-tabs [role="tab"][aria-selected="true"] { color:
 .narrators-tasks-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 20px; margin: 0; padding: 0; list-style: none; color: #c8c8c8; font-size: .85rem; line-height: 1.45; }
 .narrators-tasks-list li { min-width: 0; overflow-wrap: anywhere; }
 .narrators-task-label { display: block; margin: 0 0 2px; color: #f27c11; font-size: .9rem; }
-.narrators-page .narrators-advanced { margin: 22px 0 4px; }
-.narrators-page .narrators-advanced-card { padding: 10px 14px; border-left: 4px solid #5b8fd6b3; }
-.narrators-advanced-title { margin: 0 0 4px; color: #e8e8e8; font-size: 1rem; font-weight: 700; }
-.narrators-advanced-card p { max-width: 62em; margin: 0 0 6px; color: #c8c8c8; }
-.narrators-pairing-link:focus-visible, .narrators-tasks a:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
+.narrators-tasks a:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
 .narrators-page .narrators-voice-later { margin: 12px 2px 0; }
 .narrators-page .narrators-voice-later[hidden] { display: none; }
 
@@ -174,7 +168,7 @@ body .narrators-page .narrators-tabs [role="tab"][aria-selected="true"] { color:
     .narrators-voice-actions button { flex: 1 1 0; min-width: 0; }
     .narrators-page .narrators-card { min-height: 0; }
     .narrators-tasks-list { grid-template-columns: minmax(0, 1fr); }
-    .narrators-page .narrators-tasks, .narrators-page .narrators-advanced-card { padding: 8px 10px; }
+    .narrators-page .narrators-tasks { padding: 8px 10px; }
 }
 @media (prefers-reduced-motion: reduce) {
     .narrators-page .narrators-card { transition: none; }

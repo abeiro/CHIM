@@ -16,6 +16,7 @@ declare(strict_types=1);
 namespace Chim\Drivers\Tts;
 
 use Chim\Core\DbManager\Dao\ConfigSettingDAO;
+use Chim\Drivers\Tts\Storage\VoiceSampleCache;
 use Chim\Managers\TtsStudio\StudioFallbackOverrides;
 use Doctrine\DBAL\Exception;
 use LogicException;
@@ -44,6 +45,14 @@ final class NpcVoiceFallback
      */
     public static function choose(string|false|null $stored, mixed $requested, ?array $actorDetails, bool $reportGender = false): array
     {
+        // CHIM 3 Plugin/Misc.h maps animal voice types and voiceless actors to game voices.
+        // Keep a real sample or a custom saved ID. A missing creature sample must not
+        // bypass connector validation just because registration stored the editor ID.
+        $type = is_string($stored) ? strtolower($stored) : '';
+        $creature = preg_match('/^(?:dlc[12])?cr[a-z0-9_]*(?:voice[a-z0-9_]*|unique[a-z0-9_]+|dogdeathhound|doghusky)$|^dlc2rieklingvoice$/D', $type);
+        if ($creature && (new VoiceSampleCache(VoiceSampleCache::getDefaultDirectory()))->find($type) === null) {
+            $stored = null;
+        }
         if (is_string($stored)) {
             $choice = ['voice_id' => $stored, 'fallback_voice_id' => null];
             if ($reportGender && $stored !== '' && $actorDetails !== null) {
@@ -54,6 +63,51 @@ final class NpcVoiceFallback
         }
         $voiceId = is_string($requested) ? mb_strtolower(trim($requested)) : '';
         $mayDefault = $voiceId === '' && $stored === null && $actorDetails !== null;
+        if ($mayDefault) {
+            $race = self::token($actorDetails['race'] ?? null);
+            $name = self::token($actorDetails['name'] ?? null);
+            $animal = match ($type) {
+                'crcowvoice' => 'maledrunk',
+                'crchickenvoice' => 'malecoward',
+                'crhorsevoice' => 'malecommoner',
+                'crgoatvoice' => 'maleslycynical',
+                'crdogvoice', 'crdoghusky' => 'maleyoungeager',
+                'crdogdeathhound' => 'malewarlock',
+                'crmudcrabvoice' => 'maleoldkindly',
+                default => null,
+            };
+            if ($creature || preg_match('/dog|horse|husky|hound|cow|chicken|goat|mudcrab|bear|horker|wolf|sabrecat|mammoth|skeever|slaughterfish|elk|deer|fox|rabbit|dragon|draugr|falmer|giant|spriggan|atronach|dwarven|dremora|hagraven|troll|spider|skeleton|chaurus|wisp|netch|riekling|gargoyle|lurker|seeker|ashspawn|spritely|frostbite|vampirelord|werebear|icewraith/', $race)) {
+                $animal = match ($name) {
+                    'arvak' => 'malecommoneraccented',
+                    'shadowmere' => 'malecommander',
+                    'frost' => 'malecondescending',
+                    default => $animal ?? match ($name) {
+                        'horse', 'caballo' => 'malecommoner',
+                        'chicken', 'skeever', 'venomfangskeever' => 'malecoward',
+                        'cow', 'vaca' => 'maledrunk',
+                        'dog', 'straydog', 'husky', 'meeko' => 'maleyoungeager',
+                        'deathhound' => 'malewarlock',
+                        'goat' => 'maleslycynical',
+                        'mudcrab', 'mammoth' => 'maleoldkindly',
+                        'bear', 'cavebear', 'snowbear' => 'maleorc',
+                        'horker' => 'maleoldgrumpy',
+                        'wolf', 'icewolf', 'pitwolf' => 'maleeventonedaccented',
+                        'sabrecat', 'snowsabrecat', 'valesabrecat' => 'malecommander',
+                        'slaughterfish' => 'maledarkelf',
+                        'elk' => 'maleelfhaughty',
+                        'deer', 'valedeer' => 'malecondescending',
+                        'fox', 'snowfox' => 'malekhajiit',
+                        'rabbit' => 'malebandit',
+                        default => null,
+                    },
+                };
+                $choice = ['voice_id' => '', 'fallback_voice_id' => $animal];
+                if ($reportGender) {
+                    $choice['default_gender'] = 'male';
+                }
+                return $choice;
+            }
+        }
         $fallbackVoiceId = $mayDefault
             ? self::candidate($actorDetails['race'] ?? null, $actorDetails['gender'] ?? null)
             : null;

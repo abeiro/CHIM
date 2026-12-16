@@ -354,9 +354,23 @@ namespace {
         {"VR.TargetMode", [](const chim::Config& argConfig) { return argConfig.vrTargetMode; }},
         {"Voice.MaxSeconds", [](const chim::Config& argConfig) { return argConfig.voice.maxSeconds; }},
         {"LipSync.Intensity", [](const chim::Config& argConfig) { return argConfig.lipSync.intensity; }},
+        {"Npcs.Humanoids", [](const chim::Config& argConfig) { return argConfig.npcHumanoids; }},
+        {"Npcs.Followers", [](const chim::Config& argConfig) { return argConfig.npcFollowers; }},
+        {"Npcs.Undead", [](const chim::Config& argConfig) { return argConfig.npcUndead; }},
+        {"Npcs.Daedra", [](const chim::Config& argConfig) { return argConfig.npcDaedra; }},
+        {"Npcs.Dragons", [](const chim::Config& argConfig) { return argConfig.npcDragons; }},
+        {"Npcs.Automatons", [](const chim::Config& argConfig) { return argConfig.npcAutomatons; }},
+        {"Npcs.Creatures", [](const chim::Config& argConfig) { return argConfig.npcCreatures; }},
+        {"Npcs.Wildlife", [](const chim::Config& argConfig) { return argConfig.npcWildlife; }},
+        {"Npcs.Pets", [](const chim::Config& argConfig) { return argConfig.npcPets; }},
+        {"Npcs.Children", [](const chim::Config& argConfig) { return argConfig.npcChildren; }},
+        {"Npcs.Guards", [](const chim::Config& argConfig) { return argConfig.npcGuards; }},
+        {"Npcs.Merchants", [](const chim::Config& argConfig) { return argConfig.npcMerchants; }},
         {"Npcs.AddDistance", [](const chim::Config& argConfig) { return argConfig.npcAddDistance; }},
         {"Context.ListenDistance", [](const chim::Config& argConfig) { return argConfig.listenDistance; }},
         {"Context.NearbyDistance", [](const chim::Config& argConfig) { return argConfig.nearbyDistance; }},
+        {"Chat.ContextCorner", [](const chim::Config& argConfig) { return argConfig.contextCorner; }},
+        {"Menu.InfoHudCorner", [](const chim::Config& argConfig) { return argConfig.infoHudCorner; }},
         {"Seat.SearchRadius", [](const chim::Config& argConfig) { return argConfig.seat.searchRadius; }},
         {"Seat.DurationGameHours", [](const chim::Config& argConfig) { return argConfig.seat.durationGameHours; }},
     };
@@ -367,6 +381,7 @@ namespace {
         {"LipSync.BetterFacialAnimations", [](const chim::Config& argConfig) { return argConfig.lipSync.betterFacialAnimations; }},
         {"Chat.ShowRecentContext", [](const chim::Config& argConfig) { return argConfig.chatShowRecentContext; }},
         {"Menu.ShowInfoHud", [](const chim::Config& argConfig) { return argConfig.menuShowInfoHud; }},
+        {"Npcs.NamedOnly", [](const chim::Config& argConfig) { return argConfig.npcNamedOnly; }},
         {"Perception.Enabled", [](const chim::Config& argConfig) { return argConfig.perceptionEnabled; }},
         {"VR.Haptics", [](const chim::Config& argConfig) { return argConfig.vrHaptics; }},
         {"VR.LeftHanded", [](const chim::Config& argConfig) { return argConfig.vrLeftHanded; }},
@@ -1391,7 +1406,8 @@ namespace chim {
             return 0;
         }
         savedNumbers.store(setting->name, *value);
-        spdlog::info("papyrus_config_number_saved setting={} value={} applies=next_start", setting->name, *value);
+        const bool live = argSetting == "Chat.ContextCorner" || argSetting == "Menu.InfoHudCorner";
+        spdlog::info("papyrus_config_number_saved setting={} value={} applies={}", setting->name, *value, live ? "now" : "next_start");
         return 1;
     }
 
