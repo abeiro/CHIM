@@ -184,6 +184,20 @@ final class ActionResolver
     }
 
     /**
+     * The resolver for agreedOrder(): the JEV lane, as forJevDecisions(), unless llm.action_fallback_always sends every
+     * action choice to the chat fallback connector. Then agreedOrder() asks that connector with its own chat prompt.
+     */
+    public static function forAgreedOrder(?Closure $afterSend = null): self {
+        $config = new ConfigManager();
+        [$connectorId, $fallbackId] = self::decisionConnectors($config);
+        if ($connectorId === null && $fallbackId !== null && $config->get(ConfigManager::ACTION_RESOLUTION_CHAT_ALWAYS) === true) {
+            return self::forDecisions();
+        }
+
+        return self::forJevDecisions($afterSend);
+    }
+
+    /**
      * Asks the JEV lane, then the chat fallback when the JEV lane has no connector, fails, times out or
      * gives an unusable answer. A model answer, "none" and a low-confidence choice are kept as they are,
      * and a cancelled or disabled choice is not asked again.

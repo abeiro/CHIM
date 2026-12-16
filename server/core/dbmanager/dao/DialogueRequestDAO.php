@@ -261,7 +261,8 @@ final class DialogueRequestDAO
         int $count,
         ?string $target,
         bool $endsConversation = false,
-        ?array $groupRefusals = null
+        ?array $groupRefusals = null,
+        ?array $groupAccepted = null
     ): void {
         $seal = ['count' => $count, 'target' => $target];
         if ($endsConversation) {
@@ -270,6 +271,10 @@ final class DialogueRequestDAO
         // Keep the root's public decisions for later turns, including a group with no refusals.
         if ($groupRefusals !== null) {
             $seal['group_refusals'] = $groupRefusals;
+        }
+        // The orders each companion accepted, so a later turn by that companion does not contradict them.
+        if ($groupAccepted !== null) {
+            $seal['group_accepted'] = $groupAccepted;
         }
         self::getInstance()->entityManager->getConnection()->executeStatement(
             "UPDATE core_dialogue_request SET request_payload = request_payload

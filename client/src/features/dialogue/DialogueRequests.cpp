@@ -2404,6 +2404,15 @@ namespace chim {
                 if (!actor || ((selected.empty() || member.automatic) && PlayerFollowers::standingOf(*actor) != PlayerFollowers::Standing::ACTIVE)) {
                     continue;
                 }
+                // A sleeping companion hears only what is said to it: it stays out of a collective order unless it is the listener.
+                if (actor.get() != argListener) {
+                    const auto* state = actor->AsActorState();
+                    const auto sleep = state ? state->GetSitSleepState() : RE::SIT_SLEEP_STATE::kNormal;
+                    if (sleep == RE::SIT_SLEEP_STATE::kIsSleeping || sleep == RE::SIT_SLEEP_STATE::kWantToSleep
+                        || sleep == RE::SIT_SLEEP_STATE::kWaitingForSleepAnim) {
+                        continue;
+                    }
+                }
                 const auto limit = ConversationRegistry::enabled() ? static_cast<std::size_t>(ServerHandshake::get().conversations().orders) : OrderQuest::SLOTS;
                 // With group orders limited to one, still send two names for scope detection. Overflow
                 // disables the entire actionable roster, so a collective order asks for clarification.
@@ -2426,7 +2435,9 @@ namespace chim {
                     {"orders", eligible}, {"seat", seat}, {"sleep", sleep}, {"follow", follow}});
             }
             if (members.size() >= 2 && orders.bindGroup(*argListener, argSession, chainId, std::move(members), *actionReceiptsGeneration, groupTicket)) {
-                body["group_orders"] = {{"members", std::move(rows)}, {"overflow", overflow}};
+                // "selected": a group the player chose in the chat, where an unnamed order may be for everyone. Without one the
+                // roster is only the active followers nearby, and the server keeps an unnamed order for the listener.
+                body["group_orders"] = {{"members", std::move(rows)}, {"overflow", overflow}, {"selected", !selected.empty()}};
                 if (!overflow && ConversationRegistry::enabled() && SpeakerManager::extraVoiceAvailable()) {
                     body["group_orders"]["acknowledgements"] = true;
                 }

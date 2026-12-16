@@ -8,6 +8,7 @@ namespace Chim\Managers\ActionsManager;
 use Chim\Drivers\Llm\Drivers\JevDecisionsDriver;
 use Chim\Drivers\Llm\LLMRequest;
 use Chim\Drivers\Llm\LLMWrapper;
+use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\NullLlmRequestRecorder;
 use Chim\Lib\Logger;
 use Chim\Managers\DecisionManager\ChoiceQuestion;
@@ -27,7 +28,10 @@ final class GroupDecisionBatch {
         return $top > $second && $top / array_sum($scores) >= $floor ? array_key_first($scores) : null;
     }
 
-    /** Return weights keyed by question and option. Retry a failed Jev batch once within the same deadline. */
+    /**
+     * Return weights keyed by question and option. Retry a failed Jev batch once within the same deadline.
+     * $record keeps the request in the LLM request log. Only a question without private profiles may set it.
+     */
     public static function ask(
         string $purpose,
         string $json,
@@ -36,6 +40,7 @@ final class GroupDecisionBatch {
         int $deadline,
         Closure $stop,
         Closure $loadActive,
+        bool $record = false,
     ): array {
         [$jev, $chat] = $connectors;
         if ($jev !== null && !$stop()) {
@@ -47,7 +52,7 @@ final class GroupDecisionBatch {
                 }
                 // Leave time for a single retry when the user has configured a chat fallback.
                 return $driver->chooseMany(
-                    $json, $questions, $chat === null ? $seconds : min(self::BUDGET_MS / 2000, $seconds), 16384, $stop, record: false
+                    $json, $questions, $chat === null ? $seconds : min(self::BUDGET_MS / 2000, $seconds), 16384, $stop, record: $record
                 );
             } catch (Throwable $error) {
                 Logger::log(Logger::WARN, 'GroupOrders', 'Group decision request failed: ' . $error::class);
@@ -57,11 +62,13 @@ final class GroupDecisionBatch {
             return [];
         }
 
-        return self::chatWeights($chat, $purpose, $json, $questions, ($deadline - hrtime(true)) / 1e9, $stop);
+        return self::chatWeights($chat, $purpose, $json, $questions, ($deadline - hrtime(true)) / 1e9, $stop, $record);
     }
 
     /** Reject ambiguous batches. An invalid or absent row cannot authorize that companion's order. */
-    private static function chatWeights(int $chat, string $purpose, string $json, array $questions, float $seconds, Closure $stop): array {
+    private static function chatWeights(
+        int $chat, string $purpose, string $json, array $questions, float $seconds, Closure $stop, bool $record,
+    ): array {
         if ($seconds < ChoiceQuestion::MIN_TIMEOUT_MS / 1000 || $stop()) {
             return [];
         }
@@ -72,7 +79,7 @@ final class GroupDecisionBatch {
             $rows[$key] = ['type' => 'object', 'properties' => $fields, 'required' => array_keys($fields), 'additionalProperties' => false];
         }
         $schema = ['type' => 'object', 'properties' => $rows, 'required' => $keys, 'additionalProperties' => false];
-        $connector = LLMWrapper::fromConnectorId($chat, new NullLlmRequestRecorder());
+        $connector = LLMWrapper::fromConnectorId($chat, $record ? new DatabaseLlmRequestRecorder() : new NullLlmRequestRecorder());
         $reply = $connector->fastRequest(new LLMRequest(
             messages: [
                 ['role' => 'system', 'content' => 'Return only a JSON object keyed by the exact question keys. '

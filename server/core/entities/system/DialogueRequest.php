@@ -153,9 +153,10 @@ class DialogueRequest extends AbstractDialogueRequest
         int $count,
         ?string $target,
         bool $endsConversation = false,
-        ?array $groupRefusals = null
+        ?array $groupRefusals = null,
+        ?array $groupAccepted = null
     ): void {
-        DialogueRequestDAO::sealRechatReply($requestId, $count, $target, $endsConversation, $groupRefusals);
+        DialogueRequestDAO::sealRechatReply($requestId, $count, $target, $endsConversation, $groupRefusals, $groupAccepted);
     }
 
     /** Reserves the one next-speaker choice of a completed Rechat reply; false when it already has one. */
