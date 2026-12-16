@@ -2546,10 +2546,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
         ],
-        // Off, the game sends no item picture; the game's own item text is still kept.
+        // The one switch of item descriptions: off, the game draws no item pictures and nothing is stored or described.
         self::VISION_ITEMS_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Describes an item you look at from a Phantasm picture of it when neither the item catalog nor the game has text for it. Each item is described once, with one image call to the vision connector.',
+            'description' => 'Describes items that have no description yet, once each: the item you look at, and slowly the items you and nearby NPCs carry or wear. The look comes from a Phantasm picture (one image call to the vision connector), followed by the game\'s own item text. Off: no item pictures and no descriptions.',
         ],
         self::VISION_ITEMS_CALLS_PER_HOUR => [
             'unit' => 'count',

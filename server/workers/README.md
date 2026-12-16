@@ -130,6 +130,16 @@ is deleted; a failed one waits 1, 2, 4… minutes (at most one hour) and is
 given up after 5 failures, keeping its last error. See
 CHIM_4 `docs/plugins/`.
 
+## `item-pictures`
+
+Describes the item pictures the game sent for [item descriptions](../managers/VisionManager/README.md#item-descriptions)
+with the default vision connector, so the game's upload never waits for the model. One unit is one queued picture in
+`cache/item-pictures/`, oldest first, one at a time (`WorkerUnit::tryLock()` on the worker). A described, refused or
+replaced picture is deleted; nothing is called for an item that got text meanwhile. A provider failure keeps the
+picture and waits 1, 2, 4… minutes; a picture older than 24 hours is dropped. With `vision.items.enabled` off or no
+vision connector the run is idle and the pictures wait. A deploy that adds this worker needs a supervisor restart,
+because the supervisor reads the worker list only when it starts.
+
 ## `npc-schedule`
 
 Checks [NPC schedules](../managers/ScheduleManager/README.md) for the active playthrough.

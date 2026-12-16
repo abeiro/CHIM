@@ -1,23 +1,32 @@
 <?php
 
 /**
- * Gives an item without a description one, once: the game's own item text when it has some, otherwise what the vision
- * model sees in a picture of the item.
+ * Gives an item without a description one, once: what the vision model sees in a picture of the item, followed by the
+ * game's own item text when it has some.
  *
- * The game asks about an item the player looks at (check()). An item that
- * already has text, from the catalog, an author, the game or an earlier
- * picture, is never described again. The game's own text is stored as it is,
- * with no provider call. Without it, the item is claimed for one picture: the
- * claim is the attempt that the hourly limit counts, and the game then sends
- * the picture (describe()), which spends the claim before the provider is
- * called, so one claim never reaches the provider twice. An item whose picture
- * gave no text waits RETRY_HOURS before it is claimed again.
+ * The game asks about an item the player looks at, carries, or sees an NPC
+ * carry or wear (check()). An item that already has text from the catalog, an
+ * author or an earlier picture is never described again. The game's own text
+ * is stored at once, with no provider call, so NPCs know what the item does
+ * right away. When the game can draw the item, it is then claimed for one
+ * picture: the claim is the attempt that the hourly limit counts. A claim on a
+ * row holding the game's text keeps that text, so readers still show it.
+ *
+ * The game sends the picture (queue()), which spends the claim and only puts
+ * the picture in the queue folder; the answer never waits for the model. The
+ * item-pictures worker then describes queued pictures one at a time
+ * (describeQueued()) and writes the look in front of the claim's text, only
+ * while the claim still holds the text it had when the picture arrived. One
+ * claim is queued at most once, and a queued picture is deleted once it was
+ * described, refused, or replaced. An item without game text whose picture
+ * gave no text waits RETRY_HOURS before it is claimed again; an item with game
+ * text keeps that text after one picture.
  *
  * Every row is written into the supplied layer of the item description store
  * (ItemDescription::GAME_TEXT_VERSION and PICTURE_VERSION), so every reader of
  * item descriptions (crosshair, nearby, equipped and inventory items) shows
  * it, an author's text still wins and a catalog import replaces it. The
- * picture itself is never stored or logged.
+ * picture is kept only in the queue until it is described, and never logged.
  */
 declare(strict_types=1);
 
@@ -49,6 +58,8 @@ final class ItemVision
     private const CLAIM_SECONDS = 120;
     // An item whose picture gave no text, or never arrived, is claimed again after this many real hours.
     private const RETRY_HOURS = 24;
+    // A queued picture still not described after this many real hours is dropped.
+    private const QUEUE_HOURS = 24;
     // The game's own text costs no provider call, but at most this many items get it per real hour.
     private const GAME_TEXTS_PER_HOUR = 120;
     private const MAX_NAME_LENGTH = 128;
@@ -56,50 +67,75 @@ final class ItemVision
     private readonly Closure $setting;
     private readonly Closure $clock;
     private readonly Closure $hasConnector;
+    private readonly string $queueDirectory;
 
     /**
-     * Uses the global settings, the real clock and the default vision connector rule unless a test passes its own.
+     * Uses the global settings, the real clock, the default vision connector rule and cache/item-pictures unless a test passes its own.
      *
      * @param (callable(string): mixed)|null $setting Returns the global value of a setting key.
      * @param (callable(): DateTimeImmutable)|null $clock Returns the current real time.
      * @param (callable(): bool)|null $hasConnector Tells whether the default vision connector rule chooses a connector.
      */
-    public function __construct(?callable $setting = null, ?callable $clock = null, ?callable $hasConnector = null)
+    public function __construct(?callable $setting = null, ?callable $clock = null, ?callable $hasConnector = null, ?string $queueDirectory = null)
     {
         $this->setting = Closure::fromCallable($setting ?? static fn (string $key): mixed => (new ConfigManager())->get($key));
         $this->clock = Closure::fromCallable($clock ?? static fn (): DateTimeImmutable => new DateTimeImmutable('now', new DateTimeZone('UTC')));
         $this->hasConnector = Closure::fromCallable($hasConnector ?? static fn (): bool => NpcVision::connectorFor(null)['connector_id'] !== null);
+        $this->queueDirectory = $queueDirectory ?? dirname(__DIR__, 2) . '/cache/item-pictures';
+    }
+
+    /**
+     * Tells whether item descriptions are switched on (vision.items.enabled).
+     */
+    public function enabled(): bool
+    {
+        return ($this->setting)(ConfigManager::VISION_ITEMS_ENABLED) === true;
     }
 
     /**
      * Answers the game's question about one item: already known, stored from the game's text, wanted as a picture, or skipped.
      *
-     * $key is a canonical key decoded from the active load order. Only a
-     * "wanted" answer asks the game for a picture, and it carries the key the
-     * picture must name.
+     * $key is a canonical key decoded from the active load order. $canDraw
+     * tells whether the game can draw a picture of the item. Only a "wanted"
+     * answer asks the game for a picture, and it carries the key the picture
+     * must name.
      *
      * @param array{plugin: string, baseid: string} $key
      * @return array<string, mixed>
      */
-    public function check(array $key, string $reportedPlugin, string $name, ?string $gameText): array
+    public function check(array $key, string $reportedPlugin, string $name, ?string $gameText, bool $canDraw): array
     {
-        if (ItemDescription::forPrompt($key['plugin'], $key['baseid']) !== null) {
+        if (!$this->enabled()) {
+            return self::skipped('disabled', self::LONG_WAIT_SECONDS);
+        }
+        $found = ItemDescriptionDAO::findForVision($key['plugin'], $key['baseid']);
+        if ($found['custom'] !== null && preg_match('/\S/u', $found['custom']) === 1) {
             return ['type' => self::TYPE, 'outcome' => 'known'];
         }
         $now = ($this->clock)();
         $name = self::plainName($name);
         $hourAgo = $now->sub(new DateInterval('PT1H'));
-        if ($gameText !== null) {
+        $stored = false;
+        if ($gameText !== null && ($found['description'] ?? '') === '') {
             if (ItemDescriptionDAO::countWrittenSince(ItemDescription::GAME_TEXT_VERSION, $hourAgo) >= self::GAME_TEXTS_PER_HOUR) {
                 return self::skipped('hourly_cap', self::LONG_WAIT_SECONDS);
             }
-            $row = ItemDescription::generatedRow($key, $reportedPlugin, $name, $gameText);
-            $stored = ItemDescriptionDAO::saveGameText($row, ItemDescription::PICTURE_VERSION, ItemDescription::GAME_TEXT_VERSION, $now);
-
-            return ['type' => self::TYPE, 'outcome' => $stored ? 'stored' : 'known'] + ($stored ? ['source' => 'game_text'] : []);
+            $stored = ItemDescriptionDAO::saveGameText(ItemDescription::generatedRow($key, $reportedPlugin, $name, $gameText),
+                ItemDescription::PICTURE_VERSION, ItemDescription::GAME_TEXT_VERSION, $now);
+            if ($stored) {
+                $found = ['description' => $gameText, 'version' => ItemDescription::GAME_TEXT_VERSION, 'unspent' => true] + $found;
+            }
         }
-        if (($this->setting)(ConfigManager::VISION_ITEMS_ENABLED) !== true) {
-            return self::skipped('disabled', self::LONG_WAIT_SECONDS);
+        // Text from the catalog or a finished picture is final; only the game's text, a blank claim or a claim whose picture never came is not.
+        $hasText = ($found['description'] ?? '') !== '';
+        $pending = $found['version'] === ItemDescription::GAME_TEXT_VERSION
+            || ($found['version'] === ItemDescription::PICTURE_VERSION && (!$hasText || $found['unspent']));
+        $kept = ['type' => self::TYPE, 'outcome' => $stored ? 'stored' : 'known'] + ($stored ? ['source' => 'game_text'] : []);
+        if ($hasText && (!$pending || !$canDraw)) {
+            return $kept;
+        }
+        if (!$canDraw) {
+            return self::skipped('tried', self::RETRY_HOURS * 3600);
         }
         if (!($this->hasConnector)()) {
             return self::skipped('no_connector', self::LONG_WAIT_SECONDS);
@@ -110,30 +146,28 @@ final class ItemVision
         }
         $retryBefore = $now->sub(new DateInterval('PT' . self::RETRY_HOURS . 'H'));
         if (!ItemDescriptionDAO::claimForPicture(ItemDescription::generatedRow($key, $reportedPlugin, $name, ''),
-            ItemDescription::PICTURE_VERSION, $now, $retryBefore)) {
+            ItemDescription::PICTURE_VERSION, ItemDescription::GAME_TEXT_VERSION, $now, $retryBefore)) {
             // Tried within RETRY_HOURS, or written meanwhile: either way the game leaves this item alone for now.
-            return self::skipped('tried', self::RETRY_HOURS * 3600);
+            return $hasText ? $kept : self::skipped('tried', self::RETRY_HOURS * 3600);
         }
 
-        return ['type' => self::TYPE, 'outcome' => 'wanted', 'plugin' => $key['plugin'], 'baseid' => $key['baseid']];
+        return ['type' => self::TYPE, 'outcome' => 'wanted', 'plugin' => $key['plugin'], 'baseid' => $key['baseid']]
+            + ($stored ? ['source' => 'game_text'] : []);
     }
 
     /**
-     * Describes the picture of a claimed item and stores the text, spending the claim first.
+     * Spends the fresh claim of the pictured item and puts the picture in the queue the item-pictures worker describes.
      *
-     * $describer is null when no vision connector is chosen.
+     * No provider is called here. A picture without a fresh claim is refused, so one claim is queued at most once.
      *
      * @param array{plugin: string, baseid: string} $key
-     * @param (callable(string, string): string)|null $describer Describes a JPEG with an instruction.
      * @return array<string, mixed>
+     * @throws RuntimeException When the queue folder cannot be written.
      */
-    public function describe(array $key, ?callable $describer, string $jpeg): array
+    public function queue(array $key, string $jpeg): array
     {
-        if (($this->setting)(ConfigManager::VISION_ITEMS_ENABLED) !== true) {
+        if (!$this->enabled()) {
             return self::skipped('disabled', self::LONG_WAIT_SECONDS);
-        }
-        if ($describer === null) {
-            return self::skipped('no_connector', self::LONG_WAIT_SECONDS);
         }
         $now = ($this->clock)();
         $claim = ItemDescriptionDAO::spendPictureClaim($key['plugin'], $key['baseid'], ItemDescription::PICTURE_VERSION, $now,
@@ -141,26 +175,92 @@ final class ItemVision
         if ($claim === null) {
             return self::skipped('no_claim', 0);
         }
+        if (!is_dir($this->queueDirectory) && !@mkdir($this->queueDirectory, 0775, true) && !is_dir($this->queueDirectory)) {
+            throw new RuntimeException('The item picture queue folder could not be created.');
+        }
+        // Written under a temporary name and renamed, so the worker never reads half a picture.
+        $path = $this->queueDirectory . '/' . hash('sha256', $key['plugin'] . '|' . $key['baseid']) . '.json';
+        $temporary = $path . '.' . bin2hex(random_bytes(4)) . '.tmp';
+        $entry = ['plugin' => $key['plugin'], 'baseid' => $key['baseid'], 'reported_plugin' => $claim['reported_plugin'], 'name' => $claim['name'],
+            'before' => $claim['description'],
+            'queued_at' => $now->format(DATE_ATOM), 'jpeg' => base64_encode($jpeg)];
+        if (@file_put_contents($temporary, json_encode($entry, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)) === false
+            || !@rename($temporary, $path)) {
+            @unlink($temporary);
+            throw new RuntimeException('The item picture could not be queued.');
+        }
+
+        return ['type' => self::TYPE, 'outcome' => 'queued'];
+    }
+
+    /**
+     * Returns the queued pictures, oldest first.
+     *
+     * @return list<string> Paths of the queue files.
+     */
+    public function queuedPictures(): array
+    {
+        $paths = glob($this->queueDirectory . '/*.json') ?: [];
+        usort($paths, static fn (string $a, string $b): int => (@filemtime($a) ?: 0) <=> (@filemtime($b) ?: 0));
+
+        return $paths;
+    }
+
+    /**
+     * Describes one queued picture and writes the look in front of the claim's text.
+     *
+     * The answer's "keep" is true when the picture stays queued for a later
+     * try (no connector, a provider failure); otherwise the caller deletes it.
+     * Nothing is called for a picture whose item was described, authored or
+     * replaced meanwhile, or that waited longer than QUEUE_HOURS.
+     *
+     * @param (callable(string, string): string)|null $describer Describes a JPEG with an instruction; null when no vision connector is chosen.
+     * @return array{outcome: string, keep: bool, item: string}
+     */
+    public function describeQueued(string $path, ?callable $describer): array
+    {
+        $entry = json_decode((string) @file_get_contents($path), true);
+        if (!is_array($entry) || !is_string($entry['plugin'] ?? null) || !is_string($entry['baseid'] ?? null)
+            || !is_string($entry['reported_plugin'] ?? null) || !is_string($entry['name'] ?? null) || !is_string($entry['before'] ?? null) || !is_string($entry['jpeg'] ?? null)) {
+            return ['outcome' => 'malformed', 'keep' => false, 'item' => basename($path)];
+        }
+        $item = $entry['plugin'] . '|' . $entry['baseid'];
+        $now = ($this->clock)();
+        $queuedAt = DateTimeImmutable::createFromFormat(DATE_ATOM, (string) ($entry['queued_at'] ?? ''));
+        if ($queuedAt === false || $queuedAt < $now->sub(new DateInterval('PT' . self::QUEUE_HOURS . 'H'))) {
+            return ['outcome' => 'expired', 'keep' => false, 'item' => $item];
+        }
+        $found = ItemDescriptionDAO::findForVision($entry['plugin'], $entry['baseid']);
+        if (($found['custom'] !== null && preg_match('/\S/u', $found['custom']) === 1)
+            || $found['version'] !== ItemDescription::PICTURE_VERSION || $found['description'] !== $entry['before']) {
+            // An author, a catalog import, the game's text or an earlier run wrote this item meanwhile.
+            return ['outcome' => 'replaced', 'keep' => false, 'item' => $item];
+        }
+        if ($describer === null) {
+            return ['outcome' => 'no_connector', 'keep' => true, 'item' => $item];
+        }
+        $jpeg = base64_decode($entry['jpeg'], true);
+        if ($jpeg === false || $jpeg === '') {
+            return ['outcome' => 'malformed', 'keep' => false, 'item' => $item];
+        }
 
         try {
-            $text = trim($describer($jpeg, self::instruction($claim['name'])));
+            $look = trim($describer($jpeg, self::instruction($entry['name'])));
         } catch (InvalidArgumentException) {
-            return self::skipped('no_connector', self::LONG_WAIT_SECONDS);
+            return ['outcome' => 'no_connector', 'keep' => true, 'item' => $item];
         } catch (RuntimeException | JsonException) {
-            return self::skipped('provider_failed', self::LONG_WAIT_SECONDS);
+            return ['outcome' => 'provider_failed', 'keep' => true, 'item' => $item];
         }
-        if ($text === '' || strcasecmp(trim($text, " \t\r\n.!\"'"), self::UNSEEN) === 0) {
-            return self::skipped('not_visible', 0);
+        if ($look === '' || strcasecmp(trim($look, " \t\r\n.!\"'"), self::UNSEEN) === 0) {
+            return ['outcome' => 'not_visible', 'keep' => false, 'item' => $item];
         }
-        $row = ItemDescription::generatedRow($key, $claim['reported_plugin'], $claim['name'],
-            mb_substr($text, 0, ItemDescription::MAX_DESCRIPTION_LENGTH));
-        if (!ItemDescriptionDAO::savePictureText($key['plugin'], $key['baseid'], $row['description'], $row['row_sha256'],
-            ItemDescription::PICTURE_VERSION, $now)) {
-            // The catalog, the game's text or an import replaced the claim during the call; that text stays.
-            return self::skipped('replaced', 0);
-        }
+        // What the item looks like, then what the game says it does.
+        $text = mb_substr(trim($look . ' ' . $entry['before']), 0, ItemDescription::MAX_DESCRIPTION_LENGTH);
+        $row = ItemDescription::generatedRow(['plugin' => $entry['plugin'], 'baseid' => $entry['baseid']], $entry['reported_plugin'], $entry['name'], $text);
+        $saved = ItemDescriptionDAO::savePictureText($entry['plugin'], $entry['baseid'], $text, $row['row_sha256'], $entry['before'],
+            ItemDescription::PICTURE_VERSION, ($this->clock)());
 
-        return ['type' => self::TYPE, 'outcome' => 'stored', 'source' => 'picture', 'name' => $claim['name']];
+        return ['outcome' => $saved ? 'stored' : 'replaced', 'keep' => false, 'item' => $item];
     }
 
     /**

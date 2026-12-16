@@ -1,9 +1,10 @@
-// Automatic item descriptions from the game's text or a Phantasm still. See ItemDescriptions.h.
+// Automatic item descriptions from the game's text and a Phantasm still, for crosshair, carried and worn items. See ItemDescriptions.h.
 #include "features/vision/ItemDescriptions.h"
 
 #include "core/LoadEpoch.h"
 #include "core/Text.h"
 #include "features/references/ReferenceResolver.h"
+#include "features/speech/SpeakerManager.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
 #include "features/vision/WindowCapture.h"
@@ -16,6 +17,7 @@
 #include <utility>
 #include <system_error>
 #include <thread>
+#include <vector>
 
 namespace chim {
     namespace {
@@ -65,7 +67,8 @@ namespace chim {
     }
 
     void ItemDescriptions::onPlayerUpdate() {
-        // Cheap until an item stays under the crosshair: a clock check, then the gates and one crosshair read.
+        // Cheap until there is work: a clock check, then the gates and one crosshair read. The crosshair item comes
+        // first; a carried or worn item is asked about only when nothing is under the crosshair.
         const auto now = Clock::now();
         if (now < nextCheck) {
             return;
@@ -85,28 +88,100 @@ namespace chim {
             watched = 0;
             return;
         }
+        // No stills on VR, as for the automatic headshots; there only the game's text is sent.
+        const bool stills = !REL::Module::IsVR() && Phantasm::itemStills() && Phantasm::client();
         const auto target = Crosshair::target(RE::CrosshairPickData::GetSingleton());
         auto* item = target && !target->IsDisabled() && !target->IsDeleted() && target->Is3DLoaded() ? target->GetBaseObject() : nullptr;
-        if (!item || !isItem(*item) || asked.contains(item->GetFormID())) {
+        if (item && isItem(*item) && !asked.contains(item->GetFormID())) {
+            if (item->GetFormID() != watched) {
+                watched = item->GetFormID();
+                watchedChecks = 1;
+                return;
+            }
+            if (++watchedChecks < DWELL_CHECKS) {
+                return;
+            }
             watched = 0;
-            return;
-        }
-        if (item->GetFormID() != watched) {
-            watched = item->GetFormID();
-            watchedChecks = 1;
-            return;
-        }
-        if (++watchedChecks < DWELL_CHECKS) {
+            asked.insert(item->GetFormID());
+            ask(*item, stills, false);
             return;
         }
         watched = 0;
-        // No stills on VR, as for the automatic headshots; there only the game's text is sent.
-        const bool stills = !REL::Module::IsVR() && Phantasm::itemStills() && Phantasm::client();
-        asked.insert(item->GetFormID());
-        ask(*item, stills);
+
+        // Background items wait while an NPC speaks, as well as for the gates above.
+        if (now < nextBackground || SpeakerManager::get().activeSpeaker() != 0) {
+            return;
+        }
+        if (waiting.empty() && now >= nextScan) {
+            nextScan = now + SCAN_INTERVAL;
+            scanCarried();
+        }
+        while (!waiting.empty()) {
+            const auto formId = waiting.front();
+            waiting.pop_front();
+            auto* carried = asked.contains(formId) ? nullptr : RE::TESForm::LookupByID<RE::TESBoundObject>(formId);
+            if (!carried) {
+                continue;
+            }
+            asked.insert(formId);
+            nextBackground = now + BACKGROUND_INTERVAL;
+            // Past the per-start limit of stills only the game's text is sent, so the server claims nothing.
+            if (ask(*carried, stills && backgroundStills < MAX_BACKGROUND_STILLS, true)) {
+                return;
+            }
+        }
     }
 
-    bool ItemDescriptions::ask(RE::TESBoundObject& argBase, bool argStills) {
+    void ItemDescriptions::scanCarried() {
+        // The player's items, then those of loaded NPCs within SCAN_RADIUS, without setting up an NPC's inventory the
+        // game has not set up yet. Only item kinds not yet asked about are kept, and no non-playable gear such as a
+        // creature's skin, up to MAX_WAITING.
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* processLists = RE::ProcessLists::GetSingleton();
+        if (!player) {
+            return;
+        }
+        std::vector<RE::NiPointer<RE::Actor>> holders{RE::NiPointer<RE::Actor>(player)};
+        if (processLists) {
+            const auto origin = player->GetPosition();
+            for (auto& handle : processLists->highActorHandles) {
+                const auto actor = handle.get();
+                if (holders.size() > MAX_SCANNED_ACTORS) {
+                    break;
+                }
+                if (actor && !actor->IsPlayerRef() && !actor->IsDead() && actor->Is3DLoaded() &&
+                    actor->GetPosition().GetDistance(origin) <= SCAN_RADIUS) {
+                    holders.push_back(actor);
+                }
+            }
+        }
+        std::unordered_set<RE::FormID> listed;
+        for (const auto& holder : holders) {
+            if (waiting.size() >= MAX_WAITING || !holder->GetInventoryChanges(true)) {
+                continue;
+            }
+            const auto inventory = holder->GetInventory(
+                [this](RE::TESBoundObject& argObject) {
+                    const bool gear = argObject.IsArmor() || argObject.IsWeapon() || argObject.IsAmmo();
+                    return isItem(argObject) && (!gear || argObject.GetPlayable()) && !asked.contains(argObject.GetFormID());
+                },
+                true);
+            for (const auto& [object, data] : inventory) {
+                if (waiting.size() >= MAX_WAITING) {
+                    break;
+                }
+                if (object && data.first > 0 && listed.insert(object->GetFormID()).second) {
+                    waiting.push_back(object->GetFormID());
+                }
+            }
+        }
+        // Logged only when it found something, so a scan with nothing new every minute writes nothing.
+        if (!waiting.empty()) {
+            spdlog::info("item_description_scan holders={} waiting={}", holders.size(), waiting.size());
+        }
+    }
+
+    bool ItemDescriptions::ask(RE::TESBoundObject& argBase, bool argStills, bool argBackground) {
         // 1. Only a base from a plugin has a key the server can keep; a form made while the game runs (FF) has none.
         // 2. With no game text and no way to draw a still the server could do nothing, so nothing is asked.
         const auto formId = argBase.GetFormID();
@@ -116,7 +191,8 @@ namespace chim {
         if ((formId >> 24) == 0xFF || owner.empty() || name.empty() || (text.empty() && !argStills)) {
             return false;
         }
-        nlohmann::json body = {{"type", "vision.item"}, {"base_rid", ReferenceResolver::toRid(formId)}, {"base_plugin", owner}, {"name", name}};
+        nlohmann::json body = {{"type", "vision.item"}, {"base_rid", ReferenceResolver::toRid(formId)}, {"base_plugin", owner}, {"name", name},
+            {"picture", argStills}};
         if (!text.empty()) {
             body["game_text"] = text;
         }
@@ -124,10 +200,12 @@ namespace chim {
         busy = true;
         busySince = Clock::now();
         base = formId;
+        background = argBackground;
         plugin.clear();
         baseid.clear();
         stillRequest = 0;
-        spdlog::info("item_description_asked base={:08X} plugin={} game_text={}", formId, owner, !text.empty());
+        spdlog::info("item_description_asked base={:08X} plugin={} game_text={} picture={} background={}", formId, owner, !text.empty(),
+            argStills, argBackground);
         const auto* tasks = SKSE::GetTaskInterface();
         const bool queued = ApiClient::get().post("/api/v1/vision/item", std::move(body), [current, tasks](const ApiResponse& argResponse) {
             // Worker thread: only plain values cross back to the game thread.
@@ -180,7 +258,8 @@ namespace chim {
         const auto* api = Phantasm::itemStills();
         const auto client = Phantasm::client();
         auto* player = RE::PlayerCharacter::GetSingleton();
-        if (argPlugin.empty() || argBaseid.empty() || !api || !client || !player || player->IsInCombat() || Soulgaze::inputBlocked()) {
+        if (argPlugin.empty() || argBaseid.empty() || !api || !client || !player || player->IsInCombat() || Soulgaze::inputBlocked() ||
+            (background && SpeakerManager::get().activeSpeaker() != 0)) {
             spdlog::info("item_description_still_skipped base={:08X} reason=not_now", base);
             finish(argJob, PAUSE_AFTER);
             return;
@@ -196,6 +275,11 @@ namespace chim {
             return;
         }
         stillRequest = request;
+        if (background) {
+            // Each background still blocks saving for a moment, so the next background item waits longer.
+            ++backgroundStills;
+            nextBackground = Clock::now() + BACKGROUND_STILL_PAUSE;
+        }
     }
 
     void ItemDescriptions::onStill(const ph::Still* argStill, void*) {

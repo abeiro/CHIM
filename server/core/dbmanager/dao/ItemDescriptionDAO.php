@@ -316,56 +316,92 @@ final class ItemDescriptionDAO
     }
 
     /**
-     * Claims a key for one picture description: a blank row is written, or a blank claim older than $retryBefore is renewed.
+     * Returns what ItemVision needs to know about one key: the authored text, and the supplied text with its version.
      *
-     * The claim is the attempt: created_at and updated_at are both set to its
-     * time, so countWrittenSince() counts it once whether or not a picture ever
-     * arrives. False when the key has any other row or a newer claim.
+     * unspent is true for a supplied row whose updated_at still equals its
+     * created_at, which for a picture claim means its picture has not arrived.
+     *
+     * @return array{custom: ?string, description: ?string, version: ?string, unspent: bool}
      */
-    public static function claimForPicture(array $row, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $retryBefore): bool
+    public static function findForVision(string $plugin, string $baseid): array
+    {
+        $row = self::getInstance()->connection()->fetchAssociative(
+            'SELECT c.description AS custom, f.description, f.catalog_version AS version, '
+            . 'COALESCE(f.updated_at = f.created_at, FALSE) AS unspent FROM (SELECT 1 AS one) k '
+            . 'LEFT JOIN core_item_description f ON f.plugin = :plugin AND f.baseid = :baseid '
+            . 'LEFT JOIN core_item_description_custom c ON c.plugin = :plugin AND c.baseid = :baseid',
+            ['plugin' => $plugin, 'baseid' => $baseid]
+        );
+
+        return [
+            'custom' => is_array($row) && $row['custom'] !== null ? (string) $row['custom'] : null,
+            'description' => is_array($row) && $row['description'] !== null ? (string) $row['description'] : null,
+            'version' => is_array($row) && $row['version'] !== null ? (string) $row['version'] : null,
+            'unspent' => is_array($row) && in_array($row['unspent'], [true, 1, 't'], true),
+        ];
+    }
+
+    /**
+     * Claims a key for one picture description.
+     *
+     * Claimable are a key with no row (a blank claim row is written), a row
+     * holding only the game's text (it becomes a claim that keeps the text, so
+     * readers still show it), and a claim older than $retryBefore that is blank
+     * or whose picture never arrived. The claim is the attempt: created_at and
+     * updated_at are both set to its time, so countWrittenSince() counts it once
+     * whether or not a picture ever arrives. False for any other row: catalog
+     * text, a finished picture, or a newer claim.
+     */
+    public static function claimForPicture(array $row, string $pictureVersion, string $gameVersion, DateTimeImmutable $now, DateTimeImmutable $retryBefore): bool
     {
         return self::getInstance()->connection()->executeStatement(
             'INSERT INTO core_item_description (plugin, baseid, reported_plugin, name, description, row_sha256, catalog_version, created_at, updated_at) '
             . "VALUES (:plugin, :baseid, :reported_plugin, :name, '', :row_sha256, :picture, :now, :now) "
             . 'ON CONFLICT (plugin, baseid) DO UPDATE SET reported_plugin = EXCLUDED.reported_plugin, name = EXCLUDED.name, '
-            . 'row_sha256 = EXCLUDED.row_sha256, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
-            . "WHERE core_item_description.description = '' AND core_item_description.catalog_version = :picture "
-            . 'AND core_item_description.updated_at < :retry_before',
-            $row + ['picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT), 'retry_before' => $retryBefore->format(self::TIME_FORMAT)]
+            . "row_sha256 = CASE WHEN core_item_description.description = '' THEN EXCLUDED.row_sha256 ELSE core_item_description.row_sha256 END, "
+            . 'catalog_version = EXCLUDED.catalog_version, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at '
+            . "WHERE (core_item_description.catalog_version = :game AND core_item_description.description <> '') "
+            . 'OR (core_item_description.catalog_version = :picture AND core_item_description.updated_at < :retry_before '
+            . "AND (core_item_description.description = '' OR core_item_description.updated_at = core_item_description.created_at))",
+            $row + ['picture' => $pictureVersion, 'game' => $gameVersion, 'now' => $now->format(self::TIME_FORMAT),
+                'retry_before' => $retryBefore->format(self::TIME_FORMAT)]
         ) > 0;
     }
 
     /**
-     * Spends a fresh claim once, right before its picture goes to the provider, and returns the item's name and plugin.
+     * Spends a fresh claim once, when its picture arrives, and returns the item's name, plugin and the text the claim holds.
      *
-     * An unspent claim has updated_at equal to created_at; spending moves
-     * updated_at on, so a second picture for the same claim gets null and no
-     * second provider call. A claim made before $claimedAfter has expired.
+     * The text is blank, or the game's own text the claim kept. An unspent
+     * claim has updated_at equal to created_at; spending moves updated_at on, so
+     * a second picture for the same claim gets null and is never queued. A claim
+     * made before $claimedAfter has expired.
      *
-     * @return array{name: string, reported_plugin: string}|null
+     * @return array{name: string, reported_plugin: string, description: string}|null
      */
     public static function spendPictureClaim(string $plugin, string $baseid, string $pictureVersion, DateTimeImmutable $now, DateTimeImmutable $claimedAfter): ?array
     {
         $claim = self::getInstance()->connection()->fetchAssociative(
             'UPDATE core_item_description SET updated_at = :now '
-            . "WHERE plugin = :plugin AND baseid = :baseid AND description = '' AND catalog_version = :picture "
-            . 'AND updated_at = created_at AND created_at > :claimed_after RETURNING name, reported_plugin',
+            . 'WHERE plugin = :plugin AND baseid = :baseid AND catalog_version = :picture '
+            . 'AND updated_at = created_at AND created_at > :claimed_after RETURNING name, reported_plugin, description',
             ['plugin' => $plugin, 'baseid' => $baseid, 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT),
                 'claimed_after' => $claimedAfter->format(self::TIME_FORMAT)]
         );
 
-        return is_array($claim) ? ['name' => (string) $claim['name'], 'reported_plugin' => (string) $claim['reported_plugin']] : null;
+        return is_array($claim)
+            ? ['name' => (string) $claim['name'], 'reported_plugin' => (string) $claim['reported_plugin'], 'description' => (string) $claim['description']]
+            : null;
     }
 
     /**
-     * Writes the text a picture gave into its still blank claim; false when the claim was replaced meanwhile.
+     * Writes the text a picture gave into its claim while the claim still holds $before; false when it changed meanwhile.
      */
-    public static function savePictureText(string $plugin, string $baseid, string $description, string $rowSha256, string $pictureVersion, DateTimeImmutable $now): bool
+    public static function savePictureText(string $plugin, string $baseid, string $description, string $rowSha256, string $before, string $pictureVersion, DateTimeImmutable $now): bool
     {
         return self::getInstance()->connection()->executeStatement(
             'UPDATE core_item_description SET description = :description, row_sha256 = :row_sha256, updated_at = :now '
-            . "WHERE plugin = :plugin AND baseid = :baseid AND description = '' AND catalog_version = :picture",
-            ['plugin' => $plugin, 'baseid' => $baseid, 'description' => $description, 'row_sha256' => $rowSha256,
+            . 'WHERE plugin = :plugin AND baseid = :baseid AND description = :before AND catalog_version = :picture',
+            ['plugin' => $plugin, 'baseid' => $baseid, 'description' => $description, 'row_sha256' => $rowSha256, 'before' => $before,
                 'picture' => $pictureVersion, 'now' => $now->format(self::TIME_FORMAT)]
         ) > 0;
     }

@@ -83,6 +83,8 @@
     var RESET = {reset: true};
     // What the two connector choices are called; the full key stays in the tooltip.
     var CONNECTOR_LABELS = {'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
+    // Names of global settings whose key alone reads badly, such as the one switch of automatic item descriptions.
+    var SETTING_LABELS = {'vision.items.enabled': 'Item descriptions'};
     // What is said for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'It changed on the server meanwhile. Press Refresh, check the value and save again.',
@@ -967,7 +969,7 @@
                 sections.appendChild(cards[name]);
             }
             var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, setting.present ? '' : 'Default in use.');
-            if (parts.length > 2) { spec.label = labelOf(parts.slice(1).join('.')); }
+            if (parts.length > 2) { spec.label = SETTING_LABELS[setting.key] || labelOf(parts.slice(1).join('.')); }
             var row = fieldRow('globals', setting.key, spec, setting.value, editable('globals'));
             if (!canStar) {
                 cards[name].appendChild(row);
@@ -2266,7 +2268,7 @@
     function fieldName(scope, field) {
         var drawn = (captions[scope] || {})[field];
         if (drawn) { return drawn; }
-        if (scope === 'globals') { return CONNECTOR_LABELS[field] || labelOf(field); }
+        if (scope === 'globals') { return CONNECTOR_LABELS[field] || SETTING_LABELS[field] || labelOf(field); }
         if (field === 'fav') { return 'Favorite'; }
         var key = field.indexOf('s:') === 0 ? field.slice(2) : field.replace(/^c:/, '');
         var text = (key.split('.').pop() || key).replace(/_/g, ' ');
