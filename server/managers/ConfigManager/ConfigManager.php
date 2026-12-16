@@ -678,6 +678,9 @@ final class ConfigManager
     // Soulgaze gallery: keep the frames the player asked for (key, chat menu, Use Soul Gaze), and how much space it may take.
     public const VISION_GALLERY_KEEP_IMAGES = 'vision.gallery.keep_images';
     public const VISION_GALLERY_MAX_MEGABYTES = 'vision.gallery.max_megabytes';
+    // Item descriptions from Phantasm pictures of items the player looks at, for items no catalog or game text describes.
+    public const VISION_ITEMS_ENABLED = 'vision.items.enabled';
+    public const VISION_ITEMS_CALLS_PER_HOUR = 'vision.items.calls_per_hour';
     // NPC perception: the game's point-of-view scan of what an NPC can see, read into that NPC's prompt.
     public const PERCEPTION_ENABLED = 'perception.enabled';
     public const PERCEPTION_MAX_AGE_MINUTES = 'perception.max_age_minutes';
@@ -2527,6 +2530,16 @@ final class ConfigManager
             'unit' => 'MB',
             'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
+        ],
+        // Off, the game sends no item picture; the game's own item text is still kept.
+        self::VISION_ITEMS_ENABLED => [
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Describes an item you look at from a Phantasm picture of it when neither the item catalog nor the game has text for it. Each item is described once, with one image call to the vision connector.',
+        ],
+        self::VISION_ITEMS_CALLS_PER_HOUR => [
+            'unit' => 'count',
+            'type' => 'int', 'range' => [1, 120], 'default' => 20, 'scopes' => self::GLOBAL_ONLY,
+            'description' => 'Most items described from pictures per real hour.',
         ],
         self::PERCEPTION_ENABLED => [
             'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,

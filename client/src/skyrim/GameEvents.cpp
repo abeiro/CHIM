@@ -105,6 +105,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/AutoPortraits.h"
+#include "features/vision/ItemDescriptions.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
@@ -263,6 +264,8 @@ namespace chim {
             DialogueActions::get().onPlayerUpdate();
             // The next automatic NPC headshot starts here, at most once a second. It returns at once when there is none.
             AutoPortraits::get().onPlayerUpdate();
+            // An item kept under the crosshair is asked about here, at most every 750 ms. It returns at once otherwise.
+            ItemDescriptions::get().onPlayerUpdate();
             VrHaptics::poll();
             Subtitles::pollTimedSubtitles();
             VrWrist::poll();

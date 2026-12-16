@@ -66,8 +66,25 @@ final class CrosshairDescription
         if ($crosshairTarget === null || !in_array($crosshairTarget['form_type'] ?? null, self::OBJECT_FORM_TYPES, true)) {
             return null;
         }
-        $baseRid = RuntimeId::tryParse($crosshairTarget['base_rid'] ?? null);
-        $owner = self::canonicalPlugin($crosshairTarget['base_plugin'] ?? null);
+        $key = $this->baseKey($crosshairTarget);
+
+        return $key === null ? null : ItemDescription::forPrompt($key['plugin'], $key['baseid']);
+    }
+
+    /**
+     * Returns the catalog key of a reported base form ({base_rid, base_plugin}), or null when it has none.
+     *
+     * The base is decoded with the active manifest, and the decoded plugin must
+     * be the owner the game captured with it. A base created while the game
+     * runs (FF), or one with a prefix no loaded plugin owns, has no key.
+     *
+     * @param array<string, mixed> $reported
+     * @return array{plugin: string, baseid: string}|null
+     */
+    public function baseKey(array $reported): ?array
+    {
+        $baseRid = RuntimeId::tryParse($reported['base_rid'] ?? null);
+        $owner = self::canonicalPlugin($reported['base_plugin'] ?? null);
         if ($baseRid === null || $baseRid->isRuntime() || $baseRid->value === '00000000' || $owner === null) {
             return null;
         }
@@ -76,7 +93,7 @@ final class CrosshairDescription
             return null;
         }
 
-        return ItemDescription::forPrompt($formId->plugin, $formId->baseId);
+        return ['plugin' => $formId->plugin, 'baseid' => $formId->baseId];
     }
 
     /**

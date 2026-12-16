@@ -201,6 +201,64 @@ it, as for a Soulgaze key press. It is held in
 memory only, never logged or written to disk, and dropped once described; only
 the short text is stored.
 
+## Item descriptions
+
+`ItemVision` gives an item without a description one, once, so NPCs can talk
+about any item, modded ones included. The text goes into the item description
+store's supplied layer (`core_item_description`), so every reader of item
+descriptions shows it: the crosshair item, nearby loose items, equipped and
+inventory items.
+
+- **Trigger.** The game asks about an item the player keeps under the
+  crosshair for about a second, outside combat and menus, once per game start
+  (`client/src/features/vision/ItemDescriptions`). Picking items up, opening
+  containers and dialogue never ask.
+- **Identity.** The base form, keyed by canonical plugin and local FormID. The
+  game sends `base_rid` and `base_plugin`; the key is decoded with the active
+  load order exactly as for the crosshair item (`CrosshairDescription::baseKey`).
+  A form made while the game runs (FF) has no key.
+- **Order of sources.** An author's text wins, then the catalog, then the
+  game's own item text (`catalog_version` `chim-game-text`), then a picture
+  (`chim-picture`). An item that already has text is never described again. A
+  catalog import that covers the key replaces CHIM's row; an author's override
+  hides it.
+- **Game text first.** When the game has its own description of the item it is
+  stored as it is, with no provider call, at most 120 items per real hour.
+- **Picture.** Without game text, `vision.items.enabled` on (default) and a
+  default vision connector (the rule places use), the server claims the item
+  and answers `wanted`. The game draws the item alone with Phantasm
+  (`RequestItemStill`, 512 × 512, transparent ground blended onto CHIM's star
+  field) and sends it once. The model is told to describe only the item's look
+  in the catalog's short style, or answer `UNSEEN`.
+- **Limits.** The claim is the attempt: a blank row whose `created_at` is the
+  claim time. At most `vision.items.calls_per_hour` (20) claims per real hour.
+  The picture must arrive within two minutes and spends the claim before the
+  provider is called, so one claim reaches the provider at most once. An item
+  whose picture gave no text, or never arrived, is claimed again after 24 real
+  hours. One item picture is described at a time (`cache/itt-item.lock`).
+- **Without Phantasm** (or on VR) only the game's text is sent, and an item with
+  none is never asked about, so no claim is wasted.
+- **Saving.** While Phantasm draws (about half a second) it keeps an item-menu
+  carrier open and the game refuses to save.
+
+`POST /api/v1/vision/item` with
+`{"type":"vision.item","base_rid","base_plugin","name","game_text"?}` answers
+`200` with `outcome` `known`, `stored` (`source: game_text`), `wanted` (with
+`plugin` and `baseid`) or `skipped` (`reason` `disabled`, `no_connector`,
+`hourly_cap`, `tried` or `unknown_item`, and `retry_after_seconds`). No
+provider is called.
+
+`POST /api/v1/vision/describe` with a JPEG, `X-Chim-Vision-Mode: item`,
+`X-Chim-Item-Plugin` and `X-Chim-Item-Baseid` (the key of the `wanted` answer)
+answers `200` with `outcome` `stored` (`source: picture`, `name`) or `skipped`
+(`reason` `disabled`, `no_connector`, `no_claim`, `provider_failed`,
+`not_visible` or `replaced`), or `429` while another item picture is described.
+The picture is never stored or logged.
+
+Claim rows without text are invisible to prompts and to Create Character's
+described items, but the Descriptions page lists them as stock items with no
+text, which an author may fill in.
+
 ## Soulgaze gallery
 
 `Gallery` and `GalleryTools` keep the pictures and videos behind the Roleplay > Soulgaze > Gallery page

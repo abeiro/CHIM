@@ -3,10 +3,12 @@
 /**
  * Stores one supplied item description: what a base object of a plugin looks like, from the pinned catalog package.
  *
- * Rows are shared by every NPC and playthrough. They are only written by the
- * explicit catalog import, so the supplied text stays exactly as the package
- * gives it; authored text lives in core_item_description_custom under the
- * same key. plugin is the canonical plugin name (as core_game_files stores it)
+ * Rows are shared by every NPC and playthrough. The explicit catalog import
+ * writes the package text exactly as the package gives it; authored text lives
+ * in core_item_description_custom under the same key. For a key no catalog
+ * covers, ItemVision may write the game's own item text or a description of a
+ * picture of the item, under its own catalog_version (ItemDescription::
+ * GAME_TEXT_VERSION, PICTURE_VERSION); an import of the key replaces it. plugin is the canonical plugin name (as core_game_files stores it)
  * and baseid the FormID local to that plugin; reported_plugin keeps the name
  * as the package wrote it. row_sha256 is the package checksum of the row, so
  * a later import can tell which rows changed.
