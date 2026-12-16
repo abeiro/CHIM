@@ -245,6 +245,10 @@ short second call resolves it (see
 [Two-step actions](../ActionsManager/README.md#two-step-actions)). An older
 game keeps the single-call path.
 
+**Clean up NPC emotes** (`dialogue.inline_narration.strip_npc_marks`) is Global only
+and on by default. Migration `Version20270130090000` removes Profile and NPC
+overrides and leaves the Global value unchanged.
+
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is
 the first exact JSON `true` or `false`: the NPC's own, then the named profile

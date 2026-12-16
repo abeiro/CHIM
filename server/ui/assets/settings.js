@@ -3215,7 +3215,7 @@ window.ChimSettings = (() => {
             const inlineListed = new Set(inlineNarrationGroups.flatMap(([,keys]) => keys));
             const inlineParts = [...inlineNarrationGroups.map(([title,keys]) => [title,keys.map((key) => inlineRows.find((entry) => entry.key === key)).filter(Boolean)]),
                 ['Other',inlineRows.filter((entry) => !inlineListed.has(entry.key))]].filter(([,rows]) => rows.length);
-            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies and in your own speech. A profile or NPC can still set its own NPC emote cleanup.</p>'
+            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies and in your own speech.</p>'
                 + inlineParts.map(([title,rows]) => {
                     const id = 'narration-inline-' + title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
                     return `<div class="narration-inline-group" role="group" data-inline-part="${escape(title)}" aria-labelledby="${id}">

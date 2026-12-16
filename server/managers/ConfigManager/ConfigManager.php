@@ -1230,7 +1230,7 @@ final class ConfigManager
             'description' => 'Controls how NPC replies present a leading stage direction. If the selected narrator has no audio, the direction stays visible and NPC speech continues.',
         ],
         self::INLINE_NARRATION_STRIP_NPC_MARKS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
+            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'With stage directions off, remove marked directions and parenthetical asides from spoken NPC replies. With stage directions on, remove known emotes and clean stray marks from NPC speech subtitles.',
         ],
         self::INLINE_NARRATION_PRESERVE_IN_CONTEXT => [

@@ -2907,7 +2907,7 @@ function processCompanionComment(
             return;
         }
         if ($plugin === null) {
-            $clean = npcReplyCleaner($config, (int) $input['speaker_character_id']);
+            $clean = npcReplyCleaner($config);
             $line = UnpromptedLine::read($clean === null ? $text : $clean($text));
         } else {
             // A plugin's line keeps its own limit exactly.
@@ -8821,11 +8821,11 @@ function withObservationsAfterHistory(array $prompt, array $observations, array 
 }
 
 /**
- * Returns what takes stage directions out of the NPC's lines under its narration settings, or null to leave them as written.
+ * Returns what takes stage directions out of the NPC's lines under the global narration settings, or null to leave them as written.
  */
-function npcReplyCleaner(ConfigManager $config, int $npcId): ?Closure
+function npcReplyCleaner(ConfigManager $config): ?Closure
 {
-    if ($config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId) !== true) {
+    if ($config->get(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS) !== true) {
         return null;
     }
 
@@ -8855,7 +8855,7 @@ function singleSpeechNarrationSettings(
         return [null, false];
     }
     try {
-        return [npcReplyCleaner($config, $npcId), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
+        return [npcReplyCleaner($config), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', 'Narration formatting unavailable (' . $exception::class . '); the reply is unchanged.');
 
@@ -8893,17 +8893,15 @@ function inlineNarrationFor(
     try {
         [
             ConfigManager::INLINE_NARRATION_MODE => $narrationMode,
+            ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS => $stripNpcMarks,
             ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT => $preserveInContext,
         ] = $config->getMany(
             ConfigManager::INLINE_NARRATION_MODE,
+            ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS,
             ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT
         );
         if (!in_array($narrationMode, [InlineNarration::NARRATOR, InlineNarration::NPC, InlineNarration::TEXT_ONLY], true)
-            || !is_bool($preserveInContext)) {
-            return null;
-        }
-        $stripNpcMarks = $config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId);
-        if (!is_bool($stripNpcMarks)) {
+            || !is_bool($preserveInContext) || !is_bool($stripNpcMarks)) {
             return null;
         }
 

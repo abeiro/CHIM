@@ -697,9 +697,9 @@ generated speech (`player.respeech_stage_directions`). They are ordinary
 Global rows with the same keys, defaults, Reset and revision-checked
 `PATCH /config/{key}`; Off and false are saved values. A value the protected
 NPC Defaults record still keeps for one of them is shown under its row, with
-Use Global and Copy to Global. A profile's own cleanup value stays on
-Profiles, an NPC's in its editor (General → Clean up NPC emotes: Inherit, On
-or Off). The card links the shared Inline narration instructions and, when the
+Use Global and Copy to Global. **Clean up NPC emotes** is Global only and
+on by default. Turn on **Show advanced** under **Conversations** to see it in
+**Stage directions**. The card links the shared Inline narration instructions and, when the
 prompt catalog lists them, the Narrator voice and NPC voice prompts in Prompts
 Manager, and says which one the chosen mode uses; Prompts Manager links back
 to `?tab=settings&settings_tab=prompt-rechat#narration-inline`.
