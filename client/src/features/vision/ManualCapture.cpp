@@ -17,10 +17,10 @@
 #include "features/vision/WindowCapture.h"
 #include "skyrim/ActorsInView.h"
 #include "skyrim/Crosshair.h"
+#include "skyrim/Phantasm.h"
 #include "ui/UiHost.h"
 
 #include <Windows.h>
-#include <Phantasm_API.h>
 #include <condition_variable>
 #include <mutex>
 #include <unordered_set>
@@ -35,11 +35,8 @@ namespace chim {
 
         // Resolve after plugin load. A missing or older renderer leaves the desktop path available.
         const ph::Interface1* actorRenderer() {
-            const auto module = GetModuleHandleW(L"Phantasm.dll");
-            const auto getApi = module ? reinterpret_cast<ph::RequestPluginAPIFn>(GetProcAddress(module, "RequestPluginAPI")) : nullptr;
-            auto* api = getApi ? static_cast<const ph::Interface1*>(getApi(ph::kInterface1)) : nullptr;
-            if (!api || api->size < offsetof(ph::Interface1, pluginVersion) + sizeof(api->pluginVersion) ||
-                api->interfaceVersion != ph::kInterface1) {
+            const auto* api = Phantasm::api();
+            if (!api) {
                 return nullptr;
             }
             if (api->pluginVersion < FACE_AIM_VERSION) {
@@ -50,7 +47,7 @@ namespace chim {
                 return nullptr;
             }
             if (api->size < offsetof(ph::Interface1, RequestStillHinted) + sizeof(api->RequestStillHinted) ||
-                !api->RegisterClient || !api->RequestStillHinted || !api->CancelStill) {
+                !api->RequestStillHinted || !api->CancelStill) {
                 return nullptr;
             }
             return api;
@@ -118,8 +115,8 @@ namespace chim {
         // Both attempts share one deadline. Late callbacks cannot satisfy another request.
         std::optional<std::string> actorStill(const ph::Interface1& argApi, RE::FormID argActor, RE::ActorHandle argHandle,
             std::stop_token argStop, PortraitPixels* argPreview, RE::FormID argItemBase = 0) {
-            static ph::ClientId client = 0;
-            if (!client && argApi.RegisterClient("chim", [](const ph::Event*, void*) {}, nullptr, &client) != ph::Result::Ok) {
+            const auto client = Phantasm::client();
+            if (!client) {
                 return std::nullopt;
             }
             // Portrait plays a standing idle when available and removes speech, expression, blink and gaze

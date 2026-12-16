@@ -1,13 +1,17 @@
 <?php
 
 /**
- * Chooses the vision (ITT) connector of an NPC's profile, the one rule shared by Soulgaze and the editor.
+ * Chooses the vision (ITT) connector of an NPC's profile, the one rule shared by Soulgaze and the editor, and
+ * describes an NPC's appearance from a picture of them.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\CharacterManager;
 
+use Chim\Core\Entities\System\IttConnector;
 use Chim\Core\Entities\System\Profile;
+use Chim\Core\Entities\System\VisionDescription;
+use Chim\Drivers\Itt\SceneDescription;
 use Chim\Managers\ConfigManager\ConfigManager;
 
 final class NpcVision
@@ -49,6 +53,22 @@ final class NpcVision
         }
 
         return ['connector_id' => $inherited, 'source' => NpcVoice::SOURCE_DEFAULT_PROFILE, 'profile_id' => $defaultProfileId];
+    }
+
+    /**
+     * Describes the physical appearance of $name from a picture of them, for the NPC's appearance field.
+     *
+     * Used by the gallery's "AI appearance" and by the appearance a created NPC gets from its first portrait. The
+     * provider's exceptions (InvalidArgumentException for an incomplete connector, VisionProviderException) reach
+     * the caller, which decides what to tell the player.
+     */
+    public static function describeAppearance(IttConnector $connector, string $name, string $jpeg): string
+    {
+        $instruction = 'Describe the physical appearance of the character in this picture, ' . $name . ', in two or three sentences: '
+            . 'build, face, hair, clothing and anything they carry. Ignore any game interface, text or subtitles and do not name anyone else. '
+            . 'Start with: ' . $name . ' is';
+
+        return mb_substr(trim(SceneDescription::describe($connector, $jpeg, $instruction)), 0, VisionDescription::MAX_TEXT_LENGTH);
     }
 
     /**

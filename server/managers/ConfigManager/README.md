@@ -887,6 +887,16 @@ built-in spelling.
 The list is set with `PATCH /api/v1/edit/config/tts.pronunciation.rules` and
 `{"value": [...]}`; it replaces the whole list.
 
+### Starred settings
+
+`ui.favorite_settings` (global only) holds the settings the Common tab of both
+settings windows shows, the web Settings page and the in-game Settings window,
+as comma-separated keys in order. A star on either one adds or removes a key.
+It is text, not a list, so the in-game window can save it like any other
+value. A save keeps only keys that are listed global settings, each once, so a
+key a later version removes never blocks the next save. The default is a short
+list of settings players often change during play.
+
 ### Diagnostics
 
 Dedicated reply-stage capture for Control Panel → Latency is retired.

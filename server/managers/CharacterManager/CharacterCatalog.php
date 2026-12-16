@@ -11,6 +11,10 @@ use Doctrine\DBAL\Connection;
 
 final class CharacterCatalog
 {
+    // The game sends at most this many installed armour pieces and outfits with a scan.
+    public const MAX_DETECTED_ITEMS = 16384;
+    public const MAX_DETECTED_OUTFITS = 4096;
+
     /** The bundled catalog retains its original Skyrim.esm keys and face order. */
     private static function vanilla(): array
     {
@@ -138,6 +142,57 @@ final class CharacterCatalog
             unset($row);
             self::addItems($catalog, array_diff_key($rows, $catalog['items']), ['Items' => true]);
             $catalog['packs'][] = ['name' => 'Items', 'error' => ''];
+        }
+    }
+
+    /**
+     * Checks the armour and outfits the game detected in its installed plugins, before anything is stored. Items take
+     * the described-item rules; outfits are only shaped here and checked against the items in addDetectedOutfits().
+     *
+     * @return array{items: array<string, list<mixed>>, outfits: array<string, list<mixed>>, skipped: int}
+     */
+    public static function detected(mixed $detected): array
+    {
+        if ($detected === null) {
+            return ['items' => [], 'outfits' => [], 'skipped' => 0];
+        }
+        if (!is_array($detected) || !is_array($detected['items'] ?? null) || count($detected['items']) > self::MAX_DETECTED_ITEMS
+            || !is_array($detected['outfits'] ?? null) || count($detected['outfits']) > self::MAX_DETECTED_OUTFITS
+            || !is_int($detected['skipped'] ?? null) || $detected['skipped'] < 0) {
+            throw EditError::invalid('Invalid installed item catalog.');
+        }
+        $catalog = ['items' => []];
+        self::addItems($catalog, $detected['items'], ['Items' => true]);
+
+        return ['items' => $catalog['items'], 'outfits' => $detected['outfits'], 'skipped' => $detected['skipped']];
+    }
+
+    /**
+     * Adds the outfits detected in installed plugins: "plugin.esp:00ABCD" keys, a name, known non-overlapping pieces
+     * and the plugin as the tag. An outfit whose pieces are no longer installed is left out rather than refused.
+     *
+     * @param array<string, mixed> $outfits
+     */
+    public static function addDetectedOutfits(array &$catalog, array $outfits): void
+    {
+        $text = static fn ($s, $limit = 120) => is_string($s) && strlen($s) <= $limit && !preg_match('/[\x00-\x1f\x7f]/', $s);
+        foreach ($outfits as $key => $outfit) {
+            if (!preg_match('~^([^/\\\\:*?"<>|\x00-\x1fA-Z]{1,124}\.es[mpl]):([0-9A-F]{6})$~D', (string) $key, $match)
+                || $match[1] === 'skyrim.esm' || $match[2] === '000000' || isset($catalog['outfits'][$key])
+                || !is_array($outfit) || !array_is_list($outfit) || count($outfit) !== 3
+                || !$text($outfit[0]) || trim($outfit[0]) === '' || $outfit[2] !== $match[1]
+                || !is_array($outfit[1]) || !array_is_list($outfit[1]) || !$outfit[1] || count($outfit[1]) > 32) {
+                throw EditError::invalid('Invalid installed outfit.');
+            }
+            $slots = 0;
+            foreach ($outfit[1] as $id) {
+                $mask = is_string($id) ? ($catalog['items'][$id][2] ?? 0) : 0;
+                if (!$mask || ($mask & $slots)) {
+                    continue 2;
+                }
+                $slots |= $mask;
+            }
+            $catalog['outfits'][$key] = $outfit;
         }
     }
 

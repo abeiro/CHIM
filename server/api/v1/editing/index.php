@@ -779,7 +779,8 @@ try {
             return;
         }
         try {
-            $result = CharacterCreation::menu(Database::getEntityManager()->getConnection(), $editor, readEditBody(655360));
+            // The full catalog scan carries every armour piece and outfit the game found in its installed plugins.
+            $result = CharacterCreation::menu(Database::getEntityManager()->getConnection(), $editor, readEditBody(8388608));
             sendJsonResponse(200, $result);
         } catch (EditError $error) {
             throw $error;

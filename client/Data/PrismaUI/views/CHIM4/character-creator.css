@@ -162,6 +162,16 @@
 .char-create .cc-model > .cc-head { inset:0 30% 68.75%; }
 .char-create .cc-model img { position:absolute; max-width:none; height:auto; }
 .char-create .cc-model > .cc-reference img { height:100%; object-fit:contain; }
+/* A Phantasm worn-armour still, already drawn on CHIM's star field. */
+.char-create .cc-model > img.cc-worn { inset:0; width:100%; height:100%; object-fit:contain; }
+/* The full-body picture of a placed character, already drawn on CHIM's star field; the frame shows the star field
+   while it is being drawn. */
+.char-create .cc-figure { display:flex; flex-direction:column; align-items:center; gap:.4rem; margin:.4rem 0 .8rem; }
+.char-create .cc-figure-frame {
+    line-height:0; border:1px solid var(--chim-frame); border-radius:8px; overflow:hidden;
+    background:#111 url('navbarback.png') 88.57% center / auto 100% no-repeat;
+}
+.char-create .cc-figure-frame img { display:block; width:300px; height:440px; max-width:none; }
 .char-create .cc-faces button:disabled { opacity:1; }
 @container (max-width:54rem) {
     .char-create .cc-preview { grid-template-columns:1.5fr 1fr; }
