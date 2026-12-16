@@ -92,7 +92,9 @@ namespace chim {
 
         // API worker: a fetched dialogue.action payload of the session argOriginEpoch was ready for.
         // Checks it and hands each action to its owner; malformed or stale messages are logged and dropped.
-        void onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload);
+        // Scene Safety holds the message while its NPC is in a game scene or vanilla dialogue; argSceneWaited
+        // is true when that hold has just ended, so the message is not held again.
+        void onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload, bool argSceneWaited = false);
 
         // Game thread (CHIM_Functions.sendActionObservation): reads what argNpc sees of argTarget for the
         // started action argActionId: the worn gear of a living target, everything a dead one carries.

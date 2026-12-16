@@ -149,6 +149,25 @@ namespace chim {
             return npc ? SpeakerEligibility::conscious(argActor) : !argActor.IsDead();
         }
 
+        // Game thread. Why an NPC line's speaker or NPC listener is busy in the game (Scene Safety), or nullptr.
+        // Lines of the player and the narrator, object NPCs, the game's own lines and bard songs (which
+        // replace the bard's performance scene) are never held.
+        const char* lineBusyReason(RE::FormID argSpeakerId, RE::FormID argListenerId, bool argGameLine, bool argBardSong) {
+            if (argGameLine || argBardSong || argSpeakerId == SpeechLine::NARRATOR_ID || argSpeakerId == SpeechLine::PLAYER_ID) {
+                return nullptr;
+            }
+            for (const auto actorId : {argSpeakerId, argListenerId}) {
+                if (actorId == SpeechLine::NARRATOR_ID || actorId == SpeechLine::PLAYER_ID) {
+                    continue;
+                }
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId);
+                if (const auto* reason = actor ? SpeakerEligibility::busyReason(*actor) : nullptr) {
+                    return reason;
+                }
+            }
+            return nullptr;
+        }
+
         // Game thread. Speaker and listener keep their vanilla voice silent for [Audio]
         // VanillaVoiceRestoreSeconds after a line, so they do not bark between Rechat turns, and keep
         // looking at each other for [Audio] HeadTrackingReleaseSeconds, so the next line of the same
@@ -1383,6 +1402,11 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        // Scene Safety: a scene or vanilla dialogue that began after the request keeps the actor until it ends.
+        if (!waitForFreeScene(argLine, stoppedByInput)) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         // A plugin can claim or mute the actor during the gap. Wait for the mouth outside the start slot.
         while (true) {
             if (!waitForFreeMouth(argLine, stoppedByInput)) {
@@ -1453,6 +1477,11 @@ namespace chim {
                     if (ConversationRegistry::enabled() && line.speakerId != SpeechLine::PLAYER_ID && line.speakerId != SpeechLine::NARRATOR_ID) {
                         // The final voice can differ from the addressee after an order or a plugin retarget.
                         if (DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(line.speakerId), line.chainId)) {
+                            return;
+                        }
+                        // A scene or vanilla dialogue can still begin between the wait and this start.
+                        if (const auto* reason = lineBusyReason(line.speakerId, line.listenerId, line.gameLine, line.bardSong)) {
+                            spdlog::info("speech_dropped_busy reason={} stage=start utterance_id={} {}", reason, line.utteranceId, playbackIds(line));
                             return;
                         }
                         auto* actor = RE::TESForm::LookupByID<RE::Actor>(line.speakerId);
@@ -1882,6 +1911,51 @@ namespace chim {
         return true;
     }
 
+    bool SpeakerManager::waitForFreeScene(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
+        if (!Config::get().sceneSafety) {
+            return true;
+        }
+        // The actors are read on the game thread. A task that times out counts as not busy, and the start
+        // checks again; the answer is shared because such a task may still run after this wait returned.
+        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong]() {
+            auto answer = std::make_shared<std::atomic<const char*>>(nullptr);
+            runOnGameThread([answer, speakerId, listenerId, gameLine, bard]() { answer->store(lineBusyReason(speakerId, listenerId, gameLine, bard)); });
+            return answer->load();
+        };
+        const char* reason = busyNow();
+        if (!reason) {
+            return true;
+        }
+        if (argLine.fillerTicket) {
+            spdlog::info("speech_dropped_busy reason={} stage=filler utterance_id={} {}", reason, argLine.utteranceId, playbackIds(argLine));
+            return false;
+        }
+        const bool volunteered = argLine.commentCurrent || argLine.backgroundConversation || argLine.rechatChild || argLine.extraBark;
+        const auto limit = (volunteered || argLine.listenerId != SpeechLine::PLAYER_ID) ? SCENE_HOLD : ADDRESSED_SCENE_HOLD;
+        const auto deadline = std::chrono::steady_clock::now() + limit;
+        spdlog::info("speech_held reason={} utterance_id={} speaker={:08X} wait_seconds={} {}", reason, argLine.utteranceId, argLine.speakerId,
+            limit.count(), playbackIds(argLine));
+        while (reason) {
+            bool stopped = false;
+            {
+                std::lock_guard lock(mutex);
+                stopped = argStopped() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
+            }
+            if (stopped) {
+                spdlog::info("speech_hold_cancelled utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
+                return false;
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                spdlog::info("speech_dropped_busy reason={} stage=hold utterance_id={} {}", reason, argLine.utteranceId, playbackIds(argLine));
+                return false;
+            }
+            std::this_thread::sleep_for(MOUTH_BUSY_POLL);
+            reason = busyNow();
+        }
+        spdlog::info("speech_hold_released utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
+        return true;
+    }
+
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
         // Lines without a load (0) are not checked.
         return argOriginEpoch == 0 || LoadEpoch::isReady(argOriginEpoch);
@@ -2167,7 +2241,7 @@ namespace chim {
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID) {
             // A game line keeps its vanilla voice untouched: muting would stop the very line being voiced.
             if (!argLine.gameLine) {
-                VanillaVoiceMute::mute(actor);
+                VanillaVoiceMute::mute(actor, argLine.bardSong);
                 // The NPC spoken to is silenced too, so it does not bark a vanilla line while it is addressed.
                 if (argLine.listenerId != argLine.speakerId && argLine.listenerId != SpeechLine::NARRATOR_ID &&
                     argLine.listenerId != SpeechLine::PLAYER_ID) {

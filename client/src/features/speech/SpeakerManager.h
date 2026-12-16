@@ -207,6 +207,10 @@ namespace chim {
         static constexpr double      TRAILING_SECONDS = 0.10;
         // How often a line waiting for a busy mouth checks it again.
         static constexpr auto        MOUTH_BUSY_POLL = std::chrono::milliseconds(250);
+        // Scene Safety: how long a line waits for an NPC busy in a game scene or vanilla dialogue before it is
+        // dropped. A reply to the player waits longer than a line an NPC started on its own.
+        static constexpr auto        SCENE_HOLD = std::chrono::seconds(10);
+        static constexpr auto        ADDRESSED_SCENE_HOLD = std::chrono::seconds(60);
 
         // Game thread only. Remember successful previews until the corresponding server echo arrives.
         static void showTypedLine(RE::Actor* argPlayer, const std::string& argText, const std::string& argChainId);
@@ -393,6 +397,11 @@ namespace chim {
         // [Audio] MouthBusyWaitSeconds. False when the mouth is still busy then, or argStopped, a microphone
         // hold or a new load ends the wait first. The narrator never waits.
         bool waitForFreeMouth(const SpeechLine& argLine, const std::function<bool()>& argStopped);
+
+        // Speaker thread. Scene Safety: waits while argLine's NPC speaker or NPC listener is in a game scene or in
+        // vanilla dialogue with the player, up to SCENE_HOLD (ADDRESSED_SCENE_HOLD for a reply to the player).
+        // False when the actor is still busy then, or argStopped, a microphone hold or a new load ends the wait.
+        bool waitForFreeScene(const SpeechLine& argLine, const std::function<bool()>& argStopped);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);

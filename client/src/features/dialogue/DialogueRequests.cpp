@@ -749,7 +749,7 @@ namespace chim {
             if (!group.id.empty()) {
                 std::erase_if(group.group, [&](const Member& member) {
                     const auto actor = member.handle.get();
-                    if (!actor || actor->IsInCombat() || !groupMemberCurrent(member, *session) ||
+                    if (!actor || actor->IsInCombat() || SpeakerEligibility::busyInGame(*actor) || !groupMemberCurrent(member, *session) ||
                         DirectorSceneRequest::reservedForScene(member.rid) || player.focusId == member.formId ||
                         std::ranges::find(player.group, member.rid, &Member::rid) != player.group.end()) {
                         spdlog::info("background_leave rid={} joined={} conversation_id={}", member.rid, member.joined, group.id);

@@ -179,6 +179,9 @@ namespace chim {
         // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
         // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
         std::string playerMood = "neutral";
+        // [Dialogue] SceneSafety: CHIM lines and actions wait for an NPC that is in a game scene or in vanilla
+        // dialogue with the player, and never silence such an NPC's own voice (SpeakerEligibility::busyInGame).
+        bool sceneSafety = true;
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
