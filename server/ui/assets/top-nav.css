@@ -127,6 +127,7 @@ summary.chim-top-link::after { content: '▾'; color: var(--chim-text-muted, #aa
 .chim-top-item:hover { background: #38332f; color: var(--chim-accent-bright, #ff9738) !important; }
 .chim-top-item.active { background: #3a2d23; color: var(--chim-accent, #f27c11) !important; box-shadow: inset 3px 0 0 var(--chim-accent, #f27c11); }
 .chim-top-icon { flex: 0 0 auto; width: 1.3em; text-align: center; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; }
+.chim-top-item.is-soon:not(.active) { opacity: .55; }
 .chim-top-soon { margin-left: auto; padding-left: 10px; color: var(--chim-warning, #d5a849); font-size: 12px; }
 @media (forced-colors: active) { .chim-top-link[aria-current], .chim-top-item.active { text-decoration: underline !important; } }
 
