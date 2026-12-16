@@ -1751,13 +1751,20 @@ final class EntityEditor
      * the NPC, the connector RequestedDiaryDAO::readSubject and WaitDiaries
      * use. It does not inherit Global, a dialogue slot, NPC Defaults, or a
      * value kept only in metadata.
+     *
+     * default_profile_id names the profile an NPC without one falls back to,
+     * or null when there is none: once migrated, or when the configured
+     * profile was never created (a fresh install has no profile 1).
      */
     public function readSettings(string $name, array $key): array
     {
         $record = $this->read($name, $key);
         $manager = new ConfigManager();
-        // Null once migrated: no profile stands in for Global then.
+        // Null once migrated: no profile stands in for Global then. A missing configured profile stands in for nothing either.
         $defaultId = ConfigManager::settingsFallbackProfileId();
+        if ($defaultId !== null && Profile::findById($defaultId) === null) {
+            $defaultId = null;
+        }
         $npcDefaultsId = $manager->npcDefaultsProfileId();
         $isNpcDefaults = $name === self::PROFILE && $npcDefaultsId !== null && $record['id'] === $npcDefaultsId;
         $settings = [];

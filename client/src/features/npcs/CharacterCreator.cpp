@@ -607,7 +607,11 @@ namespace chim {
 
         // Validate all records in the current load before placing anything, including winning slot masks.
         RpcOutcome spawn(const Json& params) {
-            const auto fail = [](const char* message) { return RpcOutcome::failure("bad_params", message); };
+            // Every refusal names its check in the log; the server only shows the code to the player.
+            const auto fail = [](const char* message) {
+                spdlog::info("creator_spawn_refused reason={}", message);
+                return RpcOutcome::failure("bad_params", message);
+            };
             const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
             if (!session || !params.is_object() || invalidSave ||
                 params.value("session_id", Json(nullptr)) != session->sessionId ||
