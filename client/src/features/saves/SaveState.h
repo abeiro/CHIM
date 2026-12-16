@@ -12,9 +12,9 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <string>
-#include <unordered_map>
 
 namespace chim {
     // Owns the playthrough ID, the load session and the save timeline messages. Every method runs on
@@ -42,9 +42,6 @@ namespace chim {
         static constexpr std::size_t PLAYER_LOCATION_BYTES = 128;
         static constexpr std::size_t SAVE_FILE_BYTES = 256;
         static constexpr std::uint16_t PLAYER_LEVEL_MAX = 1000;
-        // Saves without a stored playthrough ID that keep the UUID first given to them in this game
-        // session. Past this many, further such saves get a new UUID on every load as before.
-        static constexpr std::size_t UNRECORDED_SAVE_LIMIT = 512;
 
         // Registers the co-save callbacks. Must be called from the plugin entry point. Returns false
         // when SKSE offers no serialization interface; the playthrough ID then lasts one session.
@@ -68,7 +65,7 @@ namespace chim {
         static void noteSaveFile(const void* argData, std::uint32_t argLength);
 
         // kPreLoadGame: the SKSE name of the save about to be loaded. onGameLoaded sends it as
-        // player.save_file and uses it to keep one UUID for a save that has no stored playthrough ID.
+        // player.save_file and derives the UUID of a save that has no stored playthrough ID from it.
         static void noteLoadFile(const void* argData, std::uint32_t argLength);
 
         // kNewGame: creates a new playthrough ID, queues save/created and starts a new session.
@@ -76,8 +73,8 @@ namespace chim {
 
         // kPostLoadGame (successful load): queues save/loaded with the gamets stored in the save and
         // starts a new session, even for a reload of the same save. A save made before this feature
-        // gets a new playthrough ID and the current game time; loading that same save file again in
-        // this game session reuses the ID it was given the first time.
+        // gets a playthrough ID made from its file name and the current game time, so loading that
+        // same save file again always gives the same ID.
         static void onGameLoaded();
 
         // True while a session is ready. Requests that place data on the timeline wait for it; work
@@ -89,6 +86,11 @@ namespace chim {
 
         // Current in-game time as gamets, or 0 before the calendar exists.
         static std::int64_t currentGamets();
+
+        // Game thread, when the server link comes back: sends the current session's save/loaded, or its
+        // new-game save/created, again when it failed because the server could not be reached. It is
+        // queued before anything else the reconnect sends, so the server switches its timeline first.
+        static void resendFailedActivation();
 
         // Game thread. The current gamets when GameDaysPassed names a real moment, otherwise nothing.
         // currentGamets() is unchanged; this only refuses a missing or unusable calendar.
@@ -107,9 +109,11 @@ namespace chim {
 
         // Queues argPath with {type, playthrough_id, gamets, session_id, player}. argSessionId is left
         // out when empty, and argPlayer when it is empty; argOriginEpoch, when not 0, withdraws the
-        // request if a newer load starts first.
+        // request if a newer load starts first. argNewGame adds "new_game": true, so the server starts
+        // the playthrough without recording a save point. An activating request (argOriginEpoch not 0)
+        // that cannot reach the server is kept for resendFailedActivation().
         static void post(const char* argPath, const char* argType, std::int64_t argGamets, const std::string& argSessionId, std::uint64_t argOriginEpoch,
-            nlohmann::json argPlayer);
+            nlohmann::json argPlayer, bool argNewGame = false);
 
         // Game thread. The player object of the contract: name, race display name, level, current
         // location display name and argSaveFile. A key whose value cannot be read is left out.
@@ -126,9 +130,19 @@ namespace chim {
         // (kPreLoadGame until the next load); empty when unknown.
         static inline std::string  pendingSaveFile;
         static inline std::string  loadingSaveFile;
-        // Save file name -> the UUID given to it when it was loaded without a stored playthrough ID in
-        // this game session. Kept in memory only.
-        static inline std::unordered_map<std::string, std::string> unrecordedSaves;
+        // The activating request that could not reach the server, kept until it is sent again. Written by
+        // the API worker's answer callback, so it has its own lock.
+        struct FailedActivation {
+            const char*    path = nullptr;
+            const char*    type = nullptr;
+            std::int64_t   gamets = 0;
+            std::string    sessionId;
+            std::uint64_t  originEpoch = 0;
+            nlohmann::json player;
+            bool           newGame = false;
+        };
+        static inline std::mutex                      failedActivationMutex;
+        static inline std::optional<FailedActivation> failedActivation;
         static inline std::function<void()> readyHandler;
         static inline std::function<void()> endingHandler;
     };

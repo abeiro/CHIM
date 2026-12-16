@@ -1,4 +1,4 @@
-// Random identifiers (UUID version 4) for the playthrough, conversations and other plugin-made IDs.
+// Identifiers (UUID version 4 form) for the playthrough, conversations and other plugin-made IDs.
 
 #pragma once
 
@@ -10,7 +10,7 @@
 #include <string_view>
 
 namespace chim {
-    // Creates random UUIDs. Safe from any thread: each call uses its own generator.
+    // Creates random and name-based UUIDs. Safe from any thread: each call uses its own generator.
     class Uuid {
     public:
         // A random version 4 UUID in lowercase text: 122 random bits with the version (4) and variant
@@ -21,6 +21,23 @@ namespace chim {
             std::uniform_int_distribution<std::uint64_t> distribution;
             const auto high = (distribution(generator) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL;
             const auto low = (distribution(generator) & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL;
+            return std::format("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", high >> 32, (high >> 16) & 0xFFFF, high & 0xFFFF, low >> 48,
+                low & 0xFFFFFFFFFFFFULL);
+        }
+
+        // The same UUID for the same argName on every run: two 64-bit FNV-1a hashes of the name, with the
+        // version 4 and variant bits set like random(), so every check that accepts a random() ID
+        // accepts it too. Not for secrets; it only has to tell names apart.
+        static std::string fromName(std::string_view argName) {
+            const auto hash = [argName](std::uint64_t argSeed) {
+                auto value = argSeed;
+                for (const char character : argName) {
+                    value = (value ^ static_cast<unsigned char>(character)) * 0x100000001B3ULL;
+                }
+                return value;
+            };
+            const auto high = (hash(0xCBF29CE484222325ULL) & 0xFFFFFFFFFFFF0FFFULL) | 0x0000000000004000ULL;
+            const auto low = (hash(0x84222325CBF29CE4ULL) & 0x3FFFFFFFFFFFFFFFULL) | 0x8000000000000000ULL;
             return std::format("{:08x}-{:04x}-{:04x}-{:04x}-{:012x}", high >> 32, (high >> 16) & 0xFFFF, high & 0xFFFF, low >> 48,
                 low & 0xFFFFFFFFFFFFULL);
         }

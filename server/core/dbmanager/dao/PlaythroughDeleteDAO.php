@@ -67,6 +67,7 @@ final class PlaythroughDeleteDAO
         'core_bgl_position',
         'core_bgl_run',
         'core_bgl_task',
+        'core_character_creation',
         'core_combat_bark',
         'core_come_closer_issued',
         'core_companion_reading',
@@ -136,6 +137,14 @@ final class PlaythroughDeleteDAO
         'core_wait_diary_consent',
         'core_wait_diary_job',
     ];
+
+    /**
+     * Reviewed playthrough tables whose rows outlive a deleted playthrough; delete() leaves them alone.
+     *
+     * core_character_creation holds Character Creator recipes for shared NPCs. Its playthrough_id only marks where the
+     * NPC was placed, and the save files can still bring that placement back.
+     */
+    public const KEPT_TABLES = ['core_character_creation'];
 
     // How long the delete waits for a lock before it fails.
     private const LOCK_TIMEOUT = '10s';
@@ -324,7 +333,8 @@ final class PlaythroughDeleteDAO
     /**
      * The tables of the current schema with a playthrough_id column, ordered so referencing tables come first.
      *
-     * core_playthrough itself is left out; delete() removes it last. Names are checked before use in SQL.
+     * core_playthrough itself is left out; delete() removes it last. KEPT_TABLES are left out too. Names are checked
+     * before use in SQL.
      *
      * @return list<string>
      */
@@ -337,7 +347,8 @@ final class PlaythroughDeleteDAO
             WHERE c.table_schema = current_schema() AND c.column_name = 'playthrough_id' AND t.table_type = 'BASE TABLE'
                 AND c.table_name <> 'core_playthrough'
             ORDER BY c.table_name
-            SQL), static fn ($name): bool => is_string($name) && preg_match('/\A[a-z][a-z0-9_]*\z/', $name) === 1));
+            SQL), static fn ($name): bool => is_string($name) && preg_match('/\A[a-z][a-z0-9_]*\z/', $name) === 1
+                && !in_array($name, self::KEPT_TABLES, true)));
         // Each table with the tables it references (other than itself), among the playthrough tables.
         $references = array_fill_keys($names, []);
         foreach ($connection->fetchAllAssociative(<<<'SQL'

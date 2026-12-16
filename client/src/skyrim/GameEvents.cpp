@@ -800,6 +800,8 @@ namespace chim {
             return;
         }
         GameTask::add(tasks, []() {
+            // A load the server missed while it was down goes first, so the rest lands on that save.
+            SaveState::resendFailedActivation();
             ReferenceResolver::sendLoadOrderIfDataLoaded();
             NpcRegistration::sendUnfinished();
             // A restarted server may hold a roster changed meanwhile.

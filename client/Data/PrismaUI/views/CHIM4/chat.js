@@ -56,7 +56,7 @@
  * Group conversation (page version 15): window.chim4ChatSetGroup(json) {"page", "opening", "token", "limit",
  * "choices": [{"rid", "name", "selected"}], "connection", "cell", "target"} lists the NPCs nearby who can join,
  * members first, and who would answer now. A list for another page, opening or token is ignored. Each NPC is a
- * toggle button; pressing it sends {"action": "group", "rid", "selected", "token", "opening", "connection",
+ * checkbox; pressing it sends {"action": "group", "rid", "selected", "token", "opening", "connection",
  * "cell"}, with the list's server connection and player cell, and waits for the next list,
  * which the plugin sends after checking the NPC again. While it waits the group is aria-busy and takes no
  * presses; with no list after a few seconds the roster takes presses again. A refusal the plugin shows on
@@ -194,7 +194,6 @@
     var directBlocked = true;
     var input = document.getElementById('chat-input');
     var target = document.getElementById('chat-target');
-    var targetRail = document.getElementById('chat-target-rail');
     var closeButton = document.getElementById('chat-close');
     var status = document.getElementById('chat-status');
     var statusFromNarrator = false;
@@ -283,7 +282,8 @@
     // The target name last shown, for the message box's placeholder.
     var targetLabel = '';
     var targetTimer;
-    var targetSignature = '';
+    var picking = false;
+    var awaitingPick = false;
     // True for an opening Director Mode made: Enter sends a Director instruction instead of a line.
     var directArmed = false;
     // The chat modes the server lists, [{key, name, icon, color}], in its order; Rotate is the fixed tile after them.
@@ -445,25 +445,13 @@
     var vanillaEnabled = null;
 
     var groupBox = document.getElementById('chat-group');
-    var groupLabel = document.getElementById('chat-group-label');
     var groupCount = document.getElementById('chat-group-count');
-    var groupList = document.getElementById('chat-group-list');
-    var groupMore = document.getElementById('chat-group-more');
-    var groupNote = document.getElementById('chat-group-note');
-    var groupStart = document.getElementById('chat-group-start');
-    var groupAdd = document.getElementById('chat-group-add');
     var groupEnd = document.getElementById('chat-group-end');
-    // The page's own group steps: whether the nearby NPCs are offered to add (after Start or Add people),
-    // and whether End is removing the members, one per list the plugin sends back.
-    var groupPicking = false;
     var groupEnding = false;
-    // The last list the plugin sent, so Start, Add people and End can redraw it.
     var groupChoices = [];
     var groupLimit = 0;
-    var GROUP_EMPTY = 'Nobody nearby can join a group conversation.';
     var GROUP_NO_ANSWER = 'The game did not answer the group choice. Press it again to retry.';
     var GROUP_SEND_FAILED = 'The group conversation could not be changed. Reopen the chat to try again.';
-    var GROUP_MEMBER_BADGE = '✓ In group';
     // How long a choice waits for the plugin's next list before the roster takes presses again. A choice
     // names the state wanted, so pressing again after this only repeats the same request.
     var GROUP_WAIT_MS = 4000;
@@ -476,16 +464,13 @@
     // The status line last shown for a refused group choice. A later choice that succeeds clears it, but
     // only while it is still the status shown, so a newer, unrelated status line is never wiped.
     var groupStatus = '';
-    // The NPC whose button was pressed and its place in the list, for focus when the list is redrawn.
-    var groupFocusRid = '';
-    var groupFocusIndex = -1;
     // The server connection and player cell of the list shown, sent back with a choice so the plugin can
     // refuse one made in the list of a replaced connection or another cell.
     var groupConnection = '';
     var groupCell = '';
 
-    // Shows the game's target in the Current Target tile and the read-only Targets row.
-    function showTargetName(name, livePortrait, automatic) {
+    // Keep the header, announcement and composer in sync with the game.
+    function showTargetName(name, automatic) {
         var label = automatic && name ? 'Auto' : name;
         if (!chat.hidden && draftTarget === 'npc') {
             window.chimAnnounce('target', opening + ':' + label, label ? (automatic ? 'Auto' : 'Talking to ' + label) : 'No target');
@@ -495,19 +480,6 @@
         // The title bar's presence dot is dimmed while nobody would answer.
         target.parentElement.classList.toggle('is-empty', !name);
         target.title = label;
-        var previous = document.getElementById('chat-live-portrait');
-        if (previous) { previous.remove(); }
-        targetRail.textContent = name || 'No target';
-        targetRail.title = name;
-        if (name && livePortrait) {
-            var portrait = document.createElement('img');
-            portrait.id = 'chat-live-portrait';
-            portrait.alt = '';
-            portrait.hidden = true;
-            portrait.onload = function () { this.hidden = false; };
-            document.getElementById('chat-target-rail-row').prepend(portrait);
-            window.chimPortrait(portrait, livePortrait, '');
-        }
         nobodyListening = !name && draftTarget === 'npc';
         targetLabel = automatic ? '' : name;
         updateTalkControls();
@@ -805,14 +777,8 @@
         }
     }
 
-    // Says "Scroll for more" under the group list while members are hidden below its end.
-    function updateGroupMore() {
-        groupMore.hidden = groupList.scrollHeight - groupList.scrollTop - groupList.clientHeight <= 4;
-    }
-
-    // Starts or ends the wait for the plugin's answer to a choice. While waiting the group is marked busy,
-    // the count beside its heading says so and the pressed NPC's badge reads Waiting.
-    function setGroupWaiting(waiting, button) {
+    // Keep the confirmed membership until the plugin replies.
+    function setGroupWaiting(waiting) {
         clearTimeout(groupWaitTimer);
         groupWaitTimer = 0;
         groupBusy = waiting;
@@ -821,7 +787,6 @@
             groupWaitStatus = '';
             groupCount.dataset.idle = groupCount.textContent;
             groupCount.textContent = 'Updating...';
-            button.lastChild.textContent = 'Waiting...';
             groupWaitTimer = setTimeout(groupWaitExpired, GROUP_WAIT_MS);
         }
     }
@@ -833,22 +798,16 @@
         // A removal that got no answer stops End; the members left stay listed.
         groupEnding = false;
         groupEnd.disabled = false;
-        groupAdd.disabled = false;
         setGroupWaiting(false);
         if (chat.hidden) {
             return;
         }
         groupCount.textContent = groupCount.dataset.idle || '';
-        Array.prototype.forEach.call(groupList.querySelectorAll('.chatbox-group-member'), function (button) {
-            button.lastChild.textContent = button.getAttribute('aria-pressed') === 'true' ? GROUP_MEMBER_BADGE : 'Add';
-        });
         if (reason === '') {
             reason = GROUP_NO_ANSWER;
             showStatus(reason);
         }
         groupStatus = reason;
-        groupFocusRid = '';
-        groupFocusIndex = -1;
     }
 
     // Settles a group-local status line when the plugin's list answers a choice: a status shown during the
@@ -868,136 +827,19 @@
         }
     }
 
-    // The button to focus after a redraw: the same NPC, else the one now in its place, else the first that
-    // can be pressed, else the group's heading, so focus never falls back to the page.
-    function groupFocusTarget(rid, index) {
-        var buttons = Array.prototype.slice.call(groupList.querySelectorAll('.chatbox-group-member'));
-        var same = buttons.filter(function (button) { return button.dataset.rid === rid && !button.disabled; })[0];
-        if (same) {
-            return same;
-        }
-        if (index >= 0 && index < buttons.length && !buttons[index].disabled) {
-            return buttons[index];
-        }
-        return buttons.filter(function (button) { return !button.disabled; })[0] || groupLabel;
-    }
-
-    // Draws the group list: one toggle button per NPC, pressed for a member. Once the group is full the
-    // other buttons are disabled. The badge repeats the pressed state for sight only. Focus that was in
-    // the list, or left on the page by a press, stays in the list.
-    function showGroup(choices, limit) {
-        groupChoices = choices;
-        groupLimit = limit;
-        var members = choices.filter(function (choice) { return choice.selected; }).length;
-        // End removes the next member as soon as the previous removal came back.
-        if (groupEnding && members === 0) {
-            groupEnding = false;
-            groupPicking = false;
-        }
-        // Until the player starts a group or asks to add people, only the members are listed.
-        var shown = choices.filter(function (choice) { return choice.selected || groupPicking; });
-        var active = document.activeElement;
-        var inList = groupList.contains(active);
-        var focusRid = inList && active.dataset.rid ? active.dataset.rid : groupFocusRid;
-        var focusIndex = inList ? Array.prototype.indexOf.call(groupList.children, active.parentNode) : groupFocusIndex;
-        var keepFocus = inList || (groupFocusRid !== '' && (!active || active === document.body));
-        groupList.textContent = '';
-        setGroupWaiting(false);
-        shown.forEach(function (choice, index) {
-            var item = document.createElement('li');
-            var button = document.createElement('button');
-            var name = document.createElement('span');
-            var badge = document.createElement('span');
-            button.type = 'button';
-            button.className = 'chatbox-target-item chatbox-group-member';
-            button.dataset.rid = choice.rid;
-            button.setAttribute('aria-pressed', choice.selected ? 'true' : 'false');
-            button.disabled = !choice.selected && members >= limit;
-            button.title = (choice.selected ? 'Remove ' + choice.name + ' from' : 'Add ' + choice.name + ' to') + ' the group conversation';
-            name.className = 'chatbox-target-name';
-            name.textContent = choice.name;
-            badge.className = 'chatbox-target-distance';
-            badge.setAttribute('aria-hidden', 'true');
-            badge.textContent = choice.selected ? GROUP_MEMBER_BADGE : 'Add';
-            button.appendChild(name);
-            button.appendChild(badge);
-            button.addEventListener('click', function () {
-                chooseGroupMember(button, choice.rid, index, !choice.selected);
-            });
-            item.appendChild(button);
-            groupList.appendChild(item);
-        });
-        groupFocusRid = '';
-        groupFocusIndex = -1;
-        if (keepFocus) {
-            groupFocusTarget(focusRid, focusIndex).focus();
-        }
-        var active = members > 0;
-        groupLabel.parentElement.hidden = !active && !groupPicking;
-        groupNote.hidden = !active && !groupPicking;
-        groupStart.title = choices.length ? 'Choose nearby NPCs' : GROUP_EMPTY;
-        groupStart.hidden = active || groupPicking;
-        groupStart.disabled = choices.length === 0;
-        groupAdd.hidden = !active;
-        groupAdd.textContent = groupPicking ? 'Done adding' : 'Add people';
-        groupAdd.setAttribute('aria-expanded', groupPicking ? 'true' : 'false');
-        groupAdd.disabled = groupEnding;
-        groupEnd.hidden = !active && !groupPicking;
-        groupEnd.textContent = active ? 'End group' : 'Cancel';
-        groupEnd.disabled = groupEnding;
-        groupCount.textContent = active ? members + ' of ' + limit : '';
-        if (choices.length === 0) {
-            groupNote.textContent = GROUP_EMPTY;
-        } else if (groupEnding) {
-            groupNote.textContent = 'Ending the group conversation...';
-        } else if (!active && !groupPicking) {
-            groupNote.textContent = '';
-        } else if (!active) {
-            groupNote.textContent = 'Add up to ' + limit + ' NPCs. Only they answer and follow up; everyone nearby still hears.';
-        } else {
-            groupNote.textContent = 'Only the group answers and follows up; everyone nearby still hears.';
-        }
-        updateGroupMore();
-        if (groupEnding) {
-            var next = groupList.querySelector('.chatbox-group-member[aria-pressed="true"]');
-            if (next) {
-                chooseGroupMember(next, next.dataset.rid, 0, false);
-            }
-        }
-    }
-
-    // Start offers the nearby NPCs; Add people shows them again beside the members, or hides them.
-    groupStart.addEventListener('click', function () {
-        groupPicking = true;
-        showGroup(groupChoices, groupLimit);
-        groupFocusTarget('', 0).focus();
-    });
-    groupAdd.addEventListener('click', function () {
-        groupPicking = !groupPicking;
-        showGroup(groupChoices, groupLimit);
-    });
-    // End removes every member, one choice at a time; with nobody added yet it only cancels the start.
+    // End removes one confirmed member per reply. Stop on refusal or timeout.
     groupEnd.addEventListener('click', function () {
-        if (groupBusy) {
-            return;
-        }
-        groupPicking = false;
-        groupEnding = groupChoices.some(function (choice) { return choice.selected; });
-        showGroup(groupChoices, groupLimit);
-        if (!groupEnding) {
-            groupStart.focus();
+        var first = groupChoices.find(function (choice) { return choice.selected; });
+        if (!groupBusy && first) {
+            groupEnding = true;
+            groupEnd.disabled = true;
+            chooseGroupMember(first.rid, false);
         }
     });
 
-    // Asks the plugin to add or remove one NPC. The list stays as it is, marked as waiting, until the plugin
-    // answers with a new one.
-    function chooseGroupMember(button, rid, index, selected) {
-        if (groupBusy) {
-            return;
-        }
-        groupFocusRid = rid;
-        groupFocusIndex = index;
-        setGroupWaiting(true, button);
+    function chooseGroupMember(rid, selected) {
+        if (groupBusy) { return; }
+        setGroupWaiting(true);
         if (sendCommand({action: 'group', rid: rid, selected: selected, token: draftToken, opening: opening,
             connection: groupConnection, cell: groupCell}) !== 'sent') {
             groupWaitStatus = GROUP_SEND_FAILED;
@@ -1124,6 +966,8 @@
 
     // Shows one tab of Who answers; the tab is only where the player looks, who answers changes on a pick.
     function showTargetTab(tab, focus) {
+        var menu = targetList && targetList.querySelector('.scene-profile[aria-expanded="true"]');
+        if (menu && tab !== targetTabs[0]) { menu.click(); }
         targetTabs.forEach(function (each) {
             var on = each === tab;
             each.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -2208,10 +2052,6 @@
         }
     };
 
-    // The group list's "Scroll for more" follows the list's own scrolling and the window's size.
-    groupList.addEventListener('scroll', updateGroupMore);
-    window.addEventListener('resize', updateGroupMore);
-
     // The New context button jumps back to the newest line.
     logNewButton.addEventListener('click', scrollLogToBottom);
     // Scrolling back down to the newest line by hand also drops the New context button.
@@ -2244,7 +2084,7 @@
         chat.hidden = false;
         clearInterval(targetTimer);
         targetTimer = setInterval(function () {
-            if (draftTarget === 'npc' && !targetList.closest('[hidden]') && !targetLabel) {
+            if (draftTarget === 'npc' && !targetList.closest('[hidden]')) {
                 sendCommand({action: 'refreshTargets', token: draftToken, opening: opening});
             }
         }, 750);
@@ -2280,8 +2120,9 @@
         disarmDeleteEvents();
         // The game's own target, shown in the Current Target tile and the read-only Targets rail. It also
         // decides whether Send and Direct have anyone to answer.
-        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '', currentTarget === 'npc' ? data.livePortrait : '', currentTarget === 'npc');
-        targetSignature = '';
+        showTargetName(typeof data.name === 'string' && data.name !== '' ? data.name : '', currentTarget === 'npc');
+        awaitingPick = false;
+        picking = false;
         // Smart Wait lasts until it is used or the window closes; the plugin says whether this opening offers it.
         smartWait = false;
         smartWaitOffer = data.smartWait && typeof data.smartWait === 'object'
@@ -2331,11 +2172,11 @@
         groupConnection = '';
         groupCell = '';
         groupStatus = '';
-        groupFocusRid = '';
-        groupFocusIndex = -1;
-        groupPicking = false;
         groupEnding = false;
-        showGroup([], 0);
+        groupChoices = [];
+        groupLimit = 0;
+        setGroupWaiting(false);
+        showTargets([], {});
         if (pending) {
             queryPending();
         }
@@ -2355,59 +2196,134 @@
         showNarratorHistory(id, narratorState.definitions[id]);
     };
 
-    // Shows the group conversation list of this opening and game. Anything malformed, or meant for another
-    // page, opening or game token, is ignored, so a late list never replaces a newer one. The NPC target
-    // shown is updated too, since members decide who answers; a narrator target is left as it is.
-    // Lists the NPCs the player can choose to talk to: Auto first, then each NPC in reach with their distance in metres.
     var targetList = document.getElementById('chat-target-list');
+    var autoButton = document.getElementById('scene-auto');
+    var pickButton = document.getElementById('scene-pick');
     var UNITS_PER_METRE = 70;
-    function showTargets(targets, data) {
-        var anyChosen = targets.some(function (target) { return target.chosen; });
-        if (draftTarget === 'npc' && typeof data.target === 'string' && (!data.targetsOnly || targetRail.textContent !== (data.target || 'No target') || anyChosen)) {
-            showTargetName(data.target, data.livePortrait, !anyChosen);
+
+    function showModeChoice() {
+        autoButton.setAttribute('aria-pressed', String(!picking));
+        pickButton.setAttribute('aria-pressed', String(picking));
+    }
+
+    autoButton.addEventListener('click', function () {
+        awaitingPick = false;
+        picking = false;
+        showModeChoice();
+        sendCommand({action: 'chooseTarget', rid: '', token: draftToken, opening: opening});
+    });
+    pickButton.addEventListener('click', function () {
+        awaitingPick = !targetList.querySelector('.picked');
+        picking = true;
+        showModeChoice();
+        var first = targetList.querySelector('.scene-person:not(:disabled)');
+        if (first) { first.focus(); }
+    });
+    targetList.addEventListener('click', function (event) {
+        var button = event.target.closest('.scene-person');
+        if (button) {
+            sendCommand({action: 'chooseTarget', rid: button.parentNode.dataset.rid, token: draftToken, opening: opening});
+        } else if (event.target.matches('.scene-member')) {
+            // Prevent speculative ticks. Membership comes from the next confirmed list.
+            event.preventDefault();
+            chooseGroupMember(event.target.parentNode.dataset.rid, event.target.checked);
         }
-        // Keep the rail as a fallback only when the listener has no chip.
-        document.getElementById('chat-target-rail-row').hidden = anyChosen || targets.some(function (item) { return item.rid === data.answerRid; });
-        var entries = [{rid: '', name: 'Auto', note: 'Look at', chosen: !anyChosen}].concat(targets.map(function (target) {
-            return {rid: target.rid, name: target.name, object: target.object, note: (target.object ? 'Object · ' : '') + Math.max(1, Math.round(target.distance / UNITS_PER_METRE)) + ' m', chosen: target.chosen};
-        }));
-        // Sub-metre movement should leave the buttons and keyboard focus alone.
-        var signature = JSON.stringify([entries, data.answerRid]);
-        if (signature === targetSignature) { return; }
-        targetSignature = signature;
-        var focused = targetList.contains(document.activeElement) ? document.activeElement.dataset.rid : null;
-        targetList.textContent = '';
-        entries.forEach(function (entry) {
-            var item = document.createElement('li');
-            var button = document.createElement('button');
-            var name = document.createElement('span');
-            var note = document.createElement('span');
-            button.type = 'button';
-            if (entry.object) {
-                item.className = 'chatbox-object-target';
+    });
+
+    // Keep controls and loaded portraits alive across distance and speaker changes.
+    function showTargets(targets, data) {
+        var chosen = targets.some(function (entry) { return entry.chosen; });
+        if (chosen) { awaitingPick = false; }
+        picking = chosen || awaitingPick;
+        showModeChoice();
+        if (draftTarget === 'npc' && typeof data.target === 'string' && (!data.targetsOnly || targetLabel !== (chosen ? data.target : '') || nobodyListening !== !data.target)) {
+            showTargetName(data.target, !chosen);
+        }
+        var members = groupChoices.filter(function (choice) { return choice.selected; });
+        // A group member can be outside the current speech range. Keep removal available.
+        groupChoices.forEach(function (choice) {
+            if (choice.selected && !targets.some(function (entry) { return entry.rid === choice.rid; })) {
+                targets.push({rid: choice.rid, name: choice.name, distance: choice.distance || 0, groupOnly: true});
             }
-            button.className = 'chatbox-target-item' + (entry.chosen ? ' active' : '');
-            button.setAttribute('aria-pressed', entry.chosen ? 'true' : 'false');
-            button.title = entry.rid === '' ? 'Talk to the NPC you look at, or the nearest' : 'Talk to ' + entry.name;
-            name.className = 'chatbox-target-name';
-            button.dataset.rid = entry.rid;
-            if (!anyChosen && entry.rid && entry.rid === data.answerRid) {
-                button.classList.add('will-answer');
-                button.title += ' · Will answer';
-                button.setAttribute('aria-label', entry.name + ', ' + entry.note + ', Will answer');
-            }
-            name.textContent = entry.name;
-            note.className = 'chatbox-target-distance';
-            note.textContent = entry.note;
-            button.appendChild(name);
-            button.appendChild(note);
-            button.addEventListener('click', function () {
-                sendCommand({action: 'chooseTarget', rid: entry.rid, token: draftToken, opening: opening});
-            });
-            item.appendChild(button);
-            targetList.appendChild(item);
-            if (entry.rid === focused) { button.focus(); }
         });
+        targets.sort(function (a, b) { return a.distance - b.distance; });
+        var focus = document.activeElement;
+        var oldIndex = Array.prototype.indexOf.call(targetList.children, focus.closest('.scene-row'));
+        var rows = new Map();
+        Array.prototype.forEach.call(targetList.children, function (row) { rows.set(row.dataset.rid, row); });
+        targets.forEach(function (entry, index) {
+            var row = rows.get(entry.rid);
+            if (!row) {
+                row = document.getElementById('scene-row').content.firstElementChild.cloneNode(true);
+                row.dataset.rid = entry.rid;
+            }
+            rows.delete(entry.rid);
+            if (targetList.children[index] !== row) { targetList.insertBefore(row, targetList.children[index] || null); }
+            var choice = groupChoices.find(function (item) { return item.rid === entry.rid; });
+            var member = !!choice && choice.selected;
+            var answering = entry.rid === data.answerRid;
+            var person = row.querySelector('.scene-person');
+            var checkbox = row.querySelector('.scene-member');
+            var menu = row.querySelector('.scene-profile');
+            var detail = [entry.looking && 'Looking at', answering && 'will answer'].filter(Boolean).join(' · ');
+            var distance = Math.max(1, Math.round(entry.distance / UNITS_PER_METRE)) + ' m';
+            row.classList.toggle('picked', !!entry.chosen);
+            row.classList.toggle('will-answer', !chosen && answering);
+            if (answering) { row.setAttribute('aria-current', 'true'); } else { row.removeAttribute('aria-current'); }
+            person.disabled = !!entry.groupOnly;
+            person.setAttribute('aria-pressed', String(!!entry.chosen));
+            person.title = entry.groupOnly ? 'Outside the target list' : 'Talk to ' + entry.name;
+            var signature = JSON.stringify([entry.name, member, entry.object, entry.role, detail, distance]);
+            if (row.dataset.signature !== signature) {
+                row.dataset.signature = signature;
+                row.querySelector('.scene-name').textContent = entry.name;
+                row.querySelector('.scene-tag').textContent = member ? 'group' : entry.object ? 'object' : '';
+                row.querySelector('.scene-role').textContent = entry.role || '';
+                row.querySelector('.scene-status').textContent = detail;
+                row.querySelector('.scene-distance').textContent = distance;
+            }
+            menu.hidden = !!entry.object || !!entry.groupOnly || draftTarget !== 'npc' || typeof entry.eligible !== 'boolean';
+            if (menu.hidden && menu.getAttribute('aria-expanded') === 'true') { menu.click(); }
+            menu.title = 'Profile for ' + entry.name;
+            menu.setAttribute('aria-label', menu.title);
+            checkbox.checked = member;
+            var eligible = member || (typeof entry.eligible === 'boolean' ? entry.eligible : !!choice);
+            checkbox.disabled = !eligible || (!member && members.length >= groupLimit);
+            checkbox.title = !eligible ? 'Cannot join this group' : checkbox.disabled ? 'Group full' : 'Group conversation';
+            checkbox.setAttribute('aria-label', 'Include ' + entry.name + ' in group conversation');
+            var avatar = row.querySelector('.scene-avatar');
+            var key = JSON.stringify([entry.name, entry.portrait, entry.portraitUrl]);
+            if (avatar.dataset.key !== key) {
+                avatar.dataset.key = key;
+                avatar.textContent = Array.from(entry.name)[0] || '?';
+                var url = /^https?:\/\/[^\s"'<>]+$/.test(entry.portraitUrl) ? entry.portraitUrl : '';
+                if (entry.portrait || url) {
+                    var image = document.createElement('img');
+                    image.alt = '';
+                    image.hidden = true;
+                    image.onload = function () { image.hidden = false; };
+                    avatar.appendChild(image);
+                    window.chimPortrait(image, entry.portrait, url);
+                }
+            }
+        });
+        rows.forEach(function (row) {
+            var open = row.querySelector('.scene-profile[aria-expanded="true"]');
+            if (open) { open.click(); }
+            row.remove();
+        });
+        if (oldIndex >= 0 && document.activeElement !== focus) {
+            var fallback = targetList.children[Math.min(oldIndex, targets.length - 1)];
+            (focus.isConnected && !focus.disabled ? focus : fallback && fallback.querySelector('button:not(:disabled):not([hidden]),input:enabled') || autoButton).focus();
+        }
+        document.getElementById('scene-empty').hidden = targets.length > 0;
+        if (groupBusy) { return; }
+        var count = 'Group · ' + members.length + ' of ' + groupLimit;
+        if (groupCount.textContent !== count) { groupCount.textContent = count; }
+        groupEnd.hidden = !members.length;
+        groupEnding = groupEnding && members.length > 0 && !groupWaitStatus;
+        groupEnd.disabled = groupEnding;
+        if (groupEnding && !data.targetsOnly) { chooseGroupMember(members[0].rid, false); }
     }
 
     window.chim4ChatSetGroup = function (json) {
@@ -2415,13 +2331,14 @@
         if (!data || chat.hidden || data.page !== pageId || data.opening !== opening || data.token !== draftToken) {
             return;
         }
-        if (!data.targetsOnly && (typeof data.limit !== 'number' || data.limit < 1 || data.limit > 8 || Math.floor(data.limit) !== data.limit
+        var roster = !data.targetsOnly || Array.isArray(data.choices);
+        if (roster && (typeof data.limit !== 'number' || data.limit < 1 || data.limit > 8 || Math.floor(data.limit) !== data.limit
             || !Array.isArray(data.choices) || data.choices.length > 8
             || typeof data.connection !== 'string' || !CONTEXT_PATTERN.test(data.connection)
             || typeof data.cell !== 'string' || !CONTEXT_PATTERN.test(data.cell))) {
             return;
         }
-        var valid = data.targetsOnly || data.choices.every(function (choice) {
+        var valid = !roster || data.choices.every(function (choice) {
             return choice && typeof choice.rid === 'string' && RID_PATTERN.test(choice.rid) && typeof choice.name === 'string'
                 && typeof choice.selected === 'boolean';
         });
@@ -2432,12 +2349,16 @@
             return target && typeof target.rid === 'string' && RID_PATTERN.test(target.rid) && typeof target.name === 'string'
                 && typeof target.distance === 'number' && typeof target.chosen === 'boolean';
         }) : [];
+        // A periodic snapshot cannot acknowledge a pending checkbox command.
+        if (roster && (!data.targetsOnly || !groupBusy)) {
+            groupConnection = data.connection;
+            groupCell = data.cell;
+            settleGroupStatus();
+            setGroupWaiting(false);
+            groupChoices = data.choices;
+            groupLimit = data.limit;
+        }
         showTargets(targets, data);
-        if (data.targetsOnly) { return; }
-        groupConnection = data.connection;
-        groupCell = data.cell;
-        settleGroupStatus();
-        showGroup(data.choices, data.limit);
     };
 
     // The server's profiles for the narrator form's Profile choice, for this page, opening and game only.

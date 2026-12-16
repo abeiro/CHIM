@@ -347,7 +347,7 @@ namespace chim {
         // "connection", "cell"}, the members first, then other eligible NPCs nearby by distance, with the
         // conversation's connection epoch and player cell as decimal text. Members that left are dropped first,
         // and a group of another session, server connection or player cell is ended, with a chat line each.
-        static nlohmann::json groupChoices(const LoadSession& argSession);
+        static nlohmann::json groupChoices(const LoadSession& argSession, bool argMembersOnly);
 
         // The NPCs the player can choose to talk to, nearest first and within hearingRange(): an array of {"rid",
         // "name", "distance" (game units), "chosen"}, at most MAX_TARGET_CHOICES actors plus the bounded object list. Game thread only.
