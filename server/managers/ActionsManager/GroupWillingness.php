@@ -105,6 +105,46 @@ final class GroupWillingness {
         return $cancel() || !$loadActive() ? [[], [], []] : [$accepted, $answers, $refusals];
     }
 
+    /**
+     * The accepted orders keyed by runtime ID, kept on the opening line for later turns of the same conversation.
+     *
+     * @param list<array<string, mixed>> $accepted The accepted orders decide() returned.
+     * @param array<string, array<string, mixed>> $roster The frozen roster, for target names.
+     * @return array<string, array{id: int, order: string, target: ?string}>
+     */
+    public static function acceptedByActor(array $accepted, array $roster): array {
+        $names = array_column($roster, 'name', 'rid');
+        $byActor = [];
+        foreach ($accepted as $order) {
+            if (is_string($order['rid'] ?? null) && is_int($order['id'] ?? null) && is_string($order['action'] ?? null)) {
+                $target = $order['target'] ?? null;
+                $byActor[$order['rid']] = [
+                    'id' => $order['id'],
+                    'order' => $order['action'],
+                    'target' => is_string($target) ? ($names[$target] ?? null) : null,
+                ];
+            }
+        }
+        return $byActor;
+    }
+
+    /**
+     * The order this companion accepted on the opening line, in words for its prompt, or null.
+     * The stored character ID must still match, as for refusals.
+     */
+    public static function agreedOrderOf(mixed $accepted, string $rid, int $characterId): ?string {
+        $row = is_array($accepted) ? ($accepted[$rid] ?? null) : null;
+        if (!is_array($row) || ($row['id'] ?? null) !== $characterId || !is_string($row['order'] ?? null) || $row['order'] === '') {
+            return null;
+        }
+        $summary = trim(DirectorSceneCatalog::summary($row['order']));
+        $text = $summary !== '' ? rtrim($summary, '.') : str_replace('_', ' ', $row['order']);
+        if (is_string($row['target'] ?? null) && trim($row['target']) !== '') {
+            $text .= ' (with ' . trim($row['target']) . ')';
+        }
+        return $text;
+    }
+
     /** Ask once for the whole group. Retry only a failed Jev batch on the configured chat fallback. */
     private static function ask(array $state, ConfigManager $config, int $deadline, Closure $stop, Closure $loadActive): array {
         $keys = array_keys($state['companions']);

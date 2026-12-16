@@ -2389,6 +2389,11 @@ same dialogue-lock transaction as the final segment, its context event and
 request completion, the server writes `request_payload.rechat_seal` with
 `count` and the invited `target`. The server strips any incoming seal. The
 seal uses the existing request JSON, so there is no schema migration.
+An opening line with group orders also seals `group_refusals` (runtime ID to
+character ID) and `group_accepted` (runtime ID to `{id, order, target}`). A
+later turn by a companion who refused is told it declined; one who accepted is
+told the order it agreed to and is already doing, so its reply does not
+contradict it ("I'll keep first watch" after accepting to sleep).
 
 **Receipts.** The server checks the sealed count against delivered segments,
 unique indexes and qualified playback-start receipts, with the existing

@@ -3960,13 +3960,14 @@ function acceptRechat(array $wire): void
         // The exchange can outlive its opening messages. An empty map still prevents a second Sleep offer.
         $refusals = $root['request_payload']['rechat_seal']['group_refusals'] ?? null;
         $declined = $refusals === null ? null : ($refusals[$rid->value] ?? null) === $characterId;
-        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined];
+        $agreed = GroupWillingness::agreedOrderOf($root['request_payload']['rechat_seal']['group_accepted'] ?? null, $rid->value, $characterId);
+        return [$input, $request, $queued->id, $speaker, $next['actor'], $next['lines'], $declined, $agreed];
     }, serializeDialogue: true);
     if (!isset($outcome['result'])) {
         sendErrorResponse(409, 'rechat_unavailable');
         return;
     }
-    [$input, $request, $id, $speaker, $listener, $lines, $declined] = $outcome['result'];
+    [$input, $request, $id, $speaker, $listener, $lines, $declined, $agreed] = $outcome['result'];
     // Only the approved responder's state, read for this follow-up's session, chain and game times, shapes its voice,
     // and only while the follow-up still names the playthrough captured from its wire body.
     $voiceState = ActorVoiceState::validate(
@@ -3977,7 +3978,7 @@ function acceptRechat(array $wire): void
     DialogueStageTiming::admitted($request->requestId);
     processDialogue($input, $request, $id, null, $speaker, $listener, $input['playthrough_id'],
         bardRole: !isset($input['background_socket']) && is_string($wire['bard_performer'] ?? null) ? $wire['bard_performer'] : null,
-        rechat: ['lines' => $lines, 'declined' => $declined], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
+        rechat: ['lines' => $lines, 'declined' => $declined, 'agreed' => $agreed], relationshipEcho: isset($input['background_socket']) ? null : ($wire['relationship_context'] ?? null), actorVoiceState: $voiceState);
 }
 
 /**
@@ -5130,6 +5131,7 @@ function processDialogue(
         $groupOrders = [];
         $groupAnswers = [];
         $groupRefusals = null;
+        $groupAccepted = null;
         if ($groupOffer !== null && $readsActions && $actionReceipts && !$groupOrdersBlocked
             && !PlayerLineDelivery::isCheatLine($input) && $pluginTurn === null && CompanionOrders::origin($input) === $dialogueActionsOrigin) {
             $lineCancelled = replyCancelledCheck($messages, $request, $input, $messageIds);
@@ -5142,9 +5144,11 @@ function processDialogue(
                 [$groupOrders, $groupAnswers, $groupRefusals] = GroupWillingness::decide(
                     $groupProposals, $groupRoster, $input, $intent, $relationship, $groupCancelled, $groupLoadActive
                 );
+                $groupAccepted = GroupWillingness::acceptedByActor($groupOrders, $groupRoster);
             }
             if ($groupProposals !== null && !$groupAnswers) {
                 $groupRefusals = [];
+                $groupAccepted = [];
                 $replyInstructions .= ' Ask the player to clarify the companions and their orders. Do not act or claim success.';
             } elseif ($groupAnswers) {
                 $replyInstructions .= ' Give one natural reply matching these decisions. Leave action empty. Acceptance means willing, '
@@ -5155,6 +5159,11 @@ function processDialogue(
         }
         if ($rechat['declined'] ?? false) {
             $replyInstructions .= ' You declined the group order. If relevant, explain your own refusal in character. Do not repeat the order.';
+        }
+        if (is_string($rechat['agreed'] ?? null) && $rechat['agreed'] !== '') {
+            // The order is already carried out in the game. A later turn must not take it back or offer something else.
+            $replyInstructions .= ' You already agreed to the player\'s group order and are doing it now: ' . $rechat['agreed']
+                . '. Speak accordingly. Do not contradict it, refuse it now or offer to do something else instead.';
         }
         // A relationship checkpoint accompanies ordinary orders but still rules out inline narration.
         $ordinaryReplyBlocked = $groupOrdersBlocked || $relationship !== null;
@@ -5965,7 +5974,7 @@ function processDialogue(
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
             &$voice, &$listenerReferences, &$messageIds, &$npcEventId, &$rechatRoute,
             $relationship, $originalEventId, &$relationshipOrigin, &$relationshipMessages, $journalGrounded, $journalOrigin, $npcId,
-            $groupOrders, $groupRefusals, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
+            $groupOrders, $groupRefusals, $groupAccepted, &$offersOrders, $companionOrderOrigin, $offersSeats, &$offersTrade, $confirmedTradingOrigin, $tradePolicy,
             &$offersTakeGold, $takeGoldOrigin, $takeGoldPolicy, &$chunker, &$publishedMessageIds,
             &$markPublished, &$thoughtEventId, $inlineNarration, &$narrationRoute, $twoStep, $gestureCategories, $seatReceiptMode,
             $publishPlayerSpeech
@@ -6326,7 +6335,7 @@ function processDialogue(
                 $markPublished();
                 publishRechatSegment($input, $request, $messages, $messageIds[0], $payload,
                     $count !== null && $index === $count - 1, $listener, $speaker, $rechatRoute['ends_conversation'] ?? false,
-                    $contextText, $historyVisible, $narrationProof, $batch, $groupRefusals);
+                    $contextText, $historyVisible, $narrationProof, $batch, $groupRefusals, $groupAccepted);
                 DialogueStageTiming::published($messageIds[0]);
                 $publishedMessageIds[] = array_shift($messageIds);
                 return;
@@ -8607,14 +8616,15 @@ function publishRechatSegment(
     bool $showInHistory = true,
     ?array $narrationProof = null,
     array $batch = [],
-    ?array $groupRefusals = null
+    ?array $groupRefusals = null,
+    ?array $groupAccepted = null
 ): void {
     if (!DialogueRechat::backgroundCurrent($input)) {
         throw new GenerationCancelled('Nearby conversation ended before publication.');
     }
     $outcome = Playthrough::withActivePlaythrough($input['playthrough_id'], static function () use (
         $input, $request, $messages, $messageId, $payload, $final, $listener, $speaker, $endsConversation,
-        $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals
+        $contextText, $showInHistory, $narrationProof, $batch, $groupRefusals, $groupAccepted
     ) {
         $root = DialogueRechat::root($input);
         $expectedRoot = $input['rechat_root'] ?? $request->requestId;
@@ -8649,7 +8659,8 @@ function publishRechatSegment(
                     $payload['result']['segment']['count'],
                     $payload['result']['rechat']['target'],
                     $endsConversation,
-                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupRefusals
+                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupRefusals,
+                    (isset($input['rechat_root']) || isset($input['background_socket'])) ? null : $groupAccepted
                 );
             }
             DialogueRequest::markCompleted($request->requestId, new DateTimeImmutable('now', new DateTimeZone('UTC')));

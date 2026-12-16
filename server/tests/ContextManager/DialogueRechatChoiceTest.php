@@ -15,6 +15,7 @@ use Chim\Core\Entities\System\DialogueRequest;
 use Chim\Core\Entities\System\Npc;
 use Chim\Managers\ContextManager\DialogueRechat;
 use Chim\Managers\ContextManager\DialogueRechatChoice;
+use Chim\Managers\ActionsManager\GroupWillingness;
 use Chim\Managers\ContextManager\PlaybackStatus;
 use Chim\Managers\ReferenceResolver\LoadOrderSynchronizer;
 use Chim\Tests\SaveState\Support\PostgresTestSchema;
@@ -72,13 +73,23 @@ final class DialogueRechatChoiceTest extends TestCase
         $connection = $this->schema->connection;
         $refusals = [self::CAMILLA => $this->ids[self::CAMILLA]];
         $connection->executeStatement("UPDATE core_dialogue_request SET status = 'pending' WHERE request_id = ?", [self::ROOT]);
-        DialogueRequest::sealRechatReply(self::ROOT, 2, self::FAENDAL, groupRefusals: $refusals);
+        $accepted = GroupWillingness::acceptedByActor(
+            [['rid' => self::FAENDAL, 'id' => $this->ids[self::FAENDAL], 'name' => 'Faendal', 'action' => 'go_to_sleep', 'target' => null]],
+            ['n1' => ['rid' => self::FAENDAL, 'name' => 'Faendal'], 'n2' => ['rid' => self::CAMILLA, 'name' => 'Camilla']]
+        );
+        DialogueRequest::sealRechatReply(self::ROOT, 2, self::FAENDAL, groupRefusals: $refusals, groupAccepted: $accepted);
         DialogueRequest::markCompleted(self::ROOT, new DateTimeImmutable());
         $connection->executeStatement('UPDATE core_message_queue SET expires_at = now() WHERE request_id = ?', [self::ROOT]);
 
         self::assertSame([], DialogueRequest::rechatSegments(self::ROOT, self::PLAYTHROUGH, 1));
         $seal = $this->root()['request_payload']['rechat_seal'];
         self::assertSame($refusals, $seal['group_refusals']);
+        // A companion who accepted is told so on its later turn; another NPC or a changed character ID is not.
+        self::assertSame($accepted, $seal['group_accepted']);
+        self::assertNotNull(GroupWillingness::agreedOrderOf($seal['group_accepted'], self::FAENDAL, $this->ids[self::FAENDAL]));
+        self::assertNull(GroupWillingness::agreedOrderOf($seal['group_accepted'], self::CAMILLA, $this->ids[self::CAMILLA]));
+        self::assertNull(GroupWillingness::agreedOrderOf($seal['group_accepted'], self::FAENDAL, $this->ids[self::FAENDAL] + 1000));
+        self::assertNull(GroupWillingness::agreedOrderOf(null, self::FAENDAL, $this->ids[self::FAENDAL]));
         self::assertSame(self::FAENDAL, $seal['target']);
         self::assertSame(2, $seal['count']);
     }
