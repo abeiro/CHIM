@@ -86,7 +86,7 @@ episodes before the recent conversation. The answering NPC inherits the
 setting from its profile, then NPC Defaults, then Global, unless it has its
 own On or Off value. Only the answering NPC's visible episodes from this
 playthrough qualify. An episode
-must follow the middle-term digest shown in the prompt, if any, and end before
+must follow the Recollections (internally middle-term) summary shown in the prompt, if any, and end before
 the recent history. If it
 shares a source event with retained history, contains a hidden event, or is
 already in recall, the episode is skipped. Recent and pending lines stay as
@@ -344,10 +344,10 @@ three settings empty, the default, the prompt is unchanged.
   descriptions-only inventory reading, and the stored equipment stays left
   out while a current inventory is known. `knowledge` suppresses rendered lore
   and prevents the dialogue route from sending the turn to the Oghma routing
-  connector. `character.middle_term_memory` leaves the NPC's middle-term
-  summary out of `<memories>`: `MemoryManager` does not read it for this
+  connector. `character.middle_term_memory` leaves the NPC's recollections
+  out of `<memories>`: `MemoryManager` does not read it for this
   prompt, while recalled memories, their time labels, the stored summaries
-  and the middle-term worker are unchanged. An explicit
+  and the Recollections worker are unchanged. An explicit
   `memory.middle_term.enabled` false for that NPC does the same. A missing
   setting leaves the summary in. Without that digest, Compact Chat
   scene episodes before it may be shown when Short-Term Memory in Compact Chat

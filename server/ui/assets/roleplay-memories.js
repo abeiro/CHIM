@@ -296,7 +296,7 @@ ${layout === 'book' && !knownBy ? '<p class="memory-overview-desc">Choose an NPC
         // ---- Views: Timeline and, when the scoped digest read exists for the chosen NPC, Digests. ----
         content.insertAdjacentHTML('beforeend',`<div class="memory-views" role="tablist" aria-label="Memory views" hidden>
 <button type="button" role="tab" id="memory-tab-timeline" aria-controls="memory-panel-timeline" data-view="timeline">Timeline</button>
-<button type="button" role="tab" id="memory-tab-digests" aria-controls="memory-panel-digests" data-view="digests" hidden>Digests</button></div>
+<button type="button" role="tab" id="memory-tab-digests" aria-controls="memory-panel-digests" data-view="digests" hidden>Recollections</button></div>
 <p class="memory-note memory-digest-note" data-digest-note hidden></p>
 <div class="memory-layout" id="memory-panel-timeline" role="tabpanel" aria-labelledby="memory-tab-timeline">
 <section class="memory-timeline" aria-labelledby="memory-timeline-title"><h2 class="visually-hidden" id="memory-timeline-title">Timeline${knownBy ? ' of memories ' + escape(npcName || 'this NPC') + ' knows' : ''}</h2><div data-timeline tabindex="-1"><p class="memory-loading">Loading memories…</p></div></section>
@@ -349,13 +349,13 @@ ${layout === 'book' && !knownBy ? '<p class="memory-overview-desc">Choose an NPC
             try {
                 const data = await api('/playthrough/' + encodeURIComponent(scope) + '/memory-digests/' + encodeURIComponent(knownBy));
                 if (disposed) return;
-                if (!Array.isArray(data.digests) || data.digests.some(item=>!validGamets(item?.gamets) || typeof item?.text !== 'string')) throw new Error('Digest versions could not be read.');
+                if (!Array.isArray(data.digests) || data.digests.some(item=>!validGamets(item?.gamets) || typeof item?.text !== 'string')) throw new Error('Recollections could not be read.');
                 const digests = [...data.digests].sort((a,b)=>compareGamets(String(a.gamets),String(b.gamets)));
-                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = `Digests (${digests.length})`;
-                digestPanel.innerHTML = `<h2 class="memory-section-title">Digests for ${escape(npcName || 'character #' + knownBy)}</h2>
-<p class="memory-note">Stored rolling summaries, newest first, each labelled by the last game time it covers. A prompt uses the latest eligible digest subject to memory settings; that a version is stored does not show it was used, or exactly which events it covers.</p>
+                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = `Recollections (${digests.length})`;
+                digestPanel.innerHTML = `<h2 class="memory-section-title">Recollections for ${escape(npcName || 'character #' + knownBy)}</h2>
+<p class="memory-note">Stored rolling summaries, newest first, each labelled by the last game time it covers. A prompt uses the latest eligible version subject to memory settings; that a version is stored does not show it was used, or exactly which events it covers.</p>
 ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`<li class="memory-digest"><h3>${index === 0 ? 'Latest stored version' : 'Earlier version'} <small>· covers to game time ${escape(item.gamets)}</small></h3><p class="memory-full-text">${escape(item.text)}</p></li>`).join('')}</ol>`
-    : '<p class="memory-empty">No digest is stored for this NPC in this playthrough.</p>'}`;
+    : '<p class="memory-empty">No recollections are stored for this NPC in this playthrough.</p>'}`;
                 selectView(view);
                 tabs.hidden = false;
                 document.dispatchEvent(new CustomEvent('chim:memory-digests',{detail:{scope,characterId:knownBy,npcName,digests,panel:digestPanel,reload:loadDigests}}));
@@ -364,14 +364,14 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                 if (error.status === 404) {
                     // Digests live on the current NPC row, so only the active playthrough has them.
                     digestNote.hidden = false;
-                    digestNote.textContent = 'Digests: not available here. Stored digests can be read for the active playthrough only, and only for an NPC it knows.';
+                    digestNote.textContent = 'Recollections can be read for the active playthrough only, and only for an NPC it knows.';
                     if (view === 'digests') selectView('timeline');
                     return;
                 }
                 // A failed read is retryable, unlike "unavailable": keep the tab and explain inside it.
-                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = 'Digests';
-                digestPanel.innerHTML = '<h2 class="memory-section-title">Digests</h2><p class="memory-error" role="alert"></p><button type="button" data-digest-retry>Retry digests</button>';
-                digestPanel.querySelector('[role=alert]').textContent = 'Digests could not be loaded: ' + error.message;
+                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = 'Recollections';
+                digestPanel.innerHTML = '<h2 class="memory-section-title">Recollections</h2><p class="memory-error" role="alert"></p><button type="button" data-digest-retry>Retry loading recollections</button>';
+                digestPanel.querySelector('[role=alert]').textContent = 'Recollections could not be loaded: ' + error.message;
                 digestPanel.querySelector('[data-digest-retry]').addEventListener('click',event=>{ event.currentTarget.disabled = true; event.currentTarget.textContent = 'Retrying…'; loadDigests(); });
                 tabs.hidden = false; selectView(view);
             }

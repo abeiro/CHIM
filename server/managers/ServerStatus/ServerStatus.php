@@ -542,7 +542,7 @@ final class ServerStatus
         $connectors = [
             'Summary connector' => [ConfigManager::memorySummaryConnectorId() ?? 0,
                 'Choose a large background model (' . ConfigManager::LLM_BACKGROUND_LARGE . ') in the settings of /ui/.'],
-            'Middle-term connector' => [ConfigManager::resolveTaskConnector(
+            'Recollections connector' => [ConfigManager::resolveTaskConnector(
                 ConfigManager::MIDDLE_TERM_LLM_CONNECTOR_ID,
                 ConfigManager::LLM_BACKGROUND_LARGE
             )['connector_id'] ?? 0,

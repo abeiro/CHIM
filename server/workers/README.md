@@ -180,7 +180,7 @@ period and the player's presence; manual runs go first. An explicit letter
 priority and does not use up the scheduled slot. The letter stays stored for
 the player. A missing required letter is an invalid run and leaves the task pending.
 
-Each run reads the NPC's profile, newest middle-term summary, last 3 thoughts
+Each run reads the NPC's profile, latest Recollections (internally middle-term), last 3 thoughts
 and diary entries, place, time and package, asks for JSON
 `{thought, diary?, letter?{title, body}}` and stores it inside the save/load
 guard: the run in `core_bgl_run`, the thought as a private `bgl.thought`
@@ -219,7 +219,7 @@ See `managers/BglManager/README.md`, "Letters from the player".
 Three layers, as in the old server:
 
 ```text
-SOURCES (own tables)          LONG TERM                     MIDDLE TERM
+SOURCES (own tables)          LONG TERM                     RECOLLECTIONS
 core_context_event ── memory-context (LLM) ──┐
 diaries, thoughts, ── memory-sources (copy) ─┼─> core_memory ── middle-term (LLM) ──> core_npc.extended_data
 letters                                      ┘      │                                  .middle_term_memory
@@ -340,14 +340,14 @@ the characters it lists. Two exist: `npc_diary` (NPC diary entries of every
 source in `core_npc_diary`, private to their author) and `bgl_letter` (Background Life letters,
 shared by the NPCs they involve; the player is implied).
 
-### `middle-term`
+### Recollections
 
 Keeps a running summary per NPC in `core_npc.extended_data.middle_term_memory`,
 keyed by the gamets of the last memory it includes; the newest
 `memory.middle_term.keep` are kept. Because it is part of the NPC row, `SaveState`
 restores it on load.
 
-An NPC is updated when it is active, middle-term memory is enabled for it,
+An NPC is updated when it is active, recollections are enabled for it,
 and it remembers at least `memory.middle_term.min_memories` memories newer than its
 last summary (half that for the first one). A missing setting is on:
 
@@ -402,7 +402,7 @@ recalled for a conversation, and summarizing them would copy them again.
 | `memory.middle_term.llm_connector_id` | 0 (off) | Connector of `middle-term` (old `CORE_CONNECTOR_MEDIUMTERM`). |
 | `memory.middle_term.min_memories` | 10 | New memories needed for the next summary. |
 | `memory.middle_term.keep` | 5 | Summaries kept per NPC. |
-| `memory.middle_term.enabled` | true | Middle-term memory. Missing means on. An explicit false at global, NPC defaults, profile or NPC turns that level off. |
+| `memory.middle_term.enabled` | true | Recollections. Missing means on. An explicit false at global, NPC defaults, profile or NPC turns that level off. |
 
 `memory.middle_term.enabled` can be set globally, on the NPC defaults
 profile, in a profile's `metadata.settings` and in an NPC's
@@ -423,12 +423,12 @@ publication commits.
 
 - Loading a save at T deletes `core_memory` rows after T, together with the
   context events (`PlaythroughDAO`); a save at an earlier point does the same.
-- The NPC's middle-term memory is restored by `SaveState` with the rest of
+- The NPC's recollections are restored by `SaveState` with the rest of
   that playthrough's runtime. The `memory.middle_term.enabled` override is an
   NPC setting and stays as currently stored.
-- Switching playthroughs parks each one's middle-term memory and shows the
-  one that belongs to the playthrough now active. A playthrough seen for the
-  first time starts without one.
+- Switching playthroughs parks each one's recollections and shows the
+  ones that belong to the active playthrough. A playthrough seen for the
+  first time starts without any.
 - What each worker rechecks at publication: `middle-term` the exact actor
   endpoint it chose (key and owner; another body of the same NPC
   does not count), the NPC's name, profile, settings, stored summaries and
@@ -441,7 +441,7 @@ publication commits.
   `memory-sources` that every entry names the captured playthrough and the
   source. Sources have no adapter yet; one added later must give stable
   source keys and be revalidated before it is registered.
-- Middle-term candidates need a current `core_npc_actor` link, checked
+- Recollections candidates need a current `core_npc_actor` link, checked
   before the candidate limit; it does not prove the actor is in the current
   load. The protocol-2 rule (a binding at the current load fence) was
   removed with the guarded registration (2026-11-06).
@@ -485,7 +485,7 @@ explicit No. The worker reads that in SQL as ConfigManager resolves it
 Global rows, so a change there during the model calls voids the publication.
 Migration `Version20261128160000` keeps stored values (a 0 saved by the editor
 stays No) and only limits the column to NULL, 0 or 1; new NPCs start on NULL. It is due when "Update profile now" queued it
-(`core_npc_biography_request`), or when a middle-term summary is newer than
+(`core_npc_biography_request`), or when the NPC's recollections are newer than
 `middle_term_key`, or at least `biography.dynamic.min_events` (30) events it
 was present for came after `event_gamets`. Except for a queued request, at
 least `biography.dynamic.min_interval_hours` (24) game hours must have passed
@@ -502,7 +502,7 @@ what the lines show. Queued requests go first. The retired
 
 **Inputs**, captured once per update: the race, gender and class of its actor,
 the current sheet (evolved values over
-authored ones, the backstory marked fixed), the newest middle-term summary,
+authored ones, the backstory marked fixed), the latest version of the NPC's recollections,
 the NPC's events since `event_gamets` through `ContextManager::recentHistory()`
 (at most `biography.dynamic.max_events`, 60, and
 `biography.dynamic.max_event_tokens`, 4000; furniture, drawn or sheathed
@@ -560,7 +560,7 @@ turning it off stops the run with nothing written.
 **All or nothing.** Any unusable answer throws: nothing is written and the
 unit waits to retry (`core_worker_unit`). Otherwise one guarded transaction
 inside `Playthrough::withCurrentWorkerCapture()` checks that the NPC, its
-field selection, document, middle-term key and request state are exactly as
+field selection, document, Recollections key and request state are exactly as
 captured, copies the replaced document to `core_npc_dynamic_profile_history`
 (per playthrough, the newest 10 per NPC are kept), writes the new document
 with an `UPDATE` that also requires the flag and the unlocked profile, and
