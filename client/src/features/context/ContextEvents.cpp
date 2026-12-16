@@ -396,7 +396,7 @@ namespace chim {
         const auto* menu = RE::MenuTopicManager::GetSingleton();
         const auto menuSpeaker = menu && menu->menuOpen ? menu->speaker.get() : nullptr;
         const auto* node = menuSpeaker ? menu->selectedResponseNode : nullptr;
-        const auto* dialogue = menuSpeaker ? menu->lastSelectedDialogue : nullptr;
+        auto* dialogue = menuSpeaker ? menu->lastSelectedDialogue : nullptr;
         if (node && node->item) {
             dialogue = node->item;
         }
