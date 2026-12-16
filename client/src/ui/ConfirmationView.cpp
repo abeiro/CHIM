@@ -500,17 +500,6 @@ namespace chim {
         }
     }
 
-    void ConfirmationView::showPicture(std::uint64_t argToken, Kind argKind, const std::string& argUrl) {
-        // Only the dialog still asking that question gets the picture; the page checks the opening again, so a
-        // picture that arrives after the dialog moved on to another question is dropped there too.
-        if (argUrl.empty() || !isOpen || token != argToken || openKind != argKind || !prisma || !view || !pageCompatible) {
-            return;
-        }
-        const auto state = nlohmann::json{{"opening", std::to_string(openingSequence)}, {"url", argUrl}}.dump();
-        api(prisma)->InteropCall(view, SET_PICTURE_FUNCTION, state.c_str());
-        spdlog::info("confirmation_picture_shown token={} opening={}", token, openingSequence);
-    }
-
     void ConfirmationView::onGameEnding() {
         vrPrompt.reset();
         // The caller withdraws its question through its own load handling; nothing is answered here.

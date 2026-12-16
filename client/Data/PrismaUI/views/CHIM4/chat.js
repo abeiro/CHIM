@@ -24,9 +24,7 @@
  * this page's random id and request a number that only grows within the page; each request is decided
  * at most once, so a repeated or late line is never sent twice.
  * Native -> web:
- *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system", "context"}; a give line
- *     may carry "picture", a whole number as text that window.chim4ChatSetLinePicture(json) {"context", "picture",
- *     "url"} later names to add the item's picture (a JPEG data URL) beside it
+ *   window.chim4ChatAddLine(json)   {"speaker", "text", "kind": "player" | "npc" | "system", "context"}
  *   window.chim4ChatSetTarget(json) {"name", "token", "opening", "page"}  who answers, shown when the window opens;
  *     opening is a whole number above 0 as text and token "" or such a number; a target that is malformed
  *     or not of a newer opening than the last is ignored
@@ -191,9 +189,6 @@
 
     // A context as the plugin writes it: the local load epoch, a whole number as text (0 before any game).
     var CONTEXT_PATTERN = /^(0|[1-9][0-9]{0,19})$/;
-    // An item picture is a JPEG data URL of about 30 KB.
-    var MAX_PICTURE_JSON_LENGTH = 262144;
-    var PICTURE_PREFIX = 'data:image/jpeg;base64,';
 
     var log = document.getElementById('chat-log');
     var logEmpty = document.getElementById('focus-chatbox-story-empty');
@@ -2043,9 +2038,6 @@
             row.classList.add('has-delete');
             row.appendChild(createLineDeleteButton(row));
         }
-        if (typeof line.picture === 'string' && NUMBER_PATTERN.test(line.picture)) {
-            row.dataset.picture = line.picture;
-        }
         log.appendChild(row);
         if (!row.hidden && row.classList.contains('npc') && !line.history && (!chat.hidden || !contextViewer.classList.contains('context-hidden'))) {
             var spoken = (typeof line.speaker === 'string' && line.speaker ? line.speaker + ': ' : '') + line.text;
@@ -2063,33 +2055,6 @@
             scrollLogToBottom();
         } else {
             logNewButton.hidden = false;
-        }
-    };
-
-    // Adds an item's picture before the text of the give line it belongs to. The line was shown without it; a picture
-    // for a line already removed, or of another game, is ignored.
-    window.chim4ChatSetLinePicture = function (json) {
-        if (typeof json !== 'string' || json.length > MAX_PICTURE_JSON_LENGTH) {
-            return;
-        }
-        var data = parse(json);
-        if (!data || data.context !== contextToken || typeof data.picture !== 'string' || !NUMBER_PATTERN.test(data.picture)
-            || typeof data.url !== 'string' || data.url.indexOf(PICTURE_PREFIX) !== 0) {
-            return;
-        }
-        var row = log.querySelector('.story-entry[data-picture="' + data.picture + '"]');
-        if (!row || row.querySelector('.story-entry-picture')) {
-            return;
-        }
-        var following = log.scrollHeight - log.scrollTop - log.clientHeight < 24;
-        var image = document.createElement('img');
-        image.className = 'story-entry-picture';
-        image.alt = '';
-        image.src = data.url;
-        row.insertBefore(image, row.firstChild);
-        row.classList.add('has-picture');
-        if (following && !row.hidden) {
-            scrollLogToBottom();
         }
     };
 

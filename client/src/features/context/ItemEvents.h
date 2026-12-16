@@ -72,8 +72,6 @@ namespace chim {
         static constexpr std::size_t MAX_EQUIP_RECORDS = 32;
         // At most this many item moves are kept per GiftMenu; the rest is dropped with one warning.
         static constexpr std::size_t MAX_GIFT_MOVES = 256;
-        // At most this many items of one gift get their own chat line; the rest is only in the history.
-        static constexpr std::size_t MAX_GIFT_LINES = 4;
 
         // The one shared instance.
         static ItemEvents& get();
