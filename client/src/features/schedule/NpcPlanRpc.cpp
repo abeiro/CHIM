@@ -6,6 +6,7 @@
 #include "core/Text.h"
 #include "features/bgl/BglLetterNotes.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/orders/FollowActor.h"
 #include "features/plugins/PluginRpc.h"
 #include "features/rpc/ScheduleClockRpc.h"
 #include "skyrim/ActorApproach.h"
@@ -361,10 +362,30 @@ namespace chim {
             handOver(argStep, *actor, *target);
             return;
         }
-        // An NPC that is not loaded cannot walk here; the server's timeout covers it. A seated NPC stands up first.
-        if (actor->Is3DLoaded() && target->Is3DLoaded() && standUp(argStep, *actor)) {
+        // An NPC that is not loaded cannot walk here; the server's timeout covers it.
+        if (!actor->Is3DLoaded() || !target->Is3DLoaded()) {
+            return;
+        }
+        if (target->IsPlayerRef() || (distance >= 0.0f && distance <= FollowActor::RANGE)) {
+            walkByOrder(argStep, *actor, *target);
+        } else if (standUp(argStep, *actor)) {
             issueWalk(argStep, *actor, *target);
         }
+    }
+
+    void NpcPlanRpc::walkByOrder(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget) {
+        // PathToReference and KeepOffsetFromActor did not move NPCs held by their own packages in game; an order package does.
+        auto& orders = CompanionOrders::get();
+        const auto now = std::chrono::steady_clock::now();
+        if (orders.followPace(argActor) || now - argStep.lastOrder < REISSUE_INTERVAL) {
+            return;
+        }
+        argStep.lastOrder = now;
+        const bool queued = argTarget.IsPlayerRef() ? orders.queuePlanFollow(argActor, argStep.session)
+                                                    : orders.queuePlanFollowActor(argActor, argTarget, argStep.session);
+        argStep.walkOrder = argStep.walkOrder || queued;
+        spdlog::info("npc_plan_walk_ordered token={} actor={:08X} target={:08X} distance={:.0f} queued={}", argStep.token, argStep.actorId,
+            argStep.targetId, ActorApproach::distance(&argActor, &argTarget), queued);
     }
 
     bool NpcPlanRpc::standUp(Step& argStep, RE::Actor& argActor) {
@@ -373,28 +394,28 @@ namespace chim {
         auto& orders = CompanionOrders::get();
         const auto now = std::chrono::steady_clock::now();
         const bool ordered = orders.followPace(argActor).has_value();
-        const bool due = now - argStep.lastStand >= REISSUE_INTERVAL;
+        const bool due = now - argStep.lastOrder >= REISSUE_INTERVAL;
         if (seated(argActor)) {
             if (!ordered && due) {
-                argStep.lastStand = now;
+                argStep.lastOrder = now;
                 const bool queued = orders.queuePlanFollow(argActor, argStep.session);
-                argStep.standOrder = argStep.standOrder || queued;
+                argStep.walkOrder = argStep.walkOrder || queued;
                 spdlog::info("npc_plan_stand_up token={} actor={:08X} queued={}", argStep.token, argStep.actorId, queued);
             }
             return false;
         }
-        if (!argStep.standOrder) {
+        if (!argStep.walkOrder) {
             return true;
         }
         if (ordered) {
             if (due) {
-                argStep.lastStand = now;
+                argStep.lastOrder = now;
                 const bool queued = orders.queuePlanRelease(argActor, argStep.session);
                 spdlog::info("npc_plan_stood_up token={} actor={:08X} release_queued={}", argStep.token, argStep.actorId, queued);
             }
             return false;
         }
-        argStep.standOrder = false;
+        argStep.walkOrder = false;
         spdlog::info("npc_plan_stand_order_released token={} actor={:08X}", argStep.token, argStep.actorId);
         return true;
     }
@@ -470,13 +491,13 @@ namespace chim {
 
     void NpcPlanRpc::releaseWalk(const Step& argStep) {
         // Queues the clear only when this token still owns an issued offset; an offset never issued is dropped here.
-        // A stand-up Follow order still on the NPC is released too, so it does not keep following the player.
+        // The plan's Follow or Follow Actor order still on the NPC is released too, so it does not keep following.
         const auto release = ActorApproach::releaseOrDrop(argStep.token);
-        auto* actor = release || argStep.standOrder ? resolve(argStep.actor, argStep.actorId) : nullptr;
+        auto* actor = release || argStep.walkOrder ? resolve(argStep.actor, argStep.actorId) : nullptr;
         if (actor && release) {
             Papyrus::releaseOwnedApproach(actor, *release);
         }
-        if (actor && argStep.standOrder && CompanionOrders::get().followPace(*actor)) {
+        if (actor && argStep.walkOrder && CompanionOrders::get().followPace(*actor)) {
             CompanionOrders::get().queuePlanRelease(*actor, argStep.session);
         }
     }

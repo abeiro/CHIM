@@ -287,8 +287,13 @@ namespace chim {
         // queuePlayerOrder, for an NPC up to PLAN_FOLLOW_DISTANCE from the player instead of talking distance.
         bool queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession);
 
-        // Game thread, from an NPC plan walk: queues Release for argActor, ending the Follow order queuePlanFollow gave it
-        // to stand up from its seat. Nothing is told to the player when the release is refused; the plan asks again.
+        // Game thread, from an NPC plan approach or give: queues Follow Actor for argActor toward argTarget (not the
+        // player), so its package stands argActor up and walks it over. Nothing is told to the player when the order is
+        // refused; the plan asks again. False when argActor does not qualify or follow_actor is not offered.
+        bool queuePlanFollowActor(RE::Actor& argActor, RE::Actor& argTarget, const LoadSession& argSession);
+
+        // Game thread, from an NPC plan walk: queues Release for argActor, ending the Follow or Follow Actor order the
+        // plan gave it. Nothing is told to the player when the release is refused; the plan asks again.
         bool queuePlanRelease(RE::Actor& argActor, const LoadSession& argSession);
 
         // How far from the player, in game units, an NPC plan may start a Follow order: about a loaded town street.

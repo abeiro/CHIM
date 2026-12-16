@@ -1,10 +1,11 @@
 // The game side of NPC plan steps that the schedule slot cannot carry: follow_player, approach and give.
 // The server's npc-plan worker sends npc_plan.step.apply with a step's operation token, then polls
 // npc_plan.step.status until it answers "done" or "failed", and ends it with npc_plan.step.release.
-// approach and give walk the NPC to a named actor near it (or the player) on the shared approach offset
-// (ActorApproach, purpose Plan); arrival is measured here on each status call. A seated NPC is first stood up by the
-// CHIM Follow order (CompanionOrders::queuePlanFollow), whose package plays the stand-up, and that order is released
-// once it stands, before the walk starts. give then hands over an
+// approach and give walk the NPC to a named actor near it (or the player) with a CHIM order package: Follow for the
+// player, Follow Actor for an actor within FollowActor::RANGE. The package stands a seated NPC up and walks it over;
+// arrival is measured here on each status call and the order is released there. A farther target is walked on the
+// shared approach offset (ActorApproach, purpose Plan) by CHIM_Helpers.PlanApproach, after a seated NPC was stood up
+// by the Follow order. give then hands over an
 // item the NPC carries, or a written note named with its title (BglLetterNotes keeps its text), and is
 // done once the recipient holds it. follow_player queues the CHIM Follow order (CompanionOrders::queuePlanFollow)
 // and is done once that order applies. A player follower is refused (player_teammate). Steps live only in
@@ -79,9 +80,9 @@ namespace chim {
             std::chrono::steady_clock::time_point handedAt;
             // The recipient's count of the item before the hand-over, to see it arrive.
             std::int32_t recipientBefore = 0;
-            // True from the stand-up Follow order being queued until it is seen released.
-            bool standOrder = false;
-            std::chrono::steady_clock::time_point lastStand;
+            // True from the plan's Follow or Follow Actor order being queued until it is seen released.
+            bool walkOrder = false;
+            std::chrono::steady_clock::time_point lastOrder;
             // True while the last PlanApproach helper has not returned; helperIssue names that helper.
             bool helperRunning = false;
             std::uint64_t helperIssue = 0;
@@ -102,7 +103,11 @@ namespace chim {
         // Checks the NPC, the target and the walk once, and moves the step on: walking, handing over, done or failed.
         void advance(Step& argStep);
 
-        // True once the NPC stands with no stand-up order left. A seated NPC gets the CHIM Follow order, which stands
+        // Walks the NPC to the player or a near actor with the Follow or Follow Actor order, asked for again every
+        // REISSUE_INTERVAL until it holds. Its package stands a seated NPC up; advance() releases it on arrival.
+        void walkByOrder(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);
+
+        // For a target beyond FollowActor::RANGE: true once the NPC stands with no stand-up order left. A seated NPC gets the CHIM Follow order, which stands
         // it up with its animation; once it stands the order is released. PathToReference never returns for a seated
         // NPC and KeepOffsetFromActor slides it out of the seat, so the walk waits for this.
         bool standUp(Step& argStep, RE::Actor& argActor);
@@ -114,7 +119,7 @@ namespace chim {
         // Hands the item or note over; the step is done once the recipient holds it.
         void handOver(Step& argStep, RE::Actor& argActor, RE::Actor& argTarget);
 
-        // Lets the step's offset go when it still owns one, and the stand-up Follow order when it still holds.
+        // Lets the step's offset go when it still owns one, and the plan's order when it still holds.
         static void releaseWalk(const Step& argStep);
 
         // The answer every call shares: the load, the token, the state and the reason of a failure.

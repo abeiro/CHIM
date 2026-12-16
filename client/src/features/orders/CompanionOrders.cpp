@@ -1320,6 +1320,28 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queuePlanFollowActor(RE::Actor& argActor, RE::Actor& argTarget, const LoadSession& argSession) {
+        // The same checks as queuePlanFollow; apply() checks the target again (followTargetRefusal) before any alias changes.
+        const auto connection = ServerHandshake::get().followActorGeneration();
+        if (argTarget.IsPlayerRef() || !connection || !sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan verb=follow_actor npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::FOLLOW_ACTOR;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.target = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argTarget));
+        command.targetFormId = argTarget.GetFormID();
+        command.connection = *connection;
+        command.fence = fence.load();
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        queue(std::move(command));
+        return true;
+    }
+
     bool CompanionOrders::queuePlanRelease(RE::Actor& argActor, const LoadSession& argSession) {
         // The same checks as queuePlanFollow; apply() ends the NPC's own slot order and needs no free slot.
         if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
