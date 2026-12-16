@@ -54,7 +54,7 @@
             return url.pathname === uiBase + '/' || url.pathname.startsWith(uiBase + '/') ? url.href : null;
         } catch { return null; }
     };
-    const sourceLabel = type => ({context:'Scene episode',events:'Scene episode',individual:'Reflection',bgl_diary:'Diary',npc_diary:'Diary',diary:'Diary',bgl_letter:'Letter',letter:'Letter'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
+    const sourceLabel = type => ({context:'Scene episode',events:'Scene episode',individual:'Reflection',bgl_diary:'Diary',npc_diary:'Diary',diary:'Diary',bgl_letter:'Letter',letter:'Letter',editor_event:'Injected event'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
     const scopeLabel = item => item.owner_character_id === null
         ? 'Shared' + (item.character_count === null ? '' : ' · ' + item.character_count + (item.character_count === 1 ? ' person' : ' people'))
         : 'Private to ' + (item.owner_name || 'character #' + item.owner_character_id);

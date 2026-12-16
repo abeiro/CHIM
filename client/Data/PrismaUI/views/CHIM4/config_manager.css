@@ -498,6 +498,7 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .relation-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 .relation-save .save-note { flex: 1; min-width: 180px; }
 .history-toolbar { display: grid; grid-template-columns: minmax(0, 260px) max-content; justify-content: start; gap: 8px; align-items: end; }
+.history-inject { display: grid; gap: 8px; }
 .history-list { display: grid; gap: 6px; align-content: start; min-height: 0; max-height: 520px; overflow-y: auto; }
 .history-list .field-note { margin: 0; }
 .history-event { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid #3f3f45; border-radius: 5px; background: #242428; font-size: .78rem; }

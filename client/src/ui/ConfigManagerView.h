@@ -43,7 +43,7 @@ namespace chim {
         // Native -> web answer of a command of the CHIM MCM tab, with every value that tab shows.
         static constexpr auto MCM_RESULT_FUNCTION = "chim4ConfigMcmResult";
         // config_manager.js sets window.chim4ConfigVersion; only a page of this version is opened.
-        static constexpr auto PAGE_VERSION = "13";
+        static constexpr auto PAGE_VERSION = "14";
         // Longest command the page may send (a save of several long texts); a longer one is ignored.
         static constexpr std::size_t MAX_COMMAND_LENGTH = 64 * 1024;
         // Longest text shown or saved, in bytes. A longer stored text is shown as not editable here,
@@ -111,8 +111,8 @@ namespace chim {
         // The page was loaded or reloaded (game thread): closes the window and checks the new page.
         static void onDomReady(std::uint64_t argGeneration);
         // A command from the page (game thread): {"action": "close" | "read" | "save" | "relation" |
-        // "relationSave" | "profileAction" | "npcMove" | "mcm", "opening", ...}. Commands of an earlier
-        // opening, page or game do nothing.
+        // "relationSave" | "historyInject" | "profileAction" | "npcMove" | "mcm", "opening", ...}.
+        // Commands of an earlier opening, page or game do nothing.
         static void onCommand(const std::string& argJson, std::uint64_t argGeneration, std::uint64_t argEpoch);
         // Runs one command of the CHIM MCM tab (game thread): {"op": "read" | "setKey" | "setFlag" |
         // "setNumber" | "setText" | "factionStart" | "factionProgress", "write", "setting", "value"}.
@@ -143,6 +143,14 @@ namespace chim {
         // Tells the page how relationship save argWrite ended: "saved", "conflict", "refused",
         // "not_sent", "unknown", "busy" or "invalid".
         static void sendRelationSave(std::uint64_t argWrite, const char* argOutcome);
+        // Adds an event to the history of the NPC the completed read shows, from a "historyInject"
+        // command: {"read", "write", "text"}. The server stores it at the playthrough's newest game
+        // time and gives the NPC a memory of it, wherever the NPC is. argCurrent is false when the
+        // window lost its game or its focus; the page is then told the event was not sent.
+        static void injectHistory(const nlohmann::json& argCommand, bool argCurrent);
+        // Tells the page how history event argWrite ended: "saved", "refused", "not_sent", "unknown",
+        // "busy" or "invalid".
+        static void sendInjectResult(std::uint64_t argWrite, const char* argOutcome);
         // Runs one action of the Profiles page named by a "profileAction" command: {"op", "write", ...}
         // with op "create" {"label"}, "delete" {"id"}, "copyPreview" or "copy" {"id", "key"},
         // "presets", "presetApply" or "presetOverwrite" {"id", "preset"}, or "presetSave" {"id",
@@ -310,6 +318,9 @@ namespace chim {
         // is awaited (0 when none). Only one relationship save is in flight at a time, also across a close.
         static inline std::uint64_t relationWrite = 0;
         static inline std::uint64_t pendingRelationWrite = 0;
+        // History events added in this opening, and the one waiting for its answer (0 when none).
+        static inline std::uint64_t injectWrite = 0;
+        static inline std::uint64_t pendingInjectWrite = 0;
         // Profile actions: the newest number the page sent in this opening, the one whose answer is
         // awaited (0 when none), the presets the last list showed with their revisions, and the copy
         // the last preview reviewed (profile, key and digest), which only that copy may apply.
