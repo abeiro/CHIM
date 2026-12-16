@@ -2531,10 +2531,10 @@ final class ConfigManager
             'type' => 'int', 'range' => [64, 102400], 'default' => 2048, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Space the Soulgaze gallery may use, in megabytes. New captures, uploads and tool results are refused once it is full.',
         ],
-        // created keeps every other NPC from a paid call until the player chooses all.
+        // all by default: every NPC with an empty appearance gets one, held to calls_per_hour.
         self::VISION_PORTRAIT_APPEARANCE_MODE => [
             'type' => 'choice', 'choices' => ['off', 'created', 'all'], 'choice_labels' => ['Off', 'Created characters', 'Every NPC'],
-            'default' => 'created', 'scopes' => self::GLOBAL_ONLY,
+            'default' => 'all', 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Fills an empty NPC appearance from the NPC portrait the game takes, with one vision call per NPC. created: only characters made in the Character Creator. all: every NPC except objects and locked profiles. A written appearance is never replaced.',
         ],
         self::VISION_PORTRAIT_APPEARANCE_CALLS_PER_HOUR => [
