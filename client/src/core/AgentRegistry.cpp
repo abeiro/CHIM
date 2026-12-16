@@ -39,11 +39,23 @@ namespace chim {
         if (added) {
             return true;
         }
-        if (found->second.name == argAgent.name) {
+        if (found->second.name == argAgent.name && found->second.actorHandle == argAgent.actorHandle) {
             return false;
         }
         found->second = argAgent;
         return true;
+    }
+
+    std::optional<AgentRegistry::Discovery> AgentRegistry::discovery(const std::string& argRid, std::uint32_t argRuntimeHandle) const {
+        // A recycled runtime reference must not inherit the old actor's key override.
+        std::lock_guard lock(mutex);
+        const auto found = agents.find(argRid);
+        if (found == agents.end() || (argRid.starts_with("FF") && (!argRuntimeHandle || found->second.actorHandle != argRuntimeHandle))) {
+            return std::nullopt;
+        }
+        const auto& agent = found->second;
+        return Discovery{agent.active && agent.state == Agent::State::MANAGED, agent.activation == "inactive",
+            agent.activation == "manual" || agent.activation == "manual_off"};
     }
 
     std::optional<Agent> AgentRegistry::find(const std::string& argRid) const {
@@ -113,11 +125,11 @@ namespace chim {
         return previous;
     }
 
-    void AgentRegistry::setManualActivation(const std::string& argRid) {
+    void AgentRegistry::setActivation(const std::string& argRid, const std::string& argActivation) {
         // Unknown rids are ignored. Only the flag changes; the send that follows starts a new request.
         std::lock_guard lock(mutex);
         if (const auto found = agents.find(argRid); found != agents.end()) {
-            found->second.activation = "manual";
+            found->second.activation = argActivation;
         }
     }
 

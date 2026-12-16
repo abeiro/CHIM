@@ -3,6 +3,8 @@
 #include "features/npcs/NpcRegistration.h"
 #include "features/npcs/CharacterCreator.h"
 #include "skyrim/PluginForms.h"
+#include "skyrim/PlayerFollowers.h"
+#include <charconv>
 #include "skyrim/GameTask.h"
 #include "features/npcs/ObjectNpcs.h"
 
@@ -36,6 +38,95 @@ namespace chim {
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
         }
 
+        constexpr float AUTO = 0.0f;
+        constexpr float MANUAL = 1.0f;
+        constexpr float OFF = 2.0f;
+
+        // Discovery only. Explicit choices take precedence over overlapping race keywords.
+        float discoveryMode(RE::Actor& argActor) {
+            const auto& config = Config::get();
+            const auto* base = argActor.GetActorBase();
+            const auto* race = argActor.GetRace();
+            if (!base || !race) {
+                return OFF;
+            }
+            const auto* editor = race->GetFormEditorID();
+            const std::string_view id = editor ? editor : "";
+            const auto matches = [&](const std::string& argEntry) {
+                const auto split = argEntry.find('|');
+                if (split == std::string::npos) {
+                    return _stricmp(argEntry.c_str(), id.data()) == 0 || argActor.HasKeywordString(argEntry);
+                }
+                // Match the originating base record, never a load-order-dependent reference.
+                auto hex = std::string_view(argEntry).substr(split + 1);
+                if (hex.starts_with("0x") || hex.starts_with("0X")) {
+                    hex.remove_prefix(2);
+                }
+                RE::FormID local = 0;
+                const auto end = hex.data() + hex.size();
+                const auto parsed = std::from_chars(hex.data(), end, local, 16);
+                return split && parsed.ec == std::errc{} && parsed.ptr == end && local == base->GetLocalFormID() &&
+                    _stricmp(argEntry.substr(0, split).c_str(), ReferenceResolver::owningPlugin(base->GetFormID()).c_str()) == 0;
+            };
+            if (std::ranges::any_of(config.npcNever, matches)) {
+                return OFF;
+            }
+            if (std::ranges::any_of(config.npcAlways, matches) ||
+                std::ranges::any_of(config.npcKeywords, [&](const auto& argKey) {
+                    return _stricmp(argKey.c_str(), "ActorTypeNPC") != 0 && argActor.HasKeywordString(argKey);
+                }) || std::ranges::any_of(config.npcRaces, [&](const auto& argRace) { return _stricmp(argRace.c_str(), id.data()) == 0; })) {
+                return AUTO;
+            }
+            if (config.npcNamedOnly && !base->IsUnique()) {
+                return OFF;
+            }
+
+            // Specific kinds win over the broad creature and humanoid keywords.
+            static constexpr std::string_view CREATURE_RACES[] = {
+                "HagravenRace", "GiantRace", "C00GiantOutsideWhiterunRace", "DLC2GhostFrostGiantRace",
+                "FalmerRace", "FalmerFrozenVampRace", "SprigganRace", "SprigganMatronRace", "SprigganSwarmRace",
+                "SprigganEarthMotherRace", "DLC2SprigganBurntRace", "WerewolfBeastRace", "dlc2SpectralDragonRace", "DLC2RigidSkeletonRace"};
+            float mode = OFF;
+            if (PlayerFollowers::standingOf(argActor) == PlayerFollowers::Standing::ACTIVE) {
+                mode = config.npcFollowers;
+            } else if (argActor.HasKeywordString("ActorTypeDragon")) {
+                mode = config.npcDragons;
+            } else if (argActor.HasKeywordString("ActorTypeDwarven")) {
+                mode = config.npcAutomatons;
+            } else if (argActor.HasKeywordString("ActorTypeDaedra")) {
+                mode = config.npcDaedra;
+            } else if (argActor.HasKeywordString("ActorTypeUndead")) {
+                mode = config.npcUndead;
+            } else if (argActor.HasKeywordString("ActorTypeHorse") || id.find("Horse") != id.npos ||
+                (argActor.HasKeywordString("ActorTypeAnimal") && (base->IsUnique() || id.find("Dog") != id.npos ||
+                    id.find("Husky") != id.npos || id == "CowRace" || id == "ChickenRace" || id == "GoatDomesticRace"))) {
+                mode = config.npcPets;
+            } else if (argActor.HasKeywordString("ActorTypeAnimal")) {
+                mode = config.npcWildlife;
+            } else if (std::ranges::find(CREATURE_RACES, id) != std::end(CREATURE_RACES) || argActor.HasKeywordString("ActorTypeCreature")) {
+                mode = config.npcCreatures;
+            } else if (argActor.HasKeywordString("ActorTypeNPC")) {
+                mode = config.npcHumanoids;
+            }
+
+            if (config.npcChildren > mode && argActor.IsChild()) {
+                mode = config.npcChildren;
+            }
+            if (config.npcGuards > mode && argActor.IsGuard()) {
+                mode = config.npcGuards;
+            }
+            if (config.npcMerchants > mode) {
+                argActor.VisitFactions([&](RE::TESFaction* argFaction, std::int8_t argRank) {
+                    if (argFaction && argRank >= 0 && argFaction->IsVendor()) {
+                        mode = config.npcMerchants;
+                        return true;
+                    }
+                    return false;
+                });
+            }
+            return mode;
+        }
+
         // An NPC waiting to be registered: until its name has stopped changing for [Npcs]
         // NameSettleSeconds (RealNames Extended renames generic NPCs a few seconds after they load),
         // and until it is within [Npcs] AddDistance.
@@ -59,15 +150,15 @@ namespace chim {
     }
 
     void NpcRegistration::onActorLoaded(RE::Actor* argActor) {
-        // Only actors the plugin would register wait; others (animals, the dead) and NPCs already
+        // Only actors the plugin would register wait; others (excluded kinds, the dead) and NPCs already
         // known this session are not remembered (checkRenames follows the known ones).
         const auto settle = Config::get().npcNameSettleSeconds;
         if (!argActor || (settle <= 0.0f && isWithinAddDistance(argActor))) {
             registerActor(argActor);
             return;
         }
-        if (argActor->IsPlayerRef() || argActor->IsDead() || !isAllowedKind(argActor) ||
-            AgentRegistry::get().find(ReferenceResolver::toRid(argActor->GetFormID()))) {
+        if (argActor->IsPlayerRef() || argActor->IsDead() || discoveryMode(*argActor) == OFF ||
+            AgentRegistry::get().discovery(ReferenceResolver::toRid(argActor->GetFormID()), argActor->GetHandle().native_handle())) {
             return;
         }
         const auto handle = argActor->GetHandle();
@@ -199,6 +290,24 @@ namespace chim {
                 continue;
             }
             const auto rid = ReferenceResolver::toRid(actor->GetFormID());
+            // Recruitment can happen without a load event. Recheck discovery on the existing
+            // nearby scan and only send a new request when the policy changed.
+            const auto entry = registry.discovery(rid, actor->GetHandle().native_handle());
+            if (!entry) {
+                if (ReferenceResolver::isRuntimeForm(actor->GetFormID()) || PlayerFollowers::standingOf(*actor) == PlayerFollowers::Standing::ACTIVE) {
+                    onActorLoaded(actor.get());
+                }
+                continue;
+            }
+            if (!entry->explicitChoice && SaveState::isTimelineReady()) {
+                const bool inactive = discoveryMode(*actor) != AUTO;
+                if (entry->manual != inactive) {
+                    registry.setActivation(rid, inactive ? "inactive" : "");
+                    if (const auto agent = registry.find(rid)) {
+                        send(*agent, agent->previousName);
+                    }
+                }
+            }
             const auto name = displayName(actor.get());
             if (name.empty()) {
                 continue;
@@ -316,31 +425,27 @@ namespace chim {
     }
 
     void NpcRegistration::activateManually(RE::Actor* argActor) {
-        // Any kind of actor may be activated by hand (the [Npcs] race policy only filters automatic
-        // registration). The request is sent even for an NPC already registered: "manual" makes the
-        // server activate it, also on a repeat.
+        // Toggle only confirmed state. A retry while waiting repeats the same direction.
         auto agent = readActor(argActor, true);
         if (!agent) {
             RE::SendHUDMessage::ShowHUDMessage("CHIM: this actor cannot be activated.", nullptr, false);
             return;
         }
-        agent->activation = MANUAL_ACTIVATION;
-        agent->gamets = SaveState::currentGamets();
-        auto& registry = AgentRegistry::get();
-        if (!remember(*agent)) {
-            registry.setManualActivation(agent->rid);
-        }
         if (!SaveState::isTimelineReady()) {
             RE::SendHUDMessage::ShowHUDMessage("CHIM is not connected to a game session yet.", nullptr, false);
             return;
         }
-        // A rename whose request never reached the server is still carried by this one.
+        auto& registry = AgentRegistry::get();
+        agent->gamets = SaveState::currentGamets();
         const auto known = registry.find(agent->rid);
+        const bool turnOff = known && known->active && (!agent->rid.starts_with("FF") || known->actorHandle == agent->actorHandle);
+        agent->activation = turnOff ? MANUAL_OFF : MANUAL_ACTIVATION;
+        if (!remember(*agent)) {
+            registry.setActivation(agent->rid, agent->activation);
+        }
         if (!send(*agent, known ? known->previousName : std::string())) {
             RE::SendHUDMessage::ShowHUDMessage(std::format("CHIM: could not send the activation of {}. Try again.", agent->name).c_str(), nullptr, false);
-            return;
         }
-        RE::SendHUDMessage::ShowHUDMessage(std::format("CHIM: activating {}...", agent->name).c_str(), nullptr, false);
     }
 
     bool NpcRegistration::registerObject(const Agent& argAgent) {
@@ -365,17 +470,17 @@ namespace chim {
         spdlog::info("npc_activation rid={} active={} reason={} request_id={}", argRid, active, reason, argRequestId);
         const auto agent = AgentRegistry::get().findRequest(argRid, argSession.sessionId, argRequestId);
         const auto* tasks = SKSE::GetTaskInterface();
-        if (!agent || agent->activation != MANUAL_ACTIVATION || !tasks) {
+        if (!agent || (agent->activation != MANUAL_ACTIVATION && agent->activation != MANUAL_OFF) || !tasks) {
             return;
         }
-        GameTask::add(tasks, [argRid, argSession, argRequestId, active, reason]() {
+        GameTask::add(tasks, [argRid, argSession, argRequestId, active]() {
             const auto current = AgentRegistry::get().findRequest(argRid, argSession.sessionId, argRequestId);
-            if (!LoadEpoch::matches(argSession) || !current || current->activation != MANUAL_ACTIVATION) {
+            if (!LoadEpoch::matches(argSession) || !current || (current->activation != MANUAL_ACTIVATION && current->activation != MANUAL_OFF)) {
                 spdlog::info("npc_activation_notice_dropped rid={} request_id={}", argRid, argRequestId);
                 return;
             }
-            const auto message =
-                active ? std::format("CHIM: {} is now AI-driven.", current->name) : std::format("CHIM: {} was not activated ({}).", current->name, reason);
+            const auto message = current->state == Agent::State::MANAGED ? std::format("CHIM: {} AI {}", current->name, active ? "on" : "off") :
+                std::format("CHIM: could not change AI for {}.", current->name);
             RE::SendHUDMessage::ShowHUDMessage(message.c_str(), nullptr, false);
         });
     }
@@ -391,11 +496,15 @@ namespace chim {
         const auto* base = argActor->GetActorBase();
         const char* name = argActor->GetDisplayFullName();
         const auto plugin = runtime ? std::string() : ReferenceResolver::owningPlugin(formId);
-        if (!base || (!runtime && plugin.empty()) || !name || !*name || (!argAnyKind && !isAllowedKind(argActor))) {
+        const auto mode = argAnyKind ? AUTO : discoveryMode(*argActor);
+        if (!base || (!runtime && plugin.empty()) || !name || !*name || mode == OFF) {
             return std::nullopt;
         }
 
         Agent agent;
+        if (mode == MANUAL) {
+            agent.activation = "inactive";
+        }
         agent.rid = ReferenceResolver::toRid(formId);
         agent.actorHandle = argActor->GetHandle().native_handle();
         if (runtime) {
@@ -455,27 +564,13 @@ namespace chim {
     }
 
     bool NpcRegistration::isAllowedKind(RE::Actor* argActor) {
-        // Policy from [Npcs] in chim.ini: any configured keyword (checked on the NPC record and its
-        // race), or a configured race editor ID. The default, ActorTypeNPC, keeps humanoids only.
-        const auto& config = Config::get();
-        for (const auto& keyword : config.npcKeywords) {
-            if (argActor->HasKeywordString(keyword)) {
-                return true;
-            }
-        }
-        const auto* race = argActor->GetRace();
-        if (!race) {
+        // An active registry entry also admits key-enabled actors outside discovery.
+        if (!argActor) {
             return false;
         }
-        const std::string_view raceId = race->GetFormEditorID();
-        for (const auto& allowed : config.npcRaces) {
-            if (allowed.size() == raceId.size() && std::equal(allowed.begin(), allowed.end(), raceId.begin(), [](char argLeft, char argRight) {
-                    return std::tolower(static_cast<unsigned char>(argLeft)) == std::tolower(static_cast<unsigned char>(argRight));
-                })) {
-                return true;
-            }
-        }
-        return false;
+        const auto formId = argActor->GetFormID();
+        const auto entry = AgentRegistry::get().discovery(ReferenceResolver::toRid(formId), argActor->GetHandle().native_handle());
+        return entry ? entry->active : discoveryMode(*argActor) == AUTO;
     }
 
     NpcReadiness NpcRegistration::readiness(RE::Actor* argActor) {

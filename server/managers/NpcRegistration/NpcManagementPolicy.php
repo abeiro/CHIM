@@ -3,11 +3,7 @@
 /**
  * Decides who manages a registered NPC and whether it is activated automatically.
  *
- * Every NPC is managed by the plugin and activated automatically for now.
- * This class is the one place where future rules, such as per-NPC user
- * choices or leaving creatures inactive, will be added. The player's
- * activation key (npc.activation "manual") activates an NPC whatever the
- * policy says; NpcRegistrar applies that.
+ * The client classifies actors. Explicit key choices override discovery.
  */
 declare(strict_types=1);
 
@@ -31,15 +27,9 @@ class NpcManagementPolicy
         return self::MANAGED_BY_PLUGIN;
     }
 
-    /**
-     * Returns why the NPC is not activated automatically, or null when it is; currently every NPC is.
-     *
-     * The reason, such as "creature", is sent to the DLL as
-     * npc.activation_reason while the NPC stays inactive, so the player can
-     * be told why and press the activation key.
-     */
+    // Manual discovery registers the actor without enabling AI.
     public function inactiveReasonFor(ReferenceResolution $actor, NpcRegistrationRequest $request): ?string
     {
-        return null;
+        return $request->activation === NpcActivation::Inactive ? 'inactive' : null;
     }
 }

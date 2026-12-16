@@ -2454,7 +2454,7 @@
                 {kind: 'flag', label: 'Soulgaze Gestures', setting: 'Soulgaze.Gestures', help: 'Tap: store this place\'s look. Double-tap: the crosshair NPC\'s look and portrait. Hold: the NPC comments. Off: every press comments.'}
             ]},
             {title: 'NPC Controls', rows: [
-                {kind: 'key', label: 'Activate NPC', setting: 'Npcs.ActivateKey', help: 'Makes the actor under the crosshair AI-driven.'},
+                {kind: 'key', label: 'Activate NPC', setting: 'Npcs.ActivateKey', help: 'Toggles AI for the actor under the crosshair.'},
                 {kind: 'key', label: 'Release CHIM Orders', setting: 'Npcs.ResetKey', help: 'Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.'},
                 {kind: 'key', label: 'Interact', setting: 'Interact.Key', help: 'Opens Interact on what the crosshair points at, like the Interact power.'},
                 {kind: 'key', label: 'Configure CHIM NPC', setting: 'Npcs.EditKey', help: 'Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.'}
@@ -2479,6 +2479,25 @@
                 {kind: 'number', label: 'Context position', setting: 'Chat.ContextCorner', min: 0, max: 3, step: 1, optional: true, corner: true, help: 'Move the passive Recent Context viewer.'},
                 {kind: 'number', label: 'Info HUD position', setting: 'Menu.InfoHudCorner', min: 0, max: 3, step: 1, optional: true, corner: true, help: 'Move the Info HUD. When the corners match, the two panels stack.'},
                 {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
+            ]}
+        ]},
+        {id: 'activation', label: 'NPC Activation', columns: [
+            {title: 'Actor categories', rows: [
+                {kind: 'number', label: 'Humanoids', setting: 'Npcs.Humanoids', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Followers and teammates', setting: 'Npcs.Followers', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Undead', setting: 'Npcs.Undead', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Daedra', setting: 'Npcs.Daedra', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Dragons', setting: 'Npcs.Dragons', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Dwarven automatons', setting: 'Npcs.Automatons', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Other creatures', setting: 'Npcs.Creatures', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Animals and wildlife', setting: 'Npcs.Wildlife', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+                {kind: 'number', label: 'Pets and mounts', setting: 'Npcs.Pets', min: 0, max: 2, step: 1, optional: true, mode: true, help: ''},
+            ]},
+            {title: 'Restrictions', rows: [
+                {kind: 'number', label: 'Children', setting: 'Npcs.Children', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Can only restrict the category.'},
+                {kind: 'number', label: 'Guards', setting: 'Npcs.Guards', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Can only restrict the category.'},
+                {kind: 'number', label: 'Merchants', setting: 'Npcs.Merchants', min: 0, max: 2, step: 1, optional: true, mode: true, help: 'Can only restrict the category.'},
+                {kind: 'flag', label: 'Named/unique only', setting: 'Npcs.NamedOnly', optional: true, help: 'Only discover actors flagged as unique.'}
             ]}
         ]},
         {id: 'world', label: 'NPCs & World', columns: [
@@ -2649,6 +2668,7 @@
 
     // A number as the MCM's slider shows it: its zero text, or the value with its decimals and unit.
     function mcmNumberText(row, value) {
+        if (row.mode) { return ['Auto', 'Manual', 'Off'][value]; }
         if (row.corner) { return ['Top left', 'Top right', 'Bottom left', 'Bottom right'][value]; }
         if (row.zero && value === 0) { return row.zero; }
         return value.toFixed(row.decimals) + row.unit;
@@ -2656,6 +2676,9 @@
 
     // The help line under a row, ending as the MCM's help does.
     function mcmHelp(row) {
+        if (row.mode) {
+            return row.help + ' Auto enables AI. Manual registers with AI off. Off skips registration. The key works in every mode. Restart to apply.';
+        }
         if (row.corner) { return row.help + ' Applies immediately and saves to chim.ini.'; }
         if (row.kind === 'key') {
             return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';

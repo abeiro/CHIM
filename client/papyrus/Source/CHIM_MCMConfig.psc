@@ -186,6 +186,23 @@ event OnPageReset(string a_page)
 		ShowDialogue()
 	elseif a_page == PAGE_WORLD
 		ShowWorld()
+	elseif a_page == "NPC Activation"
+		AddHeaderOption("Actor categories")
+		AddNpcMode("Humanoids", "Npcs.Humanoids")
+		AddNpcMode("Followers and teammates", "Npcs.Followers")
+		AddNpcMode("Undead", "Npcs.Undead")
+		AddNpcMode("Daedra", "Npcs.Daedra")
+		AddNpcMode("Dragons", "Npcs.Dragons")
+		AddNpcMode("Dwarven automatons", "Npcs.Automatons")
+		AddNpcMode("Other creatures", "Npcs.Creatures")
+		AddNpcMode("Animals and wildlife", "Npcs.Wildlife")
+		AddNpcMode("Pets and mounts", "Npcs.Pets")
+		SetCursorPosition(1)
+		AddHeaderOption("Restrictions only")
+		AddNpcMode("Children", "Npcs.Children")
+		AddNpcMode("Guards", "Npcs.Guards")
+		AddNpcMode("Merchants", "Npcs.Merchants")
+		AddFlag("Named/unique only", "Npcs.NamedOnly", "Only discover actors flagged as unique.")
 	elseif a_page == "VR Controls"
 		ShowVrControls()
 	elseif a_page == "VR Interface"
@@ -244,6 +261,8 @@ event OnOptionDefault(int a_option)
 		endif
 	elseif kind == ROW_MENU && setting == "VR.TargetMode"
 		SaveTargetMode(a_option, 0)
+	elseif kind == ROW_MENU
+		SaveNpcMode(a_option, setting, CHIM_Functions.getConfigNumberDefault(setting) as int)
 	endif
 endEvent
 
@@ -341,6 +360,10 @@ event OnOptionMenuOpen(int a_option)
 		SetMenuDialogStartIndex(CHIM_Functions.getConfigNumber("VR.TargetMode") as int)
 		SetMenuDialogDefaultIndex(0)
 		return
+	else
+		SetMenuDialogOptions(NpcModes())
+		SetMenuDialogStartIndex(CHIM_Functions.getConfigNumber(rowSettings[row]) as int)
+		SetMenuDialogDefaultIndex(CHIM_Functions.getConfigNumberDefault(rowSettings[row]) as int)
 	endif
 endEvent
 
@@ -357,6 +380,8 @@ event OnOptionMenuAccept(int a_option, int a_index)
 	if row >= 0 && rowSettings[row] == "VR.TargetMode"
 		SaveTargetMode(a_option, a_index)
 		return
+	elseif row >= 0
+		SaveNpcMode(a_option, rowSettings[row], a_index)
 	endif
 endEvent
 
@@ -368,18 +393,19 @@ endFunction
 ; Page order: Controls first, Status last.
 function SetPages()
 	if CHIM_Functions.isDependencyLoaded("VR")
-		Pages = new string[8]
-		Pages[5] = "VR Controls"
-		Pages[6] = "VR Interface"
-		Pages[7] = "VR Status"
+		Pages = new string[9]
+		Pages[6] = "VR Controls"
+		Pages[7] = "VR Interface"
+		Pages[8] = "VR Status"
 	else
-		Pages = new string[5]
+		Pages = new string[6]
 	endif
 	Pages[0] = PAGE_CONTROLS
 	Pages[1] = PAGE_VOICE
 	Pages[2] = PAGE_DIALOGUE
 	Pages[3] = PAGE_WORLD
 	Pages[4] = PAGE_STATUS
+	Pages[5] = "NPC Activation"
 endFunction
 
 ; VR-only bindings and feedback settings.
@@ -461,7 +487,7 @@ function ShowControls()
 
 	SetCursorPosition(1)
 	AddHeaderOption("NPC Controls")
-	AddKey("Activate NPC", "Npcs.ActivateKey", "Makes the actor under the crosshair AI-driven.")
+	AddKey("Activate NPC", "Npcs.ActivateKey", "Toggles AI for the actor under the crosshair.")
 	AddKey("Release CHIM Orders", "Npcs.ResetKey", "Ends every companion order and Background Life task CHIM holds on the NPC under the crosshair.")
 	AddKey("Interact", "Interact.Key", "Opens Interact on what the crosshair points at, like the Interact power.")
 	AddKey("Configure CHIM NPC", "Npcs.EditKey", "Opens CHIM Settings on the NPC editor of the NPC under the crosshair, or of the NPC you last spoke to: bio, roleplay texts, voice, profile and per-NPC settings.")
@@ -792,6 +818,35 @@ function SaveFlag(int a_option, string a_setting, bool a_value)
 		SetToggleOptionValue(a_option, a_value)
 	else
 		ShowMessage(NotSavedText(), false)
+	endif
+endFunction
+
+; Modes are ordered from least to most restrictive.
+string[] function NpcModes()
+	string[] modes = new string[3]
+	modes[0] = "Auto"
+	modes[1] = "Manual"
+	modes[2] = "Off"
+	return modes
+endFunction
+
+; Reuse the numeric settings and defaults shared with the other menu.
+function AddNpcMode(string a_label, string a_setting)
+	string[] modes = NpcModes()
+	int option = AddMenuOption(a_label, modes[CHIM_Functions.getConfigNumber(a_setting) as int])
+	AddRow(option, ROW_MENU, a_setting, a_label)
+	AddHelp(option, "Auto enables AI. Manual registers the actor with AI off. Off skips registration. The activation key works in every mode." + NextStartHelp(a_setting))
+endFunction
+
+; Update the displayed choice only after the write succeeds.
+function SaveNpcMode(int a_option, string a_setting, int a_index)
+	string[] modes = NpcModes()
+	if a_index >= 0 && a_index < modes.Length
+		if CHIM_Functions.setConfigNumber(a_setting, a_index) == 1
+			SetMenuOptionValue(a_option, modes[a_index])
+		else
+			ShowMessage(NotSavedText(), false)
+		endif
 	endif
 endFunction
 

@@ -73,6 +73,7 @@ namespace chim {
         // npc.add activation: "manual" when the player asked for it (the server then always activates).
         static constexpr auto ACTIVATION_FIELD = "activation";
         static constexpr auto MANUAL_ACTIVATION = "manual";
+        static constexpr auto MANUAL_OFF = "manual_off";
         // npc.add fields of a world object the player turned into an NPC: kind "object" and its short biography.
         static constexpr auto KIND_FIELD = "kind";
         static constexpr auto OBJECT_KIND = "object";
@@ -116,8 +117,7 @@ namespace chim {
         // Called once a session is ready after a load or new game, and after the socket reconnects.
         static void sendUnfinished();
 
-        // The player asked to make argActor AI-driven (manual activation key, game thread): registers it if
-        // needed and sends npc.add with activation "manual". Any kind of actor is accepted.
+        // Toggle AI on the crosshair actor, bypassing discovery rules (game thread).
         static void activateManually(RE::Actor* argActor);
 
         // Registers a world object the player turned into an NPC (game thread). argAgent carries the object's rid,
@@ -132,8 +132,7 @@ namespace chim {
         // Forgets the actors waiting to be registered (game thread), before another game starts.
         static void clearPending();
 
-        // True when argActor is a kind of actor the plugin manages, by the [Npcs] keyword and race
-        // lists in chim.ini (game thread).
+        // Game thread. Known actors need AI enabled. New actors must qualify for Auto.
         static bool isAllowedKind(RE::Actor* argActor);
 
         // Whether argActor may join a group conversation now (game thread). Ready only when the actor

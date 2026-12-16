@@ -53,7 +53,7 @@ namespace chim {
         std::string   templatePlugin;
         // Every faction the NPC belonged to when it was read; empty when it belongs to none.
         std::vector<AgentFaction> factions;
-        // "manual" when the player asked to activate this NPC (npc.activation); empty for the server's policy.
+        // Requested npc.activation, empty for automatic discovery.
         std::string   activation;
         // "object" for a world object the player turned into an NPC (npc.kind); empty for an actor.
         std::string   kind;
@@ -119,6 +119,14 @@ namespace chim {
         // different, nothing when the rid is unknown or the name is the same.
         std::optional<std::string> rename(const std::string& argRid, const std::string& argName);
 
+        // Hot actor scans only need the answer and discovery mode, without copying factions.
+        struct Discovery {
+            bool active;
+            bool manual;
+            bool explicitChoice;
+        };
+        std::optional<Discovery> discovery(const std::string& argRid, std::uint32_t argRuntimeHandle) const;
+
         // Returns a copy of the agent with argRid, if known.
         std::optional<Agent> find(const std::string& argRid) const;
 
@@ -138,8 +146,8 @@ namespace chim {
         // argSessionId and argRequestId. Returns whether it was stored.
         bool setResult(const std::string& argRid, const std::string& argSessionId, const std::string& argRequestId, const AgentResult& argResult);
 
-        // Marks argRid as manually activated, so this and later npc.add requests carry activation "manual".
-        void setManualActivation(const std::string& argRid);
+        // Keep the requested mode across retries and renames.
+        void setActivation(const std::string& argRid, const std::string& argActivation);
 
         // Returns a copy of the agent with argRid while its last attempt is argSessionId and argRequestId,
         // so work queued for one request never acts on a later one.
