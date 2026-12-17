@@ -130,12 +130,17 @@ namespace chim {
         }
 
         // True when argActor and argTarget stand in different cells and one of them is indoors or in another
-        // worldspace, so a walk would have to cross a load door. A cell the game cannot name counts as the same.
+        // worldspace, so a walk would have to cross a load door. One with no cell (not loaded, seen on the rig: an NPC
+        // at home while the player was in the inn) is on the other side when the other one is indoors; outdoors it may
+        // still load nearby, so it waits.
         bool otherCell(RE::Actor& argActor, RE::Actor& argTarget) {
             const auto* cell = argActor.GetParentCell();
             const auto* targetCell = argTarget.GetParentCell();
-            if (!cell || !targetCell || cell == targetCell) {
+            if (cell == targetCell) {
                 return false;
+            }
+            if (!cell || !targetCell) {
+                return (cell ? cell : targetCell)->IsInteriorCell();
             }
             return cell->IsInteriorCell() || targetCell->IsInteriorCell() || argActor.GetWorldspace() != argTarget.GetWorldspace();
         }

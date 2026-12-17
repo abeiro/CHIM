@@ -313,7 +313,8 @@ namespace chim {
         return true;
     }
 
-    void ChimCppApi::answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone) {
+    void ChimCppApi::answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone,
+        bool argAsk) {
         // The server answers {status, body} with HTTP 200 once the route or ask ran; anything else is its own error.
         get().routeCalls.fetch_sub(1);
         int         httpStatus = argResponse.withdrawn ? 0 : argResponse.status;
@@ -325,7 +326,8 @@ namespace chim {
         } else if (httpStatus != 0 && !argResponse.body.is_null()) {
             json = argResponse.body.dump();
         }
-        spdlog::info("chim_cpp_api_route_answered call={} plugin={} http_status={} route_status={}", argCaller, argPluginId, httpStatus, routeStatus);
+        spdlog::info("chim_cpp_api_{}_answered call={} plugin={} http_status={} route_status={}", argAsk ? "ask" : "route", argCaller, argPluginId, httpStatus,
+            routeStatus);
         if (argDone) {
             GameTask::add(SKSE::GetTaskInterface(), [argDone, httpStatus, routeStatus, json]() { argDone(httpStatus, routeStatus, json); });
         }
@@ -379,7 +381,7 @@ namespace chim {
         }
         // Answered on the API worker; the caller hears it on the game thread, like the other C++ callbacks.
         const auto answered = [argCaller, id, done = std::move(argDone)](const ApiResponse& argResponse) {
-            answerRoute(argCaller, id, argResponse, done);
+            answerRoute(argCaller, id, argResponse, done, false);
         };
         if (!ApiClient::get().post(ROUTE_PATH, std::move(request), answered, epoch)) {
             routeCalls.fetch_sub(1);
@@ -435,7 +437,7 @@ namespace chim {
                     response = ApiResponse{};
                     response.withdrawn = true;
                 }
-                answerRoute(argCaller, id, response, done);
+                answerRoute(argCaller, id, response, done, true);
             }).detach();
         } catch (const std::system_error& argError) {
             routeCalls.fetch_sub(1);

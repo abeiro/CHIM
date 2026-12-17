@@ -61,7 +61,9 @@ Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, B
 - `payloadJson` is a JSON object of at most 16 KiB with a `text` (the line the prompt shows) and the
   fields your event type declares. The server refuses anything else. `text` may be left out when the
   event type has a `text_template` (plugin API 2.1).
-- `True` means queued. The server half hears it in `game.event.received` and `game.event.recorded`.
+- `True` means sent, not stored. The server half hears it in `game.event.received` and `game.event.recorded`.
+  The server checks the payload later; when it refuses one (a missing `text`, a field the type does not
+  declare), its log has a warning `plugin_event_refused plugin=<id>` with the reason.
 
 **`RequestTurn`** asks `speaker` to take one turn about one of your event types. Your server half
 answers in `plugin.turn.requested` with a short line, a full turn or a skip

@@ -228,10 +228,13 @@ ChimUi.page('automations', ctx => {
     const visibleScripts = () => filter === 'on' || filter === 'off' ? [] : (data?.scripts ?? []).filter(item =>
         ownerPasses(item.plugin === null) && matchesQuery(`${item.name} ${item.description ?? ''} ${item.params ?? ''} ${item.plugin ?? 'assistant'}`));
 
+    // What a running thread's operation is doing, by its kind (the first word of waiting_on).
+    const WAITING = {leaf: 'in progress', sleep: 'waiting', call: 'waiting for the game', console: 'waiting for the game', watch: 'checking',
+        decide: 'waiting for the model', ask: 'waiting for the model', talk: 'waiting for the model', narrate: 'the narrator is speaking', script_end: 'finishing'};
     const runningItem = item => {
         const npcs = (item.npcs ?? []).filter(Boolean);
         const now = Array.isArray(item.now) && item.now.length
-            ? item.now.map(entry => `${sentence(entry.node)}${entry.waiting_on ? ` <span class="auto-dim" title="${escape(entry.waiting_on)}">(waiting)</span>` : ''}`).join('<br>')
+            ? item.now.map(entry => `${sentence(entry.node)}${entry.waiting_on ? ` <span class="auto-dim" title="${escape(entry.waiting_on)}">(${escape(WAITING[String(entry.waiting_on).split(' ')[0]] ?? 'waiting')})</span>` : ''}`).join('<br>')
             : escape(item.current || 'Getting ready');
         const by = item.owner === 'assistant' ? 'the assistant' : `plugin ${escape(item.owner)}`;
         return `<li class="auto-run">

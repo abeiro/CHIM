@@ -121,8 +121,10 @@ namespace chim {
         // Takes one place among the route calls and asks waiting for the server; false when MAX_ROUTE_CALLS wait already.
         bool reserveRoute();
 
-        // API worker or ask thread: gives the route place back, logs the answer and hands it to argDone on the game thread.
-        static void answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone);
+        // API worker or ask thread: gives the route place back, logs the answer (ask_answered when argAsk) and hands it to
+        // argDone on the game thread.
+        static void answerRoute(const char* argCaller, const std::string& argPluginId, const ApiResponse& argResponse, const RouteDone& argDone,
+            bool argAsk);
 
         ChimApi::ChimApiV2         table{};
         bool                       announced = false;
