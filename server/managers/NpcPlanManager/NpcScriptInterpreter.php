@@ -33,6 +33,7 @@ use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Doctrine\DBAL\Connection;
+use DomainException;
 use Throwable;
 
 final class NpcScriptInterpreter
@@ -94,8 +95,17 @@ final class NpcScriptInterpreter
             } elseif ($script['session_id'] !== $scope['session_id']) {
                 $this->rewind($script, $scope);
             }
+            $lost = false;
             if ($script['status'] === NpcPlanStore::ACTIVE) {
-                $this->run($script, $scope);
+                try {
+                    $this->run($script, $scope);
+                } catch (StaleReferenceException $error) {
+                    $this->fail($script, 'script', 'stale_ref: ' . $error->getMessage());
+                } catch (GameRpcException) {
+                    // A lost reply can follow a game change. What this run settled is kept; the operation that lost its
+                    // reply is on the row as sent (or written before sending) and is asked about on the next run.
+                    $lost = true;
+                }
             }
             if ($script['status'] !== NpcPlanStore::ACTIVE) {
                 $script['release'] = ['kind' => 'script_end', 'session_id' => $scope['session_id']];
@@ -109,9 +119,9 @@ final class NpcScriptInterpreter
                 return $this->tidyUp($script, $scope);
             }
 
-            return 'running';
+            return $lost ? 'game_unconfirmed' : 'running';
         } catch (GameRpcException) {
-            // A lost reply can follow a game change; what was sent is on the row and is checked on the next run.
+            // The load check (script.refs.check) lost its reply; the rewind runs again on the next run.
             return 'game_unconfirmed';
         } finally {
             $this->connection->fetchOne('SELECT pg_advisory_unlock(?, ?)', $lock);
@@ -320,25 +330,54 @@ final class NpcScriptInterpreter
     }
 
     /**
-     * Sends a condition to the game as a watch: once for if and until, every poll_ms for wait_until.
+     * Sends a condition to the game as a watch: once for if and until, every poll_ms for wait_until. A condition that
+     * uses a stale reference, or a call the deny-list refuses once its variables are filled in, fails the node.
      *
      * @param array<string, mixed> $script
      * @param array<string, mixed> $node
      */
     private function startWatch(array &$script, int $index, array $node, string $purpose, array $scope): void
     {
-        $condition = $purpose === 'until' ? $node['until'] : $node['cond'];
+        try {
+            $condition = $this->conditionForGame($script, $purpose === 'until' ? $node['until'] : $node['cond']);
+        } catch (StaleReferenceException $error) {
+            $this->conditionRefused($script, $index, $node, $purpose, $scope, 'stale_ref: ' . $error->getMessage());
+
+            return;
+        } catch (DomainException $error) {
+            $this->conditionRefused($script, $index, $node, $purpose, $scope, 'denied: ' . $error->getMessage());
+
+            return;
+        }
         $watchId = 'script:' . substr($script['plan_id'], 0, 8) . ':w' . (++$script['vars']['$calls']);
         $script['threads'][$index]['op'] = [
             'kind' => 'watch', 'watch_id' => $watchId, 'purpose' => $purpose, 'node' => $node['path'], 'sent' => false,
             'request' => [
                 'watch_id' => $watchId,
-                'condition' => $this->conditionForGame($script, $condition),
+                'condition' => $condition,
                 'poll_ms' => $purpose === 'wait_until' ? $node['poll_ms'] : NpcScriptValidator::MIN_POLL_MS,
                 'timeout_s' => $purpose === 'wait_until' ? $node['timeout_s'] : 0,
             ],
         ];
         $this->pollOperation($script, $index, $scope);
+    }
+
+    /**
+     * A condition that could not be sent: a repeat's until with on_fail skip ends the loop (the loop's frame is the
+     * thread's innermost); any other node fails as its on_fail says.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function conditionRefused(array &$script, int $index, array $node, string $purpose, array $scope, string $reason): void
+    {
+        if ($purpose === 'until' && ($node['on_fail'] ?? 'abort') === 'skip') {
+            $this->log($script, $node['path'], "skipped: {$reason}");
+            $this->popFrame($script, $index, $scope);
+
+            return;
+        }
+        $this->nodeFailed($script, $index, $node, $scope, $reason);
     }
 
     /**
@@ -363,6 +402,13 @@ final class NpcScriptInterpreter
                 return $this->pollLeaf($script, $index, $scope);
             case 'call':
                 return $this->pollCall($script, $index, $scope);
+            case 'console':
+                // A console line whose reply was lost: it may have run, so it is not sent again.
+                $this->log($script, $op['node'], 'the game did not confirm this console line; not sent again');
+                $op = null;
+                $this->nextNode($script, $index, $scope);
+
+                return true;
             default:
                 return $this->pollWatch($script, $index, $scope);
         }
@@ -395,6 +441,10 @@ final class NpcScriptInterpreter
                 $result = $this->game->call('script.call.status', $ids, self::TIMEOUT_MS);
             }
         } catch (GameCallFailedException $error) {
+            if ($error->errorCode === 'busy' && !$script['threads'][$index]['op']['sent']) {
+                // The game runs as many calls as it takes; this one stays unsent and is sent again on a later run.
+                return false;
+            }
             $script['threads'][$index]['op'] = null;
             $this->nodeFailed($script, $index, $node, $scope, "{$error->errorCode}: " . self::gameMessage($error));
 
@@ -452,6 +502,11 @@ final class NpcScriptInterpreter
                 $result = $this->game->call('script.watch.status', $ids, self::TIMEOUT_MS);
             }
         } catch (GameCallFailedException $error) {
+            if ($error->errorCode === 'busy' && !$script['threads'][$index]['op']['sent']) {
+                // The game watches as many conditions as it takes; this one is neither met nor failed, and is sent
+                // again on a later run.
+                return false;
+            }
             $script['threads'][$index]['op'] = null;
             $this->nodeFailed($script, $index, $node, $scope, "{$error->errorCode}: " . self::gameMessage($error));
 
@@ -646,7 +701,8 @@ final class NpcScriptInterpreter
     }
 
     /**
-     * Runs a console node at once; the game answers when it ran the line.
+     * Runs a console node at once; the game answers when it ran the line. The line is written to the row as sent
+     * first, so a lost reply moves on instead of running it twice (see pollOperation).
      *
      * @param array<string, mixed> $script
      * @param array<string, mixed> $node
@@ -660,6 +716,10 @@ final class NpcScriptInterpreter
 
             return;
         }
+        $script['threads'][$index]['op'] = ['kind' => 'console', 'node' => $node['path']];
+        if (!$this->persist($script)) {
+            throw new GameRpcException('The script changed meanwhile.');
+        }
         try {
             $this->game->call('script.console', [
                 'playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'],
@@ -667,10 +727,12 @@ final class NpcScriptInterpreter
                 'command' => $node['command'], 'self' => $self,
             ], self::TIMEOUT_MS);
         } catch (GameCallFailedException $error) {
+            $script['threads'][$index]['op'] = null;
             $this->nodeFailed($script, $index, $node, $scope, "{$error->errorCode}: " . self::gameMessage($error));
 
             return;
         }
+        $script['threads'][$index]['op'] = null;
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_console script={$script['plan_id']} node={$node['path']} command=" . mb_substr($node['command'], 0, 120));
         $this->nextNode($script, $index, $scope);
     }
@@ -828,7 +890,9 @@ final class NpcScriptInterpreter
 
     /**
      * When a script has ended: lets every game task, call and condition it holds go, gives back player controls it
-     * took and, with cleanup, disables and deletes the references it placed. Only in the load it last ran in.
+     * took and, with cleanup, disables and deletes the references it placed. Only in the load it last ran in. A script
+     * rewound by a load from before it changed nothing in that game, so only its tasks are let go; and only placed
+     * references the game still has with the same base are deleted, as a load can give their ids to other forms.
      *
      * @param array<string, mixed> $script
      */
@@ -843,6 +907,8 @@ final class NpcScriptInterpreter
                 $thread['state'] = $thread['state'] === 'running' ? 'cancelled' : $thread['state'];
             }
             unset($thread);
+        }
+        if ($script['release']['session_id'] === $scope['session_id'] && $script['status'] !== 'rewound') {
             $controls = $script['vars']['$controls'] ?? [];
             if (($controls['disabled'] ?? false) === true) {
                 $this->sendQuietly($script, $scope, 'script.console', ['command' => 'EnablePlayerControls', 'self' => null]);
@@ -850,9 +916,24 @@ final class NpcScriptInterpreter
             if (($controls['ai_driven'] ?? false) === true) {
                 $this->sendQuietly($script, $scope, 'script.call.apply', ['script' => 'Game', 'function' => 'SetPlayerAIDriven', 'self' => null, 'args' => [false]]);
             }
-            if (($script['vars']['$cleanup'] ?? false) === true) {
-                foreach ($script['vars']['$spawned'] ?? [] as $spawned) {
-                    $form = ['plugin' => '', 'id' => $spawned['id']];
+            $spawned = $script['vars']['$spawned'] ?? [];
+            if (($script['vars']['$cleanup'] ?? false) === true && $spawned !== []) {
+                $refs = array_map(static fn (array $placed): array => ['plugin' => '', 'id' => $placed['id']] + ($placed['base'] === null ? [] : ['base' => $placed['base']]), $spawned);
+                try {
+                    $states = $this->game->call('script.refs.check', [
+                        'playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'], 'refs' => $refs,
+                    ], self::TIMEOUT_MS)['refs'] ?? [];
+                } catch (GameRpcException $error) {
+                    $states = [];
+                    Logger::log(Logger::INFO, 'NpcScript', "npc_script_tidy_refused script={$script['plan_id']} method=script.refs.check error=" . mb_substr($error->getMessage(), 0, 200));
+                }
+                foreach ($refs as $position => $ref) {
+                    $state = $states[$position]['state'] ?? 'unchecked';
+                    if ($state !== 'ok' && $state !== 'disabled') {
+                        Logger::log(Logger::INFO, 'NpcScript', "npc_script_cleanup_skipped script={$script['plan_id']} ref={$ref['id']} state={$state}");
+                        continue;
+                    }
+                    $form = ['plugin' => '', 'id' => $ref['id']];
                     $this->sendQuietly($script, $scope, 'script.call.apply', ['script' => 'ObjectReference', 'function' => 'Disable', 'self' => $form, 'args' => [false]]);
                     $this->sendQuietly($script, $scope, 'script.call.apply', ['script' => 'ObjectReference', 'function' => 'Delete', 'self' => $form, 'args' => []]);
                 }
@@ -977,6 +1058,8 @@ final class NpcScriptInterpreter
      * @param array<string, mixed> $script
      * @param array<string, mixed> $condition
      * @return array<string, mixed>
+     * @throws DomainException When the deny-list refuses a call with its resolved self.
+     * @throws StaleReferenceException When a variable holds a reference the game no longer has.
      */
     private function conditionForGame(array $script, array $condition): array
     {
@@ -994,10 +1077,14 @@ final class NpcScriptInterpreter
             }
             if (isset($side['call'])) {
                 $call = $side['call'];
+                $self = $call['self'] === null ? null : $this->resolve($script, $call['self']);
+                $denied = NpcScriptValidator::deniedCall($call['script'], $call['function'], is_array($self) ? $self : null);
+                if ($denied !== null) {
+                    throw new DomainException($denied);
+                }
 
                 return ['call' => [
-                    'script' => $call['script'], 'function' => $call['function'],
-                    'self' => $call['self'] === null ? null : $this->resolve($script, $call['self']),
+                    'script' => $call['script'], 'function' => $call['function'], 'self' => $self,
                     'args' => array_map(fn (array $arg): mixed => $this->resolve($script, $arg), $call['args']),
                 ]];
             }
@@ -1039,21 +1126,28 @@ final class NpcScriptInterpreter
         return true;
     }
 
-    /** Lets a call go in the game; one the game no longer holds is let go already. */
+    /**
+     * Lets a call go in the game; one the game no longer holds is let go already. A lost reply is only logged: the
+     * call's result is settled already, and the game drops what it holds on the next load.
+     */
     private function releaseCall(string $callId, array $scope): void
     {
         try {
             $this->game->call('script.call.release', ['playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'], 'call_id' => $callId], self::TIMEOUT_MS);
         } catch (GameCallFailedException) {
+        } catch (GameRpcException $error) {
+            Logger::log(Logger::INFO, 'NpcScript', "npc_script_release_unconfirmed id={$callId} error=" . mb_substr($error->getMessage(), 0, 200));
         }
     }
 
-    /** Stops a watch in the game. */
+    /** Stops a watch in the game; a lost reply is only logged, as for releaseCall. */
     private function releaseWatch(string $watchId, array $scope): void
     {
         try {
             $this->game->call('script.watch.release', ['playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'], 'watch_id' => $watchId], self::TIMEOUT_MS);
         } catch (GameCallFailedException) {
+        } catch (GameRpcException $error) {
+            Logger::log(Logger::INFO, 'NpcScript', "npc_script_release_unconfirmed id={$watchId} error=" . mb_substr($error->getMessage(), 0, 200));
         }
     }
 
