@@ -1,0 +1,191 @@
+<?php
+
+/**
+ * The Automations page (Control Panel): every NPC plan and script running now, every trigger and every saved script
+ * of the active playthrough, with stop, switch and delete. Thin routes over the NPC plan managers.
+ *
+ *   GET  /api/v1/automations
+ *        {"type": "automations", "playthrough_id": string|null, "running": [...], "triggers": [...], "scripts": [...]}
+ *        running: active plans and scripts (kind, id, name, npcs, current step, started_at, origin, owner);
+ *        triggers: NpcScriptTriggers::overview() with owner, script_owner and last_fired {date, time};
+ *        scripts: NpcScriptLibrary::list(). Everything is empty before the first save or load.
+ *   GET  /api/v1/automations/script?name=...
+ *        {"type": "automations.script", "script": NpcScriptLibrary::show()} with its program.
+ *   POST /api/v1/automations/stop     {"kind": "plan"|"script", "id": uuid}         NpcPlans/NpcScripts::cancel()
+ *   POST /api/v1/automations/trigger  {"trigger_id": uuid, "action": "off"|"on"|"remove"}
+ *        off and on: NpcScriptTriggers::switchTo(); remove: NpcScriptTriggers::remove(), which deletes an assistant
+ *        trigger and switches a plugin's off.
+ *   POST /api/v1/automations/script/delete {"name": string}                         NpcScriptLibrary::delete()
+ *
+ * Every POST needs a page of this server (SameOriginRequest, X-Chim-Request: automations). Like the edit API the
+ * other Control Panel pages read, nothing needs a login, so the page works from any machine that reaches the server.
+ *
+ *   200  answer
+ *   400  {"error"} malformed request, or the manager's refusal (already ended, a cap, a plugin's script)
+ *   403  {"error": "invalid_origin"}
+ *   404  unknown route
+ *   409  {"error"} no playthrough is active (POST)
+ *   503  server failure
+ */
+declare(strict_types=1);
+
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Npc;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Chim\Lib\RequestBody;
+use Chim\Lib\SameOriginRequest;
+use Chim\Managers\NpcPlanManager\NpcPlans;
+use Chim\Managers\NpcPlanManager\NpcPlanStore;
+use Chim\Managers\NpcPlanManager\NpcPlanValidator;
+use Chim\Managers\NpcPlanManager\NpcScriptLibrary;
+use Chim\Managers\NpcPlanManager\NpcScripts;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
+use Chim\Managers\WorldManager\WorldManager;
+
+require_once __DIR__ . '/../../../vendor/autoload.php';
+
+header('Cache-Control: no-store');
+
+$method = $method ?? ($_SERVER['REQUEST_METHOD'] ?? 'GET');
+$route = $route ?? '';
+
+/**
+ * Who started a run: "assistant", a plugin id, or for a trigger's run the trigger's owner. $triggers maps the first
+ * eight characters of each trigger id to its owner.
+ *
+ * @param array<string, string> $triggers
+ */
+function automationsOwner(string $origin, array $triggers): string
+{
+    [$kind, $detail] = explode(':', $origin, 2) + [1 => ''];
+
+    return match ($kind) {
+        'assistant' => 'assistant',
+        'trigger' => $triggers[$detail] ?? 'assistant',
+        'plugin' => $detail,
+        default => $origin,
+    };
+}
+
+/**
+ * The running now list: each active plan with its current step, each active script with what its threads do.
+ *
+ * @param array<string, string> $triggers
+ * @return list<array<string, mixed>>
+ */
+function automationsRunning(string $playthroughId, array $triggers): array
+{
+    $connection = Database::getEntityManager()->getConnection();
+    $plans = new NpcPlans($connection);
+    $scripts = new NpcScripts($connection);
+    $name = static fn (?int $characterId): string => $characterId === null ? '' : (Npc::findByCharacterId($characterId)?->getCanonicalName() ?? (string) $characterId);
+    $running = [];
+    foreach ((new NpcPlanStore($connection))->active($playthroughId) as $row) {
+        $origin = (string) $row['origin'];
+        $item = ['kind' => $row['kind'] ?? 'plan', 'id' => $row['plan_id'], 'started_at' => $row['created_at'], 'origin' => $origin,
+            'owner' => automationsOwner($origin, $triggers), 'trigger' => str_starts_with($origin, 'trigger:') ? substr($origin, 8) : null];
+        if ($item['kind'] === NpcPlanStore::SCRIPT) {
+            $report = $scripts->report($row['plan_id'], null);
+            $item += ['name' => $row['name'], 'npcs' => array_map($name, $row['actors']), 'steps' => null,
+                'current' => implode('; ', array_map(static fn (array $thread): string => trim(($thread['at'] ?? $thread['state'])
+                    . (isset($thread['waiting_on']) ? " (waiting on {$thread['waiting_on']})" : '')), $report['threads']))];
+        } else {
+            $summaries = NpcPlanValidator::describe($row['steps']);
+            $item += ['name' => null, 'npcs' => [$name($row['character_id'])], 'steps' => count($row['steps']),
+                'current' => 'Step ' . ($row['cursor'] + 1) . ': ' . ($summaries[$row['cursor']] ?? '')];
+        }
+        $running[] = $item;
+    }
+
+    return $running;
+}
+
+/**
+ * Reads a small JSON object body; null when it is missing, too large or not an object.
+ *
+ * @return array<string, mixed>|null
+ */
+function automationsBody(): ?array
+{
+    $body = RequestBody::read();
+    if ($body === false || strlen($body) > 2048) {
+        return null;
+    }
+    $input = json_decode($body, true, 4);
+
+    return is_array($input) && !array_is_list($input) ? $input : null;
+}
+
+try {
+    if ($method === 'GET' && $route === 'automations') {
+        Database::boot();
+        $playthroughId = Playthrough::findActiveId();
+        if ($playthroughId === null) {
+            sendJsonResponse(200, ['type' => 'automations', 'playthrough_id' => null, 'running' => [], 'triggers' => [], 'scripts' => (new NpcScriptLibrary(Database::getEntityManager()->getConnection()))->list()]);
+            return;
+        }
+        $connection = Database::getEntityManager()->getConnection();
+        $library = new NpcScriptLibrary($connection);
+        $scripts = $library->list();
+        $scriptOwners = array_column($scripts, 'plugin', 'name');
+        $triggers = array_map(static fn (array $trigger): array => $trigger + [
+            'owner' => $trigger['plugin'] ?? 'assistant',
+            'script_owner' => $scriptOwners[$trigger['script']] ?? null,
+            'last_fired' => $trigger['last_fired_gamets'] === null ? null : array_intersect_key(WorldManager::clock($trigger['last_fired_gamets']), ['date' => 1, 'time' => 1]),
+        ], (new NpcScriptTriggers($connection))->overview($playthroughId));
+        $owners = [];
+        foreach ($triggers as $trigger) {
+            $owners[substr((string) $trigger['trigger_id'], 0, 8)] = $trigger['owner'];
+        }
+        sendJsonResponse(200, ['type' => 'automations', 'playthrough_id' => $playthroughId, 'running' => automationsRunning($playthroughId, $owners),
+            'triggers' => $triggers, 'scripts' => $scripts]);
+        return;
+    }
+    if ($method === 'GET' && $route === 'automations/script') {
+        Database::boot();
+        sendJsonResponse(200, ['type' => 'automations.script', 'script' => NpcScriptLibrary::create()->show($_GET['name'] ?? null)]);
+        return;
+    }
+    if (!in_array($route, ['automations', 'automations/script', 'automations/stop', 'automations/trigger', 'automations/script/delete'], true)) {
+        sendJsonResponse(404, ['error' => 'Route not found']);
+        return;
+    }
+    if ($method !== 'POST' || in_array($route, ['automations', 'automations/script'], true)) {
+        sendJsonResponse(405, ['error' => 'Method not allowed']);
+        return;
+    }
+    if (!SameOriginRequest::check($_SERVER, 'automations')) {
+        sendJsonResponse(403, ['error' => 'invalid_origin']);
+        return;
+    }
+    $input = automationsBody();
+    if ($input === null) {
+        throw new InvalidArgumentException('The request must be a small JSON object.');
+    }
+    Database::boot();
+    if ($route !== 'automations/script/delete' && Playthrough::findActiveId() === null) {
+        sendJsonResponse(409, ['error' => 'No playthrough is active. Load a save first.']);
+        return;
+    }
+    $result = match ($route) {
+        'automations/stop' => match ($input['kind'] ?? null) {
+            'plan' => NpcPlans::create()->cancel($input['id'] ?? null, null),
+            'script' => NpcScripts::create()->cancel($input['id'] ?? null, null),
+            default => throw new InvalidArgumentException('kind must be plan or script.'),
+        },
+        'automations/trigger' => match ($input['action'] ?? null) {
+            'off' => NpcScriptTriggers::create()->switchTo($input['trigger_id'] ?? null, false),
+            'on' => NpcScriptTriggers::create()->switchTo($input['trigger_id'] ?? null, true),
+            'remove' => NpcScriptTriggers::create()->remove($input['trigger_id'] ?? null),
+            default => throw new InvalidArgumentException('action must be off, on or remove.'),
+        },
+        default => NpcScriptLibrary::create()->delete($input['name'] ?? null),
+    };
+    sendJsonResponse(200, ['type' => 'automations.done'] + $result);
+} catch (InvalidArgumentException $exception) {
+    sendJsonResponse(400, ['error' => $exception->getMessage()]);
+} catch (Throwable $exception) {
+    Logger::log(Logger::ERROR, 'AutomationsApi', $exception->getMessage());
+    sendJsonResponse(503, ['error' => 'Service unavailable']);
+}

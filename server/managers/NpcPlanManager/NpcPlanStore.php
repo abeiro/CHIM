@@ -253,6 +253,18 @@ final class NpcPlanStore
     }
 
     /**
+     * The active plans and scripts of a playthrough, oldest first, for the Automations page.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function active(string $playthroughId): array
+    {
+        return array_map(self::decode(...), $this->connection->fetchAllAssociative(
+            "SELECT * FROM core_npc_plan WHERE playthrough_id = ? AND status = 'active' ORDER BY created_at LIMIT 100", [$playthroughId]
+        ));
+    }
+
+    /**
      * Decodes the JSON columns of one row.
      *
      * @param array<string, mixed> $row

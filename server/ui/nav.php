@@ -78,6 +78,7 @@ $navigation = [
         ['key' => 'monitoring', 'label' => 'Monitoring', 'items' => [
             ['key' => 'audit', 'icon' => '📊', 'label' => 'Cost Breakdown', 'href' => '/?section=control&tab=audit'],
             ['key' => 'responses', 'icon' => '💬', 'label' => 'Response Queue', 'href' => '/?section=control&tab=responses'],
+            ['key' => 'automations', 'icon' => '🔁', 'label' => 'Automations', 'href' => '/?section=control&tab=automations'],
         ]],
         ['key' => 'data-tools', 'label' => 'Data & Tools', 'items' => [
             ['key' => 'storage', 'icon' => '🗄️', 'label' => 'Playthrough Management', 'href' => '/?section=control&tab=storage'],

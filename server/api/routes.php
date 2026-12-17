@@ -117,6 +117,12 @@ if ($route === 'bgl/positions' && $method === 'POST') {
     return;
 }
 
+// The Automations page: reads answer GET, changes POST with the same-origin marker (the script answers 405 otherwise).
+if (in_array($route, ['automations', 'automations/script', 'automations/stop', 'automations/trigger', 'automations/script/delete'], true)) {
+    require __DIR__ . '/v1/automations/index.php';
+    return;
+}
+
 // Run now and the journal belong to the UI; each script checks LocalAccess (and the same-origin marker for POST).
 if ($route === 'bgl/run' && $method === 'POST') {
     require __DIR__ . '/v1/bgl/run.php';

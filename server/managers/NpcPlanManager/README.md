@@ -276,6 +276,21 @@ the one-active-plan index, schedule claims) treats a row as something running. A
 with no progress, and a trigger is a per-playthrough listener with its own cursor or watch; keeping either there would
 put non-running rows in all of those queries.
 
+### Automations page
+
+Control Panel → Automations (`ui/assets/automations.js`, `GET/POST /api/v1/automations`) shows the player what the
+assistant and plugins set up in the active playthrough, in three views:
+
+- **Running now**: active plans and scripts (`NpcPlanStore::active`), with the NPC, the current step or what each thread
+  does, when it started and who started it (the assistant, or a trigger's owner). Stop calls `NpcPlans::cancel` or
+  `NpcScripts::cancel`.
+- **Triggers**: every trigger (`NpcScriptTriggers::overview`), any event name and its filter shown as they are stored.
+  Switch off and on use `NpcScriptTriggers::switchTo`: off keeps the row, of the assistant or a plugin; on starts it
+  again from now within the caps. Remove (assistant triggers only) is `npc_trigger_remove`.
+- **Saved scripts**: `NpcScriptLibrary::list`, with the program read-only. Delete is offered for the assistant's own.
+
+Changes need a page of this server (`X-Chim-Request: automations`); nothing is limited to one machine.
+
 ## Not built
 
 - Moving an NPC who follows the player (needs new CHIM.esp order packages).
