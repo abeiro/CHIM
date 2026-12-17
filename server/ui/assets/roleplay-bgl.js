@@ -105,7 +105,7 @@
     };
 
     // ---------------------------------------------------------------- Map and panel
-    const state = {roster: [], entries: [], map: null, maps: [], mapId: null, selected: null, filter: 'all'};
+    const state = {roster: [], entries: [], trips: [], tripsAsOf: null, tripsError: '', map: null, maps: [], mapId: null, selected: null, filter: 'all'};
     const summary = document.querySelector('[data-bgl-summary]');
     const refreshButton = document.querySelector('[data-refresh-positions]');
     const refreshStatus = document.querySelector('[data-refresh-status]');
@@ -145,6 +145,7 @@
             ${state.roster.length === 0 ? '<p class="bgl-muted">No NPC is on the Background Life roster in this playthrough, or no playthrough is active. An NPC joins when its own Background Life setting is on in the NPC editor.</p>'
                 : `<div class="bgl-state-filter" role="group" aria-label="Show NPCs">${filters.map(([key, label]) => `<button type="button" data-filter="${key}" aria-pressed="${state.filter === key}">${label}</button>`).join('')}</div>
                 <ul class="bgl-roster">${list.map(npcRow).join('') || '<li class="bgl-muted">No NPC matches.</li>'}</ul>`}
+            ${tripsSection()}
             <h3>Recent</h3>${feed(state.entries.slice(0, 5), true)}
             <p><a href="${escape(pageUrl(null))}">All history →</a></p>
             <p class="bgl-muted bgl-panel-foot">Who is on the roster and how they live are settings. <a href="${escape(root.dataset.uiBase + '/configuration?tab=settings&settings_tab=world')}">Settings → World</a></p>`;
@@ -192,6 +193,58 @@
     const groupPanel = ids => `<button type="button" class="bgl-link bgl-back-link" data-back>← Roster</button><h2>${ids.length} NPCs here</h2>
         <ul class="bgl-roster">${ids.map(npcOf).filter(Boolean).map(npcRow).join('')}</ul>`;
 
+    // ---------------------------------------------------------------- Scheduled trips (GET /bgl/trips)
+    const tripOf = id => state.trips.find(trip => trip.character_id === id);
+    // A stop's name, or 'an undiscovered place' while the map hides it, so a trip never names a place the player has not found.
+    const stopName = (id, name) => Number.isInteger(id) && !state.map.shownPlace(id) ? 'an undiscovered place' : (name || 'an unknown place');
+    // What the NPC is doing on this trip, in words, e.g. "on the way to Riverwood, arrives 2:00 PM".
+    const tripText = trip => {
+        const to = stopName(trip.to_location_id, trip.to);
+        if (trip.phase === 'travel') return `on the way to ${to}, arrives ${trip.arrives.time}`;
+        if (trip.phase === 'activity') return `${trip.kind === 'stay' ? 'staying at' : 'visiting'} ${to} until ${trip.ends.time}`;
+        return `leaves for ${to} at ${trip.starts.time}`;
+    };
+    // A stop's point on this map, or null when it has none here or the map hides it.
+    const stopPoint = id => {
+        const place = Number.isInteger(id) && state.map.shownPlace(id) ? state.map.place(id) : null;
+        return place && place.placed ? {x: place.x, y: place.y} : null;
+    };
+    const tripsForMap = () => state.trips.map(trip => {
+        const npc = npcOf(trip.character_id);
+        return {
+            id: trip.character_id, name: trip.name, label: tripText(trip), phase: trip.phase,
+            from: stopPoint(trip.from_location_id), to: stopPoint(trip.to_location_id), route: trip.route,
+            at: npc && onThisMap(npc) ? {x: npc.map.x, y: npc.map.y} : null,
+        };
+    });
+    const asOf = () => state.tripsAsOf ? `As of ${escape(state.tripsAsOf.time)}, ${escape(state.tripsAsOf.date)}: the newest game time the server has seen.` : '';
+    const tripRow = trip => `<li><button type="button" class="bgl-row${state.selected && state.selected.kind === 'trip' && state.selected.id === trip.character_id ? ' selected' : ''}" data-trip="${trip.character_id}">
+            <span class="bgl-dot bgl-trip" aria-hidden="true"></span><span class="bgl-row-name">${escape(trip.name)}</span>
+            <span class="bgl-row-where">${escape(trip.title)} · ${escape(tripText(trip))}</span></button></li>`;
+    const tripsSection = () => {
+        if (state.tripsError) return `<h3>Scheduled trips</h3><p class="bgl-muted">${escape(state.tripsError)}</p>`;
+        if (!state.trips.length) return '';
+        return `<h3>Scheduled trips</h3><ul class="bgl-roster">${state.trips.map(tripRow).join('')}</ul><p class="bgl-muted">${asOf()}</p>`;
+    };
+    const tripPanel = trip => {
+        const npc = npcOf(trip.character_id);
+        const route = trip.here ? 'Same town, no route needed' : trip.from_location_id === null ? 'No stop before it'
+            : Array.isArray(trip.route) ? 'Shown on the map (navmesh route)' : 'Not worked out yet: the map shows a straight line';
+        return `<button type="button" class="bgl-link bgl-back-link" data-back>← Roster</button>
+            <h2>${escape(trip.name)}</h2><span class="bgl-chip bgl-trip">${escape(trip.title)}</span>
+            <dl class="bgl-facts">
+                <dt>Now</dt><dd>${escape(tripText(trip))}${trip.status ? `<br><small class="bgl-muted">${escape(trip.status)}</small>` : ''}</dd>
+                <dt>From</dt><dd>${trip.from_location_id === null ? 'No stop before it' : escape(stopName(trip.from_location_id, trip.from))}</dd>
+                <dt>To</dt><dd>${escape(stopName(trip.to_location_id, trip.to))} (${trip.kind === 'stay' ? 'stay' : 'visit'})</dd>
+                <dt>Leaves</dt><dd>${when(trip.starts)}</dd>
+                <dt>Arrives</dt><dd>${when(trip.arrives)}</dd>
+                <dt>Ends</dt><dd>${when(trip.ends)}</dd>
+                <dt>Route</dt><dd>${route}</dd>
+            </dl>
+            <p class="bgl-muted">The stop before is where the schedule had the NPC, not a seen position. ${asOf()}</p>
+            ${npc ? `<p><button type="button" class="bgl-link" data-npc="${npc.character_id}">${escape(npc.name)} on the roster →</button></p>` : ''}`;
+    };
+
     const panel = () => content.querySelector('.bgl-panel');
     const renderPanel = () => {
         const s = state.selected;
@@ -199,6 +252,7 @@
         if (s && s.kind === 'npc' && npcOf(s.id)) html = npcPanel(npcOf(s.id));
         else if (s && s.kind === 'group') html = groupPanel(s.ids);
         else if (s && s.kind === 'place') html = placePanel(s.id);
+        else if (s && s.kind === 'trip' && tripOf(s.id)) html = tripPanel(tripOf(s.id));
         else html = rosterPanel();
         panel().innerHTML = html;
     };
@@ -290,6 +344,20 @@
         state.entries = Array.isArray(data.entries) ? data.entries : [];
     };
 
+    // Reads the scheduled trips. A failure only empties the trips section; the map and roster still load.
+    const readTrips = async () => {
+        try {
+            const data = await getJson('/bgl/trips', 'Scheduled trips could not be loaded.');
+            state.trips = Array.isArray(data.trips) ? data.trips : [];
+            state.tripsAsOf = data.as_of || null;
+            state.tripsError = '';
+        } catch (error) {
+            if (controller.signal.aborted) throw error;
+            state.trips = [];
+            state.tripsAsOf = null;
+            state.tripsError = error.message;
+        }
+    };
     const getJson = async (path, fallback) => {
         const response = await fetch(root.dataset.apiRoot + path, {signal: controller.signal, cache: 'no-store', headers: {Accept: 'application/json'}});
         const data = await response.json();
@@ -319,6 +387,7 @@
             onSelect: (next, refreshOnly) => { if (refreshOnly) renderPanel(); else select(next, true); },
         });
         state.map.setNpcs(npcsForMap());
+        state.map.setTrips(tripsForMap());
         renderPanel();
     };
     // Selecting an NPC on another map opens that map first, then the NPC.
@@ -330,7 +399,7 @@
     };
 
     const renderMap = async () => {
-        const [mapList] = await Promise.all([getJson('/bgl/maps', 'The maps could not be listed.'), readJournal()]);
+        const [mapList] = await Promise.all([getJson('/bgl/maps', 'The maps could not be listed.'), readJournal(), readTrips()]);
         state.maps = Array.isArray(mapList.maps) ? mapList.maps : [];
         // The map where most roster NPCs are, else Skyrim's.
         const counts = new Map();
@@ -343,8 +412,9 @@
         if (refreshButton) refreshButton.disabled = state.roster.length === 0;
 
         panel().addEventListener('click', event => {
-            const target = event.target.closest('[data-npc],[data-place],[data-filter],[data-back],[data-thought-toggle],[data-run],[data-drive]');
+            const target = event.target.closest('[data-npc],[data-trip],[data-place],[data-filter],[data-back],[data-thought-toggle],[data-run],[data-drive]');
             if (!target) return;
+            if (target.dataset.trip) { const id = Number(target.dataset.trip); select({kind: 'trip', id}, true); state.map.focusTrip(id, true); return; }
             if (target.dataset.npc) {
                 followNpc(Number(target.dataset.npc)).catch(error => { if (!controller.signal.aborted && refreshStatus) refreshStatus.textContent = error.message; });
                 return;
@@ -378,8 +448,9 @@
         try {
             const {status, data} = await post('/bgl/refresh', 'bgl-refresh', {});
             if (status !== 200) throw new Error(RUN_ERRORS[data.error] || data.error || 'Refresh positions failed.');
-            await readJournal();
+            await Promise.all([readJournal(), readTrips()]);
             state.map.setNpcs(npcsForMap());
+            state.map.setTrips(tripsForMap());
             renderSummary();
             renderPanel();
             refreshStatus.textContent = `Updated ${data.stored} of ${data.asked}.` + (Array.isArray(data.missing) && data.missing.length ? ` The game sent nothing for ${data.missing.length}; they keep their older position.` : '');

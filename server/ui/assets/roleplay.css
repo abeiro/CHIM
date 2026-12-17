@@ -542,6 +542,7 @@ body.herika-pilot .roleplay-page .bgl-map-tip { position: absolute; z-index: 2; 
 body.herika-pilot .roleplay-page .bgl-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; vertical-align: middle; background: #c9ccd1; }
 body.herika-pilot .roleplay-page .bgl-dot.bgl-travel { background: #f27c11; }
 body.herika-pilot .roleplay-page .bgl-dot.bgl-stay { background: #50aaff; }
+body.herika-pilot .roleplay-page .bgl-dot.bgl-trip { background: transparent; box-shadow: inset 0 0 0 2px #b48cff; }
 body.herika-pilot .roleplay-page .bgl-panel { min-width: 0; height: min(72vh, 760px); min-height: 440px; overflow-y: auto; padding: 12px; border: 1px solid var(--chim-border-soft, #343434); border-radius: var(--chim-radius-md, 10px); background: var(--chim-surface-1, #232323); font-size: 14px; }
 body.herika-pilot .roleplay-page .bgl-panel h2 { margin: 0 0 4px; color: var(--chim-text, #f5f1e8); font-size: 17px; }
 body.herika-pilot .roleplay-page .bgl-panel h3 { margin: 14px 0 6px; color: var(--chim-gold, #ddb574); font-family: inherit; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; word-spacing: normal; }
@@ -564,6 +565,7 @@ body.herika-pilot .roleplay-page .bgl-row-where { grid-column: 2; color: var(--c
 body.herika-pilot .roleplay-page .bgl-chip { display: inline-block; margin: 0 3px 3px 0; padding: 1px 7px; border: 1px solid var(--chim-border, #404040); border-radius: 999px; color: var(--chim-text-muted, #aaa69e); font-size: 11px; }
 body.herika-pilot .roleplay-page .bgl-chip.bgl-travel { border-color: #f27c11; color: #ffb36b; }
 body.herika-pilot .roleplay-page .bgl-chip.bgl-stay { border-color: #50aaff; color: #9fd0ff; }
+body.herika-pilot .roleplay-page .bgl-chip.bgl-trip { border-color: #b48cff; color: #d4bfff; }
 body.herika-pilot .roleplay-page .bgl-facts { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 4px 8px; margin: 10px 0 0; font-size: 13px; }
 body.herika-pilot .roleplay-page .bgl-facts dt { color: var(--chim-text-muted, #aaa69e); font-weight: normal; }
 body.herika-pilot .roleplay-page .bgl-facts dd { margin: 0; overflow-wrap: anywhere; }

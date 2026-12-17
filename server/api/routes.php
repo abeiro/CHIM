@@ -143,6 +143,11 @@ if ($route === 'bgl/journal' && $method === 'GET') {
     return;
 }
 
+if ($route === 'bgl/trips' && $method === 'GET') {
+    require __DIR__ . '/v1/bgl/trips.php';
+    return;
+}
+
 if ($route === 'bgl/map' && $method === 'GET') {
     require __DIR__ . '/v1/bgl/map.php';
     return;
@@ -434,6 +439,7 @@ if (in_array(
         'bgl/drive',
         'bgl/inception',
         'bgl/journal',
+        'bgl/trips',
     ],
     true
 )) {
