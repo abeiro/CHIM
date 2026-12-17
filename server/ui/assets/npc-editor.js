@@ -5957,11 +5957,11 @@
                 return {count,body,details};
             };
             const folds = {
-                skills:fold('skills','Skills','In-game skill levels, when this server stores them for an NPC.'),
-                equipment:fold('equipment','Current Equipment','Equipment snapshot saved on this NPC, when present.'),
-                stats:fold('stats','Character Stats','Condition and activity saved on this NPC, when present.'),
-                inventory:fold('inventory','Inventory','Items this NPC carries, as stored on this server. Not read from the game here.'),
-                spells:fold('spells','Spells','Magic spells this NPC knows, read from the running game. Spells are not stored on this server.'),
+                skills:fold('skills','Skills','In-game skill levels, saved when the player last spoke to this NPC.'),
+                equipment:fold('equipment','Current Equipment','What this NPC wore and wielded when the player last spoke to it.'),
+                stats:fold('stats','Character Stats','Level, condition and activity saved on this NPC, when present.'),
+                inventory:fold('inventory','Inventory','Items this NPC carried when the player last spoke to it, as stored on this server.'),
+                spells:fold('spells','Spells','Magic spells this NPC knew when the player last spoke to it.'),
             };
             const empty = text => make('p',{class:'npc-info-empty',text});
             const pairs = rows => make('dl',{class:'npc-info-pairs'},...rows.map(([name,value,meter]) => make('div',{},make('dt',{text:name,'data-npc-info-meter':meter}),make('dd',{text:value}))));
@@ -5976,12 +5976,20 @@
                 const state = !broken && plainObject(stored?.state) ? stored.state : {};
                 const none = !saved ? 'A new NPC has no stored data yet.' : null;
 
-                // Skills: no producer stores NPC skill readings; live readings in typed dialogue are not kept.
+                // Skills: state.skills {skill: {base?, current?}}, kept from the last direct player line to this NPC.
                 const backstory = typeof saved?.npc_static_bio === 'string' && /^Expertise:/m.test(saved.npc_static_bio);
                 const toRoleplay = make('button',{type:'button',class:'secondary npc-info-jump','data-npc-info-backstory':'',text:'Open Backstory in Roleplay'});
                 toRoleplay.addEventListener('click',() => reveal('npc_static_bio'));
-                set('skills','None stored',
-                    empty(none || 'No in-game skills are stored for this NPC. Live skill readings in typed dialogue are not kept.'),
+                const reading = value => typeof value === 'number' && Number.isFinite(value) ? String(Math.round(value*100)/100) : null;
+                const skillRows = (plainObject(state.skills) ? Object.entries(state.skills) : []).filter(([,pair]) => plainObject(pair))
+                    .map(([name,pair]) => {
+                        const base = reading(pair.base), current = reading(pair.current);
+                        const value = current !== null && base !== null && current !== base ? current+' (base '+base+')' : (current ?? base);
+                        return [titleCase(name),value];
+                    }).filter(([,value]) => value !== null).sort(([left],[right]) => left.localeCompare(right));
+                set('skills',skillRows.length ? skillRows.length+' stored' : 'None stored',
+                    skillRows.length ? pairs(skillRows.slice(0,ROWS_MAX))
+                        : empty(none || unreadable || 'No in-game skills are stored for this NPC yet. They are kept when the player speaks to it.'),
                     controls.get('npc_static_bio') ? make('p',{class:'npc-info-authored','data-npc-info-authored':backstory ? 'present' : 'absent'},
                         backstory ? 'Authored expertise is in Backstory (Roleplay), under "Expertise:". ' : 'Authored expertise, when written, is part of Backstory (Roleplay). ',toRoleplay) : null);
 
@@ -5994,18 +6002,26 @@
                     equipped.length ? pairs(equipped.slice(0,ROWS_MAX)) : empty(none || unreadable || 'No equipment is stored for this NPC.'),
                     equipped.length > ROWS_MAX ? empty('and '+(equipped.length-ROWS_MAX)+' more') : null);
 
-                // Character Stats: state.condition words by name, and state.activity. No level, scale or numbers are stored.
+                // Character Stats: state.level, state.condition words by name, and state.activity. No scale or numbers are stored.
                 const condition = plainObject(state.condition) ? state.condition : {};
                 const order = ['health','magicka','stamina'];
                 const stats = Object.entries(condition).sort(([left],[right]) => (order.indexOf(left)+1 || 99)-(order.indexOf(right)+1 || 99))
                     .map(([name,value]) => [titleCase(name),shownText(value)]).filter(([,value]) => value !== null).slice(0,ROWS_MAX);
+                if (Number.isSafeInteger(state.level) && state.level > 0) stats.unshift(['Level',String(state.level)]);
                 const activity = shownText(state.activity);
                 if (activity !== null) stats.push(['Activity',activity]);
                 set('stats',stats.length ? stats.length+' stored' : 'None stored',
                     stats.length ? pairs(stats) : empty(none || unreadable || 'No character stats are stored for this NPC.'));
 
-                // Spells: the donor's persisted spell list has no producer here; only the game reading below shows spells.
-                set('spells','None stored',empty(none || 'No spells are stored for this NPC.'));
+                // Spells: state.known_spells {complete, names}, kept from the last direct player line to this NPC.
+                const known = plainObject(state.known_spells) ? state.known_spells : {};
+                const spellNames = [...new Set((Array.isArray(known.names) ? known.names : []).map(shownText).filter(name => name !== null))]
+                    .sort((left,right) => left.localeCompare(right));
+                set('spells',spellNames.length ? spellNames.length+' stored' : 'None stored',
+                    spellNames.length ? make('ul',{class:'npc-info-list'},...spellNames.slice(0,ROWS_MAX).map(name => make('li',{text:name})))
+                        : empty(none || unreadable || 'No spells are stored for this NPC yet. They are kept when the player speaks to it.'),
+                    spellNames.length > ROWS_MAX ? empty('and '+(spellNames.length-ROWS_MAX)+' more') : null,
+                    known.complete === false ? empty('The game sent only part of this spell list.') : null);
 
                 // Inventory: extended_data.inventory in the actor.inventory.get shape {actor, items, gold, truncated}.
                 const inventory = !broken && plainObject(stored?.inventory) ? stored.inventory : null;
