@@ -13,6 +13,7 @@ use Chim\Managers\GameRpc\GameRpcException;
 use Chim\Managers\GameRpc\ScheduleBroker;
 use Chim\Managers\NpcPlanManager\NpcPlanRunner;
 use Chim\Managers\NpcPlanManager\NpcPlanStore;
+use Chim\Managers\NpcPlanManager\NpcScriptTriggers;
 use Chim\Managers\PluginManager\HostGameService;
 use Chim\Workers\WorkerInterface;
 use Chim\Workers\WorkerLimits;
@@ -34,21 +35,23 @@ final class NpcPlanWorker implements WorkerInterface
     /** Explains what one run does in the worker list. */
     public function description(): string
     {
-        return 'Advance NPC plans (multi-step errands) for the active Skyrim load.';
+        return 'Advance NPC plans (multi-step errands) and scripts, and watch script triggers, for the active Skyrim load.';
     }
 
-    /** Counts the active plans of the current load, and finished ones still holding a game task. */
+    /** Counts the active plans of the current load, finished ones still holding a game task, and active script triggers. */
     public function pendingUnits(): int
     {
         $session = Playthrough::findActiveSession();
         if ($session === null) {
             return 0;
         }
+        $connection = Database::getEntityManager()->getConnection();
 
-        return (new NpcPlanStore(Database::getEntityManager()->getConnection()))->countPending($session['playthrough_id']);
+        return (new NpcPlanStore($connection))->countPending($session['playthrough_id'])
+            + (new NpcScriptTriggers($connection))->countActive($session['playthrough_id']);
     }
 
-    /** Reads the game clock once, then advances each pending plan against it. */
+    /** Reads the game clock once, lets the script triggers look for their events, then advances each pending plan against it. */
     public function run(WorkerLimits $limits): WorkerReport
     {
         $session = Playthrough::findActiveSession();
@@ -58,7 +61,8 @@ final class NpcPlanWorker implements WorkerInterface
         $connection = Database::getEntityManager()->getConnection();
         $store = new NpcPlanStore($connection);
         $plans = $store->pending($session['playthrough_id'], self::BATCH);
-        if ($plans === []) {
+        $triggers = (new NpcScriptTriggers($connection))->countActive($session['playthrough_id']);
+        if ($plans === [] && $triggers === 0) {
             return WorkerReport::idle(self::NAME, 'no_plans');
         }
         $config = require __DIR__ . '/../../config/config.inc.php';
@@ -68,7 +72,12 @@ final class NpcPlanWorker implements WorkerInterface
         } catch (GameRpcException) {
             return WorkerReport::idle(self::NAME, 'game_unavailable');
         }
-        $runner = new NpcPlanRunner($connection, $broker, GameRpcClient::fromConfig($config), $store, new HostGameService(NpcPlanRunner::PLUGIN_ID));
+        $game = GameRpcClient::fromConfig($config);
+        if ($triggers > 0 && (new NpcScriptTriggers($connection, $game))->check($scope) > 0) {
+            // A trigger started a script: it runs in this pass.
+            $plans = $store->pending($session['playthrough_id'], self::BATCH);
+        }
+        $runner = new NpcPlanRunner($connection, $broker, $game, $store, new HostGameService(NpcPlanRunner::PLUGIN_ID));
         $done = 0;
         foreach ($plans as $plan) {
             if ($limits->reached($done) || $limits->elapsedMilliseconds() >= self::RUN_MILLISECONDS) {
@@ -82,7 +91,7 @@ final class NpcPlanWorker implements WorkerInterface
             }
         }
 
-        // Plans wait on the game, so keep polling while any is pending; they make no work for other workers.
-        return WorkerReport::waiting(self::NAME, 0, $store->countPending($session['playthrough_id']));
+        // Plans wait on the game and triggers watch it, so keep polling while any is pending; they make no work for other workers.
+        return WorkerReport::waiting(self::NAME, 0, $store->countPending($session['playthrough_id']) + $triggers);
     }
 }

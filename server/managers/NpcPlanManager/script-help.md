@@ -175,3 +175,57 @@ By the hour of the day:
    "else": [{"type": "travel", "actor": "Carlotta Valentia", "place": "Whiterun Marketplace"}]}
 ]
 ```
+
+# saved
+
+A saved script is a program with a name and parameters that runs again, with other arguments, in any save.
+
+- `npc_script_save {name, description, params, program, replace?}`. `params` is a list of
+  `{name, type, default, description?}`; `type` is `string`, `int`, `float`, `bool`, `actor` (an NPC's name), `form`
+  (`"Plugin.esp:0xID"`) or `place` (a place name). Every parameter needs a `default`: saving checks the whole program
+  with the defaults, and a run that leaves a parameter out uses it. Up to 10 parameters.
+- In the program, `{"param": "name"}` stands for the argument anywhere a value goes. An `actor` or `form` parameter is
+  the name or form text under the keys `actor`, `target`, `actor_name`, `form` and `place`, and `{actor: name}` or
+  `{form: text}` everywhere else, so the same parameter works as a step's actor and as a Papyrus argument. Text is
+  replaced whole; there is no `{x}` inside a sentence.
+- `npc_script_run {use: name, args: {param: value}}` runs it (with `name`, `actors`, `cleanup`, `replace` as usual; the
+  script is named after the saved one unless `name` is given). Each run checks the program again with its arguments.
+- `npc_script_list`, `npc_script_show {name}`, `npc_script_delete {name}` (also removes the triggers that run it, in
+  every save).
+
+```json
+{"name": "greeter", "description": "An NPC walks up to the player and says a line.",
+ "params": [{"name": "who", "type": "actor", "default": "Hulda"}, {"name": "text", "type": "string", "default": "Welcome, traveller."}],
+ "program": [
+  {"type": "approach", "actor": {"param": "who"}, "target": "player"},
+  {"type": "say", "actor": {"param": "who"}, "text": {"param": "text"}}
+ ]}
+```
+
+Run it: `npc_script_run {"use": "greeter", "args": {"who": "Ysolda", "text": "Fresh bread today!"}}`.
+
+# triggers
+
+A trigger runs a saved script, with its arguments, when something happens in this save.
+`npc_trigger_add {event, filter, script, args?, once?, cooldown_minutes?}`; `npc_trigger_list`; `npc_trigger_remove {trigger_id}`.
+
+| event | filter | fires when |
+|---|---|---|
+| `enter` | `{place}` (a catalogue place) | the player arrives at the place |
+| `time` | `{hour: 0-23, minute?: 0-59}` | the game clock passes that time of day (once a day; waiting or sleeping past it counts) |
+| `combat_start` | `{}` | the player gets into a fight |
+| `combat_end` | `{}` | the player's fight ends |
+| `sees` | `{npc}` | that NPC gets a line of sight to the player |
+| `dialogue` | `{text}` | the player says or types a line containing the text (any case) |
+
+- `once: true` fires one time; `cooldown_minutes` (game minutes) spaces firings out.
+- Each firing starts a normal script named `<saved name> t<trigger id start>`; follow it with `npc_script_status`.
+- A firing is skipped, never queued, when 5 scripts already run, when this trigger's last script still runs, in its
+  cooldown, or when the arguments no longer fit the program. `npc_trigger_list` shows each trigger's last result.
+- `combat_*` and `sees` are checked in the game every second; they first wait for the opposite state, so a fight
+  already going when the trigger is added is not a start. After a load they arm again.
+- `enter` and `dialogue` only see events after the trigger was added. Up to 20 active triggers per save.
+
+```json
+{"event": "enter", "filter": {"place": "The Bannered Mare"}, "script": "greeter", "args": {"who": "Hulda", "text": "Back again?"}, "once": true}
+```

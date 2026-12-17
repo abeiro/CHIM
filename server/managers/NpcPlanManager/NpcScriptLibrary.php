@@ -1,0 +1,288 @@
+<?php
+
+/**
+ * Saved NPC scripts: a named program with typed parameters that the assistant can run again, with other arguments, in
+ * any playthrough (npc_script_save, npc_script_list, npc_script_show, npc_script_delete, npc_script_run with use).
+ *
+ * The program is kept as the assistant wrote it. {param: "name"} stands for an argument anywhere in it. Parameters
+ * have a type (string, int, float, bool, actor, form, place) and a default. An actor or form parameter goes in as its
+ * text where a name or form text is expected (the keys actor, target, actor_name, form and place) and as {actor: name}
+ * or {form: text} anywhere else, so {param: "who"} works both as a step's actor and as a Papyrus argument.
+ *
+ * Saving checks the whole program with the defaults (NpcScriptValidator against the active playthrough's NPCs and
+ * places); each run checks it again with its own arguments. Every refusal is an InvalidArgumentException written for
+ * the assistant to read.
+ */
+declare(strict_types=1);
+
+namespace Chim\Managers\NpcPlanManager;
+
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
+use Chim\Lib\Logger;
+use Doctrine\DBAL\Connection;
+use InvalidArgumentException;
+
+final class NpcScriptLibrary
+{
+    public const MAX_PARAMS = 10;
+    public const MAX_DEFS = 200;
+    public const TYPES = ['string', 'int', 'float', 'bool', 'actor', 'form', 'place'];
+    // Keys whose value is a name or a form's text: an actor or form parameter goes in there as that text.
+    private const TEXT_KEYS = ['actor', 'target', 'actor_name', 'form', 'place'];
+
+    /** Uses the application connection. */
+    public function __construct(private readonly Connection $connection)
+    {
+    }
+
+    /** Builds the library on the application database. */
+    public static function create(): self
+    {
+        Database::boot();
+
+        return new self(Database::getEntityManager()->getConnection());
+    }
+
+    /**
+     * Checks and stores a saved script; a script of the same name is overwritten only with $replace.
+     *
+     * @return array{name: string, params: list<string>, replaced: bool}
+     */
+    public function save(mixed $name, mixed $description, mixed $params, mixed $program, bool $replace): array
+    {
+        $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('Saving checks the program against the game\'s NPCs and places; load a game first.');
+        $name = self::name($name);
+        if ($description !== null && (!is_string($description) || mb_strlen($description) > 300)) {
+            throw new InvalidArgumentException('description must be text of up to 300 characters.');
+        }
+        $params = self::params($params);
+        if (!is_array($program) || !array_is_list($program) || $program === []) {
+            throw new InvalidArgumentException('program must be a list of at least one node.');
+        }
+        try {
+            (new NpcScriptValidator($this->connection, $playthrough))->normalize(self::bind($program, $params, self::arguments($params, null)));
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("With the defaults: {$error->getMessage()}");
+        }
+        $existing = $this->connection->fetchOne('SELECT def_id FROM core_npc_script_def WHERE lower(name) = lower(?)', [$name]);
+        if ($existing !== false && !$replace) {
+            throw new InvalidArgumentException("A saved script is already called \"{$name}\". Save with replace true to overwrite it.");
+        }
+        $json = static fn (mixed $value): string => json_encode($value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION);
+        if ($existing !== false) {
+            $this->connection->executeStatement(
+                'UPDATE core_npc_script_def SET name = ?, description = ?, params = ?, program = ?, updated_at = now() WHERE def_id = ?',
+                [$name, $description ?? '', $json($params), $json($program), $existing]
+            );
+        } else {
+            if ((int) $this->connection->fetchOne('SELECT count(*) FROM core_npc_script_def') >= self::MAX_DEFS) {
+                throw new InvalidArgumentException('Already ' . self::MAX_DEFS . ' saved scripts. Delete one first (npc_script_list lists them).');
+            }
+            $this->connection->executeStatement(
+                'INSERT INTO core_npc_script_def (def_id, name, description, params, program) VALUES (gen_random_uuid(), ?, ?, ?, ?)',
+                [$name, $description ?? '', $json($params), $json($program)]
+            );
+        }
+        Logger::log(Logger::INFO, 'NpcScript', "npc_script_saved name={$name} params=" . count($params) . ' replaced=' . ($existing !== false ? 'yes' : 'no'));
+
+        return ['name' => $name, 'params' => array_column($params, 'name'), 'replaced' => $existing !== false];
+    }
+
+    /**
+     * The saved scripts, by name, with their description and parameters.
+     *
+     * @return list<array{name: string, description: string, params: string}>
+     */
+    public function list(): array
+    {
+        return array_map(static fn (array $row): array => [
+            'name' => $row['name'],
+            'description' => $row['description'],
+            'params' => implode(', ', array_map(static fn (array $param): string => "{$param['name']} ({$param['type']})",
+                json_decode((string) $row['params'], true, 32, JSON_THROW_ON_ERROR))),
+        ], $this->connection->fetchAllAssociative('SELECT name, description, params FROM core_npc_script_def ORDER BY lower(name)'));
+    }
+
+    /**
+     * One saved script as stored: name, description, parameters and program.
+     *
+     * @return array{def_id: string, name: string, description: string, params: list<array<string, mixed>>, program: list<mixed>}
+     */
+    public function show(mixed $name): array
+    {
+        $row = $this->connection->fetchAssociative('SELECT def_id, name, description, params, program FROM core_npc_script_def WHERE lower(name) = lower(?)',
+            [self::name($name)]);
+        if ($row === false) {
+            throw new InvalidArgumentException('No saved script has that name; npc_script_list lists them.');
+        }
+
+        return [
+            'def_id' => (string) $row['def_id'],
+            'name' => (string) $row['name'],
+            'description' => (string) $row['description'],
+            'params' => json_decode((string) $row['params'], true, 32, JSON_THROW_ON_ERROR),
+            'program' => json_decode((string) $row['program'], true, 512, JSON_THROW_ON_ERROR),
+        ];
+    }
+
+    /**
+     * Deletes a saved script and, in every playthrough, the triggers that run it.
+     *
+     * @return array{name: string, deleted: bool, triggers_removed: int}
+     */
+    public function delete(mixed $name): array
+    {
+        $script = $this->show($name);
+
+        return $this->connection->transactional(function () use ($script): array {
+            $triggers = $this->connection->executeStatement('DELETE FROM core_npc_script_trigger WHERE def_id = ?', [$script['def_id']]);
+            $this->connection->executeStatement('DELETE FROM core_npc_script_def WHERE def_id = ?', [$script['def_id']]);
+            Logger::log(Logger::INFO, 'NpcScript', "npc_script_deleted name={$script['name']} triggers={$triggers}");
+
+            return ['name' => $script['name'], 'deleted' => true, 'triggers_removed' => (int) $triggers];
+        });
+    }
+
+    /**
+     * A saved script's program with $args put in for its parameters (defaults for those left out), ready for
+     * npc_script_run, and the script's name.
+     *
+     * @return array{name: string, program: list<mixed>}
+     */
+    public function program(mixed $name, mixed $args): array
+    {
+        $script = $this->show($name);
+
+        return ['name' => $script['name'], 'program' => self::bind($script['program'], $script['params'], self::arguments($script['params'], $args))];
+    }
+
+    /**
+     * Puts arguments in for every {param: name} of a program: an actor or form one as its text under TEXT_KEYS,
+     * otherwise as {actor: name} or {form: text}; any other type as it is.
+     *
+     * @param list<array{name: string, type: string}> $params
+     * @param array<string, mixed> $values Parameter name => argument.
+     */
+    public static function bind(mixed $program, array $params, array $values, ?string $key = null): mixed
+    {
+        if (!is_array($program)) {
+            return $program;
+        }
+        if (count($program) === 1 && array_key_exists('param', $program)) {
+            $wanted = is_string($program['param']) ? strtolower($program['param']) : '';
+            $param = array_values(array_filter($params, static fn (array $item): bool => $item['name'] === $wanted))[0] ?? null;
+            if ($param === null) {
+                throw new InvalidArgumentException('{param: ' . json_encode($program['param']) . '} names no parameter; declare it in params.');
+            }
+            $value = $values[$wanted];
+            if (in_array($param['type'], ['actor', 'form'], true) && !in_array($key, self::TEXT_KEYS, true)) {
+                return [$param['type'] => $value];
+            }
+
+            return $value;
+        }
+        $bound = [];
+        foreach ($program as $index => $item) {
+            $bound[$index] = self::bind($item, $params, $values, is_string($index) ? $index : $key);
+        }
+
+        return $bound;
+    }
+
+    /**
+     * Checks the parameter list: up to MAX_PARAMS of {name, type, default, description?}, each default of its type.
+     *
+     * @return list<array{name: string, type: string, default: mixed, description: string}>
+     */
+    private static function params(mixed $params): array
+    {
+        $params ??= [];
+        if (!is_array($params) || !array_is_list($params) || count($params) > self::MAX_PARAMS) {
+            throw new InvalidArgumentException('params must be a list of up to ' . self::MAX_PARAMS . ' {name, type, default, description?}.');
+        }
+        $checked = [];
+        foreach ($params as $index => $param) {
+            $label = "params[{$index}]";
+            if (!is_array($param) || !is_string($param['name'] ?? null) || preg_match('/\A[A-Za-z_][A-Za-z0-9_]{0,31}\z/', $param['name']) !== 1) {
+                throw new InvalidArgumentException("{$label}.name must be letters, digits and _ (up to 32).");
+            }
+            $name = strtolower($param['name']);
+            if (isset($checked[$name])) {
+                throw new InvalidArgumentException("{$label}: {$name} is declared twice.");
+            }
+            if (!in_array($param['type'] ?? null, self::TYPES, true)) {
+                throw new InvalidArgumentException("{$label}.type must be one of " . implode(', ', self::TYPES) . '.');
+            }
+            if (!array_key_exists('default', $param)) {
+                throw new InvalidArgumentException("{$label}.default is needed: the program is checked with it when saved, and it is used when a run leaves {$name} out.");
+            }
+            $description = $param['description'] ?? '';
+            if (!is_string($description) || mb_strlen($description) > 200) {
+                throw new InvalidArgumentException("{$label}.description must be text of up to 200 characters.");
+            }
+            $checked[$name] = ['name' => $name, 'type' => $param['type'], 'default' => self::typed($param['default'], $param['type'], "{$label}.default"),
+                'description' => $description];
+        }
+
+        return array_values($checked);
+    }
+
+    /**
+     * Every parameter's argument: the one given, of the parameter's type, or its default. Unknown names are refused.
+     *
+     * @param list<array{name: string, type: string, default: mixed}> $params
+     * @return array<string, mixed>
+     */
+    private static function arguments(array $params, mixed $args): array
+    {
+        $args ??= [];
+        if (!is_array($args) || ($args !== [] && array_is_list($args))) {
+            throw new InvalidArgumentException('args must be an object of parameter name => value.');
+        }
+        $known = array_column($params, null, 'name');
+        $values = [];
+        foreach ($args as $name => $value) {
+            $lower = strtolower((string) $name);
+            if (!isset($known[$lower])) {
+                throw new InvalidArgumentException("args.{$name}: this script has no such parameter; it takes " . (implode(', ', array_keys($known)) ?: 'none') . '.');
+            }
+            $values[$lower] = self::typed($value, $known[$lower]['type'], "args.{$name}");
+        }
+        foreach ($params as $param) {
+            $values[$param['name']] ??= $param['default'];
+        }
+
+        return $values;
+    }
+
+    /** A value of a parameter type; an int is taken as a float where a float is wanted. */
+    private static function typed(mixed $value, string $type, string $label): mixed
+    {
+        $ok = match ($type) {
+            'int' => is_int($value),
+            'float' => is_int($value) || is_float($value),
+            'bool' => is_bool($value),
+            'string' => is_string($value) && mb_strlen($value) <= NpcScriptValidator::MAX_TEXT,
+            default => is_string($value) && trim($value) !== '' && mb_strlen($value) <= 120,
+        };
+        if (!$ok) {
+            throw new InvalidArgumentException("{$label} must be " . match ($type) {
+                'int' => 'a whole number', 'float' => 'a number', 'bool' => 'true or false', 'string' => 'text',
+                'actor' => 'an NPC\'s name', 'form' => 'a form such as "Skyrim.esm:0x0001A66E"', default => 'a place name',
+            } . '.');
+        }
+
+        return $type === 'float' ? (float) $value : $value;
+    }
+
+    /** A saved script's name: 1 to 40 letters, digits, spaces, _, \' or -. */
+    private static function name(mixed $name): string
+    {
+        if (!is_string($name) || preg_match('/\A[\p{L}\p{N} _\'-]{1,40}\z/u', trim($name)) !== 1) {
+            throw new InvalidArgumentException('name must be 1 to 40 letters, digits, spaces, _ or -.');
+        }
+
+        return trim($name);
+    }
+}

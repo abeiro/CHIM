@@ -26,7 +26,7 @@ use InvalidArgumentException;
 final class NpcScripts
 {
     private const HELP_FILE = __DIR__ . '/script-help.md';
-    private const HELP_TOPICS = ['language', 'papyrus', 'examples'];
+    private const HELP_TOPICS = ['language', 'papyrus', 'examples', 'saved', 'triggers'];
 
     private NpcPlanStore $store;
 
@@ -140,7 +140,7 @@ final class NpcScripts
         return ['script_id' => $script['plan_id'], 'cancelled' => true];
     }
 
-    /** One topic of the script language reference (script-help.md): language, papyrus or examples. */
+    /** One topic of the script language reference (script-help.md): language, papyrus, examples, saved or triggers. */
     public static function help(mixed $topic): string
     {
         $topic = $topic === null || $topic === '' ? 'language' : $topic;
