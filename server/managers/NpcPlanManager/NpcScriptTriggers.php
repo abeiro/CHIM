@@ -1026,7 +1026,11 @@ final class NpcScriptTriggers
                 ) >= self::MAX_WATCHED) {
                     throw new InvalidArgumentException('Already ' . self::MAX_WATCHED . ' combat or sees triggers are active; each keeps a game watch busy. Switch one off first.');
                 }
-                $newest = (int) $this->connection->fetchOne('SELECT COALESCE(max(id), 0) FROM core_context_event');
+                $table = in_array($row['event'], self::HAPPENINGS, true) ? 'core_npc_trigger_happening' : 'core_context_event';
+                $newest = (int) $this->connection->fetchOne("SELECT COALESCE(max(id), 0) FROM {$table}");
+                if (in_array($row['event'], self::HAPPENINGS, true)) {
+                    self::mark([$row['event'] => 1]);
+                }
                 $state = isset(json_decode((string) $row['state'], true)['cursor']) ? ['cursor' => $newest, 'floor' => $newest, 'seen' => []] : [];
                 $this->connection->executeStatement("UPDATE core_npc_script_trigger SET status = 'active', state = ?, last_result = 'switched on by the player', "
                     . 'updated_at = now() WHERE trigger_id = ?', [self::json((object) $state), $id]);
