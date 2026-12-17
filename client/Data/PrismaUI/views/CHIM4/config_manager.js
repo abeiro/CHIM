@@ -227,6 +227,10 @@
 
     // "context.max_events" -> "Max events"; the full key stays in the tooltip.
     function labelOf(key) {
+        if (key === 'memory.middle_term.enabled') return 'Recollections';
+        if (key === 'memory.middle_term.llm_connector_id') return 'Recollections model';
+        if (key === 'memory.middle_term.min_memories') return 'New memories per Recollections update';
+        if (key === 'memory.middle_term.keep') return 'Recollections versions kept per NPC';
         var text = key.split('.').slice(1).join(' ').replace(/_/g, ' ') || key;
         return text.charAt(0).toUpperCase() + text.slice(1);
     }

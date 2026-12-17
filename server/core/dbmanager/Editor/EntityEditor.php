@@ -1736,6 +1736,38 @@ final class EntityEditor
         }
     }
 
+    /** Return only the four wheel choices, without the full settings catalog or NPC profile. */
+    public function npcWheelSettings(array $key): array
+    {
+        $npc = $this->read(self::NPC, $key);
+        if (($npc['metadata']['kind'] ?? null) === NpcDAO::OBJECT_KIND) {
+            return ['wheel' => null];
+        }
+
+        $manager = new ConfigManager();
+        $id = $npc['character_id'];
+        $wheel = [];
+        // Diary and thoughts inherit defaults, which do not veto a character's own choice.
+        foreach ([ConfigManager::BGL_ENABLED, ConfigManager::DIARY_AUTO_ENABLED, ConfigManager::DIALOGUE_PRIVATE_THOUGHTS_ENABLED] as $setting) {
+            $override = $manager->overrideStatus($setting, $npc['metadata']);
+            $wheel[$setting] = [
+                'on' => $manager->isOn($setting, $id),
+                'expected' => $override['revision'],
+                'reason' => $override['valid'] ? '' : 'Check settings',
+            ];
+        }
+        $wheel['dynamic_profile'] = [
+            'on' => $npc['dynamic_profile'] === null
+                ? $manager->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_NPC_DEFAULT, $id)
+                : $npc['dynamic_profile'] === 1,
+            'expected' => $npc['dynamic_profile'],
+            'reason' => !$manager->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED)
+                ? 'Off globally' : ($npc['lock_profile'] ? 'Profile locked' : ''),
+        ];
+
+        return ['wheel' => $wheel];
+    }
+
     /**
      * Lists editable overrides and the configuration checks for the effective connectors.
      *
@@ -2418,6 +2450,14 @@ final class EntityEditor
             }
         }
         $current = $this->toArray($name, $metadata, $record);
+        // Check even an inherited (null) choice under the NPC row lock before a wheel edit.
+        if ($name === self::NPC && array_key_exists('expected_dynamic_profile', $values)) {
+            if ($values['expected_dynamic_profile'] !== $current['dynamic_profile'] || $current['lock_profile']
+                || !(new ConfigManager())->isOn(ConfigManager::BIOGRAPHY_DYNAMIC_ENABLED)) {
+                throw EditError::conflict('Dynamic profile changed or is unavailable.');
+            }
+            unset($values['expected_dynamic_profile']);
+        }
         if ($name === self::NPC && array_key_exists('expected_profile_hash', $values)) {
             $expected = $values['expected_profile_hash'];
             unset($values['expected_profile_hash']);

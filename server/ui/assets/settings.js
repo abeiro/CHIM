@@ -850,7 +850,7 @@ window.ChimSettings = (() => {
         'relationship.evaluation.connector_id':'Model that judges how conversations change relationships. Empty uses the large tasks model.',
         'quest.engine.connector_id':'Decision model that judges quest progress. Empty uses the decision model; Off asks none.',
         'quest.dialogue_intent.enabled':'Lets what you say in conversation move supported quests forward.',
-        'memory.middle_term.llm_connector_id':'Model that writes memory summaries. Empty uses the large tasks model; Off stops them.',
+        'memory.middle_term.llm_connector_id':'Model that writes each NPC\'s recollections. Empty uses the large tasks model. Off stops updates.',
         'biography.generation.connector_id':'Model that writes NPC biographies. Empty uses the large tasks model.',
         'quest.creation.connector_id':'Model that writes quest drafts with Generate Draft. Empty uses the large tasks model.',
         'stt.connector_id':'Service that turns your voice into text for push-to-talk and open mic. Off disables voice input.',
@@ -882,8 +882,8 @@ window.ChimSettings = (() => {
         'memory.gap_memories.limit':'Adds a few memories from just before the recent conversation so nothing is missed. 0 adds none.',
         'memory.summary.enabled':'Writes short summaries of each conversation for NPCs to remember. Off pauses new summaries.',
         'memory.middle_term.enabled':'Keeps a running summary of each NPC\'s recent memories.',
-        'memory.middle_term.min_memories':'How many new memories an NPC needs before its middle-term summary is refreshed.',
-        'memory.middle_term.keep':'How many middle-term summaries each NPC keeps.',
+        'memory.middle_term.min_memories':'How many new memories an NPC needs before its recollections are refreshed.',
+        'memory.middle_term.keep':'How many versions of recollections each NPC keeps.',
         'memory.recall.enabled':'Brings older memories that fit the conversation into the NPC\'s reply.',
         'memory.recall.limit':'Most older memories added to one reply.',
         'minime.enabled':'Uses the local MiniMe service to find memories and filter actions.',
@@ -1185,7 +1185,7 @@ window.ChimSettings = (() => {
             ['character.speech_style','Speech style','The NPC\'s speech style.'],
             ['character.goals','Goals','The NPC\'s goals.'],
             ['character.recent_developments','Recent developments','What has changed for the NPC lately, noted from its memories.'],
-            ['character.middle_term_memory','Middle-term memory','The middle-term memory summary. Recalled memories stay.'],
+            ['character.middle_term_memory','Recollections','What this NPC remembers lately. Recalled memories stay.'],
             ['current_quest','Current quest','Title and briefing of an active quest the author cast the NPC in.'],
             ['quest_topics','Quest topics','Authored topics of an active quest that the NPC gives.'],
         ]],
@@ -1550,10 +1550,10 @@ window.ChimSettings = (() => {
         'memory.compact_scene_history': 'Recent scene summaries',
         'memory.compact_scene_history.limit': 'Recent scenes to include',
         'memory.gap_memories.limit': 'Bridging memories',
-        'memory.middle_term.enabled': 'Middle-term memory',
-        'memory.middle_term.llm_connector_id': 'Memory summary model',
-        'memory.middle_term.min_memories': 'New memories per summary update',
-        'memory.middle_term.keep': 'Summaries kept per NPC',
+        'memory.middle_term.enabled': 'Recollections',
+        'memory.middle_term.llm_connector_id': 'Recollections model',
+        'memory.middle_term.min_memories': 'New memories per Recollections update',
+        'memory.middle_term.keep': 'Recollections versions kept per NPC',
         'memory.recall.enabled': 'Recall old memories',
         'memory.recall.limit': 'Memories recalled per reply',
         'bgl.enabled': 'Background Life',
@@ -3215,7 +3215,7 @@ window.ChimSettings = (() => {
             const inlineListed = new Set(inlineNarrationGroups.flatMap(([,keys]) => keys));
             const inlineParts = [...inlineNarrationGroups.map(([title,keys]) => [title,keys.map((key) => inlineRows.find((entry) => entry.key === key)).filter(Boolean)]),
                 ['Other',inlineRows.filter((entry) => !inlineListed.has(entry.key))]].filter(([,rows]) => rows.length);
-            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies and in your own speech. A profile or NPC can still set its own NPC emote cleanup.</p>'
+            const inlineCard = inlineParts.length ? '<p class="settings-note narration-inline-note">Stage directions in NPC replies and in your own speech.</p>'
                 + inlineParts.map(([title,rows]) => {
                     const id = 'narration-inline-' + title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
                     return `<div class="narration-inline-group" role="group" data-inline-part="${escape(title)}" aria-labelledby="${id}">
@@ -3242,7 +3242,7 @@ window.ChimSettings = (() => {
                 + taskRoutes.map(([heading,keys]) => !keys.some((key) => byKey.get(key)) ? '' : `<h3 class="provider-subsection-title">${escape(heading)}</h3>`
                     + (heading === 'Size' && !globalOnly ? '<p class="settings-note" data-size-note>Optional. Each size is set only when chosen.</p>' : '') + keys.map((key) => byKey.get(key) ? row(byKey.get(key),'global-connectors') : '').join('')).join('')
                 + `<h3 class="provider-subsection-title">Memory</h3><p class="settings-note">Read only here. Memory connectors are set in their Overrides.</p>`
-                + Object.entries(routing?.memory || {}).map(([label,item]) => readonlyRow(escape(label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('');
+                + Object.entries(routing?.memory || {}).map(([label,item]) => readonlyRow(escape(label === 'Middle-term consolidation' ? 'Recollections' : label),`<span data-summary="${escape(label)}">${escape(statusText(item))}</span>`)).join('');
             // Decisions: the one global JEV selector and its switches, then the per-feature JEV overrides, collapsed.
             const decisionEntries = ordinary.filter((entry) => settingGroup(entry) === 'Decisions');
             const decisionMain = [DECISIONS_KEY,'decisions.enabled','decisions.confidence_floor','quest.dialogue_intent.enabled'];
