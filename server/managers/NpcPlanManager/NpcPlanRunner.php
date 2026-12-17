@@ -75,6 +75,10 @@ final class NpcPlanRunner
      */
     public function advance(string $planId, array $scope): string
     {
+        // A script row runs in the script interpreter, under its own lock; its travel and stay steps share this one.
+        if ($this->connection->fetchOne('SELECT kind FROM core_npc_plan WHERE plan_id = ?', [$planId]) === NpcPlanStore::SCRIPT) {
+            return (new NpcScriptInterpreter($this->connection, $this->game, $this->store, $this))->advance($planId, $scope);
+        }
         $lock = [ScheduleWorker::LOCK_NAMESPACE, ScheduleWorker::LOCK_SCHEDULE];
         if (!$this->connection->convertToPHPValue($this->connection->fetchOne('SELECT pg_try_advisory_lock(?, ?)', $lock), 'boolean')) {
             return 'busy';
@@ -212,31 +216,15 @@ final class NpcPlanRunner
                 return 'retry_waiting';
             }
             // A retry starts over: a new turn, the full marker list and new end times.
-            $step = ['attempt' => $step['attempt']] + self::fresh($step);
-            $step['state'] = 'active';
-            $step['attempt']++;
-            $step['started_gamets'] = $now;
-            $step['deadline_gamets'] = $step['timeout_minutes'] === null ? null : $now + NpcPlanValidator::gametsOf($step['timeout_minutes']);
-            $step['token'] = "plan:{$plan['plan_id']}:{$plan['cursor']}:{$step['attempt']}";
-            $step['dispatched'] = false;
-            $step['phase'] = $step['type'] === 'stay' ? 'travel' : $step['type'];
+            self::startStep($step, "plan:{$plan['plan_id']}:{$plan['cursor']}", $now);
             Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_step_started plan={$plan['plan_id']} step={$plan['cursor']} type={$step['type']} attempt={$step['attempt']}");
         }
-        try {
-            [$outcome, $reason] = match ($step['type']) {
-                'travel', 'stay' => $this->scheduleStep($plan, $step, $scope),
-                'wait' => $this->waitStep($step, $now),
-                'say' => $this->sayStep($plan, $step),
-                default => $this->clientStep($plan, $step, $scope),
-            };
-        } catch (GameCallFailedException $error) {
-            [$outcome, $reason] = ['failed', $error->errorCode];
-        }
+        [$outcome, $reason] = $this->runLeaf($plan['plan_id'], $plan['character_id'], $plan['release'], $step, $scope,
+            function () use (&$plan): bool {
+                return $this->persist($plan);
+            });
         if ($outcome === 'plan_changed') {
             return 'plan_changed';
-        }
-        if ($outcome === 'running' && $step['deadline_gamets'] !== null && $now >= $step['deadline_gamets']) {
-            [$outcome, $reason] = ['failed', 'timeout'];
         }
         if ($outcome === 'running') {
             if (($step['reason'] ?? null) !== $reason) {
@@ -280,13 +268,72 @@ final class NpcPlanRunner
     }
 
     /**
+     * Starts a pending step over: a new attempt, token ($prefix plus the attempt), end time, marker list and turn.
+     * Plans and NPC scripts start their travel, stay, wait, say, approach, give and follow_player steps the same way.
+     *
+     * @param array<string, mixed> $step
+     */
+    public static function startStep(array &$step, string $prefix, int $now): void
+    {
+        $step = ['attempt' => $step['attempt']] + self::fresh($step);
+        $step['state'] = 'active';
+        $step['attempt']++;
+        $step['started_gamets'] = $now;
+        $step['deadline_gamets'] = $step['timeout_minutes'] === null ? null : $now + NpcPlanValidator::gametsOf($step['timeout_minutes']);
+        $step['token'] = "{$prefix}:{$step['attempt']}";
+        $step['dispatched'] = false;
+        $step['phase'] = $step['type'] === 'stay' ? 'travel' : $step['type'];
+    }
+
+    /**
+     * Runs one started step for one NPC and answers [outcome, reason]: running, done, failed, plan_failed (a refusal
+     * that ends the whole plan or script) or plan_changed (the owner's row moved meanwhile). $owner names the plan or
+     * script in the log. $release is where the game task the step holds is written; $persist saves the owner before a
+     * game call that may change the game, so a lost reply still knows its token. Plans and NPC scripts both use it.
+     * A script's approach or follow_player step may name its actor as {plugin, refid} instead, such as an NPC it placed.
+     *
+     * @param array<string, mixed>|null $release
+     * @param array<string, mixed> $step
+     * @param array{plugin: string, refid: string}|null $actor
+     * @return array{0: string, 1: ?string}
+     */
+    public function runLeaf(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist, ?array $actor = null): array
+    {
+        try {
+            [$outcome, $reason] = match ($step['type']) {
+                'travel', 'stay' => $this->scheduleStep($owner, $characterId, $release, $step, $scope, $persist),
+                'wait' => $this->waitStep($step, $scope['gamets']),
+                'say' => $this->sayStep($owner, $characterId, $step),
+                default => $this->clientStep($owner, $characterId, $release, $step, $scope, $persist, $actor),
+            };
+        } catch (GameCallFailedException $error) {
+            [$outcome, $reason] = ['failed', $error->errorCode];
+        }
+        if ($outcome === 'running' && $step['deadline_gamets'] !== null && $scope['gamets'] >= $step['deadline_gamets']) {
+            [$outcome, $reason] = ['failed', 'timeout'];
+        }
+
+        return [$outcome, $reason];
+    }
+
+    /**
+     * Lets one held game task of an NPC script go, as a plan's is let go (sendRelease).
+     *
+     * @param array{kind: string, token: string, session_id: string} $held
+     */
+    public function release(array $held, array $scope): void
+    {
+        $this->sendRelease($held, $scope);
+    }
+
+    /**
      * travel, and stay (its travel phase, then a timed Stay at the same marker), on the schedule slot.
      *
-     * @param array<string, mixed> $plan
+     * @param array<string, mixed>|null $release
      * @param array<string, mixed> $step
      * @return array{0: string, 1: ?string}
      */
-    private function scheduleStep(array &$plan, array &$step, array $scope): array
+    private function scheduleStep(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist): array
     {
         $now = $scope['gamets'];
         $control = [$scope['playthrough_id'], $scope['session_id'], $scope['witness'], $step['token']];
@@ -300,15 +347,15 @@ final class NpcPlanRunner
             }
             if ($this->connection->fetchOne(
                 "SELECT 1 FROM core_npc_task_destination_run WHERE playthrough_id = ? AND session_id = ? AND (run->>'character_id')::int = ?",
-                [$scope['playthrough_id'], $scope['session_id'], $plan['character_id']]
+                [$scope['playthrough_id'], $scope['session_id'], $characterId]
             ) !== false) {
                 return ['running', 'destination_task_pending'];
             }
-            $schedule = $this->takeOverSchedule($plan['character_id'], $scope);
+            $schedule = $this->takeOverSchedule($characterId, $scope);
             if ($schedule !== null) {
                 return ['running', $schedule];
             }
-            $actor = $this->actor($plan['character_id']);
+            $actor = $this->actor($characterId);
             if ($actor === null) {
                 return ['failed', 'ambiguous_actor'];
             }
@@ -320,9 +367,9 @@ final class NpcPlanRunner
                 $step['until_gamets'] = $now + NpcPlanValidator::gametsOf($step['minutes']);
                 $step['deadline_gamets'] = $step['until_gamets'] + NpcPlanValidator::gametsOf(self::RETRY_DELAY_MINUTES);
             }
-            $plan['release'] =['kind' => 'schedule', 'token' => $step['token'], 'session_id' => $scope['session_id']];
+            $release = ['kind' => 'schedule', 'token' => $step['token'], 'session_id' => $scope['session_id']];
             $step['dispatched'] = true;
-            if (!$this->persist($plan)) {
+            if (!$persist()) {
                 return ['plan_changed', null];
             }
             try {
@@ -342,7 +389,7 @@ final class NpcPlanRunner
 
                 return [in_array($error->errorCode, self::PLAN_REFUSALS, true) ? 'plan_failed' : 'failed', $error->errorCode];
             }
-            Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_dispatched plan={$plan['plan_id']} token={$step['token']} mode=" . ($stay ? 'stay' : 'travel'));
+            Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_dispatched plan={$owner} token={$step['token']} mode=" . ($stay ? 'stay' : 'travel'));
             if (($status['token_retired'] ?? false) === true) {
                 return ['failed', 'native_ended'];
             }
@@ -353,7 +400,7 @@ final class NpcPlanRunner
                 return ['failed', $error->errorCode === 'not_held' ? 'operation_lost' : $error->errorCode];
             }
         }
-        if (!ScheduleWorker::matchesLocalId($status['actor_rid'] ?? null, (string) ($this->actor($plan['character_id'])['refid'] ?? ''))) {
+        if (!ScheduleWorker::matchesLocalId($status['actor_rid'] ?? null, (string) ($this->actor($characterId)['refid'] ?? ''))) {
             return ['failed', 'native_receipt_mismatch'];
         }
         if ($step['phase'] === 'travel') {
@@ -368,8 +415,8 @@ final class NpcPlanRunner
                 return ['done', null];
             }
             // Arrived: the Stay starts at the same marker under its own token, with its own end time.
-            $this->sendRelease($plan['release'], $scope);
-            $plan['release'] = null;
+            $this->sendRelease($release, $scope);
+            $release = null;
             $step['phase'] = 'stay';
             $step['token'] .= ':stay';
             $step['dispatched'] = false;
@@ -388,7 +435,7 @@ final class NpcPlanRunner
         }
         if ($now >= $step['until_gamets'] + self::STAY_GRACE_GAMETS) {
             $released = $this->broker->release(...[...$control, self::TIMEOUT_MS]);
-            $plan['release'] = null;
+            $release = null;
 
             return ($released['stay_complete'] ?? false) === true ? ['done', null] : ['failed', 'stay_unobserved'];
         }
@@ -412,23 +459,22 @@ final class NpcPlanRunner
     /**
      * say: a fixed line, done once its words had time to be spoken; or an improvised short turn, done when the game says it was spoken.
      *
-     * @param array<string, mixed> $plan
      * @param array<string, mixed> $step
      * @return array{0: string, 1: ?string}
      */
-    private function sayStep(array &$plan, array &$step): array
+    private function sayStep(string $owner, int $characterId, array &$step): array
     {
         if ($step['mode'] === 'improvise') {
             if (!isset($step['turn_id'])) {
                 try {
-                    $step['turn_id'] = $this->speech->startTurn($plan['character_id'],
+                    $step['turn_id'] = $this->speech->startTurn($characterId,
                         "Say one short line out loud, in character and in your own words, about this: {$step['text']}",
                         ['length' => GameService::SHORT, 'max_words' => self::IMPROVISE_WORDS]);
                 } catch (InvalidArgumentException | GameRpcException | GameNotConnectedException) {
                     return ['failed', 'turn_not_started'];
                 }
                 $step['turn_until'] = time() + self::TURN_LIMIT_SECONDS;
-                Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_turn plan={$plan['plan_id']} turn={$step['turn_id']}");
+                Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_turn plan={$owner} turn={$step['turn_id']}");
 
                 return ['running', 'speaking'];
             }
@@ -443,7 +489,7 @@ final class NpcPlanRunner
         }
         if (!isset($step['speak_until'])) {
             try {
-                $sent = $this->speech->say($plan['character_id'], $step['text']);
+                $sent = $this->speech->say($characterId, $step['text']);
             } catch (Throwable $error) {
                 Logger::log(Logger::WARNING, 'NpcPlan', 'npc_plan_say_failed (' . $error::class . ')');
                 $sent = false;
@@ -461,17 +507,19 @@ final class NpcPlanRunner
     }
 
     /**
-     * follow_player, approach and give: the game runs them under the step's token and reports done or failed.
+     * follow_player, approach and give: the game runs them under the step's token and reports done or failed. $actor,
+     * when given, is the NPC in place of the character's one placed actor.
      *
-     * @param array<string, mixed> $plan
+     * @param array<string, mixed>|null $release
      * @param array<string, mixed> $step
+     * @param array{plugin: string, refid: string}|null $actor
      * @return array{0: string, 1: ?string}
      */
-    private function clientStep(array &$plan, array &$step, array $scope): array
+    private function clientStep(string $owner, int $characterId, ?array &$release, array &$step, array $scope, callable $persist, ?array $actor): array
     {
         $ids = ['playthrough_id' => $scope['playthrough_id'], 'session_id' => $scope['session_id'], 'operation_token' => $step['token']];
         if (!$step['dispatched']) {
-            $actor = $this->actor($plan['character_id']);
+            $actor ??= $this->actor($characterId);
             if ($actor === null) {
                 return ['failed', 'ambiguous_actor'];
             }
@@ -482,9 +530,9 @@ final class NpcPlanRunner
             if ($step['type'] === 'give') {
                 $fields += isset($step['note']) ? ['note' => $step['note']] : ['item' => ['name' => $step['item'], 'count' => $step['count']]];
             }
-            $plan['release'] = ['kind' => 'plan_rpc', 'token' => $step['token'], 'session_id' => $scope['session_id']];
+            $release = ['kind' => 'plan_rpc', 'token' => $step['token'], 'session_id' => $scope['session_id']];
             $step['dispatched'] = true;
-            if (!$this->persist($plan)) {
+            if (!$persist()) {
                 return ['plan_changed', null];
             }
             try {
@@ -494,7 +542,7 @@ final class NpcPlanRunner
 
                 return [in_array($error->errorCode, self::PLAN_REFUSALS, true) ? 'plan_failed' : 'failed', $error->errorCode];
             }
-            Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_dispatched plan={$plan['plan_id']} token={$step['token']} kind={$step['type']}");
+            Logger::log(Logger::INFO, 'NpcPlan', "npc_plan_dispatched plan={$owner} token={$step['token']} kind={$step['type']}");
         } else {
             try {
                 $result = $this->game->call(self::STATUS_METHOD, $ids, self::TIMEOUT_MS);

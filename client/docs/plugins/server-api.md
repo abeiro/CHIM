@@ -113,6 +113,8 @@ No hook turns line streaming off. To fix the reply's emotion or listener, use
 | `ContextSectionsPayload` method | Effect for this turn |
 |---|---|
 | `withPluginSection($name, $lines, $after)` | What `promptSection()` does |
+| `withSection($name, $value)` | Replace one core section, such as `world` or `memories`. `plugins` is refused; use `withPluginSection()` |
+| `withoutSection($name)` | Remove one core section, so the prompt leaves it out. Core still offers its own actions; use `withoutActions()` to hide them |
 | `withNearbyActorCustomState($position, $fact)` | A short fact about one nearby actor |
 | `withoutActions($names)` | Hide core or plugin actions |
 | `withEmotions($words)` | Add emotion words the model may pick |

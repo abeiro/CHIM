@@ -6,7 +6,7 @@
  * A filter runs while the game waits and returns its value object, changed or
  * not. An event tells handlers that something happened while the game waits.
  * A deferred event is handled later by a background worker, so it never slows
- * the game down. CHIM_4 docs/plugins/server-api.md says where each hook fires and which
+ * the game down. CHIM_4 client/docs/plugins/server-api.md says where each hook fires and which
  * ones are already connected.
  */
 declare(strict_types=1);
@@ -40,19 +40,19 @@ final class Hooks
     public const PLAYTHROUGH_STARTED = 'playthrough.started';
     // Decides or skips a line core is about to speak without the player asking.
     public const DIALOGUE_UNPROMPTED_DECIDE = 'dialogue.unprompted.decide';
-    // API 1.6: the game reported the result of one of the plugin's actions that ran in game.
+    // The game reported the result of one of the plugin's actions that ran in game.
     public const PLUGIN_ACTION_COMPLETED = 'plugin.action.completed';
-    // API 1.7.2: the game reported the result of one of core's own dialogue actions (consume, give_item_to, ...).
+    // The game reported the result of one of core's own dialogue actions (consume, give_item_to, ...).
     public const CORE_ACTION_COMPLETED = 'core.action.completed';
-    // API 1.8: a playthrough copy was stored or restored, and a playthrough was deleted.
+    // A playthrough copy was stored or restored, and a playthrough was deleted.
     public const PLAYTHROUGH_COPIED = 'playthrough.copied';
     public const PLAYTHROUGH_DELETED = 'playthrough.deleted';
-    // Plugin API 2: a turn the game asked an NPC to take for this plugin (CHIM_API.RequestTurn); only the
+    // Since plugin API 2.0: a turn the game asked an NPC to take for this plugin (CHIM_API.RequestTurn); only the
     // plugin that owns the event type runs it, and it answers with speak() or skip().
     public const PLUGIN_TURN_REQUESTED = 'plugin.turn.requested';
-    // Plugin API 2: how one of the plugin's turns ended, once per turn id; only the owner hears it.
+    // Since plugin API 2.0: how one of the plugin's turns ended, once per turn id; only the owner hears it.
     public const PLUGIN_TURN_COMPLETED = 'plugin.turn.completed';
-    // API 1.14: a dialogue line was really heard: the player's own line, or an NPC line the game reported as played
+    // A dialogue line was really heard: the player's own line, or an NPC line the game reported as played
     // (also when interrupted part way). game.event.recorded fires earlier, when the line is stored before playback.
     public const DIALOGUE_LINE_SPOKEN = 'dialogue.line.spoken';
 
