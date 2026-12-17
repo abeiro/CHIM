@@ -20,6 +20,14 @@
  * checkpoint at or before that time, with that checkpoint's variables; a reference the game no longer has is marked
  * stale, and a node that uses it fails with stale_ref. A load from before the script marks it rewound.
  *
+ * Power leaves use CHIM's own services. decide and ask start a model call beside the worker (NpcScriptAsks) and read
+ * its answer on a later run, so a slow model never holds the worker; decide takes its first option when the model
+ * gives no usable answer in time. remember adds a memory (source script), event records a context event, narrate
+ * voices a narrator line (or an improvised short narrator turn) and state sets an actor state fact. Each script may make
+ * at most MAX_MODEL_CALLS model calls (improvised narration included, at most MAX_MODEL_CALLS_PER_RUN started per run),
+ * MAX_MEMORIES memories, MAX_EVENTS events, MAX_NARRATIONS narrations and MAX_STATES state changes; texts take
+ * {{variable}} placeholders.
+ *
  * When a script ends, its game tasks are let go, player controls it took are given back, and with cleanup the
  * references it placed are disabled and deleted. Log lines use the channel NpcScript.
  */
@@ -27,14 +35,23 @@ declare(strict_types=1);
 
 namespace Chim\Managers\NpcPlanManager;
 
+use Chim\Core\DbManager\Dao\PluginGameDAO;
+use Chim\Core\Entities\System\Memory;
 use Chim\Lib\Logger;
+use Chim\Managers\ContextManager\ContextEventInput;
+use Chim\Managers\ContextManager\ContextManager;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\PluginManager\ActorStates;
+use Chim\Managers\PluginManager\Api\GameService;
 use Chim\Managers\PluginManager\CoreEvents;
+use Chim\Managers\PluginManager\HostGameService;
+use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ScheduleManager\ScheduleWorker;
 use Doctrine\DBAL\Connection;
 use DomainException;
+use InvalidArgumentException;
 use Throwable;
 
 final class NpcScriptInterpreter
@@ -58,19 +75,45 @@ final class NpcScriptInterpreter
     private const RUN_MS = 2500;
     // Functions that place a new reference, whose first argument is the base form.
     private const SPAWN_FUNCTIONS = ['placeatme', 'placeactoratme'];
+    // What one script may use of the power leaves in all, so a loop cannot flood models, memories or the context.
+    public const MAX_MODEL_CALLS = 4;
+    public const MAX_MODEL_CALLS_PER_RUN = 2;
+    public const MAX_MEMORIES = 8;
+    public const MAX_EVENTS = 8;
+    public const MAX_NARRATIONS = 20;
+    public const MAX_STATES = 20;
+    // Real seconds a decide or an ask waits for its model; a decide then takes its first option.
+    private const DECIDE_TIMEOUT_S = 20;
+    private const ASK_TIMEOUT_S = 60;
+    // As the plan's say step: spoken words per second of a narrator line, and the longest an improvised one may take.
+    private const WORDS_PER_SECOND = 2.5;
+    private const TURN_LIMIT_SECONDS = 120;
+    private const IMPROVISE_WORDS = 40;
+    // core_memory.source_type of a memory a script added.
+    public const MEMORY_SOURCE = 'script';
 
     private float $runStarted = 0.0;
+    private int $modelCallsThisRun = 0;
+    private NpcScriptAsks $asks;
+    private GameService $speech;
     // A papyrus or console node ran in this run and may have moved the game clock (a set hour, a wait), so this run's
     // clock reading is no longer safe to time a plan step from; such steps start on the next run.
     private bool $clockMoved = false;
 
-    /** The game calls, the store and the plan runner whose steps scripts reuse. */
+    /**
+     * The game calls, the store and the plan runner whose steps scripts reuse; the model calls and the narrator's
+     * speech of the power leaves (tests replace them).
+     */
     public function __construct(
         private readonly Connection $connection,
         private readonly GameRpcClient $game,
         private readonly NpcPlanStore $store,
         private readonly NpcPlanRunner $runner,
+        ?NpcScriptAsks $asks = null,
+        ?GameService $speech = null,
     ) {
+        $this->asks = $asks ?? new NpcScriptAsks();
+        $this->speech = $speech ?? new HostGameService(NpcPlanRunner::PLUGIN_ID);
     }
 
     /**
@@ -86,6 +129,7 @@ final class NpcScriptInterpreter
         }
         $this->runStarted = microtime(true);
         $this->clockMoved = false;
+        $this->modelCallsThisRun = 0;
         try {
             $script = $this->store->find($scriptId);
             if ($script === null || $script['playthrough_id'] !== $scope['playthrough_id']) {
@@ -283,6 +327,17 @@ final class NpcScriptInterpreter
                 $thread['op'] = ['kind' => 'sleep', 'until' => microtime(true) + $node['seconds']];
 
                 return true;
+            case 'decide':
+            case 'ask':
+                return $this->startAsk($script, $index, $node, $scope);
+            case 'narrate':
+                return $this->startNarration($script, $index, $node, $scope);
+            case 'remember':
+            case 'event':
+            case 'state':
+                $this->applyPower($script, $index, $node, $scope);
+
+                return true;
             default:
                 if ($this->clockMoved) {
                     // Not started, so it does not count against the script's instruction limit.
@@ -426,6 +481,10 @@ final class NpcScriptInterpreter
                 return true;
             case 'leaf':
                 return $this->pollLeaf($script, $index, $scope);
+            case 'ask':
+                return $this->pollAsk($script, $index, $scope);
+            case 'narrate':
+                return $this->pollNarration($script, $index, $scope);
             case 'call':
                 return $this->pollCall($script, $index, $scope);
             case 'console':
@@ -777,6 +836,331 @@ final class NpcScriptInterpreter
     }
 
     /**
+     * Starts a decide or ask node's model call beside the worker; a later run reads the answer (pollAsk). Past the
+     * script's model calls a decide takes its first option and an ask fails with model_limit; past this run's, the node
+     * starts on the next run.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function startAsk(array &$script, int $index, array $node, array $scope): bool
+    {
+        if ($this->modelCallsThisRun >= self::MAX_MODEL_CALLS_PER_RUN) {
+            // Not started: give the instruction back and start it on the next run.
+            $script['executed']--;
+
+            return false;
+        }
+        if (!$this->takeUse($script, 'model', self::MAX_MODEL_CALLS)) {
+            $this->askSettled($script, $index, $node, $scope, ['error' => 'model_limit']);
+
+            return true;
+        }
+        $this->modelCallsThisRun++;
+        $request = $node['type'] === 'decide'
+            ? ['kind' => 'decide', 'question' => $this->fill($script, $node['question']), 'options' => $node['options'],
+                'context' => $node['about'] === null ? [] : ['about' => $node['about']['name']]]
+            : ['kind' => 'talk', 'prompt' => $this->fill($script, $node['prompt']), 'max_words' => $node['max_words']];
+        $script['threads'][$index]['op'] = [
+            'kind' => 'ask', 'ask_id' => $script['plan_id'] . '-a' . (++$script['vars']['$calls']), 'node' => $node['path'],
+            'sent' => false, 'started' => microtime(true), 'request' => $request,
+        ];
+
+        return $this->pollAsk($script, $index, $scope);
+    }
+
+    /**
+     * A decide or ask: started once (written to the row first, so a lost run starts the same ask id again rather than
+     * a second one), then its answer is read until it comes or the node's time is up.
+     *
+     * @param array<string, mixed> $script
+     */
+    private function pollAsk(array &$script, int $index, array $scope): bool
+    {
+        $op = $script['threads'][$index]['op'];
+        $node = self::nodeAt($script['program'], $op['node']);
+        if (!$op['sent']) {
+            if (!$this->persist($script)) {
+                throw new GameRpcException('The script changed meanwhile.');
+            }
+            try {
+                $this->asks->start($op['ask_id'], $op['request']);
+            } catch (Throwable $error) {
+                Logger::log(Logger::WARNING, 'NpcScript', "npc_script_ask_not_started script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
+                $script['threads'][$index]['op'] = null;
+                $this->askSettled($script, $index, $node, $scope, ['error' => 'model_failed']);
+
+                return true;
+            }
+            $script['threads'][$index]['op']['sent'] = true;
+            Logger::log(Logger::INFO, 'NpcScript', "npc_script_ask script={$script['plan_id']} node={$node['path']} type={$node['type']} id={$op['ask_id']}");
+        }
+        $answer = $this->asks->result($op['ask_id']);
+        if ($answer === null) {
+            if (microtime(true) - $op['started'] <= ($node['type'] === 'decide' ? self::DECIDE_TIMEOUT_S : self::ASK_TIMEOUT_S)) {
+                return false;
+            }
+            $answer = ['error' => 'model_timeout'];
+        }
+        $this->asks->forget($op['ask_id']);
+        $script['threads'][$index]['op'] = null;
+        $this->askSettled($script, $index, $node, $scope, $answer);
+
+        return true;
+    }
+
+    /**
+     * A decide stores the model's choice, or its first option; an ask stores the text, or fails as its on_fail says.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     * @param array<string, mixed> $answer
+     */
+    private function askSettled(array &$script, int $index, array $node, array $scope, array $answer): void
+    {
+        if ($node['type'] === 'decide') {
+            $choice = in_array($answer['choice'] ?? null, $node['options'], true) ? $answer['choice'] : $node['options'][0];
+            $script['vars'][$node['into']] = $choice;
+            $this->log($script, $node['path'], "decided {$choice} (" . ($answer['error'] ?? $answer['reason'] ?? $answer['source'] ?? 'model') . ')');
+            $this->nextNode($script, $index, $scope);
+
+            return;
+        }
+        $text = is_string($answer['text'] ?? null) ? trim($answer['text']) : '';
+        if ($text === '') {
+            $this->nodeFailed($script, $index, $node, $scope, (string) ($answer['error'] ?? 'model_failed'));
+
+            return;
+        }
+        $script['vars'][$node['into']] = $text;
+        $this->nextNode($script, $index, $scope);
+    }
+
+    /**
+     * remember, event and state: one write through CHIM's own services, done at once. A refusal or a used-up limit
+     * fails the node as its on_fail says.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function applyPower(array &$script, int $index, array $node, array $scope): void
+    {
+        [$kind, $limit] = match ($node['type']) {
+            'remember' => ['memory', self::MAX_MEMORIES],
+            'event' => ['event', self::MAX_EVENTS],
+            default => ['state', self::MAX_STATES],
+        };
+        if (!$this->takeUse($script, $kind, $limit)) {
+            $this->nodeFailed($script, $index, $node, $scope, "{$kind}_limit");
+
+            return;
+        }
+        try {
+            $done = match ($node['type']) {
+                'remember' => $this->remember($script, $node, $scope),
+                'event' => $this->recordEvent($script, $node, $scope),
+                default => $this->setState($script, $node, $scope),
+            };
+        } catch (InvalidArgumentException $error) {
+            $this->nodeFailed($script, $index, $node, $scope, 'refused: ' . mb_substr($error->getMessage(), 0, 300));
+
+            return;
+        } catch (Throwable $error) {
+            Logger::log(Logger::WARNING, 'NpcScript', "npc_script_power_failed script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
+            $this->nodeFailed($script, $index, $node, $scope, "{$node['type']}_failed");
+
+            return;
+        }
+        Logger::log(Logger::INFO, 'NpcScript', "npc_script_{$node['type']} script={$script['plan_id']} node={$node['path']} " . mb_substr($done, 0, 200));
+        $this->nextNode($script, $index, $scope);
+    }
+
+    /**
+     * Adds a memory the NPC recalls like core's own copies (source script) at this game time, so a load from before it
+     * removes it. The key is the script and its memory count: the same memory again (a lost save, a rewind) is skipped.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function remember(array $script, array $node, array $scope): string
+    {
+        $text = mb_substr(trim($this->fill($script, $node['text'])), 0, NpcScriptValidator::MAX_TEXT);
+        if ($text === '') {
+            throw new InvalidArgumentException('the memory text is empty.');
+        }
+        $characterId = $node['npc']['character_id'];
+        $added = Memory::recordCopies([[
+            'playthrough_id' => $scope['playthrough_id'], 'gamets' => $scope['gamets'], 'gametm' => 0,
+            'source_type' => self::MEMORY_SOURCE, 'source_key' => $script['plan_id'] . ':m' . $script['vars']['$used']['memory'],
+            'source_id' => null, 'owner_character_id' => $characterId, 'character_ids' => [$characterId], 'location_id' => null,
+            'text' => $text, 'tags' => '', 'plugin_id' => null,
+        ]]);
+
+        return "npc={$characterId}" . ($added === 1 ? '' : ' already_stored');
+    }
+
+    /**
+     * Records a context event at this game time, as the game's own events are, so NPCs hear of it and triggers see it.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function recordEvent(array $script, array $node, array $scope): string
+    {
+        $event = ContextManager::createDefault()->record(ContextEventInput::fromArray([
+            'playthrough_id' => $scope['playthrough_id'], 'event_type' => $node['event_type'], 'gamets' => $scope['gamets'], 'gametm' => 0,
+            'payload' => array_map(fn (mixed $value): mixed => is_string($value) ? $this->fill($script, $value) : $value, $node['fields']),
+            'characters_present' => array_map(static fn (array $character): array => isset($character['player'])
+                ? ['rid' => RuntimeId::PLAYER, 'role' => $character['role']] : $character, $node['actors']),
+        ]));
+
+        return "type={$node['event_type']} event={$event->getId()}";
+    }
+
+    /**
+     * Sets or clears an actor state fact for this load (with minutes) or until cleared, as CHIM_API.SetActorState does.
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function setState(array $script, array $node, array $scope): string
+    {
+        $form = $node['npc']['form'];
+        $rid = NpcScriptValidator::isPlayer($form) ? RuntimeId::PLAYER : ActorStates::ridOf(null, ['plugin' => $form['plugin'], 'refid' => $form['id']]);
+        if ($rid === null) {
+            throw new InvalidArgumentException("{$node['npc']['name']} has no reference in this load.");
+        }
+        $value = trim($this->fill($script, $node['value']));
+        ActorStates::set($scope['playthrough_id'], $scope['session_id'], $rid, $node['key'], $value, ($node['minutes'] ?? 0) * 60);
+
+        return "rid={$rid} key={$node['key']}" . ($value === '' ? ' cleared' : '');
+    }
+
+    /**
+     * narrate: a narrator line voiced as written, done once its words had time to be spoken, or an improvised short
+     * narrator turn, done when the game says it was spoken. Written to the row before it is sent, so a lost run does not
+     * narrate twice (see pollNarration).
+     *
+     * @param array<string, mixed> $script
+     * @param array<string, mixed> $node
+     */
+    private function startNarration(array &$script, int $index, array $node, array $scope): bool
+    {
+        $improvise = $node['mode'] === 'improvise';
+        if ($improvise && $this->modelCallsThisRun >= self::MAX_MODEL_CALLS_PER_RUN) {
+            $script['executed']--;
+
+            return false;
+        }
+        if (!$this->takeUse($script, $improvise ? 'model' : 'narration', $improvise ? self::MAX_MODEL_CALLS : self::MAX_NARRATIONS)) {
+            $this->nodeFailed($script, $index, $node, $scope, $improvise ? 'model_limit' : 'narration_limit');
+
+            return true;
+        }
+        $this->modelCallsThisRun += $improvise ? 1 : 0;
+        $text = $this->fill($script, $node['text']);
+        $script['threads'][$index]['op'] = ['kind' => 'narrate', 'node' => $node['path'], 'until' => null, 'turn_id' => null];
+        if (!$this->persist($script)) {
+            throw new GameRpcException('The script changed meanwhile.');
+        }
+        $op = &$script['threads'][$index]['op'];
+        try {
+            if ($improvise) {
+                $op['turn_id'] = $this->speech->startTurn(GameService::NARRATOR, "Narrate one short line, in your own words, about this: {$text}",
+                    ['length' => GameService::SHORT, 'max_words' => self::IMPROVISE_WORDS]);
+                $op['until'] = time() + self::TURN_LIMIT_SECONDS;
+            } elseif ($this->speech->say(GameService::NARRATOR, mb_substr($text, 0, NpcScriptValidator::MAX_NARRATION))) {
+                $op['until'] = time() + (int) ceil(count(preg_split('/\s+/u', trim($text)) ?: []) / self::WORDS_PER_SECOND) + 1;
+            }
+        } catch (Throwable $error) {
+            Logger::log(Logger::WARNING, 'NpcScript', "npc_script_narrate_failed script={$script['plan_id']} node={$node['path']} (" . $error::class . ')');
+        }
+        if ($op['until'] === null) {
+            $op = null;
+            unset($op);
+            $this->nodeFailed($script, $index, $node, $scope, 'narrate_not_delivered');
+
+            return true;
+        }
+        Logger::log(Logger::INFO, 'NpcScript', "npc_script_narrate script={$script['plan_id']} node={$node['path']} mode={$node['mode']}");
+
+        return true;
+    }
+
+    /**
+     * A narrator line runs until its words had time; an improvised turn until the game reports it spoken. A narration
+     * whose run lost its save (no time set) may have been spoken, so it is not sent again.
+     *
+     * @param array<string, mixed> $script
+     */
+    private function pollNarration(array &$script, int $index, array $scope): bool
+    {
+        $op = $script['threads'][$index]['op'];
+        $node = self::nodeAt($script['program'], $op['node']);
+        $failed = null;
+        if ($op['until'] === null) {
+            $this->log($script, $op['node'], 'the narration was not confirmed; not sent again');
+        } elseif ($op['turn_id'] !== null) {
+            $status = PluginGameDAO::findRequest($op['turn_id'])['status'] ?? 'dropped';
+            if (in_array($status, ['skipped', 'failed', 'expired', 'dropped'], true)) {
+                $failed = "turn_{$status}";
+            } elseif ($status !== 'succeeded') {
+                if (time() <= $op['until']) {
+                    return false;
+                }
+                $failed = 'turn_timeout';
+            }
+        } elseif (time() < $op['until']) {
+            return false;
+        }
+        $script['threads'][$index]['op'] = null;
+        if ($failed !== null) {
+            $this->nodeFailed($script, $index, $node, $scope, $failed);
+        } else {
+            $this->nextNode($script, $index, $scope);
+        }
+
+        return true;
+    }
+
+    /**
+     * Counts one use of a power with a per-script limit; false, counting nothing, once the script used them all. The
+     * counts are variables, so a rewind gives back what the rewound part used.
+     *
+     * @param array<string, mixed> $script
+     */
+    private function takeUse(array &$script, string $kind, int $limit): bool
+    {
+        $used = (int) ($script['vars']['$used'][$kind] ?? 0);
+        if ($used >= $limit) {
+            return false;
+        }
+        $script['vars']['$used'][$kind] = $used + 1;
+
+        return true;
+    }
+
+    /**
+     * A power node's text with each {{name}} replaced by that variable's value (true/false, a number, text, or a form's
+     * name); a variable not set is left empty.
+     *
+     * @param array<string, mixed> $script
+     */
+    private function fill(array $script, string $text): string
+    {
+        return preg_replace_callback('/\{\{([A-Za-z_][A-Za-z0-9_]{0,31})\}\}/', static function (array $match) use ($script): string {
+            $value = $script['vars'][strtolower($match[1])] ?? null;
+
+            return match (true) {
+                is_bool($value) => $value ? 'true' : 'false',
+                is_scalar($value) => (string) $value,
+                self::isForm($value) => (string) ($value['name'] ?? $value['label'] ?? ''),
+                default => '',
+            };
+        }, $text) ?? $text;
+    }
+
+    /**
      * A node that failed: skip goes on with the next node; abort ends the script failed, naming the node.
      *
      * @param array<string, mixed> $script
@@ -1001,6 +1385,8 @@ final class NpcScriptInterpreter
             $this->releaseCall($op['call_id'], $scope);
         } elseif (($op['kind'] ?? null) === 'watch' && $op['sent']) {
             $this->releaseWatch($op['watch_id'], $scope);
+        } elseif (($op['kind'] ?? null) === 'ask') {
+            $this->asks->forget($op['ask_id']);
         }
         if ($thread['release'] !== null) {
             try {

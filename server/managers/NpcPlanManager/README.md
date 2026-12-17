@@ -13,7 +13,7 @@ follow them.
 | `NpcPlans.php` | Create, report and cancel, for the assistant tools. |
 | `../../workers/NpcPlan/NpcPlanWorker.php` | The `npc-plan` worker: one clock reading, then up to 10 plans or scripts per run. |
 | `client/src/features/schedule/NpcPlanRpc.{h,cpp}` | The game side of `follow_player`, `approach` and `give`. |
-| `NpcScriptValidator.php`, `NpcScriptInterpreter.php`, `NpcScripts.php`, `script-help.md` | NPC scripts; see [NPC scripts](#npc-scripts). |
+| `NpcScriptValidator.php`, `NpcScriptInterpreter.php`, `NpcScripts.php`, `script-help.md`, `NpcScriptAsks.php`, `../../bin/npc-script-ask.php` | NPC scripts; see [NPC scripts](#npc-scripts). |
 | `NpcScriptLibrary.php`, `NpcScriptTriggers.php` | Saved scripts and triggers; see [Saved scripts](#saved-scripts) and [Triggers](#triggers). |
 | `client/src/features/script/ScriptRpc.{h,cpp}` | The game side of NPC scripts (`script.*`). |
 
@@ -132,7 +132,7 @@ which the assistant reads through `npc_script_help`.
 - `npc_script_status {script_id | name}`: status, each thread's place and wait, the variables and the script's log;
   with nothing, the playthrough's scripts.
 - `npc_script_cancel {script_id | name}`.
-- `npc_script_help {topic}`: `language`, `papyrus` (about 25 common signatures), `examples`, `saved` or `triggers`.
+- `npc_script_help {topic}`: `language`, `powers`, `papyrus` (about 25 common signatures), `examples`, `saved` or `triggers`.
 - Saved scripts and triggers: see below.
 - `papyrus_describe {script, function?}`: live signatures from the running game, mods' scripts included.
 
@@ -167,6 +167,14 @@ active plan or script claims (`character_id = ? OR actors @> ARRAY[?]::bigint[]`
 - `parallel` starts a thread per branch; `join any` stops the others (their calls, watches and game tasks are let go).
 - Limits: 200 nodes, depth 6, 6 branches, `times` 100, `until` 500 rounds, 5000 instructions, 8 calls running per script
   (32 in the game), 5 active scripts per playthrough, 2 hours, 20 placed references.
+- Power leaves (topic `powers`): `decide` and `ask` write their request to `cache/npc-script-asks/` and launch
+  `bin/npc-script-ask.php` (`NpcScriptAsks`), which asks the decision model (`TypedChoice`) or the Global dialogue
+  connector (as a plugin talk ask does) and writes the answer file; later runs read it (decide: 20 s, then its first
+  option; ask: 60 s, then `model_timeout`). `remember` adds a `core_memory` copy with `source_type` `script` at the run's
+  game time (key `<script id>:m<n>`, so a repeat is skipped); `event` records `npc.action`, `player.action` or a plugin
+  type through `ContextManager::record`; `narrate` uses the narrator say or short turn of `HostGameService` (id
+  `chim-npc-plan`); `state` calls `ActorStates::set` (a bare key becomes `script.<key>`). Per script: 4 model calls (2
+  started per run), 8 memories, 8 events, 20 narrations and 20 state changes, counted in `vars.$used`.
 - Deny-list (checked when the script is stored and again with variables resolved before each call): `Delete`,
   `Disable`, `DisableNoWait`, `SetRace` and `Kill` on the player, `Debug.QuitGame`, `Game.QuitToMainMenu`; console
   `qqq`, `quitgame`, `save`, `load`, and `disable`/`markfordelete` on the player. `SetStage` and `Delete` on a plugin's
