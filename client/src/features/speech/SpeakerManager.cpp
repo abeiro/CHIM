@@ -144,10 +144,11 @@ namespace chim {
 
         constexpr RE::FormID IDLE_LUTE_START = 0x96F8D;
 
-        // Read the live scene only on the game thread, before playback and at each speech tick.
+        // Read the live scene only on the game thread, before playback and at each speech tick. Only the player
+        // ends a song: leaving the bard's cell, dying, or a new line or cancel (the stop generation). Combat does not.
         bool canPerform(RE::Actor* argActor) {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            return player && argActor && argActor != player && !player->IsInCombat() && !argActor->IsInCombat() &&
+            return player && argActor && argActor != player && !argActor->IsDead() &&
                 !player->IsDead() && player->GetParentCell() && player->GetParentCell() == argActor->GetParentCell();
         }
 
@@ -159,8 +160,8 @@ namespace chim {
         }
 
         // Game thread. Why an NPC line's speaker or NPC listener is busy in the game (Scene Safety), or nullptr.
-        // Lines of the player and the narrator, object NPCs, the game's own lines and bard songs (which
-        // replace the bard's performance scene) are never held.
+        // Lines of the player and the narrator, object NPCs, the game's own lines and bard songs with their
+        // introductions (which replace the bard's performance scene) are never held.
         const char* lineBusyReason(RE::FormID argSpeakerId, RE::FormID argListenerId, bool argGameLine, bool argBardSong) {
             if (argGameLine || argBardSong || argSpeakerId == SpeechLine::NARRATOR_ID || argSpeakerId == SpeechLine::PLAYER_ID) {
                 return nullptr;
@@ -1489,7 +1490,7 @@ namespace chim {
                             return;
                         }
                         // A scene or vanilla dialogue can still begin between the wait and this start.
-                        if (const auto* reason = lineBusyReason(line.speakerId, line.listenerId, line.gameLine, line.bardSong)) {
+                        if (const auto* reason = lineBusyReason(line.speakerId, line.listenerId, line.gameLine, line.bardSong || line.bardPerformance)) {
                             spdlog::info("speech_dropped_busy reason={} stage=start utterance_id={} {}", reason, line.utteranceId, playbackIds(line));
                             return;
                         }
@@ -1632,7 +1633,7 @@ namespace chim {
             performer = std::make_shared<RE::ActorHandle>();
             runOnGameThread([performer, originEpoch, id = argLine.speakerId]() {
                 auto* actor = isCurrent(originEpoch) ? speakerActor(id) : nullptr;
-                if (!canPerform(actor) || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
+                if (!canPerform(actor) || actor->IsInCombat() || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
                     actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
                     return;
                 }
@@ -1938,7 +1939,7 @@ namespace chim {
         }
         // The actors are read on the game thread. A task that times out counts as not busy, and the start
         // checks again; the answer is shared because such a task may still run after this wait returned.
-        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong]() {
+        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong || argLine.bardPerformance]() {
             auto answer = std::make_shared<std::atomic<const char*>>(nullptr);
             runOnGameThread([answer, speakerId, listenerId, gameLine, bard]() { answer->store(lineBusyReason(speakerId, listenerId, gameLine, bard)); });
             return answer->load();

@@ -6,9 +6,9 @@
   Canonical URLs (narrators-roster.js reads and keeps them; nothing is kept in a #hash):
     ?tab=narration                                   the most recent playthrough's directory (the script adds &playthrough=)
     ?tab=narration&playthrough=<uuid>                directory: narrator cards, then talking-object cards
-    ?tab=narration&playthrough=<uuid>&entity=<uuid>  one narrator's full-page editor, or a talking object's read-only page
+    ?tab=narration&playthrough=<uuid>&entity=<uuid>  one narrator's editor window over the directory, or a talking object's read-only one
     ?tab=narration&playthrough=<uuid>&entity=new     a new narrator (nothing is created until Save)
-  The directory lists the everyday tasks (create, voice preview, who narrates) above the cards.
+  The directory filters, selects and exports narrators like CHIM NPCs; Import and New narrator sit in the page head.
   Old ?tab=narrators URLs redirect here with their other arguments (ui/public/index.php). An unknown or malformed
   playthrough or entity shows "not found"; it never falls back to another record.
 

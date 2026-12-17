@@ -8,6 +8,11 @@
  * written. While its description has text it is what prompts show; a blank or
  * missing description, or removing the row, shows the supplied one again.
  * ItemDescriptionAdmin adds reviewed administration around these writes.
+ *
+ * The same table also holds the text CHIM generates for items the catalog does
+ * not describe (ItemVision), under origin ORIGIN_GAME_TEXT or ORIGIN_PICTURE.
+ * Only generation replaces a generated row; put() always writes manual or
+ * import, so saving one in the editor makes it the author's.
  */
 declare(strict_types=1);
 
@@ -20,6 +25,9 @@ use InvalidArgumentException;
 
 class ItemDescriptionCustom extends AbstractItemDescriptionCustom
 {
+    // origin of the rows CHIM generates: the game's own item text, and a picture's look in front of it.
+    public const ORIGIN_GAME_TEXT = 'game';
+    public const ORIGIN_PICTURE = 'picture';
     // The longest authored name and description, in characters.
     private const MAX_NAME_LENGTH = 255;
     private const MAX_DESCRIPTION_LENGTH = 4000;

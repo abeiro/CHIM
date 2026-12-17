@@ -162,7 +162,7 @@ final class SettingsProjectionTest extends TestCase
     public function testMigratedDataKeepsRuntimeOutcomes(): void
     {
         $this->db->update('core_profiles', ['metadata' => json_encode(['settings' => [self::WORDS => 120, self::BOOKS => false, self::GUIDANCE => '',
-            self::LANGUAGE => 'de', 'CONTEXT_MAX_EVENTS' => 40, ConfigManager::CONTEXT_INCLUDE_NEARBY_ITEMS => false]])], ['id' => 1]);
+            self::LANGUAGE => 'de', 'CONTEXT_MAX_EVENTS' => 40, ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => ['ground_items']]])], ['id' => 1]);
         $before = $this->preview();
         self::assertTrue($before['activation']['allowed']);
         self::assertArrayNotHasKey('pending', $before['activation']);
@@ -368,12 +368,12 @@ final class SettingsProjectionTest extends TestCase
     public function testWorkerAndObservationKeysArePinnedWithThePhpValue(): void
     {
         $this->db->update('core_profiles', ['metadata' => json_encode(['settings' => [
-            ConfigManager::MIDDLE_TERM_ENABLED => ' off ', ConfigManager::CONTEXT_INCLUDE_NEARBY_ITEMS => false,
+            ConfigManager::MIDDLE_TERM_ENABLED => ' off ', ConfigManager::CONTEXT_INCLUDE_TIME_SKIP => false,
         ]])], ['id' => 1]);
 
         $report = $this->preview();
         $this->assertRuntimeParity($report);
-        self::assertSame([ConfigManager::CONTEXT_INCLUDE_NEARBY_ITEMS => false, ConfigManager::MIDDLE_TERM_ENABLED => false], $report['proposed']['character_pins'][10]);
+        self::assertSame([ConfigManager::CONTEXT_INCLUDE_TIME_SKIP => false, ConfigManager::MIDDLE_TERM_ENABLED => false], $report['proposed']['character_pins'][10]);
         self::assertSame([], $report['parity']['mismatches']);
         // The old SQL skipped ' off ' and fell back to the default on. PHP and the pin keep the explicit off.
         self::assertSame([
@@ -575,9 +575,8 @@ final class SettingsProjectionTest extends TestCase
         self::assertFalse((new ConfigManager())->isOn($key, 14));
         self::assertFalse((new ConfigManager())->rechatActionsEnabled(14));
 
-        // Observation keeps NPC, profile and global scope on the same live join.
-        $this->global(ConfigManager::CONTEXT_INCLUDE_NEARBY_ITEMS, true);
-        $this->replaceNpcSettings(13, [self::WORDS => 50, ConfigManager::CONTEXT_INCLUDE_NEARBY_ITEMS => false]);
+        // Observation reads the NPC's Prompt sections list, the one control for these parts.
+        $this->replaceNpcSettings(13, [self::WORDS => 50, ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS => ['ground_items']]);
         $this->entityManager->clear();
         self::assertFalse((new ConfigManager())->nearbyItemsEnabled(13));
         self::assertTrue((new ConfigManager())->nearbyItemsEnabled(14));

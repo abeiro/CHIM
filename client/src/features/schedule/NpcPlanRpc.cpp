@@ -220,6 +220,11 @@ namespace chim {
             if (!target || target == actor) {
                 return RpcOutcome::failure("target_not_found", "No living actor of that name is near the NPC.");
             }
+            // Only the Follow Actor order reliably walks an NPC to another actor, and it reaches FollowActor::RANGE;
+            // a farther walk never arrived in game, so the plan travels to the recipient's place first.
+            if (!target->IsPlayerRef() && ActorApproach::distance(actor, target) > FollowActor::RANGE) {
+                return RpcOutcome::failure("target_too_far", "The actor is too far from the NPC; add a travel step to their place first.");
+            }
             // A plan walk would replace an order the player gave, so the step is refused while one holds; the
             // player's Follow is used as it is for a walk to the player.
             if (CompanionOrders::get().holdsOtherOrder(*actor, target->IsPlayerRef())) {

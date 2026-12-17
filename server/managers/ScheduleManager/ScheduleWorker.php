@@ -374,6 +374,19 @@ final class ScheduleWorker
         $next['target_rid'] = $target;
         $next['phase'] = $reply['mode'] === 'stay' ? 'stay_active' : 'travel_active';
         $next['present'] = ($reply['package_observed'] ?? false) && ($reply['within_radius'] ?? false);
+        // Nobody sees a distant NPC arrive. Once its whole walk has passed, counted from a late start too, the game
+        // moves it to the marker off-screen as Background Life does. It refuses while either is near the player.
+        $walk = $o['arrives_at'] - $o['travel_starts_at'];
+        if ($next['phase'] === 'travel_active' && ($reply['actor_loaded'] ?? true) === false && empty($run['offscreen_unsupported'])
+            && $now >= max($o['arrives_at'], $run['requested_at'] + $walk)) {
+            try {
+                $this->broker->arrive(...$args);
+            } catch (GameCallFailedException $refusal) {
+                if (in_array($refusal->errorCode, ['unknown_method', 'unsupported_runtime'], true)) {
+                    $next['offscreen_unsupported'] = true;
+                }
+            }
+        }
         if ($next !== $run) {
             $this->save($scope, $next);
         }

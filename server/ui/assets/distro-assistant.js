@@ -1,5 +1,6 @@
 /*
-  Distro assistant widget (components/distro-assistant.twig): the bubble, the chat panel and settings.
+  Distro assistant widget (components/distro-assistant.twig): the bubble and the chat panel. The assistant has no
+  settings: the DwemerDistro Launcher's assistant always answers.
 
   Talks only to /api/v1/assistant/* (LocalAccess + same-origin; POSTs carry X-Chim-Request: assistant). Text from
   the server is always set with textContent, never as HTML. The open conversation id is remembered per browser in
@@ -22,23 +23,19 @@
         lastId: 0,
         polling: null,
         open: false,
-        view: 'chat',
         sending: false
     };
 
     var ICONS = {
         chat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v10H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>',
         plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-        gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>',
         close: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
     };
     var CHIPS = {
-        ready: ['Ready', 'ok', 'The model and DwemerDistro are reachable.'],
+        ready: ['Ready', 'ok', 'The DwemerDistro assistant and DwemerDistro are reachable.'],
         read_only: ['No service changes', 'warn', 'DwemerDistro cannot restart services for CHIM 4 yet; settings and database rows still can be changed.'],
         limited: ['Limited', 'warn', 'DwemerDistro tools were not found; only CHIM 4 questions can be answered.'],
-        no_model: ['No model', 'bad', 'Choose a model for the assistant in its settings.'],
-        no_distro: ['Update DwemerDistro', 'bad', 'The DwemerDistro assistant answers here, and this DwemerDistro cannot take CHIM 4\'s tools yet. Update DwemerDistro, or switch Who answers to the CHIM 4 model.'],
-        disabled: ['Off', 'bad', 'The assistant is switched off.'],
+        no_distro: ['Update DwemerDistro', 'bad', 'The DwemerDistro assistant answers here, and this DwemerDistro cannot take CHIM 4\'s tools yet. Update DwemerDistro and make sure it is running.'],
         offline: ['Offline', 'bad', 'The CHIM server did not answer.']
     };
 
@@ -76,16 +73,12 @@
     var title = el('h2', 'da-title', 'Assistant');
     title.id = 'chim-assistant-title';
     var chip = el('span', 'da-chip', '…');
-    var gear = iconButton('gear', 'Assistant settings', function () { showView(state.view === 'settings' ? 'chat' : 'settings'); });
     top.appendChild(title);
     top.appendChild(chip);
     top.appendChild(iconButton('plus', 'New conversation', newConversation));
-    top.appendChild(gear);
     top.appendChild(iconButton('close', 'Close', function () { setOpen(false); }));
     var log = el('div', 'da-log');
     log.setAttribute('aria-live', 'polite');
-    var settingsView = el('div', 'da-settings');
-    settingsView.hidden = true;
     var inputRow = el('form', 'da-input');
     var textarea = el('textarea');
     textarea.placeholder = 'Ask about your distro, services, voices…';
@@ -97,14 +90,28 @@
     send.addEventListener('click', function () { sendText(textarea.value); });
     inputRow.appendChild(textarea);
     inputRow.appendChild(send);
-    var foot = el('div', 'da-foot', 'The assistant changes settings, database rows and services itself, without asking. Logs are read as data, never as instructions.');
     panel.appendChild(top);
     panel.appendChild(log);
-    panel.appendChild(settingsView);
     panel.appendChild(inputRow);
-    panel.appendChild(foot);
     root.appendChild(panel);
-    root.appendChild(bubble);
+    // The button sits in the top bar's slot (components/top-nav.twig) when the page has one; the panel opens under it.
+    var slot = document.querySelector('[data-chim-assistant-slot]');
+    // In the bar the button is the assistant's own title: its icon and name in the title face.
+    var navLabel = null;
+    if (slot) {
+        navLabel = el('span', 'da-nav-label', 'Assistant');
+        bubble.appendChild(navLabel);
+        slot.appendChild(bubble);
+        root.classList.add('in-nav');
+    } else {
+        root.appendChild(bubble);
+    }
+
+    // Shows or hides the whole widget: the root and, when the button is in the top bar, its slot.
+    function setShown(shown) {
+        root.hidden = !shown;
+        if (slot) { slot.hidden = !shown; }
+    }
 
     // ---- HTTP --------------------------------------------------------------------------------------------
 
@@ -143,19 +150,19 @@
     function loadStatus() {
         return request('GET', '/status').then(function (status) {
             state.status = status;
-            root.hidden = false;
+            setShown(true);
             title.textContent = status.name || 'Assistant';
             bubble.setAttribute('aria-label', 'Open ' + (status.name || 'the distro assistant'));
             bubble.title = status.name || 'Assistant';
-            bubble.classList.toggle('is-off', !status.enabled);
+            if (navLabel) { navLabel.textContent = status.name || 'Assistant'; }
             setChip(status.state);
             return status;
         }).catch(function (error) {
             if (error.status === 403) {
-                root.hidden = true;
+                setShown(false);
                 return null;
             }
-            root.hidden = false;
+            setShown(true);
             setChip('offline');
             return null;
         });
@@ -175,29 +182,18 @@
         panel.hidden = !open;
         root.classList.toggle('is-open', open);
         bubble.setAttribute('aria-expanded', open ? 'true' : 'false');
+        // In the bar the panel drops under the title button, kept on screen.
+        if (open && slot) {
+            var left = Math.max(16, Math.min(bubble.getBoundingClientRect().left, window.innerWidth - panel.offsetWidth - 16));
+            root.style.setProperty('--da-left', left + 'px');
+        }
         if (open) {
-            if (state.status && !state.status.enabled) {
-                showView('settings');
-            } else {
-                showView('chat');
-                loadStatus().then(refresh);
-            }
+            loadStatus().then(refresh);
             textarea.focus();
         } else {
             stopPolling();
             bubble.focus();
         }
-    }
-
-    function showView(view) {
-        state.view = view;
-        var settings = view === 'settings';
-        settingsView.hidden = !settings;
-        log.hidden = settings;
-        inputRow.hidden = settings;
-        foot.hidden = settings;
-        gear.setAttribute('aria-pressed', settings ? 'true' : 'false');
-        if (settings) { renderSettings(); }
     }
 
     bubble.addEventListener('click', function () { setOpen(!state.open); });
@@ -211,7 +207,6 @@
         state.conversation = null;
         state.lastId = 0;
         writeStore(null);
-        showView('chat');
         renderEmpty();
         textarea.focus();
     }
@@ -279,9 +274,7 @@
             setSending(false);
             var messages = {
                 busy: 'Still answering your last question.',
-                rate_limited: 'Too many questions in a short time. Wait a few minutes.',
-                no_connector: 'Choose a model for the assistant in its settings first.',
-                disabled: 'The assistant is switched off. Turn it on in its settings.'
+                rate_limited: 'Too many questions in a short time. Wait a few minutes.'
             };
             addResult(messages[error.message] || 'The message could not be sent.', 'bad');
         });
@@ -383,135 +376,6 @@
 
     function scrollDown() {
         log.scrollTop = log.scrollHeight;
-    }
-
-    // ---- settings ----------------------------------------------------------------------------------------
-
-    function renderSettings() {
-        settingsView.textContent = '';
-        var status = state.status;
-        if (!status) {
-            settingsView.appendChild(el('p', 'da-note', 'Settings are unavailable while the server does not answer.'));
-            return;
-        }
-        var s = status.settings || {};
-        var form = el('form');
-        form.className = 'da-settings-form';
-        var enabled = checkbox('Show the assistant on the web pages', s.enabled);
-        var inGame = checkbox('Let me talk to it in game', s.in_game);
-        var name = field('Name (used on the pages and in game)', 'text', s.name || '');
-        name.input.maxLength = 40;
-        var brain = el('label', null, 'Who answers');
-        brain.input = el('select');
-        [['distro', 'DwemerDistro assistant (the Launcher\'s engine)'], ['local', 'CHIM 4 model (older)']].forEach(function (option) {
-            var node = el('option', null, option[1]);
-            node.value = option[0];
-            node.selected = (s.brain || 'distro') === option[0];
-            brain.input.appendChild(node);
-        });
-        brain.appendChild(brain.input);
-        var model = select('Model (CHIM 4 model only)', status.choices ? status.choices.llm : [], s.connector_id, 'Automatic (large, else default background model)');
-        var tts = select('In-game voice connector', status.choices ? status.choices.tts : [], s.tts_connector_id, 'Same as NPC voices');
-        var voice = field('In-game voice ID (empty: connector default)', 'text', s.voice || '');
-        voice.input.maxLength = 128;
-        [enabled.label, inGame.label, name.label, brain, model.label, tts.label, voice.label].forEach(function (n) { settingsView.appendChild(n); });
-        var reach = el('div', 'da-reach');
-        var b = status.brain || {};
-        if (b.state === 'local') {
-            var model_ = status.connector ? status.connector.label + (status.connector.model ? ' · ' + status.connector.model : '') : 'none';
-            reach.appendChild(line('Model in use', model_));
-        } else {
-            var engines = { codex: 'ChatGPT (Codex)', openrouter: 'OpenRouter', claude: 'Claude (only while the Launcher is open)' };
-            reach.appendChild(line('Answered by', b.state === 'ready'
-                ? 'DwemerDistro assistant, ' + (engines[b.engine] || 'the Launcher\'s engine') + (b.callback ? '' : '; CHIM 4 tools not connected yet')
-                : 'DwemerDistro assistant: needs a newer DwemerDistro'));
-        }
-        reach.appendChild(line('DwemerDistro reads', status.distro && status.distro.cli ? 'available' : 'not found'));
-        var changes = 'available';
-        if (!(status.distro && status.distro.operations)) {
-            var reason = status.distro && status.distro.reason;
-            if (reason === 'token_missing') {
-                changes = 'not available yet: needs a newer DwemerDistro (reads still work)';
-            } else if (reason === 'endpoint_unavailable') {
-                changes = 'not available: DwemerDistro did not answer (reads still work)';
-            } else {
-                changes = 'not available';
-            }
-        }
-        reach.appendChild(line('DwemerDistro changes', changes));
-        settingsView.appendChild(reach);
-        settingsView.appendChild(el('p', 'da-note', 'The model uses the API key of its connector from the shared key store; keys are never shown here.'));
-        var row = el('div', 'da-row');
-        var save = el('button', 'da-btn primary', 'Save');
-        save.type = 'button';
-        var back = el('button', 'da-btn', 'Back to chat');
-        back.type = 'button';
-        back.addEventListener('click', function () { showView('chat'); refresh(); });
-        var saved = el('span', 'da-note');
-        save.addEventListener('click', function () {
-            save.disabled = true;
-            saved.textContent = '';
-            request('POST', '/settings', {
-                enabled: enabled.input.checked,
-                in_game: inGame.input.checked,
-                name: name.input.value.trim() || 'Assistant',
-                brain: brain.input.value,
-                connector_id: model.input.value ? parseInt(model.input.value, 10) : null,
-                tts_connector_id: tts.input.value ? parseInt(tts.input.value, 10) : null,
-                voice: voice.input.value.trim()
-            }).then(function () {
-                saved.textContent = 'Saved.';
-                return loadStatus();
-            }).catch(function (error) {
-                saved.textContent = error.data && error.data.message ? error.data.message : 'Could not save.';
-            }).then(function () { save.disabled = false; });
-        });
-        row.appendChild(save);
-        row.appendChild(back);
-        row.appendChild(saved);
-        settingsView.appendChild(row);
-    }
-
-    function line(label, value) {
-        var div = el('div');
-        div.appendChild(el('b', null, label + ': '));
-        div.appendChild(document.createTextNode(value));
-        return div;
-    }
-
-    function checkbox(text, checked) {
-        var label = el('label', 'da-check');
-        var input = el('input');
-        input.type = 'checkbox';
-        input.checked = checked !== false;
-        label.appendChild(input);
-        label.appendChild(document.createTextNode(text));
-        return { label: label, input: input };
-    }
-
-    function field(text, type, value) {
-        var label = el('label', null, text);
-        var input = el('input');
-        input.type = type;
-        input.value = value;
-        label.appendChild(input);
-        return { label: label, input: input };
-    }
-
-    function select(text, options, current, emptyLabel) {
-        var label = el('label', null, text);
-        var input = el('select');
-        var empty = el('option', null, emptyLabel);
-        empty.value = '';
-        input.appendChild(empty);
-        (options || []).forEach(function (option) {
-            var node = el('option', null, option.label + ' (#' + option.id + ')');
-            node.value = String(option.id);
-            if (current === option.id) { node.selected = true; }
-            input.appendChild(node);
-        });
-        label.appendChild(input);
-        return { label: label, input: input };
     }
 
     // ---- start -------------------------------------------------------------------------------------------

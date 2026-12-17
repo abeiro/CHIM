@@ -93,7 +93,7 @@ try {
         // The order is a JEV choice on the global Decisions connector. A chat Director model is not a fallback.
         $connectorId = ConfigManager::usableDecisionConnectorId($config->get(ConfigManager::LLM_DECISIONS));
         if ($connectorId === null) {
-            return 'Choose a JEV Decisions connector in Global Settings.';
+            return 'Choose a Decision connector in Global Settings.';
         }
         $request = $messages->createRequest(DialogueRechat::scope($input), $input);
         $actor = RuntimeReferenceResolver::createDefault()->resolve(ActorReferenceResolver::REFERENCE_TYPE, $rid->value, $request->requestId);

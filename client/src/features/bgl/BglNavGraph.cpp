@@ -1,5 +1,5 @@
-// The Background Life navmesh graph: copied from the game at kDataLoaded, completed with the plugin files' edge links on
-// a worker thread and uploaded to the server. See BglNavGraph.h.
+// The Background Life navmesh graph: read from the plugin files on a worker thread and uploaded to the server. See
+// BglNavGraph.h.
 #include "features/bgl/BglNavGraph.h"
 #include "features/bgl/NavmeshLinks.h"
 #include "net/ApiClient.h"
@@ -64,7 +64,7 @@ namespace chim {
         }
 
         // Reads the cache file; nothing when it is missing, damaged, of another version or of another load order.
-        std::optional<std::unordered_map<std::uint32_t, std::vector<std::uint32_t>>> readCache(const std::filesystem::path& argFile, std::uint64_t argKey) {
+        std::optional<BglNavGraph::Navmeshes> readCache(const std::filesystem::path& argFile, std::uint64_t argKey) {
             std::ifstream file(argFile, std::ios::binary);
             if (!file) {
                 return std::nullopt;
@@ -74,29 +74,32 @@ namespace chim {
             std::uint32_t version = 0;
             std::uint64_t key = 0;
             std::uint32_t count = 0;
-            if (!read(magic) || !read(version) || !read(key) || !read(count) || magic != CACHE_MAGIC || version != BglNavGraph::CACHE_VERSION
-                || key != argKey || count > 2 * BglNavGraph::MAX_NODES) {
+            std::uint32_t doorLinks = 0;
+            if (!read(magic) || !read(version) || !read(key) || !read(count) || !read(doorLinks) || magic != CACHE_MAGIC
+                || version != BglNavGraph::CACHE_VERSION || key != argKey || count > BglNavGraph::MAX_NODES) {
                 return std::nullopt;
             }
-            std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> links;
-            links.reserve(count);
-            for (std::uint32_t entry = 0; entry < count; ++entry) {
-                std::uint32_t id = 0;
+            BglNavGraph::Navmeshes navmeshes;
+            navmeshes.doorLinks = doorLinks;
+            navmeshes.list.resize(count);
+            for (auto& navmesh : navmeshes.list) {
+                std::uint32_t interior = 0;
                 std::uint32_t size = 0;
-                if (!read(id) || !read(size) || size > MAX_CACHE_LINKS) {
+                if (!read(navmesh.id) || !read(navmesh.frame) || !read(interior) || !read(navmesh.x) || !read(navmesh.y) || !read(navmesh.z)
+                    || !read(size) || size > MAX_CACHE_LINKS) {
                     return std::nullopt;
                 }
-                auto& targets = links[id];
-                targets.resize(size);
-                if (size > 0 && !file.read(reinterpret_cast<char*>(targets.data()), static_cast<std::streamsize>(size * sizeof(std::uint32_t)))) {
+                navmesh.interior = interior != 0;
+                navmesh.links.resize(size);
+                if (size > 0 && !file.read(reinterpret_cast<char*>(navmesh.links.data()), static_cast<std::streamsize>(size * sizeof(std::uint32_t)))) {
                     return std::nullopt;
                 }
             }
-            return links;
+            return navmeshes;
         }
 
         // Writes the cache file whole under another name first, so a failed write never leaves a damaged cache.
-        void writeCache(const std::filesystem::path& argFile, std::uint64_t argKey, const std::unordered_map<std::uint32_t, std::vector<std::uint32_t>>& argLinks) {
+        void writeCache(const std::filesystem::path& argFile, std::uint64_t argKey, const BglNavGraph::Navmeshes& argNavmeshes) {
             const auto partial = std::filesystem::path(argFile).concat(".part");
             {
                 std::ofstream file(partial, std::ios::binary | std::ios::trunc);
@@ -104,12 +107,18 @@ namespace chim {
                 write(CACHE_MAGIC);
                 write(BglNavGraph::CACHE_VERSION);
                 write(argKey);
-                write(static_cast<std::uint32_t>(argLinks.size()));
-                for (const auto& [id, targets] : argLinks) {
-                    write(id);
-                    write(static_cast<std::uint32_t>(std::min<std::size_t>(targets.size(), MAX_CACHE_LINKS)));
-                    file.write(reinterpret_cast<const char*>(targets.data()),
-                        static_cast<std::streamsize>(std::min<std::size_t>(targets.size(), MAX_CACHE_LINKS) * sizeof(std::uint32_t)));
+                write(static_cast<std::uint32_t>(argNavmeshes.list.size()));
+                write(static_cast<std::uint32_t>(argNavmeshes.doorLinks));
+                for (const auto& navmesh : argNavmeshes.list) {
+                    const auto size = static_cast<std::uint32_t>(std::min<std::size_t>(navmesh.links.size(), MAX_CACHE_LINKS));
+                    write(navmesh.id);
+                    write(navmesh.frame);
+                    write(static_cast<std::uint32_t>(navmesh.interior));
+                    write(navmesh.x);
+                    write(navmesh.y);
+                    write(navmesh.z);
+                    write(size);
+                    file.write(reinterpret_cast<const char*>(navmesh.links.data()), static_cast<std::streamsize>(size * sizeof(std::uint32_t)));
                 }
                 if (!file) {
                     spdlog::warn("bgl_nav_links_cache_failed reason=write file={}", argFile.string());
@@ -141,8 +150,8 @@ namespace chim {
     }
 
     void BglNavGraph::start() {
-        // Only the navigation map and the door references are read here, on the game thread; the files are read and the
-        // graph built on the worker.
+        // Only the load order is read here, on the game thread; the files are read and the graph built on the worker.
+        // The game's own navigation map (TES::navMeshInfoMap) is not used: it is built on first use and empty here.
         {
             std::lock_guard lock(mutex);
             if (started) {
@@ -152,55 +161,11 @@ namespace chim {
         }
         const auto began = Clock::now();
         auto*      data = RE::TESDataHandler::GetSingleton();
-        auto*      navigation = data && !data->GetFormArray<RE::NavMeshInfoMap>().empty() ? data->GetFormArray<RE::NavMeshInfoMap>()[0] : nullptr;
-        if (!navigation) {
-            spdlog::warn("bgl_nav_graph_unavailable reason=no_navigation_map");
+        if (!data) {
+            spdlog::warn("bgl_nav_graph_unavailable reason=no_data_handler");
             return;
         }
-        RE::BSTArray<RE::BSNavmeshInfo*> infos;
-        static_cast<RE::BSNavmeshInfoMap*>(navigation)->GetAllNavMeshInfo(infos);
-
         Input input;
-        input.navmeshes.reserve(infos.size());
-        // Each door reference and the navmeshes it stands on, to join a door to the navmesh of the door it leads to.
-        std::unordered_map<RE::FormID, std::vector<std::size_t>> navmeshesOfDoor;
-        std::vector<std::pair<std::size_t, RE::FormID>>          doors;
-        for (const auto* info : infos) {
-            const auto* cell = info ? skyrim_cast<RE::PathingCell*>(info->pathingCell.get()) : nullptr;
-            if (!cell) {
-                continue;
-            }
-            Navmesh navmesh;
-            navmesh.id = info->navMeshID;
-            navmesh.interior = cell->pathingCellInfo.worldSpaceID == 0;
-            navmesh.frame = navmesh.interior ? cell->pathingCellInfo.cellID.formID : cell->pathingCellInfo.worldSpaceID;
-            navmesh.x = info->approxLocation.x;
-            navmesh.y = info->approxLocation.y;
-            navmesh.z = info->approxLocation.z;
-            for (std::uint16_t index = 0; info->adjacentMeshesArray && index < info->adjacentMeshCount; ++index) {
-                navmesh.links.push_back(info->adjacentMeshesArray[index]);
-            }
-            for (std::uint16_t index = 0; info->connectedDoorsArray && index < info->connectedDoorCount; ++index) {
-                if (const auto* door = skyrim_cast<RE::PathingDoor*>(info->connectedDoorsArray[index].get())) {
-                    navmeshesOfDoor[door->doorID].push_back(input.navmeshes.size());
-                    doors.emplace_back(input.navmeshes.size(), door->doorID);
-                }
-            }
-            input.navmeshes.push_back(std::move(navmesh));
-        }
-        for (const auto& [index, doorId] : doors) {
-            const auto* door = RE::TESForm::LookupByID<RE::TESObjectREFR>(doorId);
-            const auto* teleport = door ? door->extraList.GetByType<RE::ExtraTeleport>() : nullptr;
-            const auto  linked = teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : RE::NiPointer<RE::TESObjectREFR>();
-            const auto  found = linked ? navmeshesOfDoor.find(linked->GetFormID()) : navmeshesOfDoor.end();
-            if (found == navmeshesOfDoor.end()) {
-                continue;
-            }
-            for (const auto other : found->second) {
-                input.navmeshes[index].links.push_back(input.navmeshes[other].id);
-                input.doorLinks++;
-            }
-        }
 
         // The load order, with where each plugin's records land in the running game.
         std::error_code error;
@@ -222,8 +187,7 @@ namespace chim {
         if (const auto logDirectory = SKSE::log::log_directory()) {
             input.cacheFile = *logDirectory / CACHE_FILE;
         }
-        spdlog::info("bgl_nav_graph_memory navmeshes={} doors={} door_links={} plugins={} ms={:.1f}", input.navmeshes.size(), doors.size(), input.doorLinks,
-            input.pluginNames.size(), millisecondsSince(began));
+        spdlog::info("bgl_nav_graph_start plugins={} ms={:.1f}", input.pluginNames.size(), millisecondsSince(began));
         worker = std::jthread([this, input = std::move(input)](std::stop_token argStop) mutable { run(argStop, std::move(input)); });
     }
 
@@ -239,8 +203,8 @@ namespace chim {
     void BglNavGraph::run(std::stop_token argStop, Input argInput) {
         // Build once, then check and upload for each server that becomes ready.
         const auto began = Clock::now();
-        const auto links = fileLinks(argInput, argStop);
-        if (!links || argStop.stop_requested() || !build(argInput, *links)) {
+        const auto graph = navmeshes(argInput, argStop);
+        if (!graph || argStop.stop_requested() || !build(argInput, *graph)) {
             return;
         }
         spdlog::info("bgl_nav_graph_ready signature={} bytes={} ms={:.0f}", signature, body.size(), millisecondsSince(began));
@@ -259,14 +223,14 @@ namespace chim {
         }
     }
 
-    std::optional<std::unordered_map<std::uint32_t, std::vector<std::uint32_t>>> BglNavGraph::fileLinks(const Input& argInput, std::stop_token argStop) {
+    std::optional<BglNavGraph::Navmeshes> BglNavGraph::navmeshes(const Input& argInput, std::stop_token argStop) {
         // A cache of the same plugins, sizes and times is used as it is; otherwise every plugin is read and the cache saved.
         const auto began = Clock::now();
         const auto key = cacheKey(argInput.pluginNames, argInput.pluginPaths);
         const auto keyHash = fnv(key);
         if (!key.empty() && argInput.cacheFile) {
             if (auto cached = readCache(*argInput.cacheFile, keyHash)) {
-                spdlog::info("bgl_nav_links_cached navmeshes={} ms={:.0f}", cached->size(), millisecondsSince(began));
+                spdlog::info("bgl_nav_links_cached navmeshes={} ms={:.0f}", cached->list.size(), millisecondsSince(began));
                 return cached;
             }
         }
@@ -278,22 +242,52 @@ namespace chim {
         for (const auto& [name, slot] : argInput.slots) {
             slots[name] = {slot.first, slot.second};
         }
-        auto result = NavmeshLinks::read(plugins, slots, argStop);
+        const auto result = NavmeshLinks::read(plugins, slots, argStop);
         if (result.stopped) {
             return std::nullopt;
         }
-        spdlog::info("bgl_nav_links_read plugins={} failed_plugins={} navmesh_records={} failed_records={} navmeshes={} ms={:.0f}", result.pluginsRead,
-            result.pluginsFailed, result.navmeshRecords, result.recordsFailed, result.links.size(), millisecondsSince(began));
-        if (!key.empty() && argInput.cacheFile && result.pluginsFailed == 0) {
-            writeCache(*argInput.cacheFile, keyHash, result.links);
+
+        // Each navmesh of the navigation map with its NAVI and NAVM links, then the navmeshes its doors lead to: a door
+        // joins its navmesh to the navmeshes of the door it leads to.
+        Navmeshes graph;
+        graph.list.reserve(result.navigation.size());
+        std::unordered_map<std::uint32_t, std::vector<std::size_t>> navmeshesOfDoor;
+        for (const auto& [id, info] : result.navigation) {
+            Navmesh navmesh{id, info.frame, info.interior, info.x, info.y, info.z, info.links};
+            if (const auto found = result.links.find(id); found != result.links.end()) {
+                navmesh.links.insert(navmesh.links.end(), found->second.begin(), found->second.end());
+            }
+            for (const auto door : info.doors) {
+                navmeshesOfDoor[door].push_back(graph.list.size());
+            }
+            graph.list.push_back(std::move(navmesh));
         }
-        return std::move(result.links);
+        for (const auto& [door, indexes] : navmeshesOfDoor) {
+            const auto teleport = result.teleports.find(door);
+            const auto found = teleport != result.teleports.end() ? navmeshesOfDoor.find(teleport->second) : navmeshesOfDoor.end();
+            if (found == navmeshesOfDoor.end()) {
+                continue;
+            }
+            for (const auto index : indexes) {
+                for (const auto other : found->second) {
+                    graph.list[index].links.push_back(graph.list[other].id);
+                    graph.doorLinks++;
+                }
+            }
+        }
+        spdlog::info("bgl_nav_links_read plugins={} failed_plugins={} navmeshes={} navmesh_records={} failed_records={} load_doors={} door_links={} ms={:.0f}",
+            result.pluginsRead, result.pluginsFailed, graph.list.size(), result.navmeshRecords, result.recordsFailed, result.teleports.size(), graph.doorLinks,
+            millisecondsSince(began));
+        if (!key.empty() && argInput.cacheFile && result.pluginsFailed == 0) {
+            writeCache(*argInput.cacheFile, keyHash, graph);
+        }
+        return graph;
     }
 
-    bool BglNavGraph::build(const Input& argInput, const std::unordered_map<std::uint32_t, std::vector<std::uint32_t>>& argFileLinks) {
+    bool BglNavGraph::build(const Input& argInput, const Navmeshes& argNavmeshes) {
         // Nodes in FormID order and edges as sorted pairs, so the same load order always gives the same signature.
         std::vector<const Navmesh*> navmeshes;
-        for (const auto& navmesh : argInput.navmeshes) {
+        for (const auto& navmesh : argNavmeshes.list) {
             navmeshes.push_back(&navmesh);
         }
         std::sort(navmeshes.begin(), navmeshes.end(), [](const Navmesh* argA, const Navmesh* argB) { return argA->id < argB->id; });
@@ -305,7 +299,6 @@ namespace chim {
         std::unordered_map<std::uint64_t, std::uint32_t>            frameIndex;
         std::vector<std::uint32_t>                                  frameOfNode;
         std::vector<std::pair<std::uint32_t, std::uint32_t>>        edges;
-        std::size_t                                                 fileEdges = 0;
         for (std::uint32_t index = 0; index < navmeshes.size(); ++index) {
             const auto& navmesh = *navmeshes[index];
             const auto  frameKey = (static_cast<std::uint64_t>(navmesh.interior) << 32) | navmesh.frame;
@@ -314,20 +307,11 @@ namespace chim {
                 frames.emplace_back(navmesh.frame, navmesh.interior);
             }
             frameOfNode.push_back(frame->second);
-            const auto addEdges = [&](const std::vector<std::uint32_t>& argTargets) {
-                std::size_t count = 0;
-                for (const auto target : argTargets) {
-                    const auto other = indexOf.find(target);
-                    if (other != indexOf.end() && other->second != index) {
-                        edges.emplace_back(std::min(index, other->second), std::max(index, other->second));
-                        count++;
-                    }
+            for (const auto target : navmesh.links) {
+                const auto other = indexOf.find(target);
+                if (other != indexOf.end() && other->second != index) {
+                    edges.emplace_back(std::min(index, other->second), std::max(index, other->second));
                 }
-                return count;
-            };
-            addEdges(navmesh.links);
-            if (const auto found = argFileLinks.find(navmesh.id); found != argFileLinks.end()) {
-                fileEdges += addEdges(found->second);
             }
         }
         std::sort(edges.begin(), edges.end());
@@ -393,8 +377,8 @@ namespace chim {
         payload += ']';
         signature = std::format("{:016x}", fnv(payload));
         body = std::format("{{\"type\":\"bgl.nav.graph\",\"signature\":\"{}\",", signature) + payload + "}";
-        spdlog::info("bgl_nav_graph_built nodes={} frames={} edges={} file_edges={} door_links={} components={} largest={} tamriel_largest={} tamriel_nodes={}",
-            navmeshes.size(), frames.size(), edges.size(), fileEdges, argInput.doorLinks, sizes.size(), largest(sizes), largest(tamrielSizes),
+        spdlog::info("bgl_nav_graph_built nodes={} frames={} edges={} door_links={} components={} largest={} tamriel_largest={} tamriel_nodes={}",
+            navmeshes.size(), frames.size(), edges.size(), argNavmeshes.doorLinks, sizes.size(), largest(sizes), largest(tamrielSizes),
             std::accumulate(tamrielSizes.begin(), tamrielSizes.end(), std::size_t{0}, [](std::size_t argSum, const auto& argEntry) { return argSum + argEntry.second; }));
         return true;
     }

@@ -53,7 +53,7 @@
         ['favorite',params => params.set('filter[npc_favorite]','1'),'Favorites','','⭐'],
         ['dynamic',params => params.set('filter[dynamic_profile]','1'),'Dynamic profile','','♻️'],
         ['locked',params => params.set('filter[lock_profile]','1'),'Locked','','🔒'],
-        ['middle_term',params => params.append('npc_own[]','middle_term'),'Middle-term memory','NPCs whose own setting turns Middle Term Memory on (inherited values do not count)','📃'],
+        ['middle_term',params => params.append('npc_own[]','middle_term'),'Recollections','NPCs whose own setting turns Recollections on (inherited values do not count)','📃'],
         ['auto_greeting',params => params.append('npc_own[]','auto_greeting'),'Auto Greeting','NPCs whose own setting turns Auto Greeting on (inherited values do not count)','👋'],
         ['created',params => params.set('npc_unbound','1'),'Created here','NPCs with no game actor: created or imported in this editor','🧬'],
     ];
@@ -317,7 +317,7 @@
     const playerVoiceSection = '<section class="panel player-voice-defaults" aria-labelledby="player-voice-title">'
         + '<h2 id="player-voice-title">Voice</h2>'
         + '<p class="muted player-card-note">Used in every playthrough. Each setting saves on its own.</p>'
-        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in generated speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#narration-inline">Dialogue › Stage directions</a>.</p>`
+        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in your own speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#group-global-prompt-rechat-Your-speech">Conversations › Player Voice</a>.</p>`
         + '<div id="player-voice"><p class="muted" role="status">Loading voice settings…</p></div></section>';
     // Every Player page state opens with the same short title. The character name under it is read-only game data.
     // Its actions box gets Export and Import once the Voice card has read its settings (renderPlayerVoice).
@@ -1088,7 +1088,7 @@
     // Guard unsaved drafts before replacing the current editor.
     const leaveBackground = () => {
         const unsaved = [backgroundDirty() && 'the player background', relationshipDirty() && 'the relationship', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
-            npcMemoryDirty() && (npcMemoryHeld() ? 'an unsettled middle-term memory save' : 'the middle-term memory edit'),
+            npcMemoryDirty() && (npcMemoryHeld() ? 'a pending save for Recollections' : 'the edit to Recollections'),
             window.ChimPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
         if (unsaved.length && !window.confirm(`Leave ${unsaved.join(' and ')}? Your unsaved changes will be lost.`)) return false;
         background = null;
@@ -3976,6 +3976,7 @@
 
     // Shared configuration summaries contain labels and presence flags, never API key material.
     const connectorSummaryHtml = (connectors) => Object.entries(connectors || {}).map(([name, item]) => {
+        if (name === 'Middle-term consolidation') name = 'Recollections';
         const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Application default profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
             llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
@@ -4061,7 +4062,7 @@
                 const saved = entry.override.value;
                 const missing = entry.override.present && !choices.some((option) => Number(option.id) === saved);
                 return '<select name="value">'
-                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a JEV connector' : 'Saved selection is invalid or missing') + '</option>' : '')
+                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
                     + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : jevOnly ? 'Off' : 'Inherit') + '</option>'
                     + choices.map((option) => '<option value="' + Number(option.id) + '"' + (Number(option.id) === saved ? ' selected' : '') + '>'
                         + escapeHtml(connectorOption(option)) + '</option>').join('')
@@ -4183,7 +4184,7 @@ ${escapeHtml(value)}</textarea>`;
             + routeRow(modeKey, 'Active chat mode')
             + unavailable(['Narrator dialogue'])
             + '</section><section class="routing-section"><h2>Background models</h2>'
-            + '<h3>Decisions</h3>' + routeRow('llm.decisions_connector_id', 'Decisions connector (JEV)')
+            + '<h3>Decisions</h3>' + routeRow('llm.decisions_connector_id', 'Decision connector')
             + unavailable(['Speech targeting', 'Scene classification', 'Quest-intent classification'])
             + '<h3>Player respeech</h3>' + routeRow('llm.player_respeech_connector_id', 'Player respeech model')
             + '<h3>Auto Chat</h3>' + routeRow('llm.player_auto_chat_connector_id', 'Auto Chat model')

@@ -112,8 +112,8 @@ final class NpcFactions
     /**
      * Returns the factions the answering NPC knows it belongs to: public and secret ones.
      *
-     * Empty while the NPC's own faction setting (context.include.listener_factions)
-     * is off. A trader whose vendor faction has no showable name is still told
+     * Empty while the NPC's Prompt sections list leaves character.groups out.
+     * A trader whose vendor faction has no showable name is still told
      * that it trades, unless the user hid that faction.
      *
      * @return list<array{name: string, description: string, secret: bool, trades: bool}>

@@ -355,8 +355,11 @@ The local or web-server-authenticated GET `/api/v1/edit/oghma-audit` returns
 ## NPC Oghma map
 
 The NPC editor's **Oghma map** tab draws every article one NPC can read in the
-active playthrough as a spider web: the NPC in the middle, then the groups of
-what opened each article, then their categories, then the articles. It reads
+active playthrough as a spider web: the NPC in the middle, the groups of what
+opened each article on the first ring, and each group's most telling articles
+fanned on the outer ring. Opening a group widens its strand into category arcs,
+"+N more" pages through the rest, and the list beside the web holds every
+article of the open strand. It reads
 like a prompt does (`OghmaManager::readerOf()` for the tags, the authored
 additions and active appends, `OghmaRules::selectArticle()` for the level),
 but over the whole catalog, so it runs only when the tab is opened. The NPC's

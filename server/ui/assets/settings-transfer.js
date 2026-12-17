@@ -39,7 +39,36 @@ window.ChimSettingsTransfer = (() => {
         'memory.recall.threshold','memory.recall.post_threshold','memory.recall.trigger_floor','memory.fts.threshold',
         'memory.recall.weight.recency','memory.recall.weight.people','memory.recall.weight.place','memory.recall.weight.emotion',
         'memory.recall.weight.importance','memory.recall.recency_half_life_days','memory.recall.time_labels',
-        'MEMORY_RECALL_THRESHOLD','MEMORY_POST_RECALL_THRESHOLD','MEMORY_FTS_THRESHOLD']);
+        'MEMORY_RECALL_THRESHOLD','MEMORY_POST_RECALL_THRESHOLD','MEMORY_FTS_THRESHOLD',
+        // The Prompt sections list replaced these switches; withRetiredPromptParts() keeps an off value.
+        'context.include.first_meeting','context.include.nearby_items','context.include.power_awareness',
+        'context.include.player_identity','context.include.listener_factions','context.include.nearby_actor_factions']);
+    // Each retired prompt-part switch, the Prompt sections part it became, and whether a profile could set it
+    // (ConfigManager::RETIRED_PROMPT_PART_SWITCHES).
+    const retiredPromptParts = {
+        'context.include.first_meeting':['first_meeting',true],
+        'context.include.nearby_items':['ground_items',true],
+        'context.include.power_awareness':['nearby_actors.power_awareness',false],
+        'context.include.player_identity':['player_identity',true],
+        'context.include.listener_factions':['character.groups',true],
+        'context.include.nearby_actor_factions':['nearby_actors.factions',true],
+    };
+    // An older file's retired switch saved as off adds its part to the file's Prompt sections list (or a copy of the
+    // default), so the part stays out after import. Returns whether it set the list.
+    const withRetiredPromptParts = (settings, global, known) => {
+        const key = 'context.prompt_excluded_sections';
+        let changed = false;
+        for (const [name, [section, scoped]] of Object.entries(retiredPromptParts)) {
+            const value = settings[name];
+            const off = value === false || ((typeof value === 'string' || typeof value === 'number')
+                && ['0','false','no','off'].includes(String(value).trim().toLowerCase()));
+            if (!off || (!global && !scoped)) continue;
+            const base = Array.isArray(settings[key]) ? settings[key] : (Array.isArray(known.get(key)?.default) ? known.get(key).default : []);
+            settings[key] = base.includes(section) ? base : [...base, section];
+            changed = true;
+        }
+        return changed;
+    };
     const retiredDropped = new WeakMap();
 
     // Checks one setting value against its catalog schema. The server checks it again when it is saved.
@@ -101,6 +130,7 @@ window.ChimSettingsTransfer = (() => {
         const known = new Map(definitions.map((entry) => [entry.key, entry]));
         const settings = data.settings;
         if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Invalid settings object.');
+        withRetiredPromptParts(settings, false, known);
         const dropped = Object.keys(settings).filter((key) => retiredKeys.has(key));
         for (const key of dropped) delete settings[key];
         retiredDropped.set(data, dropped);
@@ -394,6 +424,10 @@ window.ChimSettingsTransfer = (() => {
         if (!settings || typeof settings !== 'object' || Array.isArray(settings)
             || !Array.isArray(defaults) || defaults.some((key) => typeof key !== 'string')) throw new Error('Invalid settings in this file.');
         const known = new Map(definitions.map((entry) => [entry.key, entry]));
+        // A list the file only reset to its default takes the converted value instead.
+        if (withRetiredPromptParts(settings, scope === 'globals', known) && defaults.includes('context.prompt_excluded_sections')) {
+            defaults.splice(defaults.indexOf('context.prompt_excluded_sections'), 1);
+        }
         const values = new Map();
         const skipped = [];
         for (const [key, value] of [...Object.entries(settings), ...defaults.map((key) => [key, undefined])]) {

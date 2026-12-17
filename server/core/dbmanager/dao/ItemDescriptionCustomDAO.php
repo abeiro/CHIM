@@ -3,6 +3,9 @@
 /**
  * Writes and removes authored item descriptions (core_item_description_custom).
  *
+ * Generated rows (origin game or picture) in the same table are written by
+ * ItemDescriptionDAO for ItemVision; save() turns one into an authored row.
+ *
  * Plain SQL through DBAL, like the supplied rows, so writing one never flushes
  * other pending entity changes. The keys come already checked from the
  * ItemDescriptionCustom system entity.
@@ -69,7 +72,19 @@ final class ItemDescriptionCustomDAO
      */
     public static function count(): int
     {
-        return (int) self::getInstance()->connection()->fetchOne('SELECT COUNT(*) FROM core_item_description_custom');
+        return (int) self::getInstance()->connection()->fetchOne(
+            "SELECT COUNT(*) FROM core_item_description_custom WHERE origin NOT IN ('game', 'picture')"
+        );
+    }
+
+    /**
+     * Returns the number of generated rows with text, from the game's text or a picture.
+     */
+    public static function countGenerated(): int
+    {
+        return (int) self::getInstance()->connection()->fetchOne(
+            "SELECT COUNT(*) FROM core_item_description_custom WHERE origin IN ('game', 'picture') AND description <> ''"
+        );
     }
 
     /**

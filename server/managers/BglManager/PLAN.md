@@ -276,7 +276,7 @@ simulates the skipped hours and applies packages in bulk and in odd ways.
 
 In order: NPC profile and BGL goals; for `companion` NPCs the last conversation
 with the player if newer than `bgl.recent_conversation_hours` (default 48),
-plus standing orders extracted from it; middle-term memory and recalled
+plus standing orders extracted from it; Recollections (internally middle-term) and recalled
 memories; the last inner thoughts and BGL actions; current position, location,
 time of day, weather and the last package; inventory and gold as read from the
 game; the allowed actions for this NPC with their cooldowns; hints from the

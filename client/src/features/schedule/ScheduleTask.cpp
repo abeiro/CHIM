@@ -236,14 +236,17 @@ namespace chim {
 
         // True when argActor is loaded, at argTarget, on the Stay package, and not fighting or in a scene.
         // Any one miss breaks a Stay watch. The package's own conditions are not treated as proof.
-        bool stayObserved(RE::Actor& argActor, RE::TESObjectREFR& argTarget, const RE::TESPackage* argStay) {
+        // With argOffscreen an unloaded NPC counts by its position, and may have no running package
+        // until it loads again; another package is still a miss.
+        bool stayObserved(RE::Actor& argActor, RE::TESObjectREFR& argTarget, const RE::TESPackage* argStay, bool argOffscreen) {
             const auto* state = argActor.AsActorState();
             const bool attacking = state && state->GetAttackState() != RE::ATTACK_STATE_ENUM::kNone;
-            if (attacking || argActor.IsInCombat() || argActor.GetCurrentScene() || !argActor.Is3DLoaded()) {
+            const bool loaded = argActor.Is3DLoaded();
+            if (attacking || argActor.IsInCombat() || argActor.GetCurrentScene() || (!loaded && !argOffscreen)) {
                 return false;
             }
             const auto* package = argActor.GetCurrentPackage();
-            if (!argStay || !package || package != argStay) {
+            if (!argStay || (package && package != argStay) || (!package && loaded)) {
                 return false;
             }
             const auto distance = sameAreaDistance(argActor, argTarget);
@@ -338,7 +341,7 @@ namespace chim {
     }
 
     void ScheduleTask::installRpc() {
-        // All three read or change engine state, so they run on the game thread as bound tasks,
+        // All four read or change engine state, so they run on the game thread as bound tasks,
         // whether or not the player update hook is installed. The dispatcher keeps the connection
         // each call arrived on and skips that call, before the slot is read or written, when the
         // connection has been replaced. It still refuses them across a load.
@@ -346,6 +349,7 @@ namespace chim {
         dispatcher.add(APPLY_METHOD, RpcDispatcher::Thread::BoundTask, apply);
         dispatcher.add(STATUS_METHOD, RpcDispatcher::Thread::BoundTask, status);
         dispatcher.add(RELEASE_METHOD, RpcDispatcher::Thread::BoundTask, release);
+        dispatcher.add(ARRIVE_METHOD, RpcDispatcher::Thread::BoundTask, arrive);
     }
 
     bool ScheduleTask::install() {
@@ -663,7 +667,7 @@ namespace chim {
             spdlog::info("schedule_task_stay_started token={} gamets={}", owner->token, *now);
             return;
         }
-        const bool seen = !owner->stayInterrupted && stayObserved(*actor, *target, stay);
+        const bool seen = !owner->stayInterrupted && stayObserved(*actor, *target, stay, owner->offscreen);
         const auto previous = owner->lastStayGamets.value_or(owner->appliedGamets);
         const bool withinGap = *now - previous <= STAY_CONTINUITY_GAMETS;
         if (!withinGap || (owner->lastStayGamets && !seen)) {
@@ -1065,6 +1069,78 @@ namespace chim {
         result["disposition"] = nameOf(Disposition::RELEASED);
         result["state"] = stayComplete ? "stayed" : nameOf(Disposition::RELEASED);
         result["stay_complete"] = stayComplete;
+        return RpcOutcome::success(std::move(result));
+    }
+
+    RpcOutcome ScheduleTask::arrive(const nlohmann::json& argParams) {
+        // Nobody can see a distant NPC arrive, so the server finishes its walk once the walk's time has passed,
+        // as Background Life does. Only a scheduled Travel is moved, and only while neither the NPC nor its
+        // marker is near the player, so nobody sees it appear.
+        RpcOutcome refusal;
+        if (!ScheduleClockRpc::bindSession(argParams, {TOKEN_FIELD}, refusal)) {
+            return refusal;
+        }
+        const auto token = tokenOf(argParams);
+        if (!token) {
+            return RpcOutcome::failure("bad_params", "operation_token must be 1 to 128 letters, digits, '.', '_', ':' or '-'.");
+        }
+        auto& self = forToken(*token);
+        if (!self.available) {
+            return RpcOutcome::failure("schedule_unavailable", "This CHIM.esp has no qualified schedule task slot.");
+        }
+        if (self.settle() == Readiness::READY) {
+            self.serviceOwner();
+        }
+        if (!self.owner || self.owner->token != *token) {
+            return RpcOutcome::failure("not_held", "This operation token holds no schedule task.");
+        }
+        if (!self.owner->scheduled || self.owner->mode != Mode::TRAVEL) {
+            return RpcOutcome::failure("not_travelling", "Only a scheduled Travel can be finished off-screen.");
+        }
+        auto* actorReference = resolve(self.owner->actor, self.owner->actorId);
+        auto* actor = actorReference ? actorReference->As<RE::Actor>() : nullptr;
+        auto* target = resolve(self.owner->target, self.owner->targetId);
+        if (!actor || !target || self.binding(ACTOR_ALIAS) != self.owner->actor || self.binding(TARGET_ALIAS) != self.owner->target ||
+            self.mode->value != static_cast<float>(Mode::TRAVEL)) {
+            return RpcOutcome::failure("slot_changed", "The slot no longer holds this task; release it first.");
+        }
+        if (actor->IsInCombat() || actor->GetCurrentScene()) {
+            return RpcOutcome::failure("actor_busy", "Combat or a scene controls this actor.");
+        }
+        if (actor->Is3DLoaded()) {
+            return RpcOutcome::failure("actor_loaded", "The actor is near the player.");
+        }
+        if (target->Is3DLoaded()) {
+            return RpcOutcome::failure("target_loaded", "The marker is near the player.");
+        }
+        const auto now = SaveState::exactGamets();
+        if (!now || *now < 0) {
+            return RpcOutcome::failure("clock_unavailable", "The game calendar cannot give the current time.");
+        }
+        if (self.owner->stayAt && *now < *self.owner->stayAt) {
+            return RpcOutcome::failure("too_early", "The Stay has not started yet.");
+        }
+        actor->MoveTo(target);
+        self.owner->arrival = *now;
+        self.owner->offscreen = true;
+        spdlog::info("schedule_task_arrived_offscreen token={} actor={:08X} target={:08X} gamets={}", *token, actor->GetFormID(),
+            target->GetFormID(), *now);
+        auto result = echoOf(argParams);
+        result["moved"] = true;
+        if (!self.owner->stayAt) {
+            if (!self.retire(Disposition::RELEASED, "arrived")) {
+                return RpcOutcome::failure("release_failed", "The slot could not be cleared; it is unused until the next load.");
+            }
+            result["state"] = "arrived";
+            return RpcOutcome::success(std::move(result));
+        }
+        // The same aliases remain filled, as when a loaded NPC is seen arriving.
+        self.owner->mode = Mode::STAY;
+        self.owner->appliedGamets = *now;
+        self.mode->value = static_cast<float>(Mode::STAY);
+        reevaluate(*actor);
+        spdlog::info("schedule_task_stay_started token={} gamets={} offscreen=true", *token, *now);
+        result["state"] = "staying";
         return RpcOutcome::success(std::move(result));
     }
 }

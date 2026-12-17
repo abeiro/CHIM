@@ -149,11 +149,6 @@
             if (Number.isSafeInteger(count)) set('bgl', count > 0 ? 'ok' : 'warn', 'On', count + ' NPCs enrolled');
         });
     });
-    const keys = quiet(read(apiRoot + '/health/api-keys-configured')).then(result => {
-        if (result?.ok && result.data?.api_keys_configured === 0) {
-            action('keys', 'warn', 'No API keys saved', 'Cloud AI services need a key; local services do not.', '/configuration?tab=keys', 'API Keys');
-        }
-    });
 
     // Game: the latest recorded event of the active playthrough. Recorded activity, not a live connection.
     const game = new Promise(resolve => {
@@ -182,18 +177,6 @@
         resolve();
     }, 15000));
 
-    // Locations: raises an alert only when the game should send its location export again. Older servers lack the route.
-    const locations = quiet(read(apiRoot + '/locations/sync-status')).then(result => {
-        const data = result?.data;
-        if (!result?.ok || data?.type !== 'locations.sync_status' || !data.needs_sync) return;
-        const reasons = {
-            empty: 'No game locations synced',
-            never_exported: 'Locations never exported',
-            load_order_changed: 'Load order changed since the last location export',
-        };
-        action('locations', 'warn', reasons[data.reason] ?? 'Locations need a sync', 'Load a save so the game sends its location export again.', '/configuration?tab=locations', 'Locations');
-    });
-
     // Only a confirmed missing import explains blocked dialogue. Older servers may lack the status route.
     const catalog = quiet(read(apiEdit + '/oghma-catalog/status')).then(result => {
         if (result?.ok && result.data?.status === 'oghma_catalog_not_imported') {
@@ -201,7 +184,7 @@
         }
     });
 
-    Promise.all([server, connectors, keys, locations, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
+    Promise.all([server, connectors, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
 
     // Keep the last report available without sending another paid request.
     const test = root.querySelector('[data-health-test]'), report = root.querySelector('[data-health-test-result]');

@@ -67,7 +67,7 @@ assignable profile: profile lists, `Profile::findById()`, new NPCs, narrators
 and assignment rules never use it, its role and ID cannot change and it cannot
 be deleted. PHP runtime code reads it only through `Profile::findNpcDefaults()`; the
 generic editor still opens it by ID, for its settings and prompt. The
-middle-term SQL (`MemoryDAO::npcDefaultsOverride()`) reads it at the same
+Recollections (internally middle-term) SQL (`MemoryDAO::npcDefaultsOverride()`) reads it at the same
 level; the worker's capture and publication compare its value only when
 neither the NPC nor the profile holds a valid override, so editing it does not
 cancel work an explicit override decides.
@@ -114,7 +114,7 @@ profile and compatibility do not turn it on. The settings projection still
 leaves that key out.
 
 Example metadata of a profile, or of one NPC, that keeps book
-reads out of its context and turns middle-term memory on:
+reads out of its context and turns recollections on:
 
 ```json
 {"settings": {"context.include.book_read": false, "memory.middle_term.enabled": true}}
@@ -245,6 +245,10 @@ short second call resolves it (see
 [Two-step actions](../ActionsManager/README.md#two-step-actions)). An older
 game keeps the single-call path.
 
+**Clean up NPC emotes** (`dialogue.inline_narration.strip_npc_marks`) is Global only
+and on by default. Migration `Version20270130090000` removes Profile and NPC
+overrides and leaves the Global value unchanged.
+
 **Private thoughts** (`dialogue.private_thoughts.enabled`, default off) may be
 set in Global, on a named profile, or on an NPC. The value that applies is
 the first exact JSON `true` or `false`: the NPC's own, then the named profile
@@ -345,9 +349,9 @@ Compact history. **`memory.compact_scene_history.limit`** (integer 1 to 50,
 every scope, default `10`) caps how many; 10 was the fixed cap before the
 setting existed.
 
-**Memories between middle-term and history** (`memory.gap_memories.limit`,
+**Memories between recollections and history** (`memory.gap_memories.limit`,
 integer 0 to 10, every scope, default `2`) is the standard-history
-counterpart: the newest memories between the middle-term summary and the
+counterpart: the newest memories between the Recollections summary and the
 first history line, added to the memories section right after the summary.
 0 adds none. See [MemoryManager](../MemoryManager/README.md#the-memories-section).
 
@@ -378,10 +382,11 @@ the global value, of an NPC's by the value that applies to it.
 | `context.include.time_skip` | `time.skip` |
 | `context.include.bgl_thought` | `bgl.thought` (only ever in its own NPC's context) |
 
-`context.include.first_meeting` (boolean, default `true`, every scope) is not
-an event type: it decides whether an NPC that has never spoken with the player
-is told so (see `managers/ContextManager/README.md`, "First meeting"). Turn
-it off for an NPC the player already knew before any recorded conversation.
+The first-meeting note is not an event type: the `first_meeting` entry of
+`context.prompt_excluded_sections` (every scope) leaves out the note that an
+NPC has never spoken with the player (see `managers/ContextManager/README.md`,
+"First meeting"). Leave it out for an NPC the player already knew before any
+recorded conversation.
 `context.first_meeting.exchanges` (integer 1 to 50, default `5`, every scope)
 is how many exchanges, counting the first, the NPC is still told it has only
 just met the player.
@@ -495,7 +500,7 @@ current-turn level and skills message; the turn stays private),
 (what has changed lately, noted from the NPC's memories), and `character.observed_appearance` (the stored look,
 apart from the written appearance), `character.in_sight` (what the NPC can see from its own eyes, from the game's
 point-of-view scan) and `character.middle_term_memory`
-(the NPC's middle-term summary), `scene_notes` (the Director's scene notes for the current load, see
+(the NPC's recollections), `scene_notes` (the Director's scene notes for the current load, see
 [Dialogue API, "Director scene notes"](../../api/v1/dialogue/PLAN.md#director-scene-notes)), and
 `dialogue_target.equipment` (the equipped items the game read for the NPC the
 player addresses, independent of `nearby_actors` and its keys, see
@@ -536,21 +541,26 @@ server that does not list it. The same applies to `shared_roleplay_guidance`, `p
 `character.recent_developments` before rolling
 back to a server that does not list them.
 
-**Player race and visible gear** (`context.include.player_identity`, every
-scope, on by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
+**Player race and visible gear** (the `player_identity` part of
+`context.prompt_excluded_sections`, kept by default) adds the player's row at the top of `<nearby_actors>`: race, sex,
 visibly worn and wielded gear and whether they sneak, as the game read them
 for that line (`scene_observation`, see the ContextManager's
-`SCENE-OBSERVATION.md`). Off leaves the block out for that NPC. The background
+`SCENE-OBSERVATION.md`). The background
 and appearance the player wrote are separate and unchanged. The
 `player_identity` and `player_identity.equipment` exclusion keys leave out the
 block or its gear lines; `character.identity` and `nearby_actors.identity`
 leave out the stored sex and race of the speaking NPC and of the actors
 around it.
 
-**Power awareness** (`context.include.power_awareness`, global, off by
-default) allows qualitative comparisons for the answering NPC in direct
-dialogue. Excluding `nearby_actors` or `nearby_actors.power_awareness` for
-that NPC omits the comparison.
+**Power awareness** allows qualitative comparisons for the answering NPC in
+direct dialogue. `nearby_actors.power_awareness` is left out by default;
+removing it from an NPC's `context.prompt_excluded_sections` turns it on, and
+excluding `nearby_actors` omits it too.
+
+The six old `context.include` switches for the first-meeting note, nearby
+items, player identity, power awareness and own and nearby factions are
+retired (`RETIRED_SETTING_KEYS`); migration `Version20270201090000` moved
+their saved values into the list.
 
 **Transformation detection** (`context.include.transformation_state`, global,
 on by default, as HerikaServer's `TRANSFORMATION_DETECTION`) tells the
@@ -597,7 +607,7 @@ The memory workers read these settings (see `workers/README.md`):
 | --- | --- | --- | --- | --- |
 | `memory.summary.enabled` | boolean | `true` | global | Allows new memory summaries when a legacy connector is assigned. `false` pauses generation and keeps the assignment. |
 | `memory.middle_term.enabled` | boolean | `true` | global, profile, npc | Keeps a running summary of the NPC's recent memories. Missing means on. An explicit false at that level turns it off. |
-| `memory.middle_term.llm_connector_id` | integer | `0` | global | Connector that writes the middle-term summaries; `0` leaves the worker idle and keeps the assignment. |
+| `memory.middle_term.llm_connector_id` | integer | `0` | global | Connector that writes the recollections; `0` leaves the worker idle and keeps the assignment. |
 | `memory.middle_term.min_memories` | integer | `10` | global | New memories needed before a summary is updated. |
 | `memory.middle_term.keep` | integer | `5` | global | Summaries kept per NPC. |
 
@@ -619,7 +629,7 @@ A saved `memory.summary.llm_connector_id` row still decides, including
 older IDs stored as digit strings: a positive ID is used, and zero keeps
 summaries off. Without that row the large background model
 (`llm.background.large_connector_id`) writes the summaries, as it writes the
-middle-term summaries (`ConfigManager::memorySummaryConnectorId()`).
+recollections (`ConfigManager::memorySummaryConnectorId()`).
 Connector status is visible in Background work. The `memory.summary.enabled`
 switch pauses generation while keeping the saved assignment.
 To delete its connector, pause Memory summaries first. Deleting the connector
@@ -848,7 +858,7 @@ All Global. See [`VisionManager`](../VisionManager/README.md).
 | `vision.background.location_refresh_hours` | 720 | 1 to 720 | Real hours before a place is described again (30 days) |
 | `vision.gallery.keep_images` | true | | Keep frames the player asked for in the Soulgaze gallery (never background frames) |
 | `vision.gallery.max_megabytes` | 2048 | 64 to 102400 | Space the gallery may use; new files are refused once full |
-| `vision.items.enabled` | true | | Describe an item the player looks at from a Phantasm picture when no catalog or game text exists (see VisionManager "Item descriptions") |
+| `vision.items.enabled` | true | | The one switch of item descriptions: the crosshair item and, in the background, items the player and nearby NPCs carry or wear get a look from a Phantasm picture plus the game's own text (see VisionManager "Item descriptions"). Off: no pictures, nothing stored |
 | `vision.items.calls_per_hour` | 20 | 1 to 120 | Items described from pictures per real hour |
 | `vision.portrait_appearance.mode` | all | off, created, all | Fill an empty NPC appearance from its new automatic portrait (one vision call each): Character Creator characters only, every NPC except objects and locked profiles, or none |
 | `vision.portrait_appearance.calls_per_hour` | 20 | 1 to 120 | Appearances described from portraits per real hour |
@@ -999,7 +1009,7 @@ are never copied to the background default or the conversation mode.
 
 `llm.background.small_connector_id` and `llm.background.large_connector_id`
 are Size rows on the connectors page. Small supplies player respeech and Auto Chat.
-Large supplies middle-term consolidation, biography generation and autofill,
+Large supplies Recollections, biography generation and autofill,
 dynamic biography, quest creation and Background Life. Explicit task choices
 take precedence. A supported explicit Off value remains Off.
 A fresh database sets Small to Gemini 3.1 Flash Lite and Large to DeepSeek V4 Pro. DeepSeek V4 Pro is
@@ -1223,7 +1233,7 @@ voice IDs and authored guidance; keep it private and do not upload it.
 
 - `ConfigManager::settingsFallbackProfileId()` is `default_profile_id` until
   the migration row is stored, and null after. The PHP resolver (`explain()`
-  and everything built on it) and the SQL readers (the middle-term worker's
+  and everything built on it) and the SQL readers (the Recollections worker's
   candidates, capture and publication, and `nearbyItemsEnabled()` /
   `listenerFactionsEnabled()`) all use it.
 - The migration row is the reserved `core_config_setting` key
@@ -1386,9 +1396,9 @@ A pin is an ordinary NPC override. An NPC pinned while unassigned keeps it
 when a profile is assigned to it later, where before it would inherit that
 profile; the editor shows the pin as the NPC's own value.
 
-### Intended change: middle-term SQL
+### Intended change: Recollections SQL
 
-The middle-term SQL now reads `memory.middle_term.enabled` as PHP does: the
+The Recollections SQL now reads `memory.middle_term.enabled` as PHP does: the
 exact key, else the first spelling that trims and lowercases to it; JSON
 booleans, the integers 0 and 1, and the boolean words after trimming. Before,
 it read only the exact key and did not trim, so `" on "` or

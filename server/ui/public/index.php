@@ -58,7 +58,7 @@ $navMenuOf = static function (?string $current, bool $control) use ($navigation)
     }
     return null;
 };
-// Distro Home (components/top-nav.twig): the DwemerDistro dashboard on port 8081 of the host this page was loaded from,
+// Distro Home (home.twig): the DwemerDistro dashboard on port 8081 of the host this page was loaded from,
 // as connectors.js builds its LLM Studio link. The Host header is the browser's; only a plain host name or IP literal
 // is used, otherwise the link points at this machine.
 $distroHost = '127.0.0.1';
@@ -127,6 +127,15 @@ $legacyRedirect = static function (ServerRequestInterface $request) use ($uiBase
                     + array_diff_key($query, ['tab' => true, 'scope' => true, 'profile' => true]);
             }
             return $uiBasePath . '/configuration?' . http_build_query($destination, '', '&', PHP_QUERY_RFC3986);
+        }
+    }
+    // Voice, Memory and Lore were merged into Conversations, Context & Memory and World & Lore (ui/nav.php); their old
+    // Global and profile category links open the category that now holds those settings. A row fragment is kept by the browser.
+    $mergedCategories = ['voice' => 'prompt-rechat', 'ai-memory' => 'context-knowledge', 'lore' => 'world'];
+    foreach (['settings' => 'settings_tab', 'globals' => 'settings_tab', 'profiles' => 'profile_tab'] as $categoryTab => $parameter) {
+        $category = $query[$parameter] ?? null;
+        if ($onConfiguration && $tab === $categoryTab && is_string($category) && isset($mergedCategories[$category])) {
+            return $uiBasePath . '/configuration?' . http_build_query([$parameter => $mergedCategories[$category]] + $query, '', '&', PHP_QUERY_RFC3986);
         }
     }
     // Retired configuration tabs open the fixed pages that replaced them.

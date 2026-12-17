@@ -1,11 +1,11 @@
-/* The top bar of both page shells (components/top-nav.twig: logo, group menus, Distro Home) and the one-line row of the
+/* The top bar of both page shells (components/top-nav.twig: assistant title, logo, group menus) and the one-line row of the
    current menu's pages under it (components/chim-nav.twig). The wrapper (.chim-navbar-wrapper: fixed, starfield) and
    its 64px height (--hub-navbar-offset) stay the shells'. Both shells load this file after their navbar styles, so the
    donor's global nav, link and .chim-navbar rules are restated here. Menu titles use the CHIM title face (MagicCards,
    as the old brand menu did); everything inside the menus and the row uses the body face. */
 @font-face { font-family: MagicCards; src: url('MagicCardsNormal.ttf') format('truetype'); font-display: swap; }
-/* The logo and the menus sit together in the middle of the bar, as the logo alone did before; Distro Home keeps the
-   right end (absolutely placed, so it does not pull the group off centre). */
+/* The assistant's title, the logo and the menus sit together in the middle of the bar (the title's look is in
+   distro-assistant.css). */
 .chim-navbar-wrapper .chim-top-nav {
     position: relative;
     display: flex;
@@ -73,8 +73,6 @@ summary.chim-top-link::after { content: '▾'; color: var(--chim-text-muted, #aa
 .chim-top-menu[open] > .chim-top-link { color: var(--chim-accent-bright, #ff9738) !important; }
 /* The menu that holds this page: an orange bar on the bar's bottom edge, drawn inside the entry so nothing moves. */
 .chim-top-link[aria-current] { color: #ffc28b !important; box-shadow: inset 0 -3px 0 var(--chim-accent, #f27c11); }
-.chim-top-out { position: absolute; top: 0; right: 18px; flex: 0 0 auto; color: var(--chim-text-muted, #aaa69e) !important; font-size: 15px !important; }
-.chim-top-out:hover { color: var(--chim-gold, #ddb574) !important; }
 .chim-top-brand:focus-visible,
 .chim-top-link:focus-visible,
 .chim-top-item:focus-visible { outline: 2px solid var(--chim-accent-bright, #ff9738); outline-offset: -2px; }
@@ -140,16 +138,14 @@ summary.chim-top-link::after { content: '▾'; color: var(--chim-text-muted, #aa
     .chim-top-title .chim-top-label { font-size: 17px; letter-spacing: 1px; }
 }
 @media (max-width: 1000px) {
-    /* Logo left, Pages and Distro Home right. */
+    /* Assistant title and logo left, Pages right. */
     .chim-navbar-wrapper .chim-top-nav { justify-content: flex-start; }
     .chim-top-menus { display: none; }
     .chim-top-all { display: flex; margin-left: auto; }
-    .chim-top-out { position: static; }
 }
 @media (max-width: 560px) {
     .chim-navbar-wrapper .chim-top-nav { gap: 4px; padding: 0 8px; }
     .chim-top-brand img { height: 28px; }
-    .chim-top-out { font-size: 14px !important; }
     /* The panel spans the screen under the bar. */
     .chim-top-all { position: static; }
     .chim-top-panel-all { position: fixed; top: 64px; left: 0; right: 0; --chim-panel-columns: 1; border-radius: 0; max-height: calc(100vh - 64px); }

@@ -55,7 +55,9 @@ and class, with one JSON call to `biography.generation.connector_id`, or to
 `llm.character_connector_id` when that is empty (never the default
 background model). It runs only
 when asked (`POST /api/v1/edit/npc/{id}/biography/generate`, the NPC editor's
-Generate biography button). It throws `BiographyGenerationRefused`, before any
+Generate biography button). The author may add custom instructions (at most
+1000 characters); they go to the model in their own section of the user
+message, steer the content only and are never stored. It throws `BiographyGenerationRefused`, before any
 call, when no connector
 is chosen, the profile is locked, there is no actor link, any authored text,
 appearance, expertise or goal exists, or an enabled biography template
@@ -122,14 +124,33 @@ returned, empty when missing:
 
 `state` is a copy of game state, so it lives in `extended_data` (the key names
 are in `NpcDataKeys`); `metadata` keeps only what the server decides, such as
-`active`. Nothing writes `state` yet.
+`active`.
+
+`NpcGameState::record()` is the writer. After a dialogue line to an NPC is
+admitted, it stores the checked readings that line carries for that NPC (see
+the observations below) in one `UPDATE` (`NpcDAO::storeGameState()`):
+
+- `extended_data.inventory`: `{actor: {rid}, items: [{name, count, equipped}], gold, truncated, gamets}`.
+- `state.equipment`: the equipped items, filed under a body slot (`body`,
+  `head`, `hands`, `feet`, `shield`, ...) from the item's `wear_slots`; an
+  equipped item without slots but with a base form is a weapon, one without
+  either is filed as `other`.
+- `state.condition`: the listener's condition words from `describe()`.
+- `state.level` and `state.skills` (`{skill: {base?, current?}}`).
+- `state.known_spells`: `{complete, names}`. It is not `state.spells`, which
+  goes into every prompt of the NPC.
+- `state.gamets`: when the readings were taken.
+
+A reading the line does not carry leaves that part as it was; other
+`extended_data` keys, `state.activity` and `state.spells` are never written.
+`state` and `inventory` follow the playthrough like the other runtime keys
+(`PlaythroughDAO`). A failure to store is logged and never stops the line.
 
 `InventoryObservation` checks the `listener_inventory` a `dialogue.request`
 carries (the listener's items, gold and `truncated` flag, read by the DLL when
 the player spoke) and returns its canonical form; see
 `api/v1/dialogue/PLAN.md` section 4 for the limits and ownership rules. It is
-a value check only: the snapshot is not written to `state` or any other NPC
-data. While a valid snapshot is in the prompt, `PromptManager` leaves the
+a value check; `NpcGameState` stores the checked copy as described above. While a valid snapshot is in the prompt, `PromptManager` leaves the
 stored `equipment` out of `<character>`.
 
 `ConditionObservation` checks the `condition_snapshot` a `dialogue.request`
@@ -149,8 +170,8 @@ limited to 0..1 for the words only:
 A value the snapshot does not hold is unknown and gets no word. The prompt
 never uses the stored `state.condition`: `ContextManager` replaces the
 profile copy's `condition` with these words, or with nothing, on every
-dialogue, including NPC-to-NPC lines and lines without a snapshot. Nothing is
-written to `state` or any other NPC data.
+dialogue, including NPC-to-NPC lines and lines without a snapshot. The words
+are stored in `state.condition` only for the NPC editor.
 
 
 ## Live NPC skills in typed dialogue
@@ -167,7 +188,8 @@ Existing condition context and authored Expertise remain available. The
 `character.listener_skills` prompt exclusion leaves out only this message; the
 turn stays private and admission and Oghma routing are unchanged.
 
-The server strips the snapshot before request hooks and stores no raw copy.
+The server strips the snapshot before request hooks and stores no raw copy;
+`NpcGameState` keeps only the checked level and skill values in `state`.
 Only the original admitted NPC's main prompt receives the readings after prompt
 hooks run. Full prompt replay and outbound payload logging are disabled for
 that call. The selected provider receives the readings, and spoken answers

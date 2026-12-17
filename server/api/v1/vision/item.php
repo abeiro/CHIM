@@ -1,17 +1,20 @@
 <?php
 
 /**
- * Answers the game's question about one item the player looks at: does the server still need a description of it?
+ * Answers the game's question about one item the player looks at, carries or sees an NPC carry or wear: does the
+ * server still need a description of it?
  *
- * Body: {type: "vision.item", base_rid, base_plugin, name, game_text?}. base_rid is the item's base form as the game
- * runs it and base_plugin the plugin the game says owns it; the key is decoded with the active load order exactly as
- * for the crosshair item (CrosshairDescription::baseKey). game_text is the game's own description of the item, sent
- * when it has one. No provider is called here (ItemVision::check()).
+ * Body: {type: "vision.item", base_rid, base_plugin, name, game_text?, picture?}. base_rid is the item's base form as
+ * the game runs it and base_plugin the plugin the game says owns it; the key is decoded with the active load order
+ * exactly as for the crosshair item (CrosshairDescription::baseKey). game_text is the game's own description of the
+ * item, sent when it has one. picture is true when the game can draw the item. No provider is called here
+ * (ItemVision::check()).
  *
  *   200  {"type":"vision.item","outcome":"known"}: the item already has a description
  *   200  {"type":"vision.item","outcome":"stored","source":"game_text"}: the game's text was kept
- *   200  {"type":"vision.item","outcome":"wanted","plugin","baseid"}: send one picture of it to vision/describe
- *        (X-Chim-Vision-Mode: item) with that key, within two minutes
+ *   200  {"type":"vision.item","outcome":"wanted","plugin","baseid","source"?}: send one picture of it to
+ *        vision/describe (X-Chim-Vision-Mode: item) with that key, within two minutes; source "game_text" when the
+ *        game's text was kept first
  *   200  {"type":"vision.item","outcome":"skipped","reason","retry_after_seconds"}: reason disabled, no_connector,
  *        hourly_cap, tried or unknown_item
  *   400  malformed body
@@ -39,8 +42,9 @@ try {
     }
     $name = trim($item['name']);
     $gameText = $item['game_text'] ?? null;
-    if ($name === '' || mb_strlen($name) > 128 || ($gameText !== null && !is_string($gameText))) {
-        throw new InvalidArgumentException('The item needs a name of at most 128 characters, and game_text must be text.');
+    $picture = $item['picture'] ?? false;
+    if ($name === '' || mb_strlen($name) > 128 || ($gameText !== null && !is_string($gameText)) || !is_bool($picture)) {
+        throw new InvalidArgumentException('The item needs a name of at most 128 characters, game_text must be text and picture true or false.');
     }
     $gameText = is_string($gameText) && preg_match('/\S/u', $gameText) === 1
         ? mb_substr(trim($gameText), 0, ItemDescription::MAX_DESCRIPTION_LENGTH)
@@ -53,7 +57,7 @@ try {
         sendJsonResponse(200, ['type' => ItemVision::TYPE, 'outcome' => 'skipped', 'reason' => 'unknown_item', 'retry_after_seconds' => 86400]);
         return;
     }
-    $answer = (new ItemVision())->check($key, trim($item['base_plugin']), $name, $gameText);
+    $answer = (new ItemVision())->check($key, $name, $gameText, $picture);
     if ($answer['outcome'] === 'stored' || $answer['outcome'] === 'wanted') {
         Logger::log(Logger::INFO, 'ItemVision', sprintf('item=%s|%s outcome=%s', $key['plugin'], $key['baseid'], $answer['outcome']));
     }

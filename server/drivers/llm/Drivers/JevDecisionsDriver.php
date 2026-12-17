@@ -64,7 +64,7 @@ final class JevDecisionsDriver
         $parts = parse_url($url);
         $parts = is_array($parts) ? $parts : [];
         if (!LLMWrapper::isDecisionOnly($settings->model, $parts)) {
-            throw new DriverConfigurationException("{$settings->describe()} is not a Jev decision connector.");
+            throw new DriverConfigurationException("{$settings->describe()} is not a decision connector.");
         }
         if ($settings->getApiKey() === '') {
             throw new DriverConfigurationException("{$settings->describe()} needs an API key; assign an API badge to the connector.");

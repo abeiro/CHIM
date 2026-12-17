@@ -11,7 +11,8 @@
  * (base_plugin), as far as the size limit allows; that identity is optional,
  * is not yet checked against the load order, and is dropped on its own
  * when it is not a valid pair. The copy is what the NPC knew at that moment
- * for that one prompt; it is not stored as the NPC's inventory and moves nothing.
+ * for that one prompt; NpcGameState stores its names, counts and equipped flags
+ * as the NPC's last known inventory. It moves nothing.
  * equip_gear may name one base form this copy still carries after the plugin
  * fence. consume may name one food, drink, or potion the same copy still marks
  * with consume_kind. The game equips or consumes that form; this snapshot does

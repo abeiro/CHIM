@@ -9,11 +9,12 @@
  * by a partial key. An authored description with text wins over the supplied
  * one of the same key; a blank one, or none, shows the supplied text.
  *
- * For a key no catalog covers, CHIM supplies the text itself: the game's own
- * item text, or what the vision model saw in a picture of the item
- * (ItemVision). Those rows sit in the supplied layer under their own
- * catalog_version, so an author's text still wins and a catalog import that
- * covers the key replaces them.
+ * The supplied table holds only the catalog the server ships. For a key no
+ * catalog covers, CHIM writes the text itself into the custom table: the
+ * game's own item text, and later what the vision model saw in a picture of
+ * the item, written in front of it (ItemVision). Those rows carry origin game
+ * or picture, so an author's row is never replaced and a catalog import that
+ * describes the key removes them.
  */
 declare(strict_types=1);
 
@@ -32,9 +33,6 @@ class ItemDescription extends AbstractItemDescription
     private const LIGHT_BASEID_PATTERN = '/^00000[0-9A-F]{3}$/D';
     private const MAX_PLUGIN_LENGTH = 255;
 
-    // catalog_version of the supplied rows CHIM writes itself: the game's own item text, and text from a picture.
-    public const GAME_TEXT_VERSION = 'chim-game-text';
-    public const PICTURE_VERSION = 'chim-picture';
     // A written description is at most this long, the same limit as an authored one.
     public const MAX_DESCRIPTION_LENGTH = 4000;
 
@@ -113,24 +111,6 @@ class ItemDescription extends AbstractItemDescription
         return $descriptions;
     }
 
-    /**
-     * Builds a supplied row CHIM writes itself for one canonical key, with the checksum a catalog row would have.
-     *
-     * The checksum covers the same fields in the same order as a package row,
-     * so a later import of the same text counts it as unchanged.
-     *
-     * @param array{plugin: string, baseid: string} $key
-     * @return array{plugin: string, baseid: string, reported_plugin: string, name: string, description: string, row_sha256: string}
-     */
-    public static function generatedRow(array $key, string $reportedPlugin, string $name, string $description): array
-    {
-        $ordered = ['plugin' => $reportedPlugin, 'baseid' => $key['baseid'], 'name' => $name, 'description' => $description];
-
-        return ['plugin' => $key['plugin'], 'baseid' => $key['baseid'], 'reported_plugin' => $reportedPlugin, 'name' => $name,
-            'description' => $description,
-            'row_sha256' => hash('sha256', json_encode($ordered, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))];
-    }
-
     // Keep the same authored-over-supplied precedence for crosshair and nearby items.
     private static function preferredText(array $found): ?string {
         if ($found['custom'] !== null && preg_match('/\S/u', $found['custom']) === 1) {
@@ -144,22 +124,20 @@ class ItemDescription extends AbstractItemDescription
     }
 
     /**
-     * Describes the stored catalog rows and authored rows, for the command line.
+     * Describes the stored catalog rows, authored rows and generated rows, for the command line.
      *
      * @return array<string, mixed>
      */
     public static function status(): array
     {
         $summary = ItemDescriptionDAO::summary();
-        // Rows CHIM wrote itself do not mean that a catalog was imported.
-        $catalogRows = $summary['rows'] - ($summary['catalog_versions'][self::GAME_TEXT_VERSION] ?? 0)
-            - ($summary['catalog_versions'][self::PICTURE_VERSION] ?? 0);
 
         return [
-            'status' => $catalogRows === 0 ? 'not_imported' : 'imported',
+            'status' => $summary['rows'] === 0 ? 'not_imported' : 'imported',
             'stored_rows' => $summary['rows'],
             'catalog_versions' => $summary['catalog_versions'],
             'custom_rows' => ItemDescriptionCustomDAO::count(),
+            'generated_rows' => ItemDescriptionCustomDAO::countGenerated(),
         ];
     }
 
@@ -194,7 +172,8 @@ class ItemDescription extends AbstractItemDescription
      *
      * Authored rows are never read or written here, and keys the package no
      * longer has are kept, so repeating an import, or importing a newer one,
-     * loses nothing an author wrote.
+     * loses nothing an author wrote. Text CHIM generated for a key the package
+     * now describes is removed, so the catalog's text shows.
      *
      * @param array{catalog_version: string, rows: list<array<string, string>>} $package
      * @return array<string, mixed>
@@ -204,6 +183,7 @@ class ItemDescription extends AbstractItemDescription
         return ItemDescriptionDAO::inImportTransaction(static function () use ($package, $now): array {
             $stored = ItemDescriptionDAO::checksums();
             $counts = ItemDescriptionDAO::saveRows($package['rows'], $stored, $package['catalog_version'], $now);
+            ItemDescriptionDAO::removeGeneratedCovered(ItemDescriptionCustom::ORIGIN_GAME_TEXT, ItemDescriptionCustom::ORIGIN_PICTURE);
             $packageKeys = array_flip(array_map(static fn (array $row): string => $row['plugin'] . '|' . $row['baseid'], $package['rows']));
 
             return [
