@@ -47,7 +47,7 @@ window.ChimGlobalConnectorTest = (() => {
         if (route.state === 'disabled') return 'Off';
         if (route.state === 'missing') return 'Connector missing';
         if (route.state === 'incomplete') return text(route.readiness?.message, 'Incomplete');
-        return 'Set up · no live test for this type';
+        return 'Set up · not tested here';
     };
 
     function bind(button, apiRoot) {
@@ -85,7 +85,7 @@ window.ChimGlobalConnectorTest = (() => {
                 name.textContent = route.label;
                 const what = document.createElement('span');
                 what.className = 'gct-what';
-                what.textContent = [text(route.connector_label), text(route.model)].filter(Boolean).join(' · ') || 'None assigned';
+                what.textContent = [...new Set([text(route.connector_label), text(route.model)].filter(Boolean))].join(' · ') || 'None assigned';
                 const result = document.createElement('span');
                 result.className = 'gct-result';
                 row.append(mark, name, what, result);
