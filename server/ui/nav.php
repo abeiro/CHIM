@@ -51,7 +51,7 @@ $navigation = [
 
     // The Settings sections: the five Global categories (settings_tab), then Profiles, Narrators and Player, which are
     // their own pages (`page`). The CHIM menus show the categories and Profiles in their Settings group, Narrators under
-    // Roleplay's Characters and Player under Roleplay's This save.
+    // Roleplay's Characters and Player under Roleplay's Playthrough.
     // The category keys stay as they were so saved links keep working; Voice, Memory and Lore were merged into
     // Conversations, Context & Memory and World & Lore, and ui/public/index.php redirects their old links.
     'settings' => [
@@ -86,7 +86,7 @@ $navigation = [
         ]],
     ],
 
-    // The Roleplay tabs (the This save section of the CHIM menus' Roleplay menu): donor events_memories_navigation.php groups, labels and icons. `aria` names each group's buttons.
+    // The Roleplay tabs (the Playthrough section of the CHIM menus' Roleplay menu): donor events_memories_navigation.php groups, labels and icons. `aria` names each group's buttons.
     // A tab with a `gap` is not available yet; the page says why. The selected playthrough travels with every tab link.
     'roleplay' => [
         ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
@@ -130,8 +130,8 @@ $navigation = [
 
 // The CHIM menus: Home, every Roleplay tab and every Configuration hub tab, in sections (`chim`), each belonging to a
 // top bar menu (`menu`): Roleplay or Settings. Control Panel is the third menu, built from `control`. The row under the
-// bar (components/chim-nav.twig) shows the sections of the page's own menu; for Roleplay, only the section holding the
-// page. Roleplay mixes this save's pages with pages shared by every save, so its section labels say which. The hub,
+// bar (components/chim-nav.twig) shows the sections of the page's own menu; Roleplay shows all three of its sections
+// (Playthrough, Characters, Places & Lore) on every Roleplay page. The hub,
 // Roleplay and Settings lists above stay the routing source; this only regroups their items by key. `label` overrides
 // the source label here only. Roleplay tabs are `scoped`: the selected playthrough travels with them. Player carries
 // the playthrough entity so app.js marks it on the Player page.
@@ -162,7 +162,7 @@ foreach ($navigation['settings'] as $section) {
 }
 $navigation['chim'] = [
     // Home (the CHIM landing page, also the logo) opens the Roleplay menu; Player is the playthrough's own character.
-    ['key' => 'playthrough', 'menu' => 'roleplay', 'label' => 'This save', 'items' => array_merge(
+    ['key' => 'playthrough', 'menu' => 'roleplay', 'label' => 'Playthrough', 'items' => array_merge(
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player'], ['player' => ['entity' => 'playthrough']]),
         $pick(['roleplay'],
@@ -170,9 +170,9 @@ $navigation['chim'] = [
             ['events' => $scoped, 'responselog' => $scoped, 'memory' => $scoped,
                 'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
-    ['key' => 'characters', 'menu' => 'roleplay', 'label' => 'Characters · all saves', 'items' => $pick(['hub', 'settings'],
+    ['key' => 'characters', 'menu' => 'roleplay', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
         ['npc', 'narration', 'npcbio', 'factions'])],
-    ['key' => 'world', 'menu' => 'roleplay', 'label' => 'Places & Lore · all saves', 'items' => $pick(['hub'],
+    ['key' => 'world', 'menu' => 'roleplay', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
         ['oghma', 'items', 'animations', 'actions', 'locations'])],
     // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section. Profiles (named setting overrides) is its own page after them.

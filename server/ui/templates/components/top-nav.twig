@@ -5,7 +5,7 @@
   slot that distro-assistant.js fills; it stays hidden on pages without the assistant). Each menu is a <details> that lists its pages with their icons; top-nav.js keeps one open at a
   time and closes it on Escape or an outside click. Below 1000px the menus fold into one "Pages" menu of every group.
   The router names the page's tab (nav_current) and its menu (nav_menu); both are marked. The wrapper is the shell's.
-  This save tabs carry the selected playthrough (scope_query), as in the row below. Global Settings categories carry
+  Playthrough tabs carry the selected playthrough (scope_query), as in the row below. Global Settings categories carry
   data-settings-section, so on the Settings page settings.js switches them in place.
 #}
 {% set nav_current = nav_current|default(null) %}
