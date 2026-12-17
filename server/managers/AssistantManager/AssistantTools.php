@@ -174,7 +174,7 @@ final class AssistantTools
                 ],
             ],
             'npc_trigger_list' => ['description' => 'This save\'s script triggers with what each last did.', 'args' => []],
-            'npc_trigger_remove' => ['description' => 'CHANGE: removes a script trigger.', 'args' => ['trigger_id' => 'id from npc_trigger_list']],
+            'npc_trigger_remove' => ['description' => 'CHANGE: removes a script trigger; a plugin\'s trigger is switched off in this save and its plugin keeps it.', 'args' => ['trigger_id' => 'id from npc_trigger_list']],
             'papyrus_describe' => ['description' => 'Live Papyrus signatures from the running game: one function, or every function a script declares (mods included).', 'args' => ['script' => 'Papyrus script name such as Actor', 'function' => 'optional function name']],
         ];
         if ($context['surface'] === 'game' && ($context['game_actions'] ?? false) === true) {

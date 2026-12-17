@@ -16,7 +16,8 @@ final class PluginApi
 {
     // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting.
     // 2.1.0 adds event type text templates, content.prompt_fragments and content-only plugin drafts the assistant
-    // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat and memories()->remove().
+    // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat, memories()->remove() and
+    // content.scripts with content.triggers (saved NPC scripts and the triggers that start them).
     public const VERSION = '2.1.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
@@ -43,6 +44,7 @@ final class PluginApi
         'world_rules',
         'prompt_fragments',
         'content_narrators',
+        'content_scripts',
         'memories',
         'memory_remove',
         'event_tags',

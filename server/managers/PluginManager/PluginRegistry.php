@@ -164,6 +164,8 @@ final class PluginRegistry
                 'prompt_fragments' => self::readPromptFragments($manifest),
                 // API 2.1: the private narrators of "content.narrators", read once here as well.
                 'narrators' => self::readNarrators($manifest),
+                // API 2.1: the saved NPC scripts and triggers of "content.scripts" and "content.triggers", read once here as well.
+                'npc_scripts' => self::readNpcScripts($manifest),
             ];
         }
 
@@ -321,6 +323,40 @@ final class PluginRegistry
         }
 
         return $narrators;
+    }
+
+    /**
+     * Reads the plugin's "content.scripts" and "content.triggers" files, already checked when its manifest was read.
+     *
+     * @return array{scripts: list<array<string, mixed>>, triggers: list<array<string, mixed>>}
+     */
+    private static function readNpcScripts(PluginManifest $manifest): array
+    {
+        $problems = [];
+        $scripts = isset($manifest->content['scripts'])
+            ? PluginScripts::readScripts($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['scripts'], '"content.scripts"', $problems)
+            : [];
+        $triggers = isset($manifest->content['triggers'])
+            ? PluginScripts::readTriggers($manifest->directory . DIRECTORY_SEPARATOR . $manifest->content['triggers'], '"content.triggers"', $scripts, $problems)
+            : [];
+
+        return ['scripts' => $scripts, 'triggers' => $triggers];
+    }
+
+    /**
+     * Returns the saved NPC scripts and triggers every enabled plugin ships, by plugin id, in load order. Every enabled
+     * plugin is listed, so PluginScripts::sync() tells an enabled plugin that ships none from a disabled one.
+     *
+     * @return array<string, array{scripts: list<array<string, mixed>>, triggers: list<array<string, mixed>>}>
+     */
+    public function npcScripts(): array
+    {
+        $shipped = [];
+        foreach ($this->plugins as $id => $plugin) {
+            $shipped[(string) $id] = $plugin['npc_scripts'] ?? ['scripts' => [], 'triggers' => []];
+        }
+
+        return $shipped;
     }
 
     /**
