@@ -214,6 +214,8 @@ final class PostgresTestSchema
         'Version20261216040000' => ['core_npc_plan'],
         // NPC scripts share core_npc_plan (kind 'script'); no new table.
         'Version20261216230000' => [],
+        // Saved NPC scripts (every playthrough) and their triggers (one playthrough).
+        'Version20270203090000' => ['core_npc_script_def', 'core_npc_script_trigger'],
     ];
 
     // Mapped tables and columns under their names before Version20261222090000, which the older migrations above
