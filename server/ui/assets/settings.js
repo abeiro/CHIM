@@ -3125,7 +3125,9 @@ window.ChimSettings = (() => {
             jumpSpy?.disconnect();
             bar.hidden = targets.length < 2;
             bar.innerHTML = '<span class="settings-jump-label">Jump to</span>' + targets.map((target, index) => {
-                const name = target.querySelector('.settings-section-title, .settings-group-title')?.textContent.trim() ?? '';
+                // The heading's own words, without a token note or other badge inside it.
+                const heading = target.querySelector('.settings-section-title, .settings-group-title');
+                const name = heading ? [...heading.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim() : '';
                 return `<button type="button" class="settings-jump-chip" data-jump="${index}"${index ? '' : ' aria-current="true"'}>${escape(name)}</button>`;
             }).join('') + '<button type="button" class="settings-jump-top" data-jump-top>↑ Top</button>';
             const chips = [...bar.querySelectorAll('[data-jump]')];
