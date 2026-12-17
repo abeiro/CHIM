@@ -204,8 +204,8 @@ bubble's, NPC-only Background Life rules, the open mic microphone and
 calibration the game sets, test-only modes and storage caps) have no row
 (`unlistedSettings`). The **Prompt sections** list is the one control for the
 first-meeting note, player identity, power awareness, nearby and listener
-factions, ground items and active quests: the old `context.include.*` switches
-have no row and only leave a part out when a value saved earlier turned them off.
+factions, ground items and active quests. Six old `context.include.*` switches for
+those parts are retired; migration Version20270131090000 moved their saved values into the list.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an

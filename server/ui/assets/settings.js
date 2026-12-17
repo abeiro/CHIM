@@ -657,17 +657,11 @@ window.ChimSettings = (() => {
         'context.include.bgl_conversation':['context-knowledge','Events NPCs learn about'],
         'context.include.quest_progress':['context-knowledge','Events NPCs learn about'],
         'context.include.editor_event':['context-knowledge','Events NPCs learn about'],
-        'context.include.first_meeting':['context-knowledge','Recorded events'],
         'context.first_meeting.exchanges':['context-knowledge','Prompt sections'],
-        'context.include.nearby_items':['context-knowledge','Items'],
         'context.include.nearby_items_descriptions_only':['context-knowledge','Items'],
-        'context.include.power_awareness':['context-knowledge','Prompt sections'],
-        'context.include.player_identity':['context-knowledge','Prompt sections'],
         'context.include.transformation_state':['context-knowledge','Prompt sections'],
         'context.group_nearby_items':['context-knowledge','Prompt sections'],
         'context.include.inventory_items_descriptions_only':['context-knowledge','Items'],
-        'context.include.listener_factions':['context-knowledge','Prompt sections'],
-        'context.include.nearby_actor_factions':['context-knowledge','Prompt sections'],
         'context.include.speech_tags':['voice','NPC voice'],
         'context.pickup_min_value':['context-knowledge','Items'],
         'vision.items.enabled':['context-knowledge','Items'],
@@ -1143,12 +1137,6 @@ window.ChimSettings = (() => {
         'diary.prompt':'Instructions NPCs follow for an automatic diary entry. #HERIKA_NAME# is the NPC, #PLAYER_NAME# is you.',
         'oghma.updates.shadow':'Still records quest lore updates but keeps them out of NPC prompts.',
         'context.history_excluded_event_types':'Event types left out of NPC history; still recorded and remembered. Direct conversation can\'t be hidden.',
-        'context.include.first_meeting':'Tells an NPC that has never talked with you that you are a stranger.',
-        'context.include.nearby_items':'NPCs can mention loose objects they might see near them. Makes prompts longer.',
-        'context.include.power_awareness':'Gives NPCs a rough sense of their strength compared with those nearby.',
-        'context.include.player_identity':'NPCs see your race, sex and visible gear. What you wrote about your character stays either way.',
-        'context.include.listener_factions':'NPCs know their own factions and current Skyrim guild ranks.',
-        'context.include.nearby_actor_factions':'NPCs know the public factions of people near them. Secret factions are never told.',
         'oghma.gameplay.shadow':'Still records gameplay knowledge on the Dynamic Oghma page but keeps it out of prompts.',
         'oghma.gameplay.knows.max_names_per_level':'Most names play adds to one level of an article; past it, only names moving up to advanced are added.',
         'oghma.gameplay.rumors.scanner.max_log_chars':'Most characters of the day\'s events the daily rumor scan reads; the most important lines are kept.',
@@ -1161,7 +1149,6 @@ window.ChimSettings = (() => {
     const helpNotes = {
         'context.prompt_excluded_locations':'Omits matching points of interest, such as named doors and passages, from dialogue context.',
         'context.prompt_excluded_sections':'Clear a checkbox to leave a section out of dialogue and Rechat. On narrator turns it affects only Goals, Knowledge and Nearby actors.',
-        'context.include.nearby_actor_factions':'Covers people near the NPC, not its own factions or Profile group guidance. The Factions page decides which factions are public. Pick names or descriptions under Prompt sections, Nearby actor details.',
         'context.prompt_excluded_items':'Hides matching inventory, equipment, crosshair and nearby items. Trades and actions still use the real items.',
         'decisions.enabled':'NPC actions still use the decision model; they follow their own switch.',
         'book.passages_before_comment':'A passage counts toward a comment once the game confirms it was spoken.',
@@ -1429,8 +1416,8 @@ window.ChimSettings = (() => {
         'bgl.auto_enroll.enabled':'🌍','bgl.auto_enroll.min_events':'🔢','bgl.map_reveal_all':'🗺️','context.skyrim_start_date':'📅','quest.ai_progression.enabled':'🗺️',
         'quest.player_only_advancement':'🧍','quest.vanilla.enabled':'📜','quest.vanilla.shadow':'👁️','quest.vanilla.scope':'✅','quest.vanilla.confirm':'🙋','quest.vanilla.max_runs_per_hour':'⏱️','npc.silent_voice':'🗣️','npc.silent_voice_scope':'🎬','npc.silent_voice_cold_wait_ms':'⏳','npc.silent_voice_hold_next_choice':'✋','quest.npc_comments.enabled':'💬','quest.npc_comments.chance':'🎲','quest.npc_comments.cooldown_minutes':'⏳','scene.classifier.enabled':'🎭','relationship.evaluation.enabled':'💞',
         'relationship.evaluation.connector_id':'🔗','relationships.update_chance':'🎲','relationships.never_clear_data':'🕰️','timeline.rollback_prompt_days':'⏪','timeline.kept_branches':'🗂️','context.hide_ambient_combat':'🕊️',
-        'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺','context.include.player_identity':'🧝',
-        'context.include.power_awareness':'⚔️','context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
+        'context.include.nearby_items_descriptions_only':'🪨','context.include.inventory_items_descriptions_only':'🎒','context.include.transformation_state':'🐺',
+        'context.include.speech_tags':'🎙️','context.pickup_min_value':'💰','context.rough_timestamps':'🕐','context.exact_timestamps':'📅','context.history_timestamps':'🕐',
         'context.record.ignored_spells':'🪄','context.prompt_excluded_locations':'📍','context.prompt_excluded_items':'📦','context.history_excluded_event_types':'🔍',
         'memory.middle_term.llm_connector_id':'🧠','llm.decisions_connector_id':'⚖️','scene.classifier.connector_id':'🎭','llm.director_connector_id':'🎬',
         'bgl.llm_connector_id':'⏱️','oghma.routing_connector_id':'📖','llm.character_connector_id':'👥',
@@ -1536,9 +1523,7 @@ window.ChimSettings = (() => {
         'context.hide_ambient_combat': 'Hide background fights',
         'context.prompt_excluded_sections': 'Prompt sections',
         'context.group_nearby_items': 'Group matching items',
-        'context.include.power_awareness': 'Power awareness',
         'context.include.transformation_state': 'Werewolf and vampire lord form',
-        'context.include.player_identity': 'Player race and visible gear',
         'context.include.speech_tags': 'Voice sounds',
         'context.prompt_excluded_items': 'Hidden items',
         'context.prompt_excluded_locations': 'Hidden places',
@@ -1691,9 +1676,7 @@ window.ChimSettings = (() => {
         'context.include.quest_progress': 'Quest progress',
         'context.include.bgl_thought': 'Background Life thoughts',
         'context.include.bgl_conversation': 'Background Life talks',
-        'context.include.first_meeting': 'First meeting notice',
         'context.first_meeting.exchanges': 'First-meeting length',
-        'context.include.nearby_items': 'Nearby loose items',
         'context.include.nearby_items_descriptions_only': 'Only described ground items',
         'context.include.inventory_items_descriptions_only': 'Only described inventory items',
         'actions.use_soulgaze.authorized': 'Allow Soulgaze',
@@ -1701,8 +1684,6 @@ window.ChimSettings = (() => {
         'context.pickup_min_value': 'Minimum pickup value',
         'context.record.npc_spell_casts': 'NPC spell casts',
         'context.record.ignored_spells': 'Ignored spells',
-        'context.include.listener_factions': 'Own factions and ranks',
-        'context.include.nearby_actor_factions': 'Nearby actor factions',
         'location.vicinity': 'Name the current place',
         'location.near_radius': 'Near distance',
         'location.around_radius': 'Surroundings distance',
@@ -1823,7 +1804,7 @@ window.ChimSettings = (() => {
     // Characters & World). No row, draft, kept-exception card or Save All touches them.
     // Also the settings edited elsewhere or not by players (the reviewed hidden list): the assistant bubble, NPC-only
     // rules, the open mic microphone and calibration the game sets, test-only modes and storage caps.
-    const unlistedSettings = new Set(['ui.favorite_settings','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','context.include.first_meeting','context.include.nearby_items','context.include.power_awareness','context.include.player_identity','context.include.listener_factions','context.include.nearby_actor_factions','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch']);
+    const unlistedSettings = new Set(['ui.favorite_settings','llm.background.default_connector_id','llm.character_connector_id','dialogue.reply_word_target','dialogue.compact_prompt_info','speech.open_mic.device_id','speech.open_mic.noise_floor_dbfs','speech.open_mic.speech_level_dbfs','diary.prompt','assistant.enabled','assistant.in_game','assistant.name','assistant.connector_id','assistant.tts_connector_id','assistant.voice','assistant.brain','dialogue.npc_roleplay_guidance','bgl.enabled','bgl.letters','bgl.auto_actions','bgl.track.hourly','bgl.dialogue_return_home','bgl.dialogue_travel_to','bgl.encounter.participate','bgl.encounter.initiate','bgl.encounter.lethal','bgl.encounter.loot','oghma.updates.shadow','context.history_excluded_event_types','oghma.gameplay.shadow','oghma.gameplay.knows.max_names_per_level','oghma.gameplay.rumors.scanner.max_log_chars','oghma.gameplay.worker.batch']);
     const editable = (entry) => !retiredSettings.has(entry?.key) && !unlistedSettings.has(entry?.key);
     // Settings most players never change; Global shows them after Show advanced.
     const advancedSettings = new Set(['player.respeech_stage_directions','dialogue.roleplay_guidance','dialogue.emotions','dialogue.inline_narration.strip_npc_marks','dialogue.inline_narration.preserve_in_context','dialogue.rechat.strict_reply','dialogue.rechat.allow_actions','dialogue.companion_comments.chance','dialogue.event_comments.types','dialogue.event_comments.rules','dialogue.event_comments.npc_cooldown_seconds','dialogue.combat_barks.cooldown_seconds','book.passages_before_comment','diary.latest_context.enabled','quest.npc_comments.chance','quest.npc_comments.cooldown_minutes','llm.dialogue_first_text_seconds','llm.action_fallback_connector_id','llm.action_fallback_always','speech.target_connector_id','decisions.confidence_floor','scene.classifier.enabled','scene.classifier.connector_id','llm.player_respeech_connector_id','llm.player_auto_chat_connector_id','oghma.routing_connector_id','bgl.llm_connector_id','relationship.evaluation.connector_id','quest.engine.connector_id','memory.middle_term.llm_connector_id','biography.generation.connector_id','quest.creation.connector_id','speech.open_mic.end_delay_ms','speech.open_mic.min_speech_ms','speech.open_mic.margin_db','speech.open_mic.max_per_minute','speech.echo_guard','speech.filler_filter','npc.silent_voice_cold_wait_ms','relationships.update_chance','relationships.never_clear_data','timeline.rollback_prompt_days','timeline.kept_branches','memory.compact_scene_history.limit','memory.gap_memories.limit','memory.middle_term.min_memories','memory.middle_term.keep','memory.recall.limit','minime.url','minime.action_trigger','biography.dynamic.min_events','biography.dynamic.min_update_events','biography.dynamic.max_events','biography.dynamic.max_event_tokens','biography.dynamic.min_interval_hours','biography.autofill.min_lines','diary.cooldown_seconds','quest.player_only_advancement','quest.vanilla.scope','quest.vanilla.max_runs_per_hour','vision.background.interval_seconds','vision.background.calls_per_hour','vision.background.subjects_per_session','vision.background.npc_refresh_hours','vision.background.location_refresh_hours','vision.gallery.max_megabytes','vision.portrait_appearance.calls_per_hour','perception.max_age_minutes','perception.image.mode','perception.image.cooldown_minutes','perception.image.calls_per_hour','interact.max_range','interact.max_steps','interact.rate_per_minute','bgl.auto_enroll.min_events','bgl.auto_drive.min_events','bgl.track.max_age_hours','bgl.track.drive_max_age_hours','bgl.standard.period_hours','bgl.budget.calls_per_hour','bgl.courier.timeout_seconds','schedules.background','bgl.needs.max_awake_hours','bgl.trade.sell_factor','bgl.trade.buy_factor','bgl.trade.max_value','bgl.trade.max_per_day','bgl.anomaly.gold_delta','oghma.max_articles','oghma.force_location','oghma.force_race','context.max_events','context.max_tokens','context.skyrim_start_date','context.prompt_excluded_items','context.prompt_excluded_locations','context.first_meeting.exchanges','context.include.nearby_items_descriptions_only','context.group_nearby_items','context.include.inventory_items_descriptions_only','context.pickup_min_value','context.record.ignored_spells','location.near_radius','location.around_radius','oghma.gameplay.knows.talk_days','oghma.gameplay.knows.party_days','oghma.gameplay.knows.relationship_affinity','oghma.gameplay.knows.bgl_counts','oghma.gameplay.facts.place_articles','oghma.gameplay.facts.max_per_article_day','oghma.gameplay.rumors.hold_days','oghma.gameplay.rumors.faction_days','oghma.gameplay.rumors.neighbour_days','oghma.gameplay.rumors.common_days','oghma.gameplay.rumors.max_age_days','oghma.gameplay.rumors.scanner.max_per_day','oghma.gameplay.rumors.lifetime.minor','oghma.gameplay.rumors.lifetime.notable','oghma.gameplay.rumors.lifetime.major','oghma.gameplay.rumors.lifetime.legendary','oghma.gameplay.rumors.reach.minor','oghma.gameplay.rumors.reach.notable','oghma.gameplay.rumors.reach.major','oghma.gameplay.rumors.reach.legendary','oghma.gameplay.rumors.retire_after_days','oghma.gameplay.rumors.threshold.notable','oghma.gameplay.rumors.threshold.major','oghma.gameplay.rumors.threshold.legendary','oghma.gameplay.rumors.points.death','oghma.gameplay.rumors.points.murder','oghma.gameplay.rumors.points.crime','oghma.gameplay.rumors.points.assault','oghma.gameplay.rumors.points.fight','oghma.gameplay.rumors.points.follower','oghma.gameplay.rumors.points.famous','oghma.gameplay.rumors.points.settlement','oghma.gameplay.rumors.points.witnessed','oghma.gameplay.rumors.points.crowd','oghma.gameplay.rumors.points.bounty','oghma.gameplay.rumors.points.big_bounty','oghma.gameplay.rumors.points.extra_death','oghma.gameplay.rumors.points.dragon_kill','oghma.gameplay.rumors.points.stronger_kill','oghma.gameplay.rumors.points.dragon_soul','oghma.gameplay.rumors.points.shout','oghma.gameplay.rumors.points.transform','oghma.gameplay.rumors.points.reanimate','oghma.gameplay.rumors.points.jarl_change','oghma.gameplay.rumors.points.hold_side','oghma.gameplay.rumors.crowd_size','oghma.gameplay.rumors.bounty','oghma.gameplay.rumors.big_bounty','oghma.gameplay.rumors.group.window_hours','oghma.gameplay.rumors.group.min_deaths','oghma.gameplay.npc.learns','oghma.gameplay.npc.tracked','oghma.gameplay.bgl.enabled','oghma.gameplay.bgl.facts','oghma.gameplay.bgl.letters']);

@@ -477,20 +477,12 @@ final class ConfigManager
     public const CONTEXT_INCLUDE_EDITOR_EVENT = 'context.include.editor_event';
     // Quest text from the player's journal, for the followers who were with the player and nobody else.
     public const CONTEXT_INCLUDE_QUEST_PROGRESS = 'context.include.quest_progress';
-    public const CONTEXT_INCLUDE_FIRST_MEETING = 'context.include.first_meeting';
     public const CONTEXT_FIRST_MEETING_EXCHANGES = 'context.first_meeting.exchanges';
-    public const CONTEXT_INCLUDE_NEARBY_ITEMS = 'context.include.nearby_items';
     public const CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.nearby_items_descriptions_only';
-    public const CONTEXT_INCLUDE_POWER_AWARENESS = 'context.include.power_awareness';
-    // The player's race, sex and visible worn and wielded gear, as the game reads them for each line.
-    public const CONTEXT_INCLUDE_PLAYER_IDENTITY = 'context.include.player_identity';
     // The answering NPC's current werewolf or vampire lord form, from its validated voice state (ActorVoiceState).
     public const CONTEXT_INCLUDE_TRANSFORMATION_STATE = 'context.include.transformation_state';
     public const CONTEXT_GROUP_NEARBY_ITEMS = 'context.group_nearby_items';
     public const CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY = 'context.include.inventory_items_descriptions_only';
-    public const CONTEXT_INCLUDE_LISTENER_FACTIONS = 'context.include.listener_factions';
-    // Off by default. A live read, like nearby items: a change during the turn is what the prompt uses.
-    public const CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS = 'context.include.nearby_actor_factions';
     // Opt-in: one approved opening sound on ordinary replies and Rechat, spoken only by that NPC.
     public const CONTEXT_INCLUDE_SPEECH_TAGS = 'context.include.speech_tags';
     // Read by the game when it loads a save, through GET /api/v1/context/pickup-policy.
@@ -594,6 +586,13 @@ final class ConfigManager
         'biography.auto_lock.enabled',
         'dialogue.connector.compatibility',
         'tts.npc_compatibility',
+        // The Prompt sections list is the one control for these parts; Version20270131090000 moved saved values into it.
+        'context.include.first_meeting',
+        'context.include.nearby_items',
+        'context.include.power_awareness',
+        'context.include.player_identity',
+        'context.include.listener_factions',
+        'context.include.nearby_actor_factions',
         'mcp.enabled',
         'mcp.allow_writes',
         'scene.classifier.legacy_enabled',
@@ -1871,8 +1870,7 @@ final class ConfigManager
             'scopes' => self::EVERY_SCOPE,
             'description' => 'Prompt sections omitted from the answering NPC\'s dialogue prompt, as a JSON list such as ["nearby_actors", "character.goals"]. '
                 . 'By default the descriptions of nearby NPCs\' equipped items (their names stay), how strong nearby actors look and nearby people\'s '
-                . 'groups are omitted. This list is the one control for those parts; the context.include '
-                . 'switches only leave a part out when a value saved earlier turned them off. '
+                . 'groups are omitted. This list is the one control for every part it names. '
                 . 'The answer format, action list, long-term recall and history stay available.',
         ],
         // Global, as in HerikaServer. Matched by whole name, ignoring ASCII case and surrounding spaces.
@@ -1931,32 +1929,15 @@ final class ConfigManager
             'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
             'description' => 'Puts a note written in the NPC history editor (editor.event) in the context of the NPCs it was addressed to.',
         ],
-        // Off for an NPC the player knew before any recorded talk, such as a spouse or a housecarl.
-        self::CONTEXT_INCLUDE_FIRST_MEETING => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Tells the NPC when it has no recorded conversation with the player, so it talks to a stranger.',
-        ],
         // The first exchange and the next few: a new acquaintance does not use the player's name right away.
         self::CONTEXT_FIRST_MEETING_EXCHANGES => [
             'unit' => 'count',
             'type' => 'int', 'range' => [1, 50], 'default' => 5, 'scopes' => self::EVERY_SCOPE,
             'description' => 'How many exchanges with the player, counting the first, the NPC is still told it has only just met them.',
         ],
-        self::CONTEXT_INCLUDE_NEARBY_ITEMS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Lets the answering NPC discuss potentially visible loose objects near it.',
-        ],
         self::CONTEXT_INCLUDE_NEARBY_ITEMS_DESCRIPTIONS_ONLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Only include nearby loose items with a description in dialogue.',
-        ],
-        self::CONTEXT_INCLUDE_POWER_AWARENESS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::GLOBAL_ONLY,
-            'description' => 'Give the answering NPC a rough comparison of its strength and the strength of nearby actors in direct dialogue.',
-        ],
-        self::CONTEXT_INCLUDE_PLAYER_IDENTITY => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Tells the speaking NPC the player\'s race and sex and the gear that can be seen on them, read from the game for each line. What you wrote about your character is kept either way.',
         ],
         // Global and on by default, as HerikaServer's TRANSFORMATION_DETECTION; independent of the automatic voice effects.
         self::CONTEXT_INCLUDE_TRANSFORMATION_STATE => [
@@ -1971,17 +1952,6 @@ final class ConfigManager
         self::CONTEXT_INCLUDE_INVENTORY_ITEMS_DESCRIPTIONS_ONLY => [
             'type' => 'bool', 'default' => false, 'scopes' => self::GLOBAL_ONLY,
             'description' => 'Only include inventory items with a description when the answering NPC talks in eligible dialogue. Confirmed trades still use its full inventory.',
-        ],
-        self::CONTEXT_INCLUDE_LISTENER_FACTIONS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Lets the answering NPC use its own factions: the ones the game reported when it registered the NPC, '
-                . 'as the Factions page shows them, and its current Skyrim guild ranks.',
-        ],
-        // Off until chosen. It does not change the NPC's own guilds or the profile group guidance.
-        self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS => [
-            'type' => 'bool', 'default' => true, 'scopes' => self::EVERY_SCOPE,
-            'description' => 'Tells the answering NPC the public factions of the people near it, as the Factions page shows them. '
-                . 'Secret and hidden factions are never told. The NPC\'s own factions are unchanged.',
         ],
         // Off until a stored value turns it on. It is not an event filter and does not change a reply by itself.
         self::CONTEXT_INCLUDE_SPEECH_TAGS => [
@@ -3124,56 +3094,39 @@ final class ConfigManager
     /** Reads the current inheritance chain together, bypassing request and entity caches around a live read. */
     public function listenerFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_LISTENER_FACTIONS, $characterId)
-            && !$this->promptSectionLeftOut('character.groups', $characterId);
+        return $this->promptSectionKeptLive('character.groups', $characterId);
     }
 
-    /** Checks the current inherited setting before requesting or using nearby item context. */
+    /** Checks the NPC's Prompt sections list before requesting or using nearby item context. */
     public function nearbyItemsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ITEMS, $characterId)
-            && !$this->promptSectionLeftOut('ground_items', $characterId);
+        return $this->promptSectionKeptLive('ground_items', $characterId);
     }
 
-    /** Checks the current inherited switch before using nearby public group names. Off leaves that reading out. */
+    /** Checks the NPC's Prompt sections list before using nearby public group names. Left out leaves that reading out. */
     public function nearbyActorFactionsEnabled(int $characterId): bool
     {
-        return $this->currentObservationSetting(self::CONTEXT_INCLUDE_NEARBY_ACTOR_FACTIONS, $characterId)
-            && !$this->promptSectionLeftOut('nearby_actors.factions', $characterId);
+        return $this->promptSectionKeptLive('nearby_actors.factions', $characterId);
+    }
+
+    /** Tells whether the NPC exists and its Prompt sections list keeps this part; a missing NPC gets none. */
+    private function promptSectionKeptLive(string $section, int $characterId): bool
+    {
+        return $this->liveInheritanceRow(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $characterId) !== false
+            && !$this->promptSectionLeftOut($section, $characterId);
     }
 
     /**
      * Tells whether the NPC's Prompt sections list leaves this part out, so the game is not asked for data the prompt drops.
      *
-     * The list is the one control for these parts; the old context.include switches only add an Off saved earlier.
+     * The list is the one control for the parts it names.
      */
-    private function promptSectionLeftOut(string $section, int $characterId): bool
+    public function promptSectionLeftOut(string $section, int $characterId): bool
     {
         $candidate = $this->explain(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $characterId)['value'];
         $sections = $this->appliedOverride(self::CONTEXT_PROMPT_EXCLUDED_SECTIONS, [self::OVERRIDES_FIELD => [self::CONTEXT_PROMPT_EXCLUDED_SECTIONS => $candidate]]);
 
         return is_array($sections) && in_array($section, $sections, true);
-    }
-
-    /** Bypass request and entity caches when an optional observation can be disabled mid-turn. */
-    private function currentObservationSetting(string $key, int $characterId): bool
-    {
-        $row = $this->liveInheritanceRow($key, $characterId);
-        if ($row === false) {
-            return false;
-        }
-        $levels = in_array(self::SCOPE_PROFILE, self::SETTINGS[$key]['scopes'], true)
-            ? ['npc_metadata', 'profile_metadata', 'defaults_metadata'] : ['npc_metadata', 'profile_metadata'];
-        foreach ($levels as $field) {
-            $metadata = is_string($row[$field]) ? json_decode($row[$field], true) : null;
-            $value = $this->overrideValue($key, self::overridesOf(is_array($metadata) ? $metadata : null));
-            if ($value !== null) {
-                return $value === true;
-            }
-        }
-        return $row['global_value'] === null
-            ? self::SETTINGS[$key]['default']
-            : json_decode((string) $row['global_value']) === true;
     }
 
     /**
