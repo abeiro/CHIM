@@ -198,14 +198,17 @@ use Chim\Managers\PluginManager\Api\Payload\DialogueReplyCompletedEvent;
 use Chim\Managers\PluginManager\Api\Payload\DialogueReplyPayload;
 use Chim\Managers\PluginManager\Api\Payload\DialogueRequestPayload;
 use Chim\Managers\PluginManager\Api\Payload\PromptMessagesPayload;
+use Chim\Managers\PluginManager\Api\Payload\ReplyCheckedPayload;
 use Chim\Managers\PluginManager\Api\Payload\ResponseSchemaPayload;
 use Chim\Managers\PluginManager\Api\Payload\TurnCompletedEvent;
+use Chim\Managers\PluginManager\Api\Payload\TtsVoicePayload;
 use Chim\Managers\PluginManager\Api\Payload\TurnRequestedPayload;
 use Chim\Managers\PluginManager\Api\TurnKind;
 use Chim\Managers\PluginManager\ActorOverrides;
 use Chim\Managers\PluginManager\ActorStates;
 use Chim\Managers\PluginManager\DialogueTurnHooks;
 use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginPromptFragments;
 use Chim\Managers\PluginManager\GameBridge;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use Chim\Managers\ListenerManager\InlineNarration;
@@ -4402,6 +4405,8 @@ function processDialogue(
                 ARRAY_FILTER_USE_KEY
             )
             : [];
+        // Only these fields may change in dialogue.reply.checked; core adds its own to $extraFields below.
+        $pluginReplyFields = array_map('strval', array_keys($extraFields));
         if (in_array($input['rechat_mode'] ?? $input['rechat_child_mode'] ?? null, ['conversational', 'group'], true)) {
             $extraFields['rechat_target'] = 'Optional exact name of the nearby NPC invited to speak next. Leave empty to defer to the listener.';
         }
@@ -4839,8 +4844,20 @@ function processDialogue(
                 && $config->isOn('bard.autonomous') && CompanionOrders::rechatActionsPermitted($npcId)))
             && PerformSongAction::allowed($config, $npcId, $bardRole);
         $rechatSong = $offersSong && $rechat !== null;
-        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong;
+        // Plugin content actions that opt in with on_rechat join a Rechat follow-up to the same resolved NPC. Their own
+        // switch, rules and cooldown still decide below, as on an ordinary line.
+        $rechatContentNames = [];
+        if ($rechat !== null && $listener !== null && $listener->isResolved() && $npcId !== null && $pluginTurn === null
+            && ($input['type'] ?? null) === 'dialogue.rechat' && $listener->rid === listenerRid($input)
+            && CompanionOrders::rechatActionsPermitted($npcId)) {
+            $rechatContentNames = array_column(ContentActions::offeredRows(true), 'name');
+        }
+        $offersRechatAction = $offersRechatSleep || $offersRechatToast || $rechatSong || $rechatContentNames !== [];
         $rechatActionNames = [];
+        if ($rechatContentNames !== []) {
+            $rechatActionMode = 'intent';
+            array_push($rechatActionNames, ...$rechatContentNames);
+        }
         if ($rechatSong) {
             $rechatActionMode = 'intent';
             $rechatActionNames[] = PerformSongAction::ACTION;
@@ -5174,6 +5191,7 @@ function processDialogue(
                 rechatSleepAction: $offersRechatSleep ? $rechatActionMode : null,
                 rechatSong: $rechatSong,
                 rechatToastAction: $offersRechatToast ? $rechatActionMode : null,
+                rechatContentActions: $rechatContentNames !== [],
                 oghmaRequestId: $request->requestId
             );
             $prompt = $rendered['messages'];
@@ -5797,7 +5815,7 @@ function processDialogue(
         }
         // Every request is recorded in the LLM request log, observations, books and ephemeral features included.
         $recorder = null;
-        $voice = $qualifiedVoice ? NpcVoiceFallback::choose($savedVoice, null, $listener?->details, true)
+        $voice = $qualifiedVoice ? pluginVoiceChoice(NpcVoiceFallback::choose($savedVoice, null, $listener?->details, true), $listener)
             : npcVoiceChoice($input, $listener, $request->requestId);
         // The NPC's saved filter; book reading always keeps it.
         $voiceFilterId = npcVoiceFilterId($listener, $request->requestId);
@@ -6773,6 +6791,12 @@ function processDialogue(
         // What the model chose: in two-step mode, the first call's reply with the second call's resolved action.
         // The forced fields replace the model's, as they did on the streamed lines.
         $modelData = $forcedReplyFields + $response->data;
+        if ($pluginReplyFields !== [] && $plugins->isUsed(Hooks::DIALOGUE_REPLY_CHECKED)) {
+            // Plugins read the validated reply and may change only their own extra fields; lines already sent stay sent.
+            $checked = $plugins->filter(Hooks::DIALOGUE_REPLY_CHECKED, new ReplyCheckedPayload($request->requestId, $npcId, $modelData, $pluginReplyFields));
+            $modelData = array_diff_key($modelData, array_flip($pluginReplyFields))
+                + array_intersect_key($checked->reply, array_flip($pluginReplyFields));
+        }
         if ($groupProposals !== null) {
             // A group reply never doubles as a separate order for the speaking NPC.
             $modelData['action'] = '';
@@ -7122,7 +7146,7 @@ function processDialogue(
                     CompanionOrders::SLEEP_ACTION => !CompanionOrders::sleepReplyHasArguments($resolved),
                     PerformSongAction::ACTION => $rechatSong,
                     ToastAction::ACTION => !ToastAction::replyHasArguments($resolved),
-                    default => false,
+                    default => in_array($resolvedAction, $rechatContentNames, true),
                 };
                 if ($valid && in_array($resolvedAction, $rechatActionNames, true)) {
                     $modelData['action'] = $resolvedAction;
@@ -7141,7 +7165,8 @@ function processDialogue(
             $replyData['action'] = '';
         } elseif ($rechat !== null && !in_array($replyData['action'] ?? null, $rechatActionNames, true)) {
             $replyData['action'] = '';
-        } elseif ($rechat === null && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
+        } elseif (($rechat === null || in_array($replyData['action'], $rechatContentNames, true))
+            && $replyData['action'] !== '' && ActionRegistry::find($replyData['action']) === null
             && !($offersTakeHeldItem && $replyData['action'] === TakeHeldItemAction::ACTION)) {
             if (replyCancelledCheck($messages, $request, $input, $messageIds)(true)) {
                 $replyData['action'] = '';
@@ -9643,6 +9668,7 @@ function buildPromptMessages(
     ?string $rechatSleepAction = null,
     ?string $rechatToastAction = null,
     bool $rechatSong = false,
+    bool $rechatContentActions = false,
     ?string $oghmaRequestId = null,
     bool $guardActionsOnly = false,
     array $nearbyFactions = [],
@@ -10023,6 +10049,15 @@ function buildPromptMessages(
         if ($rechatSong) {
             array_push($offeredRows, ...PerformSongAction::actions());
         }
+        if ($rechatContentActions) {
+            // Plugin content actions with on_rechat; the rules and cooldowns below still apply to them.
+            $offeredNames = array_column($offeredRows, 'name');
+            foreach (ContentActions::offeredRows(true) as $contentRow) {
+                if (!in_array($contentRow['name'], $offeredNames, true)) {
+                    $offeredRows[] = $contentRow;
+                }
+            }
+        }
     }
     // The user's switch and text for each built-in that does not read its own metadata, then the saved per-NPC,
     // faction, role and context rules and the generic cooldowns: a second gate on the rows the game's flags already
@@ -10112,6 +10147,15 @@ function buildPromptMessages(
     }
     $sections = $context->sections;
     $sections['actions'] = $offeredRows;
+    // Plugin prompt fragments (content.prompt_fragments, API 2.1) whose rules this line passes, after any filter ran.
+    $fragmentSections = PluginPromptFragments::sections($npcId, $turnContext, [
+        'npc' => is_string($routing['listener_name'] ?? null) ? $routing['listener_name'] : '',
+        'player' => PlayerName::forDisplay(),
+        'location' => is_string($turnContext['location'] ?? null) ? $turnContext['location'] : '',
+    ], array_column(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : [], 'name'));
+    if ($fragmentSections !== []) {
+        $sections['plugins'] = [...(is_array($sections['plugins'] ?? null) ? $sections['plugins'] : []), ...$fragmentSections];
+    }
     $context = new DialogueContext($context->request, $context->recentEvents, $context->pendingDialogue, $context->estimatedTokens, $sections);
 
     // Two-step mode: the first call sees one line per action; the second call gets the full definitions.
@@ -12591,7 +12635,29 @@ function npcVoiceChoice(array $input, ?ReferenceResolution $listener, string $re
     $stored = $listener === null ? null : storedVoiceId($listener, $requestId);
     $actorDetails = $listener !== null && characterId($listener) !== null ? $listener->details : null;
 
-    return NpcVoiceFallback::choose($stored, $input['options']['voice_id'] ?? null, $actorDetails, true);
+    return pluginVoiceChoice(NpcVoiceFallback::choose($stored, $input['options']['voice_id'] ?? null, $actorDetails, true), $listener);
+}
+
+/**
+ * Lets server plugins pick the reply voice (the tts.voice hook) before any line is voiced or cached.
+ *
+ * A chosen voice replaces the whole fallback chain for this reply.
+ *
+ * @param array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}} $voice
+ * @return array{voice_id: string, fallback_voice_id: string|null, default_gender?: 'male'|'female', fallback_actor?: array{race: mixed, gender: mixed}}
+ */
+function pluginVoiceChoice(array $voice, ?ReferenceResolution $listener): array
+{
+    $plugins = PluginHost::shared();
+    if (!$plugins->isUsed(Hooks::TTS_VOICE)) {
+        return $voice;
+    }
+    $payload = $plugins->filter(Hooks::TTS_VOICE, new TtsVoicePayload(
+        $listener === null ? null : characterId($listener),
+        $voice['voice_id'] !== '' ? $voice['voice_id'] : ($voice['fallback_voice_id'] ?? '')
+    ));
+
+    return $payload->changed ? ['voice_id' => $payload->voiceId, 'fallback_voice_id' => null] : $voice;
 }
 
 /**

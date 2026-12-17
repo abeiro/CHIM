@@ -12,6 +12,10 @@
  * Saving checks the whole program with the defaults (NpcScriptValidator against the active playthrough's NPCs and
  * places); each run checks it again with its own arguments. Every refusal is an InvalidArgumentException written for
  * the assistant to read.
+ *
+ * A plugin ships saved scripts in its "content.scripts" file (PluginScripts): they are stored here named
+ * "<plugin id>.<name>" with the plugin as owner (plugin_id), run like the assistant's own, and are hidden while the
+ * plugin is disabled. The assistant cannot save, overwrite or delete them, and they do not count toward MAX_DEFS.
  */
 declare(strict_types=1);
 
@@ -53,18 +57,9 @@ final class NpcScriptLibrary
     public function save(mixed $name, mixed $description, mixed $params, mixed $program, bool $replace): array
     {
         $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('Saving checks the program against the game\'s NPCs and places; load a game first.');
-        $name = self::name($name);
-        if ($description !== null && (!is_string($description) || mb_strlen($description) > 300)) {
-            throw new InvalidArgumentException('description must be text of up to 300 characters.');
-        }
-        $params = self::params($params);
-        if (!is_array($program) || !array_is_list($program) || $program === []) {
-            throw new InvalidArgumentException('program must be a list of at least one node.');
-        }
-        try {
-            (new NpcScriptValidator($this->connection, $playthrough))->normalize(self::bind($program, $params, self::arguments($params, null)));
-        } catch (InvalidArgumentException $error) {
-            throw new InvalidArgumentException("With the defaults: {$error->getMessage()}");
+        ['name' => $name, 'description' => $description, 'params' => $params] = self::check($name, $description, $params, $program, $this->connection, $playthrough);
+        if (str_contains($name, '.')) {
+            throw new InvalidArgumentException('A name with a dot belongs to a plugin\'s script; choose a name without one.');
         }
         $existing = $this->connection->fetchOne('SELECT def_id FROM core_npc_script_def WHERE lower(name) = lower(?)', [$name]);
         if ($existing !== false && !$replace) {
@@ -74,15 +69,15 @@ final class NpcScriptLibrary
         if ($existing !== false) {
             $this->connection->executeStatement(
                 'UPDATE core_npc_script_def SET name = ?, description = ?, params = ?, program = ?, updated_at = now() WHERE def_id = ?',
-                [$name, $description ?? '', $json($params), $json($program), $existing]
+                [$name, $description, $json($params), $json($program), $existing]
             );
         } else {
-            if ((int) $this->connection->fetchOne('SELECT count(*) FROM core_npc_script_def') >= self::MAX_DEFS) {
+            if ((int) $this->connection->fetchOne('SELECT count(*) FROM core_npc_script_def WHERE plugin_id IS NULL') >= self::MAX_DEFS) {
                 throw new InvalidArgumentException('Already ' . self::MAX_DEFS . ' saved scripts. Delete one first (npc_script_list lists them).');
             }
             $this->connection->executeStatement(
                 'INSERT INTO core_npc_script_def (def_id, name, description, params, program) VALUES (gen_random_uuid(), ?, ?, ?, ?)',
-                [$name, $description ?? '', $json($params), $json($program)]
+                [$name, $description, $json($params), $json($program)]
             );
         }
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_saved name={$name} params=" . count($params) . ' replaced=' . ($existing !== false ? 'yes' : 'no'));
@@ -91,9 +86,37 @@ final class NpcScriptLibrary
     }
 
     /**
+     * Checks a saved script as save() stores it: its name, description, parameters and program, the program with the
+     * parameters' defaults. Without a connection NPC and place names are checked only as names (a plugin's
+     * "content.scripts", checked when its manifest is read).
+     *
+     * @return array{name: string, description: string, params: list<array<string, mixed>>, program: list<mixed>}
+     */
+    public static function check(mixed $name, mixed $description, mixed $params, mixed $program, ?Connection $connection, string $playthrough): array
+    {
+        $name = self::name($name);
+        if ($description !== null && (!is_string($description) || mb_strlen($description) > 300)) {
+            throw new InvalidArgumentException('description must be text of up to 300 characters.');
+        }
+        $params = self::params($params);
+        if (!is_array($program) || !array_is_list($program) || $program === []) {
+            throw new InvalidArgumentException('program must be a list of at least one node.');
+        }
+        try {
+            (new NpcScriptValidator($connection, $playthrough))->normalize(self::bind($program, $params, self::arguments($params, null)));
+        } catch (InvalidArgumentException $error) {
+            throw new InvalidArgumentException("With the defaults: {$error->getMessage()}");
+        }
+
+        return ['name' => $name, 'description' => $description ?? '', 'params' => $params, 'program' => $program];
+    }
+
+    /**
      * The saved scripts, by name, with their description and parameters.
      *
-     * @return list<array{name: string, description: string, params: string}>
+     * A plugin's script names its plugin; those of a disabled plugin are left out.
+     *
+     * @return list<array{name: string, description: string, params: string, plugin: ?string}>
      */
     public function list(): array
     {
@@ -102,17 +125,21 @@ final class NpcScriptLibrary
             'description' => $row['description'],
             'params' => implode(', ', array_map(static fn (array $param): string => "{$param['name']} ({$param['type']})",
                 json_decode((string) $row['params'], true, 32, JSON_THROW_ON_ERROR))),
-        ], $this->connection->fetchAllAssociative('SELECT name, description, params FROM core_npc_script_def ORDER BY lower(name)'));
+            'plugin' => $row['plugin_id'],
+        ], $this->connection->fetchAllAssociative('SELECT name, description, params, plugin_id FROM core_npc_script_def WHERE NOT plugin_hidden ORDER BY lower(name)'));
     }
 
     /**
      * One saved script as stored: name, description, parameters and program.
      *
-     * @return array{def_id: string, name: string, description: string, params: list<array<string, mixed>>, program: list<mixed>}
+     * A disabled plugin's script is not found.
+     *
+     * @return array{def_id: string, name: string, description: string, params: list<array<string, mixed>>, program: list<mixed>, plugin: ?string}
      */
     public function show(mixed $name): array
     {
-        $row = $this->connection->fetchAssociative('SELECT def_id, name, description, params, program FROM core_npc_script_def WHERE lower(name) = lower(?)',
+        $row = $this->connection->fetchAssociative('SELECT def_id, name, description, params, program, plugin_id FROM core_npc_script_def '
+            . 'WHERE lower(name) = lower(?) AND NOT plugin_hidden',
             [self::name($name)]);
         if ($row === false) {
             throw new InvalidArgumentException('No saved script has that name; npc_script_list lists them.');
@@ -124,6 +151,7 @@ final class NpcScriptLibrary
             'description' => (string) $row['description'],
             'params' => json_decode((string) $row['params'], true, 32, JSON_THROW_ON_ERROR),
             'program' => json_decode((string) $row['program'], true, 512, JSON_THROW_ON_ERROR),
+            'plugin' => $row['plugin_id'] === null ? null : (string) $row['plugin_id'],
         ];
     }
 
@@ -135,6 +163,9 @@ final class NpcScriptLibrary
     public function delete(mixed $name): array
     {
         $script = $this->show($name);
+        if ($script['plugin'] !== null) {
+            throw new InvalidArgumentException("{$script['name']} comes with the plugin {$script['plugin']}. Disable the plugin to take it away, or remove its triggers with npc_trigger_remove.");
+        }
         $removed = $this->connection->transactional(function () use ($script): array {
             $removed = $this->connection->fetchAllAssociative('DELETE FROM core_npc_script_trigger WHERE def_id = ? RETURNING playthrough_id, state', [$script['def_id']]);
             $this->connection->executeStatement('DELETE FROM core_npc_script_def WHERE def_id = ?', [$script['def_id']]);
@@ -153,7 +184,8 @@ final class NpcScriptLibrary
 
     /**
      * A saved script's program with $args put in for its parameters (defaults for those left out), ready for
-     * npc_script_run, and the script's name.
+     * npc_script_run, and the script's name as a run's name: a plugin script's "<plugin id>." becomes "<plugin id> ",
+     * because a running script's name takes no dot.
      *
      * @return array{name: string, program: list<mixed>}
      */
@@ -161,7 +193,17 @@ final class NpcScriptLibrary
     {
         $script = $this->show($name);
 
-        return ['name' => $script['name'], 'program' => self::bind($script['program'], $script['params'], self::arguments($script['params'], $args))];
+        return ['name' => str_replace('.', ' ', $script['name']), 'program' => self::withArguments($script['params'], $script['program'], $args)];
+    }
+
+    /**
+     * A program with $args (checked against its parameters, defaults for those left out) put in for its parameters.
+     *
+     * @param list<array{name: string, type: string, default: mixed}> $params
+     */
+    public static function withArguments(array $params, mixed $program, mixed $args): mixed
+    {
+        return self::bind($program, $params, self::arguments($params, $args));
     }
 
     /**
@@ -283,10 +325,10 @@ final class NpcScriptLibrary
         return $type === 'float' ? (float) $value : $value;
     }
 
-    /** A saved script's name: 1 to 40 letters, digits, spaces, _, \' or -. */
+    /** A saved script's name: 1 to 40 letters, digits, spaces, _, \' or -; a plugin's script starts with "<plugin id>.". */
     private static function name(mixed $name): string
     {
-        if (!is_string($name) || preg_match('/\A[\p{L}\p{N} _\'-]{1,40}\z/u', trim($name)) !== 1) {
+        if (!is_string($name) || preg_match('/\A(?:[a-z][a-z0-9]*(?:-[a-z0-9]+)*\.)?[\p{L}\p{N} _\'-]{1,40}\z/u', trim($name)) !== 1) {
             throw new InvalidArgumentException('name must be 1 to 40 letters, digits, spaces, _ or -.');
         }
 

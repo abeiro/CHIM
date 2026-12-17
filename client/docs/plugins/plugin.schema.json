@@ -130,7 +130,14 @@
           "save.loaded",
           "playthrough.started",
           "playthrough.copied",
-          "playthrough.deleted"
+          "playthrough.deleted",
+          "memory.recorded",
+          "diary.published",
+          "relationship.settled",
+          "npc.plan.finished",
+          "speech.transcript",
+          "dialogue.reply.checked",
+          "tts.voice"
         ]
       }
     },
@@ -174,6 +181,12 @@
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
     },
+    "game_events": {
+      "description": "chim's own happenings sent to the game as mod events while the plugin is enabled (plugin API 2.1, game API level 3): memory (CHIM_MemoryAdded), diary (CHIM_DiaryWritten), relationship (CHIM_RelationshipSettled), plan (CHIM_PlanFinished).",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {"enum": ["memory", "diary", "relationship", "plan"]}
+    },
     "page": {
       "description": "The plugin's one page, opened from Server Plugins and served from its web/ folder.",
       "type": "object",
@@ -200,7 +213,7 @@
       }
     },
     "content": {
-      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, data-only actions and model asks (API 2.1).",
+      "description": "Files under assets/ chim uses while the plugin is enabled: Oghma lore articles, NPC biographies, World Oghma rules, content actions, prompt fragments, private narrators, saved NPC scripts with the triggers that start them, and model asks (API 2.1).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -208,6 +221,10 @@
         "bios": {"$ref": "#/$defs/contentFile"},
         "world_rules": {"$ref": "#/$defs/contentFile"},
         "actions": {"$ref": "#/$defs/contentFile"},
+        "prompt_fragments": {"$ref": "#/$defs/contentFile"},
+        "narrators": {"$ref": "#/$defs/contentFile"},
+        "scripts": {"$ref": "#/$defs/contentFile"},
+        "triggers": {"$ref": "#/$defs/contentFile"},
         "asks": {"$ref": "#/$defs/contentFile"}
       }
     }
@@ -275,7 +292,13 @@
           "items": {"type": "string", "pattern": "^[a-z][a-z_]{0,31}$"}
         },
         "visible_to_npcs": {"type": "boolean"},
-        "lifetime_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 744}
+        "lifetime_hours": {"type": "number", "exclusiveMinimum": 0, "maximum": 744},
+        "text_template": {
+          "description": "Markdown the server writes as the event's text when the game sends none. Placeholders: {{<field>}}, {{<role>}} and {{player}}.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
       }
     },
     "eventField": {

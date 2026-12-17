@@ -11,6 +11,7 @@ use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\RelationshipSession;
 use Chim\Lib\Logger;
+use Chim\Managers\PluginManager\CoreEvents;
 use Throwable;
 
 final readonly class RelationshipDialogue
@@ -49,6 +50,9 @@ final readonly class RelationshipDialogue
             return null;
         }
         $state = $result['result'] ?? null;
+        if (($result['outcome'] ?? null) === Playthrough::ACCEPTED && is_array($state['settled'] ?? null)) {
+            CoreEvents::relationshipsSettled($playthrough, $state['settled']['token'], $state['settled']['parent']);
+        }
 
         return $state === null ? null : new self($state['grant_id'], $state['applied_token'], $state['offered_token'], $state['seen']);
     }

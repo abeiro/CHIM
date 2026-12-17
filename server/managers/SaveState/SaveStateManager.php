@@ -45,6 +45,7 @@ use Chim\Managers\PluginManager\Api\Hooks;
 use Chim\Managers\PluginManager\Api\Payload\PlaythroughStartedEvent;
 use Chim\Managers\PluginManager\Api\Payload\SaveEvent;
 use Chim\Managers\PluginManager\PluginHost;
+use Chim\Managers\PluginManager\PluginScripts;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Closure;
 use DateTimeImmutable;
@@ -307,7 +308,8 @@ final class SaveStateManager
     }
 
     /**
-     * Tells plugins about the save or load, and queues playthrough.started for a playthrough seen for the first time.
+     * Tells plugins about the save or load, queues playthrough.started for a playthrough seen for the first time, and
+     * adds the plugins' NPC script triggers to a loaded playthrough (PluginScripts::sync()).
      */
     private function tellPlugins(string $hook, SaveSignal $signal, bool $switched, bool $started, ?string $branchId = null): void
     {
@@ -316,5 +318,9 @@ final class SaveStateManager
             $plugins->defer(Hooks::PLAYTHROUGH_STARTED, new PlaythroughStartedEvent($signal->playthroughId, $signal->gamets));
         }
         $plugins->notify($hook, new SaveEvent($signal->playthroughId, $signal->gamets, $switched, $branchId));
+        if ($this->plugins === null && ($hook === Hooks::SAVE_LOADED || $switched || $started)) {
+            // A load, a new game or another playthrough gets the NPC script triggers enabled plugins ship; tests pass their own host and skip it.
+            PluginScripts::sync();
+        }
     }
 }

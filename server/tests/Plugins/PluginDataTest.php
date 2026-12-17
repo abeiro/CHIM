@@ -137,6 +137,13 @@ final class PluginDataTest extends TestCase
         self::assertSame('ledger:', substr((string) $this->schema?->connection->fetchOne(
             "SELECT source_key FROM core_memory WHERE source_type = 'plugin' AND owner_character_id = ?", [$lydia]
         ), 0, 7));
+        // remove() deletes only a memory this plugin added.
+        $memoryId = (int) $this->schema?->connection->fetchOne("SELECT id FROM core_memory WHERE source_type = 'plugin' AND owner_character_id = ?", [$lydia]);
+        $this->schema?->connection->executeStatement("UPDATE core_memory SET plugin_id = 'other' WHERE id = ?", [$memoryId]);
+        self::assertFalse($core->memories()->remove($memoryId));
+        $this->schema?->connection->executeStatement("UPDATE core_memory SET plugin_id = 'ledger' WHERE id = ?", [$memoryId]);
+        self::assertTrue($core->memories()->remove($memoryId));
+        self::assertFalse($core->memories()->remove($memoryId));
         self::assertSame(5, $core->relationship()->adjust($lydia, $faendal, 5, 'Shared a meal.'));
         self::assertSame(-15, $core->relationship()->adjust($lydia, $faendal, -20, 'Stole her sword.'));
         self::assertFalse($core->addPrivateThought($lydia, 'I miss Whiterun.'));

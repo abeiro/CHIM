@@ -23,7 +23,7 @@ separately from the main NPC Save; the displayed choices come from the server.
 The configuration groups, font and card styling are adapted from the CHIM
 UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 (CHIM Home), four menus from `nav.menus` in `ui/nav.php` (**Playthrough**;
-**World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
+**Roleplay**: Characters and Places & Lore; **Settings**: Settings (Common, Models, Conversations, Context & Memory, World & Lore, Profiles), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
 in the CHIM title face with an icon, and left of the logo the assistant's own
@@ -51,7 +51,7 @@ prompt catalog and the installed plugins; profiles and NPCs are asked of the
 server while typing. A setting found on the Settings page opens in place through
 its row link (`#setting-global-<key>`), which keeps unsaved drafts; other
 results are links that page's unsaved-changes guard still checks. The legacy Narration position is the Narrators
-page of the World menu's Characters section (see Narrators below), a working page. The
+page of the Roleplay menu's Characters section (see Narrators below), a working page. The
 legacy Action Editor position now opens the read-only
 Action Catalog, and the Prompts Manager position opens the Prompts Manager
 (see below).
@@ -653,7 +653,7 @@ Playthroughs entity editor for the full paged list. See [evidence and limits](ev
 Narrators is the narrator directory; its URLs keep `tab=narration`.
 `?tab=narration` opens the newest playthrough's directory, `&playthrough=<uuid>` names one, `&entity=<uuid>` opens
 a narrator's own page (or a talking object's read-only page) and `&entity=new`
-starts a new narrator, each with Narrators marked in the World menu. Unknown or malformed
+starts a new narrator, each with Narrators marked in the Roleplay menu. Unknown or malformed
 IDs show "not found" instead of another record. The directory has cards only;
 the editor is a full page with General (name, profile, voice, the
 Off-by-default shared-history switch and what it sends to the AI provider),
@@ -947,7 +947,7 @@ reset. A subpath install serves the page at
 
 ### Locations
 
-Configuration → World & Behavior → Locations (`/ui/configuration?tab=locations`)
+Roleplay → Places & Lore → Locations (`/ui/configuration?tab=locations`)
 renders `locations.twig` with `locations.js`/`locations.css`, both served from
 the asset allowlist. The tab link carries no `#entity/…` fragment; the page
 keeps its own state in the query (`location_kind`, `location_offset`,

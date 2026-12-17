@@ -251,6 +251,26 @@ the filter, and the saved script with these arguments, at once. Up to 20 active 
 - Limits: a `once` trigger stays spent after loading an earlier save. `enter` may fire when a load puts the player in
   the place, if the game reports the location then. A trigger fires at most once per worker run.
 
+### Plugin scripts and triggers
+
+A plugin can ship saved scripts and triggers in its `content.scripts` and `content.triggers` files (plugin API 2.1,
+`PluginManager/PluginScripts.php`; format in `client/docs/plugins/layout.md`). The manifest reader checks them with
+`NpcScriptLibrary::check()` and `NpcScriptTriggers::filter()` without a database: NPC and place names are checked only
+as names there (`NpcScriptValidator` and `NpcPlanValidator` take a null connection for that), and resolved when a
+trigger is added and each time a script runs.
+
+- Scripts are stored as `<plugin id>.<name>` with `plugin_id` set. The assistant lists and runs them, but
+  `npc_script_save` refuses names with a dot and `npc_script_delete` refuses a plugin's script. They do not count toward
+  the 200 saved scripts.
+- Triggers carry `plugin_id` and `plugin_key` (which file entry they came from). `PluginScripts::sync()` runs on every
+  registry rebuild (enable, disable, install) and after a load: it adds each missing trigger to the active playthrough
+  through `NpcScriptTriggers::addTo()`, so the normal checks and caps apply; one that does not fit is skipped and logged
+  (`plugin_trigger_skipped`) and tried again next time.
+- A disabled plugin's scripts and triggers get `plugin_hidden`: left out of the lists, the worker pass and the caps, and
+  restored as they were on enable. A plugin that no longer ships one deletes it. Uninstall with delete-data deletes them.
+- `npc_trigger_list` shows `plugin`. `npc_trigger_remove` on a plugin trigger sets status `off` instead of deleting it,
+  so the next sync does not add it back.
+
 Why new tables: `core_npc_plan` rows are runs with progress, one playthrough each, and every query on it (pending work,
 the one-active-plan index, schedule claims) treats a row as something running. A saved script is a global definition
 with no progress, and a trigger is a per-playthrough listener with its own cursor or watch; keeping either there would

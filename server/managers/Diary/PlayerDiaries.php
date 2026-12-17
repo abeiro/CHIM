@@ -31,6 +31,8 @@ use Chim\Drivers\Llm\Logging\LlmRequestRecorder;
 use Chim\Drivers\Llm\Logging\DatabaseLlmRequestRecorder;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\PluginManager\Api\Payload\DiaryPublishedEvent;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Managers\ConfigManager\ConfigManager;
 use Closure;
 use DomainException;
@@ -545,6 +547,8 @@ final class PlayerDiaries
                     in_array($failure, ['revoked', 'stale_load'], true) ? 'revoked' : 'failed', $failure);
             }
         }
+
+        CoreEvents::diaryWritten($playthroughId, DiaryPublishedEvent::PLAYER, $entry, null);
 
         return ['created' => true, 'entry' => $entry, 'receipt' => null];
     }

@@ -15,6 +15,7 @@ describes how the host works. The phases are in [`PLAN.md`](./PLAN.md).
 | `PluginManager` | Lifecycle: `scan()`, `enable()`, `disable()`, `upgrade()`, `uninstall()`, `changeSettings()`, `describe()`, failure counting (`record()`), `rebuildRegistry()`, and for sync `installCopy()`, `markAbsent()` and `resume()`. Used by `bin/plugins.php` and `/api/v1/plugins`. |
 | `PluginRegistry` | The compiled `cache/plugins.php`: enabled plugins in load order with their hooks, autoload folders and settings, a `generation` the worker supervisor watches, and every known plugin's version, wire state and source for health. |
 | `PluginSync`, `PluginSyncException` | Installing from the game mod: the sync answer, the file list and chunked file uploads into the plugin store, and the install request (`api/v1/plugins-sync.php`). |
+| `PluginDrafts` | API 2.1: content-only drafts the assistant builds through `/api/v1/plugins/drafts` in the store's `drafts/` folder: create, write `plugin.json` and `assets/*.json|*.md`, check with `ManifestReader`, link in place as source `studio`, export a mod zip, delete. |
 | `PluginStatus` | Maps a row to the state, code and reason the game reads. |
 | `PluginHost` | Called by core code: `filter($hook, $value)`, `notify($hook, $event)` and `defer($hook, $event)`; `deliver()` for the `plugin-events` worker; `worker()` for plugin workers. |
 | `PluginEventQueue`, `DatabaseEventQueue` | Where `defer()` stores deferred events: `core_plugin_events`, through the `PluginEvent` system entity. |
@@ -31,6 +32,9 @@ Its `source` says where the active copy came from: `bundled` for a folder in
 chim's `plugins/`, `mod` for a copy the game uploaded, which lives in the
 plugin store (`/var/lib/chim/plugins/<id>/<folder hash>/`, or
 `CHIM_PLUGIN_STORE`) and is named by `store_path` and `folder_hash`.
+`dev` is a folder linked with `bin/plugins.php link`, and `studio` an
+assistant draft in the store's `drafts/<id>/` (`PluginDrafts`); both run in
+place, and sync and scan leave them alone.
 `scan()` never touches `mod` rows; sync does. `user_disabled` keeps the
 user's "off" across syncs, `state_reason` holds the reason code the game
 shows, and `last_seen_at` the last sync that listed the plugin.

@@ -1,6 +1,6 @@
 # Game API
 
-`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 3. A game half never
+`CHIM_API`: what a plugin's game half calls in `chim.dll`. Game API 2, level 4. A game half never
 opens its own HTTP connection to the server; `chim.dll` does that.
 
 - **Papyrus:** compile against [CHIM_API.psc](CHIM_API.psc). Never ship `CHIM_API.pex`; the CHIM 4
@@ -23,7 +23,7 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 | Function | Returns |
 |---|---|
 | `GetApiVersion()` | 2, or 0 when `chim.dll` is not loaded. Changes only when the API breaks. |
-| `GetApiLevel()` | 3 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
+| `GetApiLevel()` | 4 now. Each release that adds functions adds 1. Check it before you call a newer function, or set `requires.game_api_level` in `plugin.json`. |
 
 ### Levels
 
@@ -32,10 +32,11 @@ The SKSE check comes first, so `CHIM_API` is never called when CHIM 4 is missing
 | 0 | The first release of game API 2. |
 | 1 | `FindNearbyActor`; `akTarget` of `OnChimAction` resolved from the action's `target` argument; `SetActorState` with `ttlSeconds` 0 (kept until cleared) and `ClearActorState` that always removes; the load hook `OnChimGameLoaded` from the manifest's `load_script`; `GetArgString`, `GetSettingString`, `GetSettingInt`, `GetSettingFloat` and `GetSettingBool`; the dev test input (`[Dev] TestInputFolder`). |
 | 2 | `ClearActorStateForAll`. |
-| 3 | `CallRoute` and `Ask` ([Plugin routes and asks](#plugin-routes-and-asks)); the C++ table gains `findNearbyActor`, `clearActorStateForAll`, the Interact action functions, the argument readers and `ask`. |
+| 3 | The mod events `CHIM_MemoryAdded`, `CHIM_DiaryWritten`, `CHIM_RelationshipSettled` and `CHIM_PlanFinished` for plugins that list them in `game_events`. |
+| 4 | `CallRoute` and `Ask` ([Plugin routes and asks](#plugin-routes-and-asks)); the C++ table gains `findNearbyActor`, `clearActorStateForAll`, the Interact action functions, the argument readers and `ask`. |
 
 A plugin that uses anything from level 1 sets `"requires": {"game_api_level": 1}`, or checks
-`GetApiLevel() >= 1` first. The same goes for levels 2 and 3.
+`GetApiLevel() >= 1` first. The same goes for levels 2, 3 and 4.
 
 ## Value rules
 
@@ -58,7 +59,8 @@ Bool Function RequestTurn(Actor speaker, String eventType, String detailsJson, B
 - `actors` and `roles` have the same length, at most 16. Each role should be one your event type
   declares. NPCs near the player are added as witnesses with role `present`.
 - `payloadJson` is a JSON object of at most 16 KiB with a `text` (the line the prompt shows) and the
-  fields your event type declares. The server refuses anything else.
+  fields your event type declares. The server refuses anything else. `text` may be left out when the
+  event type has a `text_template` (plugin API 2.1).
 - `True` means queued. The server half hears it in `game.event.received` and `game.event.recorded`.
 
 **`RequestTurn`** asks `speaker` to take one turn about one of your event types. Your server half
@@ -270,7 +272,7 @@ Bool Function IsInputCaptured() Global Native
 
 ## Plugin routes and asks
 
-Level 3. A Papyrus-only mod can reach its server half, or a model, without its own PHP.
+Level 4. A Papyrus-only mod can reach its server half, or a model, without its own PHP.
 
 ```papyrus
 Bool Function CallRoute(String pluginId, String method, String path, String queryJson, String bodyJson, String token) Global Native
@@ -334,7 +336,7 @@ unless stated.
 | `CHIM_PluginsReady` | After each sync, and after status changes the server pushes | `numArg` = enabled plugins |
 | `CHIM_PluginRemoved` | A plugin's mod folder is gone (once per removal) | `strArg` = plugin id. Use it to clean up, such as removing your spells. |
 | `CHIM_PluginTurnResult` | A `RequestTurn` ended | [Above](#events-and-turns) |
-| `CHIM_RouteAnswered`, `CHIM_AskAnswered` | A `CallRoute` or `Ask` was answered (level 3) | [Above](#plugin-routes-and-asks) |
+| `CHIM_RouteAnswered`, `CHIM_AskAnswered` | A `CallRoute` or `Ask` was answered (level 4) | [Above](#plugin-routes-and-asks) |
 | `CHIM_Plugin_<snake id>_<name>` | Your server half called `game()->sendModEvent()` | `strArg` = JSON object, `numArg` = number |
 | `CHIM_Confirmed` | The player answered `Confirm` | [Above](#player-confirmation) |
 | `CHIM_InteractActionsReady` | Once per load, when Interact actions may register | `numArg` = 2 |
@@ -342,7 +344,15 @@ unless stated.
 | `CHIM_LineSpoken` | An AI line starts (NPC, the player's voiced line, or narration) | `strArg` = the line; `sender` = the speaker, `None` for the narrator |
 | `CHIM_LineEmotion` | Only with `[LipSync] DCMFEmotions=1`, DCMF loaded and not VR: an NPC AI line with an emotion starts, and again when any NPC AI line ends | `strArg` = the emotion word in lower case (such as `angry`, or the NPC's own word), `neutral` at the end; `numArg` = strength (0.33 weak, 0.66 medium, 1 strong), 0 at the end; `sender` = the NPC. Each line of a reply sends its own emotion, with `neutral` in between, so give the DCMF modifier an exit transition to keep the face steady |
 | `CHIM_MenuOpened`, `CHIM_MenuClosed` | A game or SKSE menu opens or closes | `strArg` = menu name |
+| `CHIM_MemoryAdded` | NPC memories were stored (level 3, `game_events` `memory`) | `strArg` = `{"source", "gamets", "memories": [{"id", "character_id", "type", "text"}]}`, at most 5 memories; `numArg` = how many were stored; `sender` = the first memory's NPC |
+| `CHIM_DiaryWritten` | A diary entry was written (level 3, `diary`) | `strArg` = `{"source", "entry_id", "character_id", "gamets", "text"}`; `source` is `requested`, `wait` or `player`; `sender` = the writing NPC, `None` for the player |
+| `CHIM_RelationshipSettled` | The game applied a learned relationship change (level 3, `relationship`) | `strArg` = `{"target_kind", "target_character_id", "source", "before": {"affinity", "type"}, "after": {...}}`; `numArg` = the affinity change; `sender` = the NPC whose view changed |
+| `CHIM_PlanFinished` | An NPC plan or NPC script ended (level 3, `plan`) | `strArg` = `{"plan_id", "kind", "status", "reason", "origin"}`; `kind` is `plan` or `script`; `numArg` = 1 completed, 0 otherwise; `sender` = the plan's NPC, `None` for a script |
 | `CHIM_SpeechStarted`, `CHIM_SpeechStopped` | An NPC AI line starts or stops playing | `Event OnX(Form npc)` |
+
+The level 3 events are sent once per happening, only while an enabled plugin lists them in
+[`game_events`](layout.md#game_events), at most 8 every 10 seconds. `strArg` is a JSON object of at most
+4 KiB; long texts are cut to fit. `sender` is `None` when the NPC is not loaded.
 
 ## Testing
 
@@ -397,13 +407,14 @@ void onChimMessage(SKSE::MessagingInterface::Message* argMessage) {
 
 - Each table entry follows the rules of the Papyrus function of the same name; the header says which.
   `requestTurn` takes a `TurnResultCallback` for the result.
-- `addPushListener(pluginId, …)` receives your plugin's mod events and actions. While you have a
+- `addPushListener(pluginId, …)` receives your plugin's mod events and actions, and from level 3 the
+  `game_events` it lists, as `MOD_EVENT` with the full name (such as `CHIM_MemoryAdded`). While you have a
   listener, your game-script actions come to it instead of `OnChimAction`; answer with
   `completeRequest`. The manifest still needs `game.script`.
 - `callRoute(pluginId, method, path, queryJson, bodyJson, callback, context)` calls your server
   half's route (`path` is what follows `/api/v1/plugin/<id>/`), at most 64 KiB and 16 calls waiting.
   The callback gets the HTTP status, the route's status and its JSON body.
-- Level 3 adds `findNearbyActor`, `clearActorStateForAll`, `registerInteractAction`,
+- Level 4 adds `findNearbyActor`, `clearActorStateForAll`, `registerInteractAction`,
   `unregisterInteractAction`, `isInteractActionPending`, `completeInteractAction`, `argString`,
   `settingString`, `settingInt`, `settingFloat`, `settingBool` and `ask`. `ask(pluginId, askName,
   argsJson, callback, context)` answers through the same `RouteCallback` as `callRoute`. Read these
@@ -432,6 +443,7 @@ CHIM and chim developers. Actors are `{"plugin": "<game file>", "refid": "<local
 | `plugin.override` | Begins or ends a scoped override |
 | `plugin.say`, `plugin.interrupt` | Queues a fixed line; stops speech |
 | `plugin.letter`, `plugin.director` | Gives a letter; plays a Director scene |
+| `plugin.core_event` | Sends one level 3 event: `event`, `str_arg`, `num_arg`, `sender` (an actor, optional) and `plugin_ids` (whose C++ listeners also get it). `plugin_id` is `chim-core`. |
 
 **Game to server:**
 

@@ -1,6 +1,6 @@
-// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 3.
+// CHIM_API.h: C++ interface for SKSE plugins that extend CHIM 4 (chim.dll). Game API 2, level 4.
 // chim.dll sends it at kPostPostLoad. Spec: docs/plugins/game-api.md, "C++ API". Fields after callRoute came with
-// level 3; read them only when size covers them.
+// level 4; read them only when size covers them.
 #pragma once
 
 #include <cstddef>
@@ -22,7 +22,9 @@ namespace ChimApi {
     // What one push to a listener carries.
     enum class PushKind : std::uint32_t {
         // game()->sendModEvent() of the listener's plugin. name is the part after CHIM_Plugin_<snake>_; json is
-        // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well.
+        // {"str_arg": "<text>", "num_arg": <number>}. The Papyrus mod event is sent as well. From level 3 it is also
+        // one of chim's own happenings the plugin lists in plugin.json "game_events"; name is then the full event name,
+        // such as CHIM_MemoryAdded.
         MOD_EVENT = 1,
         // A plugin action run in game. name is the action's wire name; json is {"request_id", "actor_form_id",
         // "target_form_id" (0 for none), "value", "args_json"}. Answer with completeRequest. While the plugin has a
@@ -44,7 +46,7 @@ namespace ChimApi {
     // bodyJson are its answer. Otherwise routeStatus is 0 and bodyJson is the server's error ({"error": "..."}): 404
     // plugin not enabled or no such route, 409 another load, 400 bad call, 500 server error; httpStatus 0 with bodyJson
     // "null" when no answer came (no connection, or a new load began). bodyJson is valid only during the call.
-    // ask (level 3) answers the same way: routeStatus and bodyJson are the ask's status and answer.
+    // ask (level 4) answers the same way: routeStatus and bodyJson are the ask's status and answer.
     using RouteCallback = void (*)(int httpStatus, int routeStatus, const char* bodyJson, void* context);
 
     // Function table sent once at kPostPostLoad. The pointer stays valid until the process exits.
@@ -125,7 +127,7 @@ namespace ChimApi {
         bool (*callRoute)(const char* pluginId, const char* method, const char* path, const char* queryJson, const char* bodyJson,
                           RouteCallback callback, void* context);
 
-        // ----- Level 3. Check size before reading any field below. -----
+        // ----- Level 4. Check size before reading any field below. -----
 
         // Same as CHIM_API.FindNearbyActor. Game thread only; nullptr on any other thread.
         RE::Actor* (*findNearbyActor)(const char* name, float radius);

@@ -39,8 +39,11 @@ final class NpcPlanValidator
     private const ON_FAIL = ['skip', 'abort', 'retry'];
     private const CANDIDATE_LIMIT = 8;
 
-    /** Reads places from the same database the plans are stored in. */
-    public function __construct(private readonly Connection $connection)
+    /**
+     * Reads places from the same database the plans are stored in. Without a connection a place is only checked as a
+     * name (a plugin's script, checked when its manifest is read) and resolved when the plan or script is made.
+     */
+    public function __construct(private readonly ?Connection $connection)
     {
     }
 
@@ -140,6 +143,9 @@ final class NpcPlanValidator
     {
         if (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120) {
             throw new InvalidArgumentException("{$label}: place must name a place (1 to 120 characters).");
+        }
+        if ($this->connection === null) {
+            return ['location_id' => 0, 'name' => trim($name), 'kind' => 'unchecked'];
         }
         $wanted = mb_strtolower(trim($name), 'UTF-8');
         // Game locations need a marker inside them; a curated or player place needs a position of its own.

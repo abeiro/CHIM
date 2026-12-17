@@ -171,6 +171,36 @@ namespace chim {
             return accepted();
         }
 
+        // plugin.core_event {event, str_arg, num_arg, plugin_ids, sender}: one of chim's own happenings (game API level 3) for
+        // the plugins that list it in "game_events". The fixed mod event goes to Papyrus once, from the NPC when it is
+        // loaded, and to the C++ listeners of each named plugin as a MOD_EVENT push with the full event name.
+        RpcOutcome coreEvent(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {
+            static const std::regex PLUGIN_ID(R"(^[a-z][a-z0-9]*(-[a-z0-9]+)*$)");
+            const auto event = argParams.value("event", nlohmann::json());
+            const auto text = argParams.value("str_arg", nlohmann::json(""));
+            const auto number = argParams.value("num_arg", nlohmann::json(0.0));
+            const auto pluginIds = argParams.value("plugin_ids", nlohmann::json());
+            const bool known = event.is_string() && (event == PluginApi::MEMORY_ADDED_EVENT || event == PluginApi::DIARY_WRITTEN_EVENT ||
+                                                     event == PluginApi::RELATIONSHIP_SETTLED_EVENT || event == PluginApi::PLAN_FINISHED_EVENT);
+            const bool idsValid = pluginIds.is_array() && pluginIds.size() <= ChimCppApi::MAX_LISTENERS &&
+                std::all_of(pluginIds.begin(), pluginIds.end(), [](const nlohmann::json& argId) {
+                    return argId.is_string() && argId.get_ref<const std::string&>().size() <= 64 && std::regex_match(argId.get_ref<const std::string&>(), PLUGIN_ID);
+                });
+            if (!known || !text.is_string() || text.get_ref<const std::string&>().size() > MAX_MOD_EVENT_JSON_BYTES || !number.is_number() ||
+                !std::isfinite(number.get<double>()) || !idsValid) {
+                return RpcOutcome::failure("bad_params", "a core event name, str_arg up to 4 KiB, a finite num_arg and plugin_ids are required.");
+            }
+            const auto* sender = PluginRpc::actorOf(argParams.value("sender", nlohmann::json()));
+            PluginApi::sendModEvent(event.get<std::string>(), text.get<std::string>(), static_cast<float>(number.get<double>()), sender ? sender->GetFormID() : 0);
+            const auto json = nlohmann::json{{"str_arg", text}, {"num_arg", number}}.dump();
+            for (const auto& id : pluginIds) {
+                ChimCppApi::get().deliver(id.get<std::string>(), ChimApi::PushKind::MOD_EVENT, event.get_ref<const std::string&>(), json);
+            }
+            spdlog::info("plugin_core_event request_id={} event={} plugins={} bytes={} sender={}", argPush.requestId, event.get_ref<const std::string&>(),
+                pluginIds.size(), text.get_ref<const std::string&>().size(), sender ? "npc" : "none");
+            return accepted();
+        }
+
         // plugin.override {op: "begin", scope_id, actor, character_id, key, value} or {op: "end", scope_id}.
         RpcOutcome scopedOverride(const nlohmann::json& argParams, const PluginRpc::Push& argPush) {
             const auto op = argParams.value("op", nlohmann::json());
@@ -304,5 +334,6 @@ namespace chim {
         add<interrupt>(INTERRUPT_METHOD);
         add<director>(DIRECTOR_METHOD);
         add<letter>(LETTER_METHOD);
+        add<coreEvent>(CORE_EVENT_METHOD);
     }
 }

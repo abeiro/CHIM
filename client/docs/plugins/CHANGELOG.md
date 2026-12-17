@@ -5,18 +5,55 @@ From 2.0.0 the version changes once per planned release, never per change.
 
 ## 2.1.0
 
-Game API 2, level 3. Additive: plugins made for 2.0 keep working.
+More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
 
 ### Added
 
+- `event_types.<name>.text_template`: Markdown the server writes as the event's `text` when the game
+  sends none. It may use the declared fields, the declared roles and `{{player}}`; any other
+  placeholder refuses the manifest. `text` stays required for a type without a template.
+- `content.prompt_fragments`: up to 8 Markdown files shown as prompt sections after a core section,
+  each with optional `when` rules (the content action rules, without the cooldown). At most 1,200
+  characters of one plugin's fragments go into one prompt. Each fragment is listed under Plugins in
+  the Prompts Manager, where the user can change or reset its wording.
+- Capabilities `event_text_templates` and `prompt_fragments`.
+- Plugin drafts the CHIM 4 assistant builds: `/api/v1/plugins/drafts` routes to create a content-only
+  draft, write `plugin.json` and `assets/*.json|*.md`, check it, enable or disable it in place (source
+  `studio`, shown as **Assistant draft**), export it as a mod-manager zip and delete it
+  ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)). Capability `plugin_drafts`.
+- `drafts` is a reserved plugin id.
+- `content.narrators`: ship up to 8 private narrators, `{"narrators": [{"id", "name", "personality",
+  "background", "style", "voice", "profile"}]}`. Each is added to a playthrough at its next load, and the
+  player can select, edit or retire it. Disabling the plugin retires them until it is enabled again;
+  uninstall with delete-data retires them for good. See [layout.md](layout.md).
+- Content actions: optional `on_rechat: true` also offers the action on Rechat follow-ups, with the same
+  switch, rules and cooldown, run through `OnChimAction` as on a player's line. Default `false`, so
+  existing actions are unchanged. See [actions.md](actions.md).
+- `core()->memories()->remove($memoryId)` deletes a memory your plugin added and returns false for any
+  other memory.
+- Capabilities `content_narrators`, `rechat_content_actions` and `memory_remove`.
+- Hooks for chim's own happenings: deferred `memory.recorded`, `diary.published`,
+  `relationship.settled` and `npc.plan.finished`; filters `speech.transcript` (fix or drop a
+  transcript), `dialogue.reply.checked` (read the validated reply, change only your own extra answer
+  fields) and `tts.voice` (pick the reply voice). Capabilities `core_happenings` and `game_events`.
+- Manifest field `game_events`: the game sends `CHIM_MemoryAdded`, `CHIM_DiaryWritten`,
+  `CHIM_RelationshipSettled` and `CHIM_PlanFinished` while an enabled plugin lists them (game API
+  level 3). C++ listeners of those plugins get them as `MOD_EVENT` pushes.
+- `content.scripts` and `content.triggers`: ship up to 50 saved NPC scripts, `{"scripts": [{"name",
+  "description", "params", "program"}]}`, and up to 20 triggers that start them, `{"triggers":
+  [{"script", "event", "filter", "args", "cooldown_minutes", "once"}]}`, in the assistant's
+  `npc_script_save` and `npc_trigger_add` formats. Scripts are saved as `<plugin id>.<name>`. Triggers
+  are added to each playthrough when the plugin is enabled or a save loads, and count toward the trigger
+  caps. The player can see and remove them; disabling the plugin hides them until it is enabled again.
+  See [layout.md](layout.md). Capability `content_scripts`.
 - `content.asks`: questions a plugin ships without PHP, each a Markdown prompt with `{{name}}`
   placeholders. A `talk` ask is answered by a chat connector (an `llm_connector` setting, or the
   Global dialogue connector); a `decide` ask by CHIM's decision model, with a fallback. 12 asks a
-  minute per plugin.
+  minute per plugin. Capability `content_asks`.
 - Papyrus `CHIM_API.CallRoute` (answer: mod event `CHIM_RouteAnswered`) and `CHIM_API.Ask` (answer:
-  `CHIM_AskAnswered`). They share the C++ `callRoute` code and its 16-call limit.
-- C++ `ChimApiV2` fields: `findNearbyActor`, `clearActorStateForAll`, the Interact action functions,
-  the argument and setting readers, and `ask`.
+  `CHIM_AskAnswered`), game API level 4. They share the C++ `callRoute` code and its 16-call limit.
+- C++ `ChimApiV2` fields (level 4): `findNearbyActor`, `clearActorStateForAll`, the Interact action
+  functions, the argument and setting readers, and `ask`.
 - Game route `POST /api/v1/plugins/ask`.
 
 ## 2.0.0

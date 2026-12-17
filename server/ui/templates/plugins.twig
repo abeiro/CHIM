@@ -4,8 +4,9 @@
   repositories tagged chim4-plugin or (the CHIM toggle) chim-plugin. Plugins install from their Skyrim mod when the
   game connects, so each installed card shows its picture, version, Open (the plugin's own page), Download,
   Enable/Disable and Uninstall (the folder is kept), and the browser's Download opens each plugin's GitHub releases
-  page instead of the donor's server-side installer. The small advanced Scan link under the cards reads the
-  plugins folder for bundled or hand-copied plugins. plugins.js fills both card grids from /api/v1/plugins and
+  page instead of the donor's server-side installer. Each installed card also says what the plugin can do (from its
+  manifest) and, when it has settings, opens them inline with the plugin settings form (assets/plugin-settings.js).
+  The small advanced Scan link under the cards reads the plugins folder for bundled or hand-copied plugins. plugins.js fills both card grids from /api/v1/plugins and
   asks before every lifecycle change.
 #}
 {% extends 'herika-shell.twig' %}
@@ -34,4 +35,4 @@
     </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ ui_base_path|e }}/assets/plugins.js"></script>{% endblock %}
+{% block scripts %}<script src="{{ ui_base_path|e }}/assets/plugin-settings.js"></script><script src="{{ ui_base_path|e }}/assets/plugins.js"></script>{% endblock %}

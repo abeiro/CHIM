@@ -137,6 +137,7 @@ General rules:
 | `workers` | no | [Below](#workers). |
 | `page` | no | [Below](#page). |
 | `load_script` | no | [Below](#load_script). |
+| `game_events` | no | [Below](#game_events). |
 | `content` | no | [Below](#content). |
 
 Version ranges work like Composer: `^2.0`, `~2.1`, `>=2.0 <3`, `2.0.0`, `*`, and alternatives joined
@@ -206,7 +207,8 @@ Context event types the game may send as `plugin.<id>.<name>`.
     "fields": {"deity": {"type": "string", "description": "The god of the shrine."}},
     "roles": ["worshipper"],
     "visible_to_npcs": true,
-    "lifetime_hours": 48
+    "lifetime_hours": 48,
+    "text_template": "{{worshipper}} prayed to {{deity}}."
   }
 }
 ```
@@ -219,6 +221,18 @@ Context event types the game may send as `plugin.<id>.<name>`.
 | `roles` | At most 8 lowercase words, such as `witness`. |
 | `visible_to_npcs` | Default `true`. |
 | `lifetime_hours` | Above 0, at most 744. |
+| `text_template` | Optional, API 2.1. Markdown of at most 500 characters. |
+
+**`text_template`** lets the game send only the fields. When an event comes without `text`, chim writes
+it from the template and stores it as the event's `text`, so the prompt shows it like any other line.
+An event that sends `text` keeps its own. A template may use:
+
+- `{{<field>}}`: a declared field. A boolean is written `true` or `false`; a missing optional field
+  is written as nothing.
+- `{{<role>}}`: the name of the character with that declared role.
+- `{{player}}`: the player's name.
+
+Any other placeholder refuses the manifest. A field cannot share its name with a role or `player`.
 
 chim adds a boolean setting `include_<name>` (on by default) for each type: the user's switch for
 showing it in prompts. Declare it yourself only to change its label; it must stay a boolean.
@@ -284,12 +298,34 @@ Once per game load or new game, while the plugin is enabled, the game calls the 
 needs game API level 1, so set `"requires": {"game_api_level": 1}` too. Ship the script's `.pex` in
 your mod's `Scripts/` folder.
 
+### game_events
+
+chim's own happenings your game half wants to hear about, as mod events (plugin API 2.1):
+
+```json
+"game_events": ["memory", "diary", "relationship", "plan"]
+```
+
+| Name | Mod event | When |
+|---|---|---|
+| `memory` | `CHIM_MemoryAdded` | NPC memories were stored |
+| `diary` | `CHIM_DiaryWritten` | A diary entry was written |
+| `relationship` | `CHIM_RelationshipSettled` | The game applied a learned relationship change |
+| `plan` | `CHIM_PlanFinished` | An NPC plan or NPC script ended |
+
+While at least one enabled plugin lists a name, chim sends its event to the game once per happening,
+for every Papyrus script that registered for it. No PHP is needed, so a game-only plugin can use it.
+The arguments are in [game-api.md](game-api.md#mod-events); it needs game API level 3, so set
+`"requires": {"game_api_level": 3}` too. Server halves hear the same happenings through hooks
+([server-api.md](server-api.md#hooks)).
+
 ### content
 
 Data files under `assets/` that chim uses while the plugin is enabled. No PHP needed.
 
 ```json
-"content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json", "asks": "assets/asks.json"}
+"content": {"lore": "assets/lore.json", "bios": "assets/bios.json", "world_rules": "assets/world_rules.json",
+            "prompt_fragments": "assets/prompt_fragments.json", "asks": "assets/asks.json"}
 ```
 
 Each is a `.json` file under `assets/`, at most 2 MiB.
@@ -348,6 +384,9 @@ Answer yes only if the player has done the shrine a service.
     card. The user can turn a rule off or replace it with their own version. Disabling the plugin
     removes its rules; appends already made stay.
   - A broken rule refuses the whole manifest, with the reason listed.
+- **`prompt_fragments`:** prompt text without PHP (API 2.1), `{"fragments": [{"id", "anchor", "file",
+  "when"}]}`, at most 8. Each fragment is one Markdown file that dialogue prompts show as its own
+  section. See [Prompt fragments](#prompt-fragments) below.
 
 ```json
 {"rules": [
@@ -356,3 +395,93 @@ Answer yes only if the player has done the shrine a service.
    "appends": [{"topic": "my_mod_temple", "basic_text": "{{player}} cleansed the temple of its undead."}]}
 ]}
 ```
+
+- **`narrators`:** private narrators the player can choose in CHIM chat (plugin API 2.1),
+  `{"narrators": [{"id", "name", "personality", "background", "style", "voice", "profile"}]}`, at most 8.
+  - `id` is 1 to 41 lowercase letters, digits or `_`, unique in the file. `name` is required. The
+    other fields are optional texts with the Narrators page limits (name 120, personality 4,000,
+    background 8,000, style 4,000, voice 256 characters). `profile` is a profile name; an unknown name
+    uses the server's default profile.
+  - Each narrator is added to a playthrough the next time one of its saves loads, if it has room for
+    another narrator (32 at most). It shows on the Narrators page and in CHIM chat like the player's
+    own. The player can select it, edit it or retire it. Their edits stay: a new plugin version never
+    changes a narrator already added.
+  - Disabling the plugin, or removing a narrator from the file, retires it at the next load. Enabling
+    the plugin again brings it back, unless the player retired it.
+  - Uninstalling with **Delete data** retires them for good; older saves keep them, as with any
+    retired narrator.
+
+```json
+{"narrators": [
+  {"id": "temple_spirit", "name": "The Temple Spirit", "personality": "Calm and ancient.",
+   "background": "A spirit bound to the temple of my mod.", "style": "Short, solemn sentences.", "voice": ""}
+]}
+```
+
+- **`scripts`:** saved NPC scripts (plugin API 2.1), `{"scripts": [{"name", "description", "params",
+  "program"}]}`, at most 50. Each has the format the CHIM 4 assistant's `npc_script_save` takes: the
+  program is a list of script nodes and `{"param": "name"}` stands for an argument. See
+  `server/managers/NpcPlanManager/script-help.md` for the nodes.
+  - `name` is 1 to 40 letters, digits, spaces, `_`, `'` or `-`, without a dot, unique in the file.
+    CHIM saves it as `<plugin id>.<name>`, so it never meets a name the player or the assistant chose.
+  - Each parameter needs a `default`. The program is checked with the defaults when the manifest is
+    read; NPC and place names are checked again, against the game, each time the script runs.
+  - The assistant lists and runs them like its own (`npc_script_list`, `npc_script_run` with `use`),
+    but cannot change or delete them. Disabling the plugin hides them until it is enabled again.
+- **`triggers`:** what starts your scripts (plugin API 2.1), `{"triggers": [{"script", "event",
+  "filter", "args", "cooldown_minutes", "once"}]}`, at most 20, in the format of `npc_trigger_add`.
+  - `script` names a script of your own `scripts` file by its name, without the plugin id.
+  - `event` is `enter` (`{"place"}`), `dialogue` (`{"text"}`), `time` (`{"hour", "minute"}`),
+    `combat_start`, `combat_end` or `sees` (`{"npc"}`). `args`, `cooldown_minutes` (game minutes, 0 to
+    10080) and `once` are optional.
+  - Each trigger is added to a playthrough when the plugin is enabled and whenever a save loads. It
+    counts toward the limits of every playthrough (20 active triggers, 6 of them combat or sees). A
+    trigger that does not fit, or names an NPC or place that playthrough does not know, is skipped and
+    logged, and tried again at the next load.
+  - The assistant's `npc_trigger_list` shows each one with your plugin's id. Removing one switches it
+    off in that playthrough for good; your script stays. Disabling the plugin hides your triggers;
+    enabling it brings them back as they were. A trigger you change in the file counts as a new one.
+  - Uninstalling with **Delete data** deletes your scripts and their triggers in every playthrough.
+  - A broken script or trigger refuses the whole manifest, with the reason and its path listed.
+
+```json
+{"scripts": [
+  {"name": "bless", "description": "A priest blesses the player.",
+   "params": [{"name": "who", "type": "actor", "default": "Danica Pure-Spring"}],
+   "program": [{"type": "say", "actor": {"param": "who"}, "text": "Kynareth guide you."}]}
+]}
+```
+
+```json
+{"triggers": [
+  {"script": "bless", "event": "enter", "filter": {"place": "Temple of Kynareth"}, "cooldown_minutes": 1440}
+]}
+```
+
+#### Prompt fragments
+
+```json
+{"fragments": [
+  {"id": "shrine_lore", "anchor": "world", "file": "assets/prompt/shrine_lore.md",
+   "when": {"allow_locations": ["Temple"], "hours_from": 6, "hours_to": 20}}
+]}
+```
+
+| Key | Rule |
+|---|---|
+| `id` | Required. 1 to 32 lowercase letters, digits or `_`, starting with a letter. It is the section's name in the prompt, so pick a readable one. It cannot be a core section name. |
+| `anchor` | The core section it follows, as for `promptSection()`: `world`, `character` (the default), `relationships`, `inventory`, `knowledge`, `memories`, `rumors`, `general_instructions`, `available_actions_list`, `nearby_actors`, `nearby_creatures`, `nearby_items`, `adventuring_party` or `points_of_interest`. |
+| `file` | Required. A `.md` file under `assets/` of at most 1,200 characters. |
+| `when` | Optional. The rules of [content actions](actions.md#rules), without `cooldown_seconds`. Without it the fragment shows on every dialogue line. |
+
+- The text may use `{{npc}}` (the answering NPC), `{{player}}` and `{{location}}`. Any other
+  placeholder refuses the manifest.
+- Fragments go into the prompts of the player's lines, Rechat turns and plugin turns, when their
+  `when` rules pass for the answering NPC on that line.
+- At most 1,200 characters of one plugin's fragments go into one prompt. Fragments are taken in file
+  order; one that would pass the limit is left out.
+- A fragment whose name another plugin section already uses on that line is left out.
+- Each fragment is listed under **Plugins** in the Prompts Manager, so the user can change its wording
+  or reset it to yours. Disabling the plugin removes the fragments and their entries.
+- A broken fragment refuses the whole manifest, with the reason listed.
+

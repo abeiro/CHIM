@@ -14,8 +14,11 @@ namespace Chim\Managers\PluginManager\Api;
 
 final class PluginApi
 {
-    // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting. 2.1.0 adds "content.asks"
-    // and the game's Papyrus route calls (game API level 3).
+    // 2.0.0 is a clean cutover with one way per job; plugins written for 1.x need porting.
+    // 2.1.0 adds event type text templates, content.prompt_fragments and content-only plugin drafts the assistant
+    // builds (/api/v1/plugins/drafts), content.narrators, content actions on Rechat, memories()->remove(), hooks
+    // for core's own happenings, the manifest's "game_events" and content.scripts with content.triggers (saved NPC
+    // scripts and the triggers that start them), content.asks and the Papyrus CallRoute and Ask (game API level 4).
     public const VERSION = '2.1.0';
 
     // What this API version offers, by name, for GET /api/v1/health and tests; not a list modders need.
@@ -40,10 +43,15 @@ final class PluginApi
         'own_tables',
         'content_packs',
         'world_rules',
+        'prompt_fragments',
+        'content_narrators',
+        'content_scripts',
         'memories',
+        'memory_remove',
         'event_tags',
         // Actions.
         'actions',
+        'rechat_content_actions',
         'game_actions',
         'action_follow_up',
         'later_action_results',
@@ -66,10 +74,13 @@ final class PluginApi
         'content_asks',
         // Events.
         'event_types',
+        'event_text_templates',
         'derived_event_switches',
         'dialogue_line_spoken',
         'save_events',
         'playthrough_events',
+        'core_happenings',
+        'game_events',
         // Core reads and writes.
         'core_read',
         'core_write',
@@ -96,6 +107,7 @@ final class PluginApi
         'hook_check',
         'sync_removed',
         'plugin_problems',
+        'plugin_drafts',
     ];
 
     /**

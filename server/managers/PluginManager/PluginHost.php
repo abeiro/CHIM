@@ -486,6 +486,16 @@ final class PluginHost
     }
 
     /**
+     * Returns the enabled plugins that listed a core happening in "game_events" (API 2.1), in load order.
+     *
+     * @return list<string>
+     */
+    public function gameEventListeners(string $gameEvent): array
+    {
+        return $this->registry->idsForGameEvent($gameEvent);
+    }
+
+    /**
      * Tells whether one enabled plugin declared the hook and still runs in this process; for hooks only its owner hears.
      */
     public function isUsedBy(string $id, string $hook): bool

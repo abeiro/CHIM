@@ -45,7 +45,7 @@ final class NpcPlanStore
     {
         return $this->connection->transactional(function () use ($playthroughId, $characterId, $steps, $gamets, $origin, $replace, &$replaced): string {
             $current = $this->connection->fetchAssociative(
-                "SELECT plan_id, release FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND status = 'active' FOR UPDATE",
+                "SELECT plan_id, release, origin FROM core_npc_plan WHERE playthrough_id = ? AND character_id = ? AND status = 'active' FOR UPDATE",
                 [$playthroughId, $characterId]
             );
             if ($current !== false) {
@@ -54,7 +54,7 @@ final class NpcPlanStore
                 }
                 // The replaced plan's held task stays on its row so the worker still lets it go.
                 $this->finish((string) $current['plan_id'], 'cancelled', 'replaced');
-                $replaced = ['plan_id' => (string) $current['plan_id']];
+                $replaced = ['plan_id' => (string) $current['plan_id'], 'origin' => (string) $current['origin']];
             }
             $planId = self::uuid();
             try {

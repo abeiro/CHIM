@@ -71,7 +71,14 @@ final class GameBridge
         'letter' => 'plugin.letter',
         // API 1.13: a Director scene a plugin started.
         'director' => 'plugin.director',
+        // API 2.1: one of core's own happenings, for the plugins that listed it in "game_events".
+        'core_event' => 'plugin.core_event',
     ];
+    // The plugin id core_event rows are stored and sent under, as NPC plans use NpcPlanRunner::PLUGIN_ID.
+    public const CORE_PLUGIN_ID = 'chim-core';
+    // core_event pushes allowed in CORE_EVENT_WINDOW_SECONDS; more are dropped, so a burst of memories never floods the game.
+    private const CORE_EVENT_RATE = 8;
+    private const CORE_EVENT_WINDOW_SECONDS = 10;
     // How long the game has to acknowledge a push. The push only queues work in game, so it answers at once.
     private const GAME_TIMEOUT_MS = 2000;
     // How long a waiting turn may be asked for; the game waits for the floor before it asks.
@@ -182,6 +189,37 @@ final class GameBridge
         }
 
         return $requestId;
+    }
+
+    /**
+     * Announces one core happening to the game with plugin.core_event; false when it was not sent.
+     *
+     * The game sends the mod event $event once for Papyrus and hands it to the C++ listeners of $pluginIds. Nothing is
+     * sent for another playthrough than the loaded one, or over CORE_EVENT_RATE.
+     *
+     * @param string $event A CoreEvents::GAME_EVENTS mod event name, such as CHIM_MemoryAdded.
+     * @param string $json The mod event's strArg, a JSON object of at most 4 KiB.
+     * @param int|null $characterId The NPC sent as the event's sender, when it is one the game knows.
+     * @param list<string> $pluginIds The plugins that listed this happening in "game_events".
+     * @param int $delaySeconds Above 0, the plugin-events worker sends it, so a caller the game waits on never holds the socket.
+     */
+    public function coreEvent(string $event, string $playthroughId, string $json, float $num, ?int $characterId, array $pluginIds, int $delaySeconds = 0): bool
+    {
+        $session = self::session();
+        if ($session === null || $session['playthrough_id'] !== $playthroughId) {
+            return false;
+        }
+        $since = self::now()->modify('-' . self::CORE_EVENT_WINDOW_SECONDS . ' seconds');
+        if (PluginGameDAO::countSince(self::CORE_PLUGIN_ID, 'core_event', $since) >= self::CORE_EVENT_RATE) {
+            Logger::log(Logger::INFO, 'Plugins', "Core event {$event} was dropped: over the core event rate.");
+
+            return false;
+        }
+        $sender = $characterId === null ? null : self::actorReference($characterId);
+        $wire = ['event' => $event, 'str_arg' => $json, 'num_arg' => $num, 'plugin_ids' => $pluginIds]
+            + ($sender === null ? [] : ['sender' => $sender]);
+
+        return $this->push(self::CORE_PLUGIN_ID, 'core_event', $wire, $characterId, delaySeconds: $delaySeconds) !== null;
     }
 
     /**

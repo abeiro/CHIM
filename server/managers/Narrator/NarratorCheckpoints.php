@@ -146,6 +146,7 @@ use Chim\Managers\OghmaManager\OghmaNarratorKnowledge;
 use Chim\Managers\PromptManager\PromptContextSelection;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\PluginManager\GameBridge;
+use Chim\Managers\PluginManager\PluginNarrators;
 use Chim\Managers\PluginManager\UnpromptedSpeech;
 use DateTimeImmutable;
 use DomainException;
@@ -1337,6 +1338,8 @@ final class NarratorCheckpoints
         }
         self::mirrorBranch($dao, $store, $manifest);
         self::seedAuthored($dao, $store, $manifest);
+        // Narrators enabled plugins ship (content.narrators) join, leave or come back as next-load drafts.
+        PluginNarrators::sync($store, Database::getEntityManager()->getConnection());
         $changed = false;
         $prepared = [];
         if ($parent === null) {

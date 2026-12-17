@@ -59,8 +59,11 @@ final class NpcScriptValidator
     /** @var array<string, true> */
     private array $vars = [];
 
-    /** Reads NPCs and places from the same database the scripts are stored in. */
-    public function __construct(private readonly Connection $connection, private readonly string $playthroughId)
+    /**
+     * Reads NPCs and places from the same database the scripts are stored in. Without a connection NPC and place names
+     * are only checked as names (a plugin's script, checked when its manifest is read); every run checks them again.
+     */
+    public function __construct(private readonly ?Connection $connection, private readonly string $playthroughId)
     {
     }
 
@@ -509,6 +512,13 @@ final class NpcScriptValidator
      */
     private function npc(mixed $name, string $path): array
     {
+        if ($this->connection === null) {
+            if (!is_int($name) && (!is_string($name) || trim($name) === '' || mb_strlen($name) > 120)) {
+                throw new InvalidArgumentException("{$path}: npc must name an NPC (or give its character id).");
+            }
+
+            return ['character_id' => 0, 'name' => trim((string) $name), 'form' => ['plugin' => '', 'id' => '00000000']];
+        }
         try {
             [$characterId, $canonical] = NpcPlans::npc($name);
         } catch (InvalidArgumentException $error) {

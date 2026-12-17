@@ -8,7 +8,7 @@
  * ask sends the filled prompt to a chat connector (the plugin's llm_connector setting named by "connector", or the
  * Global dialogue connector) and answers its text; a "decide" ask asks CHIM's decision model (TypedChoice) to pick
  * yes or no, or one of the listed choices, and always answers, with the fallback when no model gives a usable answer.
- * The game asks through POST /api/v1/plugins/ask (CHIM_API.Ask, game API level 3). The registry carries the checked
+ * The game asks through POST /api/v1/plugins/ask (CHIM_API.Ask, game API level 4). The registry carries the checked
  * asks with their prompt text, so a request never opens the files.
  */
 declare(strict_types=1);

@@ -18,6 +18,7 @@ use Chim\Lib\Logger;
 use Chim\Managers\GameRpc\GameCallFailedException;
 use Chim\Managers\GameRpc\GameRpcClient;
 use Chim\Managers\GameRpc\GameRpcException;
+use Chim\Managers\PluginManager\CoreEvents;
 use Chim\Workers\NpcPlan\NpcPlanWorker;
 use Chim\Workers\Supervisor\WorkerWake;
 use Doctrine\DBAL\Connection;
@@ -136,6 +137,7 @@ final class NpcScripts
         }
         (new WorkerWake())->signal(NpcPlanWorker::NAME);
         Logger::log(Logger::INFO, 'NpcScript', "npc_script_cancelled script={$script['plan_id']}");
+        CoreEvents::planFinished(['status' => 'cancelled', 'reason' => 'cancelled'] + $script);
 
         return ['script_id' => $script['plan_id'], 'cancelled' => true];
     }

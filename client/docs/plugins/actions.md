@@ -70,6 +70,7 @@ At most 64 actions. The model and the game see the wire name `<plugin id with - 
 | `enabled` | no | `false` ships the action switched off. Default `true`. |
 | `settings` | no | Values the player can change (below). |
 | `replaces` | no | Up to 8 built-in action names this action stands in for, such as `["make_follower"]` (below). |
+| `on_rechat` | no | `true` also offers the action on Rechat follow-ups (below). Default `false`. Plugin API 2.1. |
 
 Any other key refuses the file. A refused file shows on Server Plugins with every problem listed.
 
@@ -93,8 +94,10 @@ Rules only hide an action. All fields are optional:
 
 An unreported NPC state hides a `require_state` action and keeps a `forbid_state` one. Plugin states,
 factions and player states work the same way: anything not set or not reported right now hides a
-"require" action and keeps a "forbid" one. Actions are offered on the player's own lines, not on Rechat
-turns.
+"require" action and keeps a "forbid" one. Actions are offered on the player's own lines. On Rechat
+follow-ups (NPCs talking on without the player) only actions with `on_rechat: true` are offered, to the
+NPC who speaks that line, with the same switch, rules and cooldown. The chosen action runs through your
+script's `OnChimAction` exactly as on a player's line.
 
 - `available_to: ["follower"]` is the player-teammate rule: it offers the action only to NPCs the game
   reports as the player's teammates on that line.
