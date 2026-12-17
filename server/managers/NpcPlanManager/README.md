@@ -136,7 +136,7 @@ which the assistant reads through `npc_script_help`.
 - `npc_script_status {script_id | name}`: status, each thread's place and wait, the variables and the script's log;
   with nothing, the playthrough's scripts.
 - `npc_script_cancel {script_id | name}`.
-- `npc_script_help {topic}`: `language`, `papyrus` (about 25 common signatures), `examples`, `saved` or `triggers`.
+- `npc_script_help {topic}`: `language`, `papyrus` (about 25 common signatures), `examples`, `saved`, `triggers` or `share`.
 - Saved scripts and triggers: see below.
 - `papyrus_describe {script, function?}`: live signatures from the running game, mods' scripts included.
 
@@ -290,6 +290,11 @@ trigger is added and each time a script runs.
   restored as they were on enable. A plugin that no longer ships one deletes it. Uninstall with delete-data deletes them.
 - `npc_trigger_list` shows `plugin`. `npc_trigger_remove` on a plugin trigger sets status `off` instead of deleting it,
   so the next sync does not add it back.
+- The assistant turns its own saved scripts and triggers into a plugin draft with `POST
+  /api/v1/plugins/drafts/<id>/from-library` (`PluginDrafts::fromLibrary()`): scripts as stored, triggers by id from the
+  active playthrough with the resolved filter keys (`condition`, `location_id`, `character_id`) dropped, and with
+  `include_dependencies` the scripts the triggers run or watch. `to-library` saves a draft's scripts back through
+  `NpcScriptLibrary::save()`. Help topic `share`.
 
 Why new tables: `core_npc_plan` rows are runs with progress, one playthrough each, and every query on it (pending work,
 the one-active-plan index, schedule claims) treats a row as something running. A saved script is a global definition

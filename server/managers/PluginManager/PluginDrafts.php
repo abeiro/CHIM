@@ -7,13 +7,17 @@
  * JSON or Markdown files under assets/ can be written, so a draft never holds PHP: it ships "content" (lore, bios,
  * world rules, data-only actions, NPC scripts and triggers) and nothing else. check() reads it with ManifestReader, so every content kind and
  * rule the reader knows applies here too. enable() runs it in place, like a dev link, with source "studio"; export()
- * packs it as a mod-manager ZIP with CHIM/Plugins/<id>/ at its root, like build.ps1 -Zip.
+ * packs it as a mod-manager ZIP with CHIM/Plugins/<id>/ at its root, like build.ps1 -Zip. fromLibrary() copies the
+ * assistant's saved NPC scripts and triggers into it, and toLibrary() saves its scripts back as the assistant's own.
  */
 declare(strict_types=1);
 
 namespace Chim\Managers\PluginManager;
 
+use Chim\Core\DbManager\Database;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Core\Entities\System\Plugin;
+use Chim\Managers\NpcPlanManager\NpcScriptLibrary;
 use InvalidArgumentException;
 use JsonException;
 use RecursiveDirectoryIterator;
@@ -147,15 +151,177 @@ final class PluginDrafts
         }
         $this->write($folder . '/' . $path, $content);
 
+        return ['written' => $path, 'problems' => $this->applied($id), 'draft' => $this->describe($id)];
+    }
+
+    /**
+     * Copies the assistant's own saved scripts and the active playthrough's triggers (by trigger id) into the draft's
+     * "content.scripts" and "content.triggers" files, then returns the draft with its check.
+     *
+     * The files are the ones plugin.json names, or assets/scripts.json and assets/triggers.json, which it then names.
+     * A script replaces the draft's entry of the same name; a trigger the draft already holds is not added twice. A
+     * saved script never runs another one; chains go through script_finished triggers. A trigger's script and the script
+     * its script_finished filter watches are taken in with $withDependencies, otherwise the copy is refused. Names stay
+     * as they are: inside the plugin a script is named without "<plugin id>.", which chim puts in front when it runs.
+     *
+     * @return array<string, mixed>
+     * @throws InvalidArgumentException When nothing is chosen, a script or trigger is unknown or a plugin's, or a needed script is left out.
+     */
+    public function fromLibrary(string $id, mixed $scripts, mixed $triggers, bool $withDependencies = true): array
+    {
+        $folder = $this->folder($id);
+        $scripts ??= [];
+        $triggers ??= [];
+        if (!is_array($scripts) || !array_is_list($scripts) || !is_array($triggers) || !array_is_list($triggers) || $scripts === [] && $triggers === []) {
+            throw new InvalidArgumentException('Send {"scripts": [saved script names], "triggers": [trigger ids]} with at least one of them (npc_script_list and npc_trigger_list list them).');
+        }
+        Database::boot();
+        $connection = Database::getEntityManager()->getConnection();
+        $library = new NpcScriptLibrary($connection);
+        $chosen = [];
+        // Reads one of the assistant's saved scripts as a "content.scripts" entry.
+        $take = static function (mixed $name) use ($library, &$chosen): string {
+            $script = $library->show($name);
+            if ($script['plugin'] !== null) {
+                throw new InvalidArgumentException("{$script['name']} comes with the plugin {$script['plugin']}; only the assistant's own saved scripts can go into a draft.");
+            }
+            $chosen[mb_strtolower($script['name'])] = ['name' => $script['name'], 'description' => $script['description'], 'params' => $script['params'], 'program' => $script['program']];
+
+            return $script['name'];
+        };
+        foreach ($scripts as $name) {
+            $take($name);
+        }
+        $entries = [];
+        $added = [];
+        if ($triggers !== []) {
+            $playthrough = Playthrough::findActiveId() ?? throw new InvalidArgumentException('Triggers belong to a loaded game; load it first.');
+            foreach ($triggers as $triggerId) {
+                $row = is_string($triggerId) && preg_match('/\A[0-9a-f-]{36}\z/i', trim($triggerId)) === 1 ? $connection->fetchAssociative(
+                    'SELECT t.event, t.filter, t.args, t.once, t.cooldown_minutes, t.plugin_id, d.name FROM core_npc_script_trigger t JOIN core_npc_script_def d USING (def_id) '
+                    . 'WHERE t.trigger_id = ? AND t.playthrough_id = ?',
+                    [strtolower(trim($triggerId)), $playthrough]
+                ) : false;
+                if ($row === false) {
+                    throw new InvalidArgumentException('triggers: ' . json_encode($triggerId) . ' is not a trigger of this playthrough; npc_trigger_list lists them.');
+                }
+                if ($row['plugin_id'] !== null) {
+                    throw new InvalidArgumentException("Trigger {$triggerId} comes with the plugin {$row['plugin_id']}; only the assistant's own triggers can go into a draft.");
+                }
+                // The stored filter holds what adding resolved (a place's id, an NPC's character id, a game condition);
+                // the plugin ships only what npc_trigger_add takes, and each playthrough resolves it again.
+                $filter = array_diff_key(json_decode((string) $row['filter'], true) ?: [], array_flip(['condition', 'location_id', 'character_id']));
+                $needed = [(string) $row['name']];
+                if ($row['event'] === 'script_finished' && isset($filter['script'])) {
+                    $needed[] = (string) $filter['script'];
+                }
+                foreach ($needed as $name) {
+                    if (isset($chosen[mb_strtolower($name)])) {
+                        continue;
+                    }
+                    if (!$withDependencies) {
+                        throw new InvalidArgumentException("Trigger {$triggerId} needs the saved script \"{$name}\", which is not in scripts. Add it, or send include_dependencies true.");
+                    }
+                    $added[] = $take($name);
+                }
+                if (isset($filter['script'])) {
+                    $filter['script'] = $chosen[mb_strtolower((string) $filter['script'])]['name'];
+                }
+                $entries[] = ['script' => $chosen[mb_strtolower((string) $row['name'])]['name'], 'event' => (string) $row['event'], 'filter' => (object) $filter,
+                    'args' => (object) (json_decode((string) $row['args'], true) ?: []), 'cooldown_minutes' => (int) $row['cooldown_minutes'], 'once' => (bool) $row['once']];
+            }
+        }
+
+        $manifest = json_decode((string) @file_get_contents($folder . '/' . ManifestReader::FILE_NAME));
+        if (!$manifest instanceof \stdClass) {
+            throw new InvalidArgumentException('plugin.json is not a JSON object; write it again first.');
+        }
+        $manifest->content = $manifest->content ?? new \stdClass();
+        if (!$manifest->content instanceof \stdClass) {
+            throw new InvalidArgumentException('plugin.json "content" must be an object.');
+        }
+        $json = static fn (mixed $value): string => (string) json_encode($value, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION) . "\n";
+        $files = ['scripts' => array_values($chosen)] + ($entries === [] ? [] : ['triggers' => $entries]);
+        foreach ($files as $kind => $new) {
+            $path = is_string($manifest->content->{$kind} ?? null) && preg_match(self::PATH_PATTERN, $manifest->content->{$kind}) === 1
+                && str_ends_with($manifest->content->{$kind}, '.json') && !str_contains($manifest->content->{$kind}, '..')
+                ? $manifest->content->{$kind} : "assets/{$kind}.json";
+            $old = json_decode((string) @file_get_contents($folder . '/' . $path), true);
+            $kept = is_array($old) && is_array($old[$kind] ?? null) && array_is_list($old[$kind]) ? $old[$kind] : [];
+            if ($kind === 'scripts') {
+                // A script of the same name is replaced by the library's copy.
+                $names = array_keys($chosen);
+                $kept = array_filter($kept, static fn (mixed $entry): bool => !is_array($entry) || !is_string($entry['name'] ?? null) || !in_array(mb_strtolower($entry['name']), $names, true));
+            } else {
+                $held = array_map(static fn (mixed $entry): string => json_encode($entry, JSON_UNESCAPED_UNICODE), $kept);
+                $new = array_filter($new, static fn (array $entry): bool => !in_array(json_encode(json_decode(json_encode($entry), true), JSON_UNESCAPED_UNICODE), $held, true));
+            }
+            $this->write($folder . '/' . $path, $json([$kind => [...array_values($kept), ...array_values($new)]]));
+            $manifest->content->{$kind} = $path;
+        }
+        $this->write($folder . '/' . ManifestReader::FILE_NAME, $json($manifest));
+
+        return ['scripts' => array_column(array_values($chosen), 'name'), 'added_dependencies' => $added, 'triggers' => count($entries),
+            'problems' => $this->applied($id), 'draft' => $this->describe($id)];
+    }
+
+    /**
+     * Saves the scripts of the draft's "content.scripts" file (all, or those named) as the assistant's own saved
+     * scripts, under the same names, so it can change them and copy them back with fromLibrary(). Triggers stay in the
+     * draft; npc_trigger_add adds the assistant's own.
+     *
+     * @return array{saved: list<array{name: string, params: list<string>, replaced: bool}>}
+     * @throws InvalidArgumentException When the draft has no scripts file, a name is unknown, or a save refuses (a name taken without replace).
+     */
+    public function toLibrary(string $id, mixed $names, bool $replace = false): array
+    {
+        $folder = $this->folder($id);
+        $manifest = json_decode((string) @file_get_contents($folder . '/' . ManifestReader::FILE_NAME), true);
+        $path = is_array($manifest) ? ($manifest['content']['scripts'] ?? null) : null;
+        $data = is_string($path) && preg_match(self::PATH_PATTERN, $path) === 1 && !str_contains($path, '..')
+            ? json_decode((string) @file_get_contents($folder . '/' . $path), true) : null;
+        $scripts = is_array($data) && is_array($data['scripts'] ?? null) ? array_filter($data['scripts'], 'is_array') : [];
+        if ($scripts === []) {
+            throw new InvalidArgumentException("The draft {$id} ships no scripts (plugin.json \"content.scripts\").");
+        }
+        $byName = [];
+        foreach ($scripts as $script) {
+            $byName[mb_strtolower((string) ($script['name'] ?? ''))] = $script;
+        }
+        $names ??= array_keys($byName);
+        if (!is_array($names) || !array_is_list($names)) {
+            throw new InvalidArgumentException('"scripts" must be a list of the draft\'s script names.');
+        }
+        Database::boot();
+        $library = new NpcScriptLibrary(Database::getEntityManager()->getConnection());
+        $saved = [];
+        foreach ($names as $name) {
+            $script = is_string($name) ? ($byName[mb_strtolower(trim($name))] ?? null) : null;
+            if ($script === null) {
+                throw new InvalidArgumentException('scripts: ' . json_encode($name) . " is not a script of the draft; it has " . implode(', ', array_column($scripts, 'name')) . '.');
+            }
+            $saved[] = $library->save($script['name'] ?? null, $script['description'] ?? null, $script['params'] ?? null, $script['program'] ?? null, $replace);
+        }
+
+        return ['saved' => $saved];
+    }
+
+    /**
+     * Returns the draft's problems after a write; an enabled draft that checks out is linked again to use its new files.
+     *
+     * @return list<string>
+     */
+    private function applied(string $id): array
+    {
         $problems = $this->problems($id);
         $row = Plugin::find($id);
         if ($problems === [] && $row !== null && $row->getSource() === PluginManager::SOURCE_STUDIO
             && $row->getState() === PluginState::Enabled->value) {
             // Content is read when the plugin is linked, so an enabled draft is linked again to use the new file.
-            $this->manager->link($folder, PluginManager::SOURCE_STUDIO);
+            $this->manager->link($this->folder($id), PluginManager::SOURCE_STUDIO);
         }
 
-        return ['written' => $path, 'problems' => $problems, 'draft' => $this->describe($id)];
+        return $problems;
     }
 
     /**

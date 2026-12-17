@@ -60,6 +60,11 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
 - C++ `ChimApiV2` fields (level 4): `findNearbyActor`, `clearActorStateForAll`, the Interact action
   functions, the argument and setting readers, and `ask`.
 - Game route `POST /api/v1/plugins/ask`.
+- Draft routes `POST /api/v1/plugins/drafts/<id>/from-library` (copies the assistant's saved NPC
+  scripts and triggers into the draft's `content.scripts` and `content.triggers`, with the scripts
+  they need) and `/to-library` (saves a draft's scripts as the assistant's own), so "make my tavern
+  brawl a plugin" is one assistant step
+  ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
 
 ## 2.0.0
 

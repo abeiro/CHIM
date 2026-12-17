@@ -32,6 +32,10 @@
  * - GET    /plugins/drafts/{id}/check     {"ok", "problems"}, read with ManifestReader like an installed plugin.
  * - POST   /plugins/drafts/{id}/enable    runs it in place (source "studio"), switched on.
  * - POST   /plugins/drafts/{id}/disable   switches it off.
+ * - POST   /plugins/drafts/{id}/from-library  copies {"scripts": [saved script names], "triggers": [trigger ids],
+ *                                        "include_dependencies"?: true} of the assistant into content.scripts/triggers.
+ * - POST   /plugins/drafts/{id}/to-library    saves {"scripts"?: [names], "replace"?: false} of the draft as the
+ *                                        assistant's own saved scripts.
  * - GET    /plugins/drafts/{id}/export    a mod-manager ZIP (CHIM/Plugins/<id>/... at its root) as a download.
  * - DELETE /plugins/drafts/{id}           uninstalls it (data kept) and deletes the draft.
  *
@@ -229,6 +233,24 @@ function handlePluginDrafts(PluginDrafts $drafts, string $method, array $path): 
     } elseif (in_array($action, ['enable', 'disable'], true) && count($path) === 2) {
         if (allowsPluginsMethod($method, ['POST'])) {
             sendJsonResponse(200, ['draft' => $action === 'enable' ? $drafts->enable($id) : $drafts->disable($id)]);
+        }
+    } elseif ($action === 'from-library' && count($path) === 2) {
+        if (allowsPluginsMethod($method, ['POST'])) {
+            $body = readPluginsBody(true);
+            $withDependencies = $body['include_dependencies'] ?? true;
+            if (!is_bool($withDependencies)) {
+                throw new InvalidArgumentException('"include_dependencies" must be true or false.');
+            }
+            sendJsonResponse(200, $drafts->fromLibrary($id, $body['scripts'] ?? null, $body['triggers'] ?? null, $withDependencies));
+        }
+    } elseif ($action === 'to-library' && count($path) === 2) {
+        if (allowsPluginsMethod($method, ['POST'])) {
+            $body = readPluginsBody(false);
+            $replace = $body['replace'] ?? false;
+            if (!is_bool($replace)) {
+                throw new InvalidArgumentException('"replace" must be true or false.');
+            }
+            sendJsonResponse(200, $drafts->toLibrary($id, $body['scripts'] ?? null, $replace));
         }
     } elseif ($action === 'export' && count($path) === 2) {
         if (allowsPluginsMethod($method, ['GET'])) {

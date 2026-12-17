@@ -154,7 +154,7 @@ final class AssistantTools
             ],
             'npc_script_status' => ['description' => 'How an NPC script is going: status, each thread\'s place and wait, variables and log. With no args, lists the scripts.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
             'npc_script_cancel' => ['description' => 'CHANGE: stops an NPC script at once and lets its NPCs go.', 'args' => ['script_id' => 'id from npc_script_run', 'name' => 'or its name']],
-            'npc_script_help' => ['description' => 'The NPC script language: nodes, values, conditions and limits (topic language), common Papyrus signatures (papyrus), full scripts (examples), saved scripts (saved) and triggers (triggers).', 'args' => ['topic' => 'language (default), papyrus, examples, saved or triggers']],
+            'npc_script_help' => ['description' => 'The NPC script language: nodes, values, conditions and limits (topic language), common Papyrus signatures (papyrus), full scripts (examples), saved scripts (saved), triggers (triggers) and making them a plugin (share).', 'args' => ['topic' => 'language (default), papyrus, examples, saved, triggers or share']],
             'npc_script_save' => [
                 'description' => 'CHANGE: saves a named NPC script with parameters to run again in any save. Read npc_script_help topic saved first.',
                 'args' => [
