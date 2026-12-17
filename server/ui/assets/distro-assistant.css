@@ -1,7 +1,9 @@
 /*
   Distro assistant bubble and panel (components/distro-assistant.twig, distro-assistant.js).
 
-  Fixed to the bottom-right corner, outside the page frame: it changes no gutter, header or page spacing. Flat
+  The button sits at the right end of the top bar (.chim-top-assistant, top-nav.twig) and the panel opens under it; on a
+  page without the bar both stay in the bottom-right corner. Outside the page frame: it changes no gutter, header or
+  page spacing. Flat
   chim look from tokens.css: surface-1 panel, border, 10px radius, accent-outlined primary buttons, 30px controls,
   the title font for the name. Phones (<= 760px) get a bottom sheet. Pages with a bottom bar may set --da-offset.
 */
@@ -230,6 +232,32 @@
     }
     .da-bubble { bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + var(--da-offset)); }
     .chim-assistant.is-open .da-bubble { display: none; }
+}
+
+/* In the top bar: a round button centred in the 64px bar, the panel dropped under the bar's right end. */
+.chim-top-assistant { position: absolute; top: 0; right: 18px; display: flex; align-items: center; height: 64px; }
+.chim-top-assistant[hidden] { display: none; }
+.chim-top-assistant .da-bubble {
+    position: static;
+    width: 38px !important;
+    height: 38px !important;
+    padding: 0 !important;
+    border: 1px solid var(--chim-accent, #f27c11) !important;
+    border-radius: 999px !important;
+    background: var(--chim-surface-2, #2b2b2b) !important;
+    color: var(--chim-accent, #f27c11) !important;
+    box-shadow: none;
+}
+.chim-top-assistant .da-bubble:hover,
+.chim-top-assistant .da-bubble[aria-expanded="true"] { background: var(--chim-accent-soft, rgba(242, 124, 17, 0.13)) !important; }
+.chim-top-assistant .da-bubble.is-off { border-color: var(--chim-border, #404040) !important; color: var(--chim-text-muted, #aaa69e) !important; }
+.chim-top-assistant .da-bubble svg { width: 19px; height: 19px; }
+.chim-assistant.in-nav .da-panel { top: 72px; bottom: auto; height: min(580px, calc(100vh - 88px)); }
+@media (max-width: 1000px) {
+    .chim-top-assistant { position: static; margin-left: 6px; }
+}
+@media (max-width: 760px) {
+    .chim-assistant.in-nav .da-panel { top: 64px; bottom: 0; height: auto; border-radius: 0; }
 }
 
 /* Page stylesheets (herika bootstrap) paint bare inputs white; the widget keeps its own dark fields. */
