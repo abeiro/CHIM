@@ -72,6 +72,16 @@ class BglPosition extends AbstractBglPosition
     }
 
     /**
+     * Returns the NPCs the schedule runner is moving in the active load, with their actor, phase and trip start.
+     *
+     * @return list<array{character_id: int, plugin: string, refid: string, phase: string, travel_starts_at: int}>
+     */
+    public static function findScheduledActors(string $playthroughId): array
+    {
+        return BglDAO::findScheduledActors($playthroughId);
+    }
+
+    /**
      * Runs $work in one transaction.
      */
     public static function transactional(callable $work): mixed

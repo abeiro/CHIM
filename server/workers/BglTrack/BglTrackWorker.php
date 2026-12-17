@@ -16,6 +16,10 @@
  * in time means the game is busy, paused or in the background, not that the
  * NPCs are at fault: the run ends idle and nothing is marked failed.
  *
+ * NPCs off the roster whose schedule the game runs now
+ * (BglManager::dueScheduledPositions) are read too, in batches of their own
+ * sent without the roster flag, at most one such batch per run.
+ *
  * After the positions, each run settles drive mode with the game
  * (BglDrive::supervise): arrivals switch to stay, stuck travels and NPCs no
  * longer driven are released, and slots no NPC is driven in are freed.
@@ -81,7 +85,7 @@ final class BglTrackWorker implements WorkerInterface
      */
     public function description(): string
     {
-        return 'Reads from the game the positions of Background Life NPCs whose newest position is too old.';
+        return 'Reads from the game the positions of Background Life NPCs, and of NPCs on a scheduled trip, whose newest position is too old.';
     }
 
     /**
@@ -90,8 +94,12 @@ final class BglTrackWorker implements WorkerInterface
     public function pendingUnits(): int
     {
         $playthroughId = Playthrough::findActiveId();
+        if ($playthroughId === null) {
+            return 0;
+        }
+        [$roster, $scheduled] = $this->dueGroups($playthroughId);
 
-        return $playthroughId === null ? 0 : (int) ceil(count($this->due($playthroughId)) / self::BATCH_SIZE);
+        return (int) (ceil(count($roster) / self::BATCH_SIZE) + ceil(count($scheduled) / self::BATCH_SIZE));
     }
 
     /**
@@ -110,13 +118,18 @@ final class BglTrackWorker implements WorkerInterface
         $report = new WorkerReport(self::NAME);
         try {
             $attempted = 0;
+            $scheduledDone = false;
             while (!$limits->reached($attempted)) {
-                $batch = array_slice($this->due($playthroughId), 0, self::BATCH_SIZE);
-                if ($batch === []) {
+                // Roster batches first, then one batch of scheduled NPCs; a batch never mixes the two.
+                [$roster, $scheduled] = $this->dueGroups($playthroughId);
+                $isScheduled = $roster === [];
+                $batch = array_slice($isScheduled ? $scheduled : $roster, 0, self::BATCH_SIZE);
+                if ($batch === [] || ($isScheduled && $scheduledDone)) {
                     break;
                 }
                 $attempted++;
-                if (!$this->trackBatch($playthroughId, $batch, $report)) {
+                $scheduledDone = $scheduledDone || $isScheduled;
+                if (!$this->trackBatch($playthroughId, $batch, $report, $isScheduled)) {
                     break;
                 }
             }
@@ -191,11 +204,13 @@ final class BglTrackWorker implements WorkerInterface
      * Asks the game for one batch and stores the answer if no save or load happened meanwhile; false ends the run.
      *
      * Every NPC of the batch the game gave no stored sample for counts as a
-     * failed unit and waits before it is asked for again.
+     * failed unit and waits before it is asked for again. A scheduled batch
+     * (NPCs off the roster) is sent without the roster flag, so the game does
+     * not resynchronize its roster, and only those NPCs' samples are stored.
      *
      * @param list<array{character_id: int, actors: list<array{plugin: string, refid: string}>}> $batch
      */
-    private function trackBatch(string $playthroughId, array $batch, WorkerReport $report): bool
+    private function trackBatch(string $playthroughId, array $batch, WorkerReport $report, bool $scheduled = false): bool
     {
         $actors = [];
         foreach ($batch as $npc) {
@@ -204,7 +219,7 @@ final class BglTrackWorker implements WorkerInterface
         }
         $capture = Playthrough::captureWorkerControl();
         try {
-            $answer = $this->callGame(self::METHOD, ['actors' => $actors, 'roster' => true], self::GAME_TIMEOUT_MS);
+            $answer = $this->callGame(self::METHOD, ['actors' => $actors, 'roster' => !$scheduled], self::GAME_TIMEOUT_MS);
         } catch (GameNotConnectedException | GameTimeoutException $exception) {
             // Neither says anything about these NPCs; run() ends idle.
             throw $exception;
@@ -215,9 +230,10 @@ final class BglTrackWorker implements WorkerInterface
             return false;
         }
 
+        $allowed = $scheduled ? array_column($batch, 'character_id') : [];
         $published = Playthrough::withCurrentWorkerCapture(
             $capture,
-            fn (): array => $this->manager()->recordPositions($playthroughId, 'rpc', $answer['samples'] ?? null)
+            fn (): array => $this->manager()->recordPositions($playthroughId, 'rpc', $answer['samples'] ?? null, $allowed)
         );
         // A save or load since the call makes the answer stale: nothing is stored and the next run asks again.
         if ($published['outcome'] !== Playthrough::ACCEPTED) {
@@ -230,7 +246,7 @@ final class BglTrackWorker implements WorkerInterface
             if (in_array($npc['character_id'], $stored, true)) {
                 WorkerUnit::clear(self::NAME, "npc:{$npc['character_id']}");
             } else {
-                $this->recordFailure($capture, $npc['character_id'], 'the game sent no usable position', $report);
+                $this->recordFailure($capture, $npc['character_id'], 'the game sent no usable position', $report, $scheduled);
             }
         }
         $report->unitsDone++;
@@ -269,29 +285,34 @@ final class BglTrackWorker implements WorkerInterface
     /**
      * Records that the game gave no position for an NPC, so it waits before it is asked for again.
      *
+     * A scheduled NPC off the roster is logged at INFO: the game often has no
+     * actor for one in an unloaded area, which is not an error.
+     *
      * @param array<string, mixed> $capture
      */
-    private function recordFailure(array $capture, int $characterId, string $error, WorkerReport $report): void
+    private function recordFailure(array $capture, int $characterId, string $error, WorkerReport $report, bool $scheduled = false): void
     {
         $unitKey = "npc:{$characterId}";
         Playthrough::withCurrentWorkerCapture($capture, static fn () => WorkerUnit::recordFailure(self::NAME, $unitKey, $error));
         $report->addFailure($unitKey, $error);
-        Logger::log(Logger::ERROR, 'BglTrackWorker', "{$unitKey}: {$error}");
+        Logger::log($scheduled ? Logger::INFO : Logger::ERROR, 'BglTrackWorker', "{$unitKey}: {$error}");
     }
 
     /**
-     * Returns the NPCs whose position is due, without those waiting after a failure.
+     * Returns the due roster NPCs and the due scheduled NPCs off the roster, without those waiting after a failure.
      *
-     * @return list<array{character_id: int, actors: list<array{plugin: string, refid: string}>}>
+     * @return array{0: list<array{character_id: int, actors: list<array{plugin: string, refid: string}>}>,
+     *     1: list<array{character_id: int, actors: list<array{plugin: string, refid: string}>, scheduled: true}>}
      */
-    private function due(string $playthroughId): array
+    private function dueGroups(string $playthroughId): array
     {
         $waiting = WorkerUnit::findWaitingKeys(self::NAME);
+        $ready = static fn (array $npc): bool => !in_array("npc:{$npc['character_id']}", $waiting, true);
 
-        return array_values(array_filter(
-            $this->manager()->duePositions($playthroughId),
-            static fn (array $npc): bool => !in_array("npc:{$npc['character_id']}", $waiting, true)
-        ));
+        return [
+            array_values(array_filter($this->manager()->duePositions($playthroughId), $ready)),
+            array_values(array_filter($this->manager()->dueScheduledPositions($playthroughId), $ready)),
+        ];
     }
 
     /**

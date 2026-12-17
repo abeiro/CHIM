@@ -334,6 +334,20 @@ An NPC is due when it has no sample or its newest one is older than its max
 age, measured against the playthrough's newest game time. It asks the game
 with `bgl.position.get`, 20 NPCs per call.
 
+It also reads NPCs off the roster while the game runs one of their schedule
+windows (a live `core_npc_schedule_execution` row of the current load, other
+than `blocked` or `travel_no_marker`): due with no sample, a sample older than
+the trip's start, or one older than a quarter game hour while travelling and
+one game hour while staying (`BglManager::dueScheduledPositions()`). They go
+in batches of their own, without the `roster` flag (so the game never
+resynchronizes its roster for them), at most one such batch per run, and
+`recordPositions` stores their samples for those NPCs only. A failure is
+logged at INFO. Their samples then count like any stored position (seen
+places, Locations NPC lists). `GET /api/v1/bgl/trips` gives each trip `at`,
+the newest sample since the trip set off, and leaves it null when the
+destination or the sample's place is undiscovered; the map draws it as a
+small purple pin with a Seen line in the trip panel.
+
 After a successful auto-enrollment batch, `bgl-enroll` asks the game once
 to synchronize the roster (`bgl.roster.sync`). A roster position read also
 requests a sync if a resolved actor is absent from the plugin roster.

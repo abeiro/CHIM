@@ -10,7 +10,8 @@
  * the trip comes from the schedule rules (ScheduleClock), the stop before it
  * from the schedule (ScheduleTravel::previousStop(), which is where the NPC
  * should have been, not a recorded position) and the route line from the
- * route cache only. Nothing here asks the game or runs a route search.
+ * route cache only, and the seen position from the NPC's newest stored
+ * position sample. Nothing here asks the game or runs a route search.
  * A stop the player has not discovered (as the map judges it, on any map) is
  * listed without its name, and its trip without a route line, so the list
  * never gives away a place the map hides.
@@ -20,9 +21,12 @@ declare(strict_types=1);
 namespace Chim\Managers\ScheduleManager;
 
 use Chim\Core\DbManager\Dao\PlaythroughDAO;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\Location;
 use Chim\Lib\SoftFailure;
 use Chim\Managers\BglManager\BglDrive;
 use Chim\Managers\BglManager\BglManager;
+use Chim\Managers\BglManager\BglMapRegistry;
 use Chim\Managers\BglManager\BglRoutes;
 use Chim\Managers\WorldManager\WorldManager;
 use Doctrine\DBAL\Connection;
@@ -50,7 +54,10 @@ final class ScheduleTrips
      * from_location_id and from (null when there is no stop before it),
      * to_discovered and from_discovered (false: the name is null and there
      * is no route), here (both stops in one town), starts, arrives and ends
-     * ({date, time, gamets}) and route ([[x, y], ...] from the cache, or null).
+     * ({date, time, gamets}), route ([[x, y], ...] from the cache, or null) and
+     * at, where the NPC was last seen on this trip ({map_id, x, y, interior,
+     * confidence, date, time, gamets} from its newest position sample since
+     * the trip set off), or null when there is none or it would show an undiscovered place.
      *
      * @return array{as_of: array{date: string, time: string, gamets: int}|null, trips: list<array<string, mixed>>}
      */
@@ -107,6 +114,18 @@ final class ScheduleTrips
                 $trips[] = $this->trip($characterId, $best, array_column($entries, 'item'));
             }
         }
+        // The NPC's newest position sample since the trip set off, where the map pins it; hideUndiscovered may drop it.
+        $latest = BglPosition::findLatest($playthroughId, array_column($trips, 'character_id'));
+        $skyrimMap = $latest === [] ? null : Location::findMapWorldspaceId(BglManager::SKYRIM_MAP_PLUGIN, BglManager::SKYRIM_MAP_BASEID);
+        $maps = new BglMapRegistry();
+        foreach ($trips as &$trip) {
+            $sample = $latest[$trip['character_id']] ?? null;
+            $map = $sample !== null && (int) $sample['gamets'] >= $trip['starts']['gamets'] ? BglManager::mapPosition($sample, $skyrimMap, $maps) : null;
+            $trip['at'] = $map === null ? null : ['map_id' => $map['map_id'], 'x' => $map['x'], 'y' => $map['y'],
+                'interior' => $map['interior'], 'confidence' => $map['confidence']] + self::time((int) $sample['gamets']);
+            $trip['at_location_id'] = $map === null || $sample['location_id'] === null ? null : (int) $sample['location_id'];
+        }
+        unset($trip);
         $trips = $this->hideUndiscovered($playthroughId, $trips);
         usort($trips, static fn (array $a, array $b): int => [$a['phase'] === ScheduleClock::PHASE_UPCOMING, $a['starts']['gamets']]
             <=> [$b['phase'] === ScheduleClock::PHASE_UPCOMING, $b['starts']['gamets']]);
@@ -151,12 +170,16 @@ final class ScheduleTrips
     /**
      * Blanks the names and route lines of stops the player has not discovered, with the map's own rule.
      *
+     * A seen position (at) is dropped too when either stop or the place of the
+     * sample is undiscovered, so a moving pin never shows the way to or from one.
+     *
      * @param list<array<string, mixed>> $trips
      * @return list<array<string, mixed>>
      */
     private function hideUndiscovered(string $playthroughId, array $trips): array
     {
-        $ids = array_values(array_unique(array_filter(array_merge(array_column($trips, 'to_location_id'), array_column($trips, 'from_location_id')), 'is_int')));
+        $ids = array_values(array_unique(array_filter(array_merge(array_column($trips, 'to_location_id'), array_column($trips, 'from_location_id'),
+            array_column($trips, 'at_location_id')), 'is_int')));
         $found = $ids === [] ? null : ($this->bgl ?? BglManager::createDefault())->discovered($playthroughId, $ids);
         foreach ($trips as &$trip) {
             $trip['to_discovered'] = $found === null || $found[$trip['to_location_id']];
@@ -170,6 +193,11 @@ final class ScheduleTrips
             if (!$trip['to_discovered'] || !$trip['from_discovered']) {
                 $trip['route'] = null;
             }
+            // A sample with no place (the wilderness) is shown only between two discovered stops.
+            if (!$trip['to_discovered'] || !$trip['from_discovered'] || ($found !== null && $trip['at_location_id'] !== null && !$found[$trip['at_location_id']])) {
+                $trip['at'] = null;
+            }
+            unset($trip['at_location_id']);
         }
         unset($trip);
 
