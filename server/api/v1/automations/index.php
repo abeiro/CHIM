@@ -7,7 +7,7 @@
  *   GET  /api/v1/automations
  *        {"type": "automations", "playthrough_id": string|null, "running": [...], "triggers": [...], "scripts": [...]}
  *        running: active plans and scripts (kind, id, name, npcs, current step, started_at, origin, owner); a script
- *        also has now: the node each running thread is at ({node, waiting_on}), so the page can say it in words;
+ *        also has now: the node each running thread is at, in its written shape ({node, waiting_on}), so the page can say it in words;
  *        triggers: NpcScriptTriggers::overview() with owner, script_owner and last_fired {date, time};
  *        scripts: NpcScriptLibrary::list(). Everything is empty before the first save or load.
  *   GET  /api/v1/automations/script?name=...
@@ -126,11 +126,31 @@ function automationsNow(array $program, array $threads, array $reported): array
             $node = is_array($node) && array_key_exists($key, $node) ? $node[$key] : null;
         }
         if (is_array($node) && isset($node['type'])) {
-            $now[] = ['node' => $node, 'waiting_on' => $waiting[$thread['id']] ?? null];
+            $now[] = ['node' => automationsShownNode($node), 'waiting_on' => $waiting[$thread['id']] ?? null];
         }
     }
 
     return $now;
+}
+
+/**
+ * A checked program node in the shape the page words, as the script was written: a timed wait is stored as sleep,
+ * and a plan step (say, travel, wait in game minutes...) keeps its text, place or target under "step".
+ *
+ * @param array<string, mixed> $node
+ * @return array<string, mixed>
+ */
+function automationsShownNode(array $node): array
+{
+    if ($node['type'] === 'sleep') {
+        return ['type' => 'wait', 'path' => $node['path'] ?? null, 'seconds' => $node['seconds'] ?? null];
+    }
+    if (is_array($node['step'] ?? null)) {
+        return ['type' => $node['type'], 'path' => $node['path'] ?? null, 'actor' => $node['actor'] ?? null]
+            + array_diff_key($node['step'], array_flip(['state', 'reason', 'attempt', 'retries', 'completed_gamets']));
+    }
+
+    return $node;
 }
 
 /**

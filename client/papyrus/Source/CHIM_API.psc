@@ -19,7 +19,8 @@ Int Function GetApiLevel() Global Native
 
 ; Records one context event "plugin.<id>.<name>" declared by an enabled plugin. actors and roles have
 ; the same length, at most 16. payloadJson is a JSON object of at most 16 KiB with a "text".
-; Returns True when queued.
+; Returns True when sent. The server may still refuse the event; its log then names the plugin
+; (plugin_event_refused, with the reason).
 Bool Function SendContextEvent(String eventType, Actor[] actors, String[] roles, String payloadJson) Global Native
 
 ; Asks speaker to take one turn about a plugin event "plugin.<id>.<name>". The owner plugin answers on the

@@ -883,6 +883,7 @@ final class PluginManager implements PluginFailures
 
         $registry = PluginRegistry::build(self::loadOrder($manifests), $settings, $this->pluginsDirectory, $known, $devFolders);
         $registry->writeTo($this->registryFile);
+        PluginHost::registryRebuilt($registry);
         $this->syncLore($manifests);
         // API 2.1: saved NPC scripts and triggers of "content.scripts" and "content.triggers" join, hide or come back.
         PluginScripts::sync($registry->npcScripts());

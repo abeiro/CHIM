@@ -70,6 +70,13 @@ More plugin power without PHP. Plugins made for 2.0 keep working unchanged.
   brawl a plugin" is one assistant step
   ([author-kit.md](author-kit.md#build-a-plugin-with-the-assistant)).
 
+### Fixed
+
+- A plugin's `content.triggers` on its own event type are added in the same request that enables or
+  installs it, instead of being skipped until the next save load.
+- A plugin event the server refuses after `CHIM_API.SendContextEvent` returned `True` is logged as a
+  warning `plugin_event_refused plugin=<id>` with the reason. `True` means sent, not stored.
+
 ## 2.0.0
 
 The first release of plugin API 2, with game API 2 level 0. It replaces plugin API 1.x ("extensions",

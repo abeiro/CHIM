@@ -38,7 +38,7 @@ Available on the web and in game (`AssistantTools`):
 | `wait` | `minutes` (1-2880) | The game clock passed the end. The NPC goes about its own day. |
 | `say` | `text` (1-300), `mode` `line` or `improvise` | `line`: `plugin.say` was taken and the words had time to be spoken. `improvise`: a short turn (up to 40 words) about the text was spoken. |
 | `follow_player` | none | The CHIM Follow order applied (`CompanionOrders::queuePlanFollow`, up to 4096 units from the player) and held for 12 seconds. It is the player's own Follow: it stays after the plan and saves keep it. An order ended within those 12 seconds fails the step with `follow_not_held` (see below). |
-| `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. An actor other than the player more than 1024 units from the NPC is refused (`target_too_far`): put a `travel` step to their place first. An NPC and target on two sides of a load door (one indoors, the other outside or in another building) fail the step at once with `target_other_cell`: put a `travel` step to the target's place first. |
+| `approach` | `actor_name` (or `player`) | The NPC walked to within 300 units of the actor of that name nearest to it. An actor other than the player more than 1024 units from the NPC is refused (`target_too_far`): put a `travel` step to their place first. An NPC and target on two sides of a load door (one indoors, the other outside, in another building or not loaded) fail the step at once with `target_other_cell`: put a `travel` step to the target's place first. |
 | `give` | `actor_name`, and `item` + `count` or `note {title, body}` | The NPC walked to within 350 units, then the recipient holds the item or the named note. Same 1024-unit limit as `approach`. |
 
 `approach` and `give` do not replace an order the player (or a reply) gave the NPC: while it holds Wait, Sit,
@@ -97,7 +97,8 @@ refusal ends the whole plan whatever `on_fail` says.
 - `say` is pushed under the plugin id `chim-npc-plan`; no plugin is installed with that id.
 - Nothing is simulated for an NPC the game does not have loaded. A step that cannot finish runs into its timeout.
   The exception is an `approach` or `give` whose NPC and target are on two sides of a load door: the game fails it
-  at once with `target_other_cell` (no plan walk crosses a door), so `on_fail` decides without waiting.
+  at once with `target_other_cell` (no plan walk crosses a door), so `on_fail` decides without waiting. One of them
+  not loaded while the other is indoors counts as the other side of a door too.
 
 ## Saves and loads
 

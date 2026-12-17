@@ -8,6 +8,7 @@ use Chim\Core\DbManager\Database;
 use Chim\Core\Entities\System\Plugin;
 use Chim\Core\Entities\System\PluginData;
 use Chim\Managers\PluginManager\PluginDrafts;
+use Chim\Managers\PluginManager\PluginHost;
 use Chim\Managers\PluginManager\PluginManager;
 use Chim\Managers\PluginManager\PluginState;
 use Chim\Managers\PluginManager\PluginSync;
@@ -203,6 +204,7 @@ final class PluginSyncTest extends TestCase
         );
         $chain = $trigger('brawl aftermath', 'script_finished', ['script' => 'tavern brawl', 'status' => 'completed']);
         $start = $trigger('tavern brawl', 'event', ['type' => 'location']);
+        $bell = $trigger('tavern brawl', 'event', ['type' => 'plugin.brawl.bell_rung']);
         $drafts = new PluginDrafts($this->manager);
         $drafts->create('brawl', 'Brawl', 'A tavern brawl and its aftermath.');
 
@@ -212,18 +214,27 @@ final class PluginSyncTest extends TestCase
         } catch (\InvalidArgumentException $error) {
             self::assertStringContainsString('include_dependencies', $error->getMessage());
         }
-        $copied = $drafts->fromLibrary('brawl', [], [$chain, $start]);
+        $copied = $drafts->fromLibrary('brawl', [], [$chain, $start, $bell]);
         self::assertSame([], $copied['problems']);
         self::assertSame(['brawl aftermath', 'tavern brawl'], $copied['added_dependencies']);
         // A second copy adds no trigger twice.
         self::assertSame([], $drafts->fromLibrary('brawl', ['tavern brawl'], [$start])['problems']);
         $folder = $this->workDirectory . '/store/drafts/brawl';
-        self::assertCount(2, json_decode((string) file_get_contents($folder . '/assets/triggers.json'), true)['triggers']);
+        self::assertCount(3, json_decode((string) file_get_contents($folder . '/assets/triggers.json'), true)['triggers']);
+        $manifest = json_decode((string) file_get_contents($folder . '/plugin.json'), true);
+        $manifest['event_types'] = ['bell_rung' => ['description' => 'The tavern bell rang.']];
+        self::assertSame([], $drafts->put('brawl', 'plugin.json', (string) json_encode($manifest))['problems']);
 
-        self::assertSame('enabled', $drafts->enable('brawl')['state']);
+        // A process host built before the enable still lets the plugin's trigger on its own event type in.
+        PluginHost::setShared(new PluginHost($this->manager->loadRegistry(), $this->workDirectory . '/plugins', $this->manager));
+        try {
+            self::assertSame('enabled', $drafts->enable('brawl')['state']);
+        } finally {
+            PluginHost::setShared(null);
+        }
         self::assertEqualsCanonicalizing(['brawl.brawl aftermath', 'brawl.tavern brawl'],
             $db->fetchFirstColumn("SELECT name FROM core_npc_script_def WHERE plugin_id = 'brawl'"));
-        self::assertEqualsCanonicalizing(['script_finished', 'event'],
+        self::assertEqualsCanonicalizing(['script_finished', 'event', 'event'],
             $db->fetchFirstColumn("SELECT event FROM core_npc_script_trigger WHERE plugin_id = 'brawl' AND playthrough_id = ?", [$playthrough]));
         $zip = new \ZipArchive();
         $file = $drafts->export('brawl');

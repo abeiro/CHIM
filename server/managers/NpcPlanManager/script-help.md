@@ -63,7 +63,7 @@ Every node takes `on_fail`: `abort` (default; the script ends failed and names t
 waits on, the variables and the log.
 
 An `approach` or `give` fails at once with `target_other_cell` when the NPC and the target are on two sides of a
-load door (one inside a house or inn, the other outside or elsewhere). No walk crosses a door: put a `travel` step to
+load door (one inside a house or inn, the other outside or elsewhere, or not loaded at all). No walk crosses a door: put a `travel` step to
 the target's place before it, for example `travel {actor: "Olava the Feeble", place: "The Bannered Mare"}`.
 
 ## Limits

@@ -376,7 +376,7 @@ namespace chim {
         // plugin.<plugin id>.<name>; actors[i] takes roles[i]; payloadJson is a JSON object with the
         // fields the plugin declares (payload.text at least). NPCs near the player are added as
         // witnesses (ContextEvents::sendExternal). True when the event was queued; false, and logged, when
-        // an argument is invalid or no game is ready. The server may still refuse it.
+        // an argument is invalid or no game is ready. The server may still refuse it (its log: plugin_event_refused).
         static bool sendContextEvent(RE::StaticFunctionTag*, std::string argEventType, std::vector<RE::Actor*> argActors,
             std::vector<std::string> argRoles, std::string argPayloadJson);
 

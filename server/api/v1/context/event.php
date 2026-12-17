@@ -108,6 +108,12 @@ try {
     $event = ContextManager::createDefault()->record($input);
     sendJsonResponse(200, recordedReceipt($event));
 } catch (JsonException|InvalidArgumentException $exception) {
+    // CHIM_API.SendContextEvent already returned true in the game, so a refused plugin event is logged with its plugin.
+    $type = is_array($event ?? null) && is_string($event['event_type'] ?? null) ? $event['event_type'] : '';
+    if (preg_match('/\Aplugin\.([a-z][a-z0-9-]*)\./', $type, $plugin) === 1) {
+        Logger::log(Logger::WARN, 'ContextApi', "plugin_event_refused plugin={$plugin[1]} event_type=" . mb_substr($type, 0, 100)
+            . ' reason=' . mb_substr($exception->getMessage(), 0, 300));
+    }
     sendJsonResponse(400, ['error' => $exception->getMessage()]);
 } catch (Throwable $exception) {
     Logger::log(Logger::ERROR, 'ContextApi', $exception->getMessage());
