@@ -136,6 +136,26 @@ class Location extends AbstractLocation
     }
 
     /**
+     * Stores the locations the player has been to in one playthrough; $complete replaces the stored set.
+     *
+     * @param list<int> $locationIds
+     */
+    public static function saveVisited(string $playthroughId, array $locationIds, bool $complete): void
+    {
+        LocationDAO::saveVisited($playthroughId, $locationIds, $complete);
+    }
+
+    /**
+     * Returns the IDs of the locations the player has been to in one playthrough.
+     *
+     * @return list<int>
+     */
+    public static function visitedIds(string $playthroughId): array
+    {
+        return LocationDAO::visitedIds($playthroughId);
+    }
+
+    /**
      * Returns the game location IDs stored for a plugin and local FormID.
      *
      * @return list<int>
@@ -230,6 +250,23 @@ class Location extends AbstractLocation
     public static function allMarkersByLocation(): array
     {
         return LocationDAO::allMarkersByLocation();
+    }
+
+    /**
+     * Ranks a game map icon for choosing a place's icon among its map markers, lower first: a city or a hold
+     * capital, then a town or settlement, then a castle, then anything else (a city's stables or docks).
+     * LocationDAO::MAP_ICON_RANK_SQL orders the same way.
+     */
+    public static function mapIconRank(int $icon): int
+    {
+        if ($icon === 1 || ($icon >= 36 && $icon <= 52 && $icon % 2 === 0)) {
+            return 0;
+        }
+        if (in_array($icon, [2, 3, 54], true)) {
+            return 1;
+        }
+
+        return $icon >= 35 && $icon <= 51 ? 2 : 3;
     }
 
     /**

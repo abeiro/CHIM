@@ -93,7 +93,7 @@ Each worker is run once by `bin/worker.php`, does a bounded amount of work, and 
 
 ### Plugins
 
-Server plugins add behaviour through hooks with typed values, without core code knowing them. Each lives in `plugins/<id>/` with an `plugin.json`; the host in `managers/PluginManager` loads only the enabled ones that declared the hook being run, isolates their failures, and switches off one that keeps failing. See CHIM_4 `docs/plugins/` and [`managers/PluginManager/PLAN.md`](./managers/PluginManager/PLAN.md).
+Server plugins add behaviour through hooks with typed values, without core code knowing them. Each lives in `plugins/<id>/` with an `plugin.json`; the host in `managers/PluginManager` loads only the enabled ones that declared the hook being run, isolates their failures, and switches off one that keeps failing. See CHIM_4 [`client/docs/plugins/`](../client/docs/plugins/README.md) and [`managers/PluginManager/PLAN.md`](./managers/PluginManager/PLAN.md).
 
 ## 5. Request and Response Flow
 
@@ -168,7 +168,7 @@ Detailed component documentation should live alongside the relevant code, partic
 ## 9. Recent Changes
 
 - **Books.** `core_book` keeps the text of every book, note or letter the player reads, once and for every playthrough; each read is a `book.read` context event recorded by the ContextManager, so it follows the save timeline like every event. `source` (`game` now, `dynamic` later for notes written outside the game) and `source_key` identify each text.
-- **Workers and NPC memory.** Workers now exist (see Workers above). Long-term memory lives in `core_memory`. Context windows are summarized there by `memory-context`, and diaries, thoughts and letters will be copied there by `memory-sources`. `middle-term` keeps each NPC's last summaries in `core_npc.extended_data.middle_term_memory`, so loading a save restores them with the NPC row. Memories after the save point are deleted on save and load. Middle-term memory is on unless an explicit false is stored globally, on the NPC defaults profile, on a profile, or on the NPC. Connector 0 leaves the middle-term worker idle. Each memory task has its own LLM connector setting.
+- **Workers and NPC memory.** Workers now exist (see Workers above). Long-term memory lives in `core_memory`. Context windows are summarized there by `memory-context`, and diaries, thoughts and letters will be copied there by `memory-sources`. `middle-term` keeps each NPC's last summaries in `core_npc.extended_data.middle_term_memory`, so loading a save restores them with the NPC row. Memories after the save point are deleted on save and load. Recollections (internally middle-term) are on unless an explicit false is stored globally, on the NPC defaults profile, on a profile, or on the NPC. Connector 0 leaves the Recollections worker idle. Each memory task has its own LLM connector setting.
 - **Edit API.** `/api/v1/editing` gives the UI and MCP one generic way to describe and edit the exposed entities, built on the Doctrine mapping.
 - **Dialogue.** A reply to several listeners is split into lines that rotate among them. Player nicknames are read from `metadata.player_aliases` on the profile and the NPC. A TTS failure now only loses the audio, and the line is still delivered as text.
 - **Migrations.** They build a new, empty database without errors.

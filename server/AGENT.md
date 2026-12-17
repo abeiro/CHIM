@@ -30,8 +30,8 @@ component you work on.
 
 ## Plugins
 
-- CHIM_4 `docs/plugins/`: **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
-- CHIM_4 `docs/plugins/author-kit.md`: **Plugin tutorial.** Scaffold, link, pack, test and publish.
+- [CHIM_4 `client/docs/plugins/`](../client/docs/plugins/README.md): **Plugins reference.** Layout, `plugin.json`, server and game API, sync, author kit and changelog. [`plugins/README.md`](./plugins/README.md) points there.
+- [CHIM_4 `client/docs/plugins/author-kit.md`](../client/docs/plugins/author-kit.md): **Plugin tutorial.** Scaffold, link, pack, test and publish.
 - [`plugins/time-awareness/README.md`](./plugins/time-awareness/README.md): **Time Awareness.** Reference plugin telling an NPC how long since it last talked to the player.
 
 ## Managers
@@ -62,6 +62,7 @@ component you work on.
 - [`managers/MessageHandler/PLAN.md`](./managers/MessageHandler/PLAN.md): **MessageHandler plan.** Data model, states, request IDs, timestamp cancellation and status.
 - [`managers/NpcRegistration/README.md`](./managers/NpcRegistration/README.md): **NPC registration contract.** `POST /api/v1/npc/add`, the WebSocket result, voices and activation.
 - [`managers/NpcRegistration/PLAN.md`](./managers/NpcRegistration/PLAN.md): **NPC registration plan.** Identity, two-step flow, data changes and runtime (FF) references.
+- [`managers/NpcPlanManager/README.md`](./managers/NpcPlanManager/README.md): **NPC plans.** The assistant's multi-step NPC errands: steps, tools, the `npc-plan` worker, the `npc_plan.step.*` game calls and save/load rewinds.
 - [`managers/OghmaManager/README.md`](./managers/OghmaManager/README.md): **OghmaManager.** Skyrim knowledge articles for the prompt: catalog import, access tags, authored additions and retrieval limits.
 - [`managers/PromptManager/README.md`](./managers/PromptManager/README.md): **PromptManager.** Renders a `DialogueContext` into LLM messages from editable templates.
 - [`managers/ReferenceResolver/README.md`](./managers/ReferenceResolver/README.md): **ReferenceResolver contract.** Load order from the DLL and how runtime IDs are sent and resolved.

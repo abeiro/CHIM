@@ -453,6 +453,12 @@ namespace chim {
             std::chrono::seconds(PLUGIN_PROBLEM_TIMEOUT_SECONDS), 64 * 1024);
     }
 
+    ApiResponse ApiClient::postNavGraph(const std::string& argBody, std::stop_token argStop) const {
+        // The graph is about a megabyte of JSON; the answer is one short status object.
+        return postBinary("/api/v1/bgl/nav-graph", argBody, "application/json", argStop, {}, std::chrono::seconds(NAV_GRAPH_TIMEOUT_SECONDS),
+            16 * 1024);
+    }
+
     ApiResponse ApiClient::postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,
         std::stop_token argStop, const Headers& argHeaders, std::chrono::milliseconds argTimeout, std::size_t argMaxAnswer, bool argPut) const {
         // httplib's stop() waits for its socket lock, which is held while connecting. So a stop that

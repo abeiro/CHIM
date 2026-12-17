@@ -9,7 +9,7 @@ it is enabled, and full-text search alone when it is not.
 
 In this order:
 
-1. The NPC's newest middle-term summary that does not reach past the line's
+1. The latest version of the NPC's Recollections (internally middle-term) that does not reach past the line's
    game time (written by the `middle-term` worker). It is included when
    `memory.middle_term.enabled` is missing or on for that NPC. An explicit
    false at the NPC, its profile, the NPC defaults profile or global leaves
@@ -203,7 +203,7 @@ so both sides of the emotion bonus use one list.
 
 Each memory in the prompt starts with how long before the line it happened,
 in game days: `- (earlier today) ...`, `- (about 3 days ago) ...`,
-`- (over a year ago) ...` (`NarrativeText::ago()`). The middle-term summary
+`- (over a year ago) ...` (`NarrativeText::ago()`). The Recollections summary
 is labelled with the time of the last memory it includes. A stored
 `memory.recall.time_labels` value is ignored. History timestamps stay on
 `context.exact_timestamps` and `context.rough_timestamps`.
@@ -243,7 +243,7 @@ MCP `memory_update` tool use it through `/edit/memory-edits/{playthrough}`.
 - **Forget** sets `status = 'forgotten'` (migration `Version20261204090500`).
   `rememberedBy()` and the individual-bank branch of `bankRecallSql()` only
   match active memories, so a forgotten memory is never recalled, carried
-  after a reply, read by the middle-term worker or shown in Compact Chat
+  after a reply, read by the Recollections worker or shown in Compact Chat
   history, and the embedding worker skips it. The row stays on purpose:
   `memory-context` continues after the newest stored window and
   `memory-sources` copies only entries with no row, so deleting it would
@@ -263,10 +263,10 @@ MCP `memory_update` tool use it through `/edit/memory-edits/{playthrough}`.
 workers' wake signals (`WorkerWake`), so the supervisor runs the chain at
 once; the workers do only what is missing, so repeating it costs nothing. The
 page shows each worker's `pendingUnits()` and whether the supervisor
-heartbeat is fresh. Rebuild digests removes every stored middle-term digest
+heartbeat is fresh. Rebuild all removes every stored version of the recollections
 of one NPC at the witnessed latest key (`MemoryRecordDAO::clearAllDigests()`,
 the removed texts go to the audit as entity `digest`) and wakes the
-middle-term worker. Both serve the active playthrough only.
+Recollections worker. Both serve the active playthrough only.
 
 Each change writes one `core_edit_audit` row (entity `memory`) with every
 memory's changed fields before and after and its new revision. Private

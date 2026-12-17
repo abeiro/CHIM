@@ -83,7 +83,7 @@ final class CurlConnection implements HttpConnectionInterface
         $deadline = microtime(true) + $request->connectTimeout;
         $bodyLength = strlen($request->body);
         do {
-            $connection->transfer(0.05);
+            $connection->transfer($request->sendBeforeReturning ? 0.05 : 0);
         } while (
             $request->sendBeforeReturning
             && !$connection->finished
@@ -92,6 +92,16 @@ final class CurlConnection implements HttpConnectionInterface
         );
 
         return $connection;
+    }
+
+    /** Advance a batch request without waiting or consuming the driver's reply. */
+    public function poll(): bool
+    {
+        if (!$this->finished) {
+            $this->transfer(0);
+        }
+
+        return $this->finished;
     }
 
     /**

@@ -31,6 +31,8 @@ final class LocationManager
 {
     // The most records one call may carry; the DLL sends larger exports in batches.
     public const MAX_RECORDS = 200;
+    // Locations one locations.visited request may name: every game location of a large load order.
+    public const MAX_VISITED = 20000;
 
     // The most places one playthrough may name, and the most places shared by every playthrough.
     public const MAX_PLAYER_PLACES = 100;
@@ -933,6 +935,33 @@ final class LocationManager
     private function isGameLocation(int $locationId): bool
     {
         return (Location::findRow($locationId)['kind'] ?? null) === Location::KIND_GAME;
+    }
+
+    /**
+     * Stores the game locations the player has been to in a playthrough: with $complete the list replaces the stored
+     * one (sent after each load), otherwise it adds to it (a location just entered). Runtime IDs that do not decode
+     * or name no stored game location are skipped. Returns how many locations were stored.
+     *
+     * @throws InvalidArgumentException When $rids is not a list of at most MAX_VISITED strings.
+     */
+    public function recordVisited(string $playthroughId, mixed $rids, bool $complete): int
+    {
+        if (!is_array($rids) || !array_is_list($rids) || count($rids) > self::MAX_VISITED) {
+            throw new InvalidArgumentException('rids must be a list of at most ' . self::MAX_VISITED . ' location IDs.');
+        }
+        $ids = [];
+        foreach ($rids as $rid) {
+            if (!is_string($rid)) {
+                throw new InvalidArgumentException('Every visited location ID must be a string.');
+            }
+            $formId = $this->resolver->decode($rid);
+            if ($formId !== null) {
+                array_push($ids, ...Location::findGameLocationIds($formId->plugin, $formId->baseId));
+            }
+        }
+        Location::saveVisited($playthroughId, $ids, $complete);
+
+        return count(array_unique($ids));
     }
 
     /**

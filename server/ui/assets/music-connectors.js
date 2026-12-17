@@ -44,7 +44,7 @@
         fields.duration.closest('.field-block').hidden = fields.duration.disabled;
         fields.duration.max = driver === 'eleven' ? '120' : '180';
         find('[data-duration]').textContent = '10–' + fields.duration.max + ' seconds';
-        find('[data-key]').textContent = {eleven:'ElevenLabs',suno:'SunoAPI.org',minimax:'fal.ai',ace:'ACE-Step · optional for anonymous servers'}[driver];
+        find('[data-key]').textContent = {eleven:'ElevenLabs',suno:'SunoAPI.org',minimax:'fal.ai',ace:'ACE-Step'}[driver];
     };
     const refresh = () => {
         find('[data-conversion]').hidden = fields.conversion.value !== 'eleven';

@@ -1,7 +1,7 @@
 /**
- * Event Log deletes: select rows or the latest N, preview what depends on them, delete, Undo, and Recently deleted.
+ * Deleting events: select rows or the latest N, preview what depends on them, delete, Undo, and Recently deleted.
  *
- * Runs on the paged Event Log after roleplay-events.js shows a page (event chim:eventlog-page). Every write goes to
+ * Runs on the Events page after roleplay-events.js shows a page (event chim:eventlog-page). Every write goes to
  * /edit/event-edits/{playthrough} with X-Chim-Request: event-edit. A delete is always previewed first: the dialog
  * names the events the server would keep (and why), the memories made from them (they stay), and the diary entries
  * written from them, which go only when ticked. Deletes are kept by the server for 30 days, so Undo works from the
@@ -11,7 +11,7 @@
     'use strict';
     if (window.ChimEditorRedirecting) return;
     const root = document.querySelector('.roleplay-page');
-    if (!root || root.dataset.activityTab !== 'eventlog') return;
+    if (!root || root.dataset.activityTab !== 'events') return;
     const MARKER = 'event-edit';
     const LATEST = [5, 10, 20, 50, 100];
     // A larger delete must be confirmed by typing.
@@ -183,7 +183,7 @@
         });
     };
 
-    const CHANNEL = {web: 'Event Log', game: 'In game', mcp: 'MCP'};
+    const CHANNEL = {web: 'Events', game: 'In game', mcp: 'MCP'};
     const showRecent = async (scope, opener) => {
         const view = modal('Recently deleted', opener, 'Close');
         try {

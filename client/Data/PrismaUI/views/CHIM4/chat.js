@@ -95,6 +95,10 @@
  * Web -> native: {"action": "lineDelivery", "speech" | "mood", "opening"} for the Speech and Mood controls, answered by
  * window.chim4ChatSetLineDelivery(json) {"page", "opening", "speech", "mood"} with what is in use, which is only then
  * shown. Speech mode and Mood are the original chatbox's dropdowns, and so is LLM Model: the plugin
+ * Spectator (page version 45): the plugin sends window.chim4ChatSetSpectator(json) {"page", "opening", "enabled", "problem"}
+ * when the window opens and after a change; enabled is true, false or null while the server has not reported it. A press
+ * sends {"action": "spectator", "enabled", "opening"} with the value wanted. While it is on, a line to the NPCs is not
+ * sent, except a Cheat Mode line or Inject & Chat; the server refuses one anyway.
  * sends window.chim4ChatSetModel(json) {"page", "opening", "mode", "modes", "problem"} when the window opens and after
  * {"action": "llmMode", "mode", "opening"}; modes is the server's chat modes [{"key", "name", "icon", "color"}], whose
  * tiles go before the fixed Rotate tile, mode is one of their keys, "rotate", or "" while the server has not said, and
@@ -443,6 +447,10 @@
     var vanillaStateChip = document.getElementById('chat-vanilla-dialogue-state');
     // The per-save Vanilla Dialogue switch as the plugin reported it; null while unknown or while a change waits.
     var vanillaEnabled = null;
+    var spectatorButton = document.getElementById('chat-spectator');
+    var spectatorStateChip = document.getElementById('chat-spectator-state');
+    // Spectator mode as the server reported it; null while unknown or while a change waits.
+    var spectating = null;
 
     var groupBox = document.getElementById('chat-group');
     var groupCount = document.getElementById('chat-group-count');
@@ -920,10 +928,11 @@
         });
     }
 
-    // Fills the narrator form's Profile choice: Default, then the server's profiles, with selected (a profile ID or
-    // null) chosen. A stored ID the list lacks is still offered, so saving never changes it unasked.
+    // Fills the narrator form's Profile choice: Server default (no profile, so the server's fallback applies), then
+    // the server's profiles, with selected (a profile ID or null) chosen. A stored ID the list lacks is still offered,
+    // so saving never changes it unasked.
     function showNarratorProfileChoices(selected) {
-        var choices = [{id: null, label: 'Default'}].concat(narratorProfiles);
+        var choices = [{id: null, label: 'Server default'}].concat(narratorProfiles);
         if (Number.isInteger(selected) && !narratorProfiles.some(function (item) { return item.id === selected; })) {
             choices.push({id: selected, label: ''});
         }
@@ -1196,6 +1205,34 @@
         if (result !== 'sent') {
             showVanillaDialogue(!wanted);
             showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Vanilla Dialogue did not reach CHIM. Press it again to retry.');
+        }
+    }
+
+    // Shows Spectator mode as the plugin reported it; anything but a boolean leaves the button pending and disabled.
+    function showSpectator(enabled) {
+        spectating = enabled === true || enabled === false ? enabled : null;
+        var pending = spectating === null;
+        var description = pending ? 'Waiting for the current setting.' : spectating ?
+            'On. NPCs act as if you were not there and do not hear your lines.' : 'Off. NPCs see and hear you as usual.';
+        spectatorStateChip.textContent = pending ? '\u2026' : (spectating ? 'ON' : 'OFF');
+        spectatorButton.className = 'focus-btn focus-btn-capture ' + (pending ? 'is-pending' : (spectating ? 'is-on' : 'is-off'));
+        spectatorButton.setAttribute('aria-pressed', pending ? 'mixed' : String(spectating));
+        spectatorButton.disabled = pending;
+        spectatorButton.title = 'Spectator. ' + description;
+        spectatorButton.setAttribute('aria-label', 'Spectator. ' + description);
+    }
+
+    // Asks the plugin for the other value and waits, disabled, for the value the server then holds.
+    function toggleSpectator() {
+        if (spectating === null) {
+            return;
+        }
+        var wanted = !spectating;
+        showSpectator(null);
+        var result = sendCommand({action: 'spectator', enabled: wanted, opening: opening});
+        if (result !== 'sent') {
+            showSpectator(!wanted);
+            showStatus(result === 'missing' ? 'The chat is not connected to the game.' : 'Spectator did not reach CHIM. Press it again to retry.');
         }
     }
 
@@ -2584,6 +2621,8 @@
             showStatus('Nobody nearby can hear you. Look at an NPC and open the chat again.');
         } else if (kind === 'direct' && directBlocked) {
             showStatus('Choose Talk to NPCs to use Director Mode.');
+        } else if (spectating && kind === 'send' && lineTarget === 'npc' && text !== '' && !cheatMode && !(shortcut && shortcut.kind === 'cheat')) {
+            showStatus('Spectator is on, so the NPCs do not hear you. Use Director, Event Inject or Cheat Mode, or turn Spectator off.');
         } else if (text !== '') {
             var sent = {kind: kind, request: String(nextRequest++), value: input.value, token: draftToken, revision: editRevision, needsCheck: false};
             pending = sent;
@@ -2892,6 +2931,7 @@
     // The Soulgaze menu sends its actions; Vanilla Dialogue asks for the other value.
     bindTileSelector(soulgazeSelector, sendSoulgaze);
     vanillaButton.addEventListener('click', toggleVanillaDialogue);
+    spectatorButton.addEventListener('click', toggleSpectator);
 
     closeButton.addEventListener('click', function () {
         sendCommand({action: 'close', opening: opening});
@@ -3027,6 +3067,18 @@
         showStatus('Speech mode: ' + speechText + '. Mood: ' + moodSelector.badge.textContent + '.');
     };
 
+    // Spectator mode, when the window opens and after a change; problem says why a change did not apply.
+    window.chim4ChatSetSpectator = function (json) {
+        var data = parse(json);
+        if (!data || data.page !== pageId || data.opening !== opening) {
+            return;
+        }
+        showSpectator(data.enabled);
+        if (typeof data.problem === 'string' && data.problem !== '') {
+            showStatus(data.problem);
+        }
+    };
+
     // The plugin's LLM mode, when the window opens and after a choice; problem says why a choice did not apply.
     window.chim4ChatSetModel = function (json) {
         var data = parse(json);
@@ -3110,5 +3162,5 @@
     refreshFoldSummaries();
 
     // Report compatibility only after the page can receive commands and handle Escape.
-    window.chim4ChatVersion = 44;
+    window.chim4ChatVersion = 45;
 }());

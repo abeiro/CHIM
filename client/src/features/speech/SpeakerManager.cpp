@@ -59,6 +59,15 @@ namespace chim {
             {"DialogueDisgusted", 6}, {"MoodNeutral", 7}, {"MoodAnger", 8}, {"MoodFear", 9}, {"MoodHappy", 10}, {"MoodSad", 11},
             {"MoodSurprise", 12}, {"MoodPuzzled", 13}, {"MoodDisgusted", 14}, {"CombatAnger", 15}, {"CombatShout", 16}};
         constexpr float EXPRESSION_STRENGTH = 0.9f;
+        // The emotion sent to DCMF when an NPC line ends, so a DCMF config lets the face go.
+        constexpr auto ENDED_EMOTION = "neutral";
+
+        // True when NPC line emotions go to DCMF ([LipSync] DCMFEmotions, DCMF loaded, not VR) instead of the
+        // game's expression override.
+        bool dcmfEmotions() {
+            return Config::get().lipSync.dcmfEmotions && !REL::Module::IsVR() && GetModuleHandleA("DCMF.dll") != nullptr;
+        }
+
         // While this is above 0 the engine treats the actor as talking, so it does not reset the mouth.
         constexpr float SPEAKING_VOICE_TIMER = 10.0f;
         // The longest text one private narrator cue page shows, in bytes.
@@ -135,10 +144,11 @@ namespace chim {
 
         constexpr RE::FormID IDLE_LUTE_START = 0x96F8D;
 
-        // Read the live scene only on the game thread, before playback and at each speech tick.
+        // Read the live scene only on the game thread, before playback and at each speech tick. Only the player
+        // ends a song: leaving the bard's cell, dying, or a new line or cancel (the stop generation). Combat does not.
         bool canPerform(RE::Actor* argActor) {
             auto* player = RE::PlayerCharacter::GetSingleton();
-            return player && argActor && argActor != player && !player->IsInCombat() && !argActor->IsInCombat() &&
+            return player && argActor && argActor != player && !argActor->IsDead() &&
                 !player->IsDead() && player->GetParentCell() && player->GetParentCell() == argActor->GetParentCell();
         }
 
@@ -147,6 +157,25 @@ namespace chim {
         bool ableToSpeak(RE::Actor& argActor, RE::FormID argSpeakerId) {
             const bool npc = argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID;
             return npc ? SpeakerEligibility::conscious(argActor) : !argActor.IsDead();
+        }
+
+        // Game thread. Why an NPC line's speaker or NPC listener is busy in the game (Scene Safety), or nullptr.
+        // Lines of the player and the narrator, object NPCs, the game's own lines and bard songs with their
+        // introductions (which replace the bard's performance scene) are never held.
+        const char* lineBusyReason(RE::FormID argSpeakerId, RE::FormID argListenerId, bool argGameLine, bool argBardSong) {
+            if (argGameLine || argBardSong || argSpeakerId == SpeechLine::NARRATOR_ID || argSpeakerId == SpeechLine::PLAYER_ID) {
+                return nullptr;
+            }
+            for (const auto actorId : {argSpeakerId, argListenerId}) {
+                if (actorId == SpeechLine::NARRATOR_ID || actorId == SpeechLine::PLAYER_ID) {
+                    continue;
+                }
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorId);
+                if (const auto* reason = actor ? SpeakerEligibility::busyReason(*actor) : nullptr) {
+                    return reason;
+                }
+            }
+            return nullptr;
         }
 
         // Game thread. Speaker and listener keep their vanilla voice silent for [Audio]
@@ -1388,6 +1417,11 @@ namespace chim {
             report(argLine, SpeechOutcome::SKIPPED);
             return;
         }
+        // Scene Safety: a scene or vanilla dialogue that began after the request keeps the actor until it ends.
+        if (!waitForFreeScene(argLine, stoppedByInput)) {
+            report(argLine, SpeechOutcome::SKIPPED);
+            return;
+        }
         // A plugin can claim or mute the actor during the gap. Wait for the mouth outside the start slot.
         while (true) {
             if (!waitForFreeMouth(argLine, stoppedByInput)) {
@@ -1458,6 +1492,11 @@ namespace chim {
                     if (ConversationRegistry::enabled() && line.speakerId != SpeechLine::PLAYER_ID && line.speakerId != SpeechLine::NARRATOR_ID) {
                         // The final voice can differ from the addressee after an order or a plugin retarget.
                         if (DirectorSceneRequest::reservedForScene(ReferenceResolver::toRid(line.speakerId), line.chainId)) {
+                            return;
+                        }
+                        // A scene or vanilla dialogue can still begin between the wait and this start.
+                        if (const auto* reason = lineBusyReason(line.speakerId, line.listenerId, line.gameLine, line.bardSong || line.bardPerformance)) {
+                            spdlog::info("speech_dropped_busy reason={} stage=start utterance_id={} {}", reason, line.utteranceId, playbackIds(line));
                             return;
                         }
                         auto* actor = RE::TESForm::LookupByID<RE::Actor>(line.speakerId);
@@ -1535,12 +1574,16 @@ namespace chim {
         const auto originEpoch = argLine.originEpoch;
         if (channel == 0 && !aborted && !argLine.fillerTicket && wav && moveMouth && profile == LipSync::Profile::FLAT && Config::get().lipSync.betterFacialAnimations) {
             const auto prepareSpeaker = argLine.speakerId;
-            runOnGameThread([facial, prepareSpeaker, wav, originEpoch, handle = argLine.commentSpeaker, current = argLine.commentCurrent]() {
+            runOnGameThread([facial, prepareSpeaker, wav, originEpoch, utteranceId = argLine.utteranceId, handle = argLine.commentSpeaker,
+                                current = argLine.commentCurrent]() {
                 if (!isCurrent(originEpoch) || (current && (!current() || handle.get().get() != speakerActor(prepareSpeaker)))) {
                     return;
                 }
                 if (auto* actor = speakerActor(prepareSpeaker)) {
-                    FacialAnimation::prepare(*facial, actor->GetFormID(), wav->fileBytes());
+                    // The result is a BFA_ResultCode (BFA_API.h); 0 or 1 means accepted, not yet animating.
+                    const auto result = FacialAnimation::prepare(*facial, actor->GetFormID(), wav->fileBytes());
+                    spdlog::info("bfa_prepare utterance_id={} speaker={:08X} result={} bfa_utterance={}", utteranceId, actor->GetFormID(), result,
+                        facial->utterance);
                 }
             });
         }
@@ -1595,7 +1638,7 @@ namespace chim {
             performer = std::make_shared<RE::ActorHandle>();
             runOnGameThread([performer, originEpoch, id = argLine.speakerId]() {
                 auto* actor = isCurrent(originEpoch) ? speakerActor(id) : nullptr;
-                if (!canPerform(actor) || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
+                if (!canPerform(actor) || actor->IsInCombat() || !actor->Is3DLoaded() || actor->AsActorState()->IsWeaponDrawn() || actor->GetCurrentScene() ||
                     actor->AsActorState()->GetSitSleepState() != RE::SIT_SLEEP_STATE::kNormal) {
                     return;
                 }
@@ -1743,8 +1786,16 @@ namespace chim {
                         return;
                     }
                     if (facial->utterance != 0 && (!current || syncFacial)) {
-                        FacialAnimation::observe(*facial);
-                        FacialAnimation::sync(*facial, audioSeconds);
+                        // Logged once per change: BFA started, or a terminal event with its BFA_EventType and reason.
+                        if (FacialAnimation::observe(*facial)) {
+                            spdlog::info("bfa_event bfa_utterance={} event={} reason={}", facial->utterance, facial->event, facial->reason);
+                        }
+                        const auto bfaUtterance = facial->utterance;
+                        const auto syncResult = FacialAnimation::sync(*facial, audioSeconds);
+                        // A refused Start ends the line inside sync, so the voice plays on with our own lip sync.
+                        if (facial->utterance == 0) {
+                            spdlog::info("bfa_start_refused bfa_utterance={} result={}", bfaUtterance, syncResult);
+                        }
                     }
                     const bool bfaAnimating = facial->startedSeen && !facial->terminalSeen;
                     const auto read = tickOnGameThread(speakerId, writeMouth && !bfaAnimating, frame);
@@ -1909,6 +1960,51 @@ namespace chim {
         return true;
     }
 
+    bool SpeakerManager::waitForFreeScene(const SpeechLine& argLine, const std::function<bool()>& argStopped) {
+        if (!Config::get().sceneSafety) {
+            return true;
+        }
+        // The actors are read on the game thread. A task that times out counts as not busy, and the start
+        // checks again; the answer is shared because such a task may still run after this wait returned.
+        const auto busyNow = [speakerId = argLine.speakerId, listenerId = argLine.listenerId, gameLine = argLine.gameLine, bard = argLine.bardSong || argLine.bardPerformance]() {
+            auto answer = std::make_shared<std::atomic<const char*>>(nullptr);
+            runOnGameThread([answer, speakerId, listenerId, gameLine, bard]() { answer->store(lineBusyReason(speakerId, listenerId, gameLine, bard)); });
+            return answer->load();
+        };
+        const char* reason = busyNow();
+        if (!reason) {
+            return true;
+        }
+        if (argLine.fillerTicket) {
+            spdlog::info("speech_dropped_busy reason={} stage=filler utterance_id={} {}", reason, argLine.utteranceId, playbackIds(argLine));
+            return false;
+        }
+        const bool volunteered = argLine.commentCurrent || argLine.backgroundConversation || argLine.rechatChild || argLine.extraBark;
+        const auto limit = (volunteered || argLine.listenerId != SpeechLine::PLAYER_ID) ? SCENE_HOLD : ADDRESSED_SCENE_HOLD;
+        const auto deadline = std::chrono::steady_clock::now() + limit;
+        spdlog::info("speech_held reason={} utterance_id={} speaker={:08X} wait_seconds={} {}", reason, argLine.utteranceId, argLine.speakerId,
+            limit.count(), playbackIds(argLine));
+        while (reason) {
+            bool stopped = false;
+            {
+                std::lock_guard lock(mutex);
+                stopped = argStopped() || microphoneHolder != 0 || !isCurrent(argLine.originEpoch);
+            }
+            if (stopped) {
+                spdlog::info("speech_hold_cancelled utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
+                return false;
+            }
+            if (std::chrono::steady_clock::now() >= deadline) {
+                spdlog::info("speech_dropped_busy reason={} stage=hold utterance_id={} {}", reason, argLine.utteranceId, playbackIds(argLine));
+                return false;
+            }
+            std::this_thread::sleep_for(MOUTH_BUSY_POLL);
+            reason = busyNow();
+        }
+        spdlog::info("speech_hold_released utterance_id={} {}", argLine.utteranceId, playbackIds(argLine));
+        return true;
+    }
+
     bool SpeakerManager::isCurrent(std::uint64_t argOriginEpoch) {
         // Lines without a load (0) are not checked.
         return argOriginEpoch == 0 || LoadEpoch::isReady(argOriginEpoch);
@@ -1944,6 +2040,9 @@ namespace chim {
         // other mods the line stopped: the head tracking is released later by HeadTracking.
         if (argSpeakerId != SpeechLine::NARRATOR_ID && argSpeakerId != SpeechLine::PLAYER_ID && !argGameLine && !argFiller) {
             Papyrus::endDialogue(actor);
+            if (dcmfEmotions()) {
+                PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, ENDED_EMOTION, 0.0f, actor->GetFormID());
+            }
         }
         if (argMoveMouth) {
             actor->GetActorRuntimeData().voiceTimer = 0.0f;
@@ -2197,7 +2296,7 @@ namespace chim {
         if (argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID) {
             // A game line keeps its vanilla voice untouched: muting would stop the very line being voiced.
             if (!argLine.gameLine) {
-                VanillaVoiceMute::mute(actor);
+                VanillaVoiceMute::mute(actor, argLine.bardSong);
                 // The NPC spoken to is silenced too, so it does not bark a vanilla line while it is addressed.
                 if (argLine.listenerId != argLine.speakerId && argLine.listenerId != SpeechLine::NARRATOR_ID &&
                     argLine.listenerId != SpeechLine::PLAYER_ID) {
@@ -2231,6 +2330,19 @@ namespace chim {
 
         // Echoes have no playback cleanup to release a facial expression.
         if (argLine.silentPlayerEcho) {
+            return true;
+        }
+        // With DCMF Emotions on, a DCMF config shows the reply's emotion and the game's expression is left alone.
+        // A line without one, such as a director scene part, keeps the game's expression.
+        if (!argLine.emotion.empty() && argLine.speakerId != SpeechLine::NARRATOR_ID && argLine.speakerId != SpeechLine::PLAYER_ID &&
+            !argLine.gameLine && dcmfEmotions()) {
+            // An expression an earlier line left on the face would fight DCMF, so it is taken off first.
+            if (auto* face = actor->GetFaceGenAnimationData()) {
+                RE::BSSpinLockGuard lock(face->lock);
+                face->ClearExpressionOverride();
+                face->exprOverride = false;
+            }
+            PluginApi::sendModEvent(PluginApi::LINE_EMOTION_EVENT, argLine.emotion, argLine.emotionIntensity, actor->GetFormID());
             return true;
         }
         const auto expression = EXPRESSIONS.find(argLine.expression);

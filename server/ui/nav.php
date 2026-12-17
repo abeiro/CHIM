@@ -9,7 +9,7 @@
  *
  * Hrefs are relative to the UI base path (/ui). Icons are shown in navigation only.
  *
- * settings.js keeps its own copy of the seven Global category keys and labels (its `categories` object), because it
+ * settings.js keeps its own copy of the five Global category keys and labels (its `categories` object), because it
  * switches those categories in place; keep the two in step.
  *
  */
@@ -49,17 +49,17 @@ $navigation = [
         ]],
     ],
 
-    // The Settings sections: the seven Global categories (settings_tab), then Profiles, Narrators and Player, which are
+    // The Settings sections: the five Global categories (settings_tab), then Profiles, Narrators and Player, which are
     // their own pages (`page`). The CHIM menus show the categories in their Settings group and the pages under Characters.
-    // The category keys stay as they were so saved links keep working.
+    // The category keys stay as they were so saved links keep working; Voice, Memory and Lore were merged into
+    // Conversations, Context & Memory and World & Lore, and ui/public/index.php redirects their old links.
     'settings' => [
+        // Common holds the starred settings (ui.favorite_settings), shared with the in-game Settings window.
+        ['key' => 'common', 'icon' => '⭐', 'label' => 'Common', 'href' => '/configuration?tab=settings&settings_tab=common'],
         ['key' => 'global-connectors', 'icon' => '🔌', 'label' => 'Models', 'href' => '/configuration?tab=settings&settings_tab=global-connectors'],
-        ['key' => 'voice', 'icon' => '🎙️', 'label' => 'Voice', 'href' => '/configuration?tab=settings&settings_tab=voice'],
         ['key' => 'prompt-rechat', 'icon' => '🗨️', 'label' => 'Conversations', 'href' => '/configuration?tab=settings&settings_tab=prompt-rechat'],
-        ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Knowledge', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
-        ['key' => 'ai-memory', 'icon' => '💭', 'label' => 'Memory', 'href' => '/configuration?tab=settings&settings_tab=ai-memory'],
-        ['key' => 'world', 'icon' => '🌍', 'label' => 'World', 'href' => '/configuration?tab=settings&settings_tab=world'],
-        ['key' => 'lore', 'icon' => '📜', 'label' => 'Lore', 'href' => '/configuration?tab=settings&settings_tab=lore'],
+        ['key' => 'context-knowledge', 'icon' => '👁️', 'label' => 'Context & Memory', 'href' => '/configuration?tab=settings&settings_tab=context-knowledge'],
+        ['key' => 'world', 'icon' => '🌍', 'label' => 'World & Lore', 'href' => '/configuration?tab=settings&settings_tab=world'],
         ['key' => 'profiles', 'icon' => '🗃️', 'label' => 'Profiles', 'href' => '/configuration?tab=profiles', 'page' => true, 'page_first' => true],
         ['key' => 'narration', 'icon' => '🗣️', 'label' => 'Narrators', 'href' => '/configuration?tab=narration', 'page' => true],
         ['key' => 'player', 'icon' => '🎮', 'label' => 'Player', 'href' => '/configuration?tab=player', 'page' => true],
@@ -89,7 +89,7 @@ $navigation = [
     // A tab with a `gap` is not available yet; the page says why. The selected playthrough travels with every tab link.
     'roleplay' => [
         ['key' => 'activity-logs', 'label' => 'Activity & Logs', 'aria' => 'Activity and log pages', 'items' => [
-            ['key' => 'eventlog', 'icon' => '📝', 'label' => 'Event Log', 'href' => '/?section=roleplay&tab=eventlog'],
+            ['key' => 'events', 'icon' => '📝', 'label' => 'Events', 'href' => '/?section=roleplay&tab=events'],
             ['key' => 'responselog', 'icon' => '💬', 'label' => 'AI Responses', 'href' => '/?section=roleplay&tab=responselog'],
         ]],
         ['key' => 'memories-records', 'label' => 'Memories & Records', 'aria' => 'Memory and record pages', 'items' => [
@@ -164,15 +164,15 @@ $navigation['chim'] = [
         [['key' => 'home', 'icon' => '🏠', 'label' => 'Home', 'href' => '/?section=home']],
         $pick(['settings'], ['player'], ['player' => ['entity' => 'playthrough']]),
         $pick(['roleplay'],
-            ['eventlog', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'soulgaze', 'questgen'],
-            ['eventlog' => ['label' => 'Event Log'] + $scoped, 'responselog' => $scoped, 'memory' => $scoped,
+            ['events', 'responselog', 'memory', 'diaries', 'bardsongs', 'backgroundlife', 'soulgaze', 'questgen'],
+            ['events' => $scoped, 'responselog' => $scoped, 'memory' => $scoped,
                 'diaries' => ['label' => 'Diaries'] + $scoped, 'bardsongs' => $scoped, 'questgen' => $scoped, 'backgroundlife' => $scoped, 'soulgaze' => $scoped])
     )],
     ['key' => 'characters', 'menu' => 'world', 'label' => 'Characters', 'items' => $pick(['hub', 'settings'],
         ['npc', 'narration', 'profiles', 'npcbio', 'factions'])],
     ['key' => 'world', 'menu' => 'world', 'label' => 'Places & Lore', 'items' => $pick(['hub'],
         ['oghma', 'items', 'animations', 'actions', 'locations'])],
-    // The seven Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
+    // The five Global categories (tabs of /configuration?tab=settings): settings.js switches them in place on the
     // Settings page, finding them by data-settings-section.
     ['key' => 'settings', 'menu' => 'settings', 'label' => 'Settings', 'items' => $pick(['settings'], array_keys($categories), $categories)],
     ['key' => 'ai-voice', 'menu' => 'settings', 'label' => 'AI & Voice', 'items' => $pick(['hub'],

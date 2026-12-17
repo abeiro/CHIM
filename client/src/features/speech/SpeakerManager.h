@@ -73,6 +73,8 @@ namespace chim {
         bool readingPassage = false;
         // A sung performance must have real audio and stops when the scene becomes unsafe.
         bool bardSong = false;
+        // The performer's introduction to a song. Like the song, it replaces the bard's vanilla scene.
+        bool bardPerformance = false;
         std::function<bool()> journalCurrent;
         std::function<bool()> journalActorsCurrent;
         // A companion comment keeps an independent encounter witness for audio or text delivery.
@@ -106,6 +108,10 @@ namespace chim {
         std::uint64_t groupReadingEpoch = 0;
         // Expression name such as DialogueHappy or MoodSad; empty keeps the face as it is.
         std::string expression;
+        // The reply's own emotion word in lower case ("angry", or an NPC's custom word) and its strength
+        // (weak 0.33, medium 0.66, strong 1). Sent to DCMF when DCMF Emotions is on; empty sends nothing.
+        std::string emotion;
+        float       emotionIntensity = 0.0f;
         // Named idle for an ordinary NPC line. Empty unless the reply carried a gesture that passed
         // the checks. The speaker plays it only after this line's voice has started.
         std::optional<ResolvedGesture> gesture;
@@ -209,6 +215,10 @@ namespace chim {
         static constexpr double      TRAILING_SECONDS = 0.10;
         // How often a line waiting for a busy mouth checks it again.
         static constexpr auto        MOUTH_BUSY_POLL = std::chrono::milliseconds(250);
+        // Scene Safety: how long a line waits for an NPC busy in a game scene or vanilla dialogue before it is
+        // dropped. A reply to the player waits longer than a line an NPC started on its own.
+        static constexpr auto        SCENE_HOLD = std::chrono::seconds(10);
+        static constexpr auto        ADDRESSED_SCENE_HOLD = std::chrono::seconds(60);
 
         // Game thread only. Remember successful previews until the corresponding server echo arrives.
         static void showTypedLine(RE::Actor* argPlayer, const std::string& argText, const std::string& argChainId);
@@ -399,6 +409,11 @@ namespace chim {
         // Speaker thread. Waits until the player's silent echo subtitle has been on screen for its reading time, so the
         // reply does not replace it early. False when argStopped, a microphone hold or a new load ends the wait first.
         bool waitForPlayerEcho(const SpeechLine& argLine, const std::function<bool()>& argStopped);
+
+        // Speaker thread. Scene Safety: waits while argLine's NPC speaker or NPC listener is in a game scene or in
+        // vanilla dialogue with the player, up to SCENE_HOLD (ADDRESSED_SCENE_HOLD for a reply to the player).
+        // False when the actor is still busy then, or argStopped, a microphone hold or a new load ends the wait.
+        bool waitForFreeScene(const SpeechLine& argLine, const std::function<bool()>& argStopped);
 
         // True while argOriginEpoch (SpeechLine::originEpoch) is still the game being played.
         static bool isCurrent(std::uint64_t argOriginEpoch);

@@ -498,6 +498,7 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 .relation-save { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; }
 .relation-save .save-note { flex: 1; min-width: 180px; }
 .history-toolbar { display: grid; grid-template-columns: minmax(0, 260px) max-content; justify-content: start; gap: 8px; align-items: end; }
+.history-inject { display: grid; gap: 8px; }
 .history-list { display: grid; gap: 6px; align-content: start; min-height: 0; max-height: 520px; overflow-y: auto; }
 .history-list .field-note { margin: 0; }
 .history-event { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid #3f3f45; border-radius: 5px; background: #242428; font-size: .78rem; }
@@ -566,3 +567,13 @@ input[readonly], textarea[readonly] { color: #b9b7b4; background: #1c1c1f; }
 @media (max-width: 1100px) {
     #settings-shell .mcm-row { grid-template-columns: 1fr; }
 }
+/* Global Settings: a setting with its Common star beside it, and the Common tab's note. */
+.starred-line { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 9px; }
+.starred-line > :first-child { flex: 1; min-width: 0; margin-bottom: 0; }
+.star-button { flex: none; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; }
+.star-button:hover { border-color: var(--accent); color: var(--accent); }
+.star-button.active { color: var(--accent); }
+.star-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.star-button:disabled { opacity: .5; cursor: default; }
+.common-intro { display: grid; gap: 4px; margin-bottom: 10px; }
+.common-intro > span { color: #e8e3db; font-size: .8rem; font-weight: 600; }

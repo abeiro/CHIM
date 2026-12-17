@@ -24,7 +24,7 @@ runtime check with a wrong radius. The generator refuses that plugin before it i
 
 ## Calls
 
-All four run on the game thread and require the ready load's `playthrough_id` and `session_id`.
+All five run on the game thread and require the ready load's `playthrough_id` and `session_id`.
 
 | Method | Extra params | Result |
 | --- | --- | --- |
@@ -32,6 +32,7 @@ All four run on the game thread and require the ready load's `playthrough_id` an
 | `schedule.task.apply` | `operation_token`, `actor {plugin, refid}`, `target {plugin, refid}`, `mode` (`travel` or `stay`), `until_gamets` | Fills an available slot. Legacy travel sends a null deadline. Daily schedules send the end time and `stay_at` (null for Visit or the activity start for Stay). For stay it is an integer after the current gamets and at most two game days ahead (`20,000,000`). |
 | `schedule.task.status` | `operation_token` | The observed state. |
 | `schedule.task.release` | `operation_token` | Empties the slot only for the owning token. |
+| `schedule.task.arrive` | `operation_token` | Finishes a scheduled Travel off-screen, see below. |
 
 The target must be an enabled, persistent, placed XMarker (`0x3B`) or XMarkerHeading (`0x34`) with
 a parent cell. `refid` must be exactly the resolved form's local id. A longer hex value is not
@@ -52,6 +53,15 @@ reports `expired`. `stayed` is reported only with stored completion. While the w
 running, `state` is `staying` or `unobserved`. Travel still reports `arrived` only when its own
 package is current, the NPC's 3D is loaded, and the NPC is within 256 units in the same area.
 That arrival is not a Stay.
+
+Nobody sees a distant NPC arrive, so `schedule.task.arrive` finishes a scheduled Travel the way
+Background Life does: the server calls it once the whole walk has passed, and the game moves the NPC
+to its marker with `MoveTo` only while neither is 3D loaded. It refuses `actor_loaded`,
+`target_loaded`, `actor_busy`, `not_travelling`, or `too_early` before a Stay's activity starts. A
+Visit then ends as `arrived` with the move time as its arrival. A Stay switches to the Stay package
+on the same token. While that NPC stays unloaded, each Stay sample counts it by position within
+512 units and accepts no running package, but never another package. Once it loads, the normal
+loaded rules apply.
 
 The player update clears the Stay at `until_gamets` whether or not `stay_complete` is true, so a
 missed server does not leave the NPC sandboxing. The same update drops an actor a companion order
@@ -77,8 +87,8 @@ another apply. A failed load changes nothing. The owner and the ended-token list
 
 ## Replaced connection
 
-`schedule.clock.get`, `schedule.task.apply`, `schedule.task.status` and `schedule.task.release`
-are bound tasks. The dispatcher keeps the connection the call arrived on and skips the handler
+`schedule.clock.get`, `schedule.task.apply`, `schedule.task.status`, `schedule.task.release` and
+`schedule.task.arrive` are bound tasks. The dispatcher keeps the connection the call arrived on and skips the handler
 before it runs when that connection has been replaced. The JSON fields, the save and load checks,
 and the player update are unchanged.
 

@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Chim\Managers\AssistantManager;
 
 use Chim\Core\Entities\System\AssistantStore;
+use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Managers\MessageHandler\MessageHandler;
 use Chim\Workers\Supervisor\WorkerWake;
@@ -35,15 +36,8 @@ final class AssistantRelay
     private static bool $registered = false;
 
     /**
-     * Returns whether the DwemerDistro assistant answers (setting assistant.brain), not the local model loop.
-     */
-    public static function enabled(): bool
-    {
-        return AssistantSettings::all()['brain'] === 'distro';
-    }
-
-    /**
-     * Marks an accepted turn for the DwemerDistro assistant and wakes the worker that submits it.
+     * Marks an accepted turn for the DwemerDistro assistant and wakes the worker that submits it. Every web and game
+     * turn goes this way.
      *
      * @param array{surface: string, page?: ?string, game_actions?: bool, console?: bool, progress?: bool} $context
      */
@@ -149,8 +143,15 @@ final class AssistantRelay
         }
         $context = $turn['data']['context'] ?? ['surface' => 'web'];
         $where = ($context['surface'] ?? 'web') === 'game'
-            ? '[In game]'
-            : '[Web page' . (is_string($context['page'] ?? null) ? ': ' . $context['page'] : '') . ']';
+            ? '[In game'
+            : '[Web page' . (is_string($context['page'] ?? null) ? ': ' . $context['page'] : '');
+        // The active playthrough, so routes and rows scoped to one are read for the right one.
+        try {
+            $playthrough = Playthrough::findActiveId();
+        } catch (Throwable) {
+            $playthrough = null;
+        }
+        $where .= (is_string($playthrough) ? '; active playthrough ' . $playthrough : '') . ']';
         // The turn id is the idempotency key, so a run that stopped after submitting finds the same request again.
         $request = CoreOperations::startRequest($coreConversation, $where . ' ' . (string) ($turn['data']['question'] ?? ''), '', 'chim-' . $turn['id']);
         AssistantStore::saveTurnData((string) $turn['id'], $turn['data'], $request['id']);
@@ -175,7 +176,7 @@ final class AssistantRelay
         AssistantStore::changeTurnData((string) $turn['id'], static fn (array $current): array => ['waiting_sent' => true] + $current);
         $messages = MessageHandler::createDefault();
         $message = $messages->enqueue($messages->createRequest('assistant:' . $turn['playthrough_id']), 'assistant', new DateTimeImmutable('+120 seconds'));
-        $messages->complete($message->id, ['operation_id' => $turn['operation_id'], 'outcome' => 'waiting', 'name' => AssistantSettings::all()['name']]);
+        $messages->complete($message->id, ['operation_id' => $turn['operation_id'], 'outcome' => 'waiting', 'name' => AssistantSettings::DEFAULT_NAME]);
     }
 
     /**
@@ -216,7 +217,7 @@ final class AssistantRelay
         $collected = $current['data']['collected'] ?? self::EMPTY_COLLECTED;
         $payload = [
             'operation_id' => $turn['operation_id'], 'outcome' => $completed ? 'ready' : ($state === 'cancelled' ? 'cancelled' : 'failed'),
-            'name' => AssistantSettings::all()['name'], 'text' => $result['text'], 'spoken' => $result['spoken'], 'audio_token' => null,
+            'name' => AssistantSettings::DEFAULT_NAME, 'text' => $result['text'], 'spoken' => $result['spoken'], 'audio_token' => null,
             'action' => $completed ? ($collected['game_action'] ?? null) : null, 'console' => $completed ? ($collected['console'] ?? []) : [],
         ];
         if ($state !== 'cancelled' && $result['spoken'] !== '') {
@@ -280,15 +281,18 @@ final class AssistantRelay
     private static function instructions(): string
     {
         return <<<TEXT
-These tools belong to CHIM 4, an AI NPC mod for Skyrim whose server runs in this DwemerDistro. With them you read and manage the user's CHIM 4 settings, connectors, database and logs, restart distro services, and act in the player's game.
-Each user message starts with where the user is. [Web page: name] comes from the CHIM 4 web pages: plain text, short paragraphs or short lists. [In game] comes from inside Skyrim, by text or voice: answer in two or three short plain sentences, because the first ones are spoken aloud; never roleplay and never mention NPC private thoughts. game_action and console work only for [In game] messages; they run as your answer is shown, with no confirmation, so say them as done.
+These tools belong to CHIM 4, an AI NPC mod for Skyrim whose server runs in this DwemerDistro. With them you read and manage the user's CHIM 4 settings, connectors, database and logs, do anything the CHIM 4 web pages can do (chim_api), restart distro services, and act in the player's game.
+Each user message starts with where the user is and, when there is one, the active playthrough id. Many routes and rows are per playthrough: pass that id (playthrough_id or playthrough, as the page does) when you read or change them, because a list without it may show only built-in previews. [Web page: name] comes from the CHIM 4 web pages: plain text, short paragraphs or short lists. [In game] comes from inside Skyrim, by text or voice: answer in two or three short plain sentences, because the first ones are spoken aloud; never roleplay and never mention NPC private thoughts. game_action and console work only for [In game] messages; they run as your answer is shown, with no confirmation, so say them as done.
 Rules:
-- When the user asks for a change, make it with the change tool (set_setting, sql_write, service_operation, game_action, console), then say plainly what you did and the result. Never say you changed something unless a tool did it in this turn.
+- When the user asks for a change, make it with the change tool (set_setting, chim_api, sql_write, service_operation, game_action, console, npc_plan_create, npc_plan_cancel, npc_script_run, npc_script_cancel), then say plainly what you did and the result. Never say you changed something unless a tool did it in this turn.
+- Never give up because a value is not in chim_settings or the database. Many things are page records (narrators, NPC profiles, connectors, prompts, locations) or built-in defaults that are not stored until saved. Find the page with chim_pages, learn its API call with chim_source, read it with chim_api GET, then make the change with chim_api the way the page does. Prefer that over sql_write: it runs the page's own checks and side effects.
 - Before changing database rows, check the table with db_schema and the rows with sql_read, and use a WHERE clause that hits only the rows meant. sql_write never creates, alters, drops or truncates tables.
 - Settings, connectors and database rows are shown as stored, API keys included; show them when the user asks.
 - Before any additem or placeatme of an item, look its form ID up with sql_read as the console tool says; guess a vanilla ID only when the lookup finds nothing. Useful console commands: coc <cell editor ID>, killall, psb, fw <weather ID>, tgm, tcl, player.additem <form ID> <count>, player.placeatme <form ID> <count>, set gamehour to <0-23>, player.setlevel <n>, setav and modav.
 - For DwemerDistro state and logs (including CHIM 4's own logs with log_source chim4) use ddistro_read; server_logs adds CHIM 4's request traces and LLM request logs.
 - Only name CHIM 4 pages that exist (chim_pages). Service updates and installs are done in the DwemerDistro Launcher.
+- When the user wants an NPC to do something in the game (an errand: go somewhere, say or deliver something, come back), build it with npc_plan_create, tell them the plan in a sentence or two, and follow it with npc_plan_status.
+- For anything scripted beyond one errand (several NPCs at once, Papyrus or console effects, conditions, loops, summoned NPCs, timed scenes), read npc_script_help, write the script, run it with npc_script_run and follow it with npc_script_status.
 TEXT;
     }
 

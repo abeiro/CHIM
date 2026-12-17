@@ -174,7 +174,7 @@ final class MemoryRecordDAO
                 return null;
             }
             if (!self::isActive($playthrough['active'])) {
-                throw EditError::notFound('Middle-term digests are only available for the active playthrough.');
+                throw EditError::notFound('Recollections are only available for the active playthrough.');
             }
             $row = $connection->fetchAssociative(
                 'SELECT ' . ($postgres
@@ -218,11 +218,11 @@ final class MemoryRecordDAO
         ) use ($scope, $characterId, $expectedGamets, $expectedText, $text): array {
             unset($extended, $extendedUnreadable);
             if ($digests === []) {
-                throw EditError::notFound('No middle-term summary is stored for this character.');
+                throw EditError::notFound('No recollections are stored for this character.');
             }
             $latest = $digests[array_key_last($digests)];
             if ($latest['gamets'] !== $expectedGamets || $latest['text'] !== $expectedText) {
-                throw EditError::conflict('The latest middle-term summary no longer matches.');
+                throw EditError::conflict('The latest version of recollections no longer matches.');
             }
             $bytes = strlen($text) - strlen($latest['text']);
             foreach ($digests as $digest) {
@@ -249,7 +249,7 @@ final class MemoryRecordDAO
                             ['path' => '$.middle_term_memory."' . $key . '"', 'text' => $text, 'id' => $characterId, 'expected' => $expectedText]
                         );
                     if ($updated !== 1) {
-                        throw EditError::conflict('The latest middle-term summary no longer matches.');
+                        throw EditError::conflict('The latest version of recollections no longer matches.');
                     }
                 }
             }
@@ -284,7 +284,7 @@ final class MemoryRecordDAO
             bool $extendedUnreadable
         ) use ($scope, $characterId, $text): array {
             if ($digests !== []) {
-                throw EditError::conflict('A middle-term summary is already stored for this character.');
+                throw EditError::conflict('Recollections are already stored for this character.');
             }
             // The ordinary editor can store an empty document as a JSON list.
             if ($extended === []) {
@@ -295,13 +295,13 @@ final class MemoryRecordDAO
             }
             if (is_array($middle)) {
                 if ($middle !== [] || !self::isLegacyArray($middle)) {
-                    throw EditError::conflict('Stored middle-term memory is not an object. Nothing was written.');
+                    throw EditError::conflict('Stored recollections must be a JSON object. Nothing was written.');
                 }
             } elseif ($middle !== null && !$middle instanceof \stdClass) {
-                throw EditError::conflict('Stored middle-term memory is not an object. Nothing was written.');
+                throw EditError::conflict('Stored recollections must be a JSON object. Nothing was written.');
             }
             if ($middle instanceof \stdClass && self::objectHasKey($middle, '0')) {
-                throw EditError::conflict('The initial middle-term key is already occupied. Nothing was written.');
+                throw EditError::conflict('The initial key for recollections is already occupied. Nothing was written.');
             }
             if (strlen($text) > MemoryRecords::MAX_DETAIL_BYTES) {
                 throw EditError::invalid('Stored digests exceed the 1 MiB detail budget. No partial digest list was returned.');
@@ -340,11 +340,11 @@ final class MemoryRecordDAO
         ) use ($scope, $characterId, $expectedGamets, $expectedText): array {
             unset($extended, $extendedUnreadable);
             if ($digests === []) {
-                throw EditError::notFound('No middle-term summary is stored for this character.');
+                throw EditError::notFound('No recollections are stored for this character.');
             }
             $latest = $digests[array_key_last($digests)];
             if ($latest['gamets'] !== $expectedGamets || $latest['text'] !== $expectedText) {
-                throw EditError::conflict('The latest middle-term summary no longer matches.');
+                throw EditError::conflict('The latest version of recollections no longer matches.');
             }
             // The key is digits only, checked before this transaction, so it can be quoted as its own JSON key.
             $key = $expectedGamets;
@@ -363,7 +363,7 @@ final class MemoryRecordDAO
                         ['path' => '$.middle_term_memory."' . $key . '"', 'id' => $characterId, 'expected' => $expectedText]
                     );
                 if ($updated !== 1) {
-                    throw EditError::conflict('The latest middle-term summary no longer matches.');
+                    throw EditError::conflict('The latest version of recollections no longer matches.');
                 }
             }
             unset($digests[array_key_last($digests)]);
@@ -395,10 +395,10 @@ final class MemoryRecordDAO
         ) use ($characterId, $expectedGamets): array {
             unset($extended, $middle, $extendedUnreadable);
             if ($digests === []) {
-                throw EditError::notFound('No middle-term summary is stored for this character.');
+                throw EditError::notFound('No recollections are stored for this character.');
             }
             if ($digests[array_key_last($digests)]['gamets'] !== $expectedGamets) {
-                throw EditError::conflict('The latest middle-term summary no longer matches.');
+                throw EditError::conflict('The latest version of recollections no longer matches.');
             }
             $sql = $postgres
                 ? "UPDATE core_npc SET extended_data = extended_data - 'middle_term_memory' WHERE character_id = :id"
@@ -424,14 +424,14 @@ final class MemoryRecordDAO
     {
         $connection = (self::$entityManager ?? throw new LogicException('Database::boot() must be called first.'))->getConnection();
         if ($connection->isTransactionActive()) {
-            throw new LogicException('Middle-term summary edits need their own transaction.');
+            throw new LogicException('Edits to recollections need their own transaction.');
         }
 
         return $connection->transactional(static function (Connection $connection) use ($scope, $characterId, $change): mixed {
             $platform = $connection->getDatabasePlatform();
             $postgres = $platform instanceof PostgreSQLPlatform;
             if (!$postgres && !$platform instanceof SQLitePlatform) {
-                throw new RuntimeException('Middle-term summary edits require PostgreSQL or SQLite.');
+                throw new RuntimeException('Edits to recollections require PostgreSQL or SQLite.');
             }
             if ($postgres) {
                 $revision = $connection->fetchOne('SELECT control_revision FROM core_timeline_control WHERE control_id = 1 FOR SHARE');
@@ -446,7 +446,7 @@ final class MemoryRecordDAO
                 'SELECT playthrough_id FROM core_playthrough WHERE active' . ($postgres ? ' FOR SHARE' : ''),
             );
             if ((string) $active !== $scope) {
-                throw EditError::notFound('Middle-term digests are only available for the active playthrough.');
+                throw EditError::notFound('Recollections are only available for the active playthrough.');
             }
             $row = $connection->fetchAssociative(
                 'SELECT ' . ($postgres ? 'extended_data::text' : 'extended_data')
@@ -540,7 +540,7 @@ final class MemoryRecordDAO
             $updated = $connection->executeStatement($sql, $parameters);
         }
         if ($updated !== 1) {
-            throw EditError::conflict('The initial middle-term summary could not be stored.');
+            throw EditError::conflict('The first version of recollections could not be stored.');
         }
     }
 
@@ -574,7 +574,7 @@ final class MemoryRecordDAO
         ?string $text
     ): void {
         if (preg_match('/\A[0-9]{1,19}\z/', $key) !== 1) {
-            throw EditError::conflict('The latest middle-term summary no longer matches.');
+            throw EditError::conflict('The latest version of recollections no longer matches.');
         }
         // Keep untouched entries as native JSON so wide numbers cannot be rounded through PHP.
         $parameters = ['id' => $characterId, 'index' => $key, 'expected' => $expectedText, 'text' => $text];
@@ -601,7 +601,7 @@ final class MemoryRecordDAO
                 $parameters + ['path' => '$.middle_term_memory[' . $key . ']']
             );
         if ($updated !== 1) {
-            throw EditError::conflict('The latest middle-term summary no longer matches.');
+            throw EditError::conflict('The latest version of recollections no longer matches.');
         }
     }
 
@@ -752,6 +752,9 @@ final class MemoryRecordDAO
         if ($type === 'npc_diary' || $type === 'bgl_letter') {
             return self::copiedOrigin($connection, $scope, $memory, $type, $active);
         }
+        if ($type === 'editor_event') {
+            return ['kind' => $type, 'label' => 'Injected event'];
+        }
         $kind = preg_match('/\A[a-z0-9_]{1,32}\z/', $type) === 1 ? $type : 'unknown';
 
         return ['kind' => $kind, 'label' => 'Unknown source'];
@@ -781,7 +784,7 @@ final class MemoryRecordDAO
         $origin = [
             'kind' => 'events',
             'label' => 'Stored events in the recorded source window',
-            'url' => self::roleplayUrl(['section' => 'roleplay', 'tab' => 'eventlog', 'playthrough' => $scope, 'record' => $to]),
+            'url' => self::roleplayUrl(['section' => 'roleplay', 'tab' => 'events', 'playthrough' => $scope, 'record' => $to]),
         ];
         $events = $connection->fetchAllAssociative(
             'SELECT CAST(id AS TEXT) AS id, CAST(gamets AS TEXT) AS gamets FROM core_context_event '

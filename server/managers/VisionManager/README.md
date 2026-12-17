@@ -128,6 +128,27 @@ Any other mode remains a background frame. The key-press lock is
 `cache/itt.lock`, taken before the claim so a busy lock does not consume the
 message.
 
+## Appearance from portraits
+
+`PortraitAppearance` fills an empty NPC `appearance` (the profile field in `core_npc`) from the automatic
+portrait the game just rendered of that NPC (`X-Chim-Vision-Mode: portrait`, `api/v1/vision/portrait.php`).
+It writes no other store: the background look in `core_vision_description` is a separate, per-playthrough
+description of how the NPC looks right now, and both can reach a prompt.
+
+- **Who.** `vision.portrait_appearance.mode`: `created` only characters made in the Character Creator
+  and placed in the game; `all` (default) every registered NPC except objects (their look comes from the object profile)
+  and locked profiles, plus created characters; `off` none.
+- **When.** Only right after the server stored a new portrait, and only while the appearance is empty, so a
+  portrait refresh never describes an NPC that already has one. The plugin gets its answer first; the provider
+  call runs afterwards with the NPC's vision connector (`NpcVision::connectorFor()`); no connector, no call.
+- **Limit.** At most `vision.portrait_appearance.calls_per_hour` (20) provider calls per real hour, counted
+  before the call (a failing call counts too) in `cache/vision-portrait-appearance.json`. An NPC over the limit
+  keeps its empty appearance until its portrait is refreshed or someone writes it.
+- **Never overwrites.** The text is written only while the appearance is still empty, checked under the NPC row
+  lock in the same transaction as the write, so an appearance an author saved during the call is kept.
+- Each attempt logs one `NpcPortraitApi` line with its outcome: `described`, `kept`, `disabled`,
+  `no_connector`, `hourly_cap` or `empty_answer`.
+
 ## Equipment changes
 
 A described NPC look goes out of date when the NPC changes what it wears. The
@@ -200,6 +221,96 @@ The frame is the whole game window; the game hides its interface while taking
 it, as for a Soulgaze key press. It is held in
 memory only, never logged or written to disk, and dropped once described; only
 the short text is stored.
+
+## Item descriptions
+
+`ItemVision` gives an item without a description one, once, so NPCs can talk
+about any item, modded ones included: what it looks like, from a picture,
+followed by what the game says it does. The text goes into the custom item
+description table (`core_item_description_custom`) with `origin` `game` or
+`picture`, never into the catalog table (`core_item_description`), which holds
+only what the server ships. Every reader of item descriptions shows it: the
+crosshair item, nearby loose items, equipped and inventory items.
+
+- **Triggers.** The game asks about an item the player keeps under the
+  crosshair for about a second, and, slowly in the background, about the items
+  the player and up to 8 loaded NPCs within 1,500 units carry or wear, at most
+  4 from each of them per scan so a full inventory never crowds the others out
+  (`client/src/features/vision/ItemDescriptions`). Each item is asked about
+  once per game start, one at a time, never in combat, menus or dialogue;
+  background items also wait while an NPC speaks. Background asks are at least
+  5 seconds apart, a background picture is followed by a 60-second pause, and
+  at most 30 background pictures are drawn per game start.
+- **Switch.** `vision.items.enabled` (default on) is the one switch, in the web
+  Settings page and in the game's CHIM Settings (Vision tab, "Item
+  descriptions"). Off: the server answers `disabled`, stores nothing, claims
+  nothing and the worker calls nothing, so the game draws no pictures.
+- **Identity.** The base form, keyed by canonical plugin and local FormID. The
+  game sends `base_rid` and `base_plugin`; the key is decoded with the active
+  load order exactly as for the crosshair item (`CrosshairDescription::baseKey`).
+  A form made while the game runs (FF) has no key.
+- **Only gaps are filled.** An item with an author's row (`origin` `manual` or
+  `import`, even one without a description) or catalog text is never claimed,
+  pictured or written. Only generation replaces a generated row; an author's
+  row is final. Saving a generated row on the Descriptions page makes it
+  `manual`, and a catalog import that describes the key removes CHIM's row so
+  the catalog's text shows.
+- **Game text first.** When the game has its own description of the item it is
+  stored at once as it is (`origin` `game`), with no
+  provider call, at most 120 items per real hour, so NPCs know what the item
+  does right away.
+- **Picture.** When the game can draw the item (`picture: true`) and a default
+  vision connector exists (the rule places use), the server claims the item and
+  answers `wanted`. The game draws the item alone with Phantasm
+  (`RequestItemStill`, 512 × 512, transparent ground blended onto CHIM's star
+  field) and sends it once. The server spends the claim and queues the picture
+  in `cache/item-pictures/`; the answer never waits for the model. The
+  `item-pictures` worker describes queued pictures one at a time: the model is
+  told to describe only the item's look in the catalog's short style, or answer
+  `UNSEEN`. The look is written in front of the game's text, if any
+  (`origin` `picture`), only while the row still holds the text it had when
+  the picture arrived.
+- **Rows of game text only.** A `game` row is CHIM's own, not an
+  author's or the catalog's, so it is claimed once for a picture like an item
+  without text. The claim keeps the text, so readers show it meanwhile; a
+  picture that gives no text leaves it as it was.
+- **Limits.** The claim is the attempt: `created_at` is the claim time. At most
+  `vision.items.calls_per_hour` (20) claims per real hour. The picture must
+  arrive within two minutes and spends the claim when it is queued, so one
+  claim is queued, and described, at most once. An item without text whose
+  picture gave none, or never arrived, is claimed again after 24 real hours; an
+  item with game text whose picture never arrived, too. A queued picture is
+  dropped after 24 hours.
+- **Without Phantasm** (or on VR) only the game's text is sent, and an item with
+  none is never asked about, so no claim is wasted.
+- **Saving.** While Phantasm draws (about half a second) it keeps an item-menu
+  carrier open and the game refuses to save.
+
+`POST /api/v1/vision/item` with
+`{"type":"vision.item","base_rid","base_plugin","name","game_text"?,"picture"?}`
+answers `200` with `outcome` `known`, `stored` (`source: game_text`), `wanted`
+(with `plugin` and `baseid`, and `source: game_text` when the game's text was
+just kept) or `skipped` (`reason` `disabled`, `no_connector`, `hourly_cap`,
+`tried` or `unknown_item`, and `retry_after_seconds`). No provider is called.
+
+`POST /api/v1/vision/describe` with a JPEG, `X-Chim-Vision-Mode: item`,
+`X-Chim-Item-Plugin` and `X-Chim-Item-Baseid` (the key of the `wanted` answer)
+answers `200` with `outcome` `queued`, or `skipped` (`reason` `disabled` or
+`no_claim`), or `503` when the picture could not be queued. No provider is
+called. The picture is kept only in the queue until it is described, and never
+logged. The worker logs `item=<plugin>|<baseid> queued picture outcome=` with
+`stored`, `not_visible`, `replaced`, `expired` or `malformed`.
+
+Claim rows without text are invisible to prompts, to Create Character's
+described items and to the Descriptions page. The Descriptions page labels
+CHIM's rows with text as Generated (from a picture, or from game text), so
+they never read as the shipped catalog; saving one there makes it the
+author's. Item exports, imports and Reset cover only authored rows.
+
+Migration `Version20270131090000` moved the rows earlier versions kept in the
+catalog table (`catalog_version` `chim-game-text`, `chim-picture`) into the
+custom table, keeping their times so unfinished claims still work; a key with
+an author's row kept that row.
 
 ## Soulgaze gallery
 

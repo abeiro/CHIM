@@ -41,7 +41,7 @@ Source: HerikaServer.DD `service/processors/backgroundlife/` (entrypoint,
 | Standard mode | Every N game hours (default 8, `chimGetBackgroundLifeTriggerHours`): inner thought, then one action from the NPC's BGL goals. Some actions queued a follow-up for the next worker run instead of waiting a full period. |
 | Daily mode (`main_lw`) | Once per game day, only inner thoughts and letters. Meant for spouses and lovers. |
 | Actions | `TravelTo`, `StayAtPlace` with an intent (Work, Socialize, Sleep, Guard, Relax), `ReturnHome`, `FindNPC`, `MoveTo`, `SpeakTo`, `SpreadRumors` (48 h cooldown), `BuyItems`/`SellItems`/`GiveItemTo`, `GiveGoldTo`, `SellService`, `SendLetter`, `Track`. Work could yield items or gold. StayAtPlace with intent Sleep applied a sleep package. |
-| Context | Inner thoughts were written to the event log and to `diarylog` (Auto-diary); letters were stored as diary entries (`Sent Letter`) and as memories. Hints were injected from the last 48 h (not sleeping, overworking, low gold, too many MoveTo). |
+| Context | Inner thoughts were recorded as events and written to `diarylog` (Auto-diary); letters were stored as diary entries (`Sent Letter`) and as memories. Hints were injected from the last 48 h (not sleeping, overworking, low gold, too many MoveTo). |
 | Instruction mode | When the player met a BGL NPC, the dialogue got no raw commands; the LLM got a short instruction such as "do what you came here to do" plus context, and produced normal dialogue. |
 | Companions vs detached | For spouses, followers and stewards the BGL prompt began with the last conversation with the player when it was recent, so spoken orders ("sell these gems in town") were carried out later. Detached NPCs had never met the player. |
 | Guardrails | `checkLastCallsFor`: more than 6 LLM calls in 2 minutes suspended the NPC. Runs skipped when the game was paused or there was no recent activity. |
@@ -276,7 +276,7 @@ simulates the skipped hours and applies packages in bulk and in odd ways.
 
 In order: NPC profile and BGL goals; for `companion` NPCs the last conversation
 with the player if newer than `bgl.recent_conversation_hours` (default 48),
-plus standing orders extracted from it; middle-term memory and recalled
+plus standing orders extracted from it; Recollections (internally middle-term) and recalled
 memories; the last inner thoughts and BGL actions; current position, location,
 time of day, weather and the last package; inventory and gold as read from the
 game; the allowed actions for this NPC with their cooldowns; hints from the
@@ -452,6 +452,12 @@ Each phase is usable on its own and ends with a gate; later phases only add.
    *ReturnHome and time-skip arrival built (2026-11-21): drives keep where
    they started; `return_home` travels back and releases the slot there; an
    overdue travel away from the player is finished with `bgl.arrive`.*
+   *Real travel times built (2026-12-16, slice 1): the game uploads its
+   navmesh graph, and travel estimates, "~N h away", the map's route line and
+   the courier delay follow the walking route instead of the straight line
+   (README.md, "Travel routes on the navmesh"). Not in this slice: spoken
+   directions, carriage times, triangle-level road geometry; the engine still
+   walks the NPC with its own Travel package.*
 6. **Social actions and UI.** SpeakTo between NPCs, SpreadRumors, map page,
    history table, new actions from the list above.
    *SpeakTo built (2026-11-28): conversations while staying with someone near

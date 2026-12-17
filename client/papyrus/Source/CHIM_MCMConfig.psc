@@ -525,6 +525,7 @@ function ShowVoice()
 	AddNumber("Max Recording Time", "Voice.MaxSeconds", 1.0, 15.0, 0.5, "{1} s", "", "A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.")
 	AddNumber("Lip-Sync Intensity", "LipSync.Intensity", 0.0, 5.0, 0.1, "{1}", "", "Strength of the mouth movement while a line plays. 0 to 5.")
 	AddFlag("Better Facial Animations", "LipSync.BetterFacialAnimations", "Lets Better Facial Animations animate the face when it is installed.")
+	AddFlag("DCMF Emotions", "LipSync.DCMFEmotions", "Sends each NPC line's emotion to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR.")
 endFunction
 
 ; Let the existing listener finish its scan without blocking the game thread.
@@ -577,9 +578,14 @@ event OnConfigClose()
 endEvent
 
 function ShowDialogue()
+	AddHeaderOption("Scenes")
+	AddFlag("Scene Safety", "Dialogue.SceneSafety", "Leaves an NPC alone while it is in a game scene or in vanilla dialogue with you: CHIM lines and actions wait for it, and its own voice is never cut. Applies the next time the game starts.")
 	AddHeaderOption("HUD")
 	AddFlag("Recent Context at Startup", "Chat.ShowRecentContext", "Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.")
 	AddFlag("Info HUD at Startup", "Menu.ShowInfoHud", "Shows the Info HUD (target, server link, voice, open mic, LLM mode and profile) once a game is loaded; off by default. The CHIM menu's Info HUD switch still turns it on or off until you quit.")
+	if !CHIM_Functions.isDependencyLoaded("VR")
+		AddNumber("Menu Scale", "Menu.UiScale", 100.0, 200.0, 10.0, "{0}%", "", "Makes every CHIM window bigger, on top of the automatic size for your screen resolution.")
+	endif
 endFunction
 
 ; Distances that decide which NPCs CHIM sees and hears, and the Sit companion order.
@@ -875,6 +881,9 @@ endFunction
 
 ; Help ending for a setting saved for the next start.
 string function NextStartHelp(string a_setting)
+	if a_setting == "Menu.UiScale"
+		return " Applies at once and is saved to chim.ini's " + a_setting + ". Default restores the built-in value."
+	endif
 	return " Saved to chim.ini's " + a_setting + " and used from the next time the game starts. Default restores the built-in value."
 endFunction
 

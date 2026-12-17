@@ -16,6 +16,7 @@ use Chim\Managers\CharacterManager\NpcVision;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use Chim\Managers\ReferenceResolver\RuntimeReferenceResolver;
 use Chim\Managers\VisionManager\Gallery;
+use Chim\Managers\VisionManager\ItemVision;
 
 try {
     $mime = strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0]));
@@ -42,6 +43,11 @@ try {
     // An NPC headshot the plugin rendered: stored as the NPC's portrait without being described (portrait.php).
     if ($mode === 'portrait') {
         require __DIR__ . '/portrait.php';
+        return;
+    }
+    // A Phantasm picture of an item the server asked for (item.php): described once into the item description store.
+    if ($mode === ItemVision::MODE) {
+        require __DIR__ . '/item-picture.php';
         return;
     }
     if ($mode !== null) {

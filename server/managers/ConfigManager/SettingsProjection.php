@@ -56,7 +56,7 @@ final class SettingsProjection
         'legacy' => 'Modeled: the PHP resolvers with the default-profile fallback, mirrored on the read rows (settings value and legacy_source, connectors).',
         'proposed' => 'Projected: the migrated resolver (no default-profile fallback, the compatibility field for profile-only values, the Global connector settings) on the data an apply writes.',
         'stored_voice_id' => 'Stored: core_npc.voiceid, with the resolved TTS connector ID; no provider, request or race is checked.',
-        'legacy_sql' => 'Modeled: the enabled test of the middle-term SQL before it read the PHP value (exact key, no trimming), with the NPC defaults profile below the profile; the active flag and actor link are not modeled.',
+        'legacy_sql' => 'Modeled: the enabled test of the Recollections SQL before it read the PHP value (exact key, no trimming), with the NPC defaults profile below the profile; the active flag and actor link are not modeled.',
         'npc_defaults' => 'Stored: the NPC defaults profile (core_profiles.settings_role npc_defaults), read only when it holds anything; it is the level below every profile, so pins keep only values that differ from it, or from Global where it is open.',
     ];
 

@@ -21,7 +21,7 @@ Status: implemented. The README describes how it works now.
   not in a table of their own.
 - Every context event type that may be left out has a switch,
   `context.include.<type>`, with every scope.
-- The middle-term switch became `memory.middle_term.enabled`, with every
+- The Recollections (internally middle-term) switch became `memory.middle_term.enabled`, with every
   scope. `MemoryDAO` resolves it in SQL in the same order, NPC defaults
   included, with the global value passed in.
 

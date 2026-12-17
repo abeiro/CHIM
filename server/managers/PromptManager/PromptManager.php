@@ -76,6 +76,13 @@ final class PromptManager
     public const MAX_SCENE_CHARACTERS = 2400;
     private const MAX_SCENE_ACTORS = 8;
 
+    /**
+     * The parts of the last render() call, for the Context page's prompt preview (lastRenderParts()).
+     *
+     * @var array{sections: array<string, string>, history: list<array{role: string, content: string}>, turn: string, format: string}
+     */
+    private array $lastParts = ['sections' => [], 'history' => [], 'turn' => '', 'format' => ''];
+
     // Quests one Current Quest section names at most; each briefing is already bounded by the quest definition.
     public const MAX_CURRENT_QUESTS = 3;
 
@@ -347,6 +354,7 @@ final class PromptManager
         if ($groundingWording !== '') {
             $system[] = self::section('context_guidance', $groundingWording);
         }
+        $this->lastParts = ['sections' => $system, 'history' => [], 'turn' => '', 'format' => ''];
         // From <world> on every section changes each turn, so it goes after the history in a second system message.
         // The history then stays in the prefix a provider can reuse from its prompt cache.
         $join = static fn (array $parts): string => implode("\n\n", array_filter($parts, static fn (string $part): bool => $part !== ''));
@@ -384,7 +392,8 @@ final class PromptManager
             $sceneHistory
         );
         // The last known location before the history comes first, so the history starts from where the player came from.
-        $locationBefore = is_string($sections['locationBeforeHistory'] ?? null) ? trim($sections['locationBeforeHistory']) : '';
+        // Spectator mode leaves it out: it says where the player was.
+        $locationBefore = is_string($sections['locationBeforeHistory'] ?? null) && !$selection->spectating() ? trim($sections['locationBeforeHistory']) : '';
         if ($history !== [] && $locationBefore !== '') {
             array_unshift($history, ['role' => 'user', 'content' =>
                 ($sceneHistory === [] ? 'Before the events below, ' : 'Before the recent conversation, ')
@@ -474,8 +483,22 @@ final class PromptManager
             $format = str_replace('"message":', '"action":' . json_encode($hint, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . ',"message":', $format);
         }
         $messages[] = ['role' => 'user', 'content' => $format];
+        $this->lastParts['history'] = $history;
+        $this->lastParts['turn'] = $turn;
+        $this->lastParts['format'] = $format;
 
         return $messages;
+    }
+
+    /**
+     * Returns the parts of the last render() call: the system sections by tag (after the left-out ones were emptied),
+     * the history messages, the turn and the answer format. The Context page's prompt preview sizes each part with it.
+     *
+     * @return array{sections: array<string|int, string>, history: list<array{role: string, content: string}>, turn: string, format: string}
+     */
+    public function lastRenderParts(): array
+    {
+        return $this->lastParts;
     }
 
     /**

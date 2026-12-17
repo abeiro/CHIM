@@ -455,7 +455,8 @@ namespace chim {
             spdlog::info("interact_view_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
         });

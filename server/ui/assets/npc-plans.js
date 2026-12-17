@@ -252,6 +252,7 @@
                         el('span', {class: 'npc-plans-chip' + (item.enabled ? ' is-on' : ''), text: 'CHIM · ' + (item.runtime_status || (item.enabled ? 'On' : 'Off'))})),
                     el('p', {class: 'npc-plans-row-detail', text: `Arrives ${clock(item.arrive_minute)} · travel ${item.travel_minutes} min · ${item.kind === 'stay' ? 'stays' : 'visit window'} ${item.duration_minutes} min · ${locationText(item.destination_location_id)}${item.destination_key ? ' · ' + item.destination_key : ''} · revision ${item.revision}`}));
                     if (item.conflict) row.append(el('p', {class: 'npc-plans-row-detail', text: item.conflict}));
+                    if (typeof item.route?.text === 'string') row.append(el('p', {class: 'npc-plans-row-detail' + (item.route.fits === false ? ' npc-plans-error' : ''), text: item.route.text}));
                     if (editable) {
                         const edit = el('button', {type: 'button', class: 'secondary', text: 'Edit', 'aria-label': `Edit schedule ${item.name}`});
                         const toggle = el('button', {type: 'button', class: 'secondary', text: item.enabled ? 'Turn off' : 'Turn on', 'aria-label': `${item.enabled ? 'Turn off' : 'Turn on'} schedule ${item.name}`});
@@ -332,6 +333,10 @@
                 const save = el('button', {type: 'submit', class: 'btn-save', text: isNew ? 'Create schedule' : 'Save schedule'});
                 const cancel = el('button', {type: 'button', class: 'secondary', text: 'Cancel'});
                 const adopt = el('button', {type: 'button', class: 'secondary', hidden: true});
+                // Fills the travel field from the stored entry's route; only a save writes it.
+                const routeMinutes = item?.route?.minutes;
+                const useRoute = isInt(routeMinutes, 1, 720) && routeMinutes !== item.travel_minutes
+                    ? el('button', {type: 'button', class: 'secondary', text: `Use route time (${routeMinutes} min)`}) : null;
                 const values = item || {name: '', kind: 'visit', destination_location_id: '', arrive_minute: 480, travel_minutes: 30, duration_minutes: 60, enabled: true};
                 const [mode, days, anchor] = (values.recurrence || 'daily').split(':');
                 const repeat = el('select', {name: 'repeat'},
@@ -376,7 +381,11 @@
                     el('label', {}, 'Repeat', repeat), options,
                     gameDate ? el('p', {class: 'muted', text: 'Last known game date ' + gameDate}) : el('span'),
                     el('label', {class: 'npc-plans-check'}, enabled, el('span', {text: 'On'})),
-                    rebindRow, error, el('div', {class: 'npc-plans-actions'}, save, cancel, adopt));
+                    rebindRow, error, el('div', {class: 'npc-plans-actions'}, save, cancel, adopt, useRoute));
+                useRoute?.addEventListener('click', () => {
+                    if (destination.value.trim() !== item.destination_location_id) { error.textContent = 'The route is for the saved destination. Save the new destination, then edit again to see its route.'; return; }
+                    travel.value = String(routeMinutes); error.textContent = ''; travel.focus();
+                });
                 const snapshot = () => JSON.stringify([nameInput.value, kind.value, destination.value, arrive.value, travel.value, duration.value, enabled.checked, rebind.checked, recurrence()]);
                 const initial = snapshot();
                 draft = {phase: 'editing', revision: item?.revision ?? null, rebindKey: null,

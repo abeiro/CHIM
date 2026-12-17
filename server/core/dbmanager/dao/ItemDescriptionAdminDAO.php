@@ -19,9 +19,17 @@ use LogicException;
 final class ItemDescriptionAdminDAO
 {
     private static ?EntityManagerInterface $entityManager = null;
-    private const COMBINED = '(SELECT plugin, baseid FROM core_item_description UNION SELECT plugin, baseid FROM core_item_description_custom) k '
-        . 'LEFT JOIN core_item_description f ON f.plugin = k.plugin AND f.baseid = k.baseid '
-        . 'LEFT JOIN core_item_description_custom c ON c.plugin = k.plugin AND c.baseid = k.baseid';
+    // The text CHIM generated (ItemVision: custom rows with origin game or picture) is listed beside the catalog as
+    // supplied text, with its origin as catalog_version, so the page labels it Generated; c holds only authored rows.
+    // A row with no text is a picture CHIM tried and did not describe; the page never shows it.
+    private const SUPPLIED = "SELECT plugin, baseid, name, description, reported_plugin, catalog_version FROM core_item_description WHERE description <> '' "
+        . "UNION ALL SELECT g.plugin, g.baseid, COALESCE(g.name, ''), g.description, '', g.origin FROM core_item_description_custom g "
+        . "WHERE g.origin IN ('game', 'picture') AND g.description <> '' AND NOT EXISTS (SELECT 1 FROM core_item_description m "
+        . "WHERE m.plugin = g.plugin AND m.baseid = g.baseid AND m.description <> '')";
+    private const COMBINED = '(SELECT plugin, baseid FROM (' . self::SUPPLIED . ') s UNION SELECT plugin, baseid FROM core_item_description_custom '
+        . "WHERE origin NOT IN ('game', 'picture')) k "
+        . 'LEFT JOIN (' . self::SUPPLIED . ') f ON f.plugin = k.plugin AND f.baseid = k.baseid '
+        . "LEFT JOIN core_item_description_custom c ON c.plugin = k.plugin AND c.baseid = k.baseid AND c.origin NOT IN ('game', 'picture')";
 
     // Characters matched by the prompt's PCRE whitespace test. Strip them before taking the list preview.
     private const DESCRIPTION_WHITESPACE = "\u{0009}\u{000A}\u{000B}\u{000C}\u{000D}\u{0020}\u{0085}\u{00A0}\u{1680}\u{180E}"
@@ -65,7 +73,7 @@ final class ItemDescriptionAdminDAO
                 : ' ORDER BY lower(COALESCE(' . $name . ", '')), k.plugin, k.baseid";
             $items = $connection->fetchAllAssociative('SELECT k.plugin, k.baseid, c.tags, substr(' . $name . ', 1, 255) AS name, '
                 . 'CASE WHEN c.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_custom, '
-                . 'CASE WHEN f.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_supplied, c.origin AS custom_origin, '
+                . 'CASE WHEN f.plugin IS NOT NULL THEN 1 ELSE 0 END AS has_supplied, c.origin AS custom_origin, f.catalog_version AS supplied_version, '
                 . 'substr(f.description, 1, 200) AS supplied_preview, substr(c.description, 1, 200) AS custom_preview, '
                 . 'substr(ltrim(f.description, :supplied_whitespace), 1, 200) AS supplied_text_preview, '
                 . 'substr(ltrim(c.description, :custom_whitespace), 1, 200) AS custom_text_preview '
@@ -79,7 +87,13 @@ final class ItemDescriptionAdminDAO
                     $item['source'] = $item['custom_origin'] === 'import' ? 'custom' : 'manual';
                 }
                 $item['replaces_stock'] = $item['has_custom'] && $item['has_supplied'];
-                unset($item['custom_origin']);
+                // Text CHIM generated itself, so the page can tell it from the shipped catalog: game_text, picture or null.
+                $item['supplied_origin'] = match ($item['supplied_version']) {
+                    ItemDescriptionCustom::ORIGIN_GAME_TEXT => 'game_text',
+                    ItemDescriptionCustom::ORIGIN_PICTURE => 'picture',
+                    default => null,
+                };
+                unset($item['custom_origin'], $item['supplied_version']);
                 $custom = $item['custom_text_preview'];
                 $supplied = $item['supplied_text_preview'];
                 if ($custom !== null && $custom !== '') {
@@ -225,17 +239,23 @@ final class ItemDescriptionAdminDAO
         return 'updated';
     }
 
-    /** Preflights stored size in SQL, so complete exports and destructive reviews never truncate or overfetch. */
+    /**
+     * Preflights stored size in SQL, so complete exports and destructive reviews never truncate or overfetch.
+     *
+     * Only authored rows (manual, import) are exported, imported over and reset; the generated ones CHIM keeps
+     * changing in the background (ItemVision) stay out, so a reviewed digest still matches at apply time.
+     */
     private static function snapshot(Connection $connection): array
     {
         $sizes = array_map(static fn (string $field): string => 'COALESCE('
             . (self::postgres($connection) ? "octet_length({$field})" : "length(CAST({$field} AS blob))") . ', 0)', ['plugin', 'baseid', 'name', 'description', 'tags']);
         $summary = $connection->fetchAssociative('SELECT COUNT(*) AS rows, COALESCE(SUM(' . implode(' + ', $sizes)
-            . '), 0) AS bytes FROM core_item_description_custom');
+            . "), 0) AS bytes FROM core_item_description_custom WHERE origin NOT IN ('game', 'picture')");
         if ((int) $summary['rows'] > ItemDescriptionAdmin::MAX_TRANSFER_ROWS || (int) $summary['bytes'] > ItemDescriptionAdmin::MAX_TRANSFER_BYTES) {
             throw EditError::invalid('Complete description transfer exceeds 10000 rows or 4 MiB; no partial result is available.');
         }
-        $rows = $connection->fetchAllAssociative('SELECT plugin, baseid, name, description, tags, created_at, updated_at, origin FROM core_item_description_custom ORDER BY plugin, baseid');
+        $rows = $connection->fetchAllAssociative('SELECT plugin, baseid, name, description, tags, created_at, updated_at, origin FROM core_item_description_custom '
+            . "WHERE origin NOT IN ('game', 'picture') ORDER BY plugin, baseid");
         if (strlen(json_encode($rows, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) > ItemDescriptionAdmin::MAX_TRANSFER_BYTES) {
             throw EditError::invalid('Complete description transfer exceeds 4 MiB encoded; no partial result is available.');
         }

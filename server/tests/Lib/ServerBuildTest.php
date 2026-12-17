@@ -77,7 +77,7 @@ final class ServerBuildTest extends TestCase
         $fields = ServerBuild::healthFields();
 
         $this->assertSame(['server'], array_keys($fields));
-        // The distro assistant's public part comes from a cache file, so the shape is fixed and no database is opened.
+        // The distro assistant's public part is fixed (it has no settings), so no database is opened.
         $this->assertSame(['enabled', 'in_game', 'name'], array_keys($fields['server']['assistant']));
         $this->assertSame(ServerBuild::version(), $fields['server']['version']);
         $this->assertSame(ServerBuild::PRODUCT_VERSION, $fields['server']['product_version']);

@@ -69,14 +69,15 @@ namespace chim {
         constexpr std::array<std::string_view, 10> MCM_KEYS = {"Menu.ToggleKey", "Chat.ToggleKey", "Chat.ContextKey",
             "Voice.PushToTalkKey", "Voice.OpenMicKey", "Soulgaze.Key", "Npcs.ActivateKey", "Npcs.ResetKey",
             "Interact.Key", "Npcs.EditKey"};
-        constexpr std::array<std::string_view, 8> MCM_FLAGS = {"Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
-            "LipSync.BetterFacialAnimations", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled"};
-        constexpr std::array<std::string_view, 21> MCM_NUMBERS = {
+        constexpr std::array<std::string_view, 10> MCM_FLAGS = {"Npcs.NamedOnly", "Soulgaze.Gestures", "Audio.Spatial", "Audio.PauseWithMenus",
+            "LipSync.BetterFacialAnimations", "LipSync.DCMFEmotions", "Chat.ShowRecentContext", "Menu.ShowInfoHud", "Perception.Enabled",
+            "Dialogue.SceneSafety"};
+        constexpr std::array<std::string_view, 22> MCM_NUMBERS = {
             "Npcs.Humanoids", "Npcs.Followers", "Npcs.Undead", "Npcs.Daedra", "Npcs.Dragons", "Npcs.Automatons",
             "Npcs.Creatures", "Npcs.Wildlife", "Npcs.Pets", "Npcs.Children", "Npcs.Guards", "Npcs.Merchants",
             "Audio.Volume", "Audio.HeadVoiceVolume", "Voice.MaxSeconds",
             "LipSync.Intensity", "Npcs.AddDistance", "Context.ListenDistance", "Context.NearbyDistance",
-            "Seat.SearchRadius", "Seat.DurationGameHours"};
+            "Seat.SearchRadius", "Seat.DurationGameHours", "Menu.UiScale"};
         constexpr std::array<std::string_view, 2> MCM_TEXTS = {"Connection.ApiUrl", "Connection.SocketUrl"};
         // Only keyboard codes are queried against the keyboard control map. VR buttons use their MCM codes.
         constexpr std::int64_t MAX_KEYBOARD_CODE = 255;
@@ -360,6 +361,9 @@ namespace chim {
                 control = "text";
             } else if (type == "multiline_text") {
                 control = "multiline";
+            } else if (type == "setting_key_list") {
+                // The starred settings of the Common tab: comma-separated keys the server checks on save.
+                control = "favorites";
             }
             Json field = {{"key", key}, {"group", Text::limit(group, 40)}, {"control", control},
                 {"description", Text::limit(textOf(argDefinition, "description"), 400)}, {"withheld", type == "url"}};
@@ -511,7 +515,8 @@ namespace chim {
             spdlog::warn("config_manager_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto next = latestGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([next]() { onDomReady(next); });
@@ -723,6 +728,8 @@ namespace chim {
             readRelation(command, current);
         } else if (action == "relationSave") {
             saveRelation(command, current);
+        } else if (action == "historyInject") {
+            injectHistory(command, current);
         } else if (action == "profileAction") {
             profileAction(command, current);
         } else if (action == "npcMove") {
@@ -1393,6 +1400,84 @@ namespace chim {
         api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
     }
 
+    void ConfigManagerView::injectHistory(const nlohmann::json& argCommand, bool argCurrent) {
+        // Every number taken in gets an answer. One event at a time, and only for the NPC the
+        // completed read shows, in the playthrough of the game the window was opened in. The server
+        // adds no other NPC: this window has no picker for them.
+        const auto serial = LoadEpoch::parseToken(textOf(argCommand, "write"));
+        if (serial <= injectWrite) {
+            return;
+        }
+        injectWrite = serial;
+        if (!argCurrent) {
+            sendInjectResult(serial, "not_sent");
+            return;
+        }
+        if (pendingInjectWrite != 0) {
+            sendInjectResult(serial, "busy");
+            return;
+        }
+        const auto shownRead = LoadEpoch::parseToken(textOf(argCommand, "read"));
+        const auto& text = member(argCommand, "text");
+        const bool isShown = shownRead != 0 && shownRead == loaded.request && shownRead == request && loaded.id > 0 &&
+            loaded.owner == "npc:" + std::to_string(loaded.id) && isUuid(session.playthroughId);
+        if (!isShown || !isRelationText(text, HISTORY_TEXT_LENGTH) ||
+            text.get_ref<const std::string&>().find_first_not_of(" \t\r\n") == std::string::npos) {
+            spdlog::warn("config_manager_history_inject_refused reason=not_allowed");
+            sendInjectResult(serial, "invalid");
+            return;
+        }
+        const auto npc = loaded.id;
+        const auto path = std::string(EDIT_PATH) + "npc-history/" + session.playthroughId + "/" + std::to_string(npc) + "/events";
+        const auto originOpening = opening;
+        const auto originPage = generation;
+        const auto admitted = admission.load();
+        pendingInjectWrite = serial;
+        const bool queued = ApiClient::get().post(path, Json{{"text", text}, {"recipient_ids", Json::array()}},
+            [serial, npc, originOpening, originPage](const ApiResponse& argResponse) {
+                // A 201 must name a stored event with this NPC as its first recipient.
+                const auto& recipients = member(argResponse.body, "recipients");
+                const bool stored = argResponse.status == 201 && wholeNumber(member(member(argResponse.body, "item"), "id")).value_or(0) > 0 &&
+                    recipients.is_array() && !recipients.empty() && recordId(member(recipients.front(), "character_id")) == npc;
+                const char* outcome = "unknown";
+                if (argResponse.withdrawn) {
+                    outcome = "not_sent";
+                } else if (stored) {
+                    outcome = "saved";
+                } else if (argResponse.status == 400 || argResponse.status == 404 || argResponse.status == 409) {
+                    outcome = "refused";
+                }
+                ViewSupport::onGameThread([serial, outcome, originOpening, originPage]() {
+                    if (pendingInjectWrite == serial) {
+                        pendingInjectWrite = 0;
+                    }
+                    if (std::string_view(outcome) != "saved") {
+                        spdlog::warn("config_manager_history_inject_failed outcome={}", outcome);
+                    }
+                    if (isOpen && opening == originOpening && generation == originPage && latestGeneration.load() == originPage) {
+                        sendInjectResult(serial, outcome);
+                    }
+                });
+            },
+            session.localEpoch,
+            [admitted, originPage]() { return admission.load() == admitted && latestGeneration.load() == originPage; });
+        if (!queued) {
+            pendingInjectWrite = 0;
+            sendInjectResult(serial, "not_sent");
+        }
+    }
+
+    void ConfigManagerView::sendInjectResult(std::uint64_t argWrite, const char* argOutcome) {
+        // Sent like a side read answer, with "historyInject" as its kind and the event number as its number.
+        if (!prisma || !view || !compatible || generation != latestGeneration.load()) {
+            return;
+        }
+        const auto answer = Json{{"opening", std::to_string(opening)}, {"request", std::to_string(argWrite)},
+            {"what", "historyInject"}, {"status", argOutcome}, {"data", nullptr}}
+                                .dump(-1, ' ', false, Json::error_handler_t::replace);
+        api(prisma)->InteropCall(view, SET_RELATION_FUNCTION, answer.c_str());
+    }
+
     void ConfigManagerView::profileAction(const nlohmann::json& argCommand, bool argCurrent) {
         // Every number taken in gets an answer. One profile action runs at a time, never beside a
         // save, and each one names only what the completed read showed. Nothing here is fenced: the
@@ -1783,7 +1868,8 @@ namespace chim {
         values["controls"] = std::move(controls);
         values["status"] = {{"version", Text::limit(Papyrus::getChimVersion(nullptr), MAX_LABEL_LENGTH)},
             {"connected", Papyrus::isServerConnected(nullptr)}, {"prisma", Papyrus::isDependencyLoaded(nullptr, "PrismaUI")},
-            {"betterFacialAnimations", Papyrus::isDependencyLoaded(nullptr, "BetterFacialAnimations")}};
+            {"betterFacialAnimations", Papyrus::isDependencyLoaded(nullptr, "BetterFacialAnimations")},
+            {"dcmf", Papyrus::isDependencyLoaded(nullptr, "DCMF")}};
         values["faction"] = Papyrus::getFactionExportProgress(nullptr);
         values["factionMessage"] = Text::limit(Papyrus::getFactionExportMessage(nullptr), MAX_TEXT_LENGTH);
         return values;
@@ -1854,9 +1940,9 @@ namespace chim {
     }
 
     void ConfigManagerView::readHistory(const nlohmann::json& argCommand, std::uint64_t argRequest) {
-        // Read only: the server's inject and delete routes accept requests from its own web pages
-        // only, so the plugin never writes history. The NPC is the one the editor shows and the
-        // playthrough the one of the game the window was opened in.
+        // Events are added by injectHistory(); deleting one is offered in the web settings only. The
+        // NPC is the one the editor shows and the playthrough the one of the game the window was
+        // opened in.
         const auto offset = wholeNumber(member(argCommand, "offset")).value_or(-1);
         if (offset < 0 || offset > 1000000 || offset % static_cast<std::int64_t>(HISTORY_PAGE_SIZE) != 0 || !isUuid(session.playthroughId)) {
             sendRelation(SideRead::HISTORY, argRequest, "error");
@@ -2305,6 +2391,7 @@ namespace chim {
         shownPair = {};
         // The page counts relationship saves and profile actions from 1 again after a close or reload.
         relationWrite = 0;
+        injectWrite = 0;
         profileWrite = 0;
         moveWrite = 0;
         mcmWrite = 0;

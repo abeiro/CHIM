@@ -50,11 +50,13 @@
 #include "skyrim/ActorInventory.h"
 #include "skyrim/NpcSurroundings.h"
 #include "skyrim/PerceptionScan.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "skyrim/Papyrus.h"
 #include "ui/ChatView.h"
 
 #include <algorithm>
 #include <format>
+#include <future>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -69,6 +71,28 @@ namespace chim {
             }
             const auto found = argObject.find(argKey);
             return found != argObject.end() && found->is_string() ? found->get<std::string>() : std::string();
+        }
+
+        // Scene Safety: how long an action waits for its NPC to leave a game scene or vanilla dialogue. A separate
+        // action message always answers the player's own line, so it waits as long as a reply to the player.
+        constexpr auto SCENE_HOLD = std::chrono::seconds(60);
+        constexpr auto SCENE_HOLD_POLL = std::chrono::milliseconds(250);
+        constexpr auto GAME_THREAD_WAIT = std::chrono::seconds(3);
+
+        // Off the game thread: why argActorId is busy in a game scene or vanilla dialogue now, or nullptr. A game
+        // thread that does not answer in time counts as not busy; each action checks its actor again itself.
+        const char* actorBusyNow(RE::FormID argActorId) {
+            const auto* tasks = SKSE::GetTaskInterface();
+            if (!tasks) {
+                return nullptr;
+            }
+            auto answer = std::make_shared<std::promise<const char*>>();
+            auto future = answer->get_future();
+            GameTask::add(tasks, [answer, argActorId]() {
+                auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
+                answer->set_value(actor ? SpeakerEligibility::busyReason(*actor) : nullptr);
+            });
+            return future.wait_for(GAME_THREAD_WAIT) == std::future_status::ready ? future.get() : nullptr;
         }
 
         // The integer at argObject[argKey], or 0 when it is missing or not an integer.
@@ -416,7 +440,7 @@ namespace chim {
         ActionReceipts::get().report(argAsk.receipt, argOutcome, argReason);
     }
 
-    void DialogueActions::onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload) {
+    void DialogueActions::onMessage(std::int64_t argMessageId, std::uint64_t argOriginEpoch, const nlohmann::json& argPayload, bool argSceneWaited) {
         // The message must belong to the session it was fetched for; every action is then checked by its owner.
         const auto sessionId = text(argPayload, "session_id");
         const auto session = LoadEpoch::sessionOf(argOriginEpoch);
@@ -459,6 +483,46 @@ namespace chim {
             return;
         }
         spdlog::info("dialogue_action_received message_id={} action={} chain_id={}", argMessageId, action, chainId);
+
+        // Scene Safety: an NPC in a game scene or vanilla dialogue acts once it is free, or the action is refused.
+        // A load ends the wait; the chain and the actor are checked again by each action when it runs.
+        const auto ownerId = ReferenceResolver::parseRid(text(result, "owner_rid"));
+        const char* busy = !argSceneWaited && ownerId && Config::get().sceneSafety ? actorBusyNow(*ownerId) : nullptr;
+        if (busy) {
+            spdlog::info("dialogue_action_held message_id={} action={} reason={}", argMessageId, action, busy);
+            try {
+                std::thread([argMessageId, argOriginEpoch, payload = argPayload, actorId = *ownerId, session = *session]() {
+                    const auto deadline = std::chrono::steady_clock::now() + SCENE_HOLD;
+                    while (true) {
+                        std::this_thread::sleep_for(SCENE_HOLD_POLL);
+                        if (!LoadEpoch::matches(session)) {
+                            spdlog::info("dialogue_action_hold_cancelled message_id={} reason=game_replaced", argMessageId);
+                            return;
+                        }
+                        const auto* reason = actorBusyNow(actorId);
+                        if (!reason) {
+                            spdlog::info("dialogue_action_hold_released message_id={}", argMessageId);
+                            try {
+                                DialogueActions::get().onMessage(argMessageId, argOriginEpoch, payload, true);
+                            } catch (const std::exception& argError) {
+                                spdlog::error("dialogue_action_hold_failed message_id={} error={}", argMessageId, argError.what());
+                            }
+                            return;
+                        }
+                        if (std::chrono::steady_clock::now() >= deadline) {
+                            spdlog::info("dialogue_action_dropped_busy message_id={} reason={}", argMessageId, reason);
+                            if (const auto receipt = ActionReceipts::prepare(argMessageId, payload, session)) {
+                                ActionReceipts::get().report(*receipt, ActionReceipts::Outcome::REFUSED, "actor_not_eligible");
+                            }
+                            return;
+                        }
+                    }
+                }).detach();
+            } catch (const std::system_error& argError) {
+                spdlog::error("dialogue_action_hold_failed message_id={} error={}", argMessageId, argError.what());
+            }
+            return;
+        }
 
         // A receipt follows the action the message names. An order and an inspect in one message still
         // both run; only the named action is reported.

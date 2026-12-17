@@ -70,7 +70,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
      */
     public function description(): string
     {
-        return "Updates each enabled NPC's middle-term memory from the long-term memories it remembers (LLM).";
+        return "Updates each enabled NPC's recollections from the long-term memories it remembers (LLM).";
     }
 
     /**
@@ -377,7 +377,7 @@ final class MiddleTermMemoryWorker implements WorkerInterface
     {
         $text = @file_get_contents("{$this->templateDirectory}/{$name}.txt");
         if ($text === false) {
-            throw new RuntimeException("Middle-term template '{$name}' is missing.");
+            throw new RuntimeException("Recollections template '{$name}' is missing.");
         }
 
         return trim($text);

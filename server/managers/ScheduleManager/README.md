@@ -83,6 +83,25 @@ routines alongside closed outcomes. Loading restores the matching mark. Player e
 and overlapping restored routines are disabled. Stop new NPC changes via the settings above before
 rolling back. Preserve the database columns and saved history.
 
+## Travel routes
+
+`ScheduleTravel.php` works out the walk to an entry from its previous stop: the enabled entry that arrives
+last before it, up to a week earlier, on a day both happen. A weekly entry so finds last week's stop. The walk is the navmesh route
+Background Life travel uses (`BglDrive::route()`). Two places in one town need no route. No route (no graph,
+different maps, a search that gave up) is unknown, and the stored travel time stays; there is no
+straight-line guess. Route times are read when needed and never stored, so a load-order change cannot
+leave a stale value.
+
+- The editor list adds `route` to each enabled entry with a previous stop: `from`, `from_location_id`,
+  `here`, `minutes`, `gap_minutes`, `fits` and `text`, e.g. "Route from Riverwood is ~10 h; not enough
+  time after the previous stop." **Use route time** only fills the form's travel field. Nothing rewrites
+  a stored entry by itself.
+- The timetable in the prompt adds the same text, so the NPC can explain a refusal.
+- An NPC proposal (dialogue or Background Life) with a known route takes the route's minutes as its
+  travel time. It is refused when the route is longer than 720 minutes or does not fit after the
+  previous stop. It is also refused when a known route on to the next stop (the first one after it,
+  up to a week later) no longer fits after it ends.
+
 ## What is authored
 
 A schedule belongs to exactly one owner: a playthrough UUID (lowercase) and a
@@ -393,7 +412,11 @@ the latest outcome or pending reason when refreshed.
 
 Game locations use their enabled markers. A named place uses exterior markers in its own
 worldspace and radius. Up to eight candidates are checked. No usable marker means no movement.
-There is no teleport or inferred arrival for unloaded actors.
+A distant NPC is never seen arriving. Once its whole walk has passed (from `arrives_at`, or from a late
+start plus the walk), the worker calls `schedule.task.arrive` and the game moves the NPC to its marker
+off-screen, as Background Life does, only while neither is near the player. A Visit then counts as
+arrived. A Stay is watched by position while the NPC stays unloaded. An older game answers
+`unknown_method`, and that operation stops asking.
 
 The old `bin/npc-schedule-tick.php` command remains a manual compatibility check for the
 two-token path. Use the worker for the single-token path. Both share the same character journal.

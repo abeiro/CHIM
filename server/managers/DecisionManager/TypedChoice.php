@@ -64,7 +64,7 @@ final class TypedChoice
         private readonly ?Closure $decide = null,
     ) {
         if ($complete !== null && $decide !== null) {
-            throw new InvalidArgumentException('A choice service asks either a chat connector or a Jev connector, not both.');
+            throw new InvalidArgumentException('A choice service asks either a chat connector or a decision connector, not both.');
         }
         if ($timeoutMs < ChoiceQuestion::MIN_TIMEOUT_MS || $timeoutMs > ChoiceQuestion::MAX_TIMEOUT_MS) {
             throw new InvalidArgumentException('The choice time limit must be from ' . ChoiceQuestion::MIN_TIMEOUT_MS . ' to ' . ChoiceQuestion::MAX_TIMEOUT_MS . ' ms.');

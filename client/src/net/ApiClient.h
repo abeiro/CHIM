@@ -193,6 +193,12 @@ namespace chim {
         ApiResponse postPluginProblem(const std::string& argBody, std::stop_token argStop) const;
         static constexpr int PLUGIN_PROBLEM_TIMEOUT_SECONDS = 10;
 
+        // Sends the Background Life navmesh graph or its signature check (POST /api/v1/bgl/nav-graph) outside the ordered
+        // queue, so dialogue never waits behind its megabyte. Blocks up to NAV_GRAPH_TIMEOUT_SECONDS; call it from a
+        // worker thread. argStop cancels it as for postWav().
+        ApiResponse postNavGraph(const std::string& argBody, std::stop_token argStop) const;
+        static constexpr int NAV_GRAPH_TIMEOUT_SECONDS = 60;
+
     private:
         // Sends argBytes as one POST, or a PUT when argPut is set, on its own connection (see postWav()).
         ApiResponse postBinary(const std::string& argPath, const std::string& argBytes, const char* argMime,

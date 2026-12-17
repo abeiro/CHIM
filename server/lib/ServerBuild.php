@@ -47,7 +47,7 @@ final class ServerBuild
     // This server strips nearby_equipped_items from dialogue bodies before they are stored or logged.
     public const NEARBY_EQUIPPED_ITEMS = true;
     // This server strips nearby_actor_factions from dialogue bodies before they are stored or logged.
-    // The reading stays out of the prompt until context.include.nearby_actor_factions is on.
+    // The reading stays out of the prompt until the Prompt sections list keeps nearby_actors.factions.
     public const NEARBY_ACTOR_FACTIONS = true;
     // This server strips dialogue_target_equipment from dialogue bodies before they are stored or logged.
     public const DIALOGUE_TARGET_EQUIPMENT = true;
@@ -334,7 +334,7 @@ final class ServerBuild
                     'assistant_progress' => true,
                     // An action added after F39 is advertised from its ActionDefinitions entry. Keys above win.
                 ] + ActionDefinitions::capabilities(),
-                // The assistant's switches and display name, from a small cache file so health opens no database.
+                // The assistant's fixed switches and display name; health opens no database.
                 'assistant' => AssistantSettings::publicPart(),
             ],
         ];

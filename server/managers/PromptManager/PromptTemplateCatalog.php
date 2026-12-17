@@ -243,7 +243,7 @@ final class PromptTemplateCatalog
         'dynamic_biography' => [
             'feature' => 'biography',
             'label' => 'Dynamic profile',
-            'use' => 'Rewrites the selected profile fields, one model call each, and the recent developments from the middle-term summary, recent events and relationships.',
+            'use' => 'Rewrites the selected profile fields, one model call each, and the recent developments from the NPC\'s recollections, recent events and relationships.',
         ],
         'context_episodes' => [
             'feature' => 'memory',
@@ -252,7 +252,7 @@ final class PromptTemplateCatalog
         ],
         'middle_term_memory' => [
             'feature' => 'memory',
-            'label' => 'Middle-term memory digest',
+            'label' => 'Recollections',
             'use' => 'The worker combines eligible episodes with a prior digest for later dialogue recall.',
         ],
         'requested_npc_diary' => [

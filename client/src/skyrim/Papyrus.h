@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,6 +30,8 @@ namespace chim {
         static float contextCorner() { return getConfigNumber(nullptr, "Chat.ContextCorner"); }
         // The HUD reads its corner on the next refresh after a settings change.
         static float infoHudCorner() { return getConfigNumber(nullptr, "Menu.InfoHudCorner"); }
+        // The player's Menu Scale in percent; a change in the MCM or CHIM Settings applies at once.
+        static float uiScale() { return getConfigNumber(nullptr, "Menu.UiScale"); }
 
         // Papyrus script with CHIM's global helper functions, papyrus/Source/CHIM_Helpers.psc.
         static constexpr auto HELPERS_SCRIPT = "CHIM_Helpers";
@@ -112,6 +115,15 @@ namespace chim {
         // Game thread only. Queues CHIM_Helpers.QuestAssetDelete(ref), which flags argReference for deletion
         // (it goes once it is not seen). Returns false when the helper could not be queued.
         static bool questAssetDelete(RE::TESObjectREFR* argReference);
+
+        // Game thread only. Queues CHIM_Helpers.PlanApproach(npc, target, token): an NPC plan step walks argNpc toward
+        // argTarget on the approach offset argToken was granted. argReturned runs as a game task once the helper returned
+        // (in the same load). Returns false when the helper could not be queued.
+        static bool planApproach(RE::Actor* argNpc, RE::Actor* argTarget, const std::string& argToken, std::function<void()> argReturned);
+
+        // Game thread only. Queues CHIM_Helpers.PlanNoteGive(recipient, note, title): argRecipient receives one copy of
+        // argNote named argTitle. Returns false when the helper could not be queued.
+        static bool planNoteGive(RE::Actor* argRecipient, RE::TESObjectBOOK* argNote, const std::string& argTitle);
 
         // Game thread only. Queues CHIM_Helpers.ReleaseOwnedApproach(npc, token), which clears the offset
         // only when argToken still owns it.
@@ -339,8 +351,8 @@ namespace chim {
         // message arrived (ServerSocket::clientId is set). Safe from any thread.
         static bool isServerConnected(RE::StaticFunctionTag*);
 
-        // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI"
-        // or "BetterFacialAnimations") has its DLL loaded in the game. Unknown names are logged.
+        // CHIM_Functions.isDependencyLoaded(name): true when the allowlisted optional mod ("PrismaUI",
+        // "BetterFacialAnimations" or "DCMF") has its DLL loaded in the game. Unknown names are logged.
         static bool isDependencyLoaded(RE::StaticFunctionTag*, std::string argDependency);
 
         // Starts the Utilities voice export from the MCM on the game thread.

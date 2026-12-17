@@ -11,8 +11,10 @@
  * api/index.php routes an exact events tail here, before any plugin hook
  * and before the generic npc-history snapshot. The leaf needs only
  * sendJsonResponse() from api/index.php. Local access is required. A change
- * also needs the same-origin marker npc-history-event. Recorded game events
- * are not changed.
+ * from a browser also needs the same-origin marker npc-history-event. The game
+ * plugin's create, a JSON POST with no Origin, Referer or Sec-Fetch-Site, is
+ * not a browser request and needs none, as with its other edits. Recorded game
+ * events are not changed.
  */
 declare(strict_types=1);
 
@@ -49,7 +51,10 @@ function handleNpcHistoryEvent(string $method, string $playthroughId, int $owner
         sendJsonResponse(405, ['error' => 'method_not_allowed']);
         return;
     }
-    if (!SameOriginRequest::check($_SERVER, NpcHistoryEvent::MARKER)) {
+    $fromGame = $method === 'POST' && !isset($_SERVER['HTTP_X_CHIM_REQUEST']) && !isset($_SERVER['HTTP_ORIGIN'])
+        && !isset($_SERVER['HTTP_REFERER']) && !isset($_SERVER['HTTP_SEC_FETCH_SITE'])
+        && strtolower(trim(explode(';', (string) ($_SERVER['CONTENT_TYPE'] ?? ''))[0])) === 'application/json';
+    if (!$fromGame && !SameOriginRequest::check($_SERVER, NpcHistoryEvent::MARKER)) {
         sendJsonResponse(403, ['error' => 'invalid_origin']);
         return;
     }

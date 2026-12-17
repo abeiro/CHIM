@@ -38,6 +38,9 @@ namespace chim {
         // contract). Longer text is cut on a UTF-8 character boundary.
         static constexpr std::size_t PLAYER_NAME_BYTES = 64;
         static constexpr std::size_t PLAYER_RACE_BYTES = 64;
+        static constexpr std::size_t PLAYER_VOICE_TYPE_BYTES = 128;
+        // The player's voice type when the race, the sex or the race's default voice cannot be read.
+        static constexpr auto DEFAULT_PLAYER_VOICE_TYPE = "malenord";
         static constexpr std::size_t PLAYER_LOCATION_BYTES = 128;
         static constexpr std::size_t SAVE_FILE_BYTES = 256;
         static constexpr std::uint16_t PLAYER_LEVEL_MAX = 1000;

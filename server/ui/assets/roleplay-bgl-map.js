@@ -13,8 +13,9 @@
    Each map says its cell bounds, tile levels and whether it has holds (GET /bgl/maps); a map without holds is drawn
    untinted, under a faint cell grid when it has no terrain, and its breadcrumb starts at the map.
    window.ChimBglMap.create(host, {map, maps, onMap, places, terrain, tileUrl, apiRoot, onSelect}) returns {setNpcs, select, focusNpc, openPlace, setFilter,
-   destroy}. places are bgl/map rows; npcs are {id, name, state, x, y, locationId, doing} with x and y null when
-   the NPC is not on this map. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place', ...} or null. */
+   destroy}. places are bgl/map rows; npcs are {id, name, state, x, y, locationId, doing, route} with x and y null when
+   the NPC is not on this map, and route the [[x, y], ...] line of a travel's navmesh route (or null): the part still
+   ahead of the NPC is drawn as a dashed line behind its pin. maps lists [{id, name}] for the switcher; onMap(id) is called when another is picked. onSelect receives {kind: 'npc'|'group'|'place', ...} or null. */
 (() => {
     'use strict';
     // Tamriel's frame when the catalog has nothing placed yet (the in-game map's MAP constant).
@@ -47,7 +48,7 @@
     const drawIcon = (context, x, y, r, kind, highlight, mapIcon = null) => {
         const image = Number.isInteger(mapIcon) ? gameImage(mapIcon) : null;
         if (image) {
-            const height = r * 2.4, width = height * image.naturalWidth / image.naturalHeight;
+            const height = r * 2.4, width = image.naturalHeight > 0 ? height * image.naturalWidth / image.naturalHeight : height;
             context.save();
             if (highlight) { context.beginPath(); context.arc(x, y, r + 2, 0, Math.PI * 2); context.lineWidth = 2; context.strokeStyle = '#fff'; context.stroke(); }
             context.drawImage(image, x - width / 2, y - height / 2, width, height);
@@ -128,10 +129,9 @@
         const hasTerrain = [...tiles.values()].some(list => list.length > 0);
         const tileIndex = new Map(levels.map(level => [level, new Map(tiles.get(level).map(tile => [tile.x + ',' + tile.y, tile]))]));
         let loadingTiles = 0;
-        // Discovery is optional: shown only when the catalog says, per place, whether this playthrough has discovered it.
-        const knowsDiscovery = places.some(p => typeof p.discovered === 'boolean');
-        let onlyDiscovered = knowsDiscovery;
-        const shown = p => !onlyDiscovered || p.discovered !== false;
+        // Only the places the player has been to: the catalog marks them unless the global setting bgl.map_reveal_all
+        // is on (or the game has reported no visit yet), and then every place is shown.
+        const shown = p => p.discovered !== false;
 
         const B = (() => {
             if (!own.length) return map.id === 'skyrim' ? {...DEFAULT_BOUNDS}
@@ -215,33 +215,7 @@
         const tip = document.createElement('div');
         tip.className = 'bgl-map-tip';
         tip.hidden = true;
-        const disc = document.createElement('button');
-        disc.type = 'button';
-        disc.className = 'bgl-map-discovered';
-        disc.hidden = !knowsDiscovery;
-        // The map key: the place kinds this catalog has, each with its icon. Opened from the legend.
-        const keyButton = document.createElement('button');
-        keyButton.type = 'button';
-        keyButton.className = 'bgl-map-key-toggle';
-        keyButton.textContent = 'Map key';
-        keyButton.setAttribute('aria-expanded', 'false');
-        legend.append(keyButton);
-        const key = document.createElement('div');
-        key.className = 'bgl-map-key';
-        key.hidden = true;
-        key.setAttribute('role', 'region');
-        key.setAttribute('aria-label', 'Map key');
-        const present = KINDS.filter(kind => places.some(p => !isHold(p) && p.kind === kind));
-        for (const kind of present) {
-            const icon = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
-            icon.width = 22 * dpr; icon.height = 22 * dpr; icon.style.width = icon.style.height = '22px';
-            const g = icon.getContext('2d'); g.scale(dpr, dpr); drawIcon(g, 11, 11, 9, kind, false);
-            const row = document.createElement('span');
-            row.append(icon, document.createTextNode(kind.label));
-            key.append(row);
-        }
-        keyButton.addEventListener('click', () => { key.hidden = !key.hidden; keyButton.setAttribute('aria-expanded', String(!key.hidden)); });
-        host.append(canvas, crumbs, zoom, legend, key, hint, tip, disc);
+        host.append(canvas, crumbs, zoom, legend, hint, tip);
         const ctx = canvas.getContext('2d');
 
         // ---- View
@@ -380,6 +354,22 @@
             return townBuildings.has(id);
         };
         const visibleNpcs = () => npcs.filter(n => filter === 'all' || n.state === filter);
+        // Draws the rest of each travelling NPC's route: from the NPC through the route's points after the one nearest
+        // to it, so the part already walked is left out.
+        const drawRoutes = items => {
+            ctx.save();
+            ctx.strokeStyle = STATE_COLOURS.travel; ctx.globalAlpha = 0.85; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+            for (const n of items) {
+                if (n.state !== 'travel' || !Array.isArray(n.route) || n.route.length < 2) continue;
+                let nearest = 0;
+                n.route.forEach(([x, y], i) => { if (Math.hypot(x - n.x, y - n.y) < Math.hypot(n.route[nearest][0] - n.x, n.route[nearest][1] - n.y)) nearest = i; });
+                ctx.beginPath();
+                ctx.moveTo(...toScreen(n.x, n.y));
+                for (const [x, y] of n.route.slice(nearest + 1)) ctx.lineTo(...toScreen(x, y));
+                ctx.stroke();
+            }
+            ctx.restore();
+        };
         // Draws NPC pins; with names (first pass: the names claim their space, the pins become clickable) or without
         // (second pass, after the places: the pins are painted again on top of any place icon).
         const drawPins = (items, withNames = true) => {
@@ -680,6 +670,7 @@
             }
             const z = zoomLevel(), town = townId !== null ? byId.get(townId) : null;
             if (town) drawTown(town);
+            drawRoutes(visibleNpcs().filter(n => Number.isFinite(n.x) && Number.isFinite(n.y)));
             // NPC pins and their names come before the places, so a place name gives way to an NPC's.
             const pinHits = hits.length;
             const pinItems = visibleNpcs().filter(n => Number.isFinite(n.x) && Number.isFinite(n.y)).map(n => { const s = spotOf(n); const [x, y] = toScreen(s.x, s.y); return {npc: n, x, y}; });
@@ -788,11 +779,6 @@
                 crumbs.append(button);
             });
             canvas.setAttribute('aria-label', `Map of ${parts.map(p => p.text).join(', ')}. Arrow keys pan, plus and minus zoom, Escape steps out. The roster beside the map lists every NPC.`);
-        };
-        const renderDiscovered = () => {
-            disc.setAttribute('aria-pressed', String(onlyDiscovered));
-            const found = places.filter(p => !isHold(p) && p.discovered === true).length;
-            disc.textContent = `${onlyDiscovered ? '☑' : '☐'} Discovered only · ${found} of ${places.filter(p => !isHold(p)).length}`;
         };
 
         // ---- Navigation
@@ -942,13 +928,11 @@
             if (!button) return;
             if (button.dataset.zoom === 'fit') goWorld(); else zoomAt(button.dataset.zoom === 'in' ? 1.5 : 1 / 1.5, width / 2, height / 2);
         });
-        disc.addEventListener('click', () => { onlyDiscovered = !onlyDiscovered; renderDiscovered(); followCamera(); draw(); onSelect(selected, true); });
         const observer = new ResizeObserver(() => { measure(); draw(); });
         observer.observe(host);
 
         measure();
         renderCrumbs();
-        renderDiscovered();
         draw();
 
         return {

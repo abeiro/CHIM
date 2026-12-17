@@ -103,7 +103,7 @@ After a load:
 
 - **NPCs registered after the save point are kept, inactive.** They keep
   their authored data and actor links but lose their activation and
-  middle-term summary, so meeting the same placed actor again reuses its
+  Recollections (internally middle-term), so meeting the same placed actor again reuses its
   `character_id`.
 - **Actor links are not rewound.** The server never saves or restores which
   NPC a refid belongs to (`core_npc_actor`): after a load a refid, above all

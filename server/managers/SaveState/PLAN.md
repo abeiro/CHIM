@@ -184,7 +184,7 @@ drops changes made after it that were never saved.
 
 Long-term memories (`core_memory`) record the `gamets` they belong to and
 are deleted after T on load, and after the point of a save, together with the
-context events. The middle-term memory lives in `core_npc.extended_data`, so it
+context events. The Recollections (internally middle-term) summary lives in `core_npc.extended_data`, so it
 is copied and restored with that playthrough's runtime. Switching away parks
 it and switching back returns the copy for the playthrough now active. See
 `../../workers/README.md`. Other memory sources, when added, must record
@@ -598,7 +598,7 @@ nothing waits for the player's answer.
   tables are not archived.
 - **Not yet:** restoring a kept branch into the live timeline, and letting
   NPCs recall a kept branch as "another timeline".
-- **Editor deletes (2026-12-03).** Deleting events from the Event Log or the
+- **Editor deletes (2026-12-03).** Deleting records on the Events page or the
   in-game Chat page reuses the same archive with cause `edit`
   (`Version20261204090000`, `EditArchiveDAO`). Edit branches start `kept`,
   become `restored` after Undo, may span a single game time, and are left out

@@ -148,6 +148,9 @@ namespace chim {
         // Corner indices in reading order, starting at zero in the top left.
         float contextCorner = 2.0f;
         float infoHudCorner = 1.0f;
+        // [Menu] UiScale: percent (100-200) applied on top of the automatic size for the screen resolution, so
+        // every CHIM window can be made bigger. Flatscreen only; VR panels use [VR] PanelScale.
+        float menuUiScale = 100.0f;
         // [Utilities] ToggleKey: opens the Utilities window, such as the voice export (80 = Numpad 2; 0 = no key).
         float utilitiesToggleKey = 80.0f;
         // [Utilities] AutoSyncLocations: after a load, runs the location export when the server says its catalog
@@ -179,6 +182,9 @@ namespace chim {
         // [Dialogue] PlayerMood: the mood the chat's mood picker starts at, "neutral" or one of the moods the
         // server accepts (see PlayerLineDelivery). Any other value counts as neutral.
         std::string playerMood = "neutral";
+        // [Dialogue] SceneSafety: CHIM lines and actions wait for an NPC that is in a game scene or in vanilla
+        // dialogue with the player, and never silence such an NPC's own voice (SpeakerEligibility::busyInGame).
+        bool sceneSafety = true;
 
         // [Audio]: how AI voice lines are played. Defaults are the old plugin's MCM defaults.
         struct Audio {
@@ -283,6 +289,7 @@ namespace chim {
             float resolutionMicroseconds = 16000.0f;  // Resolution: time between mouth updates, about one frame at 60 fps (old _lip_res was 500)
             float intensity = 1.0f;                 // Intensity: mouth movement strength (old _lip_int)
             bool  betterFacialAnimations = false;   // BetterFacialAnimations: let BFA animate the face when installed (old _bfa_dialogue)
+            bool  dcmfEmotions = false;             // DCMFEmotions: send each NPC line's emotion to DCMF instead of the game expression
         } lipSync;
 
         // Returns the shared settings. They hold defaults until load() runs.

@@ -8,7 +8,8 @@
  * Where that column allows NULL, the table also holds shared rows (core_location keeps the shared location catalog
  * that way), so only its rows with a playthrough go. Rows in
  * other tables that cascade from those rows (receipts, timeline rows, location markers of per-playthrough locations)
- * go with them through their foreign keys. Settings, profiles, connectors, keys, NPC registrations, Oghma articles,
+ * go with them through their foreign keys. PlaythroughDeleteDAO::KEPT_TABLES (Character Creator recipes) are left
+ * alone, as in a single save delete. Settings, profiles, connectors, keys, NPC registrations, Oghma articles,
  * the location catalog, prompts and plugins stay. The runtime queues and the LLM request log are cleared only when
  * asked.
  *
@@ -20,6 +21,7 @@ declare(strict_types=1);
 
 namespace Chim\Managers\DatabaseBackups;
 
+use Chim\Core\DbManager\Dao\PlaythroughDeleteDAO;
 use Doctrine\DBAL\Connection;
 
 final class DatabaseReset
@@ -118,6 +120,8 @@ final class DatabaseReset
             WHERE c.table_schema = 'public' AND c.column_name = 'playthrough_id' AND t.table_type = 'BASE TABLE'
             ORDER BY c.table_name
             SQL);
+        // Tables whose rows outlive a deleted playthrough (Character Creator recipes) stay, as in a single save delete.
+        $names = array_diff($names, PlaythroughDeleteDAO::KEPT_TABLES);
         $names[] = 'core_playthrough';
         if ($includeLogs) {
             foreach (self::LOG_TABLES as $table) {

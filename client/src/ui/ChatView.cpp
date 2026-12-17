@@ -403,7 +403,8 @@ namespace chim {
             spdlog::warn("chat_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             std::uint64_t generation;
             {
@@ -1106,6 +1107,87 @@ namespace chim {
         }
     }
 
+    void ChatView::readSpectator() {
+        // Asked once per opening and kept for the page load it was asked for, like the LLM Model.
+        const auto page = domGeneration;
+        const bool queued = ApiClient::get().get(std::string("/api/v1/edit/config/") + SPECTATOR_KEY, [page](const ApiResponse& argResponse) {
+            ViewSupport::onGameThread([page, status = argResponse.status, body = argResponse.body]() {
+                if (page != domGeneration || spectatorWriting) {
+                    return;
+                }
+                const auto item = body.is_object() ? body.value("item", nlohmann::json()) : nlohmann::json();
+                const auto value = item.is_object() ? item.value("value", nlohmann::json()) : nlohmann::json();
+                spectatorKnown = status == 200 && item.value("key", std::string()) == SPECTATOR_KEY && value.is_boolean();
+                if (spectatorKnown) {
+                    spectatorOn = value.get<bool>();
+                    spectatorStored = item.value("source", std::string()) == "global";
+                } else {
+                    spdlog::warn("chat_spectator_unknown status={}", status);
+                }
+                showSpectator({});
+            });
+        });
+        if (!queued) {
+            spectatorKnown = false;
+            showSpectator({});
+        }
+    }
+
+    void ChatView::onSpectatorCommand(const nlohmann::json& argEnabled) {
+        // The server changes the value only while the one this opening read is still stored.
+        if (!argEnabled.is_boolean()) {
+            spdlog::warn("chat_command_ignored action=spectator reason=not_boolean");
+            showSpectator({});
+            return;
+        }
+        const bool wanted = argEnabled.get<bool>();
+        if (!spectatorKnown || spectatorWriting) {
+            showSpectator(spectatorWriting ? "The last Spectator change is still waiting for the server." : "The server has not reported Spectator yet.");
+            return;
+        }
+        if (wanted == spectatorOn) {
+            showSpectator({});
+            return;
+        }
+        nlohmann::json body = {{"present", true}, {"value", wanted},
+            {"expected", {{"present", spectatorStored}, {"value", spectatorStored ? nlohmann::json(spectatorOn) : nlohmann::json()}}}};
+        spectatorWriting = true;
+        const bool queued = ApiClient::get().patch(std::string("/api/v1/edit/config/") + SPECTATOR_KEY, std::move(body),
+            [wanted](const ApiResponse& argResponse) {
+                const auto& answer = argResponse.body;
+                const auto item = answer.is_object() ? answer.value("item", nlohmann::json()) : nlohmann::json();
+                const bool saved = argResponse.status == 200 && item.is_object() && item.value("key", std::string()) == SPECTATOR_KEY &&
+                    item.value("value", nlohmann::json()) == wanted && item.value("source", std::string()) == "global";
+                ViewSupport::onGameThread([wanted, saved, status = argResponse.status]() {
+                    spectatorWriting = false;
+                    spdlog::info("chat_spectator_saved enabled={} saved={} status={}", wanted, saved, status);
+                    if (saved) {
+                        spectatorOn = wanted;
+                        spectatorStored = true;
+                        showSpectator({});
+                        return;
+                    }
+                    // A refused or unclear answer: what the server now holds is read again and shown.
+                    showSpectator("The server did not change Spectator.");
+                    readSpectator();
+                });
+            },
+            // A load withdraws the change before it is sent; the answer then reads the value again.
+            LoadEpoch::current(), []() { return true; });
+        if (!queued) {
+            spectatorWriting = false;
+            showSpectator("The Spectator change could not be sent. Try again.");
+        }
+    }
+
+    void ChatView::showSpectator(const std::string& argProblem) {
+        // null tells the page the value is unknown or waiting, so the switch stays disabled rather than guessing.
+        callPage(SET_SPECTATOR_FUNCTION, nlohmann::json{{"page", domPageId}, {"opening", std::to_string(openingSequence)},
+                                             {"enabled", spectatorKnown && !spectatorWriting ? nlohmann::json(spectatorOn) : nlohmann::json()},
+                                             {"problem", argProblem}}
+                                             .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace));
+    }
+
     void ChatView::onDeleteCommand(const std::string& argAction, const nlohmann::json& argCommand, std::uint64_t argToken, std::uint64_t argOriginEpoch) {
         // The page asks only after the player pressed twice. The result goes to the Recent Context as a
         // system line, and to the page so it can take the deleted lines out and free its controls.
@@ -1327,6 +1409,9 @@ namespace chim {
         // The LLM Model is a server setting that may have changed elsewhere, so each opening reads it again.
         showModelMode({});
         readModelMode();
+        // So is Spectator.
+        showSpectator({});
+        readSpectator();
         // So is whether this place has a stored visual description: a capture may have stored one since.
         readVisualContext();
         // And the standing scene note, which another opening or the server's page may have changed.
@@ -1425,6 +1510,9 @@ namespace chim {
         } else if (action == "vanillaDialogue") {
             const auto enabled = command.find("enabled");
             onVanillaDialogue(enabled != command.end() ? *enabled : nlohmann::json());
+        } else if (action == "spectator") {
+            const auto enabled = command.find("enabled");
+            onSpectatorCommand(enabled != command.end() ? *enabled : nlohmann::json());
         } else if (action == "cancel") {
             if (token != argOriginEpoch) {
                 spdlog::info("chat_command_refused action=cancel reason=other_game");

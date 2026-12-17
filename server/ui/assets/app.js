@@ -53,7 +53,7 @@
         ['favorite',params => params.set('filter[npc_favorite]','1'),'Favorites','','⭐'],
         ['dynamic',params => params.set('filter[dynamic_profile]','1'),'Dynamic profile','','♻️'],
         ['locked',params => params.set('filter[lock_profile]','1'),'Locked','','🔒'],
-        ['middle_term',params => params.append('npc_own[]','middle_term'),'Middle-term memory','NPCs whose own setting turns Middle Term Memory on (inherited values do not count)','📃'],
+        ['middle_term',params => params.append('npc_own[]','middle_term'),'Recollections','NPCs whose own setting turns Recollections on (inherited values do not count)','📃'],
         ['auto_greeting',params => params.append('npc_own[]','auto_greeting'),'Auto Greeting','NPCs whose own setting turns Auto Greeting on (inherited values do not count)','👋'],
         ['created',params => params.set('npc_unbound','1'),'Created here','NPCs with no game actor: created or imported in this editor','🧬'],
     ];
@@ -317,12 +317,15 @@
     const playerVoiceSection = '<section class="panel player-voice-defaults" aria-labelledby="player-voice-title">'
         + '<h2 id="player-voice-title">Voice</h2>'
         + '<p class="muted player-card-note">Used in every playthrough. Each setting saves on its own.</p>'
-        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in generated speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#narration-inline">Dialogue › Stage directions</a>.</p>`
+        + `<p class="muted player-card-note" data-player-inline-link>Marked *text* and stage directions in your own speech are set in <a href="${escapeHtml(uiBase)}/configuration?tab=settings&amp;settings_tab=prompt-rechat#group-global-prompt-rechat-Your-speech">Conversations › Player Voice</a>.</p>`
         + '<div id="player-voice"><p class="muted" role="status">Loading voice settings…</p></div></section>';
     // Every Player page state opens with the same short title. The character name under it is read-only game data.
+    // Its actions box gets Export and Import once the Voice card has read its settings (renderPlayerVoice).
     const playerHeading = (name = '') => '<div class="page-header chim-page-head player-page-head"><h1 class="chim-page-head-title" tabindex="-1">Player</h1>'
         + '<p class="chim-page-head-note">Your character in each playthrough: stats, diary and voice</p>'
-        + `<p class="player-name" id="player-name"${name ? '' : ' hidden'}>${escapeHtml(name)}</p></div>`;
+        + `<p class="player-name" id="player-name"${name ? '' : ' hidden'}>${escapeHtml(name)}</p>`
+        + '<div class="chim-page-head-actions" data-player-transfer></div></div>'
+        + '<p class="muted player-transfer-status" role="status" data-player-transfer-status></p>';
     // The installation's player name (shell data-player-name) stands in only for an active or unknown playthrough.
     const shellPlayerName = () => String(shell.dataset.playerName || '').trim();
 
@@ -526,12 +529,13 @@
     // The character facts the game reported, read-only. The player's name cannot be changed here. The save ID sits under Details.
     const playerSaveDetails = (save) => {
         const facts = [['Character', save.character_name], ['Race', save.character_race],
-            ['Level', Number.isInteger(save.character_level) && save.character_level > 0 ? String(save.character_level) : '']];
+            ['Level', Number.isInteger(save.character_level) && save.character_level > 0 ? String(save.character_level) : ''],
+            ['Voice', save.character_voice_type]];
         return `<div class="player-save-details">
             <dl class="player-save-facts" aria-label="From the game (read-only)">
                 ${facts.map(([term, value]) => `<div><dt>${term}</dt><dd>${escapeHtml(value || 'Not reported yet')}</dd></div>`).join('')}
             </dl>
-            <p class="muted player-save-source">Character name, race and level come from the game and cannot be edited here.</p>
+            <p class="muted player-save-source">Character name, race, level and voice come from the game and cannot be edited here.</p>
             <details class="save-scope-details"><summary>Details</summary><span class="mono">Save ID: ${escapeHtml(save.playthrough_id)}</span></details>
         </div>`;
     };
@@ -1084,7 +1088,7 @@
     // Guard unsaved drafts before replacing the current editor.
     const leaveBackground = () => {
         const unsaved = [backgroundDirty() && 'the player background', relationshipDirty() && 'the relationship', (settingsDirty() || profileRecordDirty()) && 'settings', npcRecordDirty() && 'the NPC editor', npcRelationshipsPending() && 'a relationship change',
-            npcMemoryDirty() && (npcMemoryHeld() ? 'an unsettled middle-term memory save' : 'the middle-term memory edit'),
+            npcMemoryDirty() && (npcMemoryHeld() ? 'a pending save for Recollections' : 'the edit to Recollections'),
             window.ChimPlayerDiary?.dirty() && 'the Player diary switches', window.ChimNpcPlans?.dirty() && 'the NPC schedule or task draft'].filter(Boolean);
         if (unsaved.length && !window.confirm(`Leave ${unsaved.join(' and ')}? Your unsaved changes will be lost.`)) return false;
         background = null;
@@ -1142,10 +1146,10 @@
         const savedParts = ['background', ...(withStyle ? ['style'] : []), ...(withAppearance ? ['appearance'] : [])];
         const saveLabel = compact ? 'Save character'
             : `Save ${savedParts.slice(0, -1).join(', ')}${savedParts.length > 1 ? ' and ' : ''}${savedParts[savedParts.length - 1]}`;
-        const audienceName = (knownByAll) => (compact ? (knownByAll ? 'Shared with nearby NPCs' : 'Private') : (knownByAll ? 'Known by all' : 'Private'));
+        const audienceName = (knownByAll) => (compact ? (knownByAll ? 'Shared with the NPC you talk to' : 'Private') : (knownByAll ? 'Known by all' : 'Private'));
         // The words messages use for the text and the description.
         const textName = compact ? 'biography' : 'background';
-        const audienceLabel = compact ? 'Share biography with nearby NPCs' : 'Known by all';
+        const audienceLabel = compact ? 'Share biography with the NPC you talk to' : 'Known by all';
         const appearanceName = compact ? 'appearance' : 'physical description';
         const token = ++backgroundToken;
         const counter = (id) => `<p id="${id}" class="muted player-count"></p>`;
@@ -1159,7 +1163,7 @@
                         <label for="background-text">Biography</label>
                         <textarea id="background-text" class="prose" rows="9" readonly aria-describedby="background-count background-help"></textarea>
                         ${counter('background-count')}
-                        ${withAudience ? `<label class="checkbox player-audience" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with nearby NPCs</label>` : ''}
+                        ${withAudience ? `<label class="checkbox player-audience" for="background-audience"><input id="background-audience" type="checkbox" disabled> Share biography with the NPC you talk to</label>` : ''}
                     </div>
                     ${withAppearance || withStyle ? `<div class="player-character-field">
                         ${withAppearance ? `<label for="background-appearance">Appearance</label>
@@ -1167,7 +1171,7 @@
                         <textarea id="background-appearance" class="prose" rows="4" readonly aria-describedby="background-appearance-count background-appearance-help"></textarea>
                         ${counter('background-appearance-count')}` : ''}
                         ${withStyle ? `<label for="background-style">Speech style</label>
-                        <p class="muted player-help" id="background-style-help">Used by Respeech. Blank uses the biography.</p>
+                        <p class="muted player-help" id="background-style-help">How you talk. Used by Respeech, Auto Chat, in-character dialogue choices and your diary. Blank uses the biography alone.</p>
                         <textarea id="background-style" class="prose" rows="4" readonly aria-describedby="background-style-count background-style-help"></textarea>
                         ${counter('background-style-count')}` : ''}
                     </div>` : ''}
@@ -1209,7 +1213,7 @@
                 <p id="background-audience-help">On: eligible NPCs near you may know this background. Off: it stays private;
                     no NPC is given it and only the private narrator may use it. Either way, Player Respeech can still use it to rewrite your own lines.</p>` : ''}
                 ${withStyle ? `<label for="background-style">Speech style</label>
-                <p id="background-style-help">Used for Player Respeech playback when it is enabled. Leave it blank to use the background instead.</p>
+                <p id="background-style-help">How your character talks. Used by Player Respeech, Auto Chat, in-character dialogue choices and the player diary. Leave it blank to use the background alone.</p>
                 <textarea id="background-style" class="prose" rows="4" readonly aria-describedby="background-style-count background-style-help"></textarea>
                 <div id="background-style-count" class="muted"></div>` : ''}
                 ${withAppearance ? `<label for="background-appearance">Physical description</label>
@@ -3972,6 +3976,7 @@
 
     // Shared configuration summaries contain labels and presence flags, never API key material.
     const connectorSummaryHtml = (connectors) => Object.entries(connectors || {}).map(([name, item]) => {
+        if (name === 'Middle-term consolidation') name = 'Recollections';
         const sources = { profile: 'This profile', npc_profile: 'NPC profile', default_profile: 'Application default profile',
             global: 'Global setting', default: 'Built-in default', fallback: 'Built-in fallback connector', disabled: 'Disabled', selected: 'Saved selection', unset: 'No connector selected',
             llm_global: 'Default background model', category: 'Category override', invalid_mode: 'Invalid conversation mode' };
@@ -4057,7 +4062,7 @@
                 const saved = entry.override.value;
                 const missing = entry.override.present && !choices.some((option) => Number(option.id) === saved);
                 return '<select name="value">'
-                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a JEV connector' : 'Saved selection is invalid or missing') + '</option>' : '')
+                    + (missing ? '<option value="invalid" selected disabled>' + (jevOnly ? 'Choose a decision connector' : 'Saved selection is invalid or missing') + '</option>' : '')
                     + '<option value="">' + (entry.key === backgroundDefault ? 'Unset' : jevOnly ? 'Off' : 'Inherit') + '</option>'
                     + choices.map((option) => '<option value="' + Number(option.id) + '"' + (Number(option.id) === saved ? ' selected' : '') + '>'
                         + escapeHtml(connectorOption(option)) + '</option>').join('')
@@ -4179,7 +4184,7 @@ ${escapeHtml(value)}</textarea>`;
             + routeRow(modeKey, 'Active chat mode')
             + unavailable(['Narrator dialogue'])
             + '</section><section class="routing-section"><h2>Background models</h2>'
-            + '<h3>Decisions</h3>' + routeRow('llm.decisions_connector_id', 'Decisions connector (JEV)')
+            + '<h3>Decisions</h3>' + routeRow('llm.decisions_connector_id', 'Decision connector')
             + unavailable(['Speech targeting', 'Scene classification', 'Quest-intent classification'])
             + '<h3>Player respeech</h3>' + routeRow('llm.player_respeech_connector_id', 'Player respeech model')
             + '<h3>Auto Chat</h3>' + routeRow('llm.player_auto_chat_connector_id', 'Auto Chat model')
@@ -4412,14 +4417,15 @@ ${escapeHtml(value)}</textarea>`;
     const playerVoiceText = {
         'player.tts': ['Speak my lines', 'Reads your own lines aloud.'],
         'player.tts_connector_id': ['Voice service', 'The TTS connector for your lines.'],
-        'player.voice_id': ['Voice ID', 'Blank uses the voice fallback.'],
+        'player.respeech': ['Respeech', 'Rewords your voiced lines in your character’s speech style before they are spoken. Needs Speak my lines.'],
+        'player.voice_id': ['Voice ID', 'Blank uses your character’s own game voice, from race and sex, as NPCs do.'],
         'player.tts_filter_preset': ['Voice filter', 'Applied after synthesis. If it fails, the plain line plays.'],
-        'player.menu_voice': ['Voice my dialogue choices', 'Speaks the choice you pick in the vanilla dialogue menu before the NPC answers.'],
+        'player.menu_voice': ['Voice my dialogue choices', 'Speaks the choice you pick in the vanilla dialogue menu before the NPC answers. Needs Speak my lines.'],
         'player.menu_voice_mode': ['Dialogue choice wording', 'In character rewords the choice with the respeech model; the menu text is unchanged.'],
         'player.menu_voice_wait': ['NPC answer timing', 'When the NPC starts answering a voiced choice.'],
         'player.menu_voice_skip_goodbye': ['Skip goodbye choices', 'Back and other navigation is never voiced.'],
         'player.menu_voice_cold_wait_ms': ['Wait for an unready choice (ms)', '0 to 5000. After this the NPC answers without your voice.'],
-        'player.auto_chat': ['Auto Chat', 'Turns an Auto Chat instruction into a spoken player line. Off sends the instruction as typed.'],
+        'player.auto_chat': ['Auto Chat', 'The chat’s Auto Chat mode (or a ** line) writes your spoken line from a short instruction. Off refuses those lines; nothing is said.'],
         'player.elevenlabs.model_id': ['Model', ''],
         'player.elevenlabs.speed': ['Speed', '0.7 to 1.2. Blank uses the default.'],
         'player.elevenlabs.stability': ['Stability', '0 to 1. Blank uses the default.'],
@@ -4430,7 +4436,7 @@ ${escapeHtml(value)}</textarea>`;
         'player.elevenlabs.language_code': ['Language', 'Two letters, such as en. Blank lets the model detect it.'],
     };
     // The rows shown at once; every other voice setting sits under More voice options.
-    const playerMainVoiceKeys = ['player.tts', 'player.tts_connector_id', 'player.voice_id', 'player.menu_voice'];
+    const playerMainVoiceKeys = ['player.tts', 'player.tts_connector_id', 'player.voice_id', 'player.respeech', 'player.menu_voice'];
     // ElevenLabs request values for the player's lines (player.elevenlabs.*). They are never generic rows: the Player
     // page shows them only when the configuration read carries player_provider_settings, which the playback route that
     // sends them adds. Without it they stay saved and untouched, and nothing on this page edits them.
@@ -4455,7 +4461,7 @@ ${escapeHtml(value)}</textarea>`;
             return;
         }
         if (token !== pageToken || !container.isConnected) return;
-        const definitions = state.entities.find((entry) => entry.name === 'config')?.settings.filter((entry) => entry.group === 'player' && entry.key !== 'player.respeech' && !movedPlayerRows.includes(entry.key)) || [];
+        const definitions = state.entities.find((entry) => entry.name === 'config')?.settings.filter((entry) => entry.group === 'player' && !movedPlayerRows.includes(entry.key)) || [];
         const provider = usablePlayerProvider(config.player_provider_settings) ? config.player_provider_settings : null;
         const connectorKey = 'player.tts_connector_id', modelKey = 'player.elevenlabs.model_id';
         const languageKey = 'player.elevenlabs.language_code', tagsKey = 'player.elevenlabs.v3_audio_tags';
@@ -4734,6 +4740,63 @@ ${escapeHtml(value)}</textarea>`;
         }
         layout();
         settingsDirty = () => container.isConnected && rows.some((row) => row.busy || changed(row));
+
+        // Export and Import: the character of the open save (when one is open) and these voice settings, without the
+        // voice service connector, which belongs to this server. Imported values stay unsaved edits until saved.
+        const actions = page.querySelector('[data-player-transfer]');
+        const transferStatus = page.querySelector('[data-player-transfer-status]');
+        if (!actions || !transferStatus || !window.ChimSettingsTransfer?.bindValues) return;
+        const transferRows = rows.filter((row) => row.key !== connectorKey);
+        const limits = state.entities.find((entry) => entry.name === 'playthrough')?.background;
+        const characterCard = () => (background?.view.text.isConnected && page.contains(background.view.text) && background.saved ? background : null);
+        window.ChimSettingsTransfer.bindValues({
+            scope: 'player', toolbar: actions, status: transferStatus, definitions, keys: new Set(transferRows.map((row) => row.key)),
+            characterLimits: { background: limits?.max_length, speech_style: limits?.speech_style_max_length, appearance: limits?.appearance_max_length },
+            read: () => {
+                const settings = {}, defaults = [];
+                for (const row of transferRows) {
+                    if (row.saved.present) settings[row.key] = row.saved.value;
+                    else defaults.push(row.key);
+                }
+                const saved = characterCard()?.saved;
+                const character = saved ? Object.fromEntries(['background', 'speech_style', 'appearance', 'bio_known_by_all']
+                    .filter((field) => saved[field] !== undefined).map((field) => [field, saved[field]])) : null;
+                return { settings, defaults, ...(character ? { character } : {}) };
+            },
+            mayImport: () => {
+                if (!backgroundDirty() && !settingsDirty()) return true;
+                transferStatus.textContent = 'Save or undo your unsaved changes before importing.';
+                return false;
+            },
+            stage: ({ values, character, skipped }) => {
+                let staged = 0;
+                for (const [key, { present, value }] of values) {
+                    const row = rowOf(key);
+                    if (!row || row.busy) continue;
+                    row.mode = present ? 'override' : 'inherit';
+                    show(row, present ? asText(value) : inheritedText(row));
+                    paint(row);
+                    if (!changed(row)) continue;
+                    staged += 1;
+                    setStatus(row, 'Imported. Save to apply.');
+                    if (row.group !== 'main' && moreDetails) moreDetails.open = true;
+                }
+                if (!character) return staged;
+                const card = characterCard();
+                if (!card || card.phase !== 'ready') {
+                    skipped.push('character (open a save to import it)');
+                    return staged;
+                }
+                const { view } = card;
+                if (character.background !== undefined) view.text.value = character.background;
+                if (view.style && character.speech_style !== undefined) view.style.value = character.speech_style;
+                if (view.appearance && character.appearance !== undefined) view.appearance.value = character.appearance;
+                if (view.audience && character.bio_known_by_all !== undefined) view.audience.checked = character.bio_known_by_all;
+                view.text.dispatchEvent(new Event('input'));
+                if (card.differs()) staged += 1;
+                return staged;
+            },
+        });
     };
 
     // npcResume reopens an NPC from a record just read, carrying the user's reviewed draft: { item, drafts, notice }.

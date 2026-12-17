@@ -144,7 +144,8 @@ namespace chim {
             spdlog::info("confirmation_view_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([generation]() { onDomReady(generation); });

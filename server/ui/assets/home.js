@@ -11,8 +11,8 @@
     window.addEventListener('pageshow', event => { if (event.persisted) enterAtTop(); });
     let disposed = false;
     let retireMods = null, retireSaves = null, manifestSequence = 0, manifestCountKnown = false;
-    const manifestController = new AbortController(), serverController = new AbortController();
-    window.addEventListener('pagehide', event => { if (!event.persisted) { disposed = true; manifestController.abort(); serverController.abort(); retireMods?.(); retireSaves?.(); retireServer?.(); } });
+    const manifestController = new AbortController();
+    window.addEventListener('pagehide', event => { if (!event.persisted) { disposed = true; manifestController.abort(); retireMods?.(); retireSaves?.(); } });
     const api = async (path, signal, headers = {}) => {
         const response = await fetch(root.dataset.apiBase + path,{signal,cache:'no-store',headers:{Accept:'application/json',...headers}});
         const data = await response.json();
@@ -25,98 +25,6 @@
     const closeOnBackdrop = (dialog, close) => dialog.addEventListener('click', event => {
         const box = dialog.getBoundingClientRect();
         if (event.target === dialog && (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom)) close();
-    });
-
-    // Saved installation record: the version strip and its dialog. Never a live check, never a playthrough identity.
-    const serverVersion = root.querySelector('[data-server-version]'), serverOpen = root.querySelector('[data-server-open]');
-    let serverRecord, serverProblem = '', serverSequence = 0, retireServer = null;
-    const verifyServer = value => {
-        if (value.scope !== 'installation_record' || typeof value.available !== 'boolean') throw new Error('The saved server record could not be verified.');
-        if (!value.available) {
-            if (value.server !== null) throw new Error('The empty server record could not be verified.');
-            return null;
-        }
-        const item = value.server;
-        if (!item || !Number.isSafeInteger(item.id) || typeof item.version !== 'string' || typeof item.release_name !== 'string'
-            || item.version.length > 510 || item.release_name.length > 510 || [...item.version].length > 255 || [...item.release_name].length > 255 || ![null,'ok','pending'].includes(item.status)
-            || (item.release_date !== null && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(item.release_date))
-            || (item.status_checked_at !== null && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z$/.test(item.status_checked_at))) throw new Error('The saved server record could not be verified.');
-        return item;
-    };
-    // Only the newest read may change the strip; an older answer is discarded.
-    const readServer = async signal => {
-        const token = ++serverSequence;
-        try {
-            const value = await api('/server/recorded-status',signal);
-            if (disposed || token !== serverSequence) return false;
-            serverRecord = verifyServer(value); serverProblem = '';
-            serverVersion.textContent = serverRecord ? 'Server: ' + (serverRecord.version || 'version not recorded') : 'Server: no saved record';
-            return true;
-        } catch (error) {
-            if (!disposed && token === serverSequence && error.name !== 'AbortError') {
-                serverProblem = error.message;
-                if (serverRecord === undefined) serverVersion.textContent = 'Server: saved record unavailable';
-            }
-            throw error;
-        }
-    };
-    // The first read stays shared while pending so an early dialog waits for it instead of issuing another GET.
-    let serverFirst = readServer(serverController.signal).finally(() => { serverFirst = null; });
-    serverFirst.catch(() => {});
-    serverOpen.addEventListener('click', () => {
-        if (disposed || retireServer) return;
-        const dialog = document.createElement('dialog');
-        dialog.className = 'home-server-dialog home-catalog-dialog'; dialog.setAttribute('aria-labelledby','home-server-heading');
-        dialog.innerHTML = '<header><h2 id="home-server-heading">Recorded server</h2><button type="button" class="home-close" data-close aria-label="Close">&times;</button></header><p>Saved release and check information for this installation. Current service and game status are not checked here.</p><div data-record></div><nav class="home-pager" aria-label="Saved record"><p data-status role="status"></p><button type="button" data-refresh>Refresh saved record</button></nav>';
-        document.body.append(dialog);
-        let closed = false, controller = null;
-        const refresh = dialog.querySelector('[data-refresh]'), status = dialog.querySelector('[data-status]');
-        const paint = () => {
-            const item = serverRecord;
-            const record = dialog.querySelector('[data-record]');
-            if (item === undefined) {
-                // The failure reason lives only in the dialog status line, never here as well.
-                record.innerHTML = serverFirst ? '<p>Reading saved server record…</p>' : '<p data-state="error">The saved server record has not been read.</p>';
-                return;
-            }
-            record.innerHTML = item === null ? '<p>No saved server record.</p>' : `<dl class="home-kv"><div><dt>Recorded version</dt><dd>${escape(item.version || 'Not recorded')}</dd></div><div><dt>Release name</dt><dd>${escape(item.release_name || 'Not recorded')}</dd></div><div><dt>Release date</dt><dd>${escape(item.release_date ?? 'Not recorded')}</dd></div><div><dt>Recorded check result</dt><dd>${escape(item.status ?? 'Not available')}</dd></div><div><dt>Check time (UTC)</dt><dd>${escape(item.status_checked_at?.replace('T',' ').replace('Z',' UTC') ?? 'Not recorded')}</dd></div></dl>`;
-        };
-        const close = () => {
-            if (closed) return;
-            closed = true; controller?.abort(); dialog.close(); dialog.remove(); retireServer = null;
-            if (!disposed) serverOpen.focus();
-        };
-        retireServer = close;
-        dialog.querySelector('[data-close]').addEventListener('click',close);
-        dialog.addEventListener('cancel',event => { event.preventDefault(); close(); });
-        closeOnBackdrop(dialog,close);
-        // Only a manual refresh, or the first read this dialog waited for, announces success.
-        refresh.addEventListener('click', async () => {
-            if (closed || refresh.disabled) return;
-            refresh.disabled = true; status.removeAttribute('data-state'); status.textContent = 'Reading saved server record…';
-            controller = new AbortController();
-            try {
-                const current = await readServer(controller.signal);
-                if (!closed && current) { paint(); status.textContent = 'Saved record refreshed.'; }
-            } catch (error) {
-                if (!closed && error.name !== 'AbortError') { status.dataset.state = 'error'; status.textContent = 'Saved record not refreshed. ' + sentence(error.message) + ' Refresh to retry.'; }
-            } finally { if (!closed) refresh.disabled = false; }
-        });
-        paint();
-        if (!serverFirst && serverRecord === undefined) { status.dataset.state = 'error'; status.textContent = 'Saved record not read. ' + (serverProblem ? sentence(serverProblem) + ' ' : '') + 'Refresh to retry.'; }
-        if (serverFirst) {
-            // Settles this dialog only; a closed dialog ignores the answer and a reopened one waits on the same read.
-            refresh.disabled = true; status.textContent = 'Reading saved server record…';
-            serverFirst.then(() => {
-                if (closed) return;
-                paint(); status.textContent = serverRecord === undefined ? '' : 'Saved record read.';
-            }, error => {
-                if (closed) return;
-                paint();
-                if (error.name !== 'AbortError') { status.dataset.state = 'error'; status.textContent = 'Saved record not read. ' + sentence(error.message) + ' Refresh to retry.'; }
-            }).finally(() => { if (!closed) refresh.disabled = false; });
-        }
-        dialog.showModal(); dialog.querySelector('[data-close]').focus();
     });
 
     // Detected Mods: server-wide latest manifest, independent of active-playthrough widget reads.
@@ -423,7 +331,7 @@
         if (detail) status.insertAdjacentHTML('beforeend', ` <small>${escape(detail)}</small>`);
         character.textContent = 'Player name not recorded'; character.dataset.source = 'none';
         const eventLog = root.querySelector('[data-event-log]');
-        eventLog.href = root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'eventlog',playthrough:scope});
+        eventLog.href = root.dataset.uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'events',playthrough:scope});
         eventLog.hidden = false;
         const query = values => new URLSearchParams({'filter[playthrough_id]':scope,...values});
         const events = async values => {

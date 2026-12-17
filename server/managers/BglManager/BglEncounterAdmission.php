@@ -9,7 +9,7 @@
  * six game hours. Busy is an encounter still in pending, resolving, applying or
  * loot_pending. Schedule is a run in travelling, waiting, active or releasing, or a
  * pending travel or ensure. Party is the donor cycle's with-the-player skip: an NPC
- * in the player's party is not given a background encounter. The event log's party
+ * in the player's party is not given a background encounter. The recorded event's party
  * column is not read here.
  *
  * A pass is only consent. queued and executed stay false: nothing is stored, sent

@@ -193,10 +193,15 @@
             <button type="button" data-forget-all>Forget all…</button>
             <button type="button" data-history>History</button>
             <button type="button" data-sync>Sync now…</button>`;
-        timeline.prepend(bar);
+        const manage = document.createElement('details');
+        manage.className = 'memory-manage';
+        manage.innerHTML = '<summary>Manage memories</summary>';
+        manage.append(bar);
+        timeline.querySelector('.memory-summary').after(manage);
         const selected = () => [...timeline.querySelectorAll('[data-select]:checked')].map(box => box.dataset.select);
         const sync = () => {
             const n = selected().length;
+            if (n) manage.open = true;
             for (const [key, label] of [['forget', 'Forget'], ['restore', 'Restore']]) {
                 const button = bar.querySelector(`[data-${key}-selected]`);
                 button.disabled = n === 0;
@@ -222,7 +227,7 @@
             view.body.innerHTML = '<p role="status">Counting…</p>';
             try {
                 const preview = await edits(scope, 'clear-npc/preview', 'POST', {character_id: Number(knownBy)});
-                view.body.innerHTML = `<p>${escape(preview.name)} forgets ${preview.private} private memor${preview.private === 1 ? 'y' : 'ies'} and is taken off ${preview.shared} shared one${preview.shared === 1 ? '' : 's'} (others who were there keep them). Diaries, events and digests are not changed. History can undo this.</p>
+                view.body.innerHTML = `<p>${escape(preview.name)} forgets ${preview.private} private memor${preview.private === 1 ? 'y' : 'ies'} and is taken off ${preview.shared} shared one${preview.shared === 1 ? '' : 's'} (others who were there keep them). Diaries, events and recollections are not changed. History can undo this.</p>
                     <label class="event-edit-check">Type <strong>${escape(preview.name)}</strong> to confirm <input type="text" data-typed autocomplete="off" spellcheck="false"></label>`;
                 const go = dangerButton('Forget everything');
                 go.disabled = true;
@@ -283,7 +288,7 @@
                     view.body.innerHTML = '<p>Memories are written for the playthrough the game has loaded. Load this playthrough in game to sync it.</p>';
                     return;
                 }
-                view.body.innerHTML = `<p>The memory workers run now instead of at their next turn: they summarize new events, copy diaries and letters, embed memories and update digests. They only do what is missing, so pressing this twice costs nothing extra. Summaries and digests use your memory connectors.</p>
+                view.body.innerHTML = `<p>The memory workers run now instead of at their next turn: they summarize new events, copy diaries and letters, embed memories and update recollections. They only do what is missing, so pressing this twice costs nothing extra. Summaries and recollections use your memory connectors.</p>
                     <ul class="event-edit-list">${status.workers.map(w => `<li>${escape(w.label)}: ${w.pending === null ? 'unknown' : escape(w.pending)} waiting</li>`).join('')}</ul>
                     <p class="${status.supervisor === 'running' ? 'muted' : 'error'}">${escape(supervisor)}</p>`;
                 const go = document.createElement('button');
@@ -340,11 +345,11 @@
         bar.className = 'event-actions memory-edit-actions';
         bar.innerHTML = latest
             ? '<button type="button" data-digest-edit>Edit latest</button><button type="button" data-digest-regenerate>Regenerate latest…</button><button type="button" data-digest-rebuild>Rebuild all…</button>'
-            : '<button type="button" data-digest-create>Write a first digest</button>';
+            : '<button type="button" data-digest-create>Write initial recollections</button>';
         panel.querySelector('h2')?.after(bar);
         const editor = (title, text, opener, send) => {
             const view = modal(title, opener);
-            view.body.innerHTML = `<label class="memory-edit-field">Digest text<textarea data-text rows="10">${escape(text)}</textarea></label>`;
+            view.body.innerHTML = `<label class="memory-edit-field">Recollections<textarea data-text rows="10">${escape(text)}</textarea></label>`;
             const save = document.createElement('button');
             save.type = 'button';
             save.className = 'btn-primary';
@@ -355,22 +360,22 @@
                 try {
                     await send(view.body.querySelector('[data-text]').value);
                     view.close();
-                    toast('Digest saved.');
+                    toast('Recollections saved.');
                     reload();
                 } catch (error) {
                     view.result.className = 'error';
-                    view.result.textContent = error.status === 409 ? 'The digest changed meanwhile. Close and open it again.' : error.message;
+                    view.result.textContent = error.status === 409 ? 'The latest version changed meanwhile. Close and open it again.' : error.message;
                     save.disabled = false;
                 }
             });
         };
-        bar.querySelector('[data-digest-edit]')?.addEventListener('click', event => editor('Edit latest digest', latest.text, event.currentTarget,
+        bar.querySelector('[data-digest-edit]')?.addEventListener('click', event => editor('Edit latest recollections', latest.text, event.currentTarget,
             text => call(path, 'PATCH', {expected_gamets: String(latest.gamets), expected_text: latest.text, text}, marker)));
-        bar.querySelector('[data-digest-create]')?.addEventListener('click', event => editor('Write a first digest', '', event.currentTarget,
+        bar.querySelector('[data-digest-create]')?.addEventListener('click', event => editor('Write initial recollections', '', event.currentTarget,
             text => call(path, 'POST', {text}, marker)));
         bar.querySelector('[data-digest-rebuild]')?.addEventListener('click', event => {
-            const view = modal('Rebuild all digests', event.currentTarget);
-            view.body.innerHTML = `<p>All ${digests.length} stored digest${digests.length === 1 ? '' : 's'} of this NPC are removed, and the middle-term worker writes a new one on its next run, as for an NPC that never had one. It reads at most 100 memories per digest and leaves forgotten memories out. This uses the middle-term connector.</p>
+            const view = modal('Rebuild all recollections', event.currentTarget);
+            view.body.innerHTML = `<p>All ${digests.length} stored version${digests.length === 1 ? '' : 's'} of this NPC’s recollections will be removed, and the Recollections worker writes a new one on its next run, as for an NPC that never had one. It reads at most 100 memories per version and leaves forgotten memories out. This uses the Recollections connector.</p>
                 <p class="muted">The removed texts are kept in the edit audit, not in the NPC.</p>`;
             const go = dangerButton('Remove all and rebuild');
             view.footer.prepend(go);
@@ -379,18 +384,18 @@
                 try {
                     const result = await edits(scope, `digests/${encodeURIComponent(characterId)}/rebuild`, 'POST', {expected_gamets: String(latest.gamets)});
                     view.close();
-                    toast(`Removed ${result.removed} digest${result.removed === 1 ? '' : 's'}; the worker writes a new one on its next run.`);
+                    toast(`Removed ${result.removed} version${result.removed === 1 ? '' : 's'}; the worker writes a new one on its next run.`);
                     reload();
                 } catch (error) {
                     view.result.className = 'error';
-                    view.result.textContent = error.status === 409 ? (error.message === 'not_active' ? 'Digests can only be rebuilt for the loaded playthrough.' : 'The digests changed meanwhile. Nothing was removed.') : message(error);
+                    view.result.textContent = error.status === 409 ? (error.message === 'not_active' ? 'Recollections can only be rebuilt for the loaded playthrough.' : 'The recollections changed meanwhile. Nothing was removed.') : message(error);
                     go.disabled = false;
                 }
             });
         });
         bar.querySelector('[data-digest-regenerate]')?.addEventListener('click', event => {
-            const view = modal('Regenerate latest digest', event.currentTarget);
-            view.body.innerHTML = `<p>The latest digest is removed. The middle-term worker then writes it again on its next run from the memories after the previous digest, leaving out forgotten memories. This uses the middle-term connector.</p>
+            const view = modal('Regenerate latest recollections', event.currentTarget);
+            view.body.innerHTML = `<p>The latest version of this NPC’s recollections is removed. The Recollections worker then writes it again on its next run from the memories after the previous version, leaving out forgotten memories. This uses the Recollections connector.</p>
                 <p class="muted">The removed text is not kept; copy it first if you may want it back.</p>`;
             const go = dangerButton('Remove and regenerate');
             view.footer.prepend(go);
@@ -401,11 +406,11 @@
                     // Wake the memory workers so the new digest does not wait for the next turn; failure only delays it.
                     edits(scope, 'sync', 'POST', {}).catch(() => {});
                     view.close();
-                    toast('Latest digest removed; the worker writes a new one on its next run.');
+                    toast('Latest version removed; the worker writes a new one on its next run.');
                     reload();
                 } catch (error) {
                     view.result.className = 'error';
-                    view.result.textContent = error.status === 409 ? 'The digest changed meanwhile. Nothing was removed.' : error.message;
+                    view.result.textContent = error.status === 409 ? 'The latest version changed meanwhile. Nothing was removed.' : error.message;
                     go.disabled = false;
                 }
             });

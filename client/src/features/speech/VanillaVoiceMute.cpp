@@ -2,17 +2,23 @@
 
 #include "features/speech/VanillaVoiceMute.h"
 #include "skyrim/PluginForms.h"
+#include "skyrim/SpeakerEligibility.h"
 #include "skyrim/GameTask.h"
 
 #include <algorithm>
 #include <vector>
 
 namespace chim {
-    void VanillaVoiceMute::mute(RE::Actor* argActor) {
+    void VanillaVoiceMute::mute(RE::Actor* argActor, bool argOverrideScene) {
         // 1. Remember the base's own voice type the first time one of its actors is muted.
         // 2. Swap in the silent voice, then stop a vanilla line the actor already started, because
         //    the swap only keeps the engine from picking new lines.
         if (!argActor || argActor->IsPlayerRef()) {
+            return;
+        }
+        // Scene Safety: a scene or vanilla dialogue owns this voice; silencing it would cut the game's own lines.
+        if (const auto* reason = argOverrideScene ? nullptr : SpeakerEligibility::busyReason(*argActor)) {
+            spdlog::debug("vanilla_voice_mute_skipped actor={:08X} reason={}", argActor->GetFormID(), reason);
             return;
         }
         auto* base = argActor->GetActorBase();
@@ -24,6 +30,9 @@ namespace chim {
             std::lock_guard lock(mutex);
             pending.erase(argActor->GetFormID());
             holds.erase(argActor->GetFormID());
+            if (argOverrideScene) {
+                sceneOverrides.insert(argActor->GetFormID());
+            }
             if (!actors.emplace(argActor->GetFormID(), base->GetFormID()).second) {
                 return;
             }
@@ -45,6 +54,7 @@ namespace chim {
             std::lock_guard lock(mutex);
             pending.erase(argActorId);
             holds.erase(argActorId);
+            sceneOverrides.erase(argActorId);
             const auto actor = actors.find(argActorId);
             if (actor == actors.end()) {
                 return;
@@ -71,6 +81,7 @@ namespace chim {
             actors.clear();
             pending.clear();
             holds.clear();
+            sceneOverrides.clear();
         }
         for (const auto& [baseId, muted] : restored) {
             restoreBase(baseId, muted.originalVoiceId);
@@ -228,14 +239,23 @@ namespace chim {
 
     void VanillaVoiceMute::stopLine(RE::FormID argActorId) {
         // Main thread: the actor may have been unmuted or unloaded since the line began.
+        bool overrideScene = false;
         {
             std::lock_guard lock(mutex);
             if (!actors.contains(argActorId)) {
                 return;
             }
+            overrideScene = sceneOverrides.contains(argActorId);
         }
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(argActorId);
         if (!actor || !actor->Is3DLoaded()) {
+            return;
+        }
+        // Scene Safety: the game started a scene or vanilla dialogue line after the mute. It keeps the line,
+        // and the voice comes back for the lines after it.
+        if (const auto* reason = overrideScene ? nullptr : SpeakerEligibility::busyReason(*actor)) {
+            unmute(argActorId);
+            spdlog::info("vanilla_line_kept actor={:08X} reason={}", argActorId, reason);
             return;
         }
         actor->StopCurrentDialogue();

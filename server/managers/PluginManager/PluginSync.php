@@ -14,7 +14,7 @@
  * The file list is what the game generates: one "<sha256>  <path>" line per
  * file, sorted by path in byte order, LF line ends. Its SHA-256 is the folder
  * hash. Authors do not ship it; on the wire it travels as the reserved path
- * "checksums.sha256" (docs/plugins/sync.md in CHIM_4).
+ * "checksums.sha256" (client/docs/plugins/sync.md in CHIM_4).
  *
  * Every failure the game must act on is a PluginSyncException carrying
  * the HTTP status and wire error code. The API script holds a database

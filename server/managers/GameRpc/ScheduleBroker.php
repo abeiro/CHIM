@@ -19,6 +19,7 @@ final class ScheduleBroker
     public const APPLY = 'schedule.task.apply';
     public const STATUS = 'schedule.task.status';
     public const RELEASE = 'schedule.task.release';
+    public const ARRIVE = 'schedule.task.arrive';
 
     // The witness notify-server stamps on a socket when it accepts the connection.
     private const WITNESS = '/\Anw[0-9a-f]{32}\z/';
@@ -165,6 +166,24 @@ final class ScheduleBroker
         int $timeoutMs
     ): array {
         return $this->sendTask(self::RELEASE, $playthroughId, $sessionId, $witness, $operationToken, [], $timeoutMs);
+    }
+
+    /**
+     * Asks the game once to finish the scheduled travel held by this token off-screen, as Background Life does.
+     *
+     * The game moves the NPC to its marker only while neither is near the player. An
+     * older game answers unknown_method.
+     *
+     * @return array<string, mixed>
+     */
+    public function arrive(
+        string $playthroughId,
+        string $sessionId,
+        string $witness,
+        string $operationToken,
+        int $timeoutMs
+    ): array {
+        return $this->sendTask(self::ARRIVE, $playthroughId, $sessionId, $witness, $operationToken, [], $timeoutMs);
     }
 
     /**

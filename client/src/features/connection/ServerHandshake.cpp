@@ -13,6 +13,7 @@
 #include "features/dialogue/DirectorSceneRequest.h"
 #include "features/dialogue/OpenMic.h"
 #include "features/plugins/PluginSync.h"
+#include "features/bgl/BglNavGraph.h"
 #include "features/interact/InteractCompositions.h"
 #include "features/interact/InteractPower.h"
 #include "features/interact/InteractRun.h"
@@ -633,6 +634,8 @@ namespace chim {
         if (result.state == State::Compatible) {
             VanillaQuestDialogue::get().refreshSettings("connect");
             QuestMilestones::get().onHandshake();
+            // The navmesh graph is checked with each compatible server, and uploaded when it does not have it.
+            BglNavGraph::get().onServerReady();
         }
         // Open mic reads its settings from a server that reports them, and stops for any other answer.
         OpenMic::get().refreshSettings("connect");

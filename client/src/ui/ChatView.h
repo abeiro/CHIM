@@ -39,6 +39,9 @@ namespace chim {
         static constexpr auto DELETE_RESULT_FUNCTION = "chim4ChatDeleteResult";
         static constexpr auto SET_VISUAL_CONTEXT_FUNCTION = "chim4ChatSetVisualContext";
         static constexpr auto SET_VANILLA_DIALOGUE_FUNCTION = "chim4ChatSetVanillaDialogue";
+        static constexpr auto SET_SPECTATOR_FUNCTION = "chim4ChatSetSpectator";
+        // The server setting behind the Spectator switch: NPCs act as if the player were not there.
+        static constexpr auto SPECTATOR_KEY = "player.spectator";
         // The server setting behind the LLM Model control, the one the Info HUD shows as LLM mode.
         static constexpr auto MODEL_KEY = "llm.conversation_mode";
         // The server's chat modes come with the setting (its "modes" list); rotate is always offered beside them.
@@ -92,7 +95,7 @@ namespace chim {
         // Version 38 adds the Who answers NPCs/Narrator tabs ({"action": "narratorPick"}); version 39 the standing
         // scene note ({"action": "standingNoteSave" | "standingNoteClear"}); version 41 moves Make this an NPC to the
         // CHIM menu and the scene note to the Description tab. An older page lacks them.
-        static constexpr auto PAGE_VERSION = "44";
+        static constexpr auto PAGE_VERSION = "45";
         static constexpr auto PAGE_CHECK_SCRIPT = "String(window.chim4ChatVersion) + '/' + window.chim4ChatPageId";
 
         // Receives the text the player sent and the ready epoch captured when PrismaUI delivered it,
@@ -242,6 +245,12 @@ namespace chim {
         // The Vanilla Dialogue switch (game thread): uses argEnabled when it is a boolean and a game is
         // being played, then tells the page the value in use (null without a game).
         static void onVanillaDialogue(const nlohmann::json& argEnabled);
+        // The Spectator switch (game thread), a server setting like the LLM Model. readSpectator asks the server
+        // for it each opening; onSpectatorCommand changes it only while the value read is still stored; showSpectator
+        // tells the page the value in use (null when unknown) and argProblem when a change did not happen.
+        static void readSpectator();
+        static void onSpectatorCommand(const nlohmann::json& argEnabled);
+        static void showSpectator(const std::string& argProblem);
 
         // The page was loaded or reloaded (game thread): forgets the previous page, closes the window if
         // it was open and checks the new page's version. argGeneration is the page load PrismaUI reported;
@@ -260,7 +269,8 @@ namespace chim {
         // Speaking, see onContinue), {"action":"sceneNote"|"sceneNoteQuery",...}
         // {"action":"soulgaze","kind","token","opening"} (Describe Scene, or with kind "capture" or "portrait" the
         // Capture Visual Description and Update Targeted NPC Portrait actions), {"action":"vanillaDialogue",
-        // "enabled","opening"} (the per-save Vanilla Dialogue switch), {"action":"sceneNote"|"sceneNoteQuery",...}
+        // "enabled","opening"} (the per-save Vanilla Dialogue switch), {"action":"spectator","enabled","opening"}
+        // (the Spectator switch), {"action":"sceneNote"|"sceneNoteQuery",...}
         // (a public Director scene note, see onSceneNote). A command of an earlier opening or page is ignored.
         // argOriginEpoch is LoadEpoch::ready() and argGeneration the newest page load when PrismaUI delivered it. Any
         // command counts only if no page load was reported since or is still waiting to be taken in; a
@@ -329,6 +339,11 @@ namespace chim {
         static inline bool                modelStored = false;
         static inline bool                modelKnown = false;
         static inline bool                modelWriting = false;
+        // Spectator state, game thread only, kept like the LLM Model's.
+        static inline bool                spectatorOn = false;
+        static inline bool                spectatorStored = false;
+        static inline bool                spectatorKnown = false;
+        static inline bool                spectatorWriting = false;
         static inline bool                contextVisible = true;
         // Changes on each opening and page load; the page echoes it, so a command or outcome of an
         // earlier opening cannot send, close or clear anything in a newer one.

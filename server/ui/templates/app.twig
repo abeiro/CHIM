@@ -53,7 +53,8 @@
 {% endif %}
 {% endblock %}
 {% block scripts %}
-{% if player_page %}<script src="{{ ui_base_path|e }}/assets/settings-controls.js"></script>{% endif %}
+{% if player_page %}<script src="{{ ui_base_path|e }}/assets/settings-controls.js"></script>
+<script src="{{ ui_base_path|e }}/assets/settings-transfer.js"></script>{% endif %}
 
 <script src="{{ ui_base_path|e }}/assets/voice-preview.js"></script>
 <script src="{{ ui_base_path|e }}/assets/npc-favorites.js"></script>

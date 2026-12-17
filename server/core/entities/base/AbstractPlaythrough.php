@@ -67,6 +67,10 @@ class AbstractPlaythrough
     #[ORM\Column(name: 'character_race', type: 'text', options: ['default' => ''])]
     protected string $characterRace = '';
 
+    // The lowercase editor ID of the character's voice type; the player's voice while Voice ID is blank.
+    #[ORM\Column(name: 'character_voice_type', type: 'text', options: ['default' => ''])]
+    protected string $characterVoiceType = '';
+
     #[ORM\Column(name: 'character_level', type: 'integer', nullable: true)]
     protected ?int $characterLevel = null;
 
@@ -185,6 +189,14 @@ class AbstractPlaythrough
     public function getCharacterRace(): string
     {
         return $this->characterRace;
+    }
+
+    /**
+     * Returns the lowercase voice type editor ID the game last reported for the character, empty until it did.
+     */
+    public function getCharacterVoiceType(): string
+    {
+        return $this->characterVoiceType;
     }
 
     /**

@@ -4,9 +4,9 @@
 // (SendContextEvent, RequestTurn, SetMouthBusy, IsMouthBusy) and InteractActions (the Interact chooser's actions).
 //
 // Mod events sent here: CHIM_Ready, CHIM_PluginsReady, CHIM_ServerConnected, CHIM_ServerLost, CHIM_Confirmed,
-// CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken, PluginSync
-// CHIM_PluginRemoved and PluginTurns CHIM_PluginTurnResult, through sendModEvent. CHIM_SpeechStarted and
-// CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
+// CHIM_Plugin_<snake>_<name>, CHIM_MenuOpened and CHIM_MenuClosed. SpeakerManager sends CHIM_LineSpoken and
+// CHIM_LineEmotion, PluginSync CHIM_PluginRemoved and PluginTurns CHIM_PluginTurnResult, through sendModEvent.
+// CHIM_SpeechStarted and CHIM_SpeechStopped stay with CHIM_Helpers, unchanged.
 // The C++ interface for other SKSE plugins (ChimCppApi) calls the same natives.
 
 #pragma once
@@ -39,6 +39,8 @@ namespace chim {
         static constexpr auto SERVER_LOST_EVENT = "CHIM_ServerLost";
         static constexpr auto CONFIRMED_EVENT = "CHIM_Confirmed";
         static constexpr auto LINE_SPOKEN_EVENT = "CHIM_LineSpoken";
+        // An NPC line's emotion for DCMF, sent only with [LipSync] DCMFEmotions on (SpeakerManager).
+        static constexpr auto LINE_EMOTION_EVENT = "CHIM_LineEmotion";
         static constexpr auto MENU_OPENED_EVENT = "CHIM_MenuOpened";
         static constexpr auto MENU_CLOSED_EVENT = "CHIM_MenuClosed";
         static constexpr auto PLUGIN_REMOVED_EVENT = "CHIM_PluginRemoved";

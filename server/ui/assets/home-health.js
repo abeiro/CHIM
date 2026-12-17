@@ -53,7 +53,7 @@
         let state = 'pending', text = 'Checking…';
         if (items.some(item => item.state === 'error')) { state = 'error'; text = problems === 1 ? '1 problem' : problems + ' problems'; }
         else if (problems) { state = 'warn'; text = problems === 1 ? '1 thing needs attention' : problems + ' things need attention'; }
-        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'All systems go'; }
+        else if (settled) { state = 'ok'; text = items.length ? 'Ready · ' + items.length + (items.length === 1 ? ' tip' : ' tips') : 'Systems Nominal'; }
         overall.dataset.state = state;
         overall.querySelector('[data-overall-text]').textContent = text;
     };
@@ -149,11 +149,6 @@
             if (Number.isSafeInteger(count)) set('bgl', count > 0 ? 'ok' : 'warn', 'On', count + ' NPCs enrolled');
         });
     });
-    const keys = quiet(read(apiRoot + '/health/api-keys-configured')).then(result => {
-        if (result?.ok && result.data?.api_keys_configured === 0) {
-            action('keys', 'warn', 'No API keys saved', 'Cloud AI services need a key; local services do not.', '/configuration?tab=keys', 'API Keys');
-        }
-    });
 
     // Game: the latest recorded event of the active playthrough. Recorded activity, not a live connection.
     const game = new Promise(resolve => {
@@ -182,18 +177,6 @@
         resolve();
     }, 15000));
 
-    // Locations: raises an alert only when the game should send its location export again. Older servers lack the route.
-    const locations = quiet(read(apiRoot + '/locations/sync-status')).then(result => {
-        const data = result?.data;
-        if (!result?.ok || data?.type !== 'locations.sync_status' || !data.needs_sync) return;
-        const reasons = {
-            empty: 'No game locations synced',
-            never_exported: 'Locations never exported',
-            load_order_changed: 'Load order changed since the last location export',
-        };
-        action('locations', 'warn', reasons[data.reason] ?? 'Locations need a sync', 'Load a save so the game sends its location export again.', '/configuration?tab=locations', 'Locations');
-    });
-
     // Only a confirmed missing import explains blocked dialogue. Older servers may lack the status route.
     const catalog = quiet(read(apiEdit + '/oghma-catalog/status')).then(result => {
         if (result?.ok && result.data?.status === 'oghma_catalog_not_imported') {
@@ -201,26 +184,59 @@
         }
     });
 
-    Promise.all([server, connectors, keys, locations, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
+    Promise.all([server, connectors, catalog, Promise.race([game, gameTimeout])]).finally(() => { settled = true; paint(); });
 
-    // Test LLM: one short request to the saved dialogue model, only when pressed.
-    const test = root.querySelector('[data-health-test]'), testResult = root.querySelector('[data-health-test-result]');
-    test?.setAttribute('title', 'Sends one short request to the dialogue model');
-    test?.addEventListener('click', async () => {
+    // Keep the last report available without sending another paid request.
+    const test = root.querySelector('[data-health-test]'), report = root.querySelector('[data-health-test-result]');
+    const dialog = root.querySelector('.home-models');
+    const summary = dialog.querySelector('[role=status]'), rows = dialog.querySelector('ul');
+    report.addEventListener('click', () => dialog.showModal());
+    test.addEventListener('click', async () => {
         if (disposed || test.disabled) return;
-        test.disabled = true; testResult.textContent = 'Testing…';
-        const result = await quiet(read(apiRoot + '/health/llm'));
-        if (disposed || !result) return;
-        test.disabled = false;
-        const tile = tiles.get('llm');
-        if (result.ok && result.data?.llm === 'ok') {
-            testResult.textContent = 'AI answered ✓';
-            clear('llm-test');
-            if (tile) { tile.dataset.state = 'ok'; tile.querySelector('[data-sub]').textContent = 'Test passed just now'; }
-        } else {
-            testResult.textContent = 'Test failed';
-            if (tile) { tile.dataset.state = 'error'; tile.querySelector('[data-sub]').textContent = 'Test failed just now'; }
-            action('llm-test', 'error', 'The AI model did not answer', 'Check the connector, its API key and the request log.', '/?section=control&tab=requests', 'Request Logs');
+        test.disabled = true;
+        report.hidden = false;
+        report.textContent = 'Testing…';
+        summary.textContent = 'Testing each active connector once…';
+        rows.replaceChildren();
+        dialog.showModal();
+        try {
+            const response = await fetch(apiRoot + '/health/llm', {
+                method: 'POST', signal: controller.signal, body: '{}',
+                headers: {'Content-Type': 'application/json', 'X-Chim-Request': 'reply-models'},
+            });
+            if (response.status === 429) {
+                report.textContent = 'Test busy';
+                summary.textContent = 'Another connector test is running. Try again shortly.';
+                return;
+            }
+            const data = response.ok && await response.json();
+            if (!Array.isArray(data?.results) || !data.results.length) throw new Error();
+            const results = data.results;
+            const passed = results.filter(row => row.status === 'pass').length;
+            const failed = results.filter(row => row.status === 'fail').length;
+            const skipped = results.length - passed - failed;
+            const missing = !data.dialogue_ready;
+            report.textContent = failed ? `${failed} failed` : missing ? 'Check dialogue' : `${passed} passed`;
+            summary.textContent = `${passed} passed · ${failed} failed · ${skipped} skipped`;
+            rows.innerHTML = results.map(row => {
+                const status = {pass: '✓ Passed', fail: '✗ Failed', skip: 'Skipped'}[row.status];
+                const model = [row.name, row.model].filter(Boolean).join(' · ');
+                return `<li><strong>${escape(row.roles.join(' · '))}</strong>
+                    <span data-outcome="${escape(row.status)}">${escape(status)}${Number.isFinite(row.ms) ? ' · ' + row.ms + ' ms' : ''}</span>
+                    ${model ? `<div>${escape(model)}</div>` : ''}
+                    ${row.message ? `<div>${escape(row.message)}</div>` : ''}</li>`;
+            }).join('');
+            if (failed || missing) {
+                action('llm-test', 'error', missing ? 'The main dialogue model did not answer' : 'A reply model did not answer',
+                    'Open the test results for details.', '/configuration?tab=settings&settings_tab=global-connectors', 'AI Models');
+            } else {
+                clear('llm-test');
+            }
+        } catch {
+            report.textContent = 'Test unavailable';
+            summary.textContent = 'Could not run the test. Check the server connection and retry.';
+        } finally {
+            test.disabled = false;
         }
     });
 })();

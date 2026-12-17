@@ -17,6 +17,7 @@ namespace Chim\Managers\ContextManager;
 use Chim\Core\Entities\System\ContextEvent;
 use Chim\Lib\PlayerName;
 use Chim\Managers\ActionsManager\DirectorScenePerformance;
+use Chim\Managers\ConfigManager\ConfigManager;
 use Chim\Managers\ContextManager\Normalizer\DialogueEventNormalizer;
 use Chim\Managers\ReferenceResolver\RuntimeId;
 use InvalidArgumentException;
@@ -113,8 +114,9 @@ final class DialogueEventRecorder
     /**
      * Records one line of a Director scene the game reported as delivered, as spoken, and returns its event.
      *
-     * The whole cast and the player witness it, so every NPC of the scene remembers it. No message ID is kept: one
-     * queued plan carries every line of the scene.
+     * The whole cast and the player witness it, so every NPC of the scene remembers it. In spectator mode
+     * (player.spectator) the player is not there: the cast alone witnesses it, and a line the plan addressed to the
+     * player is recorded as said aloud by its speaker. No message ID is kept: one queued plan carries every line of the scene.
      *
      * @param array<string, mixed> $plan The stored plan: playthrough_id, chain_id and cast.
      * @param array<string, mixed> $line Its spoken line.
@@ -124,6 +126,17 @@ final class DialogueEventRecorder
     public function recordSceneLine(array $plan, array $line, string $requestId, int $gamets, int $gametm, ?array $hearers = null): ContextEvent
     {
         $delivery = is_array($line[DirectorScenePerformance::DELIVERY] ?? null) ? $line[DirectorScenePerformance::DELIVERY] : [];
+        $spectating = (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true;
+        $present = $hearers ?? $plan['cast'];
+        $addressee = $line['listener_rid'] ?? RuntimeId::PLAYER;
+        $addresseeName = PlayerName::forDisplay();
+        if ($spectating) {
+            $present = array_values(array_filter($present, static fn (mixed $actor): bool => ($actor['rid'] ?? null) !== RuntimeId::PLAYER));
+            $addressee = $line['listener_rid'] ?? $line['speaker_rid'];
+            $addresseeName = $line['listener_rid'] === null ? $line['speaker_name'] : $addresseeName;
+        } else {
+            $present[] = ['rid' => RuntimeId::PLAYER];
+        }
         $event = $this->contextManager->record(self::npcReplyInput(
             $plan['playthrough_id'],
             [
@@ -131,11 +144,11 @@ final class DialogueEventRecorder
                 'gametm' => $gametm,
                 'chain_id' => $plan['chain_id'],
                 'routing' => ['listener_name' => $line['speaker_name']],
-                'dialogue' => ['speaker_name' => PlayerName::forDisplay()],
-                'actors' => ['present' => [...($hearers ?? $plan['cast']), ['rid' => RuntimeId::PLAYER]]],
+                'dialogue' => ['speaker_name' => $addresseeName],
+                'actors' => ['present' => $present],
             ],
             $requestId,
-            $line['listener_rid'] ?? RuntimeId::PLAYER,
+            $addressee,
             $line['speaker_rid'],
             [
                 'text' => $line['text'],

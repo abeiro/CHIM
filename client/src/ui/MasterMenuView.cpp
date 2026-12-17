@@ -22,6 +22,7 @@
 #include "ui/UtilitiesView.h"
 #include "ui/ViewSupport.h"
 #include "net/ServerSocket.h"
+#include "features/bgl/BglRoster.h"
 #include "net/ApiClient.h"
 #include "features/connection/ConnectionNotice.h"
 #include "features/connection/ServerHandshake.h"
@@ -137,7 +138,8 @@ namespace chim {
             spdlog::warn("master_menu_disabled reason=prisma_missing");
             return;
         }
-        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView) {
+        view = api(prisma)->CreateView(VIEW_PATH, [](PrismaView argView) {
+            UiHost::scalePage(argView);
             // Counted here, not on the game thread, so the old page is refused from this moment on.
             const auto generation = latestDomGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([generation]() { onDomReady(generation); });
@@ -538,6 +540,8 @@ namespace chim {
             npc = {{"name", Text::limit(Text::from(actor->GetDisplayFullName()), 128)},
                 {"race", race ? Text::limit(Text::from(race->GetFullName()), 64) : std::string()},
                 {"location", location ? Text::limit(Text::from(location->GetFullName()), 96) : std::string()},
+                {"settingsId", managed && agent->characterId > 0 && actor->HasKeywordString("ActorTypeNPC") &&
+                    !actor->IsDead() ? std::to_string(agent->characterId) : ""},
                 {"managed", managed}, {"active", managed && agent->active}, {"follower", actor->IsPlayerTeammate()},
                 {"dead", actor->IsDead()}, {"portrait", UiHost::portraitFor(image, actor->GetHandle().native_handle())},
                 {"portraitUrl", BrowserView::portraitUrl({{"portrait_image_id", image}}, raceName)},
@@ -622,6 +626,81 @@ namespace chim {
             // A menu opened in another game only closes: its buttons never act on the new one.
             spdlog::info("master_menu_command_refused reason=other_game");
             close();
+        } else if (action == "wheelSettings" && npcWheelId != 0) {
+            // Bind every request to the actor shown at opening, even if a runtime form was reused.
+            const auto session = LoadEpoch::sessionOf(LoadEpoch::ready());
+            const auto agent = AgentRegistry::get().find(ReferenceResolver::toRid(npcWheelId));
+            auto* actor = RE::TESForm::LookupByID<RE::Actor>(npcWheelId);
+            const auto key = readText("key");
+            const auto reply = [argGeneration, opening = openingSequence, key](const nlohmann::json& argData) {
+                // A late reply cannot change another opening or a reloaded page.
+                if (!isOpen || opening != openingSequence || argGeneration != latestDomGeneration.load() ||
+                    argGeneration != domGeneration || openEpoch != LoadEpoch::current()) {
+                    return;
+                }
+                const auto result = nlohmann::json{{"opening", std::to_string(opening)}, {"key", key}, {"settings", argData}}
+                    .dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+                api(prisma)->InteropCall(view, "chim4WheelSettings", result.c_str());
+            };
+            if (!session || !agent || agent->state != Agent::State::MANAGED || agent->sessionId != session->sessionId ||
+                agent->characterId <= 0 || readText("id") != std::to_string(agent->characterId) || !actor || actor->IsDeleted() ||
+                actor->IsDead() || !actor->HasKeywordString("ActorTypeNPC") ||
+                (agent->actorHandle != 0 && agent->actorHandle != actor->GetHandle().native_handle()) ||
+                (ReferenceResolver::isRuntimeForm(npcWheelId) && agent->name != Text::from(actor->GetDisplayFullName()))) {
+                reply(nullptr);
+                return;
+            }
+            const auto path = "/api/v1/edit/npc/" + std::to_string(agent->characterId);
+            const auto receive = [reply, key, origin = *session](const ApiResponse& argResponse) {
+                // Older servers may return the whole catalog. Never forward that to the wheel.
+                const auto& body = argResponse.body;
+                const bool valid = argResponse.status == 200 && body.contains("wheel") &&
+                    (body["wheel"].is_null() || (body["wheel"].is_object() && body["wheel"].size() == 4 && body["wheel"].dump().size() <= 1024));
+                if (!valid) {
+                    spdlog::warn("npc_wheel_settings_failed status={}", argResponse.status);
+                }
+                ViewSupport::onGameThread([reply, origin, key, data = valid ? nlohmann::json{{"wheel", body["wheel"]}} : nlohmann::json(nullptr)]() {
+                    if (LoadEpoch::matches(origin)) {
+                        if (key == "bgl.enabled" && !data.is_null()) {
+                            BglRoster::synchronize();
+                        }
+                        reply(data);
+                    }
+                });
+            };
+            if (key.empty()) {
+                if (!ApiClient::get().get(path + "/settings?wheel=1", receive, session->localEpoch)) {
+                    reply(nullptr);
+                }
+                return;
+            }
+            // Only these four fields can be written. Never accept a path or arbitrary record from the page.
+            if (!command.contains("on") || !command.contains("expected")) {
+                reply(nullptr);
+                return;
+            }
+            const auto& value = command["on"];
+            const auto& expected = command["expected"];
+            if (!value.is_boolean()) {
+                reply(nullptr);
+                return;
+            }
+            auto target = path;
+            nlohmann::json body;
+            if (key == "dynamic_profile" && (expected.is_null() || expected == 0 || expected == 1)) {
+                body = {{"dynamic_profile", value.get<bool>() ? 1 : 0}, {"expected_dynamic_profile", expected}};
+            } else if ((key == "bgl.enabled" || key == "diary.auto.enabled" || key == "dialogue.private_thoughts.enabled") &&
+                expected.is_string() && expected.get_ref<const std::string&>().size() == 64) {
+                target += "/settings/" + key;
+                body = {{"present", true}, {"value", value}, {"expected", expected}};
+            } else {
+                reply(nullptr);
+                return;
+            }
+            if (!ApiClient::get().patch(target + "?wheel=1", std::move(body), receive, session->localEpoch,
+                    [origin = *session]() { return LoadEpoch::matches(origin); })) {
+                reply(nullptr);
+            }
         } else if (action == "creatorBack") {
             draftWorker.request_stop();
             creatorTicket.clear();

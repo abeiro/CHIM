@@ -159,19 +159,20 @@ final class BglLetterDAO
     /**
      * Returns the collected letters whose travel time has passed and that their NPC has not received yet, oldest first.
      *
-     * due_gamets is when the letter arrives: the collection's game time plus $delayGamets.
+     * due_gamets is when the letter arrives: the collection's game time plus $delayGamets. $offset skips that many
+     * letters of the list, for a caller that reads it page by page.
      *
      * @return list<array{id: int, recipient_character_id: int, due_gamets: int}>
      */
-    public static function findDueDeliveries(string $playthroughId, int $gamets, int $delayGamets, int $limit): array
+    public static function findDueDeliveries(string $playthroughId, int $gamets, int $delayGamets, int $limit, int $offset = 0): array
     {
         $rows = self::getInstance()->connection()->fetchAllAssociative(
             'SELECT l.id, l.recipient_character_id, c.gamets + :delay AS due_gamets FROM core_bgl_letter l '
             . "JOIN core_bgl_letter_courier_receipt c ON c.letter_id = l.id AND c.state = 'collected' "
             . 'WHERE l.playthrough_id = :playthrough AND l.author_character_id IS NULL AND l.recipient_character_id IS NOT NULL '
-            . 'AND c.gamets + :delay <= :gamets AND ' . self::lacks('l', self::RECEIVED) . ' ORDER BY c.gamets, l.id LIMIT :limit',
-            ['playthrough' => $playthroughId, 'gamets' => $gamets, 'delay' => $delayGamets, 'limit' => max(1, $limit)],
-            ['gamets' => ParameterType::INTEGER, 'delay' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER]
+            . 'AND c.gamets + :delay <= :gamets AND ' . self::lacks('l', self::RECEIVED) . ' ORDER BY c.gamets, l.id LIMIT :limit OFFSET :offset',
+            ['playthrough' => $playthroughId, 'gamets' => $gamets, 'delay' => $delayGamets, 'limit' => max(1, $limit), 'offset' => max(0, $offset)],
+            ['gamets' => ParameterType::INTEGER, 'delay' => ParameterType::INTEGER, 'limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER]
         );
 
         return array_map(static fn (array $row): array => [

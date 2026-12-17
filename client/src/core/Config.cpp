@@ -95,6 +95,7 @@ namespace chim {
             {"Context.NearbyDistance", "Context", "NearbyDistance", 1.0f, 100000.0f, 1.0f},
             {"Chat.ContextCorner", "Chat", "ContextCorner", 0.0f, 3.0f, 1.0f},
             {"Menu.InfoHudCorner", "Menu", "InfoHudCorner", 0.0f, 3.0f, 1.0f},
+            {"Menu.UiScale", "Menu", "UiScale", 100.0f, 200.0f, 10.0f},
             {"Seat.SearchRadius", "Seat", "SearchRadius", 100.0f, 8192.0f, 1.0f},
             {"Seat.DurationGameHours", "Seat", "DurationGameHours", 0.1f, 72.0f, 0.1f},
         };
@@ -531,6 +532,8 @@ namespace chim {
                 config.legacyConversation[key == "rechatoffwhilesneaking" ? "sneaking" : "combat"] = flag(value) ? "1" : "0";
             } else if (section == "dialogue" && key == "playermood") {
                 config.playerMood = lower(value);
+            } else if (section == "dialogue" && key == "scenesafety") {
+                config.sceneSafety = flag(value);
             } else if (section == "audio" && key == "volume") {
                 number(key, value, "Audio.Volume", config.audio.volume);
             } else if (section == "audio" && key == "headvoicevolume") {
@@ -633,6 +636,8 @@ namespace chim {
                 readCorner(key, value, config.contextCorner);
             } else if (section == "menu" && key == "infohudcorner") {
                 readCorner(key, value, config.infoHudCorner);
+            } else if (section == "menu" && key == "uiscale") {
+                number(key, value, "Menu.UiScale", config.menuUiScale);
             } else if (section == "chat" && key == "contextkey") {
                 readKey(key, value, config.chatContextKey);
             } else if (section == "menu" && key == "showinfohud") {
@@ -712,6 +717,8 @@ namespace chim {
                 number(key, value, "LipSync.Intensity", config.lipSync.intensity);
             } else if (section == "lipsync" && key == "betterfacialanimations") {
                 config.lipSync.betterFacialAnimations = flag(value);
+            } else if (section == "lipsync" && key == "dcmfemotions") {
+                config.lipSync.dcmfEmotions = flag(value);
             } else if (section == "dev" && key == "testinputfolder") {
                 config.devTestInputFolder = value;
             }
@@ -812,7 +819,7 @@ namespace chim {
             config.voice.microphoneDeviceId.empty() ? "default" : "configured", config.voice.openMicKey);
         spdlog::info("config_vision background={} use_soulgaze={} soulgaze_key={} soulgaze_gestures={}", config.visionBackground,
             config.visionUseSoulGaze, config.soulgazeKey, config.soulgazeGestures);
-        spdlog::info("config_dialogue player_mood={}", config.playerMood);
+        spdlog::info("config_dialogue player_mood={} scene_safety={}", config.playerMood, config.sceneSafety);
         spdlog::info("config_quests run_method={} max_distance={}", config.quests.vanillaDialogueRunMethod, config.quests.vanillaDialogueMaxDistance);
         spdlog::info("config_quest_milestones read_journal_entry={}", config.questMilestones.readJournalEntry);
         spdlog::info("config_inventory grab_key={}", config.inventoryGrabKey);

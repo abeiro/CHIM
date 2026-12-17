@@ -19,6 +19,7 @@
 #include "features/bgl/BglLetterNotes.h"
 #include "features/bgl/BglLocalMap.h"
 #include "features/bgl/BglMapTiles.h"
+#include "features/bgl/BglNavGraph.h"
 #include "features/bgl/BglRoster.h"
 #include "features/plugins/PluginActions.h"
 #include "features/plugins/ChimCppApi.h"
@@ -76,6 +77,8 @@
 #include "features/npcs/CharacterCreator.h"
 #include "features/npcs/ObjectNpcs.h"
 #include "features/orders/CompanionOrders.h"
+#include "features/schedule/NpcPlanRpc.h"
+#include "features/script/ScriptRpc.h"
 #include "features/schedule/ScheduleTask.h"
 #include "features/actions/CastSpellCapture.h"
 #include "features/actions/CastSpellExecute.h"
@@ -106,6 +109,7 @@
 #include "features/orders/MakeFollower.h"
 #include "features/trading/HireCarriage.h"
 #include "features/vision/AutoPortraits.h"
+#include "features/vision/ItemDescriptions.h"
 #include "features/vision/BackgroundVision.h"
 #include "features/vision/ManualCapture.h"
 #include "features/vision/Soulgaze.h"
@@ -264,6 +268,8 @@ namespace chim {
             DialogueActions::get().onPlayerUpdate();
             // The next automatic NPC headshot starts here, at most once a second. It returns at once when there is none.
             AutoPortraits::get().onPlayerUpdate();
+            // An item kept under the crosshair is asked about here, at most every 750 ms. It returns at once otherwise.
+            ItemDescriptions::get().onPlayerUpdate();
             VrHaptics::poll();
             Subtitles::pollTimedSubtitles();
             VrWrist::poll();
@@ -906,6 +912,8 @@ namespace chim {
                 // Vanilla quest dialogue: groups every topic by its owner quest now, and indexes the plugins'
                 // INFO records on a background thread, so no listing ever scans a file on the game thread.
                 QuestDialogue::get().buildIndex();
+                // Background Life travel times: the navmesh graph is copied now and completed on a background thread.
+                BglNavGraph::get().start();
                 // Companion orders, trading, the narrator welcome and the narrator book reading need the player
                 // update too, so select a source even when push-to-talk, orders and trading are all off.
                 {
@@ -1173,6 +1181,8 @@ namespace chim {
                 CompanionOrders::get().onGameStarted(true);
                 BglDrive::get().onGameStarted();
                 ScheduleTask::get().onGameStarted(true);
+                NpcPlanRpc::get().onGameStarted();
+                ScriptRpc::get().onGameStarted();
                 AgentRegistry::get().clear();
                 NpcRegistration::clearPending();
                 Soulgaze::get().cancel();
@@ -1197,6 +1207,8 @@ namespace chim {
                 CompanionOrders::get().onGameStarted(argMessage->data != nullptr);
                 BglDrive::get().onGameStarted();
                 ScheduleTask::get().onGameStarted(argMessage->data != nullptr);
+                NpcPlanRpc::get().onGameStarted();
+                ScriptRpc::get().onGameStarted();
                 if (!argMessage->data) {
                     spdlog::warn("game_load_failed");
                     break;

@@ -56,7 +56,7 @@ final class SettingsMigrationTest extends TestCase
         $config->set(self::GUIDANCE, 'Speak plainly.');
         $connection->insert('core_profiles', ['id' => 1, 'label' => 'Default', 'llm_primary_id' => 2, 'llm_secondary_id' => 3, 'tts_connector_id' => 7,
             'itt_connector_id' => 9, 'metadata' => json_encode(['settings' => [self::WORDS => 120, self::GUIDANCE => '', self::MIDDLE_TERM => ' on ',
-                ConfigManager::CONTEXT_INCLUDE_NEARBY_ITEMS => false, ConfigManager::CONTEXT_INCLUDE_BOOK_READ => false,
+                ConfigManager::CONTEXT_INCLUDE_TIME_SKIP => false, ConfigManager::CONTEXT_INCLUDE_BOOK_READ => false,
                 ConfigManager::DIALOGUE_REPLY_LANGUAGE => 'de']])]);
         $connection->insert('core_profiles', ['id' => 2, 'label' => 'Scholars', 'llm_tertiary_id' => 5, 'metadata' => '{}']);
         $connection->insert('core_profiles', ['id' => 3, 'label' => 'Unused', 'tts_connector_id' => 4, 'metadata' => json_encode(['settings' => [self::WORDS => 50]])]);

@@ -3,6 +3,7 @@
 
 #include <Windows.h>
 #include <cstddef>
+#include <cstring>
 #include <mutex>
 
 namespace chim {
@@ -44,5 +45,24 @@ namespace chim {
             }
         }
         return id;
+    }
+
+    const ph::Interface1* Phantasm::itemStills() {
+        // The size says whether the table reaches the functions added after its first build.
+        const auto* api = Phantasm::api();
+        return api && api->size >= offsetof(ph::Interface1, RequestItemStill) + sizeof(api->RequestItemStill) &&
+            api->RequestItemStill && api->CancelStill ? api : nullptr;
+    }
+
+    std::string Phantasm::centred(const ph::Still& argStill, unsigned argWidth, unsigned argHeight) {
+        // Rows are copied whole; the margins stay transparent black.
+        std::string rgba(static_cast<std::size_t>(argWidth) * argHeight * 4, '\0');
+        const auto left = (argWidth - argStill.width) / 2;
+        const auto top = (argHeight - argStill.height) / 2;
+        for (unsigned row = 0; row < argStill.height; ++row) {
+            std::memcpy(rgba.data() + (static_cast<std::size_t>(top + row) * argWidth + left) * 4,
+                argStill.rgba + static_cast<std::size_t>(row) * argStill.width * 4, static_cast<std::size_t>(argStill.width) * 4);
+        }
+        return rgba;
     }
 }

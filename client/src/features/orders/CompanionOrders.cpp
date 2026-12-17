@@ -33,6 +33,11 @@
 
 namespace chim {
     namespace {
+        // How far from the player the order's NPC may be when it applies: the talking distance, or a plan's own.
+        float reachOf(const CompanionOrderCommand& argCommand) {
+            return argCommand.maxDistance > 0.0f ? argCommand.maxDistance : DialogueRequests::MAX_LISTENER_DISTANCE;
+        }
+
         // The verb of a dialogue.result order, or nothing for any other value or type. "sit" and "sleep"
         // count only when that package set is qualified, so neither is taken from a plugin without it.
         std::optional<CompanionOrderCommand::Verb> verbOf(const nlohmann::json& argOrder, bool argSitSupported, bool argSleepSupported) {
@@ -349,14 +354,15 @@ namespace chim {
         return true;
     }
 
-    bool CompanionOrders::sceneEligible(RE::Actor& argListener, const LoadSession& argSession) {
+    bool CompanionOrders::sceneEligible(RE::Actor& argListener, const LoadSession& argSession, float argMaxDistance) {
         // The same world checks as offer(). The fence, the open offer and a queued order are left alone.
         auto* player = RE::PlayerCharacter::GetSingleton();
         if (!available.load() || !ActorCondition::onMainThread() || !player || !LoadEpoch::matches(argSession) || loading.load() || replaced.load() ||
             retained.load()) {
             return false;
         }
-        if (player->GetPosition().GetDistance(argListener.GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+        const float maxDistance = argMaxDistance > 0.0f ? argMaxDistance : DialogueRequests::MAX_LISTENER_DISTANCE;
+        if (player->GetPosition().GetDistance(argListener.GetPosition()) > maxDistance) {
             return false;
         }
         const RE::ObjectRefHandle handle(static_cast<RE::TESObjectREFR*>(&argListener));
@@ -1295,6 +1301,90 @@ namespace chim {
         return true;
     }
 
+    bool CompanionOrders::queuePlanFollow(RE::Actor& argActor, const LoadSession& argSession, bool argWalk) {
+        // queuePlayerOrder's Follow at the plan's distance; apply() checks everything again before any alias changes.
+        if (!sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan npc={:08X} walk={} reason=not_eligible", argActor.GetFormID(), argWalk);
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::FOLLOW;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.fence = fence.load();
+        command.playerOrder = !argWalk;
+        command.planOwned = argWalk;
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        queue(std::move(command));
+        return true;
+    }
+
+    bool CompanionOrders::queuePlanFollowActor(RE::Actor& argActor, RE::Actor& argTarget, const LoadSession& argSession) {
+        // The same checks as queuePlanFollow; apply() checks the target again (followTargetRefusal) before any alias changes.
+        const auto connection = ServerHandshake::get().followActorGeneration();
+        if (argTarget.IsPlayerRef() || !connection || !sceneEligible(argActor, argSession, PLAN_FOLLOW_DISTANCE)) {
+            spdlog::info("companion_order_not_queued source=npc_plan verb=follow_actor npc={:08X} reason=not_eligible", argActor.GetFormID());
+            return false;
+        }
+        CompanionOrderCommand command;
+        command.verb = CompanionOrderCommand::Verb::FOLLOW_ACTOR;
+        command.session = argSession;
+        command.actor = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argActor));
+        command.formId = argActor.GetFormID();
+        command.chainId = "player";
+        command.target = RE::ObjectRefHandle(static_cast<RE::TESObjectREFR*>(&argTarget));
+        command.targetFormId = argTarget.GetFormID();
+        command.connection = *connection;
+        command.fence = fence.load();
+        command.maxDistance = PLAN_FOLLOW_DISTANCE;
+        command.planOwned = true;
+        queue(std::move(command));
+        return true;
+    }
+
+    void CompanionOrders::endPlanOrder(const RE::ObjectRefHandle& argActor, RE::FormID argFormId) {
+        // A queued plan order would bind the NPC again after this, so it goes first. A pending change to an order
+        // the player gave is left to run; that order replaces the plan's anyway.
+        if (!available.load() || !ActorCondition::onMainThread() || loading.load() || replaced.load() || retained.load()) {
+            return;
+        }
+        {
+            std::lock_guard lock(mutex);
+            const auto removed = std::erase_if(queued, [&](const CompanionOrderCommand& argCommand) {
+                return argCommand.planOwned && argCommand.formId == argFormId && argCommand.actor == argActor;
+            });
+            commandQueued = !queued.empty();
+            if (removed > 0) {
+                spdlog::info("companion_order_cancelled reason=npc_plan_release npc={:08X} queued={}", argFormId, removed);
+            }
+        }
+        for (auto& slot : slots) {
+            if (slot.transition && slot.transition->command.formId == argFormId && slot.transition->command.actor == argActor) {
+                if (slot.transition->command.planOwned) {
+                    dropTransition(slot, ActionReceipts::Outcome::CANCELLED, "npc_plan_release", false);
+                }
+            } else if (slot.active && slot.active->planOwned && slot.active->formId == argFormId && slot.active->actor == argActor) {
+                endOrder(slot, "npc_plan_release");
+            }
+        }
+    }
+
+    bool CompanionOrders::holdsOtherOrder(RE::Actor& argActor, bool argFollowAllowed) const {
+        // An applied order, or the change a slot is waiting to make, that came from the player, a reply or a scene.
+        const auto formId = argActor.GetFormID();
+        return std::any_of(slots.begin(), slots.end(), [&](const Slot& argSlot) {
+            if (argSlot.transition && argSlot.transition->command.formId == formId) {
+                return !argSlot.transition->command.planOwned;
+            }
+            if (!argSlot.active || argSlot.active->formId != formId || argSlot.active->planOwned) {
+                return false;
+            }
+            return !(argFollowAllowed && argSlot.active->mode == OrderQuest::Mode::FOLLOW);
+        });
+    }
+
     bool CompanionOrders::requestHalt() {
         // Like the reset key, whatever the conversation was about to order is dropped first.
         if (!available.load()) {
@@ -1377,7 +1467,7 @@ namespace chim {
             refusal = "plugin_released";
         } else if (slot && (slot->cleanup || slot->blocked || slot->transition)) {
             refusal = "cleanup_pending";
-        } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+        } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > reachOf(argCommand)) {
             refusal = "actor_unavailable";
         } else if (route != FollowRoute::CHIM && (actor->IsDead() || actor->IsInCombat() || actor->IsCommandedActor())) {
             refusal = "actor_not_eligible";
@@ -1463,6 +1553,8 @@ namespace chim {
             return;
         }
         if (target.active && target.active->mode == OrderQuest::Mode::FOLLOW && argCommand.verb == CompanionOrderCommand::Verb::FOLLOW) {
+            // The same Follow given by the player or a reply is theirs from now on, so a plan no longer ends it.
+            target.active->planOwned = target.active->planOwned && argCommand.planOwned;
             spdlog::info("companion_order_unchanged verb=follow reason=already_following chain_id={}", argCommand.chainId);
             finishReceipt(argCommand, ActionReceipts::Outcome::APPLIED, "already_following");
             return;
@@ -1694,6 +1786,7 @@ namespace chim {
         }
         argSlot.active = ActiveOrder{argCommand.actor, argCommand.formId, wanted, argGeneration, sit};
         argSlot.active->sleep = sleep;
+        argSlot.active->planOwned = argCommand.planOwned;
         if (staysInPlace(*argSlot.active)) {
             holdFollower(argSlot, argActor);
         }
@@ -1773,7 +1866,7 @@ namespace chim {
         std::vector<SavedOrder> saved;
         for (std::size_t index = 0; index < slots.size(); ++index) {
             const auto& slot = slots[index];
-            if (!slot.active || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
+            if (!slot.active || slot.active->planOwned || slot.cleanup || slot.blocked || slot.transition || !slot.quest.isQualified()) {
                 continue;
             }
             const auto& active = *slot.active;
@@ -2013,7 +2106,7 @@ namespace chim {
             auto* actor = resolve(staged.command.actor, staged.command.formId);
             const bool disconnected = staged.generation <= disconnectRelease.load();
             if (argSlot.blocked || disconnected || !LoadEpoch::matches(staged.command.session) || !actor ||
-                argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE || heldElsewhere(*actor, &argSlot) ||
+                argPlayer.GetPosition().GetDistance(actor->GetPosition()) > reachOf(staged.command) || heldElsewhere(*actor, &argSlot) ||
                 !quest.isEligible(*actor, false)) {
                 spdlog::info("companion_order_refused verb={} reason=transition_ended chain_id={}", nameOf(staged.command.verb), staged.command.chainId);
                 if (!LoadEpoch::matches(staged.command.session) || disconnected) {
@@ -2022,7 +2115,7 @@ namespace chim {
                     }
                 } else if (argSlot.blocked) {
                     finishReceipt(staged.command, ActionReceipts::Outcome::FAILED, "release_refused");
-                } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > DialogueRequests::MAX_LISTENER_DISTANCE) {
+                } else if (!actor || argPlayer.GetPosition().GetDistance(actor->GetPosition()) > reachOf(staged.command)) {
                     finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "actor_unavailable");
                 } else if (heldElsewhere(*actor, &argSlot)) {
                     finishReceipt(staged.command, ActionReceipts::Outcome::REFUSED, "in_other_order_slot");
@@ -2073,9 +2166,26 @@ namespace chim {
         // CHIM's own alias is removed. Under a priority-100 quest, becoming or being a player teammate
         // does not end it: CHIM's packages outrank the follower system's, which takes over again after
         // the release. Under an earlier priority-10 set, becoming a player teammate ends it even with
-        // no other quest's alias, and any other quest's alias ends it.
-        if (actor->IsDead() || actor->IsCommandedActor() || actor->IsInCombat() || actor->GetCurrentScene() ||
-            (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) || quest.isShared(*actor)) {
+        // no other quest's alias, and any other quest's alias ends it. The log names which one took the NPC.
+        const char* takenBy = nullptr;
+        if (actor->IsDead()) {
+            takenBy = "dead";
+        } else if (actor->IsCommandedActor()) {
+            takenBy = "commanded";
+        } else if (actor->IsInCombat()) {
+            takenBy = "combat";
+        } else if (actor->GetCurrentScene()) {
+            takenBy = "scene";
+        } else if (actor->IsPlayerTeammate() && !quest.admitsTeammate(*actor)) {
+            takenBy = "teammate";
+        } else if (quest.isShared(*actor)) {
+            takenBy = "other_quest_alias";
+        }
+        if (takenBy) {
+            const auto* scene = actor->GetCurrentScene();
+            const auto* sceneQuest = scene ? scene->parentQuest : nullptr;
+            spdlog::info("companion_order_taken_over slot={} npc={:08X} by={} scene={:08X} scene_quest={:08X}", quest.slot(), actor->GetFormID(), takenBy,
+                scene ? scene->GetFormID() : 0, sceneQuest ? sceneQuest->GetFormID() : 0);
             endOrder(argSlot, "actor_taken_over");
             return;
         }

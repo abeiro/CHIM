@@ -1,13 +1,13 @@
 <?php
 
 /**
- * Deletes recorded events as undoable edits: the one removal path behind the Event Log and the in-game Chat page.
+ * Deletes recorded events as undoable edits: the one removal path behind Events and the in-game Chat page.
  *
  * Every delete goes through archiveAndDelete(): the events (and what cascades
  * from them) are kept as an edit branch (EditArchiveDAO), so Undo can put them
  * back, and one core_edit_audit row says who removed what. The in-game delete
  * (PrismaHistoryDelete, channel game) keeps its own narrow rules and calls it
- * for the rows it accepts; the Event Log (channel web) uses the rules below.
+ * for the rows it accepts; the Events page (channel web) uses the rules below.
  *
  * Web rules, for any event of one playthrough, at any game time:
  * - an event the game is still answering (dialogue_status pending) is kept (in_progress);
@@ -163,7 +163,7 @@ final class ContextEventRemoval
     }
 
     /**
-     * Returns the ids of the newest $count events of a playthrough, in Event Log order.
+     * Returns the ids of the newest $count events of a playthrough, in the order shown on the Events page.
      *
      * @return list<int>
      */

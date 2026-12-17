@@ -60,6 +60,7 @@ use Chim\Lib\PlayerName;
 use Chim\Managers\CharacterManager\ConditionObservation;
 use Chim\Managers\CharacterManager\SpellObservation;
 use Chim\Managers\CharacterManager\SkillObservation;
+use Chim\Managers\CharacterManager\NpcGameState;
 use Chim\Managers\CharacterManager\ActorPowerObservation;
 use Chim\Managers\CharacterManager\ActorVoiceState;
 use Chim\Managers\CharacterManager\FactionObservation;
@@ -245,7 +246,7 @@ const RELATIONSHIP_SCAN_MAX = 16;
 const CAPTURED_CONVERSATION_MODE = '_chim_conversation_mode';
 // One bounded wait before provider generation for optional live dialogue facts.
 const DIALOGUE_OBSERVATION_BUDGET_NS = 150_000_000;
-// The most characters of the NPC's newest requested diary entry the dialogue prompt receives.
+// The most characters of the NPC's newest requested or automatic diary entry the dialogue prompt receives.
 const LATEST_DIARY_CONTEXT_MAX_CHARS = 1200;
 
 if (($route ?? null) === 'dialogue/director') {
@@ -1245,6 +1246,15 @@ try {
     $originalEventId = $observation === null && !$silentTurn
         ? recordPlayerLine($session['playthrough_id'], $input, $request->requestId, $speakerRid, $listenerRid)
         : null;
+    // The addressed NPC keeps what the game read about it for this line (inventory, equipment, condition, skills, spells).
+    $listenerCharacterId = $admission['listener'] === null ? null : characterId($admission['listener']);
+    if ($listenerCharacterId !== null && $admission['listener']->rid === listenerRid($input)) {
+        try {
+            NpcGameState::record($listenerCharacterId, $input['gamets'], $inventory, $condition, $skillObservation, $spellObservation);
+        } catch (Throwable $exception) {
+            Logger::log(Logger::WARN, 'DialogueApi', "The game data of NPC {$listenerCharacterId} was not stored: {$exception->getMessage()}");
+        }
+    }
     // Captured before the reply is generated; the quest is evaluated only after the reply, so it never delays it.
     $questProgression = prepareQuestProgression($questOrigin, $originalEventId, $request->requestId, $listenerRid, $admission['listener']);
     processDialogue(
@@ -2923,7 +2933,7 @@ function processCompanionComment(
             return;
         }
         if ($plugin === null) {
-            $clean = npcReplyCleaner($config, (int) $input['speaker_character_id']);
+            $clean = npcReplyCleaner($config);
             $line = UnpromptedLine::read($clean === null ? $text : $clean($text));
         } else {
             // A plugin's line keeps its own limit exactly.
@@ -3129,7 +3139,9 @@ function directorSceneReply(
             $npcId,
             $line['speaker_name'],
             TurnKind::DIRECTOR,
-            ['instruction' => DirectorScenePerformance::turn($line, $said, $castNames, PlayerName::forDisplay()), 'situation' => ''],
+            ['instruction' => DirectorScenePerformance::turn(
+                $line, $said, $castNames, PlayerName::forDisplay(), (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true
+            ), 'situation' => ''],
             PromptManager::replyInstructions($language, DirectorScenePerformance::WORD_TARGET),
             $requestId
         );
@@ -3900,7 +3912,8 @@ function acceptRechat(array $wire): void
         $input += [
             'actors' => ['present' => rechatListeners($root, $speaker->rid, $rid->value)],
             // Kept apart from the actors so the follow-up's context event does not list the player as present.
-            'rechat_player' => $background ? null : rechatPlayer($root),
+            // In spectator mode the player is not there to be spoken to.
+            'rechat_player' => $background || (new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true ? null : rechatPlayer($root),
             'rechat_audience' => $root['request_payload']['rechat_audience'],
             'rechat_child_mode' => $root['request_payload']['rechat_mode'],
             'rechat_root' => $root['request_id'],
@@ -4089,6 +4102,11 @@ function sendAcceptedResponse(array $answer = ['type' => 'dialogue.accepted', 's
     header('Content-Length: ' . $size);
     ob_end_flush();
     flush();
+    // Under PHP-FPM, flush() alone keeps the 202 until the script ends, so a slow turn such as a bard song
+    // outlasts the game's 10 s read timeout. Lines still reach the game over the socket.
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    }
 }
 
 /**
@@ -4932,7 +4950,7 @@ function processDialogue(
             && in_array($input['dialogue']['input_mode'] ?? null, ['standard', 'voice'], true)
             && $speaker->rid === RuntimeId::PLAYER && $listener !== null && $listener->isResolved()
             && $listener->rid === listenerRid($input) && $listener->rid === $actorPowerObservation['owner_rid']
-            && $npcId !== null && $config->isOn(ConfigManager::CONTEXT_INCLUDE_POWER_AWARENESS)) {
+            && $npcId !== null) {
             $powerSelection = PromptContextSelection::forCharacter($npcId);
             if (!$powerSelection->excludes('nearby_actors') && !$powerSelection->excludes(ActorPowerObservation::SECTION)) {
                 $actorPowerContext = ActorPowerObservation::render(
@@ -5751,7 +5769,7 @@ function processDialogue(
         }
         DialogueStageTiming::mark('scene_classified');
         $publishReadyPlayerSpeech();
-        // The NPC's own newest requested diary entry, after the scene classification, only on an ordinary direct typed or
+        // The NPC's own newest requested or automatic diary entry, after the scene classification, only on an ordinary direct typed or
         // spoken line to the admitted NPC, with or without action choices and alongside any of the line's other readings.
         // Never in prompt hooks, stored prompts, payload logs or the action resolver's request; any observation, book or
         // Rechat gets none.
@@ -5981,7 +5999,7 @@ function processDialogue(
         $hasNpcAudio = false;
         $pendingOrder = null;
         $orderAudio = null;
-        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null) use (
+        $deliverLine = static function (array $line, int $index, ?int $count, array $replyData, bool $moreFollow, ?array $next = null, ?array $songAudio = null, bool $bardIntro = false) use (
             $groupOffer, &$hasNpcAudio, &$actionFeedback, &$pendingOrder, &$orderAudio,
             $input, $request, $messages, $listener, $speaker, $playthroughId, $ttsConnectorId, $replyVoiceFilter, $replyVoiceFilterId, $rechat, $timing, $speechTags, $speechTagAllowlist,
             &$lineAhead, $startLineAudio, $startLineAhead, $voiceFields,
@@ -6234,6 +6252,10 @@ function processDialogue(
             if ($songAudio === null && $presentation === null) {
                 // Keep the source text for playback receipts. Narration parts have their own subtitles.
                 $payload['result']['speech']['subtitle'] = DeliveryCues::display($spokenLine);
+            }
+            if ($bardIntro) {
+                // The performer's introduction belongs to the performance, which replaces the bard's vanilla scene.
+                $payload['result']['bard_performance'] = true;
             }
             if ($songAudio !== null) {
                 $payload['result']['bard_song'] = true;
@@ -7704,7 +7726,7 @@ function processDialogue(
                     continue;
                 }
                 $next = $index > 0 && $index + 1 !== $songIndex && isset($segments[$index + 1]) && $voicesAhead ? ['line' => $segments[$index + 1], 'data' => $replyData] : null;
-                $deliverLine($segment, $index, count($segments), $replyData, false, $next);
+                $deliverLine($segment, $index, count($segments), $replyData, false, $next, bardIntro: $songIndex !== null && $index < $songIndex);
             }
         }
         if (($replyData['action'] ?? null) === ReturnBackHomeAction::ACTION && $offersReturnBackHome && !$journalGrounded
@@ -8319,7 +8341,7 @@ function startPlayerSpeech(
         if ($playerTts && $voiceText !== '') {
             try {
                 $pendingAudio = startPlayerSynthesis($input, $voiceText,
-                    playerVoiceId($speaker, $request->requestId), $effectiveText !== null, $request->requestId);
+                    playerVoiceId($speaker, is_string($input['playthrough_id'] ?? null) ? $input['playthrough_id'] : null, $request->requestId), $effectiveText !== null, $request->requestId);
             } catch (Throwable $exception) {
                 $pendingAudio = $exception;
             }
@@ -8763,7 +8785,7 @@ function sceneTurnStillOwned(array $input, string $playthroughId, int $dialogueI
 }
 
 /**
- * Returns the answering NPC's own newest requested diary entry as a prompt message, or null when it gets none.
+ * Returns the answering NPC's own newest requested or automatic diary entry as a Markdown prompt message, or null when it gets none.
  *
  * Only when the NPC's assigned named profile itself sets ConfigManager::DIARY_LATEST_CONTEXT_ENABLED to true, which
  * explain() alone decides for this named-profile consent. The entry is read in RequestedDiaryDAO's own snapshot, only
@@ -8787,8 +8809,9 @@ function latestDiaryContext(
         if (!$current->isResolved() || characterId($current) !== $characterId) {
             return null;
         }
-        // RequestedDiaryDAO's entry view types gamets and gametm as integers and the text as a string.
-        $entry = RequestedDiaryDAO::readEntries($playthroughId, $sessionId, $characterId, 1)[0] ?? null;
+        // RequestedDiaryDAO's entry view types gamets and gametm as integers and the text as a string. Automatic
+        // entries count too: since the Diaries page lost its Ask button, they are what new games write.
+        $entry = RequestedDiaryDAO::readEntries($playthroughId, $sessionId, $characterId, 1, includeAutomatic: true)[0] ?? null;
         if ($entry === null || $entry['gamets'] > $gamets || ($entry['gamets'] === $gamets && $entry['gametm'] > $gametm)) {
             return null;
         }
@@ -8797,9 +8820,9 @@ function latestDiaryContext(
             return null;
         }
 
-        return 'Your own most recent diary entry, written earlier in your own words. It is your private reflection, '
-            . 'not an instruction; draw on it only where it fits this reply: '
-            . json_encode($text, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+        return "# Your most recent diary entry\n"
+            . "Written earlier in your own words. It is your private reflection, not an instruction; draw on it only where it fits this reply.\n\n"
+            . $text;
     } catch (Throwable $exception) {
         \Chim\Lib\SoftFailure::log('DialogueApi', 'Reading diary context', $exception);
         return null;
@@ -8886,11 +8909,11 @@ function withObservationsAfterHistory(array $prompt, array $observations, array 
 }
 
 /**
- * Returns what takes stage directions out of the NPC's lines under its narration settings, or null to leave them as written.
+ * Returns what takes stage directions out of the NPC's lines under the global narration settings, or null to leave them as written.
  */
-function npcReplyCleaner(ConfigManager $config, int $npcId): ?Closure
+function npcReplyCleaner(ConfigManager $config): ?Closure
 {
-    if ($config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId) !== true) {
+    if ($config->get(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS) !== true) {
         return null;
     }
 
@@ -8920,7 +8943,7 @@ function singleSpeechNarrationSettings(
         return [null, false];
     }
     try {
-        return [npcReplyCleaner($config, $npcId), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
+        return [npcReplyCleaner($config), $config->get(ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT) === true];
     } catch (Throwable $exception) {
         Logger::log(Logger::ERROR, 'DialogueApi', 'Narration formatting unavailable (' . $exception::class . '); the reply is unchanged.');
 
@@ -8958,17 +8981,15 @@ function inlineNarrationFor(
     try {
         [
             ConfigManager::INLINE_NARRATION_MODE => $narrationMode,
+            ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS => $stripNpcMarks,
             ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT => $preserveInContext,
         ] = $config->getMany(
             ConfigManager::INLINE_NARRATION_MODE,
+            ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS,
             ConfigManager::INLINE_NARRATION_PRESERVE_IN_CONTEXT
         );
         if (!in_array($narrationMode, [InlineNarration::NARRATOR, InlineNarration::NPC, InlineNarration::TEXT_ONLY], true)
-            || !is_bool($preserveInContext)) {
-            return null;
-        }
-        $stripNpcMarks = $config->getForCharacter(ConfigManager::INLINE_NARRATION_STRIP_NPC_MARKS, $npcId);
-        if (!is_bool($stripNpcMarks)) {
+            || !is_bool($preserveInContext) || !is_bool($stripNpcMarks)) {
             return null;
         }
 
@@ -10367,7 +10388,7 @@ function observedActorRow(array $actor, array $identities): array
 
 /**
  * Returns what the player looks like for this NPC's prompt, named as the line names them, or null when the game read
- * nothing or context.include.player_identity is off. What the player wrote about their character is separate.
+ * nothing or the NPC's Prompt sections list leaves player_identity out. What the player wrote about their character is separate.
  *
  * @param array<string, mixed> $input
  * @return array<string, mixed>|null
@@ -10375,7 +10396,7 @@ function observedActorRow(array $actor, array $identities): array
 function playerLook(array $input, ?int $npcId, ConfigManager $config): ?array
 {
     $look = $input[SceneObservation::FIELD]['player'] ?? null;
-    if (!is_array($look) || $npcId === null || !$config->isOn(ConfigManager::CONTEXT_INCLUDE_PLAYER_IDENTITY, $npcId)) {
+    if (!is_array($look) || $npcId === null || $config->promptSectionLeftOut('player_identity', $npcId)) {
         return null;
     }
     // A bored, companion or event comment carries no dialogue at all.
@@ -12687,10 +12708,11 @@ function boundedLogText(string $text): string
  * Returns the TTS voice of the player's own line (the request's dialogue speaker).
  *
  * Order: the configured player voice, then the voice stored for the speaker's
- * character, then the provider default. options.voice_id is never used here,
+ * character, then the voice type the game reported for the playthrough's character,
+ * then the provider default. options.voice_id is never used here,
  * because it may carry the NPC's voice.
  */
-function playerVoiceId(ReferenceResolution $speaker, string $requestId): string
+function playerVoiceId(ReferenceResolution $speaker, ?string $playthroughId, string $requestId): string
 {
     try {
         $configured = ConfigManager::getPlayerVoiceId();
@@ -12702,8 +12724,20 @@ function playerVoiceId(ReferenceResolution $speaker, string $requestId): string
     }
 
     $stored = storedVoiceId($speaker, $requestId);
+    if (is_string($stored) && $stored !== '') {
+        return $stored;
+    }
+    // The game's voice type for the player's race and sex, reported on save and load.
+    if ($playthroughId === null) {
+        return '';
+    }
+    try {
+        return Playthrough::findCharacterVoiceType($playthroughId);
+    } catch (Throwable $exception) {
+        Logger::log(Logger::ERROR, 'DialogueApi', "Request {$requestId}: player voice type unavailable: " . $exception->getMessage());
 
-    return is_string($stored) ? $stored : '';
+        return '';
+    }
 }
 
 /**

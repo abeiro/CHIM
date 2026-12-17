@@ -121,7 +121,7 @@ records those from the dialogue request flow and from `POST /api/v1/books/read`
 
 An enabled plugin adds types by listing names in
 `provides.context_event_types` and declaring each in `event_types` of its
-`plugin.json` (see CHIM_4 `docs/plugins/`). The wire name is
+`plugin.json` (see CHIM_4 [`client/docs/plugins/`](../../../client/docs/plugins/README.md)). The wire name is
 `plugin.<plugin id>.<name>`. `ContextEventInput` checks the event against the
 declaration before anything is stored: `payload.text` (1 to 2,000
 characters) is required, every declared required field must be there with its
@@ -272,11 +272,11 @@ right away.
   that fell out of `context.max_events` or the token budget still counts. A
   load deletes the events after the loaded point, so a talk the player loaded
   away no longer counts.
-- `context.include.first_meeting` (default on, every scope) turns the note
-  off, such as for an NPC the player knew before anything was recorded (a
-  spouse, a housecarl, a save from before CHIM was installed). The count is
-  one query that stops after `context.first_meeting.exchanges` exchanges, and
-  runs only while the switch is on.
+- Leaving `first_meeting` out of the NPC's `context.prompt_excluded_sections`
+  turns the note off, such as for an NPC the player knew before anything was
+  recorded (a spouse, a housecarl, a save from before CHIM was installed). The
+  count is one query that stops after `context.first_meeting.exchanges`
+  exchanges, and runs only while the list keeps the note.
 
 [`PromptManager`](../PromptManager/README.md) writes the note.
 
@@ -777,12 +777,12 @@ The work runs in one transaction under the active playthrough's shared lock,
 so a save or load waits for it and the session cannot change midway.
 
 The accepted lines are removed by `ContextEventRemoval::archiveAndDelete()`,
-the same path as the Event Log's delete: they are kept as an undoable edit
+the same path as deleting from Events: they are kept as an undoable edit
 branch (`EditArchiveDAO`, cause `edit`) and one `core_edit_audit` row with
-channel `game` records the delete. The Event Log's Recently deleted lists them
+channel `game` records the delete. Recently deleted on the Events page lists them
 and can undo them for 30 days.
 
-### Event Log deletes (`ContextEventRemoval`)
+### Deleting events (`ContextEventRemoval`)
 
 `ContextEventRemoval` is the one removal path for recorded events. Besides the
 game's narrow rules above, it serves the web rules: any event of one

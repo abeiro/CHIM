@@ -437,6 +437,8 @@ namespace chim {
                 line.subtitle = part.subtitle;
                 line.audioPath = part.audioFile;
                 line.expression = part.narration ? std::string() : argCanonical.expression;
+                line.emotion = part.narration ? std::string() : argCanonical.emotion;
+                line.emotionIntensity = argCanonical.emotionIntensity;
                 line.requestId = argCanonical.requestId;
                 line.chainId = argCanonical.chainId;
                 line.messageId = argCanonical.messageId;
@@ -744,7 +746,7 @@ namespace chim {
             auto actor = identity.handle.get();
             if (!actor || actor->GetFormID() != identity.formId || actor->IsDeleted() || actor->IsDisabled() ||
                 actor->IsDead() || !actor->Is3DLoaded() || !actor->GetParentCell() || !actor->GetActorRuntimeData().currentProcess ||
-                restingForRechat(actor.get())) {
+                restingForRechat(actor.get()) || SpeakerEligibility::busyInGame(*actor)) {
                 return {};
             }
             return actor;
@@ -1668,6 +1670,14 @@ namespace chim {
             {"fear", "DialogueFear"}, {"afraid", "DialogueFear"}, {"scared", "DialogueFear"}, {"surprise", "DialogueSurprise"},
             {"surprised", "DialogueSurprise"}, {"puzzled", "DialoguePuzzled"}, {"confused", "DialoguePuzzled"}, {"disgust", "DialogueDisgusted"},
             {"disgusted", "DialogueDisgusted"}, {"neutral", "MoodNeutral"}};
+        // The longest emotion word passed on to DCMF; a longer one is not an emotion word and is dropped.
+        constexpr std::size_t MAX_EMOTION_LENGTH = 32;
+        // emotion_intensity words to the strength DCMF receives. Anything else counts as medium.
+        constexpr float WEAK_EMOTION = 0.33f;
+        constexpr float MEDIUM_EMOTION = 0.66f;
+        constexpr float STRONG_EMOTION = 1.0f;
+        // White space trimmed from the mood words.
+        constexpr auto SPACES = " \t\r\n";
     }
 
     // Keep the current cast and any pending responder out of an automatic pair.
@@ -2492,7 +2502,7 @@ namespace chim {
                 SpeechLine canonical;
                 canonical.speakerId = formId(speakerRid);
                 canonical.listenerId = formId(listenerRid);
-                canonical.expression = expressionFor(text(speech, "mood"));
+                setMood(canonical, speech);
                 canonical.requestId = requestId;
                 canonical.chainId = chainId;
                 canonical.messageId = argMessageId;
@@ -2790,7 +2800,9 @@ namespace chim {
             }
             return;
         }
-        if (!isPlayerLine && payload->value("check_player_turn", false)) {
+        // A performance is not dropped when the player's turn times out while it waits; a newer player line or a
+        // cancel still drops it with the other queued replies.
+        if (!isPlayerLine && payload->value("check_player_turn", false) && !line->bardSong && !line->bardPerformance) {
             line->beforePresentation = playerTurnCheck(line->chainId);
         }
         std::size_t turnChannel = 0;
@@ -3177,9 +3189,10 @@ namespace chim {
         line.listenerId = formId(listenerRid);
         line.audioPath = audioFile(*result);
         line.bardSong = result->value("bard_song", nlohmann::json(false)) == true;
+        line.bardPerformance = result->value("bard_performance", nlohmann::json(false)) == true;
         // Legacy wire name identifies book passages; it no longer makes audio mandatory.
         line.readingPassage = result->value("requires_audio", nlohmann::json(false)) == true;
-        line.expression = expressionFor(text(speech, "mood"));
+        setMood(line, speech);
         line.requestId = text(argPayload, "origin_request_id");
         line.chainId = text(argPayload, "chain_id");
         return line;
@@ -3209,5 +3222,38 @@ namespace chim {
             return found->second;
         }
         return argMood;
+    }
+
+    void DialogueResults::setMood(SpeechLine& argLine, const nlohmann::json& argSpeech) {
+        const auto mood = text(argSpeech, "mood");
+        argLine.expression = expressionFor(mood);
+        // Both words are read trimmed and in lower case. The emotion word goes to DCMF as the model wrote it when it holds
+        // only letters, digits, spaces, '-' and '_'.
+        const auto trimmed = [](const std::string& argText) {
+            const auto first = argText.find_first_not_of(SPACES);
+            return first == std::string::npos ? std::string() : argText.substr(first, argText.find_last_not_of(SPACES) - first + 1);
+        };
+        std::string emotion;
+        for (const auto character : trimmed(mood)) {
+            const auto code = static_cast<unsigned char>(character);
+            if (!std::isalnum(code) && character != ' ' && character != '-' && character != '_') {
+                emotion.clear();
+                break;
+            }
+            emotion += static_cast<char>(std::tolower(code));
+        }
+        if (emotion.size() > MAX_EMOTION_LENGTH) {
+            emotion.clear();
+        }
+        argLine.emotion = std::move(emotion);
+        auto intensity = trimmed(text(argSpeech, "emotion_intensity"));
+        std::ranges::transform(intensity, intensity.begin(), [](unsigned char argCode) { return static_cast<char>(std::tolower(argCode)); });
+        if (intensity == "weak") {
+            argLine.emotionIntensity = WEAK_EMOTION;
+        } else if (intensity == "strong") {
+            argLine.emotionIntensity = STRONG_EMOTION;
+        } else {
+            argLine.emotionIntensity = MEDIUM_EMOTION;
+        }
     }
 }

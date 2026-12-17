@@ -1,6 +1,7 @@
 // SpeakerEligibility implementation. See SpeakerEligibility.h.
 
 #include "skyrim/SpeakerEligibility.h"
+#include "core/Config.h"
 
 namespace chim {
     bool SpeakerEligibility::conscious(RE::Actor& argActor) {
@@ -23,5 +24,21 @@ namespace chim {
     bool SpeakerEligibility::mayVolunteer(RE::Actor& argActor) {
         // A scene is the game's own scripted conversation or performance; an automatic line would cut into it.
         return awake(argActor) && !argActor.GetCurrentScene();
+    }
+
+    bool SpeakerEligibility::busyInGame(RE::Actor& argActor) {
+        return busyReason(argActor) != nullptr;
+    }
+
+    const char* SpeakerEligibility::busyReason(RE::Actor& argActor) {
+        if (!Config::get().sceneSafety) {
+            return nullptr;
+        }
+        if (argActor.GetCurrentScene()) {
+            return "scene";
+        }
+        const auto* topics = RE::MenuTopicManager::GetSingleton();
+        const auto  speaker = topics && topics->menuOpen ? topics->speaker.get() : nullptr;
+        return speaker && speaker.get() == &argActor ? "dialogue_menu" : nullptr;
     }
 }

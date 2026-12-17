@@ -32,6 +32,11 @@ if ($route === 'health/npcs-available' && $method === 'GET') {
     return;
 }
 
+if ($route === 'health/llm' && $method === 'POST') {
+    require __DIR__ . '/v1/reply-models.php';
+    return;
+}
+
 if ($route === 'health/llm' && $method === 'GET') {
     require __DIR__ . '/v1/health.php';
     return;
@@ -153,6 +158,11 @@ if ($route === 'bgl/map-tiles' && $method === 'POST') {
     return;
 }
 
+if ($route === 'bgl/nav-graph' && $method === 'POST') {
+    require __DIR__ . '/v1/bgl/nav-graph.php';
+    return;
+}
+
 if (str_starts_with($route, 'bgl/map-tile/') && $method === 'GET') {
     require __DIR__ . '/v1/bgl/map-tile.php';
     return;
@@ -219,6 +229,11 @@ if ($route === 'locations/map-icons' && in_array($method, ['GET', 'POST'], true)
     return;
 }
 
+if ($route === 'locations/visited' && $method === 'POST') {
+    require __DIR__ . '/v1/locations/visited.php';
+    return;
+}
+
 if ($route === 'locations/sync-status' && $method === 'GET') {
     require __DIR__ . '/v1/locations/sync-status.php';
     return;
@@ -266,6 +281,11 @@ if ($route === 'vision/status' && $method === 'GET') {
 
 if ($route === 'vision/equipment' && $method === 'POST') {
     require __DIR__ . '/v1/vision/equipment.php';
+    return;
+}
+
+if ($route === 'vision/item' && $method === 'POST') {
+    require __DIR__ . '/v1/vision/item.php';
     return;
 }
 
@@ -380,6 +400,7 @@ if (in_array(
         'locations/upsert',
         'locations/place',
         'locations/sync-status',
+        'locations/visited',
         'factions/batch',
         'factions/sync-status',
         'config',
@@ -396,6 +417,7 @@ if (in_array(
         'vision/describe',
         'vision/policy',
         'vision/equipment',
+        'vision/item',
         'vision/status',
         'load-order',
         'tts/voice-sample',

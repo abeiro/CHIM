@@ -54,7 +54,7 @@
             return url.pathname === uiBase + '/' || url.pathname.startsWith(uiBase + '/') ? url.href : null;
         } catch { return null; }
     };
-    const sourceLabel = type => ({context:'Scene episode',events:'Scene episode',individual:'Reflection',bgl_diary:'Diary',npc_diary:'Diary',diary:'Diary',bgl_letter:'Letter',letter:'Letter'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
+    const sourceLabel = type => ({context:'Scene episode',events:'Scene episode',individual:'Reflection',bgl_diary:'Diary',npc_diary:'Diary',diary:'Diary',bgl_letter:'Letter',letter:'Letter',editor_event:'Injected event'}[type] || (type ? 'Source: ' + type : 'Unknown source'));
     const scopeLabel = item => item.owner_character_id === null
         ? 'Shared' + (item.character_count === null ? '' : ' · ' + item.character_count + (item.character_count === 1 ? ' person' : ' people'))
         : 'Private to ' + (item.owner_name || 'character #' + item.owner_character_id);
@@ -95,27 +95,24 @@
         const adminFilterCount = [filters.owner !== 'all', filters.character !== '', filters.source !== '', filters.status !== 'active'].filter(Boolean).length;
         const npcChip = () => knownBy
             ? `<span class="memory-npc-chosen"><span data-npc-name>${escape(npcName || 'Character')}</span> <small>#${escape(knownBy)}</small></span><button type="button" class="memory-npc-clear" data-npc-clear>Show all NPCs</button>`
-            : '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(administrator view)</small></span>';
+            : '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(includes private)</small></span>';
 
-        const description = layout === 'book'
-            ? 'Choose an NPC to read what it remembers, in its own hand.'
-            : 'Choose an NPC to see what it knows: its private memories and shared ones it took part in. Without one, every record is listed, private ones included.';
-        content.innerHTML = `<div class="memory-modebar"><div class="rd-views" role="group" aria-label="View">
-<button type="button" class="btn-secondary" data-layout="book" aria-pressed="${layout === 'book'}">Book</button><button type="button" class="btn-secondary" data-layout="list" aria-pressed="${layout === 'list'}">List</button></div>
-<span class="memory-modebar-spacer"></span><button type="button" class="secondary-button" data-memory-export hidden disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button></div>
-<div class="memory-overview${layout === 'book' ? ' is-book' : ''}${knownBy ? ' has-npc' : ''}">
-<div class="memory-overview-head"><div class="memory-overview-main"><p class="memory-overview-desc">${escape(description)}</p></div></div>
+        content.innerHTML = `<div class="memory-overview${layout === 'book' ? ' is-book' : ''}">
+${layout === 'book' && !knownBy ? '<p class="memory-overview-desc">Choose an NPC to read what it remembers, in its own hand.</p>' : ''}
 <form class="memory-filters" action="${escape(uiBase + '/')}" method="get" novalidate>
 <input type="hidden" name="section" value="roleplay"><input type="hidden" name="tab" value="memory">
 <input type="hidden" name="known_by" value="${escape(knownBy)}"><input type="hidden" name="npc" value="${escape(npcName)}">
 <div class="memory-filter-row">
+<div class="memory-modebar"><div class="rd-views" role="group" aria-label="View">
+<button type="button" class="btn-secondary" data-layout="book" aria-pressed="${layout === 'book'}">Book</button><button type="button" class="btn-secondary" data-layout="list" aria-pressed="${layout === 'list'}">List</button></div>
+<button type="button" class="secondary-button" data-memory-export hidden disabled title="Opens the print dialog; choose Save as PDF">Export PDF</button></div>
 <label>Save<select name="playthrough" required>${window.SaveLabel.options(choices, scope)}</select></label>
 <div class="memory-npc" role="group" aria-labelledby="memory-npc-label"><span class="memory-npc-label" id="memory-npc-label">NPC</span><span class="memory-npc-current" data-npc-current>${npcChip()}</span>
 <div class="memory-npc-search"><input type="search" data-npc-query maxlength="128" autocomplete="off" placeholder="Find an NPC by name" aria-label="Find an NPC by name" aria-controls="memory-npc-results" aria-describedby="memory-npc-hint"><span class="visually-hidden" id="memory-npc-hint">Results appear below as you type. Press Down to move into them.</span>
 <ul class="memory-npc-results" id="memory-npc-results" aria-label="Matching NPCs" hidden></ul></div></div>
 </div>
 <div class="memory-filter-row">
-<label class="memory-search">Search text or tags<input type="search" name="q" maxlength="128" value="${escape(filters.q)}"></label><button type="submit">Search</button>
+<label class="memory-search"><input type="search" aria-label="Search text or tags" placeholder="Search text or tags" name="q" maxlength="128" value="${escape(filters.q)}"></label><button type="submit">Search</button>
 <details class="memory-more-filters"${adminFilterCount ? ' open' : ''}><summary>Filters${adminFilterCount ? ` <span class="memory-filter-count">(${adminFilterCount} active)</span>` : ''}</summary><div class="memory-more-body">
 <label>Records<select name="owner_mode"><option value="all">All, including private</option><option value="public"${filters.owner === 'public' ? ' selected' : ''}>Public records only</option><option value="private"${privateOwner ? ' selected' : ''}>One private owner</option></select></label>
 <label data-owner>Private owner character ID<input name="owner_id" type="number" min="1" max="2147483647" value="${privateOwner ? escape(filters.owner) : ''}"></label>
@@ -299,7 +296,7 @@
         // ---- Views: Timeline and, when the scoped digest read exists for the chosen NPC, Digests. ----
         content.insertAdjacentHTML('beforeend',`<div class="memory-views" role="tablist" aria-label="Memory views" hidden>
 <button type="button" role="tab" id="memory-tab-timeline" aria-controls="memory-panel-timeline" data-view="timeline">Timeline</button>
-<button type="button" role="tab" id="memory-tab-digests" aria-controls="memory-panel-digests" data-view="digests" hidden>Digests</button></div>
+<button type="button" role="tab" id="memory-tab-digests" aria-controls="memory-panel-digests" data-view="digests" hidden>Recollections</button></div>
 <p class="memory-note memory-digest-note" data-digest-note hidden></p>
 <div class="memory-layout" id="memory-panel-timeline" role="tabpanel" aria-labelledby="memory-tab-timeline">
 <section class="memory-timeline" aria-labelledby="memory-timeline-title"><h2 class="visually-hidden" id="memory-timeline-title">Timeline${knownBy ? ' of memories ' + escape(npcName || 'this NPC') + ' knows' : ''}</h2><div data-timeline tabindex="-1"><p class="memory-loading">Loading memories…</p></div></section>
@@ -313,7 +310,7 @@
         const scopedPath = '/playthrough/' + encodeURIComponent(scope) + '/memories';
         const apiFilters = knownBy ? {...filters,known_by:knownBy} : {...filters};
         const pageState = knownBy ? {...filters,known_by:knownBy,npc:npcName} : {...filters};
-        const url = (next,extra={}) => uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'memory',playthrough:scope,...pageState,offset:String(next),...extra});
+        const url = (next,extra={}) => uiBase + '/?' + new URLSearchParams({section:'roleplay',tab:'memory',layout,playthrough:scope,...pageState,offset:String(next),...extra});
         const remember = changes => {
             const next = new URLSearchParams(window.location.search);
             for (const [key,value] of Object.entries(changes)) { if (value === null || value === '') next.delete(key); else next.set(key,value); }
@@ -326,7 +323,7 @@
             inspector.innerHTML = '<h2 class="memory-inspector-title" id="memory-inspector-title">Memory details</h2><p class="memory-inspector-empty">Save changed. Press Search to load its memories.</p>';
             timelinePanel.classList.add('memory-stale'); timeline.setAttribute('aria-hidden','true'); tabs.hidden = true; digestPanel.hidden = true; digestNote.hidden = true;
             form.elements.namedItem('known_by').value = ''; form.elements.namedItem('npc').value = '';
-            form.querySelector('[data-npc-current]').innerHTML = '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(administrator view)</small></span>';
+            form.querySelector('[data-npc-current]').innerHTML = '<span class="memory-npc-chosen memory-npc-all">All NPCs <small>(includes private)</small></span>';
             hideResults();
             status.textContent = 'Save changed. The previous results and NPC were cleared; press Search to load this save.';
         });
@@ -352,13 +349,13 @@
             try {
                 const data = await api('/playthrough/' + encodeURIComponent(scope) + '/memory-digests/' + encodeURIComponent(knownBy));
                 if (disposed) return;
-                if (!Array.isArray(data.digests) || data.digests.some(item=>!validGamets(item?.gamets) || typeof item?.text !== 'string')) throw new Error('Digest versions could not be read.');
+                if (!Array.isArray(data.digests) || data.digests.some(item=>!validGamets(item?.gamets) || typeof item?.text !== 'string')) throw new Error('Recollections could not be read.');
                 const digests = [...data.digests].sort((a,b)=>compareGamets(String(a.gamets),String(b.gamets)));
-                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = `Digests (${digests.length})`;
-                digestPanel.innerHTML = `<h2 class="memory-section-title">Digests for ${escape(npcName || 'character #' + knownBy)}</h2>
-<p class="memory-note">Stored rolling summaries, newest first, each labelled by the last game time it covers. A prompt uses the latest eligible digest subject to memory settings; that a version is stored does not show it was used, or exactly which events it covers.</p>
+                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = `Recollections (${digests.length})`;
+                digestPanel.innerHTML = `<h2 class="memory-section-title">Recollections for ${escape(npcName || 'character #' + knownBy)}</h2>
+<p class="memory-note">Stored rolling summaries, newest first, each labelled by the last game time it covers. A prompt uses the latest eligible version subject to memory settings; that a version is stored does not show it was used, or exactly which events it covers.</p>
 ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`<li class="memory-digest"><h3>${index === 0 ? 'Latest stored version' : 'Earlier version'} <small>· covers to game time ${escape(item.gamets)}</small></h3><p class="memory-full-text">${escape(item.text)}</p></li>`).join('')}</ol>`
-    : '<p class="memory-empty">No digest is stored for this NPC in this playthrough.</p>'}`;
+    : '<p class="memory-empty">No recollections are stored for this NPC in this playthrough.</p>'}`;
                 selectView(view);
                 tabs.hidden = false;
                 document.dispatchEvent(new CustomEvent('chim:memory-digests',{detail:{scope,characterId:knownBy,npcName,digests,panel:digestPanel,reload:loadDigests}}));
@@ -367,14 +364,14 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                 if (error.status === 404) {
                     // Digests live on the current NPC row, so only the active playthrough has them.
                     digestNote.hidden = false;
-                    digestNote.textContent = 'Digests: not available here. Stored digests can be read for the active playthrough only, and only for an NPC it knows.';
+                    digestNote.textContent = 'Recollections can be read for the active playthrough only, and only for an NPC it knows.';
                     if (view === 'digests') selectView('timeline');
                     return;
                 }
                 // A failed read is retryable, unlike "unavailable": keep the tab and explain inside it.
-                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = 'Digests';
-                digestPanel.innerHTML = '<h2 class="memory-section-title">Digests</h2><p class="memory-error" role="alert"></p><button type="button" data-digest-retry>Retry digests</button>';
-                digestPanel.querySelector('[role=alert]').textContent = 'Digests could not be loaded: ' + error.message;
+                const tab = tabs.querySelector('[data-view=digests]'); tab.hidden = false; tab.textContent = 'Recollections';
+                digestPanel.innerHTML = '<h2 class="memory-section-title">Recollections</h2><p class="memory-error" role="alert"></p><button type="button" data-digest-retry>Retry loading recollections</button>';
+                digestPanel.querySelector('[role=alert]').textContent = 'Recollections could not be loaded: ' + error.message;
                 digestPanel.querySelector('[data-digest-retry]').addEventListener('click',event=>{ event.currentTarget.disabled = true; event.currentTarget.textContent = 'Retrying…'; loadDigests(); });
                 tabs.hidden = false; selectView(view);
             }
@@ -449,9 +446,9 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
             }
             inspector.querySelector('h2').textContent = `${sourceLabel(item.source_type)} · ${item.clock?.date ?? 'game time ' + item.gamets}`;
             body.innerHTML = `<p class="memory-inspector-meta"><span class="memory-scope ${item.owner_character_id === null ? 'is-shared' : 'is-private'}"></span> <span data-when></span></p>
-<h3>Stored text</h3><p class="memory-full-text" data-text></p>
-<h3>Source</h3><div class="memory-origin" data-origin></div>
-<h3>Prompt evidence</h3><div class="memory-evidence" data-recalls></div>
+<p class="memory-full-text" data-text></p>
+<details class="memory-details"><summary>Source</summary><div class="memory-origin" data-origin></div></details>
+<details class="memory-details"><summary>Prompt evidence</summary><div class="memory-evidence" data-recalls></div></details>
 <details class="memory-details"><summary>Details</summary><dl class="memory-facts"></dl><h4>Tags</h4><pre data-tags></pre><h4>Stored participant IDs (JSON)</h4><pre data-characters></pre><h4>Recorded fields</h4><pre data-record></pre></details>`;
             body.querySelector('.memory-scope').textContent = scopeLabel(item);
             const when = [item.clock?.time, item.location_name || (item.location_id ? 'location #' + item.location_id : '')].filter(Boolean).join(' · ');
@@ -480,6 +477,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                     originBox.append(retry);
                 }
             }
+            inspectorStatus.classList.add('visually-hidden');
             inspectorStatus.textContent = 'Stored memory loaded. Names are current catalog labels.';
             document.dispatchEvent(new CustomEvent('chim:memory-detail',{detail:{scope,item,body,reopen:()=>openDetail(id,opener)}}));
         };
@@ -499,7 +497,7 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                 items = list.items;
                 const who = knownBy ? escape(npcName || 'this NPC') : '';
                 const pages = `<nav class="event-actions activity-pages memory-pages" aria-label="Memory pages">${offset ? `<a href="${escape(url(Math.max(0,offset-PAGE)))}">Previous</a>` : ''}${offset+items.length < list.total ? `<a href="${escape(url(offset+PAGE))}">Next</a>` : ''}<a href="${escape(url(offset))}">Refresh</a></nav>`;
-                const summary = `<p class="memory-summary">${list.total} record${list.total === 1 ? '' : 's'}${knownBy ? ' known by ' + who : ''} · Page ${Math.floor(offset/PAGE)+1} / ${Math.max(1,Math.ceil(list.total/PAGE))} · newest game time first</p>`;
+                const summary = `<p class="memory-summary" role="status">${list.total} record${list.total === 1 ? '' : 's'}${knownBy ? ' known by ' + who : ''} · Page ${Math.floor(offset/PAGE)+1} / ${Math.max(1,Math.ceil(list.total/PAGE))} · newest game time first</p>`;
                 if (!items.length) {
                     const clear = url(0,{q:'',owner:'all',character:'',source:'',status:'active'});
                     timeline.innerHTML = summary + (list.total > 0
@@ -513,13 +511,11 @@ ${digests.length ? `<ol class="memory-digest-list">${digests.map((item,index)=>`
                         const day = item.clock?.date || 'Game time not recorded';
                         if (!groups.length || groups[groups.length-1].day !== day) groups.push({day,rows:[]});
                         groups[groups.length-1].rows.push(`<li${item.status === 'forgotten' ? ' class="is-forgotten"' : ''}><input type="checkbox" class="memory-select" data-select="${escape(item.memory_id)}" aria-label="Select memory #${escape(item.memory_id)}"><button type="button" class="memory-row" data-memory-index="${index}" data-memory-id="${escape(item.memory_id)}" aria-pressed="false" aria-controls="memory-inspector">
-<span class="memory-row-time">${escape(item.clock?.time || '')}</span>
-<span class="memory-row-main"><span class="memory-row-text">${escape(item.text_preview)}</span>
-<span class="memory-row-meta">${item.status === 'forgotten' ? '<span class="memory-forgotten">Forgotten</span> · ' : ''}<span class="memory-kind">${escape(sourceLabel(item.source_type))}</span> · <span class="memory-scope ${item.owner_character_id === null ? 'is-shared' : 'is-private'}">${escape(scopeLabel(item))}</span>${item.location_name ? ' · ' + escape(item.location_name) : ''}</span></span>
-<span class="memory-row-flag" aria-hidden="true">Open ›</span></button></li>`);
+<span class="memory-row-meta"><span class="memory-row-time">${escape(item.clock?.time || '')}</span>${item.status === 'forgotten' ? '<span class="memory-forgotten">Forgotten</span>' : ''}${escape(scopeLabel(item))}</span>
+<span class="memory-row-text">${escape(item.text_preview)}</span></button></li>`);
                     }
                     timeline.innerHTML = `${summary}<div class="memory-timeline-list" role="region" aria-label="Memory timeline" tabindex="-1">${groups.map(group=>`<h3 class="memory-day">${escape(group.day)}</h3><ol class="memory-rows">${group.rows.join('')}</ol>`).join('')}</div>${pages}`;
-                    status.textContent = `${items.length} of ${list.total} memories shown.`;
+                    status.textContent = '';
                 }
                 if (retry) timeline.focus();
                 if (!items.length) timeline.insertAdjacentHTML('beforeend',pages);

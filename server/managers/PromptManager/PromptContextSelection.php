@@ -19,6 +19,8 @@ use Chim\Managers\ConfigManager\ConfigManager;
 final class PromptContextSelection
 {
     // Form types of things that can be carried; only these may be hidden by item name, so a person or a door never is.
+    // The sections about the player being there, left out in spectator mode (player.spectator).
+    private const SPECTATOR_SECTIONS = ['player_background', 'player_identity', 'player_condition', 'first_meeting', 'quest_journal', 'adventuring_party'];
     private const ITEM_FORM_TYPES = ['WEAP', 'ARMO', 'AMMO', 'MISC', 'BOOK', 'ALCH', 'INGR', 'KEYM', 'SLGM', 'SCRL', 'LIGH'];
 
     /** @var array<string, true> Hidden item names, trimmed and in ASCII lower case. */
@@ -33,11 +35,13 @@ final class PromptContextSelection
      * @param list<string> $sections Keys of ConfigManager::PROMPT_EXCLUDABLE_SECTIONS; any other entry is ignored.
      * @param list<string> $itemNames
      * @param list<string> $locationNames
+     * @param bool $spectating Spectator mode: the player's sections are left out as well.
      */
     public function __construct(
         private readonly array $sections = [],
         array $itemNames = [],
         array $locationNames = [],
+        private readonly bool $spectating = false,
     ) {
         $this->itemNames = array_fill_keys(array_map(static fn (string $name): string => strtolower(trim($name)), $itemNames), true);
         // Only an empty name is dropped, since it would hide every point of interest; "0" is a valid name.
@@ -67,16 +71,30 @@ final class PromptContextSelection
             $checked(ConfigManager::CONTEXT_PROMPT_EXCLUDED_SECTIONS, $npcId),
             $checked(ConfigManager::CONTEXT_PROMPT_EXCLUDED_ITEMS, null),
             $checked(ConfigManager::CONTEXT_PROMPT_EXCLUDED_LOCATIONS, null),
+            $config->get(ConfigManager::PLAYER_SPECTATOR) === true,
         );
+    }
+
+    /**
+     * Tells whether spectator mode is on: the prompt is written as if the player were not there.
+     */
+    public function spectating(): bool
+    {
+        return $this->spectating;
     }
 
     /**
      * Tells whether a section ("world") or a character field ("character.goals") is left out.
      *
-     * Only the allowlisted names can be omitted. The answer format stays available.
+     * Only the allowlisted names can be omitted, and in spectator mode the sections about the player.
+     * The answer format stays available.
      */
     public function excludes(string $section): bool
     {
+        if ($this->spectating && in_array($section, self::SPECTATOR_SECTIONS, true)) {
+            return true;
+        }
+
         return array_key_exists($section, ConfigManager::PROMPT_EXCLUDABLE_SECTIONS) && in_array($section, $this->sections, true);
     }
 

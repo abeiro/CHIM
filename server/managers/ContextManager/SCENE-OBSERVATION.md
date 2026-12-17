@@ -45,8 +45,8 @@ only when true.
   and condition words.
 - The actors around: stored sex and race beside each name, and `asleep`,
   `busy in a scene`, `restrained`, `unconscious` or `hostile to the player`.
-- The player: `<player_identity>`, unless `context.include.player_identity` is
-  off. What the player wrote about their character is separate.
+- The player: `<player_identity>`, unless the NPC's Prompt sections list leaves
+  `player_identity` out. What the player wrote about their character is separate.
 - A Rechat follow-up describes the actors of its own observation. The request's
   `actors`, which say who witnesses the line, are unchanged. The location stays
   that of the observation, else that of the line that opened the exchange.

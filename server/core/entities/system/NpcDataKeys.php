@@ -31,10 +31,11 @@ final class NpcDataKeys
     public const EXTENDED_MIDDLE_TERM_MEMORY = 'middle_term_memory';
     // extended_data: the "recent developments" text {text, memory_gamets, updated_gamets} (written by the dynamic-biography worker).
     public const EXTENDED_DYNAMIC_BIOGRAPHY = 'dynamic_biography';
-    // extended_data: the NPC's current state in the game: equipment, activity, condition and spells.
+    // extended_data: the NPC's last known state in the game: equipment, condition, level, skills and known spells
+    // (written by NpcGameState from a direct player line), and activity and spells (no writer yet).
     public const EXTENDED_STATE = 'state';
-    // extended_data: an inventory in the shape actor.inventory.get returns, read by Npc::findInventory(). Nothing
-    // writes it yet: Npc::fetchInventoryFromGame() returns the game's answer without storing it.
+    // extended_data: the NPC's last known inventory {actor, items, gold, truncated, gamets}, read by Npc::findInventory().
+    // Written by NpcGameState from a direct player line; Npc::fetchInventoryFromGame() returns the game's answer without storing it.
     public const EXTENDED_INVENTORY = 'inventory';
     // extended_data: historical guild-name lists {"names": [...], "gamets": N}. Nothing reads or writes this key.
     // Older builds stored it for Oghma faction conditions. Leave any saved value in place.

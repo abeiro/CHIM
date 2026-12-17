@@ -56,7 +56,8 @@ namespace chim {
         if (!prisma) {
             return;
         }
-        view = api(prisma)->CreateView("CHIM4/diaries.html", [](PrismaView) {
+        view = api(prisma)->CreateView("CHIM4/diaries.html", [](PrismaView argView) {
+            UiHost::scalePage(argView);
             const auto next = latestGeneration.fetch_add(1) + 1;
             UiHost::postFromPageCallback([next]() { onDomReady(next); });
         });

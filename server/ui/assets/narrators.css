@@ -1,32 +1,68 @@
-/* Settings > Narration (narration.twig, narrators-roster.js). Builds on npc-cards.css (cards, grid, tab bar) and
-   narration.css (page head, chips, read-only lists). The donor theme styles every button and link with !important
-   colours, so the few overrides that must win here say so. */
+/* Settings > Narration (narration.twig, narrators-roster.js). Builds on npc-cards.css (cards, toolbar, editor window,
+   section cards, tabs) and narration.css (page head, read-only lists). The directory reads like CHIM NPCs, and a
+   narrator opens in the same kind of editor window as an NPC. The donor theme styles every button and link with
+   !important colours, so the few overrides that must win here say so. */
 .narrators-page { min-width: 0; }
 .narrators-page .narrators-loading { margin: 12px 4px; color: #aaa; }
 .narrators-page h1:focus, .narrators-page h1:focus-visible { outline: none; }
 
-/* Page head: title, one note, then the playthrough and the single primary action. */
+/* Page head: title, one note, then the playthrough, Import and New narrator. */
 .narrators-head-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-left: auto; }
 .narrators-head-tools label, .narrators-label { margin: 0; color: #f27c11; font-size: .82rem; font-weight: 600; }
 .narrators-head-tools select { width: auto; min-width: 12em; max-width: 100%; margin: 0; }
 .narrators-playthrough-name { color: #e8e8e8; font-size: .9rem; overflow-wrap: anywhere; }
+.narrators-directory-notice { margin: 0 0 10px; }
+.narrators-directory-notice.is-error { color: #ffd8cf; }
+
+/* Toolbar: the profile choice sits in a Show pill. */
+.narrators-toolbar { margin: 0 0 12px; }
+.narrators-toolbar label.npc-pill.narrators-profile-pill { padding: 0 4px; }
+.narrators-profile-pill select { width: auto; min-height: 28px; margin: 0; padding: 2px 6px; border: 0; background: transparent; color: inherit; font-size: 13px; font-weight: 600; }
+.narrators-toolbar > form.npc-library-actions { display: flex; flex-wrap: wrap; align-items: center; }
+.narrators-toolbar .npc-library-actions > button { flex: 0 0 auto; margin: 0; }
+.narrators-toolbar .npc-search button { margin: 0; }
+
+/* Selected narrators: one bar in place of the count line. */
+.narrators-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border: 1px solid rgba(242, 124, 17, .6); border-radius: 8px; background: #2b2219; }
+.narrators-bulk > strong { margin-right: 4px; color: #ff9738; }
+.narrators-bulk button { margin: 0; }
+.narrators-bulk .narrators-bulk-clear { margin-left: auto; }
 
 /* Sections and cards */
 .narrators-section { margin: 0 0 18px; }
-.narrators-section-title { display: flex; align-items: center; gap: 8px; margin: 4px 2px 10px; color: #e8e8e8; font-family: MagicCards, serif; font-size: 1.15rem; font-weight: normal; letter-spacing: .5px; word-spacing: 5px; }
-.narrators-count { padding: 0 8px; border: 1px solid #404040; border-radius: 999px; background: #2b2b2b; color: #b8b8b8; font-family: Arial, sans-serif; font-size: 12px; letter-spacing: 0; line-height: 1.6; }
-.narrators-section > .hint { margin: -4px 2px 10px; }
-body .narrators-page a.narrators-card, body .narrators-page a.narrators-card:hover { color: #e9efff !important; text-decoration: none !important; }
-.narrators-page .narrators-card { min-height: 150px; }
-.narrators-page .narrators-card:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
-/* Names and voice IDs stay in the body face: the heading font has no underscore glyph. */
-.narrators-page .narrators-card .npc-name { max-width: 100%; font-family: inherit; }
-.narrators-page .narrators-card .npc-divider { margin: 0 0 4px; }
-.narrators-page .narrators-card .npc-fields { flex: 1 1 auto; gap: 6px; }
-.narrators-page .narrators-card .npc-line { margin: 0; overflow-wrap: anywhere; }
-.narrators-excerpt { display: -webkit-box; overflow: hidden; color: #b9b9b9 !important; font-style: italic; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.narrators-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 4px 2px 10px; }
+.narrators-section-head > .hint { margin: 0; }
+.narrators-section-title { margin: 0; color: #e8e8e8; font-family: MagicCards, serif; font-size: 1.15rem; font-weight: normal; letter-spacing: .5px; word-spacing: .2em; }
+.narrators-none { margin: 4px 2px 18px; }
+.narrators-page .narrators-grid { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 14px; }
+.narrators-page .narrators-card { position: relative; display: flex; flex-direction: column; min-height: 220px; }
+.narrators-page .narrators-card.is-active { border-color: #f27c11; box-shadow: 0 0 0 1px rgba(242, 124, 17, .35); }
+.narrators-page .narrators-card.is-picked { border-color: #d9a54a; background: #2b2620; }
+.narrators-page .narrators-card.is-retired { opacity: .6; }
 .narrators-page .narrators-card.is-object { border-style: dashed; }
-/* Built-in: a quiet label on the card and editor; the card itself looks like any other narrator. */
+.narrators-page .narrators-card .npc-title { padding-right: 40px; }
+/* Names and voice IDs stay in the body face: the heading font has no underscore glyph. */
+body .narrators-page a.narrators-name, body .narrators-page a.narrators-name:hover { max-width: 100%; color: #e9efff !important; font-family: inherit; text-decoration: none !important; overflow-wrap: anywhere; }
+body .narrators-page a.narrators-name:hover { color: #ff9738 !important; }
+.narrators-page a.narrators-name:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
+.narrators-page .narrators-card .npc-divider { margin: 0 0 8px; }
+.narrators-card-body { display: flex; flex: 1 1 auto; gap: 12px; min-width: 0; }
+.narrators-page .narrators-card .npc-fields { display: flex; flex: 1 1 auto; flex-direction: column; gap: 6px; }
+.narrators-page .narrators-card .npc-line { margin: 0; overflow-wrap: anywhere; }
+.narrators-excerpt { display: -webkit-box; overflow: hidden; color: #b9b9b9 !important; font-style: italic; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; }
+/* The narrator's portrait: the NPC card oval and ring, with the name's first letter in the title font. */
+.narrators-portrait { display: grid; flex: none; place-items: center; width: clamp(84px, 8.5vw, 110px); aspect-ratio: 4 / 5; border-radius: 50%; background: radial-gradient(circle at 50% 38%, #3b2e4f 0, #15131c 72%); box-shadow: 0 0 0 2px #1a1a1a, 0 0 0 3.5px rgba(242, 124, 17, .55), 0 6px 16px rgba(0, 0, 0, .45); color: #e8d3a8; font-family: MagicCards, serif; font-size: 2.6rem; line-height: 1; text-shadow: 0 0 12px rgba(255, 170, 60, .45); user-select: none; }
+.narrators-portrait.is-small { width: 44px; font-size: 1.4rem; }
+.narrators-pick { position: absolute; top: 12px; right: 12px; display: grid; place-items: center; width: 32px; height: 32px; margin: 0; border: 1px solid #4a4a4a; border-radius: 6px; background: #2a2a2a; cursor: pointer; }
+.narrators-pick input { width: 16px; height: 16px; margin: 0; accent-color: #f27c11; cursor: pointer; }
+.narrators-pick:has(input:focus-visible) { outline: 2px solid #ff9738; outline-offset: 2px; }
+.narrators-card-foot { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid #3a3a3a; font-size: 13px; }
+.narrators-card-foot > :is(button, a.button) { flex: none; margin: 0; padding: 4px 9px; font-size: 13px; white-space: nowrap; }
+.narrators-card-state { margin-right: auto; color: #ff9738; font-weight: 700; }
+.narrators-card-state.is-muted { color: #9a9a9a; font-weight: 600; }
+.narrators-include { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin: 0 auto 0 0; white-space: nowrap; color: #cfcfcf; font-weight: 400; cursor: pointer; }
+.narrators-include input { margin: 0; accent-color: #f27c11; }
+/* Built-in: a quiet label on the shipped preview. */
 .narration-tag.is-builtin { border-color: #b9925580; background: #b992551a; color: #dcc08e; }
 .narrators-chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
 
@@ -37,19 +73,39 @@ body .narrators-page a.narrators-card, body .narrators-page a.narrators-card:hov
 .narrators-page .narrators-empty.is-error { border-color: #c6535380; }
 .narrators-empty-icon { font-size: 2rem; line-height: 1; }
 
-
-/* Breadcrumb */
+/* Breadcrumb (shipped preview and not-found pages) */
 .narrators-crumbs ol { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 0; margin: 0 0 8px; padding: 0; list-style: none; font-size: .85rem; }
 .narrators-crumbs li { min-width: 0; color: #c8c8c8; overflow-wrap: anywhere; }
 .narrators-crumbs li + li::before { content: "›"; margin: 0 8px; color: #777; }
 .narrators-crumbs [aria-current="page"] { color: #e8e8e8; font-weight: 600; }
 
-/* Editor and object page head: sticky to the top of the scroller, so Save stays in reach. */
-.narrators-page .narrators-editor-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 0 0 10px; padding: 10px 14px; border: 1px solid #404040; border-radius: 6px; background: #232323; box-shadow: 0 6px 12px rgba(0, 0, 0, .35); }
+/* Shipped preview head */
+.narrators-page .narrators-editor-head:not(.npc-editor-heading) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 10px; padding: 10px 14px; border: 1px solid #404040; border-radius: 6px; background: #262626; }
 .narrators-editor-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.narrators-editor-title h1 { margin: 0; color: #f27c11; font-family: inherit; font-size: 1.45rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
-.narrators-editor-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
-.narrators-editor-actions button { min-width: 7.5rem; }
+.narrators-editor-title h1 { margin: 0; color: #f27c11; font-size: 1.45rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+
+/* Editor window: the NPC editor's window, header and cards (npc-cards.css), with the narrator's own padding. */
+.narrators-dialog-body { padding: 0 18px 16px; }
+.narrators-dialog .page-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.narrators-dialog .npc-editor-heading h1 { color: #f5f1e8; font-weight: normal; word-spacing: .16em; }
+.narrators-dialog .npc-sec-head h3 { color: #ddb574 !important; font-family: inherit; letter-spacing: 0; word-spacing: normal; }
+.narrators-dialog .npc-editor-name { font-family: MagicCards, serif; }
+.narrators-dialog .narrators-editor-head { margin: 0 -18px 10px; }
+.narrators-editor-meta { min-height: 1.2em; margin: 2px 0 0; color: #ff9738; font-size: 12.5px; }
+.narrators-editor-meta:empty { display: none; }
+.narrators-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-left: auto; }
+.narrators-editor-actions > button { min-width: 6rem; margin: 0; }
+.narrators-editor .npc-editor-tabs { display: flex; gap: 2px; margin: 0 0 4px; border-bottom: 1px solid #3a3a3a; }
+.narrators-editor [role="tabpanel"][hidden] { display: none; }
+.narrators-dialog .npc-sec .npc-field-cell + .npc-field-cell { margin-top: 4px; }
+.narrators-dialog .npc-sec label.npc-row :is(input:not([type="checkbox"]), select, textarea) { width: 100%; max-width: none; }
+.narrators-dialog .npc-sec .hint { margin: 2px 0 6px; }
+.narrators-guide-steps { margin: 0 0 6px; padding-left: 22px; line-height: 1.55; }
+.narrators-target-status { margin: 0 0 6px; color: #d8d8d8; overflow-wrap: anywhere; }
+.narrators-target-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.narrators-target-actions button { margin: 6px 0 0; }
+.narrators-target-actions .narrators-target-note { margin: 6px 0 0; }
+.narrators-dialog [hidden] { display: none !important; }
 
 .narrators-notice, .narrators-errors { margin: 0 0 10px; padding: 8px 12px; border: 1px solid #404040; border-left-width: 4px; border-radius: 6px; background: #262626; color: #e8e8e8; }
 .narrators-notice:focus, .narrators-errors:focus { outline: none; }
@@ -59,141 +115,57 @@ body .narrators-page a.narrators-card, body .narrators-page a.narrators-card:hov
 .narrators-notice.is-error, .narrators-errors { border-color: #9d5f53; background: #3a2320; color: #ffd8cf; }
 .narrators-errors ul { margin: 4px 0 0; padding-left: 18px; }
 
-/* Two tabs, not seven: a compact bar the width of its tabs. */
-.narrators-page .narrators-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
-body .narrators-page .narrators-tabs [role="tab"] { flex: 0 1 12rem; min-height: 40px; color: #ddd !important; background: #303030 !important; border-color: #444 !important; }
-body .narrators-page .narrators-tabs [role="tab"][aria-selected="true"] { color: #fff !important; background: rgba(92, 53, 25, .95) !important; border-color: #f27c11 !important; box-shadow: inset 0 0 0 1px rgba(242, 124, 17, .28), 0 0 12px rgba(242, 124, 17, .24) !important; }
-
-/* Fields */
-.narrators-fields { min-width: 0; margin: 0; padding: 0; border: 0; }
-.narrators-panel { padding: 14px; border: 1px solid #404040; border-radius: 6px; background: #232323; }
-.narrators-panel[hidden] { display: none; }
-.narrators-field-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; }
-.narrators-field { min-width: 0; margin: 0 0 12px; }
-.narrators-field > label { display: block; margin: 0 0 6px; color: #f27c11; font-size: 1rem; font-weight: 700; }
-.narrators-field :is(input:not([type="checkbox"]), select, textarea) { display: block; box-sizing: border-box; width: 100%; max-width: none; min-height: 40px; margin: 0; padding: 8px 10px; border: 1px solid #4a4a4a; border-radius: 6px; background: #2a2a2a; color: #e9efff; font: inherit; font-size: .9rem; }
-.narrators-field textarea { min-height: 6.5em; resize: vertical; line-height: 1.45; }
-.narrators-field :is(input, select, textarea):focus-visible { border-color: #f27c11; outline: 2px solid #ff9738; outline-offset: 1px; }
-.narrators-field [aria-invalid="true"] { border-color: #e06a5a; }
-.narrators-field-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 4px; }
-.narrators-field-foot .hint { margin: 0; }
-.narrators-page .narration-count { flex: 0 0 auto; color: #8f8f8f; font-size: 12px; }
+/* Fields: text counts line up under their control. */
+.narrators-field { min-width: 0; margin: 0 0 10px; }
+.narrators-field > label { display: block; margin: 0 0 6px; color: #ddd8cf; font-size: 13px; font-weight: 600; }
+.narrators-field :is(input:not([type="checkbox"]), select, textarea) { display: block; box-sizing: border-box; width: 100%; max-width: none; margin: 0; }
+.narrators-field-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 2px; }
+.narrators-page .narration-count { flex: 0 0 auto; color: #8f8f8f; font-size: 11.5px; }
 .narrators-page .narration-count.is-over { color: #f0a3a3; font-weight: 700; }
-.narrators-fields:disabled .narrators-panel { opacity: .8; }
+.narrators-page [aria-invalid="true"] { border-color: #e06a5a !important; }
 
-/* Shared history: its own box, right under the identity fields, with the switch state spelled out. */
-.narrators-history { margin: 4px 0 0; padding: 12px 14px; border: 1px solid #5a4630; border-radius: 6px; background: #241f19; }
-.narrators-history > legend { float: left; width: 100%; margin: 0 0 8px; padding: 0; color: #e8e8e8; font-size: 1rem; font-weight: 700; }
-.narrators-history > legend + * { clear: both; }
-.narrators-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
-.narrators-switch input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: #f27c11; }
-.narrators-switch label { margin: 0; color: #e8e8e8; font-weight: 700; }
-.narrators-switch-state { padding: 0 8px; border: 1px solid #404040; border-radius: 999px; background: #2b2b2b; color: #b8b8b8; font-size: 12px; line-height: 1.6; }
-.narrators-switch input:checked ~ .narrators-switch-state { border-color: #d5a849b3; background: #d5a8491f; color: #ecc877; }
-.narrators-history > .hint { max-width: 60em; margin: 8px 0 0; }
-.narrators-disclosure { margin-top: 8px; }
-.narrators-disclosure > summary { width: max-content; max-width: 100%; color: #e8c58a; font-size: .85rem; cursor: pointer; }
-.narrators-disclosure > summary:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
-.narrators-disclosure ul { margin: 6px 0 0; padding-left: 20px; color: #c8c8c8; font-size: .85rem; line-height: 1.5; }
-
-/* Skyrim checkpoint: one compact card above the tabs, so the choice is seen before Save. */
-.narrators-page .narrators-target { margin: 0 0 12px; padding: 10px 14px; border-left: 4px solid #5b8fd6b3; }
-.narrators-page .narrators-target[hidden], .narrators-target [hidden] { display: none !important; }
-.narrators-target-title { margin: 0 0 4px; color: #e8e8e8; font-size: 1rem; font-weight: 700; }
-.narrators-target-status { margin: 0 0 8px; color: #d8d8d8; overflow-wrap: anywhere; }
-.narrators-target .hint { max-width: 62em; margin: 6px 0 0; }
-.narrators-target-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.narrators-target-actions button { margin: 8px 0 0; }
-.narrators-target-actions .narrators-target-note { margin: 8px 0 0; }
-.narrators-target-choice input:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
-
-/* Voice preview: its own card under the General fields, outside the narrator form. */
-.narrators-page .narrators-voice { min-width: 0; margin: 12px 0 0; padding: 12px 14px; border-left: 4px solid #8a6fd6b3; }
-.narrators-page .narrators-voice[hidden], .narrators-voice [hidden] { display: none !important; }
-.narrators-voice-title { margin: 0 0 4px; color: #e8e8e8; font-size: 1rem; font-weight: 700; }
-.narrators-voice > .hint { max-width: 62em; margin: 0 0 10px; }
-.narrators-voice-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px 20px; align-items: start; }
-.narrators-voice-details, .narrators-voice-try { min-width: 0; }
-.narrators-voice-info { margin: 0; }
+/* Voice preview: a card in General, outside what Save sends. */
+.narrators-voice-info { margin: 0 0 8px; }
 .narrators-voice-info dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; overflow-wrap: anywhere; }
 .narrators-voice-info[aria-busy="true"] dd { color: #8f8f8f; }
 .narrators-voice-chip { font-size: 11px; }
-.narrators-voice-ready { margin: 8px 0 0; }
+.narrators-voice-ready { margin: 0 0 8px; }
 .narrators-voice-ready.is-error { color: #f0b9ad; }
-.narrators-voice-details > button { margin: 8px 0 0; }
-.narrators-voice .narrators-field { margin: 0 0 8px; }
 .narrators-voice .narrators-field textarea { min-height: 3.2em; }
 .narrators-voice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .narrators-voice-actions button { min-width: 8rem; margin: 0; }
-.narrators-voice-actions button:focus-visible, .narrators-voice-details > button:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
+.narrators-voice-actions button:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
 .narrators-voice-block { margin: 6px 0 0; }
 .narrators-voice-status { min-height: 1.4em; margin: 6px 0 0; color: #d8d8d8; overflow-wrap: anywhere; }
 .narrators-voice-status:empty { min-height: 0; margin: 0; }
 .narrators-voice-alert { margin: 6px 0 0; padding: 6px 10px; border: 1px solid #9d5f53; border-left-width: 4px; border-radius: 6px; background: #3a2320; color: #ffd8cf; }
 .narrators-voice-alert:focus { outline: none; }
 .narrators-voice audio { display: block; box-sizing: border-box; width: 100%; max-width: 100%; margin: 8px 0 0; }
-
-/* Directory: everyday tasks strip and the separate Advanced section */
-.narrators-page .narrators-tasks { margin: 0 0 14px; padding: 10px 14px; }
-.narrators-tasks-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 20px; margin: 0; padding: 0; list-style: none; color: #c8c8c8; font-size: .85rem; line-height: 1.45; }
-.narrators-tasks-list li { min-width: 0; overflow-wrap: anywhere; }
-.narrators-task-label { display: block; margin: 0 0 2px; color: #f27c11; font-size: .9rem; }
-.narrators-tasks a:focus-visible { outline: 2px solid #ff9738; outline-offset: 2px; }
-.narrators-page .narrators-voice-later { margin: 12px 2px 0; }
-.narrators-page .narrators-voice-later[hidden] { display: none; }
-
-/* Talking object page */
-.narrators-guide ol { margin: 0 0 6px; padding-left: 22px; line-height: 1.55; }
+.narrators-page .narrators-voice-later { margin: 0; }
 .narrators-unset { color: #8f8f8f; font-style: italic; }
 
-@media (max-width: 1100px) {
-    .narrators-field-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-    .narrators-field-grid > [data-field="name"] { grid-column: 1 / -1; }
-}
-@media (max-width: 760px) {
-    .narrators-voice-grid { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 720px) {
-    .narrators-head-tools { width: 100%; margin-left: 0; }
-    .narrators-head-tools select { flex: 1 1 10em; }
-    .narrators-head-tools .narrators-new { flex: 1 1 100%; }
-    .narrators-field-grid { grid-template-columns: minmax(0, 1fr); }
-    .narrators-page .narrators-editor-head { padding: 8px 10px; }
-    .narrators-editor-title h1 { font-size: 1.2rem; }
-    .narrators-editor-actions { width: 100%; }
-    .narrators-editor-actions button { flex: 1 1 0; min-width: 0; }
-    body .narrators-page .narrators-tabs [role="tab"] { flex: 1 1 0; min-width: 0; }
-    .narrators-panel { padding: 10px; }
-    .narrators-page .narrators-voice { padding: 10px; }
-    .narrators-voice-actions button { flex: 1 1 0; min-width: 0; }
-    .narrators-page .narrators-card { min-height: 0; }
-    .narrators-tasks-list { grid-template-columns: minmax(0, 1fr); }
-    .narrators-page .narrators-tasks { padding: 8px 10px; }
-}
-@media (prefers-reduced-motion: reduce) {
-    .narrators-page .narrators-card { transition: none; }
-}
-@media (forced-colors: active) {
-    .narrators-page .narrators-tabs [aria-selected="true"] { text-decoration: underline; }
-}
-
-/* Keep the edit link and participation controls separate for keyboard navigation. */
-.narrators-page .narrators-grid { grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 16px; }
-.narrators-page .narrator-choice { display: flex; flex-direction: column; border: 1px solid #484848; border-radius: 9px; background: #242424; overflow: hidden; }
-.narrators-page .narrator-choice.is-active { border-color: #ed8b37; box-shadow: inset 0 3px #ed8b37; }
-.narrators-page .narrator-choice .narrators-card { flex: 1; height: auto; border: 0; background: transparent; padding: 16px; }
-.narrator-actions { display: grid; gap: 12px; padding: 14px; border-top: 1px solid #414141; }
-.narrator-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.narrator-buttons :is(button, a.button) { padding: 6px 10px; margin: 0; font-size: 14px; }
-.narrator-shared { background: #242424; border: 1px solid #414141; border-radius: 7px; margin: 14px 0; padding: 14px 18px; }
+/* Shared settings */
+.narrator-shared { margin: 14px 0; padding: 14px 18px; border: 1px solid #414141; border-radius: 7px; background: #242424; }
 .narrator-shared summary { color: #f4a05c; cursor: pointer; font-weight: 600; }
 .narrator-shared[open] summary { margin-bottom: 14px; }
 .narrator-options h3 { margin: 16px 0 8px; color: #f5be89; }
 .narrator-option-grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); padding: 9px 0; border-top: 1px solid #414141; }
-.narrator-option-grid label { margin: 0; display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.narrator-option-grid label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; }
 .narrator-option-grid input[type=number] { width: 76px; margin: 0; }
 .narrator-option-grid select { width: auto; max-width: 65%; }
 
-.narrators-grid > :only-child { max-width: 460px; }
-.narrators-page .narrators-panel textarea { min-height: 74px; height: 86px; }
-.narrators-page .narrators-panel textarea:focus { height: 132px; }
+@media (max-width: 720px) {
+    .narrators-head-tools { width: 100%; margin-left: 0; }
+    .narrators-head-tools select { flex: 1 1 10em; }
+    .narrators-head-tools .narrators-new { flex: 1 1 100%; }
+    .narrators-page .narrators-card { min-height: 0; }
+    .narrators-portrait { width: 72px; font-size: 2rem; }
+    .narrators-bulk .narrators-bulk-clear { margin-left: 0; }
+    .narrators-dialog-body { padding: 0 10px 12px; }
+    .narrators-dialog .narrators-editor-head { margin: 0 -10px 10px; padding-inline: 10px; }
+    .narrators-editor-actions { width: 100%; flex-wrap: nowrap; gap: 6px; }
+    .narrators-editor-actions > :is(button, .chim-more) { flex: 1 1 0; min-width: 0; }
+    .narrators-editor-actions > .npc-save-state { display: none; }
+    .narrators-editor-actions > .chim-more > summary { justify-content: center; width: 100%; margin: 0; }
+    .narrators-voice-actions button { flex: 1 1 0; min-width: 0; }
+}

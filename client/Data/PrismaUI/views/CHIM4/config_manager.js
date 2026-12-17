@@ -22,6 +22,8 @@
  *    "factionStart" | "factionProgress", "setting", "value"}   the CHIM MCM tab: reads or changes one
  *     setting of CHIM's MCM page through the natives the MCM calls, or starts and follows Send All
  *     Factions. "write" counts every command of the tab in this opening.
+ *   {"action": "historyInject", "opening", "read", "write", "text"}   adds an event to the history of the
+ *     NPC the editor shows; that NPC also remembers it. "read" is the completed NPC read on screen.
  *   {"action": "relation", "opening", "request", "read", "what": "pair", "source", "target"}
  *     the two read-only reads of the Relationships tab. Each kind counts its own "request". "read"
  *     is the "request" of the completed NPC read the editor shows; the plugin ignores the command
@@ -45,17 +47,20 @@
  *     "source" and "target"; when ready it adds "stored", "exists" {"playthrough", "source",
  *     "target"}, "relationDetail", "customInfo", "affinity" and "type", each null when the server's
  *     value cannot be shown. The private notes of a relationship are never part of it.
+ *     what "historyInject" answers an added event: "request" is its "write" and status is "saved",
+ *     "refused", "not_sent", "unknown", "busy" or "invalid".
  *   window.chim4ConfigMcmResult(json) {"opening", "write", "op", "setting", "outcome", "code", "values"}
  *     the answer of every "mcm" command. outcome is "done", "not_sent" or "invalid"; code is what the
  *     native returned to the change, as the MCM gets it. values holds "keys", "flags", "numbers" and
  *     "texts" by chim.ini name, each {"value", "default"}, "controls" (keyboard codes the game's own
  *     controls use, with their names), "status" {"version", "connected", "prisma",
- *     "betterFacialAnimations"}, "faction" ([running, total, sent, stored, refused, succeeded]) and
+ *     "betterFacialAnimations", "dcmf"}, "faction" ([running, total, sent, stored, refused, succeeded]) and
  *     "factionMessage".
  * A state of an earlier opening or read, and a result of another save, are ignored.
  *
  * A global setting with the control "connector" is a choice among "options" [{"value", "label"}],
- * the connectors the server lists for it; "allowsNone" adds 0 for none.
+ * the connectors the server lists for it; "allowsNone" adds 0 for none. The setting with the control
+ * "favorites" holds the comma-separated keys of the starred settings the Common tab shows.
  *
  * What a save is checked against: a global setting, an override, the favorite switch and a profile's
  * chat model slots carry the value the edit was made over, and the server refuses the save when that
@@ -66,7 +71,7 @@
     'use strict';
 
     // Checked by the plugin before it opens the window: a page of another version is never focused.
-    window.chim4ConfigVersion = 12;
+    window.chim4ConfigVersion = 14;
 
     // A receipt as the plugin writes it: a whole number above 0 as text, never longer than 20 digits.
     var NUMBER_PATTERN = /^[1-9][0-9]{0,19}$/;
@@ -78,6 +83,8 @@
     var RESET = {reset: true};
     // What the two connector choices are called; the full key stays in the tooltip.
     var CONNECTOR_LABELS = {'stt.connector_id': 'Speech-to-text connector', 'player.tts_connector_id': 'Player text-to-speech connector'};
+    // Names of global settings whose key alone reads badly, such as the one switch of automatic item descriptions.
+    var SETTING_LABELS = {'vision.items.enabled': 'Item descriptions'};
     // What is said for each way a save can end without being stored for certain.
     var OUTCOME_TEXT = {
         conflict: 'It changed on the server meanwhile. Press Refresh, check the value and save again.',
@@ -144,6 +151,8 @@
     // The number of the last relationship save sent; it is not reset with an opening, because the
     // plugin forgets it only on a close or page reload, after which this page starts again too.
     var relationWrite = '';
+    // The number of the last history event sent, kept like relationWrite.
+    var injectWrite = '';
     // Relationship type as the server stores it: a known type, an alias or an author's own type.
     var RELATION_TYPE_PATTERN = /^[a-z][a-z0-9_-]{0,49}$/;
     // Profile actions: the number of the last one sent and of the one awaited, what box is open
@@ -218,6 +227,10 @@
 
     // "context.max_events" -> "Max events"; the full key stays in the tooltip.
     function labelOf(key) {
+        if (key === 'memory.middle_term.enabled') return 'Recollections';
+        if (key === 'memory.middle_term.llm_connector_id') return 'Recollections model';
+        if (key === 'memory.middle_term.min_memories') return 'New memories per Recollections update';
+        if (key === 'memory.middle_term.keep') return 'Recollections versions kept per NPC';
         var text = key.split('.').slice(1).join(' ').replace(/_/g, ' ') || key;
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
@@ -893,7 +906,18 @@
         byId('save-notice').hidden = canSave;
     }
 
-    // Global Settings: one tab per group, one card per part of the key, one row per setting.
+    // The Common tab of Global Settings shows the starred settings: the comma-separated keys of this
+    // setting, shared with the web Settings page. A star is an edit of it, saved with the other edits.
+    var FAVORITES_KEY = 'ui.favorite_settings';
+    var COMMON_GROUP = 'common';
+
+    // The starred keys as the page shows them: the unsaved edit when there is one.
+    function starredKeys(favorites) {
+        var value = favorites ? shown('globals', FAVORITES_KEY, favorites.value) : '';
+        return typeof value === 'string' && value !== '' ? value.split(',') : [];
+    }
+
+    // Global Settings: the Common tab, then one tab per group, one card per part of the key, one row per setting.
     function renderGlobals() {
         var tabs = byId('global-tabs');
         var sections = byId('global-sections');
@@ -904,8 +928,13 @@
             sections.appendChild(el('p', 'loading-row', isBroken('globals') ? 'Global settings are unavailable.' : 'Loading global settings...'));
             return;
         }
-        var groups = [];
-        data.settings.forEach(function (setting) { if (groups.indexOf(setting.group) < 0) { groups.push(setting.group); } });
+        var favorites = findSetting(data.settings, FAVORITES_KEY);
+        // Starring needs the list as text the plugin can save; an older plugin shows no stars.
+        var canStar = !!favorites && favorites.control === 'favorites' && typeof favorites.value === 'string';
+        var starred = canStar ? starredKeys(favorites) : [];
+        var settings = data.settings.filter(function (setting) { return setting.key !== FAVORITES_KEY; });
+        var groups = canStar ? [COMMON_GROUP] : [];
+        settings.forEach(function (setting) { if (groups.indexOf(setting.group) < 0) { groups.push(setting.group); } });
         if (groups.indexOf(globalGroup) < 0) { globalGroup = groups[0] || ''; }
         groups.forEach(function (group) {
             // Short group names are abbreviations (stt, tts, llm) and are written in capitals.
@@ -920,20 +949,56 @@
             });
             tabs.appendChild(tab);
         });
-        // Settings of a group are gathered in cards by the second part of their key.
+        var isCommon = globalGroup === COMMON_GROUP;
+        var shownSettings = isCommon
+            ? starred.map(function (key) { return findSetting(settings, key); }).filter(Boolean)
+            : settings.filter(function (setting) { return setting.group === globalGroup; });
+        if (isCommon) {
+            var intro = el('div', 'settings-section common-intro');
+            intro.appendChild(el('span', '', 'Starred settings'));
+            intro.appendChild(el('small', 'field-note', shownSettings.length
+                ? 'The settings you star here and on the web Settings page. Press a star to add or remove one, then Save.'
+                : 'No starred settings yet. Press the star beside any setting on the other tabs, then Save.'));
+            sections.appendChild(track('globals', FAVORITES_KEY, intro));
+        }
+        // Settings of a group are gathered in cards by the second part of their key; on Common, by group.
         var cards = {};
-        data.settings.forEach(function (setting) {
-            if (setting.group !== globalGroup) { return; }
+        shownSettings.forEach(function (setting) {
             var parts = setting.key.split('.');
             var name = parts.length > 2 ? parts[1].replace(/_/g, ' ') : 'general';
+            if (isCommon) { name = setting.group; }
             if (!cards[name]) {
                 cards[name] = el('section', 'settings-section');
-                cards[name].appendChild(el('h2', '', name.charAt(0).toUpperCase() + name.slice(1)));
+                cards[name].appendChild(el('h2', '', name.length <= 3 ? name.toUpperCase() : name.charAt(0).toUpperCase() + name.slice(1)));
                 sections.appendChild(cards[name]);
             }
             var spec = setting.control === 'connector' ? connectorSpec(setting) : settingSpec(setting, setting.present ? '' : 'Default in use.');
-            if (parts.length > 2) { spec.label = labelOf(parts.slice(1).join('.')); }
-            cards[name].appendChild(fieldRow('globals', setting.key, spec, setting.value, editable('globals')));
+            if (parts.length > 2) { spec.label = SETTING_LABELS[setting.key] || labelOf(parts.slice(1).join('.')); }
+            var row = fieldRow('globals', setting.key, spec, setting.value, editable('globals'));
+            if (!canStar) {
+                cards[name].appendChild(row);
+                return;
+            }
+            var isStarred = starred.indexOf(setting.key) >= 0;
+            var star = el('button', 'star-button' + (isStarred ? ' active' : ''), isStarred ? '★' : '☆');
+            star.type = 'button';
+            star.disabled = !editable('globals');
+            star.title = isStarred ? 'Remove from Common' : 'Add to Common';
+            star.setAttribute('aria-label', star.title + ': ' + spec.label);
+            star.setAttribute('aria-pressed', isStarred ? 'true' : 'false');
+            star.setAttribute('data-star', setting.key);
+            star.addEventListener('click', function () {
+                var keys = starredKeys(favorites).filter(function (key) { return key !== setting.key; });
+                if (!isStarred) { keys.push(setting.key); }
+                edit('globals', FAVORITES_KEY, favorites.value, {ok: true, value: keys.join(',')});
+                render();
+                var again = sections.querySelector('[data-star="' + setting.key + '"]');
+                if (again) { again.focus(); }
+            });
+            var line = el('div', 'starred-line');
+            line.appendChild(row);
+            line.appendChild(star);
+            cards[name].appendChild(line);
         });
         if (!canSave) { note('globals', READ_ONLY_NOTE, ''); }
     }
@@ -1463,6 +1528,7 @@
         byId('relation-search').value = '';
         historyTab = newHistory();
         byId('history-type').value = '';
+        byId('history-inject-text').value = '';
         npcMove = {pending: '', note: '', kind: ''};
         schedulesTab = {status: 'idle', data: null};
     }
@@ -1655,7 +1721,43 @@
 
     // The History tab before anything was read.
     function newHistory() {
-        return {status: 'idle', data: null, offset: 0};
+        return {status: 'idle', data: null, offset: 0, injecting: '', note: '', noteKind: ''};
+    }
+
+    // Sends the typed event for the NPC on screen. The text stays in the box until it is stored.
+    function injectHistory() {
+        var text = byId('history-inject-text').value;
+        if (!editorNpc || !canSave || historyTab.injecting || !text.trim()) { return; }
+        var command = {action: 'historyInject', read: request, write: nextNumber(injectWrite), text: text};
+        injectWrite = command.write;
+        historyTab.injecting = command.write;
+        historyTab.note = 'Adding...';
+        historyTab.noteKind = '';
+        if (!sendCommand(command)) {
+            historyTab.injecting = '';
+            historyTab.note = 'Not added. ' + OUTCOME_TEXT.not_sent;
+            historyTab.noteKind = 'error';
+        }
+        render();
+    }
+
+    // How an injected event ended. A stored one clears the box and reads the newest page again.
+    function takeInject(answer) {
+        if (!historyTab.injecting || answer.request !== historyTab.injecting || typeof answer.status !== 'string') { return; }
+        historyTab.injecting = '';
+        if (answer.status === 'saved') {
+            byId('history-inject-text').value = '';
+            historyTab.note = 'Added. This NPC will remember it.';
+            historyTab.noteKind = 'ok';
+            historyTab.offset = 0;
+            readHistory();
+            return;
+        }
+        historyTab.note = 'Not added. ' + (answer.status === 'refused'
+            ? 'The server refused it: it needs game time recorded in this save, and this NPC stored on the server.'
+            : OUTCOME_TEXT[answer.status] || OUTCOME_TEXT.unknown);
+        historyTab.noteKind = 'error';
+        render();
     }
 
     // Reads one page of the NPC's events at the current offset. What was shown leaves the screen.
@@ -1706,6 +1808,10 @@
         byId('history-previous').disabled = !data || current <= 1;
         byId('history-next').disabled = !data || current >= pages;
         byId('history-refresh').disabled = historyTab.status === 'loading';
+        var injectNote = byId('history-inject-note');
+        injectNote.textContent = historyTab.note;
+        injectNote.className = 'save-note' + (historyTab.noteKind ? ' ' + historyTab.noteKind : '');
+        byId('history-inject-send').disabled = !canSave || !!historyTab.injecting;
     }
 
     // True when data has the parts the History tab draws.
@@ -2010,6 +2116,10 @@
             takeRelationSave(answer);
             return;
         }
+        if (answer && active && !retired && answer.opening === opening && answer.what === 'historyInject') {
+            takeInject(answer);
+            return;
+        }
         if (!answer || !active || retired || answer.opening !== opening || !editorNpc
             || ['npcs', 'pair', 'history', 'schedules'].indexOf(answer.what) < 0 || answer.request !== relationReceipts[answer.what]
             || ['ready', 'missing', 'malformed', 'error'].indexOf(answer.status) < 0) {
@@ -2162,7 +2272,7 @@
     function fieldName(scope, field) {
         var drawn = (captions[scope] || {})[field];
         if (drawn) { return drawn; }
-        if (scope === 'globals') { return CONNECTOR_LABELS[field] || labelOf(field); }
+        if (scope === 'globals') { return CONNECTOR_LABELS[field] || SETTING_LABELS[field] || labelOf(field); }
         if (field === 'fav') { return 'Favorite'; }
         var key = field.indexOf('s:') === 0 ? field.slice(2) : field.replace(/^c:/, '');
         var text = (key.split('.').pop() || key).replace(/_/g, ' ');
@@ -2470,13 +2580,18 @@
             {title: 'Voice & Face', rows: [
                 {kind: 'number', label: 'Max Recording Time', setting: 'Voice.MaxSeconds', min: 1, max: 15, step: 0.5, decimals: 1, unit: ' s', zero: '', help: 'A push-to-talk recording still held at this length is discarded. 1 to 15 seconds.'},
                 {kind: 'number', label: 'Lip-Sync Intensity', setting: 'LipSync.Intensity', min: 0, max: 5, step: 0.1, decimals: 1, unit: '', zero: '', help: 'Strength of the mouth movement while a line plays. 0 to 5.'},
-                {kind: 'flag', label: 'Better Facial Animations', setting: 'LipSync.BetterFacialAnimations', help: 'Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.'}
+                {kind: 'flag', label: 'Better Facial Animations', setting: 'LipSync.BetterFacialAnimations', help: 'Lets Better Facial Animations animate the face when it is installed. The Status page shows whether it is loaded.'},
+                {kind: 'flag', label: 'DCMF Emotions', setting: 'LipSync.DCMFEmotions', help: 'Sends the emotion of each NPC line to DCMF, which drives the face instead of CHIM. Needs DCMF and a DCMF config for CHIM_LineEmotion. Not in VR. The Status page shows whether DCMF is loaded.'}
             ]}
         ]},
         {id: 'dialogue', label: 'Dialogue & HUD', columns: [
+            {title: 'Scenes', rows: [
+                {kind: 'flag', label: 'Scene Safety', setting: 'Dialogue.SceneSafety', help: 'Leaves an NPC alone while it is in a game scene or in vanilla dialogue with you: CHIM lines and actions wait for it, and its own voice is never cut. Applies the next time the game starts.'}
+            ]},
             {title: 'HUD', rows: [
                 {kind: 'flag', label: 'Recent Context at Startup', setting: 'Chat.ShowRecentContext', help: 'Shows the Recent Context viewer when the game starts; off by default. The CHIM menu and the Context Window key still show or hide it until you quit.'},
-                {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'}
+                {kind: 'flag', label: 'Info HUD at Startup', setting: 'Menu.ShowInfoHud', help: 'Shows the Info HUD (target, registration, voice, LLM mode and profile) once a game is loaded; off by default. The CHIM menu\'s Info HUD switch still turns it on or off until you quit.'},
+                {kind: 'number', label: 'Menu Scale', setting: 'Menu.UiScale', min: 100, max: 200, step: 10, decimals: 0, unit: '%', zero: '', live: true, help: 'Makes every CHIM window bigger, on top of the automatic size for your screen resolution. VR panels use PanelScale in chim.ini instead.'}
             ]}
         ]},
         {id: 'activation', label: 'NPC Activation', columns: [
@@ -2679,6 +2794,9 @@
         if (row.kind === 'key') {
             return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in key; Unbind unbinds it.';
         }
+        if (row.live) {
+            return row.help + ' Applies at once and is saved to chim.ini\'s ' + row.setting + '. Default restores the built-in value.';
+        }
         if (row.kind === 'address') {
             return row.help + ' Only plain http and ws links work (this chim.dll has no TLS). Saved to chim.ini\'s ' + row.setting
                 + '; the connection keeps its current address until the game restarts. Default restores the built-in address.';
@@ -2792,7 +2910,8 @@
         [['chim.dll', status.version, 'Version and build of the running CHIM plugin.'],
             ['Server', status.connected ? 'Connected' : 'Not connected', 'Connected once the server link is open and the server has greeted the plugin.'],
             ['PrismaUI', status.prisma ? 'Loaded' : 'Not loaded', 'Whether PrismaUI.dll is loaded. PrismaUI draws the chat, Utilities and other CHIM windows.'],
-            ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.']
+            ['Better Facial Animations', status.betterFacialAnimations ? 'Loaded' : 'Not loaded', 'Whether the optional Better Facial Animations plugin is loaded. It animates the face for AI lines.'],
+            ['DCMF', status.dcmf ? 'Loaded' : 'Not loaded', 'Whether the optional DCMF plugin is loaded. With DCMF Emotions on, it shows the emotion of NPC lines on their faces.']
         ].forEach(function (item) {
             var box = el('div', 'field mcm-row');
             box.appendChild(el('span', '', item[0]));
@@ -2894,7 +3013,8 @@
         if (result.op === 'setFlag') { return code === 1 ? {text: MCM_NEXT_START, kind: 'ok'} : {text: MCM_NOT_SAVED, kind: 'error'}; }
         if (result.op === 'setNumber') {
             if (code < 0) { return {text: 'chim.dll refused this value for ' + (row ? row.label : result.setting) + '. Check chim.log.', kind: 'error'}; }
-            return code === 0 ? {text: MCM_NOT_SAVED, kind: 'error'} : {text: MCM_NEXT_START, kind: 'ok'};
+            if (code === 0) { return {text: MCM_NOT_SAVED, kind: 'error'}; }
+            return row && row.live ? {text: 'Applies now. Saved to chim.ini.', kind: 'ok'} : {text: MCM_NEXT_START, kind: 'ok'};
         }
         if (code === -2) { return {text: 'https and wss addresses cannot be used: this chim.dll connects without TLS. Use http:// (or ws:// for the socket).', kind: 'error'}; }
         if (code < 0) { return {text: 'This is not an address chim.dll can use. Type it as http://host[:port][/path], for example http://127.0.0.1 or http://192.168.1.20/chim.', kind: 'error'}; }
@@ -3086,6 +3206,7 @@
     // History: the type filter only redraws; Refresh, Newer and Older read a page.
     byId('history-type').addEventListener('change', function () { render(); });
     byId('history-refresh').addEventListener('click', readHistory);
+    byId('history-inject-send').addEventListener('click', injectHistory);
     byId('schedules-refresh').addEventListener('click', readSchedules);
     byId('npc-visit').addEventListener('click', function () { startMove('visit'); });
     byId('npc-teleport').addEventListener('click', function () { startMove('teleport'); });

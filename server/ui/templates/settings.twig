@@ -3,7 +3,7 @@
   Sources, HerikaServer 47eaae92: ui/global_settings.php (.page-header with .page-header-row, h1.gs-title,
   .page-header-actions; .settings-tabs) and ui/core/core_profiles.php (.page-header.chim-page-head
   with "CHIM Profiles"). settings.js renders the editor below and fills the header actions: Save All on Global
-  (settings-page.js adds Test Global Connectors before it; Global has no presets, import or export);
+  (settings-page.js adds Test Global Connectors before it; settings-transfer.js adds Export and Import; Global has no presets);
   on Profiles Save All sits in the editor toolbar, as in the donor. The generic editor stays separate.
 #}
 {% extends 'herika-shell.twig' %}
@@ -13,6 +13,7 @@
 
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/settings.css">
 <link rel="stylesheet" href="{{ ui_base_path|e }}/assets/music-icons.css">
+<link rel="stylesheet" href="{{ ui_base_path|e }}/assets/context-preview.css">
 {% endblock %}
 {% block content %}
 <div class="herika-embed-main chim-settings" data-api-base="{{ api_base_path|e }}" data-api-root="{{ api_root_path|e }}" data-ui-base="{{ ui_base_path|e }}"
@@ -39,4 +40,5 @@
 <script src="{{ ui_base_path|e }}/assets/connector-health.js"></script>
 <script src="{{ ui_base_path|e }}/assets/global-connector-test.js"></script>
 <script src="{{ ui_base_path|e }}/assets/settings-page.js"></script>
+<script src="{{ ui_base_path|e }}/assets/context-preview.js"></script>
 {% endblock %}

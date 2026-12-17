@@ -5,7 +5,7 @@
  * the plugin's own Papyrus script.
  *
  * The file is {"actions": [{...}]}; the keys of one action are listed in KEYS and documented for modders in
- * docs/plugins/actions.md. Each wire name is <plugin id with "-" as "_">_<id>. A file with any problem is refused
+ * CHIM_4 client/docs/plugins/actions.md. Each wire name is <plugin id with "-" as "_">_<id>. A file with any problem is refused
  * whole, so the manifest check reports every problem and the registry never holds half a file. The plugin's values
  * are the defaults; they follow the installed plugin version, and the user's edits live in core_action_custom.
  */

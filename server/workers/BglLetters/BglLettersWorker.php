@@ -4,9 +4,12 @@
  * Carries the player's letters to Background Life NPCs: sends the game's courier for them, then delivers each when it arrives.
  *
  * One pass does two things, with no LLM call. First, every collected letter
- * whose travel time (bgl.courier.delay_hours) has passed reaches its NPC
+ * whose travel time has passed reaches its NPC
  * (BglLetters::deliver), dated the game time it arrives, and the NPC is asked
- * to write back. Second, the letters still waiting for the courier are offered
+ * to write back. The travel time is the walk along the navmesh route from
+ * where the player was when the courier took the letter to where the NPC was
+ * last seen (BglDrive::route()), never less than bgl.courier.delay_hours;
+ * without a route it is bgl.courier.delay_hours. Second, the letters still waiting for the courier are offered
  * to the game in one bgl.letter.collect call: one courier walks up to the
  * player, takes every waiting letter and the fee (bgl.courier.fee each), and
  * leaves. The call is repeated on later passes until the game says the courier
@@ -27,10 +30,13 @@ declare(strict_types=1);
 namespace Chim\Workers\BglLetters;
 
 use Chim\Core\Entities\System\BglLetter;
+use Chim\Core\Entities\System\BglPosition;
+use Chim\Core\Entities\System\ContextEvent;
 use Chim\Core\Entities\System\BglRun;
 use Chim\Core\Entities\System\Playthrough;
 use Chim\Lib\Logger;
 use Chim\Lib\PlayerName;
+use Chim\Managers\BglManager\BglDrive;
 use Chim\Managers\BglManager\BglGameState;
 use Chim\Managers\BglManager\BglLetters;
 use Chim\Managers\ConfigManager\ConfigManager;
@@ -99,7 +105,7 @@ final class BglLettersWorker implements WorkerInterface
         }
 
         return count(BglLetter::findAwaitingCourier($playthroughId, $moment['gamets'], self::BATCH))
-            + count(BglLetter::findDueDeliveries($playthroughId, $moment['gamets'], $this->delayGamets(), self::BATCH));
+            + count($this->dueDeliveries($playthroughId, $moment['gamets']));
     }
 
     /**
@@ -119,7 +125,7 @@ final class BglLettersWorker implements WorkerInterface
         $report = new WorkerReport(self::NAME);
         $letters = new BglLetters($this->config);
 
-        foreach (BglLetter::findDueDeliveries($playthroughId, $moment['gamets'], $this->delayGamets(), self::BATCH) as $letter) {
+        foreach ($this->dueDeliveries($playthroughId, $moment['gamets']) as $letter) {
             if ($limits->reached($report->unitsDone)) {
                 break;
             }
@@ -142,7 +148,7 @@ final class BglLettersWorker implements WorkerInterface
         }
 
         return $report->finish(count(BglLetter::findAwaitingCourier($playthroughId, $moment['gamets'], self::BATCH))
-            + count(BglLetter::findDueDeliveries($playthroughId, $moment['gamets'], $this->delayGamets(), self::BATCH)));
+            + count($this->dueDeliveries($playthroughId, $moment['gamets'])));
     }
 
     /**
@@ -259,7 +265,43 @@ final class BglLettersWorker implements WorkerInterface
     }
 
     /**
-     * Returns the travel time of a letter in game time.
+     * Returns the collected letters that have arrived by now, each dated when it arrives.
+     *
+     * The setting's delay is the shortest travel; a letter whose route from
+     * the player to its NPC takes longer arrives that much later. Letters past
+     * the shortest delay are read a page at a time until BATCH have arrived,
+     * so letters on long routes never hold back newer ones that arrived.
+     *
+     * @return list<array{id: int, recipient_character_id: int, due_gamets: int}>
+     */
+    private function dueDeliveries(string $playthroughId, int $gamets): array
+    {
+        $floor = $this->delayGamets();
+        $drive = new BglDrive($this->config);
+        $due = [];
+        for ($offset = 0; ; $offset += self::BATCH) {
+            $page = BglLetter::findDueDeliveries($playthroughId, $gamets, $floor, self::BATCH, $offset);
+            foreach ($page as $letter) {
+                $collected = $letter['due_gamets'] - $floor;
+                $from = ContextEvent::findLocationIdAt($playthroughId, $collected, PHP_INT_MAX);
+                $to = BglPosition::findLatest($playthroughId, [$letter['recipient_character_id']])[$letter['recipient_character_id']]['location_id'] ?? null;
+                $hours = $drive->route($from, $to === null ? null : (int) $to)['hours'] ?? 0.0;
+                $letter['due_gamets'] = $collected + max($floor, (int) ceil($hours * WorldManager::GAMETS_PER_HOUR));
+                if ($letter['due_gamets'] <= $gamets) {
+                    $due[] = $letter;
+                }
+                if (count($due) === self::BATCH) {
+                    return $due;
+                }
+            }
+            if (count($page) < self::BATCH) {
+                return $due;
+            }
+        }
+    }
+
+    /**
+     * Returns the shortest travel time of a letter in game time: bgl.courier.delay_hours.
      */
     private function delayGamets(): int
     {

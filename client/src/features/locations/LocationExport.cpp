@@ -15,8 +15,12 @@
 #include "net/ApiClient.h"
 #include "skyrim/WorldLod.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <set>
 #include <utility>
 
@@ -48,6 +52,26 @@ namespace chim {
         RE::NiPointer<RE::TESObjectREFR> linkedDoorOf(const RE::TESObjectREFR& argReference) {
             const auto* teleport = argReference.extraList.GetByType<RE::ExtraTeleport>();
             return teleport && teleport->teleportData ? teleport->teleportData->linkedDoor.get() : RE::NiPointer<RE::TESObjectREFR>();
+        }
+
+        // EXPORT_STATE_FILE in the SKSE log folder, or an empty path when SKSE has no log folder.
+        std::filesystem::path exportStateFile() {
+            const auto logDirectory = SKSE::log::log_directory();
+            return logDirectory ? *logDirectory / LocationExport::EXPORT_STATE_FILE : std::filesystem::path();
+        }
+
+        // The saved formats by ApiUrl; an object, empty when the file is missing or malformed.
+        nlohmann::json loadExportState() {
+            std::ifstream file(exportStateFile(), std::ios::binary);
+            if (!file) {
+                return nlohmann::json::object();
+            }
+            auto saved = nlohmann::json::parse(file, nullptr, false);
+            if (saved.is_discarded() || !saved.is_object()) {
+                spdlog::warn("location_export_state_ignored path={} reason=malformed", LocationExport::EXPORT_STATE_FILE);
+                return nlohmann::json::object();
+            }
+            return saved;
         }
     }
 
@@ -98,6 +122,7 @@ namespace chim {
 
         ++runId;
         stopRequested = false;
+        exportServer = Config::get().apiUrl;
         // A full export reads the doors again, so doors a mod added since the last export are included.
         buildDoorIndex();
         queue = std::move(locations);
@@ -123,7 +148,10 @@ namespace chim {
 
     void LocationExport::onManifestAccepted(std::uint64_t argEpoch) {
         // Called from the ApiClient worker; the check itself runs on the game thread.
-        if (!onGameThread([argEpoch]() { LocationExport::get().requestSyncStatus(argEpoch); })) {
+        if (!onGameThread([argEpoch]() {
+                LocationExport::get().requestSyncStatus(argEpoch);
+                LocationExport::get().sendVisited(argEpoch);
+            })) {
             spdlog::warn("location_sync_status_skipped reason=no_task_interface");
         }
     }
@@ -152,6 +180,15 @@ namespace chim {
                 spdlog::info("location_sync_status needs_sync={} reason={} game_locations={}", needsSync->get<bool>(), reason.empty() ? "none" : reason,
                     answer.contains("game_locations") && answer["game_locations"].is_number_unsigned() ? answer["game_locations"].get<std::uint64_t>() : 0);
                 if (!needsSync->get<bool>()) {
+                    // A catalog the server calls current may still hold records of an older export format.
+                    const auto queued = onGameThread([argEpoch]() {
+                        if (exportedFormatOf(Config::get().apiUrl) < EXPORT_FORMAT) {
+                            LocationExport::get().onSyncNeeded(argEpoch, "export_format");
+                        }
+                    });
+                    if (!queued) {
+                        spdlog::warn("location_auto_sync_skipped reason=no_task_interface");
+                    }
                     return;
                 }
                 if (!onGameThread([argEpoch, reason = std::move(reason)]() { LocationExport::get().onSyncNeeded(argEpoch, reason); })) {
@@ -189,6 +226,7 @@ namespace chim {
     }
 
     void LocationExport::sendOnFirstEntry(RE::BGSLocation* argLocation) {
+        markVisited(argLocation);
         // Once per location and process: the catalog keeps it, and a full export refreshes it.
         // Unnamed locations are never sent.
         if (!argLocation || argLocation->IsDynamicForm() || !isNamed(argLocation) || !sentThisSession.insert(argLocation->GetFormID()).second) {
@@ -265,8 +303,119 @@ namespace chim {
                 }
             }
         }
+        for (const auto markerId : namedMarkersOf(argLocation)) {
+            add("map_marker", markerId);
+        }
         record["markers"] = std::move(markers);
         return record;
+    }
+
+    std::vector<RE::FormID> LocationExport::namedMarkersOf(RE::BGSLocation* argLocation) {
+        // A city, town or settlement also has the world map markers named like it near it: the game's own city icon,
+        // which in some load orders no location lists (Whiterun's capitol marker). Near means near its world marker,
+        // else near the first of its own references that stands in a worldspace.
+        std::vector<RE::FormID> found;
+        if (!doorIndexBuilt) {
+            buildDoorIndex();
+        }
+        RE::NiPointer<RE::TESObjectREFR> anchor = argLocation->worldLocMarker.get();
+        for (const auto& special : argLocation->specialRefs) {
+            if (anchor && anchor->GetWorldspace()) {
+                break;
+            }
+            anchor = RE::NiPointer<RE::TESObjectREFR>(RE::TESForm::LookupByID<RE::TESObjectREFR>(special.refData.refID));
+        }
+        if (!anchor || anchor->IsDeleted() || !anchor->GetWorldspace()
+            || !(argLocation->HasKeywordString("LocTypeCity") || argLocation->HasKeywordString("LocTypeTown") || argLocation->HasKeywordString("LocTypeSettlement"))) {
+            return found;
+        }
+        auto name = Text::from(argLocation->GetFullName());
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+        if (const auto named = markerNameIndex.find(name); named != markerNameIndex.end()) {
+            for (const auto markerId : named->second) {
+                const auto* marker = RE::TESForm::LookupByID<RE::TESObjectREFR>(markerId);
+                if (marker && marker->GetWorldspace() == anchor->GetWorldspace()
+                    && marker->GetPosition().GetDistance(anchor->GetPosition()) <= MAX_NAMED_MARKER_DISTANCE) {
+                    found.push_back(markerId);
+                }
+            }
+        }
+        return found;
+    }
+
+    bool LocationExport::visitedOnMap(RE::BGSLocation* argLocation) {
+        // The game lets the player fast travel to a map marker only after being there, so one such marker of the
+        // location (its world marker, its own references or its named city marker) means the player has been to it.
+        const auto travelable = [](RE::FormID argRefId) {
+            const auto* reference = argRefId != 0 ? RE::TESForm::LookupByID<RE::TESObjectREFR>(argRefId) : nullptr;
+            const auto* map = reference && !reference->IsDeleted() ? reference->extraList.GetByType<RE::ExtraMapMarker>() : nullptr;
+            return map && map->mapData && map->mapData->flags.all(RE::MapMarkerData::Flag::kCanTravelTo);
+        };
+        if (const auto world = argLocation->worldLocMarker.get(); world && travelable(world->GetFormID())) {
+            return true;
+        }
+        for (const auto& special : argLocation->specialRefs) {
+            if (travelable(special.refData.refID)) {
+                return true;
+            }
+        }
+        for (const auto markerId : namedMarkersOf(argLocation)) {
+            if (travelable(markerId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void LocationExport::sendVisited(std::uint64_t argEpoch) {
+        // After each load (and after a full export, which may store locations the server could not name before): every
+        // named location the player has been to by the map. The server replaces the playthrough's list with it.
+        visitedThisLoad.clear();
+        auto*       data = RE::TESDataHandler::GetSingleton();
+        const auto  playthrough = SaveState::playthroughId();
+        if (!data || playthrough.empty() || !LoadEpoch::isReady(argEpoch)) {
+            return;
+        }
+        auto rids = nlohmann::json::array();
+        for (auto* location : data->GetFormArray<RE::BGSLocation>()) {
+            if (location && !location->IsDynamicForm() && isNamed(location) && visitedOnMap(location)) {
+                rids.push_back(ReferenceResolver::toRid(location->GetFormID()));
+                visitedThisLoad.insert(location->GetFormID());
+            }
+        }
+        const auto count = rids.size();
+        nlohmann::json body{{"type", "locations.visited"}, {"playthrough_id", playthrough}, {"complete", true}, {"rids", std::move(rids)}};
+        const auto queued = ApiClient::get().post(VISITED_PATH, std::move(body), [count](const ApiResponse& argResponse) {
+            // Worker thread: only logs. The next load sends the list again.
+            if (argResponse.status != 200) {
+                spdlog::warn("location_visited_failed status={} error={}", argResponse.status, argResponse.error);
+                return;
+            }
+            spdlog::info("location_visited_sent locations={}", count);
+        }, argEpoch);
+        if (!queued) {
+            spdlog::warn("location_visited_skipped reason=not_queued");
+        }
+    }
+
+    void LocationExport::markVisited(RE::BGSLocation* argLocation) {
+        // The player is in this location now: it is added to the playthrough's list, once per load.
+        const auto playthrough = SaveState::playthroughId();
+        if (!argLocation || argLocation->IsDynamicForm() || !isNamed(argLocation) || playthrough.empty()
+            || !visitedThisLoad.insert(argLocation->GetFormID()).second) {
+            return;
+        }
+        nlohmann::json body{{"type", "locations.visited"}, {"playthrough_id", playthrough}, {"complete", false},
+            {"rids", nlohmann::json::array({ReferenceResolver::toRid(argLocation->GetFormID())})}};
+        const auto locationId = argLocation->GetFormID();
+        const auto queued = ApiClient::get().post(VISITED_PATH, std::move(body), [locationId](const ApiResponse& argResponse) {
+            if (argResponse.status != 200) {
+                spdlog::warn("location_visited_failed location={:08X} status={} error={}", locationId, argResponse.status, argResponse.error);
+            }
+        });
+        if (!queued) {
+            visitedThisLoad.erase(locationId);
+        }
     }
 
     nlohmann::json LocationExport::markerOf(const char* argType, RE::FormID argRefId) {
@@ -322,6 +471,7 @@ namespace chim {
     void LocationExport::buildDoorIndex() {
         // Only persistent references are walked: load doors are persistent, and the walk stays cheap.
         doorIndex.clear();
+        markerNameIndex.clear();
         doorIndexBuilt = true;
         auto* dataHandler = RE::TESDataHandler::GetSingleton();
         if (!dataHandler) {
@@ -333,7 +483,18 @@ namespace chim {
                 continue;
             }
             world->persistentCell->ForEachReference([&doors](RE::TESObjectREFR* argReference) {
-                if (!argReference || argReference->IsDeleted() || !argReference->extraList.HasType<RE::ExtraTeleport>()) {
+                if (!argReference || argReference->IsDeleted()) {
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (const auto* map = argReference->extraList.GetByType<RE::ExtraMapMarker>(); map && map->mapData) {
+                    auto name = Text::from(map->mapData->locationName.GetFullName());
+                    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char argChar) { return static_cast<char>(std::tolower(argChar)); });
+                    if (!name.empty()) {
+                        markerNameIndex[name].push_back(argReference->GetFormID());
+                    }
+                    return RE::BSContainer::ForEachResult::kContinue;
+                }
+                if (!argReference->extraList.HasType<RE::ExtraTeleport>()) {
                     return RE::BSContainer::ForEachResult::kContinue;
                 }
                 const auto  linked = linkedDoorOf(*argReference);
@@ -349,7 +510,7 @@ namespace chim {
                 return RE::BSContainer::ForEachResult::kContinue;
             });
         }
-        spdlog::info("location_door_index locations={} doors={}", doorIndex.size(), doors);
+        spdlog::info("location_door_index locations={} doors={} map_names={}", doorIndex.size(), doors, markerNameIndex.size());
     }
 
     bool LocationExport::isNamed(const RE::BGSLocation* argLocation) {
@@ -464,6 +625,10 @@ namespace chim {
         }
         progress.sent += argCount;
         if (argStatus == 200) {
+            // Only one batch is on its way at a time, so this is the final batch's answer: the export is complete.
+            if (finalSent) {
+                saveExportedFormat(exportServer);
+            }
             progress.stored += argStored;
             progress.refused += argRefused;
             if (argRefused > 0) {
@@ -500,6 +665,23 @@ namespace chim {
         }
         automatic = false;
         quietFinish = false;
+    }
+
+    int LocationExport::exportedFormatOf(const std::string& argServer) {
+        // A missing file or server means no complete export was recorded yet.
+        const auto saved = loadExportState();
+        const auto entry = saved.find(argServer);
+        return entry != saved.end() && entry->is_number_integer() ? entry->get<int>() : 0;
+    }
+
+    void LocationExport::saveExportedFormat(const std::string& argServer) {
+        // A small file rewritten whole; a failed write only means one more full export next load.
+        auto saved = loadExportState();
+        saved[argServer] = EXPORT_FORMAT;
+        std::ofstream file(exportStateFile(), std::ios::binary | std::ios::trunc);
+        if (!file || !(file << saved.dump())) {
+            spdlog::warn("location_export_state_not_written path={}", EXPORT_STATE_FILE);
+        }
     }
 
     void LocationExport::report() {

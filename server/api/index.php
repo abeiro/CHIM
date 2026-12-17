@@ -21,6 +21,7 @@ use Chim\Managers\PromptManager\PromptTemplateEndpoint;
 use Chim\Managers\CharacterManager\PlayerGhostwrite;
 use Chim\Managers\TtsStudio\TtsStudio;
 use Chim\Managers\BglManager\BglMapTiles;
+use Chim\Managers\BglManager\BglRoutes;
 use Chim\Managers\DecisionManager\SpeechTarget;
 use Chim\Managers\PluginManager\Api\Core\PlayerReader;
 use Chim\Managers\PluginManager\PluginHost;
@@ -189,6 +190,11 @@ if ($route === 'bgl/map-tiles' && $method === 'POST') {
     RequestBody::limit(BglMapTiles::UPLOAD_MAX_BYTES);
 }
 
+// The navmesh graph upload is about 1 MB; its body is bounded the same way before any plugin reads it.
+if ($route === 'bgl/nav-graph' && $method === 'POST') {
+    RequestBody::limit(BglRoutes::MAX_BODY_BYTES);
+}
+
 // The voice preview refuses a request the same way before any plugin sees
 // it (VoicePreview::refusal()), and bounds a preview line's small body; the
 // route checks again, and checks the size of a replaced body.
@@ -320,7 +326,7 @@ if ($route === 'edit/factions' || str_starts_with($route, 'edit/factions/')) {
     return;
 }
 
-// The private thought behind one Event Log line is answered here as well, ahead
+// The private thought behind one recorded event is answered here as well, ahead
 // of the generic edit route: no plugin, edit entity or MCP tool sees it, and
 // the leaf runs its own access checks. An alias of the path (empty, dot or
 // encoded segments, other case, a trailing slash) also lands here, to be refused.
@@ -402,6 +408,14 @@ if ($route === 'skyrim/stats') {
 if ($route === 'context/history/delete') {
     require __DIR__ . '/v1/context/history-delete.php';
     handleContextHistoryDelete($method);
+    return;
+}
+
+// The Context settings page previews an NPC's prompt with its unsaved drafts. The
+// leaf is answered here so no plugin sees the drafts or the prompt; it writes nothing.
+if ($route === 'context/prompt-preview') {
+    require __DIR__ . '/v1/context/prompt-preview.php';
+    handleContextPromptPreview($method);
     return;
 }
 
@@ -532,7 +546,7 @@ if ($route === 'edit/save-name' || str_starts_with($route, 'edit/save-name/')) {
     return;
 }
 
-// Event Log deletes, Undo and the edit audit (ContextEventRemoval), ahead of the generic editor, where
+// Deleting events, Undo and the edit audit (ContextEventRemoval), ahead of the generic editor, where
 // context-event is read-only. The leaf checks machine-local access and same-origin JSON on every method.
 if (str_starts_with($route, 'edit/event-edits/')) {
     $eventEditKey = array_map('rawurldecode', explode('/', substr($route, strlen('edit/event-edits/'))));
@@ -763,10 +777,29 @@ if ($route === 'dialogue/request' && $method === 'POST') {
         // so the NPC answers it and history keeps it (PlayerGhostwrite). Only the flag, dialogue.text and the kept
         // instruction change. The shape and the active playthrough are checked before the model is asked; a line for
         // another playthrough, or that no line could be written for, is refused, never spoken as typed.
+        // Spectator mode: the player is not there, so a line the player types or speaks, Auto Chat included, is refused
+        // before anything stores it. A Cheat Mode line directs the NPC instead of being said, so it still passes.
+        $spokenLine = ($decoded->type ?? null) === 'dialogue.request' && ($decoded->dialogue ?? null) instanceof stdClass
+            && in_array($decoded->dialogue->input_mode ?? null, ['standard', 'voice'], true)
+            && ($decoded->dialogue->compliance ?? null) === null
+            && (($decoded->dialogue->speaker_rid ?? null) === RuntimeId::PLAYER
+                || (($decoded->dialogue->speaker ?? null) instanceof stdClass && ($decoded->dialogue->speaker->rid ?? null) === RuntimeId::PLAYER));
+        if ($spokenLine) {
+            Database::boot();
+            if ((new ConfigManager())->get(ConfigManager::PLAYER_SPECTATOR) === true) {
+                sendJsonResponse(409, ['error' => 'spectator']);
+                return;
+            }
+        }
         if (($decoded->dialogue ?? null) instanceof stdClass && property_exists($decoded->dialogue, PlayerGhostwrite::INSTRUCTION_FIELD)) {
             throw new InvalidArgumentException('dialogue.auto_chat_instruction is written only by the server.');
         }
         if (($decoded->dialogue ?? null) instanceof stdClass && property_exists($decoded->dialogue, PlayerGhostwrite::FIELD)) {
+            // Switched off on the Player page: refused with the reason, so the game can say so. Never spoken as typed.
+            if ((new ConfigManager())->get(ConfigManager::PLAYER_AUTO_CHAT) !== true) {
+                sendJsonResponse(409, ['error' => PlayerGhostwrite::UNAVAILABLE_ERROR, 'reason' => 'off']);
+                return;
+            }
             $autoChat = PlayerGhostwrite::rewriteRequest(json_decode($body, true, 32, JSON_THROW_ON_ERROR));
             if ($autoChat['outcome'] === PlayerGhostwrite::OUTCOME_INACTIVE) {
                 sendJsonResponse(409, ['error' => 'inactive_playthrough']);

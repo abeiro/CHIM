@@ -340,7 +340,7 @@ final class MiddleTermDigestEditTest extends TestCase
     public function testInitialSummaryMustFitInAClearRequest(): void
     {
         $scope = '3f2b8c1e-6a4d-4f7e-9b1a-2c5d8e0f4a77';
-        $message = 'An initial middle-term summary must fit in one clear request.';
+        $message = 'The first version of recollections must fit in one clear request.';
         foreach ([
             str_repeat('a', MemoryRecords::MAX_DETAIL_BYTES),
             str_repeat('\\', intdiv(MemoryRecords::MAX_BODY_BYTES, 2)),

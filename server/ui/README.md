@@ -26,8 +26,10 @@ UI. Both shells open with one top bar (`components/top-nav.twig`): the logo
 **World**: Characters and Places & Lore; **Settings**: Settings (Models, Voice, Conversation, Knowledge, Memory, World, Lore), Tools (Prompts Manager, Server Plugins),
 Plugins (the UI pages of enabled plugins, `/ui/plugin/<id>/<page>`, shown only
 when one exists) and AI & Voice; **Control Panel**: Diagnostics, Monitoring and Data & Tools), their titles
-in the CHIM title face with an icon, and **Distro Home**, a link out to the
-DwemerDistro dashboard on port 8081 of the same host. Each menu lists its pages
+in the CHIM title face with an icon, and left of the logo the assistant's own
+title (its icon and name, larger and glowing), which opens its chat panel under it. **Distro Home**, a link out
+to the DwemerDistro dashboard on port 8081 of the same host, is on the Home page
+only. Each menu lists its pages
 with their icons, its sections side by side; one opens at a time and Escape or an
 outside click closes it, and double-clicking a menu title opens its first page
 (`assets/top-nav.js`). Under the bar, a row shows the
@@ -191,21 +193,20 @@ The UI is available at `/ui/` below the application path, for example
 The Settings tab opens Global settings at `/ui/configuration?tab=settings`.
 Global has seven categories (the `settings_tab` keys stay as they were, so old
 links work): **Models** (`global-connectors`), **Voice** (`voice`),
-**Conversation** (`prompt-rechat`), **Knowledge** (`context-knowledge`),
+**Conversation** (`prompt-rechat`), **Context** (`context-knowledge`),
 **Memory** (`ai-memory`), **World** (`world`) and **Lore** (`lore`). `settings.js`
 holds where each setting goes (`placement`), its plain label (`labels`) and its
 plain description (`descriptionText`); the server keeps its fuller description
 for the API and the assistant. Settings most players never change are marked
-advanced (`advancedSettings`) and stay hidden on Global until **Show advanced**
-(remembered in this browser); a Search or row link to one shows them. Short
+advanced (`advancedSettings`) and stay hidden on Global behind the **More settings** button of their
+section; a Search or row link to one opens that section. Short
 related rows (event checklists, rumor tables) share a compact card
-(`compactGroups`). Settings edited elsewhere or not by players (the assistant
-bubble's, NPC-only Background Life rules, the open mic microphone and
+(`compactGroups`). Settings edited elsewhere or not by players (NPC-only Background Life rules, the open mic microphone and
 calibration the game sets, test-only modes and storage caps) have no row
 (`unlistedSettings`). The **Prompt sections** list is the one control for the
 first-meeting note, player identity, power awareness, nearby and listener
-factions, ground items and active quests: the old `context.include.*` switches
-have no row and only leave a part out when a value saved earlier turned them off.
+factions, ground items and active quests. Six old `context.include.*` switches for
+those parts are retired; migration Version20270201090000 moved their saved values into the list.
 Settings are Global first: every ordinary setting is edited once, as Global,
 in its own category, and there is no NPC Defaults tab, switch or badge.
 Named profiles are optional and hold only their differences from Global; an
@@ -215,6 +216,12 @@ the built-in default. **Find a setting** on Global and Profiles searches
 setting names, keys and descriptions across every category. Choosing a result
 opens its category in place and focuses the row; it never edits or saves
 anything.
+
+Context holds the settings that change how big an NPC's dialogue prompt gets. Its last card, Prompt preview
+(`context-preview.js`), shows the prompt one NPC would get now, unsaved drafts included, with estimated sizes
+(characters / 4) on the card, the Context cards and the Prompt sections tiles. It asks
+`POST /api/v1/context/prompt-preview` (`PromptPreview`), which writes nothing and calls no model; what the game
+sees at the moment of a line comes from that NPC's last real dialogue prompt.
 
 Rechat Limit, Rechat Chance, Idle NPC speech chance and
 Dynamic biography fields, once profile only, now have a Global row too. With
@@ -697,9 +704,9 @@ generated speech (`player.respeech_stage_directions`). They are ordinary
 Global rows with the same keys, defaults, Reset and revision-checked
 `PATCH /config/{key}`; Off and false are saved values. A value the protected
 NPC Defaults record still keeps for one of them is shown under its row, with
-Use Global and Copy to Global. A profile's own cleanup value stays on
-Profiles, an NPC's in its editor (General → Clean up NPC emotes: Inherit, On
-or Off). The card links the shared Inline narration instructions and, when the
+Use Global and Copy to Global. **Clean up NPC emotes** is Global only and
+on by default. Open **More settings** in **How NPCs reply** under **Conversations** to see it in
+**Stage directions**. The card links the shared Inline narration instructions and, when the
 prompt catalog lists them, the Narrator voice and NPC voice prompts in Prompts
 Manager, and says which one the chosen mode uses; Prompts Manager links back
 to `?tab=settings&settings_tab=prompt-rechat#narration-inline`.
@@ -793,7 +800,8 @@ The former Latency tab is retired. Its bookmarks
 
 ### Roleplay Events
 
-Roleplay opens Events with the active playthrough selected. Choose another
+Roleplay opens Events (`?section=roleplay&tab=events`) with the active playthrough selected.
+Old bookmarks redirect to Events with their filters and selected record intact. Choose another
 playthrough to inspect its own events. View includes the full record; names are
 current catalog labels and game time uses the server formatter. Other Roleplay
 destinations and unsupported event operations remain explicit gaps. See
@@ -1006,8 +1014,13 @@ State), the newest Background Life letter, Soulgaze picture and bard song.
 (`bgl/maps`, `bgl/map`, `bgl/journal`, `event-calendar`, `oghma-updates`,
 `gallery`, `music/songs`) and their own markup and CSS (`roleplay.css`,
 `knowledge.css`). Each block stays hidden until it has something to show, and
-nothing on Home calls an AI provider or asks the game. Service status is one
+opening Home calls no AI provider and asks nothing of the game. Service status is one
 ribbon under the cards; shortcuts moved into "More stats & tools".
+
+**Test LLM** sends an empty JSON object to `POST health/llm` with the
+`reply-models` request marker. It checks the global dialogue mode, rotation,
+backup and enabled decision routes in parallel. Shared connectors run once.
+Reopening the report costs no requests. The single-model GET is unchanged.
 
 ### Home Detected Mods
 

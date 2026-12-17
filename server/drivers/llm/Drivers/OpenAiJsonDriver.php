@@ -345,9 +345,10 @@ class OpenAiJsonDriver implements LLMDriverInterface
             'stream_options' => $request->stream ? ['include_usage' => true] : null,
         ];
 
-        $body = array_filter($body, static fn (mixed $value): bool => $value !== null);
+        $body = array_replace($body, array_diff_key($request->options, array_flip(self::PROTECTED_BODY_KEYS)));
 
-        return array_replace($body, array_diff_key($request->options, array_flip(self::PROTECTED_BODY_KEYS)));
+        // An unset setting, or an option set to null (such as max_tokens for a request with no token limit), is left out.
+        return array_filter($body, static fn (mixed $value): bool => $value !== null);
     }
 
     /**

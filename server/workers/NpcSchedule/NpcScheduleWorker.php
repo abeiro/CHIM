@@ -64,6 +64,8 @@ final class NpcScheduleWorker implements WorkerInterface {
             WorldManager::GAMETS_PER_DAY);
         // Reconcile edits, old sessions and expired windows even when the author disabled the schedule.
         // Rotate candidates so a busy actor or rejected marker cannot starve a later assignment.
+        // An NPC running an NPC plan gets no new occurrence; an occurrence already running is still reconciled,
+        // so the plan's takeover is not left waiting on it.
         $rows = $db->fetchAllAssociative(
             "WITH candidates AS (
                 SELECT e.character_id, (e.execution->'occurrence'->>'schedule_id')::bigint AS schedule_id,
@@ -79,7 +81,10 @@ final class NpcScheduleWorker implements WorkerInterface {
                     AND NOT EXISTS (SELECT 1 FROM core_npc_schedule_occurrence o
                         WHERE o.schedule_id = s.schedule_id AND o.revision = s.revision
                         AND o.state IN ('arrived','missed') AND :now >= o.travel_starts_at AND :now < o.ends_at)
-            ) SELECT * FROM candidates ORDER BY priority, md5(character_id::text || :rotation) LIMIT 20",
+                    AND NOT EXISTS (SELECT 1 FROM core_npc_plan p
+                        WHERE p.playthrough_id = s.playthrough_id AND p.status = 'active'
+                        AND (p.character_id = s.character_id OR p.actors @> ARRAY[s.character_id]::bigint[]))
+            ) SELECT * FROM candidates c ORDER BY priority, md5(character_id::text || :rotation) LIMIT 20",
             ['play' => $playthrough, 'minute' => $minute, 'now' => $scope['gamets'], 'rotation' => (string) intdiv(time(), 2)]
         );
         $worker = new ScheduleWorker($db, $broker);

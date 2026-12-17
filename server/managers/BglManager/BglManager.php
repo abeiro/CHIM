@@ -455,7 +455,10 @@ final class BglManager
      *
      * @param ?int $mapWorldspaceId The map worldspace (BglMapRegistry worldspace_id); null lists nothing.
      * @param bool $withHolds List the holds without a position too (maps with hold regions).
-     * map_icon is the game's map icon of the place's map marker (an enabled one first), or null.
+     * map_icon is the game's map icon of the place's map marker (an enabled one first, then by Location::mapIconRank), or null.
+     * discovered says whether the player has been to the place, or to a place it lies in (core_location_visited). It is
+     * left out when bgl.map_reveal_all is on, or while the game has reported no visit for the playthrough, so the map
+     * then shows every place.
      *
      * @return list<array{id: int, name: string, tags: list<string>, parent: ?int, hold: ?int, x: ?float, y: ?float, own: bool, map_icon: ?int}>
      */
@@ -469,13 +472,19 @@ final class BglManager
         $holds = $withHolds ? array_fill_keys(array_filter(array_column($rows, 'hold_location_id'), 'is_int'), true) : [];
         $icons = [];
         foreach (Location::allMarkersByLocation() as $locationId => $markers) {
+            $best = null;
             foreach ($markers as $marker) {
-                if ($marker['marker_type'] === 'map_marker' && $marker['map_icon'] !== null && (!isset($icons[$locationId]) || !$marker['disabled'])) {
-                    $icons[$locationId] = $marker['map_icon'];
-                    if (!$marker['disabled']) {
-                        break;
-                    }
+                if ($marker['marker_type'] !== 'map_marker' || $marker['map_icon'] === null) {
+                    continue;
                 }
+                // Enabled before disabled, then the city icon before a town, castle or the city's stables; stored order breaks ties.
+                $key = [$marker['disabled'] ? 1 : 0, Location::mapIconRank($marker['map_icon'])];
+                if ($best === null || $key < $best[0]) {
+                    $best = [$key, $marker['map_icon']];
+                }
+            }
+            if ($best !== null) {
+                $icons[$locationId] = $best[1];
             }
         }
         $places = [];
@@ -497,6 +506,26 @@ final class BglManager
                 'map_icon' => $icons[$id] ?? null,
             ];
         }
+        $visited = $this->config->get(ConfigManager::BGL_MAP_REVEAL_ALL) === true ? [] : array_fill_keys(Location::visitedIds($playthroughId), true);
+        if ($visited === []) {
+            return $places;
+        }
+        // A place counts as visited when the player has been to it or to any place it lies in (a house in Whiterun).
+        $parents = array_column($rows, 'parent_location_id', 'location_id');
+        $seen = static function (?int $id) use ($parents, $visited): bool {
+            for ($depth = 0; $depth < 16 && $id !== null; $depth++) {
+                if (isset($visited[$id])) {
+                    return true;
+                }
+                $id = $parents[$id] ?? null;
+            }
+
+            return false;
+        };
+        foreach ($places as &$place) {
+            $place['discovered'] = $place['hold'] === $place['id'] || $seen($place['id']);
+        }
+        unset($place);
 
         return $places;
     }
@@ -521,6 +550,7 @@ final class BglManager
         $skyrimMap = Location::findMapWorldspaceId(self::SKYRIM_MAP_PLUGIN, self::SKYRIM_MAP_BASEID);
         $maps = new BglMapRegistry();
         $ages = $this->trackAges();
+        $routes = new BglRoutes();
         $overview = [];
         foreach ($roster as $npc) {
             $id = $npc['character_id'];
@@ -565,11 +595,30 @@ final class BglManager
                 'drive' => isset($drives[$id]) && $drives[$id]['action'] !== BglDrive::RELEASE
                     ? ['action' => $drives[$id]['action'], 'place' => $drives[$id]['args']['place'] ?? null, 'status' => $drives[$id]['status'],
                         'home' => !empty($drives[$id]['args']['return_home']),
-                        'intent' => $drives[$id]['action'] === BglDrive::STAY ? BglNeeds::activityOf($drives[$id]) : null] : null,
+                        'intent' => $drives[$id]['action'] === BglDrive::STAY ? BglNeeds::activityOf($drives[$id]) : null,
+                        // The line of a travel's navmesh route on the map, [[x, y], ...] from start to destination, or null.
+                        'route' => self::routeOf($drives[$id], $routes)] : null,
             ];
         }
 
         return $overview;
+    }
+
+    /**
+     * Returns the cached route line of an executed travel that started on a navmesh route, or null.
+     *
+     * @param array<string, mixed> $drive A row of BglHistory::findLatest().
+     * @return list<array{0: int, 1: int}>|null
+     */
+    private static function routeOf(array $drive, BglRoutes $routes): ?array
+    {
+        $from = $drive['args']['route_from_location_id'] ?? null;
+        $to = $drive['args']['location_id'] ?? null;
+        if ($drive['action'] !== BglDrive::TRAVEL || $drive['status'] !== BglHistory::EXECUTED || !is_int($from) || !is_int($to)) {
+            return null;
+        }
+
+        return $routes->cachedPoints($from, $to);
     }
 
     /**

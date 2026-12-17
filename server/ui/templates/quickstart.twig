@@ -41,13 +41,13 @@
                     <label for="qs-model">Model ID</label>
                     <div class="qs-line"><input id="qs-model" list="qs-models" placeholder="Choose or type a model ID" autocomplete="off" spellcheck="false"><button type="button" data-models>Load models</button></div>
                     <datalist id="qs-models"></datalist>
-                    <p>This model handles Standard, Powerful, Director and background tasks. Default vision and Jev decisions will be off.</p>
+                    <p>This model handles Standard, Powerful, Director and background tasks. Default vision and Decisions will be off.</p>
                 </div>
                 <label data-nano hidden><input type="checkbox" data-turbo> Enable Turbo</label>
                 <details data-details>
                     <summary>View recommended models</summary>
                 {% for provider, models in {
-                    openrouter: ['DeepSeek V4 Flash', 'GLM 5.2', 'DeepSeek V4 Flash', 'Gemini 3.1 Flash Lite', 'DeepSeek V4 Pro', 'Jev 1.13', 'Gemini 3.5 Flash Lite'],
+                    openrouter: ['DeepSeek V4 Flash', 'GLM 5.2', 'DeepSeek V4 Flash', 'Gemini 3.1 Flash Lite', 'DeepSeek V4 Pro', 'Decision model', 'Gemini 3.5 Flash Lite'],
                     ploofy: ['Swift', 'Sage', 'Sage', 'Swift', 'Novelist', 'Off', 'Off'],
                     nanogpt: ['DeepSeek V4 Flash 0423', 'GLM 5.2', 'DeepSeek V4 Flash 0423', 'GLM 5.3 Flash', 'DeepSeek V4 Pro 0423', 'Off', 'GLM 5.3 Flash']
                 } %}
